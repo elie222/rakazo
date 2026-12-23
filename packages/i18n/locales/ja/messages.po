@@ -223,6 +223,12 @@ msgstr "{0}（{1}を超えています）"
 msgid "{0} / {1} claimed"
 msgstr "{0} / {1} 件受け取り済み"
 
+#. placeholder {0}: site.cookieCount
+#. placeholder {1}: site.storageCount
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "{0} cookies, {1} items"
+msgstr "{0}件のCookie、{1}件のアイテム"
+
 #. placeholder {0}: draft.source
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -316,6 +322,11 @@ msgstr "{0}のまとめ間隔（時間）"
 msgid "{0} selected"
 msgstr "{0} 件選択中"
 
+#. placeholder {0}: data.sites.length
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "{0} sites synced"
+msgstr "{0}件のサイトを同期済み"
+
 #. placeholder {0}: parts.amount
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "{0} TB"
@@ -369,19 +380,19 @@ msgstr "{agent}がグループに招待されました"
 msgid "{amount} / {period}"
 msgstr "{amount} / {period}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a day"
 msgstr "1日あたり{amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a month"
 msgstr "1か月あたり{amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a week"
 msgstr "1週間あたり{amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} in total"
 msgstr "合計{amount}"
 
@@ -389,19 +400,19 @@ msgstr "合計{amount}"
 msgid "{amount} left"
 msgstr "残り{amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent"
 msgstr "支出: {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this month"
 msgstr "今月の支出: {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this week"
 msgstr "今週の支出: {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent today"
 msgstr "今日の支出: {amount}"
 
@@ -585,7 +596,12 @@ msgstr "{duration}をこのデバイスに保存済み"
 msgid "{email} on {server}"
 msgstr "{server}の{email}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {バックアップをスキップしました。ワークスペースから少なくとも#個のファイルを移動してください。}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "{from}が{to}にメッセージを送信しました"
 
@@ -984,14 +1000,6 @@ msgstr "{schedule}、オンにするまで一時停止中"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {#席} other {#席}}"
 
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "{selected} 件のファイルを選択中"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "{selected} 件選択中"
-
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender}のまとめ間隔（時間）"
@@ -999,38 +1007,6 @@ msgstr "{sender}のまとめ間隔（時間）"
 #: packages/i18n/src/integration-summary.ts
 msgid "{shared, plural, one {# shared connection} other {# shared connections}}"
 msgstr "{shared, plural, other {#件の共有接続}}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a day"
-msgstr "1日あたり{shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a month"
-msgstr "1か月あたり{shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a week"
-msgstr "1週間あたり{shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} in total"
-msgstr "合計{shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent"
-msgstr "支出: {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this month"
-msgstr "今月の支出: {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this week"
-msgstr "今週の支出: {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent today"
-msgstr "今日の支出: {shown}"
 
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "{size} B"
@@ -1236,6 +1212,10 @@ msgstr "1か月分の無料期間を獲得"
 msgid "1 hour"
 msgstr "1時間"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "1 site synced"
+msgstr "1件のサイトを同期済み"
+
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "1 space"
 msgstr "1個のスペース"
@@ -1244,7 +1224,7 @@ msgstr "1個のスペース"
 msgid "1 unread"
 msgstr "未読1件"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 msgid "2. Get a sign-in code"
 msgstr "2. ログインコードを取得"
 
@@ -1264,11 +1244,6 @@ msgstr "7日"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "A bit of everything"
 msgstr "いろいろ少しずつ"
-
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "チャットのように短いメッセージを数回に分けて返信し、作業の過程はチャットに表示しないボット設定"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
@@ -1299,13 +1274,11 @@ msgstr "返信で引用できる箇所は最大{MAX_REPLY_QUOTES}件までです
 msgid "A sandbox limits access to your computer for added security. Using {hostLabel} lets bots work with your local files and tools."
 msgstr "サンドボックスはセキュリティを高めるため、コンピューターへのアクセスを制限します。{hostLabel}を使用すると、ボットがローカルのファイルやツールを使えるようになります。"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "選択したワークスペースのファイルの一部をインポートできません。そのファイルの選択を解除して、もう一度お試しください。"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A shared task list and kanban board your bots can work on"
 msgstr "ボットが作業できる共有タスクリストとかんばんボード"
 
@@ -1313,8 +1286,7 @@ msgstr "ボットが作業できる共有タスクリストとかんばんボー
 msgid "A subscription is required to use Rakazo."
 msgstr "Rakazoを利用するにはサブスクリプションが必要です。"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "日付付きのレコード、ルーティン、会議をまとめて確認できるカレンダー"
 
@@ -1627,11 +1599,6 @@ msgstr "認証アプリのキーを追加"
 msgid "Add an HTTPS server URL."
 msgstr "HTTPSのサーバーURLを追加してください。"
 
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "コメントを追加(任意)…"
-
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -1747,8 +1714,8 @@ msgstr "プロバイダーを追加"
 #. placeholder {0}: activeCollection.name
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "Add records to the \"{0}\" CRM list: "
-msgstr "CRMリスト「{0}」にレコードを追加: "
+msgid "Add records to the \"{0}\" list: "
+msgstr "「{0}」リストにレコードを追加: "
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add reminder?"
@@ -1864,6 +1831,7 @@ msgstr "追加されるもの"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Admin"
 msgstr "管理者"
 
@@ -2007,20 +1975,20 @@ msgstr "すべてのタスク"
 msgid "All time"
 msgstr "全期間"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
-msgid "Allow"
-msgstr "許可"
-
 #: apps/mobile/app/(settings)/messaging.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+#: packages/i18n/src/approval-action.ts
+msgid "Allow"
+msgstr "許可"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Allow"
 msgstr "許可"
 
@@ -2127,6 +2095,15 @@ msgstr "他のアプリで指し示したテキストやコントロールをRak
 msgid "Allow Rakazo to use Speech Recognition and the microphone in System Settings."
 msgstr "システム設定で、Rakazoに音声認識とマイクの使用を許可してください。"
 
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Allow recipient"
+msgstr "受信者を許可"
+
+#: apps/mobile/components/cards/AskTitle.tsx
+#: packages/i18n/src/approval-action.ts
+msgid "Allow recipients for this bot"
+msgstr "このボットの受信者を許可"
+
 #: apps/mobile/lib/calls/call-session.ts
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/thread/thread-voice.ts
@@ -2183,6 +2160,14 @@ msgstr "利用可能な地域"
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Allowed once"
 msgstr "今回のみ許可しました"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Allowed recipient"
+msgstr "許可された受信者"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Allowed recipients"
+msgstr "許可された受信者"
 
 #: packages/i18n/src/import-need.ts
 msgid "Already connected"
@@ -2278,11 +2263,11 @@ msgstr "チャットをまたいでコンテキストを保存・参照する外
 msgid "An HTTPS endpoint"
 msgstr "HTTPSエンドポイント"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be checked. Try again."
 msgstr "インポートしたAPIキーを確認できませんでした。もう一度お試しください。"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be used. Untick it and try again."
 msgstr "インポートしたAPIキーを使用できませんでした。チェックを外してもう一度お試しください。"
 
@@ -2606,10 +2591,9 @@ msgstr "成果物"
 msgid "Artist"
 msgstr "アーティスト"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Ask"
 msgstr "確認"
 
@@ -2639,6 +2623,10 @@ msgstr "チャットでこのBotにルーティンの設定を頼んでくださ
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Ask your bot about anything on your screen."
 msgstr "画面上のことなら何でもボットに質問できます。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "移動するファイルをボットに探してもらいましょう。先に別の場所にコピーを保存してください。"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
@@ -2901,26 +2889,26 @@ msgstr "一覧に戻る"
 msgid "Back to meetings"
 msgstr "会議に戻る"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Back to plans"
+msgstr "プランに戻る"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "ログインに戻る"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "バックアップをスキップしました。ワークスペース内に大きなファイルがないか確認してください。"
+msgid "Backup skipped. Check for large files."
+msgstr "バックアップをスキップしました。サイズの大きいファイルを確認してください。"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "バックアップをスキップしました。ワークスペース内のファイル数を減らしてください。"
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "バックアップをスキップしました。ワークスペースから少なくとも{size}分を移動してください。"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "バックアップをスキップしました。ワークスペースを{maximum}個以下のファイルに減らしてください。"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "バックアップをスキップしました。ワークスペースを{maximum}以下に減らしてください。"
+msgid "Backup skipped. Too many files."
+msgstr "バックアップをスキップしました。ファイルが多すぎます。"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -2996,14 +2984,13 @@ msgstr "デスクトップ環境で割り当てる"
 msgid "Birds"
 msgstr "鳥"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Block"
 msgstr "ブロック"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Block"
 msgstr "ブロック"
 
@@ -3153,8 +3140,7 @@ msgstr "質問するボット"
 msgid "Bot's model"
 msgstr "ボットのモデル"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Both"
 msgstr "両方"
 
@@ -3307,9 +3293,7 @@ msgid "Calendar"
 msgstr "カレンダー"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
@@ -3419,7 +3403,9 @@ msgstr "カメラ"
 msgid "Camera"
 msgstr "カメラ"
 
+#: apps/mobile/app/page-share.tsx
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can edit"
 msgstr "編集可能"
@@ -3428,6 +3414,11 @@ msgstr "編集可能"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can use"
 msgstr "使用可能"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "Can view"
+msgstr "閲覧可能"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Can view without signing in"
@@ -3481,6 +3472,7 @@ msgstr "画像を読み取れません"
 #: apps/mobile/app/server.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/ask-bot-button.tsx
+#: apps/mobile/components/bots/bot-email.tsx
 #: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/mobile/components/bots/profile-edit-dialog.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
@@ -3553,6 +3545,7 @@ msgstr "画像を読み取れません"
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/settings/PointShortcut.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -3673,6 +3666,8 @@ msgstr "カート（{count}）"
 msgid "Category"
 msgstr "カテゴリ"
 
+#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc"
 msgstr "Cc"
@@ -3911,6 +3906,18 @@ msgstr "確認中…"
 msgid "Checkout"
 msgstr "購入手続き"
 
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout canceled"
+msgstr "購入手続きをキャンセルしました"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout complete"
+msgstr "購入手続きが完了しました"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Checkout link"
+msgstr "購入手続きのリンク"
+
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Choose"
 msgstr "選択"
@@ -4038,6 +4045,10 @@ msgstr "信頼できる Wi-Fi 上で通常の HTTP を使ってスマートフ�
 msgid "Choose where you installed Rakazo."
 msgstr "Rakazoをインストールした場所を選んでください。"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Choose which sites to sync from the Chrome extension."
+msgstr "Chrome拡張機能から同期するサイトを選択してください。"
+
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
 msgstr "{home} フォルダー、またはそのバックアップを選択してください。"
@@ -4056,6 +4067,14 @@ msgstr "選択したボット"
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "Chosen bots"
 msgstr "選択したボット"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Chrome extension"
+msgstr "Chrome拡張機能"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Chrome session sync"
+msgstr "Chromeセッション同期"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
@@ -4180,6 +4199,7 @@ msgstr "クライアントシークレット（任意）"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
@@ -4319,6 +4339,10 @@ msgstr "コード"
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Code from {host}"
 msgstr "{host}からのコード"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "この実行のコードモード"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -4494,8 +4518,7 @@ msgstr "コンピューターを再起動しましたが、画面を更新でき
 msgid "Computer size"
 msgstr "コンピューターのサイズ"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Computer-use"
 msgstr "コンピューター操作"
 
@@ -4667,6 +4690,14 @@ msgstr "アプリを接続"
 msgid "Connect calendar"
 msgstr "カレンダーを接続"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connect Chrome"
+msgstr "Chromeを接続"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connect Chrome extension"
+msgstr "Chrome拡張機能を接続"
+
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Connect iMessage"
 msgstr "iMessageを接続"
@@ -4687,8 +4718,7 @@ msgstr "自分のキーを接続"
 msgid "Connect OAuth"
 msgstr "OAuthを接続"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Connect this model's provider first."
 msgstr "先にこのモデルのプロバイダーを接続してください。"
 
@@ -4738,6 +4768,10 @@ msgstr "接続済み"
 msgid "Connected {0}"
 msgstr "{0}を接続しました"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connected by another owner"
+msgstr "別のオーナーが接続済み"
+
 #. placeholder {0}: phone.ipAddress
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
@@ -4778,6 +4812,7 @@ msgid "Connecting…"
 msgstr "接続中…"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Connection"
 msgstr "接続"
 
@@ -4917,6 +4952,7 @@ msgstr "コンテキストの保存と参照のために、会話、名前、メ
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
@@ -4932,11 +4968,14 @@ msgstr "コンテキストの保存と参照のために、会話、名前、メ
 #: apps/web/src/components/spaces/InviteDialog.tsx
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/auth/Paywall.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Copied"
 msgstr "コピーしました"
@@ -4981,10 +5020,15 @@ msgstr "{label} をコピー"
 msgid "Copy {name}"
 msgstr "{name}をコピー"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Copy checkout link"
+msgstr "購入手続きのリンクをコピー"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Copy code"
 msgstr "コードをコピー"
 
@@ -5010,6 +5054,11 @@ msgstr "ダイアグラムのソースをコピー"
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Copy export prompt"
 msgstr "エクスポート用プロンプトをコピー"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Copy failed"
+msgstr "コピーに失敗しました"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -5048,6 +5097,11 @@ msgstr "プロンプトをコピー"
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Copy redirect URI"
 msgstr "リダイレクトURIをコピー"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Copy report"
+msgstr "レポートをコピー"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -5505,6 +5559,10 @@ msgstr "切断できませんでした"
 msgid "Could not disconnect {0}"
 msgstr "{0}の接続を解除できませんでした"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not disconnect Chrome"
+msgstr "Chromeを切断できませんでした"
+
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
 msgstr "メモリプロバイダーを切断できませんでした"
@@ -5649,6 +5707,7 @@ msgid "Could not load"
 msgstr "読み込めませんでした"
 
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 msgid "Could not load access"
 msgstr "アクセス権を読み込めませんでした"
 
@@ -5736,9 +5795,10 @@ msgstr "コンピューターの設定を読み込めませんでした"
 msgid "Could not load credentials."
 msgstr "認証情報を読み込めませんでした。"
 
-#: apps/mobile/app/collections/index.tsx
-msgid "Could not load CRM."
-msgstr "CRMを読み込めませんでした。"
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Could not load diagnostics"
+msgstr "診断情報を読み込めませんでした"
 
 #: apps/mobile/lib/thread/thread-paging.ts
 msgid "Could not load earlier messages"
@@ -5765,6 +5825,10 @@ msgstr "インストール済みのスキルパックを読み込めませんで
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not load integrations"
 msgstr "連携を読み込めませんでした"
+
+#: apps/mobile/app/collections/index.tsx
+msgid "Could not load lists."
+msgstr "リストを読み込めませんでした。"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Could not load MCP events"
@@ -6057,6 +6121,7 @@ msgstr "そのサーバーに接続できませんでした"
 
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/lib/api/user-error.ts
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -6144,6 +6209,10 @@ msgstr "スキルを削除できませんでした"
 #: apps/mobile/app/(settings)/tool-source.tsx
 msgid "Could not remove source"
 msgstr "ソースを削除できませんでした"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not remove synced site"
+msgstr "同期済みのサイトを削除できませんでした"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not remove the client"
@@ -6538,6 +6607,10 @@ msgstr "読み上げできませんでした"
 msgid "Could not speak that."
 msgstr "読み上げできませんでした。"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not start Chrome session sync"
+msgstr "Chromeセッション同期を開始できませんでした"
+
 #: apps/mobile/lib/calls/live-voice-client.ts
 msgid "Could not start live voice audio."
 msgstr "リアルタイム音声のオーディオを開始できませんでした。"
@@ -6682,6 +6755,10 @@ msgstr "カレンダーを更新できませんでした"
 msgid "Could not update chat"
 msgstr "チャットを更新できませんでした"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not update Chrome session sync"
+msgstr "Chromeセッション同期を更新できませんでした"
+
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Could not update computer"
@@ -6690,6 +6767,11 @@ msgstr "コンピューターを更新できませんでした"
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not update conversation"
 msgstr "会話を更新できませんでした"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not update email recipients"
+msgstr "メールの受信者を更新できませんでした"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not update entry"
@@ -6813,6 +6895,10 @@ msgstr "ライブの承認を削除できませんでした。"
 msgid "Couldn't install this app. Try again."
 msgstr "このアプリをインストールできませんでした。もう一度お試しください。"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "アクティビティを読み込めませんでした。開き直して再試行してください。"
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -6879,6 +6965,10 @@ msgstr "{app}を開けませんでした。コードを手動で送信してく�
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Couldn’t open System Settings."
 msgstr "システム設定を開けませんでした。"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Couldn’t open your browser"
+msgstr "ブラウザを開けませんでした"
 
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
@@ -7034,8 +7124,8 @@ msgstr "タスクを割り当てるには、まずボットを作成してくだ
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "Create a CRM list for "
-msgstr "CRMリストを作成してください。対象: "
+msgid "Create a list for "
+msgstr "次のリストを作成: "
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -7136,6 +7226,10 @@ msgstr "作成済み"
 msgid "Created routine \"{name}\""
 msgstr "ルーティン「{name}」を作成しました"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Creating a new connection code immediately revokes the current Chrome token and deletes all synced sessions."
+msgstr "新しい接続コードを作成すると、現在のChromeトークンは直ちに無効になり、同期済みのセッションはすべて削除されます。"
+
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-group.tsx
@@ -7188,20 +7282,6 @@ msgstr "クレジット: {spent}、予算: {limit}"
 #: packages/i18n/src/account/member-usage.ts
 msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "クレジット: {spent}、保留中: {held}、予算: {limit}"
-
-#: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-#: apps/web/src/pages/space/Collections.tsx
-#: packages/i18n/src/workspace-apps.ts
-msgid "CRM"
-msgstr "CRM"
-
-#. placeholder {0}: activeCollection.name
-#: apps/web/src/pages/space/Collections.tsx
-msgid "CRM list: {0}"
-msgstr "CRMリスト: {0}"
 
 #: packages/i18n/src/cron.ts
 msgid "Cron"
@@ -7282,8 +7362,7 @@ msgstr "{setting}をカスタマイズ"
 msgid "Customize bot avatar"
 msgstr "ボットのアバターをカスタマイズ"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Daily"
 msgstr "毎日"
 
@@ -7365,13 +7444,12 @@ msgstr "拒否済み"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/bots/bot-look-picker.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
 msgid "Default"
 msgstr "デフォルト"
@@ -7744,6 +7822,11 @@ msgstr "開発者"
 msgid "Device voice"
 msgstr "端末の音声"
 
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+msgid "Diagnose reply"
+msgstr "返信を診断"
+
 #: apps/mobile/components/messages/mermaid-diagram.tsx
 msgid "Diagram"
 msgstr "図"
@@ -7832,6 +7915,7 @@ msgstr "破棄済み"
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Disconnect"
@@ -7916,6 +8000,7 @@ msgstr "切断中…"
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/thread-error-notice.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
@@ -7932,6 +8017,10 @@ msgstr "閉じる"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Dismiss error"
 msgstr "エラーを閉じる"
+
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Dismiss notice"
+msgstr "お知らせを閉じる"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
@@ -8004,6 +8093,7 @@ msgstr "完了"
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultImport.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
@@ -8357,10 +8447,25 @@ msgstr "{date}に終了"
 msgid "Ends {day}"
 msgstr "{day}に終了"
 
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends in {days} days"
+msgstr "あと{days}日で終了"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Ends in {reset}"
 msgstr "{reset}後に終了"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends today"
+msgstr "本日終了"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends tomorrow"
+msgstr "明日終了"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -8557,8 +8662,7 @@ msgstr "すべてのサイト"
 msgid "Every version of each file is deleted. This can't be undone."
 msgstr "各ファイルのすべてのバージョンが削除されます。この操作は元に戻せません。"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Everyone"
 msgstr "全員"
 
@@ -8585,6 +8689,12 @@ msgstr "スペースの全員"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Everyone in this bot's space can read the chats it gets from {app}."
 msgstr "このボットのスペースにいる全員が、{app} から届くチャットを読めます。"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+#: packages/i18n/src/page-review.ts
+msgid "Everyone in this Space"
+msgstr "このスペースの全員"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
@@ -8872,6 +8982,10 @@ msgstr "チャット内を検索"
 msgid "Finding…"
 msgstr "検索中…"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Finish checkout in your browser"
+msgstr "ブラウザで購入手続きを完了してください"
+
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
 msgid "Finish connecting in the browser, then refresh this page."
@@ -9077,6 +9191,10 @@ msgstr "ポートレートを生成"
 msgid "Generate a set"
 msgstr "セットを生成"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "生成済み"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "友だちがトライアルを開始するたびに、1か月無料になります。"
@@ -9114,8 +9232,7 @@ msgstr "はじめる"
 msgid "Get the mobile app"
 msgstr "モバイルアプリを入手"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Getting ready"
 msgstr "準備中"
 
@@ -9229,9 +9346,8 @@ msgid "Groups"
 msgstr "グループ"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Groups can have at most 10 bots."
 msgstr "1つのグループに追加できるボットは最大10個です。"
 
@@ -9241,6 +9357,7 @@ msgstr "アクティブなボットが2体未満になったグループも、�
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Guest"
 msgstr "ゲスト"
 
@@ -9506,6 +9623,10 @@ msgstr "頻度"
 msgid "How other bots see it"
 msgstr "他のボットからの見え方"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "対処方法"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "アクセスする方法"
@@ -9585,13 +9706,12 @@ msgstr "これが聞こえたら、音声の準備は完了です。"
 msgid "Ignore"
 msgstr "無視"
 
-#: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Image"
 msgstr "画像"
 
@@ -9831,9 +9951,8 @@ msgid "Instructions {position}"
 msgstr "指示 {position}"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Instructions are too long. Untick some files."
 msgstr "指示が長すぎます。いくつかのファイルのチェックを外してください。"
 
@@ -9931,6 +10050,7 @@ msgstr "メンバーを招待"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Invited"
 msgstr "招待済み"
 
@@ -9981,7 +10101,7 @@ msgstr "会話、ファイル、ルーティンは完全に削除されます。
 msgid "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
 msgstr "会話、ファイル、ルーティンは完全に削除されます。メモリはどうしますか？"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Its instructions are longer than a bot can have."
 msgstr "指示がボットに設定できる長さを超えています。"
 
@@ -10095,6 +10215,10 @@ msgstr "メモリを保持"
 msgid "Keep recording"
 msgstr "録音を続ける"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Keep selected signed-in sites available on your personal computers while your laptop sleeps."
+msgstr "ノートパソコンがスリープ中でも、選択したログイン済みのサイトを個人用コンピューターで利用できるようにします。"
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Keep tool results whole"
@@ -10200,10 +10324,6 @@ msgstr "前回の確認 {checkedAt}: 変更あり"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "前回の確認 {checkedAt}: 変更なし"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "最終保存: {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -10368,6 +10488,11 @@ msgstr "リストのオプション"
 msgid "List view"
 msgstr "リスト表示"
 
+#. placeholder {0}: activeCollection.name
+#: apps/web/src/pages/space/Collections.tsx
+msgid "List: {0}"
+msgstr "リスト: {0}"
+
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Listed in Bot templates."
@@ -10381,6 +10506,13 @@ msgstr "聞いています"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Listening…"
 msgstr "聞いています…"
+
+#: apps/mobile/app/_layout.tsx
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/pages/space/Collections.tsx
+#: packages/i18n/src/workspace-apps.ts
+msgid "Lists"
+msgstr "リスト"
 
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Live"
@@ -10538,6 +10670,7 @@ msgstr "音声プロバイダーを読み込み中…"
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/sign-in.tsx
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
 #: apps/mobile/lib/billing/access-gate.tsx
@@ -10546,6 +10679,7 @@ msgstr "音声プロバイダーを読み込み中…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -10562,6 +10696,7 @@ msgstr "音声プロバイダーを読み込み中…"
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 #: apps/web/src/pages/space/artifact-list.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -10646,9 +10781,7 @@ msgid "Magnifying glass"
 msgstr "虫眼鏡"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Mail.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Mail"
@@ -10932,8 +11065,7 @@ msgstr "会議の録音"
 msgid "Meetings"
 msgstr "会議"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "メンバー"
@@ -11262,7 +11394,7 @@ msgstr "月"
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "毎月"
@@ -11477,9 +11609,8 @@ msgid "Needs an OAuth client ID"
 msgstr "OAuth クライアント ID が必要です"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Needs at least 2 imported bots."
 msgstr "インポート済みのボットが2つ以上必要です。"
 
@@ -11536,7 +11667,9 @@ msgstr "確認しない"
 msgid "Never used"
 msgstr "未使用"
 
+#: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/unread-divider.tsx
+#: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
@@ -11561,6 +11694,10 @@ msgstr "新しいBearerトークン"
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "New bot"
 msgstr "新しいボット"
+
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "新しいボットは短いテキストで返信します。これは各ボットの設定で変更できます。"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
@@ -11841,6 +11978,10 @@ msgstr "一致するボットはありません"
 msgid "No chat app connected"
 msgstr "チャットアプリが接続されていません"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "No chats"
+msgstr "チャットはありません"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
 msgstr "コメントはまだありません。"
@@ -11858,11 +11999,6 @@ msgstr "設定できるツールはありません。"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "No conversations"
 msgstr "会話はありません"
-
-#: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/space/Collections.tsx
-msgid "No CRM lists yet"
-msgstr "CRMリストはまだありません"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -11882,6 +12018,11 @@ msgstr "項目はまだありません。"
 #: packages/i18n/src/account/member-usage.ts
 msgid "No limit"
 msgstr "上限なし"
+
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/pages/space/Collections.tsx
+msgid "No lists yet"
+msgstr "リストはまだありません"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
@@ -12020,8 +12161,12 @@ msgstr "リモートMCPサーバーが見つかりません"
 msgid "No reply"
 msgstr "返信なし"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "No reply to diagnose"
+msgstr "診断する返信がありません"
+
+#: packages/i18n/src/billing.ts
 msgid "No reset"
 msgstr "リセットなし"
 
@@ -12050,6 +12195,10 @@ msgstr "このフィルターに一致する実行はありません。"
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "実行はまだありません"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "利用可能なスクリプトがありません。"
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
@@ -12097,6 +12246,10 @@ msgstr "発話が検出されませんでした。音声は保存されました
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "No submissions"
 msgstr "申請はありません"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "サブスクリプションが見つかりません"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
@@ -12191,6 +12344,11 @@ msgstr "未接続"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
 msgstr "未接続"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "Not for pages that show lists"
+msgstr "リストを表示するページには使用できません"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
@@ -12586,7 +12744,9 @@ msgid "Open {title}"
 msgstr "{title} を開く"
 
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 msgid "Open a GitHub issue"
 msgstr "GitHubでIssueを作成"
 
@@ -12614,6 +12774,10 @@ msgstr "通話を開く"
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Open chat with {0}"
 msgstr "{0}とのチャットを開く"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Open checkout"
+msgstr "購入手続きを開く"
 
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
@@ -12646,15 +12810,15 @@ msgstr "画像{name}を開く"
 msgid "Open in browser"
 msgstr "ブラウザで開く"
 
-#: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/space/Calendar.tsx
-msgid "Open in CRM"
-msgstr "CRMで開く"
-
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 msgid "Open in full window"
 msgstr "フルウィンドウで開く"
+
+#: apps/mobile/app/calendar/index.tsx
+#: apps/web/src/pages/space/Calendar.tsx
+msgid "Open in Lists"
+msgstr "リストで開く"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open in new window"
@@ -12687,6 +12851,7 @@ msgstr "写真 {0}/{1} を開く"
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/auth/Redeem.tsx
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "Rakazo を開く"
@@ -12877,8 +13042,7 @@ msgstr "OTA {id}, {date}"
 msgid "Other"
 msgstr "その他"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Other actions"
 msgstr "その他の操作"
 
@@ -12946,6 +13110,7 @@ msgstr "元の形"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Owner"
 msgstr "オーナー"
@@ -13188,6 +13353,10 @@ msgstr "返信を貼り付け"
 msgid "Paste this into your provider's pairing command. It won't be shown again."
 msgstr "これをプロバイダーのペアリングコマンドに貼り付けてください。再表示はされません。"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Paste this secret code in the Rakazo Browser Sync extension in Chrome. Nothing is uploaded until you choose sites in Chrome. Synced sessions are available only on your personal Rakazo computers."
+msgstr "このシークレットコードを、ChromeのRakazo Browser Sync拡張機能に貼り付けてください。Chromeでサイトを選択するまで、何もアップロードされません。同期されたセッションは、個人用のRakazoコンピューターでのみ利用できます。"
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
@@ -13206,6 +13375,7 @@ msgstr "{name}を一時停止"
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: packages/i18n/src/import-need.ts
 #: packages/i18n/src/routine-approval.ts
 msgid "Paused"
@@ -13228,18 +13398,26 @@ msgstr "お支払いに失敗しました"
 msgid "Pending"
 msgstr "保留中"
 
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "People you share with see your lists on this page: {lists}"
+msgstr "共有相手には、このページであなたのリストが表示されます: {lists}"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Permissions"
 msgstr "権限"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "人物"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "ペルソナ"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/index.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Personal"
 msgstr "個人"
 
@@ -13850,13 +14028,11 @@ msgstr "返信を読み上げる"
 msgid "Read-only files were kept."
 msgstr "読み取り専用のファイルは削除されませんでした。"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "ボットのメールを読み、返信や承認を行えます"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Reads"
 msgstr "読み取り"
 
@@ -13926,6 +14102,11 @@ msgstr "最近の支払い"
 msgid "Recent servers"
 msgstr "最近のサーバー"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Recipient email"
+msgstr "受信者のメールアドレス"
+
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "Recommended"
 msgstr "おすすめ"
@@ -13939,6 +14120,7 @@ msgstr "おすすめ"
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
@@ -13949,9 +14131,8 @@ msgstr "再接続"
 msgid "Reconnect OAuth"
 msgstr "OAuthを再接続"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/App.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Reconnecting"
 msgstr "再接続中"
 
@@ -14020,37 +14201,27 @@ msgstr "録画中: {0}"
 msgid "Recordings"
 msgstr "録音"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Recovering {0}’s Computer"
-msgstr "{0}のコンピューターを復旧中"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering {name}’s Computer"
 msgstr "{name}のコンピューターを復旧中"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering Team Computer"
 msgstr "チームのコンピューターを復旧中"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery failed"
 msgstr "復旧に失敗しました"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery is unavailable until the previous operation has stopped."
 msgstr "前の操作が停止するまで復旧できません。"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgstr "復旧すると最後に保存されたワークスペースが復元されます。保存されていない作業は失われる可能性があります。"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recreating the computer"
 msgstr "コンピューターを再作成中"
 
@@ -14180,6 +14351,7 @@ msgstr "リモートMCPサーバー"
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/server.tsx
 #: apps/mobile/app/space-members.tsx
+#: apps/mobile/components/bots/bot-email.tsx
 #: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/mobile/components/models/media-model-settings.tsx
@@ -14214,6 +14386,7 @@ msgstr "削除"
 #: apps/mobile/components/thread/thread-cart.ts
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
@@ -14243,6 +14416,10 @@ msgstr "{0}を削除、{status}"
 #: apps/mobile/app/(settings)/computers.tsx
 msgid "Remove {0}?"
 msgstr "{0}を削除しますか？"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Remove {address}"
+msgstr "{address}を削除"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -14379,6 +14556,10 @@ msgstr "写真を削除"
 msgid "Remove quote: {excerpt}"
 msgstr "引用を削除: {excerpt}"
 
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Remove recipient?"
+msgstr "受信者を削除しますか？"
+
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
 msgid "Remove schedule"
@@ -14507,6 +14688,14 @@ msgstr "置き換える"
 msgid "Replace API key"
 msgstr "APIキーを置き換え"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Replace Chrome connection?"
+msgstr "Chromeの接続を置き換えますか?"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Replace connection"
+msgstr "接続を置き換える"
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -14544,6 +14733,10 @@ msgstr "{0}に保存されているログインを置き換えます"
 msgid "Replaces the login saved for {site}"
 msgstr "{site} に保存されたログインを置き換えます"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "リプレイ"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
 msgstr "返信と完了した作業"
@@ -14565,6 +14758,11 @@ msgstr "返信"
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Reply cancelled"
 msgstr "返信をキャンセルしました"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Reply diagnostics"
+msgstr "返信の診断"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -14759,6 +14957,10 @@ msgstr "前回の保存を復元"
 msgid "Restore last save?"
 msgstr "前回の保存を復元しますか？"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "購入を復元"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -14770,8 +14972,7 @@ msgstr "タスクを復元"
 msgid "Restored"
 msgstr "復元しました"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Restoring your workspace"
 msgstr "ワークスペースを復元中"
 
@@ -14821,6 +15022,7 @@ msgstr "通知を再開"
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 msgid "Retry"
@@ -15297,8 +15499,7 @@ msgstr "保存しましたが、このサーバーはログインを本来のサ
 msgid "Saved."
 msgstr "保存しました。"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Saving your workspace"
 msgstr "ワークスペースを保存中"
 
@@ -15564,6 +15765,8 @@ msgstr "セキュリティ・運用"
 msgid "Security code"
 msgstr "セキュリティコード"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -15681,6 +15884,11 @@ msgstr "{name}にデータを送信しますか？"
 msgid "Send deletion code"
 msgstr "削除コードを送信"
 
+#: apps/mobile/components/cards/AskTitle.tsx
+#: apps/web/src/components/messages/AskCard.tsx
+msgid "Send email?"
+msgstr "メールを送信しますか？"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -15743,7 +15951,6 @@ msgid "Sending when transcription finishes…"
 msgstr "文字起こしの完了後に送信します…"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
-#: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -16095,8 +16302,13 @@ msgstr "ゲストと共有中"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "名前、説明、指示、ルーティン、スキルを共有します。チャット、メモリ、ファイル、接続は非公開のままです。最初に管理者が審査します。"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "新しいチャットでは短く返信"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "短いメッセージ"
 
@@ -16137,6 +16349,10 @@ msgstr "{label}を表示"
 msgid "Show all"
 msgstr "すべて表示"
 
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Show all accounts in inbox"
+msgstr "すべてのアカウントを受信トレイに表示"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Show all tasks"
@@ -16149,6 +16365,11 @@ msgstr "ボットを表示"
 #: apps/mobile/components/thread/header/chat-route-header.tsx
 msgid "Show chats"
 msgstr "チャットを表示"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show formatted"
+msgstr "整形して表示"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the menu bar"
@@ -16166,6 +16387,11 @@ msgstr "キーを表示"
 msgid "Show keyboard"
 msgstr "キーボードを表示"
 
+#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/components/messages/AskCard.tsx
+msgid "Show less"
+msgstr "表示を減らす"
+
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Show list"
 msgstr "一覧を表示"
@@ -16176,6 +16402,8 @@ msgstr "一覧を表示"
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
+#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/plugins/plugin-browse.tsx
@@ -16188,6 +16416,11 @@ msgstr "さらに表示"
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Show notifications"
 msgstr "通知を表示する"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show original"
+msgstr "元のテキストを表示"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -16256,12 +16489,12 @@ msgstr "サイドチャット"
 msgid "Sidebar density"
 msgstr "サイドバーの密度"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/lib/models/localized-provider-hint.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -16273,16 +16506,19 @@ msgstr "サイドバーの密度"
 msgid "Sign in"
 msgstr "ログイン"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "再度ログイン"
@@ -16587,16 +16823,15 @@ msgstr "問題が発生しました。もう一度お試しください。"
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "問題が発生しました。もう一度お試しください。"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something with the same name was just added. Try again."
 msgstr "同じ名前のものが追加されたところです。もう一度お試しください。"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something you chose cannot work here. Untick it and try again."
 msgstr "選択した項目の一部はここでは使えません。チェックを外してもう一度お試しください。"
 
@@ -16629,6 +16864,10 @@ msgstr "要対応の通知音"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "ソース"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "プライバシー保護のため、ソースは非表示です。"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -16793,6 +17032,10 @@ msgstr "Rakazoを使い始める"
 msgid "Start voice chat"
 msgstr "音声チャットを開始"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "古いアーカイブから始めましょう。削除する前に、別の場所にバックアップしてください。"
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Start your plan now?"
@@ -16819,7 +17062,7 @@ msgstr "開始中"
 msgid "Starting microphone…"
 msgstr "マイクを起動しています…"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/lib/chat/roster-status.ts
@@ -16985,6 +17228,10 @@ msgstr "月額 {price} で登録"
 msgid "Subscribe to AI included"
 msgstr "AI込みに申し込む"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "App Storeで登録"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "自分の AI で申し込む"
@@ -17123,6 +17370,10 @@ msgstr "サーバーを切り替えると未送信のメッセージが削除さ
 msgid "Switching…"
 msgstr "切り替え中…"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Synced sessions"
+msgstr "同期済みのセッション"
+
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
@@ -17178,9 +17429,7 @@ msgid "Task actions"
 msgstr "タスクの操作"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/board.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
@@ -17254,7 +17503,7 @@ msgstr "URLではないようです"
 msgid "That group is busy. Try again in a moment."
 msgstr "このグループは混み合っています。しばらくしてからもう一度お試しください。"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
 msgstr "これはRakazoのボットのエクスポートではありません。"
 
@@ -17262,7 +17511,7 @@ msgstr "これはRakazoのボットのエクスポートではありません。
 msgid "That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply."
 msgstr "Grok Bot のエクスポートではありません。.zip ファイルを選ぶか、ボットの返信全文を貼り付けてください。"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
 msgstr "これはGrok ボットのエクスポートではありません。ボットの返信全体を貼り付けてください。"
 
@@ -17281,6 +17530,10 @@ msgstr "URLにホストがありません"
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "この音声はこのサーバーでは提供されていないため、代わりに {served} を使用しました。"
+
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "予備のモデルが応答できませんでした。クレジットを確認するか、モデルを切り替えてください。"
 
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
@@ -17356,6 +17609,10 @@ msgstr "グループ{names}も、それぞれのメッセージ、ファイル�
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "マイクは使用中です。先に通話または音声入力を終了してください。"
 
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "モデルが応答できませんでした。モデルのクレジットを確認するか、モデルを切り替えてください。"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "The model endpoint is paused. Resume it with your provider or choose another model."
@@ -17365,6 +17622,11 @@ msgstr "モデルのエンドポイントが一時停止しています。プロ
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "モデルが返信を書き終える前に出力上限に達しました。"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "モデルプロバイダーがこのリクエストをブロックしました。表現を変えるか、別のモデルを選択してください。"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -17401,8 +17663,7 @@ msgstr "プロバイダーへのリクエストが多すぎるため、このボ
 msgid "The provider refused the key this bot used for its reply."
 msgstr "このボットが返信に使用したキーはプロバイダーに拒否されました。"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "The reply looks cut off. Ask the Bot for the rest, then paste both."
 msgstr "返信が途中で切れているようです。ボットに続きを頼んでから、両方を貼り付けてください。"
 
@@ -17459,11 +17720,6 @@ msgstr "ここでクライアントを追加するまでは、サーバーの環
 msgid "The shared link stops working"
 msgstr "共有リンクは使えなくなります"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "ログイントークンの有効期限が切れたか、取り消されました。そのモデルプロバイダーを再接続してください。"
-
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "The transcript will be removed from Rakazo."
@@ -17491,8 +17747,7 @@ msgstr "テーマ"
 msgid "These files are too large to import."
 msgstr "これらのファイルは大きすぎてインポートできません。"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "These files or choices no longer match. Choose the files again."
 msgstr "ファイルまたは選択内容が一致しなくなりました。もう一度ファイルを選択してください。"
 
@@ -17587,8 +17842,7 @@ msgstr "このバックアップを読み込めませんでした。"
 msgid "This bot can't use this item. Change it in the Vault, or dismiss the request."
 msgstr "このボットはこの項目を使用できません。保管庫で変更するか、リクエストを閉じてください。"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This bot has no name. Review it to give it one."
 msgstr "このボットには名前がありません。確認して名前を付けてください。"
 
@@ -17701,13 +17955,11 @@ msgstr "アプリを再起動すると、この下書きは失われます。"
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
 msgstr "このメールアドレスにはすでにアカウントがあります。以前と同じ方法でログインしてから、設定でこのログイン方法をリンクしてください。"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."
 msgstr "このエクスポートは新しすぎてRakazoで読み込めません。Rakazoを更新してもう一度お試しください。"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is too large to import."
 msgstr "このエクスポートは大きすぎてインポートできません。"
 
@@ -17729,8 +17981,7 @@ msgstr "このファイルは大きすぎてインポートできません。"
 msgid "This file is too large to preview. Share it to open it in another app."
 msgstr "このファイルは大きすぎてプレビューできません。共有して別のアプリで開いてください。"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
 msgstr "このインポートはすでに使用されています。もう一度ファイルを選択してください。"
 
@@ -17881,8 +18132,8 @@ msgstr "すべての会話からこのラベルを削除します。メールは
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "This removes the list and its records from CRM."
-msgstr "リストとそのレコードがCRMから削除されます。"
+msgid "This removes the list and its records."
+msgstr "リストとそのレコードが削除されます。"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -18044,6 +18295,8 @@ msgid "Title"
 msgstr "タイトル"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
@@ -18135,6 +18388,12 @@ msgstr "ツールの引数はJSONオブジェクトである必要がありま�
 msgid "Tool arguments must be JSON"
 msgstr "ツールの引数はJSONである必要があります"
 
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "ツールデータ {0} バイト、返却 {1} バイト"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"
 msgstr "ツール名"
@@ -18165,8 +18424,7 @@ msgstr "トピックの追跡"
 msgid "Total"
 msgstr "合計"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "ボットが最新の状態に保つ連絡先、商談、プロジェクト、カスタムリストを管理"
 
@@ -18323,6 +18581,7 @@ msgstr "再試行"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -18413,6 +18672,10 @@ msgstr "回答を入力"
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Unassigned"
 msgstr "未割り当て"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Unavailable"
+msgstr "利用できません"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -18579,8 +18842,7 @@ msgstr "更新"
 msgid "Update available"
 msgstr "アップデートがあります"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Update failed"
 msgstr "更新に失敗しました"
 
@@ -18637,12 +18899,7 @@ msgstr "ルーティン「{name}」を更新しました"
 msgid "Updates"
 msgstr "アップデート"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Updating {0}’s Computer"
-msgstr "{0}のコンピューターを更新中"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating {name}’s Computer"
 msgstr "{name}のコンピューターを更新中"
 
@@ -18650,8 +18907,7 @@ msgstr "{name}のコンピューターを更新中"
 msgid "Updating server…"
 msgstr "サーバーをアップデート中…"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating Team Computer"
 msgstr "チームのコンピューターを更新中"
 
@@ -19017,8 +19273,7 @@ msgstr "バージョン"
 msgid "Via {0}"
 msgstr "{0}経由"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Video"
 msgstr "動画"
 
@@ -19135,6 +19390,14 @@ msgstr "入室の許可を待っています"
 msgid "Waiting for an admin to review it."
 msgstr "管理者の審査を待っています。"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Waiting for Chrome to pair"
+msgstr "Chromeのペアリングを待機中"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Waiting for Chrome to pair. Paste the connection code in the Chrome extension."
+msgstr "Chromeのペアリングを待機中です。接続コードをChrome拡張機能に貼り付けてください。"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Waiting for microphone audio…"
@@ -19227,9 +19490,8 @@ msgid "Weekends"
 msgstr "週末"
 
 #: apps/mobile/app/(settings)/account.tsx
-#: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Weekly"
 msgstr "毎週"
 
@@ -19243,6 +19505,12 @@ msgstr "おかえりなさい"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Welcome to Rakazo"
 msgstr "Rakazoへようこそ"
+
+#. placeholder {0}: person.email
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/PagePeople.tsx
+msgid "What {0} can do"
+msgstr "{0}ができること"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "What about its memories?"
@@ -19260,6 +19528,11 @@ msgstr "Rakazoに最も手伝ってほしいことは何ですか？"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "What do you want me on first?"
 msgstr "まず何から取りかかりましょうか？"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "What everyone in this Space can do"
+msgstr "このスペースの全員ができること"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -19443,8 +19716,7 @@ msgstr "再表示"
 msgid "Won't do"
 msgstr "対応しない"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Work"
 msgstr "仕事"
 
@@ -19609,6 +19881,31 @@ msgstr "準備が整いました"
 msgid "You're not a server admin"
 msgstr "あなたはサーバー管理者ではありません"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "再びサインインしました。"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends in {days} days."
+msgstr "{name}のサインインはあと{days}日で終了します。"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends today."
+msgstr "{name}のサインインは本日終了します。"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends tomorrow."
+msgstr "{name}のサインインは明日終了します。"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "{name}のサインインの有効期限が切れました。"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19634,6 +19931,12 @@ msgstr "あなたの回答"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "お使いのAnthropic"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "App Storeのサブスクリプションは、App Storeで解約するまで課金が続きます。"
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"
@@ -19711,6 +20014,11 @@ msgstr "無料トライアルが始まりました"
 msgid "Your model provider"
 msgstr "お使いのモデルプロバイダー"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "モデルプロバイダーからサインアウトされました。引き続き使用するには、もう一度サインインしてください。"
+
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"
 msgstr "名前"
@@ -19781,6 +20089,21 @@ msgstr "録音は文字起こしのために送信され、再生するテキス
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Your session expired"
 msgstr "セッションの有効期限が切れました"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends in {days} days."
+msgstr "サインインはあと{days}日で終了します。"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends today."
+msgstr "サインインは本日終了します。"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends tomorrow."
+msgstr "サインインは明日終了します。"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx

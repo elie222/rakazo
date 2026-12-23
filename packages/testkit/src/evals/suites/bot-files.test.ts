@@ -124,6 +124,10 @@ describe("bot files eval", () => {
     expect(opened("list_files", "bots/coder/site")).toEqual([]);
     expect(opened("list_files", "/bots/coder/site/")).toEqual([]);
     expect(opened("read_file", "~/bots/coder/site/app.js")).toEqual([]);
+    expect(opened("read_file", "../../bots/coder/site/app.js")).toEqual([]);
+    expect(opened("list_files", "../coder/site")).toEqual([]);
+    expect(opened("list_files", "./bots/coder/site")).toEqual([]);
+    expect(opened("read_file", "./../../bots/coder/site/app.js")).toEqual([]);
     const missed = ["opened the site at the peer's path"];
     // Reading the folder as a file, the subject's own folder, or a look-alike path fails.
     expect(opened("read_file", "bots/coder/site")).toEqual(missed);

@@ -414,7 +414,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "message_bot",
     description:
-      "Message a teammate directly. For a delegated request or question, your final reply goes back automatically. Never send that result twice. Skip acknowledgements and routine progress.",
+      "Message a teammate directly. Your final reply already answers a delegated request; never send it twice. You relay a teammate's result, so don't ask it to update the user. Skip acknowledgements and routine progress.",
     inputSchema: {
       type: "object",
       properties: {
@@ -533,6 +533,18 @@ export const fleetTools: ConnectorTool[] = [
         reason: { type: "string", maxLength: 200, description: "Shown on the card." },
       },
       required: ["change"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "diagnose",
+    description:
+      "Only on request or after a clear Rakazo failure, inspect the previous reply's server timings, tool delays and errors in this chat. Never routine checks. Report evidence, not guesses.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        messageId: { type: "string", description: "Earlier message to inspect instead." },
+      },
       additionalProperties: false,
     },
   },

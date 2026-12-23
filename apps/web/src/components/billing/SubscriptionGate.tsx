@@ -121,9 +121,11 @@ export function SubscriptionGate({
   const latestRead = useRef(0);
   // Focus and visibility can fire together. Both must wait for the same provider sync
   // so a stale status read cannot win while the checkout webhook is still in flight.
-  const checkout = useRef<{ refresh?: Promise<BillingStatus> } | null>(null);
-  const onDesktopCheckout = () => {
-    checkout.current = {};
+  const checkout = useRef<{ monthlyAmountCents?: number; refresh?: Promise<BillingStatus> } | null>(
+    null,
+  );
+  const onDesktopCheckout = (monthlyAmountCents?: number) => {
+    checkout.current = { monthlyAmountCents };
   };
   useEffect(
     () => () => {
@@ -152,7 +154,20 @@ export function SubscriptionGate({
     statusRead
       .then((status) => {
         if (read !== latestRead.current) return;
-        if (status.access && checkout.current === pending) checkout.current = null;
+        const subscribed = status.state === "active" || status.state === "trialing";
+        if (
+          pending &&
+          checkout.current === pending &&
+          status.access &&
+          (pending.monthlyAmountCents === undefined
+            ? state.kind === "paywall" || subscribed
+            : subscribed &&
+              status.funding === "credits" &&
+              status.monthlyAmountCents === pending.monthlyAmountCents)
+        ) {
+          checkout.current = null;
+          if (plansOpen) setPlansOpen(false);
+        }
         setState(gateFor(status, client, spaceId));
       })
       .catch(() => {
@@ -184,6 +199,7 @@ export function SubscriptionGate({
     return (
       <Suspense fallback={fallback}>
         <PaywallPage
+          key={state.spaceId}
           onDesktopCheckout={onDesktopCheckout}
           status={state.status}
           client={state.client}
@@ -204,6 +220,7 @@ export function SubscriptionGate({
           >
             <Suspense fallback={fallback}>
               <PaywallPage
+                key={state.spaceId}
                 onDesktopCheckout={onDesktopCheckout}
                 status={state.status}
                 client={state.client}

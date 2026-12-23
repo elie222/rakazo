@@ -171,6 +171,17 @@ export type AgentContextStrategy = "current" | "retrieval" | "snapshots" | "cach
 export const DEFAULT_CONTEXT_STRATEGY: AgentContextStrategy = "retrieval";
 
 export interface AgentRunRequest {
+  onResponseStage?: (
+    stage:
+      | "context_ready"
+      | "model_request"
+      | "first_delta"
+      | "first_text"
+      | "runtime_done"
+      | "checkpoint_start"
+      | "checkpoint_done",
+  ) => void;
+  recordCodeMode?: (entry: import("@rakazo/contracts").CodeModeActivity) => Promise<void>;
   routineScript?: { code?: string; save: (code: string) => void };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
@@ -204,6 +215,8 @@ export interface AgentRunRequest {
    */
   promptSpeaker?: string;
   instructions: string;
+  /** Fingerprints of dynamic instructions for cache diagnostics. Never sent to the model. */
+  instructionDigests?: Record<string, string>;
   history: Array<{
     id?: string;
     createdAt?: string;
@@ -228,8 +241,8 @@ export interface AgentRunRequest {
      * wrote it replays the turn from it, so the request starts as the earlier one did.
      */
     transcript?: string;
-    /** Groups a stored reply with its own published progress and settled approval cards. */
-    turn?: { runId: string; kind: "reply" | "progress" | "approval" };
+    /** Groups a stored reply with its own progress, approvals and published tool outputs. */
+    turn?: { runId: string; kind: "reply" | "progress" | "approval" | "outbound" };
   }>;
   currentTurnImages?: AgentInputImage[];
   loadTurnMedia?: (

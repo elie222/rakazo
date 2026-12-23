@@ -9,7 +9,6 @@ import {
   ALLOW_ANY_SITE_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
-  connectionToolRuleValue,
   encodeLoginSecret,
   loginAnswerValue,
   normalizeOneTimeCode,
@@ -33,9 +32,10 @@ import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
 import {
   currentBatchStandingApproval,
-  saveStandingApproval,
+  saveStandingApprovals,
   storedBatchActions,
 } from "../bots/approval-settings.js";
+import { updateBotRecipients } from "../bots/bot-email-sends.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -371,7 +371,9 @@ async function commitAnswerRunInput(
       )
         return null;
     }
-    if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
+    if (pendingAsk.emailRecipients) {
+      if (approvalEffect.kind !== "send_email") return null;
+    } else if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
       if (run.userId !== input.answeredByUserId) return null;
       // A request to a site allows only that site. A batch allows its individual actions.
       const site = standingApprovalSite(approvalEffect, input.answer);
@@ -493,6 +495,9 @@ async function commitAnswerRunInput(
       // An expired card carries a result, so a later call may ask again: nobody denied it.
       data: {
         status: decided,
+        ...(pendingAsk.emailRecipients && decided === "approved"
+          ? { approvedEmailRecipients: pendingAsk.emailRecipients }
+          : {}),
         ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
       },
@@ -500,23 +505,20 @@ async function commitAnswerRunInput(
     // The run's waiting_input -> queued claim above already serializes answers to this card.
     if (answered.count !== 1)
       throw new ClientError("CONFLICT", "This request was already answered.");
+    if (pendingAsk.emailRecipients && approvalAnswer === "always") {
+      await updateBotRecipients(
+        tx,
+        { botId: run.botId, spaceId: input.spaceId, userId: run.userId },
+        pendingAsk.emailRecipients,
+        true,
+      );
+    }
     if (standingApproval) {
-      const { site, tools } = standingApproval;
-      // Saved where the member's confirmations apply in this Space: the account or its override.
-      for (const tool of site ? [site] : tools) {
-        const target =
-          typeof tool === "string"
-            ? { matchKind: site ? "site" : "tool", matchValue: tool }
-            : {
-                matchKind: "connection_tool",
-                matchValue: connectionToolRuleValue(tool),
-              };
-        await saveStandingApproval(
-          tx,
-          { userId: input.answeredByUserId, spaceId: input.spaceId },
-          target,
-        );
-      }
+      await saveStandingApprovals(
+        tx,
+        { userId: run.userId, spaceId: input.spaceId },
+        standingApproval,
+      );
     }
   } else if (dismissed) {
     // Nothing is stored. The bot's request_secret call returns the dismissal, and the resumed
@@ -659,6 +661,8 @@ export async function answerRunInput(
     });
   }
   await notifyRealtime(realtime, committed.threadId, committed.seq);
+  if (committed.approval?.effectKind === "send_email" && committed.approval.decision === "always")
+    await publishSpaceChange(realtime, input.spaceId, "mail");
   await publishSpaceChange(realtime, input.spaceId, "runs");
   return true;
 }

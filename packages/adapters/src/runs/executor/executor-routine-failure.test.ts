@@ -1201,6 +1201,10 @@ describe("reporting a failed run", () => {
     ["a provider outage that outlasted its retries", overloaded()],
     ["a rejected model key", new ModelAccountError('401: {"message":"Invalid API-key provided."}')],
     ["the computer provider's rate limit", new SandboxRateLimitError()],
+    [
+      "the user's own unpaid provider account",
+      new SandboxProviderAccountError({ ownAccount: true }),
+    ],
   ])("logs %s as a warning, not an error report", async (_label, error) => {
     expect(await failedRunLog(error)).toEqual([
       expect.objectContaining({ level: "warn", "run.failure": error.name, reason: error.message }),

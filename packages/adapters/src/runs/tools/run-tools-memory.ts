@@ -14,9 +14,11 @@ import {
   createMemorySuggestion,
   isPrivateBot,
   isSpaceOwner,
+  readCodeModeActivity,
   readHistory,
   searchHistory,
 } from "@rakazo/db";
+
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
@@ -78,7 +80,43 @@ export function withoutBlankFields(args: Record<string, unknown>): Record<string
 
 async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;
-  const { name, args } = call;
+  const { name } = call;
+  const args = withoutBlankFields(call.args);
+  if (name === "read_history" && args.scriptIndex !== undefined) {
+    if (
+      !ctx.source.myChatsAllowed ||
+      (args.threadId !== undefined && args.threadId !== run.threadId) ||
+      ctx.source.channelId ||
+      (await ctx.trust.receivedOutsideMessage()) ||
+      typeof args.messageId !== "string" ||
+      typeof args.scriptIndex !== "number" ||
+      !Number.isSafeInteger(args.scriptIndex) ||
+      args.scriptIndex < 0
+    )
+      return call.finish({ available: false });
+    const records = await readCodeModeActivity(deps.prisma, run, args.messageId, run.threadId);
+    const entry = records[args.scriptIndex];
+    if (!entry) return call.finish({ available: false, count: records.length });
+    const offset =
+      typeof args.sourceOffset === "number" && Number.isSafeInteger(args.sourceOffset)
+        ? Math.max(0, args.sourceOffset)
+        : 0;
+    const source = entry.source?.slice(offset, offset + 3000) ?? null;
+    await markReadOutsideContent(ctx);
+    return call.finish(
+      redactConnectorPayload(
+        {
+          untrusted: true,
+          codeModeInspection: true,
+          ...entry,
+          source,
+          count: records.length,
+          nextOffset: entry.source && offset + 3000 < entry.source.length ? offset + 3000 : null,
+        },
+        ctx.secrets,
+      ),
+    );
+  }
   // A search in this chat uses the grant too, to offer continuing in the user's other chats.
   const usesGrant =
     name === "search_history" ||
@@ -99,14 +137,13 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     searchAt: run.createdAt,
     ...(run.trigger === "routine" ? { ownerOnly: run.userId } : {}),
   };
-  const given = withoutBlankFields(args);
   let response: Awaited<ReturnType<typeof searchHistory | typeof readHistory>>;
   if (name === "search_history") {
-    const parsed = HistorySearchInputSchema.safeParse(given);
+    const parsed = HistorySearchInputSchema.safeParse(args);
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
     response = await searchHistory(deps.prisma, scope, parsed.data);
   } else {
-    const parsed = HistoryReadInputSchema.safeParse(given);
+    const parsed = HistoryReadInputSchema.safeParse(args);
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
     response = await readHistory(deps.prisma, scope, parsed.data);
   }

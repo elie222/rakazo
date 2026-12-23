@@ -26,6 +26,8 @@ export * from "./bots/group-handoff.js";
 export * from "./bots/teaching-session.js";
 export * from "./browser/browser-emulator.js";
 export * from "./browser/browser-provider-factory.js";
+export * from "./browser/browser-sync-hydrate.js";
+export * from "./browser/browser-sync-store.js";
 export * from "./browser/browser-tools.js";
 export * from "./browser/fake-browser.js";
 export * from "./browser/page-browser-session.js";
@@ -65,6 +67,7 @@ export type {
   SettingsComputerProvider,
 } from "./computers/computer-provider-descriptor.js";
 export * from "./computers/computer-provider-registry.js";
+export { needsOriginalDisk } from "./computers/computer-recovery.js";
 export * from "./computers/computer-update.js";
 export * from "./computers/computer-wake.js";
 export * from "./computers/computer-workspace.js";
@@ -212,6 +215,7 @@ export * from "./models/model-roles.js";
 export * from "./models/model-secret.js";
 export * from "./models/model-selection.js";
 export * from "./models/model-settings.js";
+export * from "./models/model-sign-in-expiry-notice.js";
 export * from "./models/model-vision.js";
 export { MODEL_CANNOT_SEE_MESSAGE } from "./models/model-vision.prompt.js";
 export { dispatcherFetch } from "./network/undici-fetch.js";
@@ -234,6 +238,8 @@ export {
   PhoneCallService,
 } from "./phone-calls/phone-call-service.js";
 export { configuredPhoneCalls } from "./phone-calls/telephony-provider.js";
+export { AppStoreBillingProvider } from "./providers/billing/app-store/app-store-billing.js";
+export { AppStoreEmulator } from "./providers/billing/app-store/app-store-emulator.js";
 export { configuredBillingProviders } from "./providers/billing/configured.js";
 export { GooglePlayBillingProvider } from "./providers/billing/google-play/google-play-billing.js";
 export { GooglePlayEmulator } from "./providers/billing/google-play/google-play-emulator.js";

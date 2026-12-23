@@ -4,14 +4,20 @@ import { join } from "node:path";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { AdapterContext, ComputerRef, JobPublisher, PortableFile } from "@rakazo/adapter-kit";
-import { SandboxDamagedError, SandboxRateLimitError } from "@rakazo/adapter-kit";
 import {
+  SandboxDamagedError,
+  SandboxRateLimitError,
+  WorkspaceTooLargeError,
+} from "@rakazo/adapter-kit";
+import {
+  ComputerRecoveryRequiredError,
   createIdleComputerSweeper,
   FakeSandboxProvider,
   LocalAgentHomeStore,
   provisionComputer,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -136,9 +142,23 @@ describePostgres("computer stop (PostgreSQL)", () => {
     let afterRead: (() => Promise<unknown>) | undefined;
     // Runs once, right after force restart records the provider-confirmed stop.
     let afterStoppedWrite: (() => Promise<void>) | undefined;
+    let onWakeLeaseRead: (() => void) | undefined;
     const reading = new Proxy(prisma, {
       get(target, key) {
         const value = Reflect.get(target, key);
+        if (key === "computerExecutionLease") {
+          return {
+            ...value,
+            findUnique: async (
+              ...args: Parameters<typeof prisma.computerExecutionLease.findUnique>
+            ) => {
+              const row = await prisma.computerExecutionLease.findUnique(...args);
+              if (row?.runId.startsWith("boot:") && row.expiresAt.getTime() > Date.now())
+                onWakeLeaseRead?.();
+              return row;
+            },
+          };
+        }
         if (key === "bot") {
           return new Proxy(value, {
             get(bots, method) {
@@ -229,6 +249,25 @@ describePostgres("computer stop (PostgreSQL)", () => {
       jobs,
       stop,
       restart,
+      waitForWakeLeaseRead: () => {
+        const read = deferred();
+        onWakeLeaseRead = read.resolve;
+        return read.promise;
+      },
+      wake: async () =>
+        (
+          await restartHandler.handle(computerRequest("boot", { botId: bot.id }), {
+            prefix: "/rpc",
+            context: { actor },
+          })
+        ).response?.status,
+      screenUrl: async () =>
+        (
+          await restartHandler.handle(computerRequest("screenUrl", { botId: bot.id }), {
+            prefix: "/rpc",
+            context: { actor },
+          })
+        ).response?.status,
       boot,
       staleRead,
       afterStopped,
@@ -360,6 +399,67 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: "running",
     });
+  });
+
+  it.each([
+    { backup: "no backup", saved: false, start: "needs recovery" },
+    { backup: "a backup", saved: true, start: "succeeds" },
+    { backup: "an outdated backup", saved: true, unsaved: true, start: "needs recovery" },
+  ])("stops a lost computer with $backup, and the next start $start", async (row) => {
+    const { computer, sandbox, stop, boot, staleRead } = await runningComputer();
+    const stored = () => system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    if (row.saved) {
+      expect(await stop()).toBe(200);
+      await boot();
+    }
+    const { providerRef } = await stored();
+    sandbox.boxes.delete(providerRef!);
+    sandbox.saveError = Object.assign(new Error("gone"), { name: "SandboxNotFoundError" });
+    if (row.unsaved) {
+      // A later save fails once Stop has read the computer.
+      staleRead(() =>
+        system.computer.update({
+          where: { id: computer.id },
+          data: { homeBackupPendingAt: new Date() },
+        }),
+      );
+    }
+
+    expect(await stop()).toBe(200);
+
+    const recovers = row.start === "needs recovery";
+    expect(await stored()).toMatchObject({
+      state: "stopped",
+      providerRef: recovers ? providerRef : null,
+    });
+    if (recovers) await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
+    else await boot();
+  });
+
+  it("needs recovery when a backup is refused while a screen waits on a lost computer", async () => {
+    const { computer, sandbox, stop, boot, screenUrl } = await runningComputer();
+    const stored = () => system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(await stop()).toBe(200);
+    await boot();
+    const { providerRef } = await stored();
+    const connecting = deferred();
+    const answer = deferred();
+    vi.spyOn(sandbox, "connectScreen").mockImplementation(async () => {
+      connecting.resolve();
+      await answer.promise;
+      throw Object.assign(new Error("gone"), { name: "SandboxNotFoundError" });
+    });
+    const opened = screenUrl();
+    await connecting.promise;
+    sandbox.saveError = new WorkspaceTooLargeError("bytes");
+    expect(await stop()).toBe(500);
+    expect((await stored()).state).toBe("running");
+    sandbox.boxes.delete(providerRef!);
+    answer.resolve();
+    expect(await opened).toBe(200);
+
+    expect(await stored()).toMatchObject({ state: "stopped", providerRef });
+    await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
   });
 
   it.each([
@@ -567,6 +667,23 @@ describePostgres("computer stop (PostgreSQL)", () => {
         where: { computerId_botId: { computerId: computer.id, botId: bot.id } },
       }),
     ).toMatchObject({ runId: run.id, fence: 1 });
+  });
+
+  it("answers two overlapping manual wakes with one provision", async () => {
+    const { stop, sandbox, wake, waitForWakeLeaseRead } = await runningComputer();
+    expect(await stop()).toBe(200);
+    const started = deferred();
+    const provision = sandbox.provision.bind(sandbox);
+    const starts = vi.spyOn(sandbox, "provision").mockImplementation(async (...args) => {
+      const leaseRead = waitForWakeLeaseRead();
+      started.resolve();
+      await leaseRead;
+      return provision(...args);
+    });
+    const first = wake();
+    await started.promise;
+    expect(await Promise.all([first, wake()])).toEqual([200, 200]);
+    expect(starts).toHaveBeenCalledOnce();
   });
 
   it.each(["manual", "other bot"] as const)(

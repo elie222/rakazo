@@ -59,6 +59,24 @@ describe("installSkillOnComputer", () => {
     expect(await fresh.read(".skills/market-pulse-706ec946/scripts/pulse.py")).toContain("print");
   });
 
+  it("restores the previous version after an interrupted update", async () => {
+    const { ctx, writeFile, read, sandbox } = await setup("private");
+    const folder = skillFolder(skill);
+    await installSkillOnComputer(ctx, call, skill);
+    writeFile.mockRestore();
+    const write = sandbox.writeFile.bind(sandbox);
+    const fail = vi.spyOn(sandbox, "writeFile").mockImplementation(async (...args) => {
+      await write(...args);
+      if (args[1].path.endsWith("/SKILL.md")) throw new Error("interrupted");
+    });
+    await expect(
+      installSkillOnComputer(ctx, call, { ...skill, content: "updated" }),
+    ).rejects.toThrow("interrupted");
+    fail.mockRestore();
+    await installSkillOnComputer(ctx, call, skill);
+    expect(await read(folder + "/SKILL.md")).toBe(skill.content);
+  });
+
   it("names the folder safely and keeps skills with alike names apart", () => {
     expect(skillFolder({ id: "a", name: "../Evil Skill!" })).toMatch(
       /^\.skills\/evil-skill-[0-9a-f]{8}$/,

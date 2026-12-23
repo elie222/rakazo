@@ -13,8 +13,9 @@ import { LoadingIndicator } from "../../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../../lib/api/roster-signals";
 import { errorText } from "../../../lib/api/user-error";
 import { mobileTokens } from "../../../lib/appearance/appearance";
+import { useTemplateSave } from "../../../lib/bot-templates/use-template-save";
 import { native, useThemedStyles } from "../../../lib/native/native";
-import { formRead, refreshRpcQueries, rpcQuery, useSave } from "../../../lib/query/query";
+import { formRead, refreshRpcQueries, rpcQuery } from "../../../lib/query/query";
 import { useScreenQuery } from "../../../lib/query/screen-query";
 
 /** Asks this server's admins to list a bot in Bot templates. Only its configuration is shared. */
@@ -53,23 +54,10 @@ function ShareForm({ botId, sharing }: { botId: string; sharing: BotTemplateShar
   const { fingerprint, latest, listed } = sharing;
   const [summary, setSummary] = useState(latest?.template.summary ?? "");
   const [closing, setClosing] = useState(false);
-  const stale = [rpcQuery("bots/templateSharing", { botId }).queryKey];
-  const share = useSave({
-    save: (text: string, send) => send("bots/shareTemplate", { botId, fingerprint, summary: text }),
-    stale,
-    // The bot may have changed since it was shown; read what it shares now before sending again.
-    onFailed: () => void refreshRpcQueries("bots/templateSharing"),
-    onSaved: () => setClosing(true),
-    closesScreen: true,
-  });
-  const stop = useSave({
-    save: (id: string, send) => send("bots/unshareTemplate", { botId: id }),
-    stale,
-    onSaved: () => setClosing(true),
-    closesScreen: true,
-  });
-  const busy = share.pending || stop.pending || closing;
-  const error = share.error ?? stop.error;
+  const { pending, sending, error, submit, stop } = useTemplateSave(botId, fingerprint, () =>
+    setClosing(true),
+  );
+  const busy = pending || closing;
 
   useEffect(() => {
     if (closing) router.back();
@@ -108,16 +96,16 @@ function ShareForm({ botId, sharing }: { botId: string; sharing: BotTemplateShar
       ) : null}
       <NativeActionButton
         label={t`Send for review`}
-        busy={share.pending}
+        busy={sending}
         disabled={busy || !summary.trim()}
-        onPress={() => share.run(summary)}
+        onPress={() => submit(summary)}
       />
       {latest || listed ? (
         <NativeActionButton
           fill={false}
           label={t`Stop sharing`}
           disabled={busy}
-          onPress={() => stop.run(botId)}
+          onPress={stop}
           prominence="destructive"
         />
       ) : null}

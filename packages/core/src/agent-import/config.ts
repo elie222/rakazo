@@ -232,6 +232,8 @@ function projectConfig(
         ...strings(model, ["default", "model", "provider"]),
         ...(keepModelKey ? keyEntry(model, "api_key", "base_url") : {}),
       },
+      // The zone Hermes runs jobs in when a job names none.
+      ...strings(config, ["timezone"]),
       ...(providers.length ? { providers: Object.fromEntries(providers) } : {}),
       ...(custom.length ? { custom_providers: custom } : {}),
       mcp_servers: mcpServers(config.mcp_servers),

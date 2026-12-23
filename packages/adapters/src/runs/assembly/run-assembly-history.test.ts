@@ -1,4 +1,6 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
 import { readThreadHistory } from "./run-assembly-history.js";
 
 type ReadHistoryInput = Parameters<typeof readThreadHistory>;
@@ -120,20 +122,26 @@ describe("routine history alongside chat", () => {
   });
 });
 
-function chatMessage(seq: number, role: "user" | "bot", runId: string | null = null) {
+function chatMessage(
+  seq: number,
+  role: "user" | "bot",
+  runId: string | null = null,
+  blocks: MessageBlock[] = [{ kind: "text", text: `Message ${seq}` }],
+) {
   return {
     id: `message-${seq}`,
     seq,
     role,
     runId,
-    blocks: [{ kind: "text", text: `Message ${seq}` }],
+    blocks,
     steeringMessages: [],
   };
 }
 
 async function conversationHistory(
-  messages: ReturnType<typeof chatMessage>[],
+  messages: Array<ReturnType<typeof chatMessage> & { toolHistory?: string }>,
   options: {
+    replaysToolHistory?: boolean;
     externalConversationId?: string | null;
     sourceMessageId?: string;
     storedSourceSeq?: number;
@@ -175,7 +183,7 @@ async function conversationHistory(
         bot: { id: "bot" },
         conversationRun: options.helperWake ? request : run,
         historyReach: "all",
-        replaysToolHistory: false,
+        replaysToolHistory: options.replaysToolHistory ?? false,
         messages: [...messages].reverse(),
         thread: {
           id: "thread",
@@ -191,6 +199,85 @@ async function conversationHistory(
   );
   return compactedHistory;
 }
+
+it.each([
+  { kind: "bot_message_sent", toBotId: "peer", toBotName: "Planner", text: "Update?" },
+  { kind: "page", pageId: "page", version: 3, title: "Plan" },
+  { kind: "child_bot", botId: "child", name: "Writer", status: "created" },
+  {
+    kind: "ask",
+    text: "Settings updated",
+    status: "answered",
+    settingsUpdate: { botId: "bot", before: {}, after: {} },
+  },
+  { kind: "file", artifactId: "notes", name: "notes.txt", mimeType: "text/plain", size: 20 },
+  { kind: "image", artifactId: "picture", name: "plan.png", mimeType: "image/png" },
+  {
+    kind: "mcp_approval",
+    name: "Files",
+    serverId: "files",
+    transport: "stdio",
+    endpoint: null,
+    needsOAuth: false,
+    status: "pending",
+  },
+] satisfies MessageBlock[])(
+  "keeps a tool exchange across its own $kind but not another run's",
+  async (block) => {
+    const sent = [
+      { role: "user", content: "Ask for an update." },
+      {
+        role: "assistant",
+        content: [
+          { type: "toolCall", id: "send", name: "message_bot", arguments: { message: "Update?" } },
+        ],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "send",
+        toolName: "message_bot",
+        content: [{ type: "text", text: "Delivered" }],
+      },
+    ];
+    const transcript = JSON.stringify({
+      version: 1,
+      represents: ["message-1"],
+      prompt: { at: 0, id: "message-1" },
+      messages: [...sent, { role: "assistant", content: [{ type: "text", text: "Done." }] }],
+    });
+    const replay = async (runId: string) => {
+      const { history } = await conversationHistory(
+        [
+          chatMessage(1, "user"),
+          chatMessage(2, "bot", runId, [block]),
+          {
+            ...chatMessage(3, "bot", "run-1"),
+            toolHistory: JSON.stringify({ steps: [], transcript }),
+          },
+        ],
+        { externalConversationId: null, replaysToolHistory: true },
+      );
+      return toHistory(history, "", undefined, new Set(["message_bot"]));
+    };
+    const own = await replay("run-1");
+    expect(own.slice(0, sent.length)).toMatchObject(sent);
+    const other = await replay("run-2");
+    if (block.kind !== "mcp_approval" && block.kind !== "child_bot") {
+      const marker = {
+        bot_message_sent: "[to Planner] Update?",
+        page: "[page: Plan (pageId page, version 3)]",
+        ask: "Settings updated",
+        file: "notes.txt",
+        image: "plan.png",
+      }[block.kind];
+      expect(JSON.stringify(own.at(-1)?.content)).toContain(marker);
+      expect(JSON.stringify(other)).toContain(marker);
+    } else {
+      expect(own.at(-1)?.content).toEqual([{ type: "text", text: "Done." }]);
+    }
+    expect(other.some((m) => m.role === "toolResult")).toBe(false);
+  },
+);
 
 describe("team-chat conversation history", () => {
   // 1 earlier message, 2 this run's request, 3 a later message's transcript copy, 4 the request

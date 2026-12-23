@@ -345,7 +345,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     const sent = await submit();
     expect(sent.runId).not.toBe(run.id);
     expect(await system.steeringMessage.count({ where: { runId: run.id } })).toBe(0);
-    await wait(sent.runId);
+    await wait(sent.runId!);
     enqueue.mockClear();
     expect((await submit()).runId).toBe(sent.runId);
     expect(release).not.toHaveBeenCalled();

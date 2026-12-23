@@ -36,6 +36,11 @@ utterance's `onError` and clears its callbacks. Drop once expo-speech reports a
 rejected `speak` through `onError` itself — check a speak with an unknown voice
 identifier calls `onError`.
 
+On Android, the voice list includes voices whose data was never downloaded and
+does not say which. The patch adds `installed` to each voice. It changes Kotlin,
+so `apps/mobile/package.json` builds expo-speech from source instead of using
+its prebuilt AAR. Drop both once expo-speech reports whether a voice is installed.
+
 ## `expo-sharing@58.0.23.patch`
 
 Mobile share picker: dismissing the sheet cleared every staged file in the app
@@ -103,3 +108,13 @@ for object-storage uploads. Drop when the SDK version supports tar 8.
 Tar 8 extracts from an input or a file. Save the downloaded headers to a temporary
 file while calculating their checksum, extract the file, and remove it before
 installing the headers. Drop when node-gyp supports tar 8.
+
+## `zod@4.6.7.patch`
+
+MCP tool arguments: `z.fromJSONSchema` compiled `pattern` and `patternProperties`
+without the `u` flag, so `\p{L}` or an emoji class meant literal characters and
+valid arguments for a Zod-based server's tool were refused. The patch compiles
+each pattern with `u`, as JSON Schema specifies, and falls back to no flags for
+sources only valid without it (`[\w-.]`). Upstream colinhacks/zod#6751. Drop once
+Zod compiles Unicode patterns itself — check that a `^\p{L}+$` pattern accepts
+`José`.

@@ -91,6 +91,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   passkeyAppleAppIds: string[];
   /** SHA-256 signing certificate fingerprints of Android apps that may use this domain's passkeys. */
   passkeyAndroidCertFingerprints: string[];
+  /** Application ID of the Android app those certificates sign. */
+  passkeyAndroidPackage: string;
   privacyPolicyUrl?: string;
   apiUrl: string;
   /** The public origin outside services post webhooks to, when an ingress provider publishes one. */
@@ -115,6 +117,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   userDeviceForwardOrigin?: string;
   /** COMPUTER_SETTINGS_ENABLED=true lets Settings choose where computers run. Default off. */
   computerSettingsEnabled: boolean;
+  /** BROWSER_SYNC_ENABLED=true enables Chrome session sync for self-hosted/private installs. Default off. */
+  browserSyncEnabled: boolean;
   /** Operator menu links that frame a same-origin page (RAKAZO_NAV_LINKS). */
   navLinks?: NavLink[];
   /** Verified accounts that review plugin submissions, add stdio MCP servers, and grant access
@@ -160,6 +164,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   composioApiKey: string | undefined;
   /** Optional integrations.sh-compatible catalog base URL. */
   integrationsCatalogUrl: string | undefined;
+  /** PLUGIN_REGISTRIES_ENABLED=false stops reading the public plugin registries. Default on. */
+  pluginRegistriesEnabled?: boolean;
   pluginShareCardsUrl: string | undefined;
   pipedreamClientId: string | undefined;
   pipedreamClientSecret: string | undefined;
@@ -178,6 +184,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   inboundEmail?: { domain: string; secret: string };
   /** Billing turns on only when all three are set; self-hosted installs leave them unset. */
   storeBillingConfig?: string;
+  appStoreBillingConfig?: string;
   stripeSecretKey: string | undefined;
   stripeWebhookSecret: string | undefined;
   stripePriceId: string | undefined;
@@ -208,6 +215,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   mcpOAuthDefaultClients: McpOAuthDefaultClients;
   port: number;
   gitSha: string | undefined;
+  /** RELEASE_CHECK_ENABLED=false stops asking GitHub how far behind this build is. Default on. */
+  releaseCheckEnabled: boolean;
   /** Oldest client build per kind the API still serves (RAKAZO_MIN_CLIENT_BUILD). */
   minimumClientBuilds?: MinimumClientBuilds;
   /** Browser error reporting, served to the web app at runtime. The DSN is public by design. */
@@ -395,6 +404,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     extraAuthOrigins: parseExtraAuthOrigins(source.RAKAZO_EXTRA_AUTH_ORIGINS),
     passkeyAppleAppIds: list(source.PASSKEY_APPLE_APP_IDS),
     passkeyAndroidCertFingerprints: androidCertFingerprints(source.PASSKEY_ANDROID_CERT_SHA256),
+    passkeyAndroidPackage: androidPackage(source.PASSKEY_ANDROID_PACKAGE),
     privacyPolicyUrl: optional(source.PRIVACY_POLICY_URL),
     ...messagingEnvFromProcess(source),
     apiUrl: source.API_URL ?? "http://127.0.0.1:3100",
@@ -417,6 +427,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     userDevicesEnabled: parseEnvFlag("USER_DEVICES_ENABLED", source.USER_DEVICES_ENABLED, true),
     userDeviceForwardOrigin: userDeviceForwardOrigin(source.USER_DEVICE_FORWARD_ORIGIN),
     computerSettingsEnabled: source.COMPUTER_SETTINGS_ENABLED === "true",
+    browserSyncEnabled: source.BROWSER_SYNC_ENABLED === "true",
     navLinks: parseNavLinks(source.RAKAZO_NAV_LINKS),
     adminEmails: list(source.RAKAZO_ADMIN_EMAILS).map((email) => email.toLowerCase()),
     creditCodes: parseCreditCodes(source.CREDIT_CODES),
@@ -465,6 +476,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     },
     composioApiKey: source.COMPOSIO_API_KEY,
     integrationsCatalogUrl: optional(source.INTEGRATIONS_CATALOG_URL),
+    pluginRegistriesEnabled: parseEnvFlag(
+      "PLUGIN_REGISTRIES_ENABLED",
+      source.PLUGIN_REGISTRIES_ENABLED,
+      true,
+    ),
     pluginShareCardsUrl: optional(source.PLUGIN_SHARE_CARDS_URL),
     pipedreamClientId: optional(source.PIPEDREAM_CLIENT_ID),
     pipedreamClientSecret: optional(source.PIPEDREAM_CLIENT_SECRET),
@@ -482,6 +498,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     emailReplyTo: optional(source.EMAIL_REPLY_TO),
     inboundEmail: inboundEmailFromEnv(source),
     storeBillingConfig: optional(source.STORE_BILLING_CONFIG),
+    appStoreBillingConfig: optional(source.APP_STORE_BILLING_CONFIG),
     stripeSecretKey: optional(source.STRIPE_SECRET_KEY),
     stripeWebhookSecret: optional(source.STRIPE_WEBHOOK_SECRET),
     stripePriceId: optional(source.STRIPE_PRICE_ID),
@@ -508,6 +525,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     mcpOAuthDefaultClients: parseMcpOAuthDefaultClients(source.MCP_OAUTH_DEFAULT_CLIENTS),
     port: Number(source.API_PORT ?? 3100),
     gitSha: optional(source.GIT_SHA) ?? optional(source.RAKAZO_GIT_SHA),
+    releaseCheckEnabled: parseEnvFlag("RELEASE_CHECK_ENABLED", source.RELEASE_CHECK_ENABLED, true),
     minimumClientBuilds: parseMinimumClientBuilds(source.RAKAZO_MIN_CLIENT_BUILD),
     browserMonitoring: browserMonitoringFromEnv(source),
     crispWebsiteId: parseCrispWebsiteId(source.CRISP_WEBSITE_ID),
@@ -631,6 +649,14 @@ function androidCertFingerprints(value: string | undefined): string[] {
     }
     return hex.toUpperCase().match(/../g)!.join(":");
   });
+}
+
+function androidPackage(value: string | undefined): string {
+  const name = optional(value) ?? "com.rakazo.app";
+  if (!/^[a-z]\w*(\.[a-z]\w*)+$/i.test(name)) {
+    throw new Error("PASSKEY_ANDROID_PACKAGE must be an Android application ID");
+  }
+  return name;
 }
 
 function demoAccountFromEnv(source: NodeJS.ProcessEnv) {

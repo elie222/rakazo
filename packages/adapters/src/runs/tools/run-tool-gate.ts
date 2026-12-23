@@ -91,6 +91,7 @@ import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
 import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
+import { emailApprovalPreview } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
@@ -693,7 +694,12 @@ export async function gateToolCall(
     passedByReview = judged.decision === "allow";
   };
 
-  if (applied && plan === "judge") {
+  const emailPreview =
+    name === "send_email" && applied?.effect.status === "intended"
+      ? await emailApprovalPreview(ctx, args)
+      : undefined;
+  if (emailPreview) gateDecision = "ask";
+  else if (applied && plan === "judge") {
     if (!applied.duplicate) {
       await runAutoReview();
     } else {
@@ -730,6 +736,7 @@ export async function gateToolCall(
     spend: spends,
   });
   const card = {
+    ...(emailPreview ? { emailPreview } : {}),
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
@@ -974,9 +981,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
       ),
     ],
   });
-  // pauseRunForInput returning false after a successful renew means the run row no
-  // longer matches this worker. Exiting via pauseForApproval() would leave the run
-  // stuck in "running" with no ask card — fail instead so the user can retry.
+  // Lost the lease. Pausing without a card would strand the run.
   if (!paused) {
     throw new Error("Could not pause this run for approval; try sending again.");
   }

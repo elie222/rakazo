@@ -31,6 +31,8 @@ describe("parseVaultCsv", () => {
       "url,username,password,extra,name,grouping,fav\nhttps://example.com/login,alice@example.com,fake-pass-1,,Example,,0",
       '"Title","Website","Username","Password","Notes"\n"Example","https://example.com/login","alice@example.com","fake-pass-1",""',
       "Title,URL,Username,Password,Notes,OTPAuth\nExample,https://example.com/login,alice@example.com,fake-pass-1,,",
+      "Name,Url,MatchUrl,Login,Pwd,Note,Folder,RfFieldsV2\nExample,https://example.com/login,https://example.com/,alice@example.com,fake-pass-1,,/Work,",
+      "domain,email,username,password,label\nexample.com,alice@example.com,,fake-pass-1,Example",
     ];
     for (const csv of layouts) {
       expect(parseVaultCsv(csv), csv.split("\n")[0]).toEqual({

@@ -14,6 +14,7 @@ export const ChatPreferencesPatchSchema = z.strictObject({
 export type ChatPreferencesPatch = z.infer<typeof ChatPreferencesPatchSchema>;
 
 export const AccountChatPreferencesSchema = ChatPreferencesSchema.extend({
+  shortReplies: z.boolean().optional(),
   unifiedInbox: z.boolean().optional(),
   // Older servers omit this field, so clients can hide the unsupported switch.
   notificationSounds: z.boolean().optional(),
@@ -22,6 +23,7 @@ export const AccountChatPreferencesSchema = ChatPreferencesSchema.extend({
 });
 
 export const AccountChatPreferencesPatchSchema = ChatPreferencesPatchSchema.extend({
+  shortReplies: z.boolean().optional(),
   unifiedInbox: z.boolean().optional(),
   notificationSounds: z.boolean().optional(),
   openLinksWithoutPrompt: z.boolean().optional(),

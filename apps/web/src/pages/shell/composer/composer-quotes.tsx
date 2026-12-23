@@ -64,7 +64,7 @@ function Citation({
   function cancel() {
     setOpen(false);
     if (saved === null) remove();
-    else actions.comment(index, saved);
+    else if (saved !== (quote.comment ?? "")) actions.comment(index, saved);
     onSave();
   }
   function finish(send: boolean) {
@@ -118,12 +118,14 @@ function Citation({
             data-testid="quote-comment"
             value={quote.comment ?? ""}
             maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
-            placeholder={t`Add an optional comment…`}
             aria-label={t`Comment on: ${excerpt}`}
             dir="auto"
             onChange={(event) => actions.comment(index, event.target.value)}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                if (event.key === "Escape") event.stopPropagation();
+                return;
+              }
               if (event.key === "Escape") {
                 event.preventDefault();
                 event.stopPropagation();

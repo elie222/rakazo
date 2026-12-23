@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import { t } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 import type { ComputerStatus } from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
 
@@ -19,28 +19,31 @@ export function computerPreviewPlaceholder(
 }
 
 export function backupLimitNotice(limit: NonNullable<ComputerStatus["backupLimit"]>) {
-  const locale = i18n.locale || "en";
-  const format = (n: number) =>
-    limit.unit === "bytes" ? formatFileSize(n, locale, "limit") : n.toLocaleString(locale);
-  const maximum = limit.maximum === undefined ? undefined : format(limit.maximum);
-  const selected = limit.selected === undefined ? undefined : format(limit.selected);
-  const reason = !maximum
-    ? limit.unit === "files"
-      ? t`Backup skipped. Reduce the number of files in the workspace.`
-      : t`Backup skipped. Check for large files in the workspace.`
-    : limit.unit === "files"
-      ? t`Backup skipped. Reduce the workspace to ${maximum} files or fewer.`
-      : t`Backup skipped. Reduce the workspace to ${maximum} or less.`;
-  const size =
-    selected && selected !== maximum
-      ? limit.unit === "files"
-        ? t`${selected} files selected`
-        : t`${selected} selected`
-      : undefined;
-  const date =
-    limit.lastSavedAt &&
-    new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-      new Date(limit.lastSavedAt),
-    );
-  return { reason, detail: [size, date && t`Last saved ${date}`].filter(Boolean).join(" · ") };
+  const { maximum, selected, unit } = limit;
+  const excess = maximum !== undefined && selected !== undefined ? selected - maximum : 0;
+  const archives = limit.groups?.find((group) => group.kind === "archives");
+  const start =
+    archives && excess > 0 && archives[unit] >= excess
+      ? t`Start with old archives. Back them up elsewhere before removing them.`
+      : t`Ask your bot to find files to move. Save a copy elsewhere first.`;
+  if (unit === "files") {
+    return {
+      summary:
+        excess > 0
+          ? plural(excess, {
+              one: "Backup skipped. Move at least # file out of the workspace.",
+              other: "Backup skipped. Move at least # files out of the workspace.",
+            })
+          : t`Backup skipped. Too many files.`,
+      start,
+    };
+  }
+  const size = formatFileSize(excess, i18n.locale || "en", "minimum").replace(" ", "\u00a0");
+  return {
+    summary:
+      excess > 0
+        ? t`Backup skipped. Move at least ${size} out of the workspace.`
+        : t`Backup skipped. Check for large files.`,
+    start,
+  };
 }

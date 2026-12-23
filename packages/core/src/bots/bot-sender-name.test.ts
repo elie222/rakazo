@@ -19,6 +19,12 @@ describe("shouldShowBotSenderName", () => {
     ).toBe(true);
   });
 
+  it("shows the bot's name once someone else has written in its chat", () => {
+    expect(
+      shouldShowBotSenderName({ isGroup: false, hasOtherPeople: true, speakerBotIds: ["bot-a"] }),
+    ).toBe(true);
+  });
+
   it("shows names in groups regardless of loaded speakers", () => {
     expect(shouldShowBotSenderName({ isGroup: true, speakerBotIds: [] })).toBe(true);
   });

@@ -226,6 +226,7 @@ export async function sendBotEmailCore(
     /** An HTML alternative to text, already redacted by the caller. */
     html?: string;
     inReplyToMessageId?: string;
+    approvedRecipients?: string[] | undefined;
     idempotencyKey?: string;
     secrets?: readonly string[];
   },
@@ -290,18 +291,7 @@ export async function sendBotEmailCore(
     return { ok: false, code: "reply_not_found", message: "No email with that id in your inbox." };
   }
 
-  const rawSubject =
-    input.subject?.trim() ||
-    (original
-      ? /^re:/i.test(original.subject)
-        ? original.subject
-        : `Re: ${original.subject}`
-      : "");
-  const redactedSubject =
-    input.secrets && input.secrets.length > 0
-      ? redactSecrets(rawSubject, input.secrets)
-      : rawSubject;
-  const subject = redactedSubject.replace(/[\r\n]+/g, " ").slice(0, BOT_EMAIL_SUBJECT_MAX_CHARS);
+  const subject = botEmailSubject(input.subject, original, input.secrets);
   if (!subject) {
     return { ok: false, code: "missing_subject", message: "Give the email a subject." };
   }
@@ -329,20 +319,13 @@ export async function sendBotEmailCore(
     }
   }
 
-  // Only a recent, authenticated incoming message authorizes a reply recipient.
-  const verifiedReplySender =
-    original?.verified &&
-    !original.sent &&
-    original.receivedAt.getTime() >= Date.now() - 30 * 24 * 60 * 60 * 1000 &&
-    original.fromAddress.split("@").at(-1)?.toLowerCase() !== domain.toLowerCase()
-      ? original.fromAddress
-      : undefined;
-
+  const verifiedReplySender = botReplySender(original, domain);
   const reserved = await reserveBotEmailSend(deps.prisma, {
     userId: input.bot.userId,
     botId: input.bot.id,
     recipients: [...input.to, ...cc],
     verifiedReplySender,
+    approvedRecipients: input.approvedRecipients,
   });
   if (typeof reserved === "string") {
     const errors: Record<typeof reserved, string> = {
@@ -351,11 +334,18 @@ export async function sendBotEmailCore(
         "This email has more recipients than your account's allowance. Send to fewer recipients.",
       disabled: "Email sending is paused for this account.",
       unverified: "Verify your account email before sending.",
-      recipient: "This recipient isn't approved for this account.",
     };
     return { ok: false, code: reserved, message: errors[reserved] };
   }
 
+  if ("blocked" in reserved)
+    return {
+      ok: false,
+      code: "recipient",
+      message: reserved.blocked
+        .map((address) => `${address} isn't approved for this bot.`)
+        .join(" "),
+    };
   const threadId = original ? effectiveThreadId(original) : rowId;
   const outboundMessageId = makeOutboundMessageId(rowId, domain);
   const replyTo = makeReplyToAddress(emailAddr.name, threadId, domain);
@@ -930,4 +920,34 @@ export class BotMailProvider implements MailProvider {
     const bot = await this.requireOwnedBot(actor, input.mailboxId);
     return deleteBotEmailMessagesCore(this.deps.prisma, bot.id, input.messageIds);
   }
+}
+
+export function botReplySender(
+  original: { verified: boolean; sent: boolean; receivedAt: Date; fromAddress: string } | null,
+  domain: string,
+) {
+  // Only a recent, authenticated incoming message authorizes a reply recipient.
+  return original?.verified &&
+    !original.sent &&
+    original.receivedAt.getTime() >= Date.now() - 30 * 24 * 60 * 60 * 1000 &&
+    original.fromAddress.split("@").at(-1)?.toLowerCase() !== domain.toLowerCase()
+    ? original.fromAddress
+    : undefined;
+}
+
+export function botEmailSubject(
+  subjectLine: string | undefined,
+  original: { subject: string } | null,
+  secrets?: readonly string[],
+) {
+  const rawSubject =
+    subjectLine?.trim() ||
+    (original
+      ? /^re:/i.test(original.subject)
+        ? original.subject
+        : `Re: ${original.subject}`
+      : "");
+  const redactedSubject =
+    secrets && secrets.length > 0 ? redactSecrets(rawSubject, secrets) : rawSubject;
+  return redactedSubject.replace(/[\r\n]+/g, " ").slice(0, BOT_EMAIL_SUBJECT_MAX_CHARS);
 }

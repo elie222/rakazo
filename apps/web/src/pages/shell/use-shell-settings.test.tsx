@@ -20,7 +20,7 @@ function Probe({ overrides }: { overrides: string[] }) {
     setSearchParams: vi.fn(),
     spaces: [],
     currentSpaceId: "space-1",
-    initialBotsLoaded: true,
+    rosterRefreshed: true,
     refreshActiveThread: () => Promise.resolve(),
   });
   return null;
@@ -46,4 +46,41 @@ it("keeps one openApprovalSettings across renders and still reads the latest sta
     section: "space",
     spaceId: "space-1",
   });
+});
+
+it("keeps a settings link missing from cache until the roster refreshes", async () => {
+  const space = (id: string) => ({
+    id,
+    name: id,
+    inboxOrganization: { id, name: id },
+    isDefault: false,
+    hasContent: false,
+    bots: [],
+    groups: [],
+    botSections: [],
+    externalConversations: [],
+  });
+  const home = space("home");
+  const work = space("work");
+  function LinkedSettings({ refreshed }: { refreshed: boolean }) {
+    settings = useShellSettings({
+      approvalOverrides: async () => [],
+      overlay: { kind: "settings", section: "general", spaceId: work.id },
+      setOverlay,
+      searchParams: new URLSearchParams(),
+      setSearchParams: vi.fn(),
+      spaces: refreshed ? [home, work] : [home],
+      currentSpaceId: home.id,
+      rosterRefreshed: refreshed,
+      refreshActiveThread: async () => undefined,
+    });
+    return null;
+  }
+
+  await act(() => root.render(<LinkedSettings refreshed={false} />));
+  expect(settings.settingsSpace).toBeNull();
+  expect(setOverlay).not.toHaveBeenCalled();
+  await act(() => root.render(<LinkedSettings refreshed />));
+  expect(settings.settingsSpace).toBe(work);
+  expect(setOverlay).not.toHaveBeenCalled();
 });

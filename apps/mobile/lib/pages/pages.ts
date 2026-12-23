@@ -217,6 +217,8 @@ export async function pageDocument(
     runRoutine?: boolean;
     /** The screen answers the page's live source reads. */
     live?: boolean;
+    /** The screen reads and changes the page's lists. */
+    lists?: boolean;
     review?: boolean;
     commentLabel?: string;
     reviewAnchor?: string;

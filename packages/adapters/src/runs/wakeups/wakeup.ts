@@ -7,6 +7,7 @@ import type {
   JobQueueOrder,
   JobTransaction,
   JobWorkerHost,
+  OnJobScheduled,
   QueuedAhead,
 } from "@rakazo/adapter-kit";
 import { jobDeferral, RetryJobLaterError } from "@rakazo/adapter-kit";
@@ -64,7 +65,7 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
     private readonly prisma?: RunLookup,
   ) {}
 
-  async enqueue(job: BackgroundJob): Promise<void> {
+  async enqueue(job: BackgroundJob, onScheduled?: OnJobScheduled): Promise<void> {
     const utils = await this.getUtils();
     // replace resets attempts and run_at. unsafe_dedupe leaves both, so an
     // exhausted row would stay queued forever. Dedupe only while attempts remain,
@@ -77,13 +78,31 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
       (await isInteractiveRun(this.prisma, job.payload.runId))
         ? INTERACTIVE_RUN_TASK
         : job.name;
-    await utils.addJob(task, wrapJobPayload(job.payload), {
+    const scheduled = await utils.addJob(task, wrapJobPayload(job.payload), {
       runAt: job.availableAt,
       jobKey: job.replaceKey,
       maxAttempts: job.maxAttempts,
       ...(job.queueName ? { queueName: job.queueName } : {}),
       ...(jobKeyMode ? { jobKeyMode } : {}),
     });
+    if (onScheduled && job.replaceKey && !job.keepExisting) {
+      // Graphile can reuse an id on replacement. Match the revision as well.
+      onScheduled(async (at) => {
+        const result = await utils.withPgClient((client) =>
+          client.query(
+            `update graphile_worker._private_jobs set run_at = $1
+             where id = $2 and revision = $3 and key = $4 and run_at > $1
+               and locked_at is null and attempts = 0`,
+            [at, scheduled.id, scheduled.revision, job.replaceKey],
+          ),
+        );
+        getLogger().info("job.advance", {
+          job: job.name,
+          advanced: result.rowCount === 1,
+          requestedMs: job.availableAt && job.availableAt.getTime() - at.getTime(),
+        });
+      });
+    }
     if (
       task === INTERACTIVE_RUN_TASK &&
       jobKeyMode === "unsafe_dedupe" &&

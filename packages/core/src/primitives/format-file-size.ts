@@ -6,7 +6,7 @@ export type FileSizeUnit = (typeof FILE_SIZE_UNITS)[number];
 export function fileSizeParts(
   bytes: number,
   locale?: string,
-  rounding?: "limit",
+  rounding?: "limit" | "minimum",
 ): { amount: string; unit: FileSizeUnit } | null {
   if (!Number.isFinite(bytes) || bytes < 0) return null;
   let value = bytes;
@@ -16,8 +16,9 @@ export function fileSizeParts(
     unit += 1;
   }
   if (unit === 0) return { amount: String(Math.round(value)), unit: "B" };
-  if (rounding === "limit") {
-    const threshold = Math.floor(value * 100) / 100;
+  if (rounding) {
+    const round = rounding === "minimum" ? Math.ceil : Math.floor;
+    const threshold = round(value * 100) / 100;
     return {
       amount: locale
         ? threshold.toLocaleString(locale, { maximumFractionDigits: 2, useGrouping: false })
@@ -40,7 +41,11 @@ export function fileSizeParts(
   return { amount, unit: FILE_SIZE_UNITS[unit] ?? "TB" };
 }
 
-export function formatFileSize(bytes: number, locale?: string, rounding?: "limit"): string {
+export function formatFileSize(
+  bytes: number,
+  locale?: string,
+  rounding?: "limit" | "minimum",
+): string {
   const parts = fileSizeParts(bytes, locale, rounding);
   return parts ? `${parts.amount} ${parts.unit}` : "";
 }

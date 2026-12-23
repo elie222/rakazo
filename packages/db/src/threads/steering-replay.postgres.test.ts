@@ -5,6 +5,7 @@ import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import { expireStuckRun } from "../runs/expire-stuck-run.js";
+import { readRunDiagnostics } from "../runs/run-diagnostics.js";
 import { finalizeRun, sendUserMessage } from "./events.js";
 import { createThreadMessage, loadRunHistoryMessages } from "./messages.js";
 import { claimSteering, createPendingSteeringRun } from "./thread-steering.js";
@@ -428,6 +429,15 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
     });
     expect(continuation.sourceMessageId).toBe(inbound.messageId);
     expect(continuation.trigger).toBe("messaging");
+    const diagnose = () =>
+      asOwner(() =>
+        readRunDiagnostics(prisma, { spaceId, userId, threadId }, { messageId: inbound.messageId }),
+      );
+    expect(await diagnose()).toContain("Status: queued");
+    // Completed continuations no longer have steering rows.
+    await system.steeringMessage.deleteMany({ where: { runId: continuation.id } });
+    await system.run.update({ where: { id: continuation.id }, data: { status: "completed" } });
+    expect(await diagnose()).toContain("Status: completed");
   });
 
   it("keeps a private batch with a direct-line message a messaging run, even when the app wrote last", async () => {

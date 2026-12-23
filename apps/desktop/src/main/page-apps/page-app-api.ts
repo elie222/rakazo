@@ -2,8 +2,12 @@ import type {
   PageAbility,
   PageAppView,
   PageAskEvent,
+  PageCollectionRead,
+  PageCollectionWrite,
   PageSourceTick,
   PageState,
+  ReadPageCollectionInput,
+  WritePageCollectionInput,
 } from "@rakazo/contracts";
 import {
   knownPageAbilities,
@@ -20,7 +24,7 @@ import { deadlineSignal, PAGE_RUNTIME_PATH } from "@rakazo/core";
 const REVOKE_DEADLINE_MS = 15_000;
 const CHANGES_SILENCE_MS = 60_000;
 
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
@@ -46,8 +50,12 @@ export function readPageAppView(value: unknown): PageAppView {
 
 /** A refused or failed request; 401 means the app's token no longer works. */
 export class PageAppRequestError extends Error {
-  constructor(readonly status: number) {
-    super(`Page app request failed with HTTP ${status}.`);
+  constructor(
+    readonly status: number,
+    /** What the server said about a refusal, written for people. */
+    message = `Page app request failed with HTTP ${status}.`,
+  ) {
+    super(message);
   }
 }
 
@@ -86,8 +94,10 @@ export function createPageAppApi(
       },
     });
     if (!response.ok) {
-      await response.body?.cancel();
-      throw new PageAppRequestError(response.status);
+      const refusal: unknown =
+        response.status < 500 && (await bestEffort("read why the server refused", response.json()));
+      const said = refusal && typeof refusal === "object" && "error" in refusal && refusal.error;
+      throw new PageAppRequestError(response.status, typeof said === "string" ? said : undefined);
     }
     return response;
   }
@@ -148,6 +158,16 @@ export function createPageAppApi(
         clearTimeout(timer);
       }
     },
+    readList: async (input: Omit<ReadPageCollectionInput, "pageId">) =>
+      (await json("/collection/read", {
+        method: "POST",
+        body: JSON.stringify(input),
+      })) as PageCollectionRead,
+    writeList: async (input: Omit<WritePageCollectionInput, "pageId">) =>
+      (await json("/collection/write", {
+        method: "POST",
+        body: JSON.stringify(input),
+      })) as PageCollectionWrite,
     approve: async (abilities: PageAbility[]) => {
       const body = await json("/abilities", { method: "PUT", body: JSON.stringify({ abilities }) });
       return knownPageAbilities(strings((body as { approved?: unknown }).approved));
@@ -168,8 +188,8 @@ export function createPageAppApi(
         if (line.trim()) yield PageAskEventSchema.parse(JSON.parse(line));
       }
     },
-    /** Resolves each time the page changes, until the stream ends. */
-    changes: async function* (signal: AbortSignal): AsyncGenerator<void> {
+    /** Yields each time the page, or one of its lists, may have changed, until the stream ends. */
+    changes: async function* (signal: AbortSignal): AsyncGenerator<"page" | "lists"> {
       // The server writes at least a heartbeat every 25 seconds; a stream silent for longer has
       // gone half-open (after sleep or a network change) and is ended so the app reconnects.
       const silent = new AbortController();
@@ -182,7 +202,8 @@ export function createPageAppApi(
         for await (const line of lines(response.body)) {
           clearTimeout(timer);
           timer = setTimeout(() => silent.abort(), CHANGES_SILENCE_MS);
-          if (line.startsWith("data:")) yield;
+          if (line.startsWith("data:"))
+            yield line.slice(5).trim() === "collections" ? "lists" : "page";
         }
       } finally {
         clearTimeout(timer);

@@ -27,6 +27,13 @@ test("a short reply thread shows one time separator and navigates to its parent"
     .filter({ hasText: "Let's review the release notes." })
     .first();
   await expect(parent).toBeVisible();
+  // Escape stops a working bot before it dismisses a reply, so let the run finish.
+  await expect(transcript.getByText("done. i handled: let's review", { exact: false })).toBeVisible(
+    {
+      timeout: 30_000,
+    },
+  );
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   await parent.hover();
   await parent.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(page.getByTestId("reply-chip")).toContainText("Let's review the release notes.");
@@ -45,7 +52,7 @@ test("a short reply thread shows one time separator and navigates to its parent"
     .filter({ hasText: "OK" })
     .first();
   const quote = reply.getByTestId("reply-parent-preview");
-  await expect(quote).toHaveText("↩ You: Let's review the release notes.");
+  await expect(quote).toHaveText("You: Let's review the release notes.");
   // A quote wider than its bubble must not pull the user bubble off the right edge.
   const quoteBox = (await quote.boundingBox())!;
   const bubbleBox = (await reply.getByTestId("message-user-bubble").boundingBox())!;

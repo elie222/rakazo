@@ -30,6 +30,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/local/lib/rakazo"]
 import page_secrets  # noqa: E402
 from page_secrets import CardFieldUncertain, Refused, payment_frame_origin  # noqa: E402
+import session_hydrate  # noqa: E402
 
 discover_ws_url = page_secrets.discover_ws_url
 
@@ -2646,11 +2647,16 @@ def exit_when_stdin_closes() -> None:
 
 
 def read_stdin_line() -> str:
-    """Read one line from fd 0 unbuffered, leaving the rest of stdin for the EOF watcher."""
+    """Read one JSON line from fd 0 without buffering past EOF so the EOF watcher still runs."""
     data = bytearray()
-    while len(data) < 1_048_576:
-        chunk = os.read(0, 1)
-        if not chunk or chunk == b"\n":
+    limit = 2 * 1024 * 1024
+    while len(data) < limit:
+        chunk = os.read(0, min(8192, limit - len(data)))
+        if not chunk:
+            break
+        nl = chunk.find(b"\n")
+        if nl != -1:
+            data += chunk[:nl]
             break
         data += chunk
     return data.decode("utf-8")
@@ -2689,7 +2695,7 @@ def run(argv: list[str]) -> int:
                           "fallback": "computer_act"}))
         return 2
     command = argv[1]
-    if command not in ("navigate", "snapshot", "act", "finish", "purchase_check"):
+    if command not in ("navigate", "snapshot", "act", "finish", "purchase_check", "hydrate_session"):
         print(json.dumps({"ok": False, "error": f"unknown command: {command}", "fallback": "computer_act"}))
         return 2
     raw_args = stdin_args if stdin_args is not None else (argv[2] if len(argv) >= 3 else "")
@@ -2745,6 +2751,11 @@ def run(argv: list[str]) -> int:
                 return 0
         version = wait_for_cdp(port)
         connected = True
+        if command == "hydrate_session":
+            profile_dir = os.environ.get("RAKAZO_BROWSER_PROFILE") or None
+            outcome = session_hydrate.hydrate_session(port, args, profile_dir=profile_dir)
+            print(json.dumps(outcome))
+            return 0
         browser = AgentBrowser(port)
         tabs: Tabs | None = None
         # Best effort here and below: a tab list that fails leaves the call as it was. A purchase check

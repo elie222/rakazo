@@ -30,7 +30,8 @@ vi.mock("./Auth", () => ({
     onSubmit: (event: { preventDefault: () => void }) => void;
   }) => <form onSubmit={(event) => onSubmit(event)}>{children}</form>,
 }));
-vi.mock("@rakazo/ui-web", () => {
+vi.mock("@rakazo/ui-web", async (importOriginal) => {
+  const { useCopyText } = await importOriginal<typeof import("@rakazo/ui-web")>();
   const Button = ({
     variant: _variant,
     size: _size,
@@ -41,6 +42,7 @@ vi.mock("@rakazo/ui-web", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Button,
+    useCopyText,
     toast: { error: vi.fn() },
     SectionHeading: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
     Card: Container,
@@ -70,7 +72,8 @@ const pinned = {
   purchaseCredits: vi.fn(async () => ({ url: "https://checkout.example/credits" })),
 };
 // The client of the space whose status (and prices) the page shows.
-const client = { billing: pinned } as unknown as RpcClient;
+const desktopCheckout = vi.fn(async () => ({ ok: true }));
+const client = { billing: pinned, analytics: { desktopCheckout } } as unknown as RpcClient;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -139,6 +142,29 @@ it.each([
   expect(variant.call).toHaveBeenCalledWith(expect.objectContaining({ client: "desktop" }));
   expect(variant.call).toHaveBeenCalledTimes(1);
   expect(Object.values(selected).every((call) => call.mock.calls.length === 0)).toBe(true);
+  page.cleanup();
+});
+
+it("reopens and copies the same checkout after a failed browser launch", async () => {
+  const openCheckout = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const writeText = vi.fn(async () => true);
+  vi.stubGlobal("rakazoDesktop", { openCheckout, clipboard: { writeText } });
+  const page = await renderPaywall({
+    canManage: true,
+    trialAvailable: true,
+    trialDays: 7,
+    state: "none",
+  });
+  await page.click('button[type="submit"]');
+  await page.click('button[type="submit"]');
+  await page.click('button[type="button"]');
+  const url = "https://checkout.example/plan";
+  expect(pinned.checkout).toHaveBeenCalledOnce();
+  expect(openCheckout.mock.calls).toEqual([[url], [url]]);
+  expect(writeText).toHaveBeenCalledWith(url);
+  expect(desktopCheckout.mock.calls).toEqual(
+    ["created", "failed", "reopened", "copied"].map((step) => [{ step }]),
+  );
   page.cleanup();
 });
 
