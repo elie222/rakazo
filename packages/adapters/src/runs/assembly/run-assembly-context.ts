@@ -53,6 +53,7 @@ import type {
 } from "./run-assembly-capabilities.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
+import { isFreshChat } from "./run-assembly-records.js";
 import type { ComputerInstructions } from "./run-computer-instructions.js";
 import type { RunContext, RunState } from "./run-context.js";
 import {
@@ -161,7 +162,7 @@ export async function createRunContext(
     trustLoaders,
   } = parts.tools;
   const { hostEnvironment } = parts.computerInstructions;
-  const reply = await createReplyState(deps, run, runSecrets);
+  const reply = await createReplyState(deps, run, runSecrets, isFreshChat(hold));
   const script = scripted ? inferScript(task.prompt, takeoverResume?.checkpoint) : undefined;
   const state: RunState = {
     lease,
@@ -498,7 +499,7 @@ export async function buildTurnPrompt(
     [replyContextRow, userTimeZone, routine, sharedSpaceNote, subagents, items, offer],
   ] = await Promise.all([
     loadHistory(),
-    conversationThread.groupId || ownerComputerRoutine
+    conversationThread.groupId || ownerComputerRoutine || !parts.tools.hasOtherGroups
       ? undefined
       : timing.measure("prompt_directory", () => loadBotGroupDirectory(deps.prisma, run)),
     timing.measure("prompt_metadata", () =>
@@ -509,15 +510,17 @@ export async function buildTurnPrompt(
           run.sourceMessageId,
           run.trigger === "user" ? parts.records.messages : undefined,
         ),
-        deps.prisma.user
-          .findUnique({
-            where: { id: run.userId },
-            select: { timezone: true },
-          })
-          .then(
-            (row) => row?.timezone,
-            () => undefined,
-          ),
+        parts.records.bot.userId === run.userId
+          ? parts.records.ownerTimeZone
+          : deps.prisma.user
+              .findUnique({
+                where: { id: run.userId },
+                select: { timezone: true },
+              })
+              .then(
+                (row) => row?.timezone,
+                () => undefined,
+              ),
         // Daily check-ins share the routine trigger but belong to no routine.
         run.trigger === "routine" && run.routineId
           ? bestEffort(

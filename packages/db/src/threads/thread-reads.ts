@@ -1,4 +1,5 @@
-import type { Prisma, PrismaClient } from "../database/client.js";
+import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -43,21 +44,27 @@ export async function updateMessageReads(
 ) {
   if (!input.markUnread && !input.markAuthorRead) return;
   await runAsSystemInTransaction(tx, "update read positions for a new message", async () => {
-    if (input.markUnread)
-      await tx.$executeRaw`
-      INSERT INTO thread_reads ("threadId", "userId", "spaceId", unread, "lastReadSeq")
+    // The two writes touch disjoint users. Existing author rows advance but are never created.
+    const author =
+      input.markAuthorRead && input.authorUserId !== undefined
+        ? Prisma.sql`UPDATE thread_reads
+      SET unread = false, "lastReadSeq" = GREATEST("lastReadSeq", ${input.seq}::int)
+      WHERE "threadId" = ${input.threadId} AND "userId" = ${input.authorUserId}`
+        : undefined;
+    if (!input.markUnread) {
+      if (author) await tx.$executeRaw(author);
+      return;
+    }
+    const recipients = Prisma.sql`INSERT INTO thread_reads ("threadId", "userId", "spaceId", unread, "lastReadSeq")
       SELECT ${input.threadId}, m."userId", m."spaceId", true, ${input.seq - 1}::int
       FROM space_members m
       LEFT JOIN threads t ON t.id = ${input.threadId}
       WHERE m."spaceId" = ${input.spaceId} AND m."userId" <> ${input.authorUserId ?? ""}
         AND (t."memberUserId" IS NULL OR t."memberUserId" = m."userId")
       ON CONFLICT ("threadId", "userId") DO UPDATE SET unread = true`;
-    // An author with no row is already caught up. Never insert one just for them.
-    if (input.markAuthorRead && input.authorUserId !== undefined)
-      await tx.$executeRaw`
-      UPDATE thread_reads
-      SET unread = false, "lastReadSeq" = GREATEST("lastReadSeq", ${input.seq}::int)
-      WHERE "threadId" = ${input.threadId} AND "userId" = ${input.authorUserId}`;
+    await tx.$executeRaw(
+      author ? Prisma.sql`WITH writer AS (${author}) ${recipients}` : recipients,
+    );
   });
 }
 

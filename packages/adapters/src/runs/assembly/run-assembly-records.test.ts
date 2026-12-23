@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { assemblyTiming } from "./assembly-timing.js";
-import { connectRun, tracksRoutineItemsIn } from "./run-assembly-records.js";
+import { connectRun, isFreshChat, tracksRoutineItemsIn } from "./run-assembly-records.js";
 
 type ConnectRunInput = Parameters<typeof connectRun>;
 
@@ -65,4 +65,22 @@ describe("where a routine tracks items", () => {
       ),
     ).toBe(false);
   });
+});
+
+it("only skips recovery reads for a never-started user run on its first lease", () => {
+  const run = {
+    trigger: "user",
+    status: "queued",
+    leaseFence: 0,
+    startedAt: null,
+    checkpoint: null,
+  };
+  const fresh = (overrides: Partial<Record<keyof typeof run, unknown>>, fence = 1) =>
+    isFreshChat({ run: { ...run, ...overrides }, fence } as unknown as ConnectRunInput[1]);
+  expect(fresh({})).toBe(true);
+  expect(fresh({ leaseFence: 1 }, 2)).toBe(false);
+  expect(fresh({ startedAt: new Date(0) })).toBe(false);
+  expect(fresh({ checkpoint: "resume" })).toBe(false);
+  expect(fresh({ status: "waiting_input" })).toBe(false);
+  expect(fresh({ trigger: "routine" })).toBe(false);
 });
