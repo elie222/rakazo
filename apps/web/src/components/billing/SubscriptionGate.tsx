@@ -152,7 +152,15 @@ export function SubscriptionGate({
     statusRead
       .then((status) => {
         if (read !== latestRead.current) return;
-        if (status.access && checkout.current === pending) checkout.current = null;
+        if (
+          pending &&
+          checkout.current === pending &&
+          status.access &&
+          (state.kind === "paywall" || status.state === "active" || status.state === "trialing")
+        ) {
+          checkout.current = null;
+          if (plansOpen) setPlansOpen(false);
+        }
         setState(gateFor(status, client, spaceId));
       })
       .catch(() => {
@@ -184,6 +192,7 @@ export function SubscriptionGate({
     return (
       <Suspense fallback={fallback}>
         <PaywallPage
+          key={state.spaceId}
           onDesktopCheckout={onDesktopCheckout}
           status={state.status}
           client={state.client}
@@ -204,6 +213,7 @@ export function SubscriptionGate({
           >
             <Suspense fallback={fallback}>
               <PaywallPage
+                key={state.spaceId}
                 onDesktopCheckout={onDesktopCheckout}
                 status={state.status}
                 client={state.client}

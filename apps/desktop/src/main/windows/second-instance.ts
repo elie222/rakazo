@@ -123,6 +123,11 @@ export function registerDeepLinkHandlers(
     }
   });
   app.on("open-url", (event, url) => {
+    if (url === "rakazo://billing" || url === "rakazo://billing/") {
+      event.preventDefault();
+      receive(null);
+      return;
+    }
     const sso = parseSsoLink(url);
     if (sso !== null) {
       event.preventDefault();

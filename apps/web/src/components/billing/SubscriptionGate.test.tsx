@@ -153,6 +153,26 @@ it("keeps checking the provider after an early return until checkout grants acce
   act(() => root.unmount());
 });
 
+it("keeps free access from dismissing the checkout until a trial starts", async () => {
+  api.me.mockResolvedValue({ billingEnabled: true });
+  api.status.mockResolvedValue({ access: true, state: "none" });
+  api.refresh
+    .mockResolvedValueOnce({ access: true, state: "none" })
+    .mockResolvedValueOnce({ access: true, state: "trialing" });
+  const { root } = await renderGate(true, ["/?plans"]);
+  const focus = () =>
+    act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await flush();
+    });
+  document.querySelector<HTMLButtonElement>('[role="dialog"] button')!.click();
+  await focus();
+  expect(document.body.textContent).toContain("paywall");
+  await focus();
+  expect(document.body.textContent).not.toContain("paywall");
+  act(() => root.unmount());
+});
+
 it("reloads billing for a newly selected Space", async () => {
   api.me.mockResolvedValue({ billingEnabled: true });
   api.status.mockResolvedValue({ access: false });

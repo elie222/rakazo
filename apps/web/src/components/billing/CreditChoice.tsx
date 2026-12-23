@@ -109,7 +109,7 @@ export function CreditChoice({
 }: {
   status: BillingStatus;
   client: RpcClient;
-  openBilling?: (url: string) => void;
+  openBilling?: (url: string, portal?: boolean) => void;
   dismissible?: boolean;
   initialTier?: ByokTier;
   initialInterval?: ByokInterval;
@@ -199,7 +199,8 @@ export function CreditChoice({
   async function openPortal() {
     setPending(true);
     try {
-      go((await client.billing.portal(target)).url);
+      const { url } = await client.billing.portal(target);
+      if (!closed.current) openBilling(url, true);
     } catch {
       toast.error(t`Could not open billing`);
     } finally {
