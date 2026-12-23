@@ -1,4 +1,23 @@
-FROM node:24.24.0-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624 AS manifests
+FROM node:24.24.0-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624 AS base
+
+# The OpenCode CLI, for servers whose deployment model runs on it (docs/self-host-models.md).
+# The baseline amd64 build also runs on CPUs without AVX2.
+FROM base AS opencode
+ARG TARGETARCH
+ARG OPENCODE_VERSION=1.19.6
+RUN set -eux; \
+  case "$TARGETARCH" in \
+    amd64) package=opencode-linux-x64-baseline; \
+      sha256=99493c1b96d102faa5e3807c5f2e20f7f1dfc2e5915f0c03c37663adc308a5be ;; \
+    arm64) package=opencode-linux-arm64; \
+      sha256=a5931cbf47a2ddd72b966e2e46b7752902026f54d088736337a524ee198232e3 ;; \
+    *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+  esac; \
+  curl -fsSL -o /tmp/opencode.tgz "https://registry.npmjs.org/${package}/-/${package}-${OPENCODE_VERSION}.tgz"; \
+  echo "$sha256  /tmp/opencode.tgz" | sha256sum -c -; \
+  tar -xzf /tmp/opencode.tgz --no-same-owner --strip-components=2 -C /usr/local/bin package/bin/opencode
+
+FROM base AS manifests
 # pnpm lives in the image so containers start without downloading it.
 ENV COREPACK_HOME=/usr/local/share/corepack
 RUN corepack enable
@@ -87,12 +106,16 @@ WORKDIR /app
 COPY --link --from=deps /app /app
 COPY --link --from=build /app /app
 COPY --from=denoland/deno:bin-2.9.9@sha256:74bca2de49326b26819757c96ba4f88a1dc38e4e63e02793a34891a5f5e704b9 /deno /usr/local/bin/deno
+COPY --link --from=opencode /usr/local/bin/opencode /usr/local/bin/opencode
+RUN HOME=/tmp/opencode-check opencode --version && rm -rf /tmp/opencode-check
 RUN install -d -m 750 -o node -g node /data /app/apps/web/node_modules/.vite-temp /app/apps/web/asset-archive /run/ingress
 # Last root step, so a cached earlier layer cannot be the filesystem that ships.
 RUN /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh
 ARG GIT_SHA
 ENV NODE_ENV=production
 ENV EMAIL_COPY_DIR=/app/email-copy
+# Keeps the OpenCode sign-in on the volume the API and worker share, since either can run a turn.
+ENV XDG_DATA_HOME=/data/cli
 ENV GIT_SHA=$GIT_SHA
 EXPOSE 3100 5173 7091
 # The signal on which a replaced API lets its chat turns end before it exits (apps/api/src/http/drain.ts).
