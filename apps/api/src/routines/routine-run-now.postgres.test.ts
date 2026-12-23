@@ -135,6 +135,16 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
     expect(await runNow()).toBe(changed);
   });
 
+  it("returns the working run after a backup model took over", async () => {
+    const model = { modelProvider: "example", modelId: "example-model" };
+    await system.routine.update({ where: { id: routineId }, data: model });
+    const runId = await runNow();
+    await system.run.update({ where: { id: runId }, data: { modelId: "example-backup" } });
+    expect(await runNow()).toBe(runId);
+    await system.routine.update({ where: { id: routineId }, data: { modelId: "example-other" } });
+    expect(await runNow()).not.toBe(runId);
+  });
+
   it("gives a request id its own run, even when repeated after that run finished", async () => {
     const working = await runNow();
     const own = await runNow(ada, "request-1");

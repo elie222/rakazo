@@ -444,6 +444,7 @@ export async function findWorkingTestRun(
 ) {
   const { routine, threadId } = target;
   await advisoryLock(tx, "routine-run-now", `${routine.id}:${actor.userId}`);
+  const { modelProvider, modelId, ...pin } = routineRunModelPin(routine);
   const runs = await tx.run.findMany({
     where: {
       spaceId: actor.spaceId,
@@ -452,7 +453,11 @@ export async function findWorkingTestRun(
       threadId,
       status: { in: [...WORKING_RUN_STATUSES] },
       modelPinned: false,
-      ...routineRunModelPin(routine),
+      ...pin,
+      // A backup model that takes over replaces the run's model, but the routine stays unedited.
+      ...(pin.modelPinned && {
+        OR: [{ modelProvider, modelId }, { createdAt: { gte: routine.updatedAt } }],
+      }),
       // Only a run started by hand saves this; a scheduled one never stands in for a press.
       task: { routinePromptSnapshot: true },
     },
