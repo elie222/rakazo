@@ -1,6 +1,7 @@
 type ContextTask = "recall" | "images" | "memory" | "scratchpad" | "tickets";
 type ParallelTask =
   | ContextTask
+  | "history_load"
   | "connector_discovery"
   | "cloud_agents"
   | "meetings"
@@ -39,6 +40,18 @@ export function assemblyTiming(now = () => performance.now()) {
           contextEnd = Math.max(contextEnd, end);
         }
       }
+    },
+    historyRead(queryMs: number, openMs: number) {
+      for (const [name, ms] of [
+        ["query", queryMs],
+        ["open", openMs],
+      ] as const) {
+        const field = `run.assembly_history_${name}_ms`;
+        fields[field] = (fields[field] ?? 0) + Math.round(ms);
+      }
+    },
+    historyRows(count: number) {
+      fields["run.assembly_history_rows"] = count;
     },
     contextJoined() {
       // Only time after history and every sibling task finished delayed this join.

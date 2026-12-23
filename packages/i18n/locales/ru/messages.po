@@ -3221,6 +3221,10 @@ msgstr "Метка мозга"
 msgid "branch"
 msgstr "ветка"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "Подключите свой ИИ"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
 msgstr "Использовать свой аккаунт Linq"
@@ -11920,7 +11924,6 @@ msgstr "Сервисы ИИ не настроены."
 msgid "No answer"
 msgstr "Нет ответа"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "API-ключ не нужен. Использование ИИ включено."
@@ -12132,10 +12135,6 @@ msgstr "Нет привязанных компьютеров"
 msgid "No password"
 msgstr "Нет пароля"
 
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "Тарифа пока нет"
-
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12203,6 +12202,10 @@ msgstr "Скрипт недоступен."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Нет поля выбора для вида доски"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No separate AI plan needed."
+msgstr "Отдельный тариф на ИИ не нужен."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
@@ -13571,10 +13574,6 @@ msgstr "Тариф"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "Запланировано"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "В этом приложении нельзя купить тариф."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16997,6 +16996,10 @@ msgstr "Начать бесплатный пробный период на {tria
 msgid "Start free trial"
 msgstr "Начать бесплатный период"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "Начать бесплатный пробный период на сайте"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -17224,13 +17227,13 @@ msgstr "Подписаться за {annualPrice} в год"
 msgid "Subscribe for {price} / month"
 msgstr "Подписаться за {price} / месяц"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "Оформить подписку на сайте"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "Подписаться на тариф с ИИ"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "Оформить подписку через App Store"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -19021,6 +19024,10 @@ msgstr "Использовать настройки аккаунта для {lab
 msgid "Use an account with the same email address"
 msgstr "Используйте аккаунт с тем же адресом email"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "Используйте подписку на ИИ или ключ API."
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "Используйте пароль приложения, созданный для Rakazo. Rakazo читает ваши предстоящие встречи, а вы выбираете, к каким из них присоединяется бот."
@@ -19758,7 +19765,6 @@ msgstr "Работает, пока телефон подключён к той �
 msgid "Works with"
 msgstr "Работает с"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "Работает с вашей подпиской ChatGPT или Claude."

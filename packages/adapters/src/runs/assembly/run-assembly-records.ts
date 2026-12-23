@@ -21,6 +21,7 @@ import {
   loadRunHistory,
   loadRunTurnState,
   ModelLockedError,
+  measureContentRead,
   organizationPolicyForSpace,
   privateMemberOfRun,
   readMessageBlocks,
@@ -198,7 +199,7 @@ export function tracksRoutineItemsIn(
 export async function loadRunRecords(
   services: RunExecutorServices,
   hold: RunHold,
-  parts: { saved: SavedTurn },
+  parts: { saved: SavedTurn; timing: AssemblyTiming },
 ) {
   const { contextStrategy, credentialProxy } = services;
   const { deps, run, secrets: runSecrets } = hold;
@@ -275,33 +276,34 @@ export async function loadRunRecords(
       // Two members are enough to tell a shared Space from a personal one.
       include: { space: { select: { memberships: { select: { id: true }, take: 2 } } } },
     }),
-    loadRunHistory(
-      deps.prisma,
-      run,
-      ownerComputerRoutine
-        ? 0
-        : historyReach === "recent"
-          ? ROUTINE_RECENT_MESSAGES
-          : LEGACY_HISTORY_WINDOW_SIZE,
-      run.trigger === BACKGROUND_HELPER_TRIGGER
-        ? undefined
-        : channelId
-          ? { channelId }
-          : unknownChannelSourceId
-            ? { sourceMessageId: unknownChannelSourceId }
+    parts.timing.measure("history_load", () =>
+      measureContentRead(parts.timing.historyRead, () =>
+        loadRunHistory(
+          deps.prisma,
+          run,
+          ownerComputerRoutine
+            ? 0
+            : historyReach === "recent"
+              ? ROUTINE_RECENT_MESSAGES
+              : LEGACY_HISTORY_WINDOW_SIZE,
+          run.trigger === BACKGROUND_HELPER_TRIGGER
+            ? undefined
+            : channelId
+              ? { channelId }
+              : unknownChannelSourceId
+                ? { sourceMessageId: unknownChannelSourceId }
+                : undefined,
+          run.trigger === "routine" && run.routineId
+            ? {
+                routineId: run.routineId,
+                // Keep recent owner decisions visible even when scheduled reports fill the window.
+                ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
+                earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
+              }
             : undefined,
-      run.trigger === "routine" && run.routineId
-        ? {
-            routineId: run.routineId,
-            // Keep recent owner decisions visible even when scheduled reports fill the window.
-            ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
-            earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
-          }
-        : undefined,
-      {
-        includeToolHistory: mayReplayToolHistory,
-        inboundSources,
-      },
+          { includeToolHistory: mayReplayToolHistory, inboundSources },
+        ),
+      ),
     ),
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
@@ -342,6 +344,7 @@ export async function loadRunRecords(
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
+  parts.timing.historyRows(messages.length);
   // Timer ticks and manual snapshots never append watch data, even when they quote its marker.
   const routineInstructions =
     run.trigger !== "routine"

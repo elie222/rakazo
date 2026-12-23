@@ -3221,6 +3221,10 @@ msgstr "Libellé du cerveau"
 msgid "branch"
 msgstr "branche"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "Apportez votre propre IA"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
 msgstr "Utiliser votre propre compte Linq"
@@ -11920,7 +11924,6 @@ msgstr "Aucun service d'IA configuré."
 msgid "No answer"
 msgstr "Pas de réponse"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "Aucune clé API requise. Utilisation de l’IA incluse."
@@ -12132,10 +12135,6 @@ msgstr "Aucun ordinateur associé"
 msgid "No password"
 msgstr "Aucun mot de passe"
 
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "Aucun forfait pour le moment"
-
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12203,6 +12202,10 @@ msgstr "Aucun script disponible."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Aucun champ de sélection pour la vue du tableau"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No separate AI plan needed."
+msgstr "Aucun forfait IA distinct n’est nécessaire."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
@@ -13571,10 +13574,6 @@ msgstr "Forfait"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "Planifié"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "Les forfaits ne peuvent pas être achetés dans cette application."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16997,6 +16996,10 @@ msgstr "Commencer l’essai gratuit de {trialDays} jours"
 msgid "Start free trial"
 msgstr "Commencer l'essai gratuit"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "Commencer l’essai gratuit sur le web"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -17224,13 +17227,13 @@ msgstr "S'abonner pour {annualPrice} / an"
 msgid "Subscribe for {price} / month"
 msgstr "S’abonner pour {price} / mois"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "S’abonner sur le web"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "S’abonner à IA incluse"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "S'abonner avec l'App Store"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -19021,6 +19024,10 @@ msgstr "Utiliser les paramètres du compte pour {label}"
 msgid "Use an account with the same email address"
 msgstr "Utilisez un compte avec la même adresse e-mail"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "Utilisez un abonnement IA ou une clé API."
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "Utilisez un mot de passe d’application créé pour Rakazo. Rakazo lit vos prochaines réunions, et vous choisissez celles auxquelles votre bot participe."
@@ -19758,7 +19765,6 @@ msgstr "Fonctionne tant que ce téléphone est connecté au même réseau Wi-Fi 
 msgid "Works with"
 msgstr "Fonctionne avec"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "Fonctionne avec votre abonnement ChatGPT ou Claude."

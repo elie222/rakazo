@@ -3221,6 +3221,10 @@ msgstr "브레인 레이블"
 msgid "branch"
 msgstr "브랜치"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "나만의 AI 사용하기"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
 msgstr "내 Linq 계정 사용"
@@ -11920,7 +11924,6 @@ msgstr "구성된 AI 서비스가 없습니다."
 msgid "No answer"
 msgstr "응답 없음"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "API 키가 필요 없습니다. AI 사용량이 포함되어 있습니다."
@@ -12132,10 +12135,6 @@ msgstr "페어링된 컴퓨터가 없습니다"
 msgid "No password"
 msgstr "비밀번호 없음"
 
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "아직 요금제가 없습니다"
-
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12203,6 +12202,10 @@ msgstr "사용할 수 있는 스크립트가 없습니다."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "보드 보기에 필요한 선택 필드가 없습니다"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No separate AI plan needed."
+msgstr "별도의 AI 요금제는 필요 없습니다."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
@@ -13571,10 +13574,6 @@ msgstr "요금제"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "예정"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "이 앱에서는 요금제를 구매할 수 없습니다."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16997,6 +16996,10 @@ msgstr "{trialDays}일 무료 체험 시작"
 msgid "Start free trial"
 msgstr "무료 체험 시작"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "웹에서 무료 체험 시작하기"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -17224,13 +17227,13 @@ msgstr "연 {annualPrice}에 구독"
 msgid "Subscribe for {price} / month"
 msgstr "월 {price}에 구독"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "웹에서 구독하기"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "AI 포함 구독"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "App Store로 구독"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -19021,6 +19024,10 @@ msgstr "{label}에 계정 설정 사용"
 msgid "Use an account with the same email address"
 msgstr "같은 이메일 주소의 계정을 사용하세요"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "AI 구독 또는 API 키를 사용하세요."
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "Rakazo용으로 만든 앱 비밀번호를 사용하세요. Rakazo가 예정된 회의를 읽고, 봇이 참여할 회의는 직접 선택합니다."
@@ -19758,7 +19765,6 @@ msgstr "이 휴대전화가 컴퓨터와 같은 Wi-Fi 네트워크에 연결되�
 msgid "Works with"
 msgstr "함께 쓰는 앱"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "ChatGPT 또는 Claude 요금제로 사용할 수 있습니다."

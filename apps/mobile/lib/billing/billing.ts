@@ -5,10 +5,14 @@ import {
   MOBILE_BILLING_CALLBACK_URL,
 } from "@rakazo/contracts";
 import { subscriptionLive } from "@rakazo/core";
-import { Linking, Platform } from "react-native";
+import { Linking } from "react-native";
 import type { SaveSend } from "../query/query";
 
 export type Plan = "byok" | "credits";
+
+export function checkoutRoute(plan: Plan, hasStoreOffer: boolean): "store" | "web" {
+  return plan === "byok" && hasStoreOffer ? "store" : "web";
+}
 
 /** What the own-key plan's button does: a first trial, a paid checkout, or no payment at all. */
 export function ownKeyOffer(status: BillingStatus): "trial" | "subscribe" | "free" {
@@ -70,12 +74,15 @@ export function isPaywallShown() {
  * provider returns to the app, then reads the result straight from the provider so the
  * app does not wait on the webhook.
  */
-export async function openBillingPage(url: string, send: SaveSend): Promise<BillingStatus> {
+export async function openBillingPage(
+  url: string,
+  send: SaveSend,
+  storeManaged = false,
+): Promise<BillingStatus> {
   const storePage =
     url === APP_STORE_SUBSCRIPTIONS_URL || url.startsWith(`${GOOGLE_PLAY_SUBSCRIPTIONS_URL}?`);
-  // A Play subscription can expire between loading Settings and requesting the portal, and the
-  // web portal it would then open is not allowed in a Play build.
-  if (storePage || Platform.OS === "android") {
+  // If a store plan expired while opening its manager, refresh instead of opening a web portal.
+  if (storePage || storeManaged) {
     if (storePage) await Linking.openURL(url);
     return send("billing/refresh", undefined);
   }
