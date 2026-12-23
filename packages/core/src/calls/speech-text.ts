@@ -48,6 +48,13 @@ function shortenPaths(text: string): string {
   });
 }
 
+/**
+ * A bare link, without the marks after it that belong to the sentence. It ends at a backtick or
+ * CJK punctuation, which often has no space after it, so the words that follow are still said.
+ */
+const BARE_LINK =
+  /\bhttps?:\/\/[^\s`、。〈-】（）！，：；？]*[^\s`、。〈-】（）！，：；？.,;:!?*]/g;
+
 const ENDS_SENTENCE = /[.!?:;]\s*$/;
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
@@ -134,7 +141,7 @@ export function speakable(input: string): string {
   );
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
   text = text.replace(/<https?:\/\/[^>\s]+>/g, " a link ");
-  text = text.replace(/\bhttps?:\/\/\S+/g, " a link ");
+  text = text.replace(BARE_LINK, " a link ");
 
   text = text.replace(/^\s*\|?[\s:-]*\|[\s|:-]*$/gm, "");
   text = text.replace(/^\s*\|(.+)\|\s*$/gm, (_m, row: string) =>

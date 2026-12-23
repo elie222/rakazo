@@ -28,6 +28,16 @@ describe("speakable", () => {
     expect(out).not.toContain("npm test");
   });
 
+  it.each([
+    ["It is at https://example.com/a. Then call me.", "It is at a link. Then call me."],
+    ["Is it https://example.com/a? Yes.", "Is it a link? Yes."],
+    ["打开 https://example.com/a。然后告诉我。", "打开 a link 。然后告诉我。"],
+    ["Run `https://example.com/a`, then `pnpm dev`.", "Run a link, then pnpm dev."],
+    ["Open https://example.com/a.b?c=d,e now", "Open a link now"],
+  ])("keeps the text around the bare link in %j", (input, spoken) => {
+    expect(speakable(input)).toBe(spoken);
+  });
+
   it("keeps a link's words and drops its URL", () => {
     expect(speakable("See [the README](https://example.com/a/b?c=d) for more")).toBe(
       "See the README for more",
