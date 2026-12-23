@@ -285,13 +285,13 @@ export async function failRun(
       botId: bot.id,
     });
   }
+  if (!failed.continuationRunId && !retrying) await notifyRunFailure(ctx, message);
+}
+
+export async function notifyRunFailure(ctx: RunContext, message: string) {
+  const { deps, run, bot, thread } = ctx;
   // Nobody asked for a check-in, so its failure is not news to the user.
-  if (
-    runSendsFinishNotification(run.trigger) &&
-    !isStrategicInitiativeRun(run) &&
-    !failed.continuationRunId &&
-    !retrying
-  ) {
+  if (runSendsFinishNotification(run.trigger) && !isStrategicInitiativeRun(run)) {
     await notifyRun(deps, run, {
       kind: "failure",
       title: `${displayName(bot.name, "Bot")} failed`,
