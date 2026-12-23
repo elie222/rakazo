@@ -647,6 +647,9 @@ export function useThreadSync({
     };
   }, [active?.id, active?.threadId, notifyBrowserForEvent, rpc]);
 
+  // The subscription outlives a mute change, so its callback reads the latest value.
+  const groupMutedRef = useRef(activeGroup?.muted ?? false);
+  groupMutedRef.current = activeGroup?.muted ?? false;
   useEffect(() => {
     if (!groupId || !activeGroup) return;
     const pendingJump = searchParamsRef.current.get("m");
@@ -713,7 +716,8 @@ export function useThreadSync({
           initial.cursor,
           true,
           eventBot?.name ?? activeGroup.name,
-          true,
+          // A member who muted the group hears nothing from it in this browser either.
+          !groupMutedRef.current,
           groupId,
         );
         if (event.type === "thread.message.created") {
