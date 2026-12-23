@@ -5,6 +5,7 @@ import { mnemoverseMemory } from "../providers/memory/mnemoverse/mnemoverse-memo
 import { serenityMemory } from "../providers/memory/serenity/serenity-memory.js";
 import { supermemoryMemory } from "../providers/memory/supermemory/supermemory-memory.js";
 import type { MemoryProviderDefinition } from "./memory-provider-descriptor.js";
+import { withNoteIndex } from "./memory-provider-descriptor.js";
 
 /**
  * Every memory provider this build has, by id. The factory, Settings and the conformance
@@ -13,10 +14,10 @@ import type { MemoryProviderDefinition } from "./memory-provider-descriptor.js";
 export const memoryProviders = {
   supermemory: supermemoryMemory,
   serenity: serenityMemory,
-  honcho: honchoMemory,
+  honcho: withNoteIndex(honchoMemory),
   hindsight: hindsightMemory,
   mnemoverse: mnemoverseMemory,
-  caura: cauraMemory,
+  caura: withNoteIndex(cauraMemory),
 } satisfies Record<string, MemoryProviderDefinition>;
 
 /** An id this build has a memory provider for. Outside adapters a provider id is an opaque string. */
