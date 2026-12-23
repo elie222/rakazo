@@ -178,6 +178,7 @@ it.each([
 });
 
 it("opens the portal once for a double tap and refreshes the status in the Space it opened in", async () => {
+  mocks.platform.OS = "android";
   const portal = deferred<{ url: string }>();
   mocks.rpc.mockImplementation(async (method: string) => {
     if (method === "billing/status") return status;
@@ -226,22 +227,26 @@ it("does not alert over another page when the status read fails after leaving", 
   expect(mocks.alert).not.toHaveBeenCalled();
 });
 
-it.each(["none", "trialing"])("hides web billing on Android with plan state %s", async (state) => {
-  mocks.platform.OS = "android";
-  mocks.rpc.mockImplementation(async (method: string) => {
-    if (method === "billing/status")
-      return {
-        ...status,
-        state,
-        access: state !== "none",
-        monthlyAmountCents: state === "none" ? null : 2000,
-      };
-    throw new Error(`Unexpected ${method}`);
-  });
-  await render();
-  expect(container.textContent).toContain("Available credits");
-  expect(container.querySelectorAll("button")).toHaveLength(0);
-});
+it.each(["none", "trialing"])(
+  "allows plans but hides top-ups on Android with plan state %s",
+  async (state) => {
+    mocks.platform.OS = "android";
+    mocks.rpc.mockImplementation(async (method: string) => {
+      if (method === "billing/status")
+        return {
+          ...status,
+          state,
+          access: state !== "none",
+          monthlyAmountCents: state === "none" ? null : 2000,
+        };
+      throw new Error(`Unexpected ${method}`);
+    });
+    await render();
+    expect(container.textContent).toContain("Available credits");
+    expect(container.textContent).toContain("Manage billing");
+    expect(container.textContent).not.toContain("Add credits");
+  },
+);
 
 it.each([
   [googlePlaySubscriptionsUrl("com.example.app"), true],
@@ -261,11 +266,11 @@ it.each([
   expect(mocks.openURL.mock.calls).toEqual(opens ? [[url]] : []);
 });
 
-it("lets Android owners choose a Play plan without offering web billing or top-ups", async () => {
+it("lets Android owners choose a plan even without a Play offer", async () => {
   mocks.platform.OS = "android";
   mocks.rpc.mockImplementation(async (method: string) => {
     if (method === "billing/status")
-      return { ...status, access: false, state: "none", storeBilling: "google-play" };
+      return { ...status, access: false, state: "none", hasCustomer: false };
     throw new Error(`Unexpected ${method}`);
   });
   await render();
@@ -279,19 +284,23 @@ it("lets Android owners choose a Play plan without offering web billing or top-u
 it.each([
   ["USA", true],
   ["DEU", false],
-] as const)("offers web purchases on the %s App Store storefront: %s", async (storefront, web) => {
-  mocks.storefront = storefront;
-  mocks.rpc.mockImplementation(async (method: string) => {
-    if (method === "billing/status") return status;
-    throw new Error(`Unexpected ${method}`);
-  });
-  await render();
-  await vi.waitFor(() => expect(queryClient.getQueryData(["web-checkout"])).toBe(web));
-  await act(async () => {});
-  expect(container.textContent?.includes("Change plan")).toBe(web);
-  // An existing web subscriber can still cancel or fix a card anywhere.
-  expect(container.textContent).toContain("Manage billing");
-});
+] as const)(
+  "keeps plan changes available on the %s storefront with web extras enabled: %s",
+  async (storefront, web) => {
+    mocks.storefront = storefront;
+    mocks.rpc.mockImplementation(async (method: string) => {
+      if (method === "billing/status") return status;
+      throw new Error(`Unexpected ${method}`);
+    });
+    await render();
+    await vi.waitFor(() => expect(queryClient.getQueryData(["web-checkout"])).toBe(web));
+    await act(async () => {});
+    expect(container.textContent).toContain("Change plan");
+    expect(container.textContent?.includes("Add credits")).toBe(web);
+    // An existing web subscriber can still cancel or fix a card anywhere.
+    expect(container.textContent).toContain("Manage billing");
+  },
+);
 
 vi.mock("../../components/ui/loading-indicator", () => ({ LoadingIndicator: () => null }));
 vi.mock("../../components/ui/load-failure", () => ({

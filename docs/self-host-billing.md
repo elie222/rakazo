@@ -221,7 +221,8 @@ the `.p8` file) and `bundleId`. Store it as a secret. Omit it to leave App Store
 Set both the production and sandbox server notification URLs to
 `https://app.example.com/api/v1/billing/store/app-store/webhook` on your own domain, version 2.
 
-On the United States storefront the app offers web checkout first and the App Store second. On
-every other storefront it sells only through the App Store. Apple does not let a server cancel a
+The mobile paywall offers web checkout on all storefronts, including for monthly AI credits.
+Standard also offers native checkout when the store returns prices. Check each store’s external
+payment rules before distributing a build. Apple does not let a server cancel a
 subscription, so deleting an account tells the subscriber to cancel it in the App Store.
 TestFlight and App Review purchases use Apple's sandbox and are accepted without counting as paid.
