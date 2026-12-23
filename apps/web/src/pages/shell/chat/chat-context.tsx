@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReplyPreview, ReplyQuote, ThreadMessage } from "@rakazo/contracts";
 import {
   formatTimeSeparator,
+  isOwnMessage,
   isPageOriginReply,
   isPeerReceiptBlocks,
   replyLabel,
@@ -143,9 +144,11 @@ export function ReplyLine({
   fallbackText,
   target,
   author,
+  meId,
   onJump,
 }: {
   message: ThreadMessage;
+  meId?: string;
   fallbackText?: string;
   target?: ArtifactTarget;
   author: string;
@@ -157,15 +160,13 @@ export function ReplyLine({
   if (!message.replyToMessageId && message.replyQuote == null) return null;
   // Picked quotes show inside the bubble.
   if (message.replyQuotes?.length) return null;
+  const own = isOwnMessage(message, meId);
   const unavailable = message.replyPreview === null || !message.replyToMessageId;
   if (unavailable)
     return (
       <div
         data-testid="reply-parent-preview"
-        className={cn(
-          "mb-1 truncate text-label text-muted-foreground",
-          message.role === "user" && "text-end",
-        )}
+        className={cn("mb-1 truncate text-label text-muted-foreground", own && "text-end")}
       >{t`Original message unavailable`}</div>
     );
   const attachment = message.replyPreview?.attachment;
@@ -176,7 +177,7 @@ export function ReplyLine({
   const excerpt = text.replace(/\s+/gu, " ").slice(0, 120);
   // The wrapper aligns in the frame's direction; the quote keeps its own text direction.
   return (
-    <div className={cn("flex", message.role === "user" && "justify-end")}>
+    <div className={cn("flex", own && "justify-end")}>
       <button
         type="button"
         data-testid="reply-parent-preview"
