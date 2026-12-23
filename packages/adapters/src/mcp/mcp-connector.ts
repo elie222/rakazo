@@ -45,6 +45,7 @@ import {
   UNAVAILABLE_TOOL,
   unavailableTool,
 } from "./mcp-connector.tool-definition.js";
+import { discoveryTiming } from "./mcp-discovery-timing.js";
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
 import { needsMcpReauthorization, reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
@@ -312,13 +313,20 @@ export class McpConnector implements ConnectorProvider {
         const server = assignment.server;
         const catalogGroup = catalogGroups.get(server.id);
         const key = this.sessions.sessionKey(server, context);
-        const live = this.sessions.get(key)?.revision === server.revision;
+        const previous = this.sessions.get(key);
+        const live = previous?.revision === server.revision;
+        const timing = discoveryTiming(
+          server,
+          context.runId,
+          live ? "present" : previous ? "revision_changed" : "absent",
+        );
         // Relist idle sessions to pick up tools added without a list_changed notification.
         const idleMs = this.options.idleMs ?? DEFAULT_MCP_STDIO_IDLE_MS;
-        const lastUsedAt = this.sessions.get(key)?.lastUsedAt;
+        const lastUsedAt = previous?.lastUsedAt;
         const idle = idleMs > 0 && lastUsedAt !== undefined && Date.now() - lastUsedAt >= idleMs;
         // A package still installing finishes in the background; this run goes on without it.
-        if (!live && this.sessions.isInstalling(key))
+        if (!live && this.sessions.isInstalling(key)) {
+          timing.finish("installing");
           return [
             unavailableTool(
               server,
@@ -326,6 +334,7 @@ export class McpConnector implements ConnectorProvider {
               catalogGroup,
             ),
           ];
+        }
         // A server that just failed is not retried on every turn; a live session, a new
         // revision (the user changed it), or a later successful check recorded by any
         // process (e.g. Test connection in the API) ends the wait early.
@@ -336,6 +345,7 @@ export class McpConnector implements ConnectorProvider {
           Date.now() < backoff.until &&
           !recoveredSince(server, backoff.since)
         ) {
+          timing.finish("backoff");
           // Discovery can first fail outside a run or in another bot's chat. Keep the
           // network backoff, but let each run offer its own assigned server's card.
           if (
@@ -363,13 +373,22 @@ export class McpConnector implements ConnectorProvider {
             this.sessions.withSession(server, context, (session) => {
               entry = this.sessions.get(key);
               peer = session.client.getServerVersion()?.name;
-              return session.listTools({
-                signal: AbortSignal.any([context.signal, listing.signal]),
-                refresh: idle || refresh(assignment.serverId, server.slug),
-              });
+              const reason = idle
+                ? "idle"
+                : refresh(assignment.serverId, server.slug)
+                  ? "lookup_miss"
+                  : undefined;
+              return timing.list(reason, (onCache) =>
+                session.listTools({
+                  signal: AbortSignal.any([context.signal, listing.signal]),
+                  refresh: !!reason,
+                  onCache,
+                }),
+              );
             }),
             this.options.discoveryTimeoutMs ?? DEFAULT_MCP_DISCOVERY_TIMEOUT_MS,
           );
+          timing.finish("ok", listed.tools.length);
           this.discoveryBackoff.delete(key);
           this.unavailable.delete(key);
           // Only a listing the server answered says it is healthy; a cached one says nothing.
@@ -421,6 +440,13 @@ export class McpConnector implements ConnectorProvider {
             }));
         } catch (error) {
           const observedAt = new Date();
+          timing.finish(
+            error instanceof McpDiscoveryTimeoutError
+              ? "timeout"
+              : context.signal.aborted
+                ? "cancelled"
+                : "error",
+          );
           if (error instanceof McpDiscoveryTimeoutError) listing.abort(error);
           // Local shutdown says nothing about the server. Skip failure reporting and backoff.
           if (this.sessions.isClosed) return [];

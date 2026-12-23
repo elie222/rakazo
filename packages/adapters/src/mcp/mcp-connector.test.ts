@@ -2061,6 +2061,7 @@ describe("MCP connector session cache", () => {
       });
       vi.stubGlobal("fetch", requests);
       const connector = connectorWith(SERVER);
+      const info = vi.spyOn(getLogger(), "info");
       const error = vi.spyOn(getLogger(), "error");
       const warn = vi.spyOn(getLogger(), "warn");
       try {
@@ -2070,6 +2071,21 @@ describe("MCP connector session cache", () => {
           reason: expect.stringContaining("ETIMEDOUT"),
         });
         const tried = requests.mock.calls.length;
+
+        await connector.discoverTools(context);
+        expect(requests.mock.calls).toHaveLength(tried);
+        expect(info.mock.calls.filter(([event]) => event === "mcp.discovery_timing")).toMatchObject(
+          [
+            [
+              "mcp.discovery_timing",
+              { "mcp.outcome": "error", "mcp.list_attempts": 0, "mcp.cache": "not_checked" },
+            ],
+            [
+              "mcp.discovery_timing",
+              { "mcp.outcome": "backoff", "mcp.list_attempts": 0, "mcp.cache": "not_checked" },
+            ],
+          ],
+        );
 
         // A host that is only down is tried again once the short backoff passes.
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
@@ -4104,6 +4120,42 @@ describe("MCP connector tool list cache", () => {
       expect(await call(connector)).toContainEqual(expect.objectContaining({ type: "result" }));
       expect(state.calls).toEqual(["echo"]);
       expect(state.lists).toBe(1);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("distinguishes cold, cached and expired listings without logging server details", async () => {
+    const info = vi.spyOn(getLogger(), "info");
+    const connector = cachedConnector({ failNext: false, initializations: 0, ttlMs: 1000 });
+    const now = vi.spyOn(Date, "now").mockReturnValue(10000);
+    try {
+      await connector.discoverTools(context);
+      await connector.discoverTools(context);
+      now.mockReturnValue(11000);
+      await connector.discoverTools(context);
+      const timings = info.mock.calls
+        .filter(([event]) => event === "mcp.discovery_timing")
+        .map(([, fields]) => fields);
+      expect(timings).toMatchObject([
+        { "mcp.session": "absent", "mcp.cache": "miss", "mcp.cache_reason": "empty" },
+        { "mcp.session": "present", "mcp.cache": "hit" },
+        { "mcp.session": "present", "mcp.cache": "miss", "mcp.cache_reason": "expired" },
+      ]);
+      expect(timings[0]).toEqual({
+        "run.id": undefined,
+        "connector.id": SERVER.id,
+        "mcp.transport": SERVER.transport,
+        "mcp.session": "absent",
+        "mcp.cache": "miss",
+        "mcp.cache_reason": "empty",
+        "mcp.outcome": "ok",
+        "mcp.tool_count": expect.any(Number),
+        "mcp.list_attempts": 1,
+        "mcp.duration_ms": expect.any(Number),
+        "mcp.session_ms": expect.any(Number),
+        "mcp.list_ms": expect.any(Number),
+      });
     } finally {
       await connector.close();
     }
