@@ -24,6 +24,11 @@ export const UpdateBotInput = z
     expectedInstructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH).optional(),
     /** Ignored; installed mobile apps may still send it. */
     selfUpdateInstructions: z.boolean().optional(),
+    /**
+     * Unmutes (true) or mutes (false) the bot's chat for the caller, like `threads.mute`. A value
+     * that matches the caller's current setting records nothing.
+     * compat-shim(after v0.41.0)
+     */
     notifyOnFinish: z.boolean().optional(),
     color: BotAvatarValueSchema.optional(),
     /** The exact stored value the avatar editor opened, including older encodings. */

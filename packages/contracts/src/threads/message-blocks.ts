@@ -181,6 +181,9 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     detailFormat: z.enum(["text", "code"]).optional(),
     /** Older clients keep showing the text literally. */
     detailMarkdown: z.literal(true).optional(),
+    multiple: z.literal(true).optional(),
+    selectedIds: z.array(Id).optional(),
+    otherAnswer: z.string().optional(),
     /** A proposed routine edit. The detail remains readable by clients using the plain card. */
     routineUpdate: RoutineUpdateApproval.optional(),
     /** On a payment card, the order as the page shows it, drawn as a receipt in place of `detail`. */
@@ -543,6 +546,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     hasSharedFiles: z.literal(true).optional(),
     /** True when delivery explicitly left the recipient's chat unread. */
     markUnread: z.literal(true).optional(),
+    /** True when the sender already posted a user-visible message in its own chat during this run. */
+    senderMessagedUser: z.literal(true).optional(),
   }),
 ]);
 export type MessageBlock = z.infer<typeof MessageBlock>;

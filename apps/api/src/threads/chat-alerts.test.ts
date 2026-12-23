@@ -65,7 +65,7 @@ describe("notifications.subscribe", () => {
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
     });
     const followRosterChanges = vi.fn(async function* () {
-      yield;
+      yield "own" as const;
       roster.resolve();
       await flush();
       yield "chat" as const;
@@ -79,7 +79,7 @@ describe("notifications.subscribe", () => {
     );
     try {
       const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
-      expect((await iterator.next()).value).toEqual({ type: "roster" });
+      expect((await iterator.next()).value).toEqual({ type: "roster", own: true });
       expect((await iterator.next()).value).toEqual({ type: "alert", alert });
       expect((await iterator.next()).value).toEqual({ type: "roster", chatOnly: true });
       expect(followRosterChanges).toHaveBeenCalledWith(actor.userId, expect.any(AbortSignal));

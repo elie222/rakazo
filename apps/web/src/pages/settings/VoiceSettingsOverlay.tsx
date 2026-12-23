@@ -859,6 +859,14 @@ export function VoiceSettingsOverlay({
               onBlur={() => void saveSpeechModel()}
             />
           ) : null}
+          {selected?.realtimeModels && credential ? (
+            <VoiceCallModelRow
+              models={selected.realtimeModels}
+              value={credential.realtimeModel}
+              disabled={busy}
+              onChange={(next) => void saveCallModel(next)}
+            />
+          ) : null}
           {selected && credential ? (
             <SettingsRow
               label={t`Voice`}
@@ -923,14 +931,6 @@ export function VoiceSettingsOverlay({
                 />
               ) : null}
             </SettingsRow>
-          ) : null}
-          {selected?.realtimeModels && credential ? (
-            <VoiceCallModelRow
-              models={selected.realtimeModels}
-              value={credential.realtimeModel}
-              disabled={busy}
-              onChange={(next) => void saveCallModel(next)}
-            />
           ) : null}
           {scope === "account" ? (
             <SettingsSwitchRow

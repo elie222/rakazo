@@ -55,7 +55,7 @@ import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js"
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
 import type { StreamAttempt } from "./stored-file-export.js";
-import { nextStreamAttempt, StoredFileExport } from "./stored-file-export.js";
+import { keepExported, nextStreamAttempt, StoredFileExport } from "./stored-file-export.js";
 import { ExportCacheMiss, WorkspaceExport } from "./workspace-export.js";
 
 export {
@@ -504,14 +504,8 @@ export async function checkpointComputerWorkspace(
     async function* files(stock?: StoredParts) {
       new StoredFileExport(limits, stock);
       for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
-        const relative = normalizeWorkspacePath(file.path);
-        const folder = relative.split("/", 2).join("/");
-        if (shouldSkipPortableWorkspaceFile(relative) || excluded?.has(folder)) continue;
-        copied.files++;
-        copied.bytes += "body" in file ? (file.size ?? 0) : file.content.length;
-        if (copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
-        if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
-        yield { ...file, path: relative };
+        const kept = keepExported(file, excluded, copied, limits);
+        if (kept) yield kept;
       }
       exportedAt = performance.now();
       record?.onExported?.();

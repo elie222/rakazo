@@ -24,6 +24,7 @@ import {
   RoutineWatchSchema,
   routineEventTriggers,
   routineWatchNarrowable,
+  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import {
@@ -119,6 +120,22 @@ export function hasRoutineEvents(
   return Boolean(
     events.webhookEnabled || events.githubEnabled || events.messageProvider || events.emailSenders,
   );
+}
+
+/**
+ * Dual-write payload keeping canonical `subscriptions` in sync with legacy per-source columns
+ * during rolling deploys.
+ * compat-shim(after v0.41.0)
+ */
+export function routineSubscriptionWriteData(events: RoutineEvents) {
+  return {
+    subscriptions: subscriptionsFromLegacyRoutine(events),
+    webhookEnabled: events.webhookEnabled,
+    githubEnabled: events.githubEnabled,
+    messageProvider: events.messageProvider,
+    emailSenders: events.emailSenders,
+    eventFilters: events.eventFilters,
+  };
 }
 
 /**

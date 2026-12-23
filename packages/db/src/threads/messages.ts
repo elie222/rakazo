@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
 import { CHAT_MOVED_ERROR_CODE, ReplyQuotesSchema } from "@rakazo/contracts";
 import { ClientError, splitToolHistory } from "@rakazo/core";
@@ -8,7 +9,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
-import { markThreadReadForAuthor, markThreadUnreadForMembers } from "./thread-reads.js";
+import { advanceSenderRead, updateMessageReads } from "./thread-reads.js";
 
 /** Find a newer message that supersedes a failed reply. Saved peer updates carry no work. */
 export function findNewerReplyInput(
@@ -398,33 +399,35 @@ export async function createThreadMessage(prisma: PrismaClient, input: CreateThr
 export async function createThreadMessageInTransaction(
   tx: Prisma.TransactionClient,
   input: CreateThreadMessageInput,
+  // For a new user turn only. The same transaction inserts the run referencing this message.
+  options?: { reserveSourceRun: boolean },
 ) {
-  const thread = await tx.thread.update({
-    where: { id: input.threadId },
-    data: { nextMessageSeq: { increment: 1 } },
-    select: { nextMessageSeq: true, spaceId: true },
-  });
+  const sender =
+    options?.reserveSourceRun && input.role === "user" && input.authorUserId
+      ? await advanceSenderRead(tx, input.threadId, input.authorUserId)
+      : undefined;
+  const thread =
+    sender ??
+    (await tx.thread.update({
+      where: { id: input.threadId },
+      data: { nextMessageSeq: { increment: 1 } },
+      select: { nextMessageSeq: true, spaceId: true },
+    }));
   await assertRunCanWriteHistory(tx, input.runId, {
     allowCancelled: input.allowCancelledRun,
     lease: input.lease,
   });
   // A bot's message is new to everyone in the Space; a person's is new to everyone else.
-  if (input.markUnread ?? (input.role === "bot" || input.authorUserId !== undefined)) {
-    await markThreadUnreadForMembers(tx, {
-      threadId: input.threadId,
-      spaceId: thread.spaceId,
-      seq: thread.nextMessageSeq - 1,
-      exceptUserId: input.authorUserId,
-    });
-  }
-  // Writing in a chat means having read it: the author's own message never leaves it unread.
-  if (input.role === "user" && input.authorUserId !== undefined) {
-    await markThreadReadForAuthor(tx, {
-      threadId: input.threadId,
-      userId: input.authorUserId,
-      seq: thread.nextMessageSeq - 1,
-    });
-  }
+  await updateMessageReads(tx, {
+    threadId: input.threadId,
+    spaceId: thread.spaceId,
+    seq: thread.nextMessageSeq - 1,
+    authorUserId: input.authorUserId,
+    markUnread:
+      (sender?.others ?? true) &&
+      (input.markUnread ?? (input.role === "bot" || input.authorUserId !== undefined)),
+    markAuthorRead: !sender && input.role === "user" && input.authorUserId !== undefined,
+  });
   // Kept calls never stay in the blocks clients read; they go in their own encrypted column.
   const split = splitToolHistory(input.blocks);
   const toolHistory = input.toolHistory ?? split.toolHistory;
@@ -441,7 +444,9 @@ export async function createThreadMessageInTransaction(
         replyToMessageId: input.replyToMessageId,
         replyQuote: input.replyQuote,
         ...(input.replyQuotes ? { replyQuotes: input.replyQuotes } : {}),
-        runId: input.runId,
+        runId:
+          input.runId ??
+          (input.role === "user" && options?.reserveSourceRun ? randomUUID() : undefined),
         clientNonce: input.clientNonce,
         nativeCalendarSessionId: input.nativeCalendarSessionId,
         nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,

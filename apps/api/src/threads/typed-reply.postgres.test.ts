@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, MessageBlock, OutgoingDraft } from "@rakazo/contracts";
-import { outgoingDraftAnswer } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY, outgoingDraftAnswer } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   answerRunInput,
@@ -105,12 +105,24 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     await close?.();
   });
 
+  const capture = vi.fn();
   const privateTarget = () =>
-    ({ kind: "bot", botId, threadId, bot: { computer: null } }) as ThreadTarget;
+    ({
+      kind: "bot",
+      botId,
+      threadId,
+      bot: { computer: null, spawnKey: FIRST_BOT_SPAWN_KEY },
+    }) as ThreadTarget;
   function send(target: ThreadTarget, text = "Paris", clientNonce: string = randomUUID()) {
     return runAsTenant(actor, () =>
       sendThreadMessage(
-        { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+        {
+          prisma,
+          analytics: { capture } as never,
+          sandbox: {} as never,
+          events: { notify } as never,
+          jobs: { enqueue } as never,
+        },
         actor,
         target,
         { text, mentions: target.kind === "group" ? [botId] : [], clientNonce },
@@ -381,6 +393,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   });
 
   it("uses the owner's first composer reply as the resumed intro's source", async () => {
+    capture.mockClear();
     const intro = await waitingCard(question, threadId, botId, "created");
     const nonce = randomUUID();
     const reply = await send(privateTarget(), "Look up the other bot's chat", nonce);
@@ -403,6 +416,14 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       runId: intro.run.id,
       seq: reply.seq,
     });
+    expect(
+      capture.mock.calls.filter(([, event]) => event.name === "onboarding_opener_answered"),
+    ).toEqual([
+      [
+        actor.userId,
+        { name: "onboarding_opener_answered", opener: "intro_ask", method: "freeform" },
+      ],
+    ]);
     expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(1);
   });
 
@@ -1010,6 +1031,73 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       expect.objectContaining({ botId, runId: continuationId }),
     ]);
   });
+
+  it("validates the full selection before resuming with the offered labels in card order", async () => {
+    const { run, task, message } = await waitingCard({ ...question, multiple: true });
+    const submit = (choiceIds: string[]) =>
+      runAsTenant(actor, () =>
+        answerRunInput(prisma, {
+          spaceId: actor.spaceId,
+          threadId,
+          runId: run.id,
+          messageId: message.id,
+          answeredByUserId: actor.userId,
+          answer: "",
+          choiceIds,
+        }),
+      );
+    for (const invalid of [[], ["choice-1", "choice-1"], ["choice-1", "unknown"]]) {
+      await expect(submit(invalid)).rejects.toThrow("Select one or more");
+    }
+    expect(await submit(["choice-2", "choice-1"])).toBe(true);
+    expect(await submit(["choice-1"])).toBe(false);
+    expect(await system.message.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({
+      blocks: [
+        expect.objectContaining({
+          status: "answered",
+          answer: "Berlin, Paris",
+          selectedIds: ["choice-1", "choice-2"],
+        }),
+      ],
+    });
+    expect(await system.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+      prompt: "Selected choice choice-1: Berlin\nSelected choice choice-2: Paris",
+    });
+  });
+
+  it.each([[], ["choice-2"]].map((choiceIds) => ({ choiceIds })))(
+    "keeps a custom answer with $choiceIds",
+    async ({ choiceIds }) => {
+      const { run, task, message } = await waitingCard({ ...question, multiple: true });
+      expect(
+        await runAsTenant(actor, () =>
+          answerRunInput(prisma, {
+            spaceId: actor.spaceId,
+            threadId,
+            runId: run.id,
+            messageId: message.id,
+            answeredByUserId: actor.userId,
+            answer: " Lisbon ",
+            choiceIds,
+          }),
+        ),
+      ).toBe(true);
+      expect(await system.message.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({
+        blocks: [
+          expect.objectContaining({
+            selectedIds: choiceIds,
+            otherAnswer: "Lisbon",
+            answer: choiceIds.length ? "Paris, Lisbon" : "Lisbon",
+          }),
+        ],
+      });
+      expect(await system.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+        prompt: choiceIds.length
+          ? "Selected choice choice-2: Paris\nOther: Lisbon"
+          : "Other: Lisbon",
+      });
+    },
+  );
 
   it("still resumes the same run when an option is tapped", async () => {
     const fixture = await waitingCard();
