@@ -6,8 +6,9 @@ import { SettingsDateRow, settingsDateRowAvailable } from "../settings/settings-
 import { SettingsGroup, SettingsInputRow, SettingsSwitch } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
 
-// The iOS decimal pad has no minus key, and numbers can be negative.
-export const numberKeyboard = Platform.OS === "ios" ? "numbers-and-punctuation" : "decimal-pad";
+// Numbers can be negative, and neither platform's decimal pad has a minus key. Android's "numeric"
+// keyboard is signed and decimal.
+export const numberKeyboard = Platform.OS === "ios" ? "numbers-and-punctuation" : "numeric";
 
 /**
  * One field of a ticket in the control that suits it: a menu for a choice, a date picker for a
