@@ -852,7 +852,6 @@
   "packages/db/src/threads/thread-takeover.ts:TakeoverAnswer",
   "packages/db/src/threads/tool-questions.ts:TakenToolQuestionAnswer",
   "packages/i18n/src/computer-usage.ts:computerName",
-  "packages/i18n/src/cron.ts:cronUnitLabelSingular",
   "packages/logging/src/axiom-sink.ts:AxiomSinkOptions",
   "packages/logging/src/env.ts:ResolvedLogEnv",
   "packages/logging/src/ids.ts:TraceParent",
