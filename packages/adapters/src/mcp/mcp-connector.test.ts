@@ -4054,6 +4054,88 @@ describe("MCP connector tool list cache", () => {
     vi.unstubAllGlobals();
   });
 
+  it("advertises assigned sources offline and rechecks authorization on catalog use", async () => {
+    const state = { initializations: 0, failNext: false, lists: 0 };
+    const fetch = mcpFetch(state);
+    vi.stubGlobal("fetch", fetch);
+    const other = {
+      ...ASSIGNMENT,
+      serverId: "other",
+      server: { ...SERVER, id: "other", slug: "other" },
+    };
+    const assigned = vi.fn(async () => [ASSIGNMENT, other]);
+    const connector = new McpConnector(
+      {
+        mcpServer: NO_SHARED_SERVERS,
+        spacePolicy: { findUnique: async () => null },
+        botMcpServer: { findMany: assigned },
+      } as never,
+      {} as never,
+      { network: TEST_NETWORK },
+    );
+    const ctx = {
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      traceId: "trace",
+      operationId: "op",
+      signal: new AbortController().signal,
+      deferMcpDiscovery: true,
+    };
+    try {
+      const [search, load, execute] = await connector.discoverTools(ctx);
+      expect(search?.description).toContain("demo");
+      expect(search?.description).toContain("other");
+      expect(fetch).not.toHaveBeenCalled();
+      const results = [];
+      for await (const event of connector.execute(
+        {
+          tool: search!.name,
+          route: search!.route,
+          args: { group: "demo", query: "echo" },
+          executionId: "search",
+        },
+        ctx,
+      ))
+        results.push(event);
+      expect(results).toMatchObject([
+        {
+          type: "result",
+          data: { tools: [{ id: "server-1:echo", inputSchema: { type: "object" } }] },
+        },
+      ]);
+      expect(state.lists).toBe(1);
+      const schema = [];
+      for await (const event of connector.execute(
+        {
+          tool: load!.name,
+          route: load!.route,
+          args: { id: "server-1:echo" },
+          executionId: "load",
+        },
+        ctx,
+      ))
+        schema.push(event);
+      expect(schema).toMatchObject([{ type: "result", data: { inputSchema: { type: "object" } } }]);
+      expect(state.lists).toBe(1);
+      assigned.mockResolvedValue([]);
+      expect(await connector.discoverTools(ctx)).toEqual([]);
+      await expect(
+        connector.resolveCall(
+          {
+            tool: execute!.name,
+            route: execute!.route,
+            args: { id: "server-1:echo", arguments: {} },
+            executionId: "execute",
+          },
+          ctx,
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await connector.close();
+    }
+  });
+
   it("keeps rejected credentials unhealthy through discovery until a tool succeeds", async () => {
     const server = { ...SERVER, healthStatus: "ok", healthMessage: null };
     const assignment = { ...ASSIGNMENT, server };

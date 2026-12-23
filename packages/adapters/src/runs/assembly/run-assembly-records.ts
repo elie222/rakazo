@@ -593,9 +593,18 @@ export async function connectRun(
     ),
   );
 
-  const connector = deps.connector;
+  // Neither turn exposes connectors to the model.
+  const connector =
+    run.trigger === "created" || parts.records.ownerComputerRoutine ? undefined : deps.connector;
   const discoveredPromise = connector
-    ? parts.timing.measure("connector_discovery", () => connector.discoverTools(context))
+    ? parts.timing.measure("connector_discovery", () =>
+        connector.discoverTools({
+          ...context,
+          // Routine scripts and pinned watches can depend on direct tool names.
+          deferMcpDiscovery:
+            run.trigger === "user" || run.trigger === "follow_up" || run.trigger === "messaging",
+        }),
+      )
     : Promise.resolve([]);
   // Awaited steps later: if one before it throws, a rejection here would stop the process.
   void bestEffort("tool discovery", discoveredPromise);

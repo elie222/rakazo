@@ -30,6 +30,7 @@ import {
   CATALOG_SEARCH,
   catalogEntries,
   DIRECT_TOOL_LIMIT,
+  deferredCatalogTools,
   executeLazyCatalogControl,
   isLazyCatalogControlRoute,
   lazyCatalogTools,
@@ -188,8 +189,7 @@ export class McpConnector implements ConnectorProvider {
       lastReportedRunId?: string;
     }
   >();
-  // Discovery runs more than once per run: once up front, then again on every lazy
-  // catalog access. Each attempt needs its own executionId.
+  // Each discovery attempt, including repeated catalog accesses, needs its own executionId.
   private discoverySeq = 0;
   constructor(
     private readonly prisma: PrismaClient,
@@ -213,6 +213,11 @@ export class McpConnector implements ConnectorProvider {
     const startedAt = Date.now();
     let tools: ConnectorTool[];
     try {
+      if (context.deferMcpDiscovery && !context.pinnedWatch) {
+        const assignments = await this.assignments(context);
+        const groups = mcpCatalogGroups(assignments.map(({ server }) => server));
+        return deferredCatalogTools(catalogToolPrefix("mcp"), "mcp", "MCP", [...groups.values()]);
+      }
       tools = await this.authorizedTools(context);
     } catch (error) {
       // The registry logs and drops a connector that throws, so the run would lose every
@@ -245,10 +250,10 @@ export class McpConnector implements ConnectorProvider {
    * (added or renamed on the server since) lists its server again once per run before failing. */
   private async catalogFor(
     context: AdapterContext,
-    lookup?: Record<string, unknown>,
+    lookup: Record<string, unknown>,
   ): Promise<CatalogEntry[]> {
-    const entries = catalogEntries(await this.authorizedTools(context));
-    if (!lookup) return entries;
+    const id = String(lookup.id ?? "");
+    const entries = catalogEntries(await this.authorizedTools(context, { id }));
     try {
       loadCatalogEntry(entries, lookup);
       return entries;
@@ -256,11 +261,10 @@ export class McpConnector implements ConnectorProvider {
       if (!(error instanceof UnknownCatalogToolError)) return entries;
       // Only the server the id names re-lists, once per run, so typos and repeated guesses
       // never spend a server's rate limit on more listings.
-      const id = String(lookup.id ?? "");
       const relisted = this.relistedInRun.get(context.signal) ?? new Set<string>();
       this.relistedInRun.set(context.signal, relisted);
       return catalogEntries(
-        await this.authorizedTools(context, (serverId, slug) => {
+        await this.authorizedTools(context, { id }, (serverId, slug) => {
           if (relisted.has(serverId)) return false;
           if (!id.startsWith(`${serverId}:`) && !id.startsWith(`mcp__${slug}__`)) return false;
           relisted.add(serverId);
@@ -270,10 +274,7 @@ export class McpConnector implements ConnectorProvider {
     }
   }
 
-  private async authorizedTools(
-    context: AdapterContext,
-    refresh: (serverId: string, slug: string) => boolean = () => false,
-  ): Promise<ConnectorTool[]> {
+  private async assignments(context: AdapterContext) {
     if (!context.botId) return [];
     const usable = await usableMcpServerIn(this.prisma, context);
     const [assigned, shared] = await Promise.all([
@@ -302,16 +303,27 @@ export class McpConnector implements ConnectorProvider {
     const ownSlugs = new Set(
       all.filter((item) => !item.server.organizationId).map((item) => item.server.slug),
     );
-    const assignments = all.filter(
+    return all.filter(
       (item) =>
         context.pinnedWatch || !item.server.organizationId || !ownSlugs.has(item.server.slug),
     );
+  }
+
+  private async authorizedTools(
+    context: AdapterContext,
+    { id, group }: { id?: string; group?: string } = {},
+    refresh: (serverId: string, slug: string) => boolean = () => false,
+  ): Promise<ConnectorTool[]> {
+    const assignments = await this.assignments(context);
     const catalogGroups = mcpCatalogGroups(assignments.map(({ server }) => server));
+    // A canonical id addresses one server. Unqualified names still need collision checks.
+    const target = id && assignments.find(({ server }) => id.startsWith(`${server.id}:`));
     const groups = await Promise.all(
-      assignments.map(async (assignment): Promise<ConnectorTool[]> => {
+      (target ? [target] : assignments).map(async (assignment): Promise<ConnectorTool[]> => {
         const startedAt = Date.now();
         const server = assignment.server;
         const catalogGroup = catalogGroups.get(server.id);
+        if (group && catalogGroup?.toLowerCase() !== group.toLowerCase()) return [];
         const key = this.sessions.sessionKey(server, context);
         const previous = this.sessions.get(key);
         const live = previous?.revision === server.revision;
@@ -578,10 +590,13 @@ export class McpConnector implements ConnectorProvider {
       try {
         yield* executeLazyCatalogControl(
           call,
-          await this.catalogFor(
-            context,
-            call.route.toolName === CATALOG_SEARCH ? undefined : call.args,
-          ),
+          call.route.toolName === CATALOG_SEARCH
+            ? catalogEntries(
+                await this.authorizedTools(context, {
+                  group: String(call.args.group ?? "").trim(),
+                }),
+              )
+            : await this.catalogFor(context, call.args),
           (resolved) => this.execute(resolved, context),
         );
       } catch (error) {

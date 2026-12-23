@@ -23,10 +23,12 @@ export function lazyCatalogToolDefinitions(
   connectorId: string,
   label: string,
   grouped: CatalogNameGroup[],
+  sources?: string[],
 ): ConnectorTool[] {
   const scope = `Search connected ${label} tools from the sources listed here only. Other connected tools are separate, so an empty result does not mean one is unavailable.`;
-  const searchDescription =
-    grouped.length > 0 && fitsNameIndexBudget(grouped)
+  const searchDescription = sources
+    ? `${scope} Pass group to search one source. Load parameters only when inputSchema is missing. Sources: ${sources.join(", ")}`
+    : grouped.length > 0 && fitsNameIndexBudget(grouped)
       ? `${scope} Empty query lists names by source. Pass group to expand one source.\n${formatNameIndexText(grouped)}`
       : `${scope} Empty query lists sources. Pass group to list names in one source, or query to search.${sourceSummaryText(grouped)}`;
   return [
@@ -51,7 +53,11 @@ export function lazyCatalogToolDefinitions(
         },
       },
       readOnly: true,
-      route: { connectorId, toolName: CATALOG_SEARCH },
+      route: {
+        connectorId,
+        toolName: CATALOG_SEARCH,
+        ...(sources ? { inlineCatalogSchemas: true } : {}),
+      },
     },
     {
       name: `${prefix}_load_tool`,
