@@ -605,7 +605,8 @@ function BotSettings() {
             <SettingsSwitch
               label={t`When it finishes or needs input`}
               value={notify.value}
-              disabled={saving.pending || !canEdit}
+              // Each member's own mute, so a member who cannot edit the bot still sets it.
+              disabled={saving.pending}
               onChange={notify.set}
             />
           </SettingsGroup>

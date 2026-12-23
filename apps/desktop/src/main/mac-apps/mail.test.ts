@@ -14,7 +14,7 @@ const message = {
   receivedAt: "2026-12-01T12:00:00.000Z",
 };
 
-function setup(answers: Record<string, MacHelperAnswer> = {}, confirmed = true) {
+function setup(answers: Record<string, MacHelperAnswer> = {}) {
   const run = vi.fn(
     async ({ action }: { action: string }): Promise<MacHelperAnswer> =>
       answers[action] ?? {
@@ -22,27 +22,19 @@ function setup(answers: Record<string, MacHelperAnswer> = {}, confirmed = true) 
         data: action === "summary" ? { ...message, localId: 1, accountId: "primary" } : true,
       },
   );
-  const context = {
-    helper: vi.fn(),
-    confirm: vi.fn(async () => confirmed),
-  } satisfies MacAppContext;
+  const context = { helper: vi.fn() } satisfies MacAppContext;
   return { run, context, handler: createMailHandler(run) };
 }
 
 describe("mail handler", () => {
-  it("names the message in the read confirmation and reads it from the inbox", async () => {
+  it("reads the message from the inbox", async () => {
     const read = { ...message, to: ["owner@example.test"], cc: [], text: "Draft attached." };
     const { handler, context, run } = setup({ read_mac_mail: { ok: true, data: read } });
     const prepared = await handler.prepare(
       { action: "read_mac_mail", input: { messageId: message.messageId } },
       context,
     );
-    expect(context.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        detail: `${message.account}\nInbox\n${message.subject}\n${message.from}`,
-      }),
-    );
-    if (!("perform" in prepared)) throw new Error("expected a confirmed read");
+    if (!("perform" in prepared)) throw new Error("expected a prepared read");
     expect(await prepared.perform()).toEqual({ status: "ok", data: read });
     expect(run).toHaveBeenCalledWith({
       action: "read_mac_mail",
@@ -55,60 +47,22 @@ describe("mail handler", () => {
     });
   });
 
-  it("keeps incoming headers on their own lines and reads no content after cancellation", async () => {
-    const { handler, context, run } = setup(
-      {
-        summary: {
-          ok: true,
-          data: {
-            account: "Work\u2028Mail",
-            accountId: "primary",
-            localId: 1,
-            subject: "Book\r\nclub\u202e",
-            from: "Sam\u2029Example\u2066<sam@example.test>\u2069",
-          },
-        },
-      },
-      false,
+  it.each(["inbox", "sent"] as const)("searches the requested %s mailbox", async (mailbox) => {
+    const { handler, context, run } = setup({
+      search_mac_mail: { ok: true, data: { messages: [] } },
+    });
+    const query = "Plan\nSent\u202eX";
+    const prepared = await handler.prepare(
+      { action: "search_mac_mail", input: { mailbox, query } },
+      context,
     );
-    expect(
-      await handler.prepare(
-        { action: "read_mac_mail", input: { messageId: message.messageId } },
-        context,
-      ),
-    ).toEqual({ status: "cancelled" });
-    expect(context.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        detail: "Work Mail\nInbox\nBook club\nSam Example <sam@example.test>",
-      }),
-    );
-    expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: "read_mac_mail" }));
+    if (!("perform" in prepared)) throw new Error("expected a search");
+    await prepared.perform();
+    expect(run).toHaveBeenCalledWith({
+      action: "search_mac_mail",
+      input: expect.objectContaining({ mailbox, query }),
+    });
   });
-
-  it.each(["inbox", "sent"] as const)(
-    "confirms the same %s mailbox it searches",
-    async (mailbox) => {
-      const { handler, context, run } = setup({
-        search_mac_mail: { ok: true, data: { messages: [] } },
-      });
-      const query = "Plan\nSent\u202eX";
-      const prepared = await handler.prepare(
-        { action: "search_mac_mail", input: { mailbox, query } },
-        context,
-      );
-      expect(context.confirm).toHaveBeenCalledWith(
-        expect.objectContaining({
-          detail: `${mailbox === "sent" ? "Sent" : "Inbox"}\nPlan ↵ Sent\\u{202e}X`,
-        }),
-      );
-      if (!("perform" in prepared)) throw new Error("expected a search");
-      await prepared.perform();
-      expect(run).toHaveBeenCalledWith({
-        action: "search_mac_mail",
-        input: expect.objectContaining({ mailbox, query }),
-      });
-    },
-  );
 
   it("fills the search limit from readable messages when the newest lacks an ID", () => {
     const copies = ["", message.messageId].map((id, index) => ({
@@ -170,36 +124,14 @@ describe("mail handler", () => {
     const read = { action: "read_mac_mail", input: { messageId: message.messageId, account } };
     const { context } = setup();
     expect(await handler.prepare(read, context)).toEqual({ status: "unavailable" });
-    expect(context.confirm).not.toHaveBeenCalled();
     const prepared = await handler.prepare(
       { ...read, input: { ...read.input, copyId: "1:primary" } },
       context,
     );
-    if (!("perform" in prepared)) throw new Error("expected a confirmed read");
+    if (!("perform" in prepared)) throw new Error("expected a prepared read");
     copies.splice(0, 1, copy(2, "primary"));
     expect(await prepared.perform()).toEqual({ status: "unavailable" });
     expect(content).not.toHaveBeenCalled();
-  });
-
-  it("shows the recipients before a draft and saves nothing when cancelled", async () => {
-    const { handler, context, run } = setup({}, false);
-    const body = `${"Hello ".repeat(90)}Final sentence.`;
-    const draft = {
-      action: "draft_mac_mail",
-      input: {
-        to: ["one@example.test"],
-        cc: ["two@example.test"],
-        subject: "Plan",
-        text: body,
-      },
-    };
-    expect(await handler.prepare(draft, context)).toEqual({ status: "cancelled" });
-    expect(context.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        detail: `To: one@example.test\nCc: two@example.test\n\nPlan\n\n${body}`,
-      }),
-    );
-    expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: "draft_mac_mail" }));
   });
 
   it("reads a failed draft save as uncertain, since Mail may already have saved it", async () => {

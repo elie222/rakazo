@@ -110,9 +110,7 @@ function deps(
   };
   /** Each time a chat was marked unread for its Space's members. */
   const unreadMarks = () =>
-    tx.$executeRaw.mock.calls.filter(([sql]) =>
-      (sql as TemplateStringsArray).join("?").includes("INSERT INTO thread_reads"),
-    );
+    tx.$executeRaw.mock.calls.filter(([sql]) => sql.text?.includes("INSERT INTO thread_reads"));
   let transactionAttempts = 0;
   const prisma = {
     bot: {

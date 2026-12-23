@@ -3,14 +3,15 @@ import { loadAgentScratchpadContext } from "./scratchpad-context.js";
 
 /** Serves the rows a mock returns as the database would: filtered by the status asked for. */
 function scratchpadDeps(rows: () => Promise<{ status: string }[]>, previousTurn?: Date) {
-  const byStatus = async ({ where }: { where: { status: string } }) =>
-    (await rows()).filter((row) => row.status === where.status);
   return {
     prisma: {
       run: { findFirst: async () => (previousTurn ? { createdAt: previousTurn } : null) },
-      scratchpadItem: {
-        findMany: byStatus,
-        count: async (query: { where: { status: string } }) => (await byStatus(query)).length,
+      $queryRaw: async () => {
+        const all = await rows();
+        return all.map((row) => ({
+          ...row,
+          total: all.filter((item) => item.status === row.status).length,
+        }));
       },
     },
   } as never;
@@ -22,6 +23,7 @@ describe("scratchpad prompt context", () => {
     await expect(
       loadAgentScratchpadContext(scratchpadDeps(rows), { spaceId: "ws", botId: "bot" }),
     ).resolves.toBeUndefined();
+    expect(rows).toHaveBeenCalledOnce();
   });
 
   it("shows only new user check-offs on the next user turn, even with no open work", async () => {

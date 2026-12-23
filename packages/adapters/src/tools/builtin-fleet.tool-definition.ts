@@ -60,11 +60,11 @@ export const fleetTools: ConnectorTool[] = [
       properties: {
         category: {
           type: "string",
-          description: "Exact category, case-insensitive.",
+          description: "Exact category.",
         },
         offset: {
           type: "number",
-          description: "Skip this many; the hint names the next.",
+          description: "Skip this many.",
         },
       },
     },

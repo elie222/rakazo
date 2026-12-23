@@ -37,3 +37,16 @@ it("isolates concurrent runs and leaves uninstrumented work alone", async () => 
     ),
   );
 });
+
+it("separates the longest pool wait and session setup without summing overlapping work", () => {
+  const timer = queryTiming(() => 20);
+  timer.checkout(0, 16, false);
+  timer.checkout(4, 9, true);
+  timer.checkout(8, undefined, true);
+  expect(timer.finish()).toMatchObject({
+    "run.pool_checkouts": 3,
+    "run.pool_failures": 2,
+    "run.pool_max_wait_ms": 16,
+    "run.pool_max_session_ms": 11,
+  });
+});

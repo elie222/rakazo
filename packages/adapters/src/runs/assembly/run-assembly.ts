@@ -46,30 +46,10 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   const saved = await loadSavedTurn(services, hold);
   timing.stage("records");
   const records = await loadRunRecords(services, hold, { saved, timing });
-  timing.stage("connect");
-  const connected = await connectRun(services, hold, { records, timing });
-  timing.stage("history");
-  const thread = await readThreadHistory(hold, { records });
-  timing.stage("turn_context");
-  const turnContext = await loadTurnContext(hold, { records, connected, thread, timing });
-  timing.stage("model");
-  const model = await startTurnModel(hold, { saved, records });
-  if (!model) return;
-  timing.stage("computer");
-  const computer = await prepareRunComputer(hold, { records, connected, turnContext, model });
-  timing.stage("capabilities_media");
+  // These reads depend only on the authorized records. Start them alongside
+  // connector setup. Observe early failures even if setup stops before the join.
   const meetingChat = isMeetingChat(hold.run, records.thread, records.sourceMessage);
-  const [capabilities, meetings, media] = await Promise.all([
-    timing.measure("capability_resolution", () =>
-      resolveRunCapabilities(services, hold, {
-        saved,
-        records,
-        connected,
-        thread,
-        model,
-        computer,
-      }),
-    ),
+  const auxiliary = Promise.all([
     meetingChat
       ? timing.measure("meetings", () =>
           bestEffort(
@@ -86,6 +66,35 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
           ),
         )
       : Promise.resolve({}),
+  ]);
+  void bestEffort("prepare meeting and media context", auxiliary);
+  timing.stage("connect_history");
+  const history = timing.measure("history", () => readThreadHistory(hold, { records }));
+  void bestEffort("prepare thread history", history);
+  const connected = await timing.measure("connect", () =>
+    connectRun(services, hold, { records, timing }),
+  );
+  const thread = await history;
+  timing.stage("turn_context");
+  const turnContext = await loadTurnContext(hold, { records, connected, thread, timing });
+  timing.stage("model");
+  const model = await startTurnModel(hold, { saved, records });
+  if (!model) return;
+  timing.stage("computer");
+  const computer = await prepareRunComputer(hold, { records, connected, turnContext, model });
+  timing.stage("capabilities_media");
+  const [capabilities, [meetings, media]] = await Promise.all([
+    timing.measure("capability_resolution", () =>
+      resolveRunCapabilities(services, hold, {
+        saved,
+        records,
+        connected,
+        thread,
+        model,
+        computer,
+      }),
+    ),
+    auxiliary,
   ]);
   timing.stage("tools");
   const tools = await selectRunTools(services, hold, {

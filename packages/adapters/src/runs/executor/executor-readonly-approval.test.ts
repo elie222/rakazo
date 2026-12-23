@@ -422,7 +422,14 @@ function fixture({
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn(async () => []),
+    // The settings lock on a bot finds its row; every other raw query finds none.
+    $queryRaw: vi.fn(async (sql?: unknown, ...values: unknown[]) => {
+      const lockedBot =
+        Array.isArray(sql) &&
+        sql.join("?").includes('"conversationMode" FROM bots') &&
+        values[0] === run.botId;
+      return lockedBot ? [{ userId: botUserId, conversationMode: "shared" }] : [];
+    }),
     space: {
       findUniqueOrThrow: vi.fn(async () => ({
         organization: {
@@ -440,6 +447,10 @@ function fixture({
     spendingLimit: spending.client.spendingLimit,
     payment: spending.client.payment,
     user: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
+    threadRead: {
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+    },
     run: {
       findFirst: vi.fn(
         async (_query?: {

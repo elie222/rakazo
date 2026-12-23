@@ -1,5 +1,7 @@
 import type { AgentToolExecutionObserver } from "@rakazo/adapter-kit";
 import { BACKGROUND_HELPER_TRIGGER, toolResultTaintsRun } from "@rakazo/core";
+import { finishQueryTiming, withQueryTiming } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import {
   isInternalTermination,
   isTerminatingReplyResult,
@@ -285,6 +287,43 @@ async function dispatchTool(
   executionId: string,
   observer: AgentToolExecutionObserver | undefined,
 ) {
+  return withQueryTiming(async () => {
+    const started = performance.now();
+    let last = started;
+    const phases: Record<string, number> = {};
+    let phase = "prepare";
+    function advance(next: string) {
+      const now = performance.now();
+      phases[`tool.${phase}_ms`] = Math.round(now - last);
+      phase = next;
+      last = now;
+    }
+    try {
+      return await dispatchTimedTool(ctx, name, args, executionId, observer, advance);
+    } finally {
+      advance("done");
+      const queries = finishQueryTiming();
+      getLogger().info("run.tool_timing", {
+        "run.id": ctx.runId,
+        ...phases,
+        "tool.total_ms": Math.round(last - started),
+        "tool.driver_calls": queries?.["run.setup_driver_calls"],
+        "tool.driver_active_ms": queries?.["run.setup_driver_active_ms"],
+        "tool.pool_max_wait_ms": queries?.["run.pool_max_wait_ms"],
+        "tool.pool_max_session_ms": queries?.["run.pool_max_session_ms"],
+      });
+    }
+  });
+}
+
+async function dispatchTimedTool(
+  ctx: RunContext,
+  name: string,
+  args: Record<string, unknown>,
+  executionId: string,
+  observer: AgentToolExecutionObserver | undefined,
+  advance: (phase: string) => void,
+) {
   ctx.context.signal.throwIfAborted();
   // A call turned away before its tool runs is logged by its refusal code. `target` is the
   // connector tool a catalog call resolved to.
@@ -412,8 +451,10 @@ async function dispatchTool(
     request.ignoresAllowRules = true;
   }
   noteComputerTaskStep(ctx.state.reply, request.name);
+  advance("gate");
   const gate = await gateToolCall(ctx, request, observer);
   if ("result" in gate) {
+    advance("short_circuit");
     const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
     const outside =
       (toolResultTaintsRun(request.name) && !ownProfile) ||
@@ -439,11 +480,13 @@ async function dispatchTool(
   // Only a call that ran can have taken in outside content; one refused above, or whose approval
   // was denied, never did. A call that failed partway still counts.
   const runHandler = async () => {
+    advance("handler");
     let result: unknown;
     try {
       result = await toolHandler(gate.call.name)(ctx, gate.call);
       return result;
     } finally {
+      advance("taint");
       // Editing its own profile returns only what this run wrote; a child's profile is another
       // bot's.
       const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
@@ -460,6 +503,7 @@ async function dispatchTool(
     if (!isToolError(result)) outcome = "success";
     return result;
   } finally {
+    advance("audit");
     const route = gate.call.connectorCall.route;
     await auditToolCall(ctx, gate.call.name, outcome, {
       effectId: gate.call.applied.effect.id,

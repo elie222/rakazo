@@ -38,7 +38,10 @@ describe("updateVoiceSpeechModel", () => {
       spaceSettingOverride: {
         findUnique: vi.fn().mockResolvedValue(overridden ? { setting: "voice" } : null),
       },
-      secret: { findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "sealed" }) },
+      secret: {
+        findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "sealed" }),
+        findMany: vi.fn().mockResolvedValue([{ id: "secret-1", ciphertext: "sealed" }]),
+      },
       userVoicePreference: table(),
       spaceVoicePreference: table(),
       $queryRaw: vi.fn().mockResolvedValue([{ locked: 1 }]),
@@ -291,6 +294,21 @@ describe("updateVoiceSpeechModel", () => {
             update: { realtimeModel: "gpt-live-chatgpt", voiceId: "cove" },
           }),
         );
+      });
+
+      it("still says which model connection it uses", async () => {
+        const { deps } = openai("marin");
+        vi.spyOn(db, "findVoiceCredential").mockResolvedValue(null);
+        vi.mocked(deps.secrets.load).mockResolvedValue(
+          adapters.modelConnectionVoiceSecret("model-cred-1"),
+        );
+
+        await expect(
+          updateVoiceRealtimeModel(deps, actor, {
+            provider: "openai",
+            realtimeModel: "gpt-live-1.1",
+          }),
+        ).resolves.toMatchObject({ hasKey: false, modelCredentialId: "model-cred-1" });
       });
 
       it("refuses a model the provider does not offer", async () => {
