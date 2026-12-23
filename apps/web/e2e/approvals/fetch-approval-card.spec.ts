@@ -30,10 +30,12 @@ test("asks before fetching a site the message did not name", async ({ page }, te
       if (!cardBox || !railBox) return null;
       return {
         gap: Math.round(railBox.x - cardBox.x - cardBox.width),
-        centered: Math.abs(railBox.y + railBox.height / 2 - cardBox.y - cardBox.height / 2) < 2,
+        atEnd:
+          railBox.y > cardBox.y + cardBox.height / 2 &&
+          railBox.y + railBox.height <= cardBox.y + cardBox.height,
       };
     })
-    .toEqual({ gap: 4, centered: true });
+    .toEqual({ gap: 4, atEnd: true });
   await captureScreenshot(page, testInfo, "fetch-approval-card");
   await rail.getByRole("button", { name: "React", exact: true }).click();
   await expect(page.getByRole("button", { name: "👍", exact: true })).toBeVisible();
