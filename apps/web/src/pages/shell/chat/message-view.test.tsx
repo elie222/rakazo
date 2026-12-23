@@ -301,9 +301,10 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
 }
 
 it("names someone else's message", () => {
-  renderAuthored(authored);
+  const { bubble } = renderAuthored(authored);
 
-  expect(container.textContent).toBe("AnaBook the table");
+  expect(container.textContent).toBe("AAnaBook the table");
+  expect(bubble.style.backgroundColor).not.toBe("");
 });
 
 function actionsLabel() {
