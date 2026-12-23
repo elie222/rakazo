@@ -160,12 +160,109 @@ it.each([
 it("keeps escaped brackets in prose, links, and an empty list item", async () => {
   await withMarkdown(async ({ container, render }) => {
     await render(
-      String.raw`See \[1\] and [\[2\]](https://example.test).
+      String.raw`See \[1\] and [\[2\]](https://example.test) and [\[x^2\]](https://example.test).
+
+\[1\] Footnote text.
 
 - \[ \]`,
     );
-    expect(container.querySelector("p")?.textContent).toBe("See [1] and [2].");
+    const paragraphs = container.querySelectorAll("p");
+    expect(paragraphs[0]?.textContent).toBe("See [1] and [2] and [x^2].");
+    expect(paragraphs[1]?.textContent).toBe("[1] Footnote text.");
+    expect(container.querySelectorAll("math")).toHaveLength(0);
     expect(container.querySelector("a")?.textContent).toBe("[2]");
     expect(container.querySelector("li")?.textContent).toBe("[ ]");
+  });
+});
+
+it.each([
+  [String.raw`\[x^2\].`, "."],
+  ["\\[\nx^2\n\\].", "."],
+  [String.raw`Result: \[\frac{a}{b} = c\]`, "Result:"],
+  [String.raw`The identity \[x^2 + y^2 = z^2\] holds.`, "holds."],
+  [String.raw`Result: \[E = mc^2\]。`, "。"],
+])(
+  "typesets bracket display math inline or with trailing punctuation: %s",
+  async (source, surrounding) => {
+    await withMarkdown(async ({ container, render }) => {
+      await render(source);
+      await vi.waitFor(() => expect(container.querySelector("math[display=block]")).not.toBeNull());
+      expect(container.textContent).toContain(surrounding);
+    });
+  },
+);
+
+it("keeps multiline and streaming bracket math from turning into Setext headings", async () => {
+  await withMarkdown(async ({ container, render }) => {
+    const partial = "Previous paragraph.\n\n\\[\na + b\n=\nc";
+    await render(partial, true);
+    expect(container.querySelector("math")).toBeNull();
+    expect(container.querySelector("h1")).toBeNull();
+    expect(container.textContent).toContain("\\[\na + b\n=\nc");
+
+    await render(`${partial}\n\\]`, true);
+    await vi.waitFor(() => expect(container.querySelector("math[display=block]")).not.toBeNull());
+    expect(container.querySelector("h1")).toBeNull();
+  });
+});
+
+it("normalizes common LaTeX display environments for KaTeX", async () => {
+  await withMarkdown(async ({ container, render }) => {
+    await render(
+      "$$\n\\begin{equation}x^2 + y^2 = z^2\\label{eq:pythag}\\nonumber\\end{equation}\n$$\n\n$$\n\\begin{eqnarray}a &=& b\\end{eqnarray}\n$$",
+    );
+    await vi.waitFor(() =>
+      expect(container.querySelectorAll("math[display=block]")).toHaveLength(2),
+    );
+  });
+});
+
+it("restores original TeX delimiters when copying a selection containing math", async () => {
+  await withMarkdown(async ({ container, render }) => {
+    document.body.append(container);
+    try {
+      await render("Use $x_i^2$ here.\n\n\\[\\frac{1}{2}\\]");
+      await vi.waitFor(() => expect(container.querySelectorAll("math")).toHaveLength(2));
+
+      const markdownRoot = container.querySelector(".rk-chat-markdown");
+      const firstMath = container.querySelector("[data-math-source]");
+      const paragraphs = container.querySelectorAll("p");
+      expect(markdownRoot).not.toBeNull();
+      expect(firstMath).not.toBeNull();
+
+      // Selecting across both an inline and display formula restores original TeX delimiters.
+      const range = document.createRange();
+      range.setStart(paragraphs[0]!.firstChild!, 0);
+      range.setEndAfter(paragraphs[1]!);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      const setData = vi.fn();
+      const copyEvent = new Event("copy", { bubbles: true, cancelable: true });
+      Object.defineProperty(copyEvent, "clipboardData", { value: { setData } });
+      markdownRoot!.dispatchEvent(copyEvent);
+
+      expect(copyEvent.defaultPrevented).toBe(true);
+      expect(setData).toHaveBeenCalledWith("text/plain", "Use $x_i^2$ here.\n\n\\[\\frac{1}{2}\\]");
+
+      // Selecting plain text without math leaves native browser copy untouched.
+      const plainRange = document.createRange();
+      plainRange.setStart(paragraphs[0]!.firstChild!, 0);
+      plainRange.setEnd(paragraphs[0]!.firstChild!, 3);
+      selection.removeAllRanges();
+      selection.addRange(plainRange);
+
+      const plainSetData = vi.fn();
+      const plainCopy = new Event("copy", { bubbles: true, cancelable: true });
+      Object.defineProperty(plainCopy, "clipboardData", { value: { setData: plainSetData } });
+      markdownRoot!.dispatchEvent(plainCopy);
+
+      expect(plainCopy.defaultPrevented).toBe(false);
+      expect(plainSetData).not.toHaveBeenCalled();
+    } finally {
+      window.getSelection()?.removeAllRanges();
+      container.remove();
+    }
   });
 });
