@@ -40,7 +40,13 @@ async function fetchImage(
   if (URL.parse(url)?.protocol !== "https:")
     throw new ClientError("BAD_REQUEST", "images: use an https:// address or a base64 data URL");
   try {
-    return (await fetchSafeWebBytes(url, { ...egress, maxBytes, allowedPorts: [443] })).body;
+    const image = await fetchSafeWebBytes(url, {
+      ...egress,
+      maxBytes,
+      allowedPorts: [443],
+      allowRedirect: (next) => next.protocol === "https:",
+    });
+    return image.body;
   } catch {
     // One answer for every failure, so a caller cannot use it to probe the server's network.
     throw new ClientError(

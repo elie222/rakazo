@@ -315,6 +315,20 @@ describe("bot access", () => {
       [{ artifactId: "file-1" }],
       [{ artifactId: "file-2" }],
     ]);
+
+    // Any refusal cleans up; a server error may come after the message was saved.
+    files.remove.mockClear();
+    files.send.mockImplementation(() => {
+      throw new ORPCError("CONFLICT", { message: "Stop teaching first" });
+    });
+    await expect(access.createTask(caller, input)).rejects.toThrow("Stop teaching first");
+    expect(files.remove).toHaveBeenCalledTimes(2);
+    files.remove.mockClear();
+    files.send.mockImplementation(() => {
+      throw new Error("connection lost");
+    });
+    await expect(access.createTask(caller, input)).rejects.toThrow();
+    expect(files.remove).not.toHaveBeenCalled();
   });
 
   it("leaves a joined task's own callback address alone", async () => {

@@ -51,6 +51,10 @@ describe("readImageInput", () => {
     ]);
     expect(fetch).not.toHaveBeenCalled();
     await refused("https://images.example.test/a");
-    expect(fetch).toHaveBeenCalledTimes(1);
+    fetch.mockImplementation(async () =>
+      Response.redirect("http://images.example.test:443/a.png", 302),
+    );
+    await refused("https://images.example.test/b");
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

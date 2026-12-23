@@ -273,6 +273,35 @@ export function createBotAccess(deps: BotAccessDeps) {
     return own;
   }
 
+  /** Uploads a message's images and sends it, leaving no files behind when it is refused. */
+  async function sendWithFiles(
+    rpc: ReturnType<typeof client>,
+    message: { botId: string; text: string; clientNonce: string },
+    files: Awaited<ReturnType<typeof readImageInput>>[],
+  ) {
+    if (!files.length) return rpc.threads.send(message);
+    const artifactIds: string[] = [];
+    let sending = false;
+    try {
+      for (const [index, file] of files.entries()) {
+        // A unique name: a file named like one the bot already has becomes its next version.
+        const name = `image-${message.clientNonce.slice(4, 12)}-${index + 1}.${file.mimeType.slice(6)}`;
+        artifactIds.push((await rpc.artifacts.create({ botId: message.botId, name, ...file })).id);
+      }
+      sending = true;
+      return await rpc.threads.send({ ...message, artifactIds, imageHandling: "confirm" });
+    } catch (error) {
+      // A server error while sending may come after the message was saved, so its images stay.
+      if (!sending || (publicApiFailure(error)?.status ?? 500) < 500)
+        await Promise.allSettled(
+          artifactIds.map((artifactId) => rpc.artifacts.remove({ artifactId })),
+        );
+      if (error instanceof ORPCError && error.data?.reason === "model_image_input_unsupported")
+        throw new ClientError("BAD_REQUEST", error.message);
+      throw error;
+    }
+  }
+
   /** Sends one message to a bot's chat, as the person would from the app. */
   async function send(
     caller: BotCaller,
@@ -288,28 +317,7 @@ export function createBotAccess(deps: BotAccessDeps) {
     // Read before sending, so a follower sees every event the turn writes.
     const { threadId, cursor } = await rpc.threads.head({ botId });
     const clientNonce = `api:${randomUUID()}`;
-    const artifactIds: string[] = [];
-    for (const [index, file] of files.entries()) {
-      // A unique name: a file named like one the bot already has becomes its next version.
-      const name = `image-${clientNonce.slice(4, 12)}-${index + 1}.${file.mimeType.slice(6)}`;
-      artifactIds.push((await rpc.artifacts.create({ botId, name, ...file })).id);
-    }
-    const sent = await rpc.threads
-      .send({
-        botId,
-        text,
-        clientNonce,
-        ...(artifactIds.length ? { artifactIds, imageHandling: "confirm" as const } : {}),
-      })
-      .catch(async (error: unknown) => {
-        if (!(error instanceof ORPCError) || error.data?.reason !== "model_image_input_unsupported")
-          throw error;
-        // The message was not saved, so its images would only be left over in the bot's files.
-        await Promise.allSettled(
-          artifactIds.map((artifactId) => rpc.artifacts.remove({ artifactId })),
-        );
-        throw new ClientError("BAD_REQUEST", error.message);
-      });
+    const sent = await sendWithFiles(rpc, { botId, text, clientNonce }, files);
     const own = await ownTaskId(actor, { threadId, clientNonce, taskId: sent.taskId });
     return { taskId: own.taskId, messageSeq: own.seq, cursor };
   }
