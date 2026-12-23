@@ -57,6 +57,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Auto Review and channel conversations use the API protocol set on an OpenAI-compatible connection, so a connection that only serves Responses or Anthropic Messages works again.
 - MCP tools whose inputs use Unicode patterns or accept any JSON value no longer refuse valid calls.
 - Follow-up turns reuse earlier conversation after a turn where the bot found a new tool.
+- A tool that returns a long list gives the bot a shorter list that still reads correctly. Whole items are left out of the middle, the bot is told how many, and the cursor for the next page is kept.
 - Resuming a routine right after pausing it no longer loses its next scheduled run. Scheduled jobs imported from Hermes keep the time zone Hermes ran them in.
 - CalDAV meetings that give their length as a duration end at the right time, so bots join them again.
 - Sendblue sends wait as long as Sendblue asks after a rate limit. Sendblue and Telegram sends refused for good are no longer retried.
