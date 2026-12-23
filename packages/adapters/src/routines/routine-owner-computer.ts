@@ -44,6 +44,8 @@ function botEventRoutines(botIds: string[]) {
   return {
     botId: { in: botIds },
     OR: [
+      { subscriptions: { not: [] } },
+      // compat-shim(after v0.41.0): older writers only populate per-source columns.
       { webhookEnabled: true },
       { githubEnabled: true },
       { messageProvider: { not: null } },
