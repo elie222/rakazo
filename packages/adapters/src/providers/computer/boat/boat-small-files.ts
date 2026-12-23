@@ -58,8 +58,10 @@ listing, known_path, target, large = sys.argv[1:5]
 start, most, least, limit, big, average = map(int, sys.argv[5:11])
 with open(listing, 'rb') as src:
     names = src.read().split(b'\0')[:-1]
+# The same path every other export gives a file, whatever its size.
 def shown(name):
-    return name[2:].decode('utf8', 'replace').encode()
+    name = name[2:].decode('utf8', 'replace').encode().replace(b'\\', b'/')
+    return b'/'.join(part for part in name.split(b'/') if part not in (b'', b'.'))
 def folders():
     seen = {}
     for name in names:
@@ -96,19 +98,21 @@ def attempt():
     if room < least:
         return ${USE_MEMORY}
     room = min(room, most)
-    began, sent = time.monotonic(), False
+    began, first, sent = time.monotonic(), start, False
     heads, body, folder, grown = bytearray(), bytearray(), None, []
     with open(target, 'wb') as out:
         def flush(end):
             nonlocal sent, grown
             global start
             digest = hashlib.sha256(body).hexdigest()
-            if is_known(digest, known):
-                out.write(frame.pack(b'K', start, end, len(body)) + bytes.fromhex(digest))
-                out.write(struct.pack('>I', len(heads)) + heads)
-            elif sent and (out.tell() + len(body) > room or time.monotonic() - began > 30):
+            named = is_known(digest, known)
+            full = start > first and out.tell() + len(heads if named else body) > room
+            if full or (sent and not named and time.monotonic() - began > 30):
                 out.write(frame.pack(b'M', start, 0, 0))
                 return False
+            if named:
+                out.write(frame.pack(b'K', start, end, len(body)) + bytes.fromhex(digest))
+                out.write(struct.pack('>I', len(heads)) + heads)
             else:
                 out.write(frame.pack(b'N', start, end, len(body)))
                 out.write(body)

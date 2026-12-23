@@ -906,6 +906,10 @@ describe.skipIf(process.platform === "win32")("small files sent in packs", () =>
     expect(computer.sentBytes()).toBe(0);
     expect(again.bundles).toBe(1);
     expect(again.archive.equals(first.archive)).toBe(true);
+    // The names of packs left out take up room too.
+    const tight = await computer.read({ maxBytes: 4096 });
+    expect(tight.bundles).toBeGreaterThan(1);
+    expect(tight.archive.equals(first.archive)).toBe(true);
 
     files["src/3/new"] = randomBytes(1000);
     files["src/5/file 5"] = randomBytes(100_000);
@@ -918,6 +922,13 @@ describe.skipIf(process.platform === "win32")("small files sent in packs", () =>
     // Only the packs the three changes are in, out of 30 MB.
     expect(computer.sentBytes()).toBeLessThan(16 * mib);
     expect((await computer.restored(edited.archive)).found).toEqual(files);
+  });
+
+  it("gives a small file the same path as a large one", async () => {
+    const computer = await guest({ "dir\\name": Buffer.from("1") });
+    expect((await computer.read()).entries).toEqual(["dir", "dir/name"]);
+    const listed = `["${Buffer.from("dir\\name").toString("base64")}",1]\nEND\n`;
+    expect(parseLargeList(Buffer.from(listed))).toEqual(["dir/name"]);
   });
 
   it("restores on a computer that creates each folder once", async () => {
