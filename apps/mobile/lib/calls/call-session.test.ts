@@ -41,13 +41,13 @@ import {
 import { ensureVoiceConsent, setDictationAudio, speakText } from "../voice/voice";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure, recordClip } from "../voice/voice-clip";
+import type { CallDeps, CallEnded, DictationHandlers } from "./call-deps";
 import {
   autoLanguageNeedsTranscription,
   callAutoLanguageChoices,
   saveCallAutoLanguage,
   setupWithCallAutoLanguage,
 } from "./call-language-preference";
-import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
   endCall,
   endCallBeforeSessionEnd,
@@ -606,6 +606,35 @@ describe("mobile call session", () => {
     await flush();
     expect(getSnapshot()).toMatchObject({ botId: "bot-1", botName: "Ada", phase: "listening" });
     expect(fake.recordings).toHaveLength(1);
+  });
+
+  it("speaks a fast billing failure once, even when it arrives before the send receipt", async () => {
+    const fake = fakes();
+    const receipt = deferred<string>();
+    fake.send.mockReturnValueOnce(receipt.promise);
+    startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+    await flush();
+    fake.say("hello");
+    await flush();
+    const failed = {
+      ...idleThread("bot-1"),
+      run: { id: "run-1", status: "failed", error: "402 private diagnostic" },
+    };
+    fake.thread(failed);
+    expect(fake.spoken).toEqual([]);
+    receipt.resolve("run-1");
+    await flush();
+    fake.thread(failed);
+    expect(fake.spoken).toEqual([expect.stringContaining("credits")]);
+    expect(fake.spoken[0]).not.toContain("private");
+    vi.useFakeTimers();
+    try {
+      fake.speeches[0]?.resolve();
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
+      expect(getSnapshot()?.phase).toBe("listening");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sends what it heard to the call's bot", async () => {
