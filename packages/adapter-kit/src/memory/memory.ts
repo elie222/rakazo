@@ -1,4 +1,4 @@
-import type { AdapterContext } from "./types.js";
+import type { AdapterContext } from "../types.js";
 
 /** "member" is one member's private memory with a bot; it needs botId. */
 type MemoryDocumentScope = "bot" | "user" | "member";
