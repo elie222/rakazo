@@ -1,4 +1,5 @@
 import { ChatMarkdown, LinkifiedText } from "@rakazo/chat-ui/native";
+import { UserMarkdownContext } from "@rakazo/chat-ui/user-markdown";
 import { splitMentionText } from "@rakazo/core";
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { useContext } from "react";
@@ -30,10 +31,11 @@ export function MessageCaption({
   const userMentions = useContext(UserMentionsContext);
   const openPage = useContext(OpenPageContext);
   const textColor = received ? tokens.foreground : tokens.chatUserForeground;
-  // User messages keep literal Markdown; only explicit URLs, email addresses and page links link.
+  const markdown = useContext(UserMarkdownContext);
   // Links stay the bubble's text colour (underlined): link blue is too faint on chatUser.
   return role === "user" ? (
     <LinkifiedText
+      parts={markdown?.parts(text)}
       color={textColor}
       linkColor={textColor}
       palette={tokens}
