@@ -104,18 +104,20 @@ function photonPlatform(
   project: PhotonProjectCredentials,
   options: MessagingMountContext,
 ): MessagingPlatform {
+  const adapter = new LazyPhotonAdapter({
+    projectId: project.projectId,
+    projectSecret: project.projectSecret,
+    webhookSecret: project.webhookSecret,
+    pollInboundMessages: options.pollInboundMessages ?? false,
+  });
   return {
     provider,
     adapterName: "imessage",
     outbound: { markdown: true },
     capabilities: PHOTON_CAPABILITIES,
-    adapter: new LazyPhotonAdapter({
-      projectId: project.projectId,
-      projectSecret: project.projectSecret,
-      webhookSecret: project.webhookSecret,
-      pollInboundMessages: options.pollInboundMessages ?? false,
-    }),
+    adapter,
     channelName: photonGroupName,
+    fetchGroupInfo: (threadId) => adapter.fetchGroupInfo(threadId),
     transport: photonTransport,
     sentAt: photonSentAt,
   };

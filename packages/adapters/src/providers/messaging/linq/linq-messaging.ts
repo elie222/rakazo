@@ -132,7 +132,11 @@ type LinqConcreteAdapter = {
     pendingHandle?: string;
   }): string;
   decodeThreadId(threadId: string): { chatId: string; isGroup?: boolean; pendingHandle?: string };
-  fetchThread(threadId: string): Promise<{ channelName?: string; isDM: boolean }>;
+  fetchThread(threadId: string): Promise<{
+    channelName?: string;
+    isDM: boolean;
+    metadata?: { chat?: unknown };
+  }>;
   isDM(threadId: string): boolean;
 };
 
@@ -263,34 +267,19 @@ export function createLinqPlatform(
     participants: (raw) => linqParticipants(raw, lineNumber),
     rosterAt: linqSentAt,
     channelName: linqGroupName,
-    fetchChannelName: linqChannelNames(() => loadedAdapter),
+    fetchGroupInfo: async (threadId) => {
+      if (!loadedAdapter) return null;
+      const info = await loadedAdapter.fetchThread(threadId);
+      if (info.isDM) return null;
+      const participants = linqParticipants({ chat: info.metadata?.chat }, lineNumber);
+      return {
+        channelName: info.channelName ?? null,
+        participants,
+        rosterAt: new Date(),
+      };
+    },
     transport: linqTransport,
     sentAt: linqSentAt,
-  };
-}
-
-/** How long a looked-up Linq group name is cached before re-fetching. */
-const LINQ_CHANNEL_NAME_TTL_MS = 60 * 60_000;
-
-function linqChannelNames(
-  getAdapter: () => LinqConcreteAdapter | undefined,
-  now = Date.now,
-): (threadId: string) => Promise<string | null> {
-  const names = new Map<string, { name: Promise<string | null>; expiresAt: number }>();
-  return (threadId) => {
-    const cached = names.get(threadId);
-    if (cached && cached.expiresAt > now()) return cached.name;
-    const adapter = getAdapter();
-    if (!adapter) return Promise.resolve(null);
-    const name = adapter
-      .fetchThread(threadId)
-      .then((info) => (info.isDM ? null : (info.channelName ?? null)));
-    const entry = { name, expiresAt: now() + LINQ_CHANNEL_NAME_TTL_MS };
-    names.set(threadId, entry);
-    name.catch(() => {
-      if (names.get(threadId) === entry) names.delete(threadId);
-    });
-    return name;
   };
 }
 

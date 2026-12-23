@@ -330,21 +330,41 @@ describe("Linq texting webhook intake", () => {
     expect(events).toEqual([]);
   });
 
-  it("delivers signed group chats with metadata, cached channel name lookup, and HTTPS inbound media", async () => {
+  it("delivers signed group chats with metadata, live roster/name lookup, and HTTPS inbound media", async () => {
     const chatFetchCalls: string[] = [];
-    const fetchImpl: typeof globalThis.fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      chatFetchCalls.push(url);
-      return Response.json({
+    const responses = [
+      {
         id: "chat-group-lookup",
         display_name: "Weekend Crew",
         is_group: true,
-        handles: [],
+        handles: [
+          { handle: LINE_NUMBER, is_me: true },
+          { handle: "+15551234567", is_me: false },
+          { handle: "+15559998888", is_me: false },
+        ],
         created_at: "2026-11-05T09:00:00.000Z",
         updated_at: "2026-11-05T09:00:00.000Z",
         is_archived: false,
         health_status: { status: "HEALTHY", doc_url: "", updated_at: "2026-11-05T09:00:00.000Z" },
-      });
+      },
+      {
+        id: "chat-group-lookup",
+        display_name: "Weekend Crew",
+        is_group: true,
+        handles: [
+          { handle: LINE_NUMBER, is_me: true },
+          { handle: "+15551234567", is_me: false },
+        ],
+        created_at: "2026-11-05T09:00:00.000Z",
+        updated_at: "2026-11-05T09:05:00.000Z",
+        is_archived: false,
+        health_status: { status: "HEALTHY", doc_url: "", updated_at: "2026-11-05T09:00:00.000Z" },
+      },
+    ];
+    const fetchImpl: typeof globalThis.fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      chatFetchCalls.push(url);
+      return Response.json(responses.shift() ?? {});
     };
 
     const surface = buildSurface(fetchImpl);
@@ -409,7 +429,8 @@ describe("Linq texting webhook intake", () => {
     ]);
     expect(chatFetchCalls).toEqual([]);
 
-    // Group chat without inline display_name looks it up via GET /v3/chats/{chatId} and caches it.
+    // Group chat without inline roster/name fetches fresh membership via GET /v3/chats/{chatId}
+    // so removed members disappear from the roster on subsequent messages.
     for (const id of ["msg-group-1", "msg-group-2"]) {
       const res = await surface.handleWebhook(
         "linq",
@@ -432,14 +453,18 @@ describe("Linq texting webhook intake", () => {
       isDirect: false,
       threadId: "linq:chat-group-lookup",
       channelName: "Weekend Crew",
-      participants: [],
+      participants: ["+15551234567", "+15559998888"],
     });
     expect(events[2]).toMatchObject({
       isDirect: false,
       threadId: "linq:chat-group-lookup",
       channelName: "Weekend Crew",
+      participants: ["+15551234567"],
     });
-    expect(chatFetchCalls).toEqual(["https://linq.example.test/v3/chats/chat-group-lookup"]);
+    expect(chatFetchCalls).toEqual([
+      "https://linq.example.test/v3/chats/chat-group-lookup",
+      "https://linq.example.test/v3/chats/chat-group-lookup",
+    ]);
   });
 
   it("handles concurrent texts, replay after restart, and retry after sink failure", async () => {
