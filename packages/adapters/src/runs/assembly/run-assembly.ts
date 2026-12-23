@@ -10,7 +10,6 @@ import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
 import type { AssemblyTiming } from "./assembly-timing.js";
 import { assemblyTiming } from "./assembly-timing.js";
 import {
-  loadDeviceAccess,
   prepareRunComputer,
   resolveRunCapabilities,
   selectRunTools,
@@ -21,6 +20,7 @@ import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
 import type { ConnectedRun } from "./run-assembly-records.js";
 import { connectRun, loadRunRecords, loadSavedTurn } from "./run-assembly-records.js";
 import { loadComputerInstructions } from "./run-computer-instructions.js";
+import { loadDeviceAccess } from "./run-device-access.js";
 import { loadModelFallbacks } from "./run-model-fallbacks.js";
 
 /** Undefined when setup ended the run or handed it back, so there is no turn to run. */
