@@ -100,6 +100,8 @@ export type TrialOptions = {
 
 /** How much of a page's latest source a trial keeps for judges. */
 const PAGE_SOURCE_CHARS = 20_000;
+/** How long stopped work may take to settle before the remaining trials are unsafe to start. */
+const CLEANUP_DRAIN_MS = 15_000;
 const WAITING_STATUSES = ["waiting_input", "waiting_approval", "waiting_takeover", "paused"];
 
 /** No coaching retries: scenario setup turns are intentional steps, never repair prompts. */
@@ -1528,13 +1530,18 @@ export async function runTrial(
       } catch {
         result.cleanupFailed = true;
       }
+      // Lets background work finish while trial time is left; whatever still runs is stopped below.
+      if (handles.awaitIdle)
+        await withinDeadline(handles.awaitIdle(), deadline).catch(() => undefined);
       try {
-        if (handles.awaitIdle) await withinDeadline(handles.awaitIdle(), deadline);
+        await cleanupActors(handles, actors);
       } catch {
         result.cleanupFailed = true;
       }
       try {
-        await cleanupActors(handles, actors);
+        // The trial's deadline may have passed, so stopped work settles in time of its own.
+        if (handles.awaitIdle)
+          await withinDeadline(handles.awaitIdle(), Date.now() + CLEANUP_DRAIN_MS);
       } catch {
         result.cleanupFailed = true;
       }
