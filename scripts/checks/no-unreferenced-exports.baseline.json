@@ -657,8 +657,6 @@
   "packages/contracts/src/personal-calendar/personal-calendar.ts:CalendarFailure",
   "packages/contracts/src/routines/routine-watch.ts:ROUTINE_WATCH_KINDS",
   "packages/contracts/src/routines/routine-watch.ts:ROUTINE_WATCH_OUTCOMES",
-  "packages/contracts/src/routines/routine.ts:ROUTINE_EVENT_FIELD_MAX_LENGTH",
-  "packages/contracts/src/routines/routine.ts:RoutineEventFilterSchema",
   "packages/contracts/src/routines/routine.ts:routineModelIssues",
   "packages/contracts/src/runs/runs.ts:RoutineRunSchema",
   "packages/contracts/src/skills/agent-skills.ts:AgentSkillSourceSchema",
