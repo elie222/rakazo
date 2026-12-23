@@ -26,10 +26,11 @@ export function GlassSurface({
   ];
   return (
     <View style={style}>
-      {/* Near the home indicator the glass would otherwise stop at the safe area. */}
+      {/* The glass fills the frame React Native gave it. Respecting a safe area, such as the
+          home indicator or an iPad keyboard's shortcut bar, would cut it short. */}
       <Host
         colorScheme={scheme}
-        ignoreSafeArea="container"
+        ignoreSafeArea="all"
         pointerEvents="none"
         style={StyleSheet.absoluteFill}
       >
