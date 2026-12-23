@@ -108,7 +108,9 @@ CLI รันในโฟลเดอร์ชั่วคราวส่วน�
 - ถ้ารันจาก source checkout ต้องมี OpenCode ใน `PATH` ของผู้ใช้นั้น โมเดลฟรีไม่ต้อง sign-in ส่วนแผนหรือ provider ให้ sign-in ครั้งหนึ่งใน terminal ในนามผู้ใช้นั้นด้วย `opencode auth login` หรือ [ใน container](#opencode-ใน-docker) ถ้าใช้ Docker
 - มีบัญชีเดียวบนเซิร์ฟเวอร์ การ sign-in และแผนของ CLI เป็นของคนคนเดียว และ CLI รันด้วยสิทธิ์เข้าถึงคอมพิวเตอร์ของคนนั้น Rakazo จึงปฏิเสธ run ของ OpenCode เมื่อเซิร์ฟเวอร์มีมากกว่าหนึ่งบัญชี (ไม่นับคนที่แค่ส่งข้อความหา bot จากแอปแชท) หรือเรียกเก็บเงินค่าใช้โมเดล
 
-เซิร์ฟเวอร์ **This computer** ของแอป desktop ยังไม่รองรับ: ไม่มีการตั้งค่าโมเดลของ deployment และหาคำสั่งเฉพาะในโฟลเดอร์มาตรฐานไม่กี่แห่ง ซึ่งไม่รวมที่ที่ตัวติดตั้งของ OpenCode วางไว้ ให้ใช้ Docker image หรือ source checkout แทน
+เปิด **ตั้งค่า (Settings) → Models** เลือก **Add provider → OpenCode CLI** เลือกโมเดลจากรายการที่ CLI มีให้ แล้วเลือก **Connect** ส่วน provider **OpenCode** และ **OpenCode Go** ในหน้านั้นเป็นคนละตัว ใช้ API key และ runtime ของ Rakazo เอง โมเดลของ OpenCode CLI ใช้เป็นโมเดลหลักได้เท่านั้น ใช้เป็นโมเดลสำรอง โมเดลอนุมัติ หรือโมเดลควบคุมคอมพิวเตอร์ไม่ได้
+
+ถ้าต้องการให้ OpenCode เป็นโมเดลเริ่มต้นของเซิร์ฟเวอร์แทน ให้ตั้งใน `.env` เซิร์ฟเวอร์ **This computer** ของแอป desktop ไม่มีการตั้งค่านี้ จึงให้เชื่อมต่อใน **ตั้งค่า (Settings) → Models**
 
 ```env
 PI_DEFAULT_PROVIDER=opencode-cli
@@ -118,11 +120,11 @@ PI_DEFAULT_MODEL=opencode/big-pickle
 
 ใช้ model id จาก `opencode models` แต่ละแชทต่อจาก session ของ OpenCode จาก turn ก่อนหน้า OpenCode จึงคง context และ prompt cache ไว้ หลังรีสตาร์ท turn ถัดไปจะเริ่ม session ใหม่พร้อมแชทล่าสุด bot บน OpenCode ใช้หน้าจอ computer ของตัวเองและเห็นภาพที่คนส่งมาได้ ผ่านเครื่องมือและการอนุมัติเดียวกับ bot อื่น เมื่อโมเดลที่ OpenCode รันรับภาพได้ Rakazo ยึดรายการโมเดลของตัวเองเมื่อรู้จักโมเดลนั้น โมเดลที่รับเฉพาะข้อความจึงไม่ได้ทั้งสองอย่าง การใช้งานนับรวมในแผนหรือ provider ของ OpenCode ของคุณ และ Rakazo ไม่แสดงค่าใช้จ่ายของ run เหล่านี้ การใช้ OpenCode และโมเดลที่มันเข้าถึงอยู่ภายใต้ข้อกำหนดของแต่ละฝ่าย
 
-CLI รันในโฟลเดอร์ทำงานส่วนตัวพร้อมสภาพแวดล้อมที่อนุญาตเฉพาะบางค่า API key และ secret อื่นของเซิร์ฟเวอร์จะไม่ถูกส่งให้มัน เฉพาะโมเดลของ deployment ที่รันบน OpenCode ได้ และไม่มีให้เลือกเป็นการเชื่อมต่อใน **ตั้งค่า (Settings) → Models**
+CLI รันในโฟลเดอร์ทำงานส่วนตัวพร้อมสภาพแวดล้อมที่อนุญาตเฉพาะบางค่า API key และ secret อื่นของเซิร์ฟเวอร์จะไม่ถูกส่งให้มัน
 
 ### OpenCode ใน Docker
 
-ใส่ค่าทั้งสามด้านบนใน `.env` แล้วสร้าง container ของ API และ worker ใหม่ ถ้าต้องการดูรายการโมเดล หรือ sign-in สำหรับแผนหรือ provider ให้รัน CLI ใน container ของ API:
+โมเดลฟรีเชื่อมต่อได้ทันที ถ้าต้องการดูรายการโมเดล หรือ sign-in สำหรับแผนหรือ provider ให้รัน CLI ใน container ของ API แล้วเปิดการเชื่อมต่อใน **ตั้งค่า (Settings) → Models** อีกครั้ง:
 
 ```bash
 docker compose --env-file .env -f docker-compose.images.yml exec api opencode models --standalone

@@ -294,9 +294,13 @@ What it needs:
   than one account (people who only message bots from chat apps do not count) or bills for model
   usage.
 
-The desktop app's **This computer** server is not covered yet: it has no setting for a
-deployment model, and it looks for commands only in a few standard folders, which do not include
-where OpenCode's own installer puts it. Use the Docker images or a source checkout instead.
+Open **Settings → Models**, choose **Add provider → OpenCode CLI**, pick a model from the list the
+CLI offers, and choose **Connect**. The **OpenCode** and **OpenCode Go** providers there are
+separate: they use an API key and Rakazo's own runtime. An OpenCode CLI model can only be the main
+model, not a backup, approval or computer model.
+
+To make OpenCode the server's default model instead, set it in `.env`. The desktop app's
+**This computer** server has no such setting, so connect it in **Settings → Models** there.
 
 ```env
 PI_DEFAULT_PROVIDER=opencode-cli
@@ -313,13 +317,12 @@ neither. Usage counts against your OpenCode plan or provider, and Rakazo shows n
 for these runs. Your use of OpenCode and of the models it reaches is covered by their own terms.
 
 The CLI runs in a private working folder with an allowlisted environment: API keys and other server
-secrets are never passed to it. Only the deployment model runs on OpenCode; it is not offered as a
-connection in **Settings → Models**.
+secrets are never passed to it.
 
 ### OpenCode in Docker
 
-Put the three settings above in `.env` and recreate the API and worker. To list models, or to sign
-in for a plan or provider, run the CLI in the API container:
+The free models are ready to connect. To list models, or to sign in for a plan or provider, run the
+CLI in the API container, then open the connection in **Settings → Models** again:
 
 ```bash
 docker compose --env-file .env -f docker-compose.images.yml exec api opencode models --standalone

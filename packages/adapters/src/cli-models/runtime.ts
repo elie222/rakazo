@@ -29,7 +29,7 @@ export function cliModelRuntime(
       if (descriptor.id === wrappedDeploymentProvider) continue;
       wrapped = acpAgentRuntime(wrapped, descriptor, {
         accessCheck: async () => {
-          if (!hostEligible()) {
+          if (!hostEligible(descriptor)) {
             return personalCliHostRefusal(descriptor);
           }
           return accessCheck();

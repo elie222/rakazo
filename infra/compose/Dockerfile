@@ -116,6 +116,8 @@ ENV NODE_ENV=production
 ENV EMAIL_COPY_DIR=/app/email-copy
 # Keeps the OpenCode sign-in on the volume the API and worker share, since either can run a turn.
 ENV XDG_DATA_HOME=/data/cli
+# Lets Settings → Models offer it here; other agent CLIs are offered only outside containers.
+ENV RAKAZO_BUNDLED_AGENT_CLI=opencode-cli
 ENV GIT_SHA=$GIT_SHA
 EXPOSE 3100 5173 7091
 # The signal on which a replaced API lets its chat turns end before it exits (apps/api/src/http/drain.ts).

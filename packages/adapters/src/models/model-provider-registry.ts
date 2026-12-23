@@ -361,6 +361,12 @@ export const modelProviders = {
   },
   [OPENCODE_CLI_PROVIDER_ID]: {
     hostCredentials: { source: OPENCODE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+    cliConnection: {
+      displayName: "OpenCode CLI",
+      hint: "OpenCode's free models and your plans (local CLI)",
+      billing: "Uses your local OpenCode CLI and the plans signed in there. Rakazo does not pay.",
+      signInCommand: "opencode auth login",
+    },
   },
   [ANTIGRAVITY_CLI_PROVIDER_ID]: {
     hostCredentials: { source: ANTIGRAVITY_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
