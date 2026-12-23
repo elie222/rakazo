@@ -5,6 +5,7 @@ import {
   botMessageContext,
   botMessageHopExhausted,
   GROUP_HANDOFF_NONCE_PREFIX,
+  groupHandoffRequestId,
   mentionSpans,
   nextBotMessageHop,
   renderBotGroupDirectory,
@@ -89,6 +90,7 @@ export async function handoffToGroupBot(
       select: {
         id: true,
         groupReplyOptional: true,
+        clientNonce: true,
         sourceMessageId: true,
         steeringMessages: {
           where: { claimedAt: { not: null } },
@@ -157,23 +159,6 @@ export async function handoffToGroupBot(
     const targetId = target.id;
     if (targetId === run.botId) return { error: "cannot hand off to yourself" } as const;
 
-    // Sibling turns have different run ids. Only the first may start this member's
-    // next stage for the latest user message they handled, even after it finishes.
-    const requestId =
-      inGroup && activeSource.groupReplyOptional
-        ? (activeSource.steeringMessages[0]?.messageId ?? activeSource.sourceMessageId)
-        : null;
-    const clientNonce = requestId ? `${GROUP_HANDOFF_NONCE_PREFIX}${requestId}:${targetId}` : null;
-    if (
-      clientNonce &&
-      (await tx.run.findUnique({
-        where: { spaceId_clientNonce: { spaceId: run.spaceId, clientNonce } },
-        select: { id: true },
-      }))
-    ) {
-      return { error: "This member already received a handoff for this message" } as const;
-    }
-
     let sourceBlocks: MessageBlock[] = [];
     if (activeSource.sourceMessage) {
       const parsedSource = MessageBlock.array().safeParse(activeSource.sourceMessage.blocks);
@@ -191,6 +176,24 @@ export async function handoffToGroupBot(
         error:
           "group handoff limit reached for this chain; finish the current stage in the shared thread instead",
       } as const;
+    }
+
+    // Sibling senders share a key. A later hop can return work to a previous owner.
+    const requestId =
+      inGroup && activeSource.groupReplyOptional
+        ? (activeSource.steeringMessages[0]?.messageId ?? activeSource.sourceMessageId)
+        : groupHandoffRequestId(activeSource.clientNonce);
+    const clientNonce = requestId
+      ? `${GROUP_HANDOFF_NONCE_PREFIX}${requestId}:${targetId}:${hop}`
+      : null;
+    if (
+      clientNonce &&
+      (await tx.run.findUnique({
+        where: { spaceId_clientNonce: { spaceId: run.spaceId, clientNonce } },
+        select: { id: true },
+      }))
+    ) {
+      return { error: "This member already received a handoff for this message" } as const;
     }
 
     const handoffBlock: MessageBlock = {

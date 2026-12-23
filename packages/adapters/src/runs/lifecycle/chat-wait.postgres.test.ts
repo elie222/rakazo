@@ -413,7 +413,10 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     const where = { threadId, botId, trigger: "follow_up" };
     const [waiting] = await system.run.findMany({ where, include: { routine: true } });
     expect(await claimRun(deps, waiting!, "worker-2")).toBeUndefined();
+    await system.run.update({ where: { id: working.id }, data: { status: "waiting_input" } });
+    expect(await claimRun(deps, waiting!, "worker-2")).toBeUndefined();
     await holdRunForChat(deps, waiting!);
+    expect(jobs.at(-1)?.availableAt).toBeDefined();
     jobs = [];
     await system.run.update({ where: { id: working.id }, data: { status: "completed" } });
     await startRunsWaitingOnChat(deps, working);
@@ -421,10 +424,22 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       expect.objectContaining({ runId: waiting!.id }),
     ]);
     expect(await claimRun(deps, waiting!, "worker-2")).toBeDefined();
+    await system.run.update({ where: { id: waiting!.id }, data: { status: "running" } });
+    const recipient = sources[results.findIndex((result) => "error" in result)]!;
+    await system.run.update({ where: { id: recipient.id }, data: { status: "waiting_input" } });
+    const next = await handoffToGroupBot(deps, waiting!, group.id, {
+      bot_id: recipient.botId,
+      message: "Revise the draft",
+    });
+    if ("error" in next) throw new Error(next.error);
+    const revision = await system.run.findUniqueOrThrow({ where: { id: next.runId } });
+    expect(await claimRun(deps, revision, "worker-3")).toBeUndefined();
     await system.run.update({ where: { id: waiting!.id }, data: { status: "completed" } });
     await Promise.all(sources.map(send));
+    await system.run.update({ where: { id: recipient.id }, data: { status: "completed" } });
+    expect(await claimRun(deps, revision, "worker-3")).toBeDefined();
     expect(await system.run.count({ where })).toBe(1);
-    expect(await system.message.count({ where: { threadId, role: "bot" } })).toBe(1);
+    expect(await system.message.count({ where: { threadId, role: "bot" } })).toBe(2);
   });
 
   it.each(["routine", "bot_message", "follow_up"])(

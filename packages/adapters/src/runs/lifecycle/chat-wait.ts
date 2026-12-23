@@ -2,6 +2,7 @@ import {
   APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
   CHAT_WAITING_RUN_TRIGGERS,
   GROUP_HANDOFF_NONCE_PREFIX,
+  groupHandoffRequestId,
   PERSON_RUN_TRIGGERS,
   QUEUE_HOLDING_RUN_STATUSES,
 } from "@rakazo/core";
@@ -58,7 +59,7 @@ export function isWaitingForFirstChatTurn(
  * in the chat.
  */
 export function claimWaitsForChat(
-  run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "createdAt">,
+  run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "createdAt" | "clientNonce">,
   now: Date,
 ): Prisma.RunWhereInput {
   const chatFree: Prisma.RunWhereInput = { thread: { runs: { none: busyRunWhere(run, now) } } };
@@ -77,12 +78,10 @@ const PERSON_TURN: Prisma.RunWhereInput = {
  * person's turn, since someone waiting for an answer goes before work queued for the bot.
  */
 function busyRunWhere(
-  run: Pick<ChatWaitingRun, "id" | "botId" | "createdAt">,
+  run: Pick<ChatWaitingRun, "id" | "botId" | "createdAt" | "clientNonce">,
   now: Date,
 ): Prisma.RunWhereInput {
-  return {
-    id: { not: run.id },
-    botId: run.botId,
+  const busy: Prisma.RunWhereInput = {
     status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
     ...HOLDS_CHAT,
     OR: [
@@ -95,6 +94,23 @@ function busyRunWhere(
           PERSON_TURN,
         ],
         AND: [{ OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] }],
+      },
+    ],
+  };
+  // An unanswered question holds only the next stage of that same request.
+  const requestId = groupHandoffRequestId(run.clientNonce);
+  const target = { id: { not: run.id }, botId: run.botId };
+  if (!requestId) return { ...target, ...busy };
+  return {
+    ...target,
+    OR: [
+      busy,
+      {
+        status: "waiting_input",
+        OR: [
+          { sourceMessageId: requestId },
+          { steeringMessages: { some: { messageId: requestId } } },
+        ],
       },
     ],
   };
