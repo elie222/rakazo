@@ -7,6 +7,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import {
   Alert,
+  Platform,
   Pressable,
   RefreshControl,
   SectionList,
@@ -154,8 +155,14 @@ export default function CalendarScreen() {
         onPress: () => router.push({ pathname: "/collections", params: { collectionId } }),
       });
     }
-    buttons.push({ text: t`Close`, style: "cancel" });
-    Alert.alert(entry.title, detail || undefined, buttons);
+    // Android alerts fit three buttons. Back or tapping outside closes a full one.
+    const full = Platform.OS === "android" && buttons.length === 3;
+    Alert.alert(
+      entry.title,
+      detail || undefined,
+      full ? buttons : [...buttons, { text: t`Close`, style: "cancel" }],
+      { cancelable: true },
+    );
   }
 
   if (query.isPending && !query.data) {
