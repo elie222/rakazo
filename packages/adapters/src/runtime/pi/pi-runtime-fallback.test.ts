@@ -75,7 +75,7 @@ import { internalAgentToolResult } from "../../approvals/approval-effect.js";
 import { sharedTokenPacer } from "../../models/endpoints/token-pacer.js";
 import { estimateModelContextTokens } from "../../models/model-context.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
-import { PiAgentRuntime } from "./pi-runtime.js";
+import { MISSING_TOOL_FINAL_RESPONSE_ERROR, PiAgentRuntime } from "./pi-runtime.js";
 import { MODEL_STREAM_IDLE_TIMEOUT_MS, MODEL_STREAM_TIMEOUT_MS } from "./pi-runtime-limits.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
 import { MODEL_STREAM_IDLE_TIMEOUT_MESSAGE } from "./stream/pi-runtime-stream.js";
@@ -4208,6 +4208,16 @@ describe("Pi runtime empty replies", () => {
       expect(input.executeTool).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("fails a recovered DSML call whose continuation never answers", async () => {
+    providerState.stream
+      .mockImplementationOnce(() =>
+        streamedText(primary, ["Checking.", "<|DSML|calls>\n<|DSML|invoke>hidden"]),
+      )
+      .mockImplementation(() => stream(primary, message(primary, [], "stop")));
+
+    await expect(run(request())).rejects.toThrow(MISSING_TOOL_FINAL_RESPONSE_ERROR);
+  });
 
   it("bounds retries for DSML returned only in the final message", async () => {
     providerState.stream.mockImplementation(() =>

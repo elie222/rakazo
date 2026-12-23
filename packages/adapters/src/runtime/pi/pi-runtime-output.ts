@@ -101,6 +101,8 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
     queue.push({ type: "text", text });
   };
   let toolWorkPendingFinal = false;
+  /** A reply cut at a text tool call: its turn is unfinished tool work, not an answer. */
+  let toolCutContent: AssistantMessage["content"] | undefined;
   // Text streamed before this point is tool-turn narration. Only text after
   // it counts as the final reply, including when the completed message omits it.
   let streamedBeforePendingFinal = 0;
@@ -228,7 +230,11 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
 
         // Text in a turn that also contains a tool call is narration, not a final
         // response. Keep the run alive until a later text-only turn answers the user.
-        if (hasToolCalls && hasToolResults && !host.pausePending) {
+        if (
+          (hasToolCalls && hasToolResults && !host.pausePending) ||
+          event.message.content === toolCutContent
+        ) {
+          toolCutContent = undefined;
           toolWorkPendingFinal = true;
           silentToolContinuations = 0;
           streamedBeforePendingFinal = streamed.length;
@@ -313,6 +319,7 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
         if (cutBy) {
           limitContinuation = cutBy === "limit" ? { tail, start: streamed.length } : undefined;
           joinCutReply = { tail, held: "", requested: cutBy === "limit" };
+          if (cutBy === "tool") toolCutContent = event.message.content;
           agent.followUp({
             role: "user",
             content:
