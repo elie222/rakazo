@@ -140,7 +140,7 @@ async function rollBackLockConflict(migrationUrl: string, migrationsPath: string
       path.join(migrationsPath, failed.migration_name, "migration.sql"),
       "utf8",
     );
-    if (NOT_ONE_TRANSACTION.test(sql)) return undefined;
+    if (NOT_ONE_TRANSACTION.test(sql.replace(SQL_COMMENTS, ""))) return undefined;
     await client.query(
       "UPDATE _prisma_migrations SET rolled_back_at = now() WHERE id = $1 AND finished_at IS NULL AND rolled_back_at IS NULL",
       [failed.id],

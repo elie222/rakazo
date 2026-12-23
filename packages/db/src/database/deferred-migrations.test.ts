@@ -78,6 +78,44 @@ describe("deployMigrations", () => {
     expect(execFileSync).toHaveBeenCalledTimes(1);
   });
 
+  it("retries a migration that lost a lock when only a comment mentions commit", async () => {
+    const migrationName = "20000102000000_comment_commit";
+    mkdirSync(path.join(migrationsDir, migrationName), { recursive: true });
+    writeFileSync(
+      path.join(migrationsDir, migrationName, "migration.sql"),
+      "-- Adding a nullable column is quick to commit.\nALTER TABLE probe ADD COLUMN noted INT;\n",
+    );
+    database.query.mockImplementation(
+      answering([
+        { id: "migration-2", migration_name: migrationName, logs: "ERROR: 55P03 lock timeout" },
+      ]),
+    );
+    vi.mocked(execFileSync).mockImplementationOnce(() => {
+      throw migrateFailed;
+    });
+    await expect(deploy()).resolves.toBeUndefined();
+    expect(execFileSync).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a migration with a COMMIT statement", async () => {
+    const migrationName = "20000103000000_explicit_commit";
+    mkdirSync(path.join(migrationsDir, migrationName), { recursive: true });
+    writeFileSync(
+      path.join(migrationsDir, migrationName, "migration.sql"),
+      "COMMIT;\nALTER TABLE probe ADD COLUMN committed INT;\n",
+    );
+    database.query.mockImplementation(
+      answering([
+        { id: "migration-3", migration_name: migrationName, logs: "ERROR: 55P03 lock timeout" },
+      ]),
+    );
+    vi.mocked(execFileSync).mockImplementation(() => {
+      throw migrateFailed;
+    });
+    await expect(deploy()).rejects.toBe(migrateFailed);
+    expect(execFileSync).toHaveBeenCalledTimes(1);
+  });
+
   it("reports a failed lock check together with the migration's failure", async () => {
     const checkFailed = new Error("connection refused");
     database.query.mockImplementation(answering([]));
