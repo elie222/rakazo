@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-
 import { useQueries } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { Text } from "react-native";
@@ -12,8 +11,9 @@ import {
   parkedAccounts,
   subscribeParkedAccounts,
 } from "../../lib/api/server-sessions";
-import type { InboxItem } from "../../lib/inbox/inbox-spaces";
+import type { InboxItem, InboxSpace } from "../../lib/inbox/inbox-spaces";
 import { inboxItemKey, parkedInboxChats } from "../../lib/inbox/inbox-spaces";
+import { useSnoozeClock } from "../../lib/inbox/use-snooze-clock";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useAppForeground } from "../../lib/platform/app-foreground";
 import { useAllAccounts } from "../../lib/preferences/all-accounts";
@@ -51,7 +51,7 @@ async function loadInbox(account: ParkedAccount) {
   return readSessionInbox({ ...accountServer(account), token }, spaceId);
 }
 
-export function useAccountInboxes(enabled: boolean, visible: boolean, now: number) {
+export function useAccountInboxes(enabled: boolean, visible: boolean, activeSpaces: InboxSpace[]) {
   const { t } = useLingui();
   const current = currentApiBase();
   const active = useSyncExternalStore(subscribeParkedAccounts, () =>
@@ -71,6 +71,10 @@ export function useAccountInboxes(enabled: boolean, visible: boolean, now: numbe
       gcTime: 0,
     })),
   });
+  const now = useSnoozeClock([
+    ...activeSpaces.flatMap((space) => [...space.bots, ...space.groups]),
+    ...results.flatMap(({ data }) => (data ? [...data.bots, ...data.groups] : [])),
+  ]);
   const accountInUse = { apiBase: current, email: active?.email ?? "" };
   const accounts = [accountInUse, ...others];
   const rows: ListRow[] = [];
@@ -99,6 +103,7 @@ export function useAccountInboxes(enabled: boolean, visible: boolean, now: numbe
         });
   });
   return {
+    now,
     title: others.length ? inboxAccountTitle(accountInUse, accounts) : null,
     rows,
     refresh: () => Promise.all(results.map((result) => result.refetch())),
@@ -123,7 +128,7 @@ export function AccountChatRow({
   return (
     <SelectedChatContext.Provider value={null}>
       {chat.type === "bot" ? (
-        <BotRow bot={{ ...chat.bot, id: item.key }} day={day} now={now} onPress={onPress} />
+        <BotRow bot={chat.bot} parkedRowKey={item.key} day={day} now={now} onPress={onPress} />
       ) : (
         <GroupRow group={chat.group} day={day} now={now} onPress={onPress} />
       )}

@@ -53,8 +53,10 @@ export type PinnedChat =
 export type InboxItem = InboxSpaceItem | { type: "pinned"; chats: PinnedChat[] };
 
 /** A bot waiting on you: a question or an approval only you can answer. */
-export function botNeedsAttention(bot: MobileBot | SpaceBot): boolean {
-  const activity = mobileLogoAvatarActivity.getActivity(bot.id, bot.status);
+export function botNeedsAttention(
+  bot: MobileBot | SpaceBot,
+  activity = mobileLogoAvatarActivity.getActivity(bot.id, bot.status),
+): boolean {
   // Every row asks, so read the avatar only for a bot that is waiting.
   return logoAvatarNeedsAttention(activity) && botAvatarActivity(bot, activity) === activity;
 }

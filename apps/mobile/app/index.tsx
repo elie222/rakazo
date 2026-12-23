@@ -80,7 +80,6 @@ import { useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
 import { useInboxDay } from "../lib/inbox/use-inbox-day";
 import { useInboxHeader } from "../lib/inbox/use-inbox-header";
 import { useInboxView } from "../lib/inbox/use-inbox-view";
-import { useSnoozeClock } from "../lib/inbox/use-snooze-clock";
 import { useSpaceActivity } from "../lib/inbox/use-space-activity";
 import { readableGutters } from "../lib/layout/adaptive-layout";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
@@ -358,9 +357,12 @@ function Home({
     inbox.spaces,
     inbox.selected?.value,
   );
-  const snoozeNow = useSnoozeClock(
-    inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
+  const accounts = useAccountInboxes(
+    hasSession && !onShareSelect && !activityMode,
+    paneVisible,
+    inboxSpaces,
   );
+  const snoozeNow = accounts.now;
   const { reordering, canReorder, reorderSpaces, enterReorder, exitReorder, commitReorder } =
     useBotReorder({
       currentSpaceId: me?.spaceId,
@@ -712,11 +714,6 @@ function Home({
     enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot),
   });
 
-  const accounts = useAccountInboxes(
-    hasSession && !onShareSelect && !activityMode,
-    paneVisible,
-    snoozeNow,
-  );
   if (!ready) {
     return (
       <View style={[styles.screen, styles.centered]}>
