@@ -36,6 +36,8 @@ export function archiveSpace(memory: boolean, diskOnly = false) {
   ];
 }
 export const PARTS_READY = 87;
+/** The computer can send its files part by part instead of as one archive. */
+export const PACKED = 89;
 
 const inventoryNames = String.raw`def names(src):
     tail = b''

@@ -16,6 +16,9 @@ const LONG_AS_PAGE =
 const LONG_AS_MESSAGES =
   "Something long they asked for, such as a draft or a plan, may be longer; send its parts, such as each day of a plan, as separate messages.";
 
+const TEAMMATE_PROGRESS_GUIDANCE =
+  "Send progress updates only when the work will take minutes, never to announce that you are starting.";
+
 export function messagesModeReplyGuidance(): string {
   return `Reply like a text message: one to three short sentences, with no headings or bold labels. Leave out what they didn't ask for and offer more instead of writing it. ${LONG_AS_PAGE} To send more than one message, call message_user for each but the last, which is your final text after your last tool call. Never repeat a message. They see only those messages; text you write while working is private. Answer quick questions directly. For a single quick lookup, just do it. For multiple lookups or longer work, make message_user your first tool call. Send one specific sentence about what you’ll check, then stop. Call no other tools until that message has been delivered. Skip generic acknowledgements.`;
 }
@@ -77,6 +80,8 @@ export function runReplyMode(
 export function runReplyGuidance(trigger: string, replyMode: ReplyMode = "chat"): string {
   if (replyMode === "messages") return messagesModeReplyGuidance();
   if (trigger === "reaction") return REACTION_SILENT_REPLY_GUIDANCE;
+  // The message that woke the bot says where its words go.
+  if (trigger === "bot_message") return TEAMMATE_PROGRESS_GUIDANCE;
   if (isBackgroundRunTrigger(trigger)) return TICKET_SILENT_REPLY_GUIDANCE;
   return runAllowsSilentEmpty(trigger) ? ROUTINE_SILENT_REPLY_GUIDANCE : longWorkProgressGuidance();
 }

@@ -23,9 +23,8 @@ vi.mock("../../models/model-selection.js", async (importOriginal) => ({
   })),
 }));
 
-vi.mock("../../models/model-roles.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ModelRolesModule>()),
-  resolveMemberMainModel: async ({
+vi.mock("../../models/model-roles.js", async (importOriginal) => {
+  const resolveMemberMainModel = async ({
     prisma,
   }: {
     prisma: { deploymentSettings: { findUnique: () => Promise<{ defaultModelId: string }> } };
@@ -35,8 +34,15 @@ vi.mock("../../models/model-roles.js", async (importOriginal) => ({
     credentialId: "main-account",
     credential: { id: "main-account" },
     thinkingLevel: "high",
-  }),
-}));
+  });
+  return {
+    ...(await importOriginal<typeof ModelRolesModule>()),
+    resolveMemberMainModel,
+    resolveMainModelSettings: async (deps: Parameters<typeof resolveMemberMainModel>[0]) => ({
+      main: await resolveMemberMainModel(deps),
+    }),
+  };
+});
 
 import { PiAgentRuntime } from "../../runtime/pi/pi-runtime.js";
 import {

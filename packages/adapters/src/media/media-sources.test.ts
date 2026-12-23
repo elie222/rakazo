@@ -25,16 +25,18 @@ function deps(
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userModelRoleChoice: {
-        findMany: vi.fn(async ({ where }: { where: { role: string } }) =>
-          chosen
-            .filter((row) => row.role === where.role)
-            .map((row) => ({
-              ...row,
-              position: 0,
-              provider: list.find((item) => item.id === row.credentialId)?.provider ?? "openai",
-              thinkingLevel: null,
-              creditOfferingId: null,
-            })),
+        findMany: vi.fn(async () =>
+          chosen.map((row) => ({
+            ...row,
+            position: 0,
+            credentialId: row.credentialId || null,
+            provider:
+              row.modelId === "none"
+                ? "none"
+                : (list.find((item) => item.id === row.credentialId)?.provider ?? "openai"),
+            thinkingLevel: null,
+            creditOfferingId: null,
+          })),
         ),
       },
       secret: { findFirst: vi.fn().mockResolvedValue({ id: "secret", ciphertext: "sealed" }) },
@@ -125,35 +127,6 @@ describe("run media sources", () => {
         { role: "image", credentialId: "", modelId: "none" },
       ],
     );
-    (codexDeps.prisma.userModelRoleChoice.findMany as ReturnType<typeof vi.fn>).mockImplementation(
-      async ({ where }: { where: { role: string } }) => {
-        if (where.role === "main")
-          return [
-            {
-              role: "main",
-              position: 0,
-              provider: "openai-codex",
-              credentialId: "codex",
-              modelId: "gpt-6.3-astra",
-              thinkingLevel: null,
-              creditOfferingId: null,
-            },
-          ];
-        if (where.role === "image")
-          return [
-            {
-              role: "image",
-              position: 0,
-              provider: "none",
-              credentialId: null,
-              modelId: "none",
-              thinkingLevel: null,
-              creditOfferingId: null,
-            },
-          ];
-        return [];
-      },
-    );
     codexDeps.secretStore.load = async () =>
       serializeModelSecret({
         kind: "oauth",
@@ -174,30 +147,20 @@ describe("run media sources", () => {
 
   it("turns off image generation when explicitly removed, even after disconnecting the last connection", async () => {
     for (const connections of [[{ id: "openrouter", provider: "openrouter" }], null]) {
-      const removed = deps(connections);
-      (removed.prisma.userModelRoleChoice.findMany as ReturnType<typeof vi.fn>).mockImplementation(
-        async ({ where }: { where: { role: string } }) =>
-          where.role === "image"
-            ? [
-                {
-                  role: "image",
-                  position: 0,
-                  provider: "none",
-                  credentialId: null,
-                  modelId: "none",
-                  thinkingLevel: null,
-                  creditOfferingId: null,
-                },
-              ]
-            : [],
-      );
+      const removed = deps(connections, [{ role: "image", credentialId: "", modelId: "none" }]);
       const sources = await resolveRunMediaSources(removed, scope);
       expect(sources.image).toBeUndefined();
     }
   });
 
   it("does not fall back to a personal ChatGPT subscription when an organization model is selected", async () => {
-    const base = deps([{ id: "codex", provider: "openai-codex" }]);
+    const base = deps(
+      [{ id: "codex", provider: "openai-codex" }],
+      [
+        { role: "main", credentialId: "codex", modelId: "gpt-6.3-astra" },
+        { role: "image", credentialId: "", modelId: "none" },
+      ],
+    );
     const orgDeps: MediaSourceDeps = {
       ...base,
       prisma: {
@@ -211,35 +174,6 @@ describe("run media sources", () => {
         } as unknown as NonNullable<MediaSourceDeps["prisma"]["spaceMember"]>,
       },
     };
-    (orgDeps.prisma.userModelRoleChoice.findMany as ReturnType<typeof vi.fn>).mockImplementation(
-      async ({ where }: { where: { role: string } }) => {
-        if (where.role === "main")
-          return [
-            {
-              role: "main",
-              position: 0,
-              provider: "openai-codex",
-              credentialId: "codex",
-              modelId: "gpt-6.3-astra",
-              thinkingLevel: null,
-              creditOfferingId: null,
-            },
-          ];
-        if (where.role === "image")
-          return [
-            {
-              role: "image",
-              position: 0,
-              provider: "none",
-              credentialId: null,
-              modelId: "none",
-              thinkingLevel: null,
-              creditOfferingId: null,
-            },
-          ];
-        return [];
-      },
-    );
     const sources = await resolveRunMediaSources(orgDeps, scope);
     expect(sources.image).toBeUndefined();
   });

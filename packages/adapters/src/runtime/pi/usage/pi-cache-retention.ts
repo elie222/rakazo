@@ -1,11 +1,8 @@
 import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { CacheCapabilities } from "@rakazo/adapter-kit";
 import { isRecord } from "@rakazo/core";
-import {
-  compatibleEndpointPreset,
-  OPENAI_COMPATIBLE_PROVIDER_ID,
-} from "../../../models/endpoints/openai-compatible-url.js";
 import { promptCacheDeclaredOff } from "../models/pi-local-provider-id.js";
+import { cacheGateway } from "./pi-cache-observation.js";
 
 function usesAnthropicMarkers(model: Pick<Model<Api>, "api" | "compat">) {
   const compat = model.compat;
@@ -42,10 +39,9 @@ export function observedCacheWindowMs(model: Model<Api>) {
   if (model.api !== "openai-completions" && model.api !== "openai-responses") return 300_000;
   if (model.provider === "deepseek") return 60 * 60_000;
   if (model.provider === "openai") return 10 * 60_000;
-  const concentrate =
-    model.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
-    compatibleEndpointPreset(model.baseUrl)?.id === "concentrate";
-  if (model.provider === "openrouter" || concentrate) {
+  const gateway = cacheGateway(model);
+  if (gateway) {
+    const concentrate = gateway === "concentrate";
     // Concentrate accepts both bare slugs and upstream/model routes.
     const slug = model.id.slice(model.id.lastIndexOf("/") + 1);
     if (slug.startsWith("deepseek-") && (concentrate || model.id.startsWith("deepseek/")))

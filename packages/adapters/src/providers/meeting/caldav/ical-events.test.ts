@@ -257,6 +257,40 @@ describe("expandCalendarObject", () => {
     ]);
   });
 
+  it.each([
+    ["20261108T100000Z", "20261129T100000Z", "20261129T110000Z", "2026-11-15T10:00:00.000Z"],
+    ["20261129T100000Z", "20261108T100000Z", "20261108T110000Z", "2026-12-27T10:00:00.000Z"],
+  ])("finds future occurrences after a range shift from %s to %s", (slot, start, end, original) => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:range@example.test",
+      "DTSTART:20261101T100000Z",
+      "DTEND:20261101T110000Z",
+      "RRULE:FREQ=WEEKLY",
+      "SUMMARY:Weekly review",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:range@example.test",
+      `RECURRENCE-ID;RANGE=THISANDFUTURE:${slot}`,
+      `DTSTART:${start}`,
+      `DTEND:${end}`,
+      "SUMMARY:Moved weekly review",
+      "END:VEVENT",
+    );
+    const day = {
+      from: new Date("2026-12-06T00:00:00Z"),
+      through: new Date("2026-12-06T23:59:59Z"),
+    };
+    expect(expandCalendarObject(text, day, isMeeting)).toMatchObject([
+      {
+        title: "Moved weekly review",
+        startsAt: new Date("2026-12-06T10:00:00Z"),
+        endsAt: new Date("2026-12-06T11:00:00Z"),
+        recurrenceId: original,
+      },
+    ]);
+  });
+
   it("replaces a slot named in another time zone than the series", () => {
     // As DAVx5 stored a change made on a phone set to Brussels for a series kept in Tokyo time.
     const override = (slot: string, ...lines: string[]) => [
@@ -445,6 +479,91 @@ describe("time zones without VTIMEZONE", () => {
       startsAt: new Date("2026-11-20T15:00:00Z"),
       endsAt: new Date("2026-11-20T16:00:00Z"),
     });
+  });
+
+  it.each([
+    ["20260308T013000", "PT2H", "2026-03-08T08:30:00Z"],
+    ["20261101T003000", "PT2H", "2026-11-01T06:30:00Z"],
+    ["20260307T120000", "P1D", "2026-03-08T16:00:00Z"],
+    ["20261031T120000", "P1D", "2026-11-01T17:00:00Z"],
+    ["20260307T013000", "P1DT2H", "2026-03-08T08:30:00Z"],
+    ["20260307T120000", "PT24H", "2026-03-08T17:00:00Z"],
+  ])(
+    "preserves nominal days and exact hours across a clock change (%s, %s)",
+    (start, duration, end) => {
+      const text = calendar(
+        "BEGIN:VEVENT",
+        "UID:duration@example.test",
+        `DTSTART;TZID=America/New_York:${start}`,
+        `DURATION:${duration}`,
+        "END:VEVENT",
+      );
+      const events = expandCalendarObject(
+        text,
+        { from: new Date("2026-01-01T00:00:00Z"), through: new Date("2026-12-31T00:00:00Z") },
+        isMeeting,
+      );
+      expect(events).toMatchObject([{ endsAt: new Date(end) }]);
+    },
+  );
+
+  it("keeps an explicit end as written across a clock change", () => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:explicit-end@example.test",
+      "DTSTART;TZID=America/New_York:20260308T013000",
+      "DTEND;TZID=America/New_York:20260308T033000",
+      "END:VEVENT",
+    );
+    expect(
+      expandCalendarObject(
+        text,
+        { from: new Date("2026-03-08T00:00:00Z"), through: new Date("2026-03-09T00:00:00Z") },
+        isMeeting,
+      ),
+    ).toMatchObject([
+      { startsAt: new Date("2026-03-08T06:30:00Z"), endsAt: new Date("2026-03-08T07:30:00Z") },
+    ]);
+  });
+
+  it("uses elapsed hours with an embedded VTIMEZONE", () => {
+    const text = calendar(
+      ...brussels,
+      "BEGIN:VEVENT",
+      "UID:embedded-zone-duration@example.test",
+      "DTSTART;TZID=Europe/Brussels:20260329T013000",
+      "DURATION:PT2H",
+      "END:VEVENT",
+    );
+    expect(
+      expandCalendarObject(
+        text,
+        { from: new Date("2026-03-29T00:00:00Z"), through: new Date("2026-03-30T00:00:00Z") },
+        isMeeting,
+      ),
+    ).toMatchObject([
+      { startsAt: new Date("2026-03-29T00:30:00Z"), endsAt: new Date("2026-03-29T02:30:00Z") },
+    ]);
+  });
+
+  it("uses elapsed hours for each recurring occurrence with a duration", () => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:recurring-duration@example.test",
+      "DTSTART;TZID=America/New_York:20260307T013000",
+      "DURATION:PT2H",
+      "RRULE:FREQ=DAILY;COUNT=2",
+      "END:VEVENT",
+    );
+    const events = expandCalendarObject(
+      text,
+      { from: new Date("2026-03-07T00:00:00Z"), through: new Date("2026-03-09T00:00:00Z") },
+      isMeeting,
+    );
+    expect(events).toMatchObject([
+      { startsAt: new Date("2026-03-07T06:30:00Z"), endsAt: new Date("2026-03-07T08:30:00Z") },
+      { startsAt: new Date("2026-03-08T06:30:00Z"), endsAt: new Date("2026-03-08T08:30:00Z") },
+    ]);
   });
 
   it.each([undefined, "Europe/Brussels"])(

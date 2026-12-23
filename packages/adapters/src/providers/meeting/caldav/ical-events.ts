@@ -126,6 +126,33 @@ function declinedBy(component: ICAL.Component, emails: ReadonlySet<string>) {
   });
 }
 
+/** RFC 5545 durations apply nominal weeks and days first, then exact sub-day time. */
+function occurrenceEnd(
+  item: ICAL.Event,
+  startDate: ICAL.Time,
+  endDate: ICAL.Time,
+  startsAt: Date,
+  timeZone?: string,
+): Date {
+  const zone = writtenZone(startDate) ?? timeZone;
+  const duration = item.component.getFirstPropertyValue("duration");
+  if (!(duration instanceof ICAL.Duration) || item.component.hasProperty("dtend"))
+    return toUtc(endDate, zone);
+
+  // ical.js adds hours in local wall time too, so a clock change can shorten or lengthen
+  // a meeting. Keep the calendar-day part in its zone, then add elapsed time in UTC.
+  const sign = duration.isNegative ? -1 : 1;
+  const days = 7 * duration.weeks + duration.days;
+  let dayEnd = startsAt;
+  if (days) {
+    const nominal = startDate.clone();
+    nominal.day += sign * days;
+    dayEnd = toUtc(nominal, zone);
+  }
+  const seconds = 3600 * duration.hours + 60 * duration.minutes + duration.seconds;
+  return new Date(dayEnd.getTime() + sign * seconds * 1000);
+}
+
 function occurrence(
   item: ICAL.Event,
   startDate: ICAL.Time,
@@ -140,14 +167,14 @@ function occurrence(
   if (startDate.isDate) return null;
   const component = item.component;
   const status = textValue(component, "status").toUpperCase();
+  const startsAt = toUtc(startDate, timeZone);
   return {
     uid: item.uid,
     recurrenceId: recurrenceId ? toUtc(recurrenceId, timeZone).toISOString() : null,
     recurring,
     title: (item.summary ?? "").trim(),
-    startsAt: toUtc(startDate, timeZone),
-    // ical.js works out an end from DURATION as a copy of the start without its TZID.
-    endsAt: toUtc(endDate, writtenZone(startDate) ?? timeZone),
+    startsAt,
+    endsAt: occurrenceEnd(item, startDate, endDate, startsAt, timeZone),
     meetingUrl: findMeetingUrl(component, matches),
     cancelled: status === "CANCELLED",
     declined: declinedBy(component, emails),
@@ -267,21 +294,31 @@ export function expandCalendarObject(
         continue;
       }
 
-      const stopAfter = window.through.getTime() + MOVED_OCCURRENCE_MARGIN_MS;
-      const earliest = window.from.getTime() - MOVED_OCCURRENCE_MARGIN_MS;
       // ical.js drops unresolved TZIDs when cloning the series start for generated slots.
       const tzid = master.getFirstProperty("dtstart")?.getParameter("tzid");
       const seriesZone = typeof tzid === "string" ? tzid : window.timeZone;
       const overrides = new Map<number, ICAL.Event>();
+      let earliestShift = 0;
+      let latestShift = 0;
       for (const exception of exceptions) {
         const override = new ICAL.Event(exception);
         if (!override.recurrenceId) continue;
         try {
-          overrides.set(toUtc(override.recurrenceId, seriesZone).getTime(), override);
+          const slot = toUtc(override.recurrenceId, seriesZone).getTime();
+          overrides.set(slot, override);
+          if (override.modifiesFuture()) {
+            const shift = toUtc(override.startDate, seriesZone).getTime() - slot;
+            earliestShift = Math.min(earliestShift, shift);
+            latestShift = Math.max(latestShift, shift);
+          }
         } catch {
           incomplete("expansion");
         }
       }
+      // RANGE=THISANDFUTURE moves subsequent slots too, potentially beyond the usual margin.
+      // Search original slots that can move into the window, keeping the margin for zone changes.
+      const earliest = window.from.getTime() - MOVED_OCCURRENCE_MARGIN_MS - latestShift;
+      const stopAfter = window.through.getTime() + MOVED_OCCURRENCE_MARGIN_MS - earliestShift;
       const iterator = event.iterator(hourlyStart(event, earliest));
       // A moved occurrence is kept by where it now starts, so overrides whose original slot the
       // scan below skips are read on their own.

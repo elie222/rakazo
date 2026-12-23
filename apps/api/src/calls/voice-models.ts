@@ -26,6 +26,7 @@ import {
   voiceProviderFor,
   withVoiceConnection,
 } from "./voice.js";
+import { voiceCredentialDetails } from "./voice-model-connection.js";
 
 export async function updateVoiceSpeechModel(
   deps: VoiceDeps,
@@ -93,7 +94,7 @@ async function saveVoiceModel(
         voicesOfModel(deps, actor, input, choice),
       )
     : undefined;
-  return withTransactionRetry(() =>
+  const { secretId, ...saved } = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       async (tx) => {
         const found = await tx.userVoiceCredential.findFirst({
@@ -109,7 +110,7 @@ async function saveVoiceModel(
         // Remember the model without taking the default. Another provider may already be
         // selected, and a new row still has no voice.
         if (!preference && Object.values(choice).every((model) => model === null)) {
-          return toVoiceCredential({ ...found, isDefault: false, voiceId: "", speechModel: "" });
+          return { ...found, isDefault: false, voiceId: "", speechModel: "" };
         }
         const replacement =
           modelVoices?.length && !modelVoices.some((voice) => voice.id === preference?.voiceId)
@@ -119,17 +120,22 @@ async function saveVoiceModel(
           ...choice,
           ...(replacement ? { voiceId: replacement } : {}),
         });
-        return toVoiceCredential({
+        return {
           ...found,
           isDefault: saved.isDefault,
           voiceId: saved.voiceId,
           speechModel: saved.speechModel,
           realtimeModel: saved.realtimeModel,
-        });
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),
   );
+  // Clients replace the connection with this answer, so it says what the list says.
+  const [details] = await voiceCredentialDetails(deps, actor, [
+    { provider: saved.provider, secretId },
+  ]);
+  return toVoiceCredential({ ...saved, ...details });
 }
 
 async function voicesOfModel(

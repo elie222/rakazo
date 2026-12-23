@@ -225,6 +225,7 @@ function modelRequestFetch(
   fetchImpl: ModelsSimpleStreamOptions["fetch"],
   idleTimeoutMs: number,
   streamSignal: AbortSignal,
+  onFetch?: () => void,
 ): NonNullable<ModelsSimpleStreamOptions["fetch"]> {
   return async (input, init) => {
     // Compatible providers attach a package undici Agent after this wrapper is installed.
@@ -240,6 +241,7 @@ function modelRequestFetch(
         ? fetchPairedWithDispatcher(fetchImpl)
         : (fetchImpl ?? globalThis.fetch);
     try {
+      onFetch?.();
       return boundRetryableErrorBody(await transport(input, request), idleTimeoutMs);
     } catch (error) {
       if (
@@ -307,6 +309,7 @@ export function reliableModelStream(
   runStream?: (options: ModelsSimpleStreamOptions) => AssistantMessageEventStream,
   cacheRetention?: ModelsSimpleStreamOptions["cacheRetention"],
   responseTimeoutMs?: number,
+  onFetch?: () => void,
 ): AssistantMessageEventStream {
   const idleTimeoutMs = responseTimeoutMs ?? modelStreamIdleTimeoutMs();
   const headerTimeoutMs = options?.timeoutMs ?? responseTimeoutMs ?? modelStreamTimeoutMs();
@@ -318,7 +321,7 @@ export function reliableModelStream(
       : undefined,
   );
   try {
-    const request = modelRequestFetch(options?.fetch, idleTimeoutMs, watchdog.signal);
+    const request = modelRequestFetch(options?.fetch, idleTimeoutMs, watchdog.signal, onFetch);
     const sharedHeaderBudget =
       model.api === "google-generative-ai" || model.api === "google-vertex";
     const preparedOptions = {

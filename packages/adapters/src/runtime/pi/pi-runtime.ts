@@ -64,11 +64,13 @@ import type { ToolCallBudget, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
   createQueue,
   maxToolCallsPerTurn,
+  prepareAgentTools,
   releaseToolCallBudget,
-  toAgentTools,
   toolCallBudgetFor,
 } from "./tools/pi-runtime-tools.js";
 import { turnBudget } from "./tools/turn-budget.js";
+import type { Upstream } from "./usage/pi-cache-observation.js";
+import { cacheObservation } from "./usage/pi-cache-observation.js";
 import { withPiTelemetry } from "./usage/pi-telemetry.js";
 import { observedPiStream } from "./usage/pi-usage.js";
 
@@ -284,8 +286,9 @@ export class PiAgentRuntime implements AgentRuntime {
         resumeHost = host;
         const output = createTurnOutput(host, saved?.quotaContinuation);
         host.hasNarrated = output.hasNarrated;
-        const allTools = toAgentTools(toolDefs, host);
-        const prepared = await preparePiTurn(host, allTools, this.sessionRecorder);
+        const { tools: allTools, definitions } = prepareAgentTools(toolDefs, host);
+        const prepared = await preparePiTurn(host, allTools, this.sessionRecorder, definitions);
+        request.onResponseStage?.("pi_prepared");
         const {
           toolsByAgentName,
           history,
@@ -345,11 +348,11 @@ export class PiAgentRuntime implements AgentRuntime {
         const usageHooks = {
           imageTokens: estimatePiImageTokens,
           recordUsage: request.onUsage,
-          onUsage: (usage: AgentUsage) => {
-            contextPolicy.onUsage(usage);
+          onUsage: (usage: AgentUsage, upstream?: Upstream) => {
+            contextPolicy.onUsage(usage, upstream);
             const decision = contextPolicy.getDecision();
             if (decision?.turnReuse) {
-              const { previousInputTokens, ...diagnostic } = decision.turnReuse;
+              const { previousInputTokens, previousUpstream, ...diagnostic } = decision.turnReuse;
               getLogger().info("model.turn_cache", {
                 ...diagnostic,
                 userTriggered: request.userTriggered,
@@ -360,12 +363,13 @@ export class PiAgentRuntime implements AgentRuntime {
                 droppedMessages: decision.droppedMessages,
                 truncatedToolResults: decision.truncatedToolResults,
                 // Log numeric buckets together. Keys containing "token" are secret-redacted.
-                promptUsage: {
-                  previousTotal: previousInputTokens,
-                  uncached: usage.inputTokens,
-                  read: usage.cacheReadTokens,
-                  write: usage.cacheWriteTokens,
-                },
+                ...cacheObservation(
+                  activeStreamTarget.model,
+                  usage,
+                  previousInputTokens,
+                  previousUpstream,
+                  upstream,
+                ),
               });
             }
             if (decision)
@@ -456,6 +460,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 },
                 target.config.cacheCapabilities?.retentionMode,
                 target.config.responseTimeoutMs,
+                () => request.onResponseStage?.("model_fetch"),
               ),
               setThinking,
             );
