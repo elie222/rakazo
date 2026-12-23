@@ -2889,6 +2889,10 @@ msgstr "Voltar à lista"
 msgid "Back to meetings"
 msgstr "Voltar às reuniões"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Back to plans"
+msgstr "Voltar aos planos"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
@@ -3901,6 +3905,18 @@ msgstr "Verificando…"
 #: apps/web/src/pages/shell/chat/chat-cart-sheet.tsx
 msgid "Checkout"
 msgstr "Finalizar compra"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout canceled"
+msgstr "Pagamento cancelado"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout complete"
+msgstr "Pagamento concluído"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Checkout link"
+msgstr "Link de pagamento"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Choose"
@@ -4952,6 +4968,7 @@ msgstr "Conversas, nomes, memórias, pesquisas e IDs de bots e Espaços são env
 #: apps/web/src/components/spaces/InviteDialog.tsx
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/auth/Paywall.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
@@ -5002,6 +5019,10 @@ msgstr "Copiar {label}"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Copy {name}"
 msgstr "Copiar {name}"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Copy checkout link"
+msgstr "Copiar link de pagamento"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
@@ -6944,6 +6965,10 @@ msgstr "Não foi possível abrir {app}. Envie o código manualmente."
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Couldn’t open System Settings."
 msgstr "Não foi possível abrir os Ajustes do Sistema."
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Couldn’t open your browser"
+msgstr "Não foi possível abrir o navegador"
 
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
@@ -8956,6 +8981,10 @@ msgstr "Localizar no chat"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Finding…"
 msgstr "Localizando…"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Finish checkout in your browser"
+msgstr "Conclua o pagamento no navegador"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
@@ -12746,6 +12775,10 @@ msgstr "Abrir chamada"
 msgid "Open chat with {0}"
 msgstr "Abrir conversa com {0}"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Open checkout"
+msgstr "Abrir pagamento"
+
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 msgid "Open computer"
@@ -12818,6 +12851,7 @@ msgstr "Abrir foto {0} de {1}"
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/auth/Redeem.tsx
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "Abrir o Rakazo"
