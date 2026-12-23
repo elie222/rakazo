@@ -5,7 +5,7 @@ import {
   botMessageContext,
   botMessageHopExhausted,
   GROUP_HANDOFF_NONCE_PREFIX,
-  groupHandoffRequestId,
+  groupHandoffStage,
   mentionSpans,
   nextBotMessageHop,
   renderBotGroupDirectory,
@@ -178,16 +178,16 @@ export async function handoffToGroupBot(
       } as const;
     }
 
-    // A new user message may steer a tagged turn while starting fresh sibling turns.
-    // They share a first stage key, without resetting the handoff chain's safety limit.
+    // Steering starts a new request at stage one. The hop limit still counts the entire chain.
     const steeredId = inGroup ? activeSource.steeringMessages?.[0]?.messageId : undefined;
+    const previous = steeredId ? undefined : groupHandoffStage(activeSource.clientNonce);
     const requestId =
       steeredId ??
-      (inGroup && activeSource.groupReplyOptional
-        ? activeSource.sourceMessageId
-        : groupHandoffRequestId(activeSource.clientNonce));
+      previous?.requestId ??
+      (inGroup && activeSource.groupReplyOptional ? activeSource.sourceMessageId : null);
+    const stage = (previous?.stage ?? 0) + 1;
     const clientNonce = requestId
-      ? `${GROUP_HANDOFF_NONCE_PREFIX}${requestId}:${targetId}:${steeredId ? 1 : hop}`
+      ? `${GROUP_HANDOFF_NONCE_PREFIX}${requestId}:${targetId}:${stage}`
       : null;
     if (
       clientNonce &&

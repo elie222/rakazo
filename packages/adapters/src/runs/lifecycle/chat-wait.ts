@@ -2,7 +2,7 @@ import {
   APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
   CHAT_WAITING_RUN_TRIGGERS,
   GROUP_HANDOFF_NONCE_PREFIX,
-  groupHandoffRequestId,
+  groupHandoffStage,
   PERSON_RUN_TRIGGERS,
   QUEUE_HOLDING_RUN_STATUSES,
 } from "@rakazo/core";
@@ -98,7 +98,7 @@ function busyRunWhere(
     ],
   };
   // An unanswered question holds only the next stage of that same request.
-  const requestId = groupHandoffRequestId(run.clientNonce);
+  const requestId = groupHandoffStage(run.clientNonce)?.requestId;
   const target = { id: { not: run.id }, botId: run.botId };
   if (!requestId) return { ...target, ...busy };
   return {

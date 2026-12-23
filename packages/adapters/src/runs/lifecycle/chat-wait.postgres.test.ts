@@ -458,6 +458,56 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     expect(await system.message.count({ where: { threadId, role: "bot" } })).toBe(2);
   });
 
+  it("merges the same next stage from two handoff chains of different lengths", async () => {
+    const { spaceId, userId, botId } = identity;
+    const group = await system.chatGroup.create({ data: { spaceId, userId, name: "Review" } });
+    const { id: threadId } = await system.thread.create({
+      data: { spaceId, userId, groupId: group.id },
+    });
+    await system.chatGroupMember.create({ data: { groupId: group.id, botId } });
+    const request = await createThreadMessage(system, {
+      threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "Review both drafts" }],
+    });
+    for (const hop of [2, 1]) {
+      const sender = await system.bot.create({
+        data: { spaceId, userId, name: `Writer ${hop}`, color: "ink" },
+      });
+      await system.chatGroupMember.create({ data: { groupId: group.id, botId: sender.id } });
+      const source = await createThreadMessage(system, {
+        threadId,
+        role: "bot",
+        botId,
+        blocks: [{ kind: "handoff", fromBotId: botId, toBotId: sender.id, text: "Draft", hop }],
+      });
+      const member = { spaceId, userId, threadId, botId: sender.id };
+      const task = await system.task.create({
+        data: { ...member, prompt: "Draft", status: "running" },
+      });
+      const run = await system.run.create({
+        data: {
+          ...member,
+          taskId: task.id,
+          trigger: "follow_up",
+          status: "running",
+          sourceMessageId: source.id,
+          clientNonce: `${GROUP_HANDOFF_NONCE_PREFIX}${request.id}:${sender.id}:1`,
+        },
+      });
+      await handoffToGroupBot(deps, run, group.id, {
+        bot_id: botId,
+        message: "Review both drafts",
+      });
+    }
+    const reviews = await system.run.findMany({
+      where: { threadId, botId },
+      include: { sourceMessage: true },
+    });
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]?.sourceMessage?.blocks).toMatchObject([{ kind: "handoff", hop: 3 }]);
+  });
+
   it("waits for a question from an earlier handoff of this request only", async () => {
     const stage = (request: string, hop: number, status: string) =>
       createRun({
