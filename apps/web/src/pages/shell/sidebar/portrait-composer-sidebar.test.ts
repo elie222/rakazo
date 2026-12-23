@@ -32,6 +32,22 @@ describe("portrait composer sidebar", () => {
         composerFocused: true,
       }),
     ).toBe(false);
+    expect(
+      hidesSidebarForPortraitComposer({
+        persistentSidebar: true,
+        portrait: true,
+        composerFocused: false,
+        chatOpen: true,
+      }),
+    ).toBe(true);
+    expect(
+      hidesSidebarForPortraitComposer({
+        persistentSidebar: true,
+        portrait: false,
+        composerFocused: false,
+        chatOpen: true,
+      }),
+    ).toBe(false);
   });
 
   it("recognizes the chat composer field", () => {

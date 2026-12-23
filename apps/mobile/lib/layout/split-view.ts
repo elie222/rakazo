@@ -15,12 +15,16 @@ type SplitState = {
   chosenWidth: number | null;
   composerFocused: boolean;
   composerReveal: boolean;
+  portraitChat: string | null;
+  portraitReveal: boolean;
 };
 let state: SplitState = {
   hidden: false,
   chosenWidth: null,
   composerFocused: false,
   composerReveal: false,
+  portraitChat: null,
+  portraitReveal: false,
 };
 const listeners = new Set<() => void>();
 
@@ -85,13 +89,31 @@ export function hidesInboxForComposer(
   edgeInset = 0,
   composerReveal = false,
 ): boolean {
-  return (
-    composerFocused &&
-    !composerReveal &&
-    !folded &&
-    splitsWindow(windowWidth, edgeInset) &&
-    windowWidth < windowHeight
+  return hidesInboxInPortrait(
+    windowWidth,
+    windowHeight,
+    folded,
+    edgeInset,
+    false,
+    false,
+    composerFocused,
+    composerReveal,
   );
+}
+
+/** Portrait split hides the list after a chat is opened, and while the composer has focus. */
+export function hidesInboxInPortrait(
+  windowWidth: number,
+  windowHeight: number,
+  folded: boolean,
+  edgeInset: number,
+  chatOpen: boolean,
+  chatReveal: boolean,
+  composerFocused: boolean,
+  composerReveal: boolean,
+): boolean {
+  if (folded || !splitsWindow(windowWidth, edgeInset) || windowWidth >= windowHeight) return false;
+  return (chatOpen && !chatReveal) || (composerFocused && !composerReveal);
 }
 
 /** Hides the chat list so the open chat fills a wide window, or brings it back. */
@@ -102,9 +124,19 @@ export function setInboxHidden(hidden: boolean) {
     return;
   }
   const composerReveal = state.composerFocused;
-  if (state.hidden !== false || state.composerReveal !== composerReveal) {
-    update({ hidden: false, composerReveal });
+  if (
+    state.hidden !== false ||
+    state.composerReveal !== composerReveal ||
+    (state.portraitChat !== null && !state.portraitReveal)
+  ) {
+    update({ hidden: false, composerReveal, portraitReveal: true });
   }
+}
+
+/** A chat is open in the split pane, so a portrait window can give it the full width. */
+export function setPortraitChat(chatKey: string | null) {
+  if (state.portraitChat === chatKey) return;
+  update({ portraitChat: chatKey, portraitReveal: false });
 }
 
 /** The message box has focus, so a portrait split can give the chat the full width. */
@@ -150,26 +182,25 @@ export function useSplitView() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const folds = useFoldRegions();
-  const { hidden, chosenWidth, composerFocused, composerReveal } = useSyncExternalStore(
-    subscribe,
-    currentState,
-    currentState,
-  );
+  const { hidden, chosenWidth, composerFocused, composerReveal, portraitChat, portraitReveal } =
+    useSyncExternalStore(subscribe, currentState, currentState);
   const edgeInset = I18nManager.isRTL ? insets.right : insets.left;
   const split = splitsWindow(width, edgeInset);
   const { inboxWidth, gap, folded } = splitPaneLayout(width, height, chosenWidth, folds, edgeInset);
-  const composerHides = hidesInboxForComposer(
+  const portraitHides = hidesInboxInPortrait(
     width,
     height,
-    composerFocused,
     folded,
     edgeInset,
+    portraitChat !== null,
+    portraitReveal,
+    composerFocused,
     composerReveal,
   );
-  const inboxShown = split && ((!hidden && !composerHides) || folded);
+  const inboxShown = split && ((!hidden && !portraitHides) || folded);
   return {
     split,
-    inboxHidden: hidden || composerHides,
+    inboxHidden: hidden || portraitHides,
     inboxShown,
     inboxWidth,
     foldGap: gap,

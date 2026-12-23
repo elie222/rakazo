@@ -9,9 +9,9 @@ let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
 let latest: ReturnType<typeof usePortraitComposerSidebar>;
 
-function Harness() {
+function Harness({ chatKey = null }: { chatKey?: string | null }) {
   const [collapsed, setCollapsed] = useState(false);
-  latest = usePortraitComposerSidebar(true, collapsed, setCollapsed);
+  latest = usePortraitComposerSidebar(true, collapsed, setCollapsed, chatKey);
   return null;
 }
 
@@ -70,5 +70,29 @@ it("shows the sidebar again when history replaces a focused composer without foc
   await act(async () => root.render(<Harness />));
   expect(focusout).toBe(0);
   expect(document.activeElement === field).toBe(false);
+  expect(latest.hidden).toBe(false);
+});
+
+it("hides the sidebar after a bot is selected in portrait, and keeps it in landscape", async () => {
+  await act(async () => root.render(<Harness chatKey="bot:helper" />));
+  expect(latest.hidden).toBe(true);
+
+  await act(async () => latest.reveal());
+  expect(latest.hidden).toBe(false);
+
+  await act(async () => root.render(<Harness chatKey="bot:other" />));
+  expect(latest.hidden).toBe(true);
+
+  window.matchMedia = vi.fn((query: string) =>
+    Object.assign(new EventTarget(), {
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }),
+  ) as unknown as typeof window.matchMedia;
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await act(async () => root.render(<Harness chatKey="bot:other" />));
   expect(latest.hidden).toBe(false);
 });

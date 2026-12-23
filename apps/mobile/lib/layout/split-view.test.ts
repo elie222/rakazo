@@ -13,6 +13,7 @@ vi.mock("react-native-safe-area-context", () => ({
 const {
   closesSplitPane,
   hidesInboxForComposer,
+  hidesInboxInPortrait,
   inboxPaneWidth,
   inboxPaneWidthDuringDrag,
   splitsWindow,
@@ -50,6 +51,13 @@ describe("split view", () => {
     expect(hidesInboxForComposer(412, 874, true, false)).toBe(false);
     expect(hidesInboxForComposer(669, 951, true, true)).toBe(false);
     expect(hidesInboxForComposer(669, 951, true, false, 0, true)).toBe(false);
+  });
+
+  it("hides the chat list after a portrait selection until the list is shown again", () => {
+    expect(hidesInboxInPortrait(669, 951, false, 0, true, false, false, false)).toBe(true);
+    expect(hidesInboxInPortrait(951, 669, false, 0, true, false, false, false)).toBe(false);
+    expect(hidesInboxInPortrait(669, 951, false, 0, true, true, false, false)).toBe(false);
+    expect(hidesInboxInPortrait(669, 951, false, 0, false, false, false, false)).toBe(false);
   });
 
   it("splits an unfolded foldable or a tablet, not a phone or a half-screen window", () => {

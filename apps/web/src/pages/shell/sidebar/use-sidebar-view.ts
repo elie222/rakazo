@@ -32,6 +32,7 @@ export function useSidebarView({
   searchQuery,
   now,
   openSpaceChat,
+  chatKey = null,
 }: {
   roster: Pick<SpaceRoster, "rosterRefreshed" | "retryTray">;
   filter: string | null;
@@ -46,6 +47,7 @@ export function useSidebarView({
   searchQuery: string;
   now: number;
   openSpaceChat: RefObject<(spaceId: string, path: string) => void>;
+  chatKey?: string | null;
 }) {
   const { t } = useLingui();
   // Read while rendering, so returning to chats does not animate the sidebar shut.
@@ -59,7 +61,12 @@ export function useSidebarView({
     setCollapsed(next);
     writeBotsSidebarCollapsed(userId, next);
   }
-  const portraitComposer = usePortraitComposerSidebar(!isMobile, collapsed, setCollapsedPref);
+  const portraitComposer = usePortraitComposerSidebar(
+    !isMobile,
+    collapsed,
+    setCollapsedPref,
+    chatKey,
+  );
   const mini = collapsed && !isMobile && !portraitComposer.hidden;
 
   const sidebarSpaces = useMemo<Space[]>(

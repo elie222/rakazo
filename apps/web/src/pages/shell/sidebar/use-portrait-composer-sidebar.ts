@@ -6,12 +6,22 @@ export function hidesSidebarForPortraitComposer({
   persistentSidebar,
   portrait,
   composerFocused,
+  chatOpen = false,
+  chatReveal = false,
+  composerReveal = false,
 }: {
   persistentSidebar: boolean;
   portrait: boolean;
   composerFocused: boolean;
+  chatOpen?: boolean;
+  chatReveal?: boolean;
+  composerReveal?: boolean;
 }): boolean {
-  return persistentSidebar && portrait && composerFocused;
+  return (
+    persistentSidebar &&
+    portrait &&
+    ((chatOpen && !chatReveal) || (composerFocused && !composerReveal))
+  );
 }
 
 export function isComposerField(target: EventTarget | null): boolean {
@@ -23,6 +33,7 @@ export function usePortraitComposerSidebar(
   persistentSidebar: boolean,
   collapsed: boolean,
   setCollapsed: (collapsed: boolean) => void,
+  chatKey: string | null = null,
 ) {
   const [orientation] = useState(() =>
     window.matchMedia ? window.matchMedia("(orientation: portrait)") : null,
@@ -30,7 +41,15 @@ export function usePortraitComposerSidebar(
   const [composerFocused, setComposerFocused] = useState(false);
   const [portrait, setPortrait] = useState(() => orientation?.matches ?? false);
   const [revealed, setRevealed] = useState(false);
+  const [chatReveal, setChatReveal] = useState(false);
   const focusedField = useRef<EventTarget | null>(null);
+  const chatOpen = chatKey !== null;
+  const previousChat = useRef(chatKey);
+  useLayoutEffect(() => {
+    if (previousChat.current === chatKey) return;
+    previousChat.current = chatKey;
+    setChatReveal(false);
+  }, [chatKey]);
 
   useEventListener(orientation, "change", () => {
     setPortrait(orientation?.matches ?? false);
@@ -63,7 +82,10 @@ export function usePortraitComposerSidebar(
   const hidden = hidesSidebarForPortraitComposer({
     persistentSidebar,
     portrait,
-    composerFocused: composerFocused && !revealed,
+    composerFocused,
+    chatOpen,
+    chatReveal,
+    composerReveal: revealed,
   });
 
   return {
@@ -71,11 +93,17 @@ export function usePortraitComposerSidebar(
     collapsed: collapsed || hidden,
     setCollapsed: (next: boolean) => {
       if (hidden) {
-        if (!next) setRevealed(true);
+        if (!next) {
+          setRevealed(true);
+          setChatReveal(true);
+        }
         return;
       }
       setCollapsed(next);
     },
-    reveal: () => setRevealed(true),
+    reveal: () => {
+      setRevealed(true);
+      setChatReveal(true);
+    },
   };
 }

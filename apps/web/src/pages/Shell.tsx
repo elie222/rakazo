@@ -196,6 +196,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     searchQuery: search.query,
     now: snoozeNow,
     openSpaceChat: openSpaceChatRef,
+    chatKey: botId ?? groupId ?? null,
   });
   const { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble } =
     useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow, openSpaceId });
