@@ -298,6 +298,8 @@ test("an armed reply survives the parent paging out of the transcript", async ({
   await composer.press("Enter");
   const replyRow = userRow(replyText);
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
+  // The stored copy replaces the row, which would fold the quote again.
+  await expectStoredSend(replyRow);
   const parentPreview = replyRow.getByTestId("reply-quote");
   await expect(parentPreview).toBeVisible();
   await expect(parentPreview).toContainText(`evict-parent-${stamp}`);

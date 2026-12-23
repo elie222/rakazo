@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   appendConnectorIntent,
   buildComposerMentionOptions,
+  canMentionTeammates,
   composerMentionGroup,
   connectorIntentLine,
   filterComposerMentionTargets,
@@ -20,7 +21,7 @@ import { mentionedGroupBotIds } from "./group-mentions.js";
 import { userMentionTargets } from "./user-mentions.js";
 
 describe("buildComposerMentionOptions", () => {
-  it("offers other people only in groups and keeps their names and IDs on send", () => {
+  it("offers other people in shared chats and keeps their names and IDs on send", () => {
     const roster = {
       query: "",
       bots: [],
@@ -33,8 +34,11 @@ describe("buildComposerMentionOptions", () => {
         { userId: "bea", name: "Bea Lee", email: "bea@example.test" },
       ],
     };
-    expect(buildComposerMentionOptions(roster)).toEqual([]);
-    const mentions = buildComposerMentionOptions({ ...roster, currentGroupId: "group" });
+    expect(canMentionTeammates({ conversationMode: "private" })).toBe(false);
+    expect(canMentionTeammates({ conversationMode: "shared", access: "selected" })).toBe(false);
+    expect(canMentionTeammates({ conversationMode: "shared" })).toBe(true);
+    const mentions = buildComposerMentionOptions(roster);
+    expect(mentions).toEqual(buildComposerMentionOptions({ ...roster, currentGroupId: "group" }));
     const plan = resolveComposerSendPlan({
       text: "@Bea Lee hello",
       mentions,

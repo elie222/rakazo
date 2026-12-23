@@ -36,6 +36,7 @@ const onFailed = vi.fn();
 let sensitive = false;
 let closesScreen = false;
 let target: SettingsTarget | undefined;
+let writeCache: Parameters<typeof useSave<string, string>>[0]["write"];
 let screen: ReturnType<typeof useSave<string, string>> & { name: unknown };
 function Screen() {
   const read = rpcQuery("voice/status");
@@ -43,6 +44,7 @@ function Screen() {
   screen = {
     ...useSave({
       save,
+      write: writeCache,
       sensitive,
       stale: [read.queryKey],
       onSaved,
@@ -64,6 +66,7 @@ beforeEach(async () => {
   scope.generation = 1;
   scope.pinned = undefined;
   target = undefined;
+  writeCache = undefined;
   scope.rpc.mockReset().mockResolvedValue("Before");
   save.mockReset();
   onSaved.mockReset();
@@ -404,6 +407,21 @@ it("keeps sensitive submissions out of the screen during and after a failed save
   await settle();
   expect(screen.pending).toBe(false);
   expect(screen.input).toBeUndefined();
+});
+
+it("commits write before stale refresh fails and even after unmount", async () => {
+  const key = rpcQuery("voice/status").queryKey;
+  const saving = deferred<string>();
+  save.mockReturnValue(saving.promise);
+  scope.rpc.mockRejectedValueOnce(new Error("offline"));
+  writeCache = (saved, _input, set) => set(key, () => saved as never);
+  await act(async () => root.render(<Screen />));
+
+  await act(async () => screen.run("After"));
+  await act(async () => root.render(null));
+  await act(async () => saving.resolve("Saved"));
+  await settle();
+  expect(queryClient.getQueryData(key)).toBe("Saved");
 });
 
 describe("template actions", () => {

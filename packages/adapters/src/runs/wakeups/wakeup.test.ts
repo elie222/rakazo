@@ -73,6 +73,50 @@ const LAST_ATTEMPT = { number: 1, max: 1 };
 const WHERE = { spaceId: "space-1", botId: "bot-1", receivedAt: 0 };
 
 describe("InMemoryJobQueue", () => {
+  it("waits for a named queue's running handler before starting its next job", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const gate = deferred();
+    const send = vi.fn(async ({ outboundId }: { outboundId: string }) => {
+      if (outboundId === "first") await gate.promise;
+    });
+    await queue.start({ ...handlers(), "messaging.send": send });
+    try {
+      for (const id of ["first", "second"]) {
+        await queue.enqueue({ ...messagingSendJob(id, new Date()), queueName: "outbound" });
+      }
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledTimes(1);
+      gate.resolve();
+      await queue.awaitIdle();
+      expect(send.mock.calls.map(([job]) => job.outboundId)).toEqual(["first", "second"]);
+    } finally {
+      gate.resolve();
+      await queue.close();
+    }
+  });
+
+  it("starts overdue jobs in a named queue by deadline even if enqueued in reverse", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const now = Date.now();
+    for (const delay of [20, 10]) {
+      await queue.enqueue({
+        ...messagingSendJob(String(delay), new Date(now + delay)),
+        queueName: "outbound",
+      });
+    }
+    vi.setSystemTime(now + 30);
+    await queue.awaitIdle();
+    expect(vi.mocked(target["messaging.send"]).mock.calls.map(([job]) => job.outboundId)).toEqual([
+      "10",
+      "20",
+    ]);
+    await queue.close();
+  });
+
   it("keeps a distant routine scheduled across the timer limit", async () => {
     vi.useFakeTimers();
     const queue = new InMemoryJobQueue();
@@ -294,6 +338,23 @@ describe("InMemoryJobQueue", () => {
         .mocked(target["messaging.inbound_settle"])
         .mock.calls.map(([payload]) => (payload as { handle: string }).handle),
     ).toEqual(["settling", "behind"]);
+    await queue.close();
+  });
+
+  it("keeps a replaced job's place when named jobs share a deadline", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const due = new Date(Date.now() + 10);
+    for (const id of ["first", "second", "first"]) {
+      await queue.enqueue({ ...messagingSendJob(id, due), queueName: "outbound" });
+    }
+    await vi.advanceTimersByTimeAsync(10);
+    expect(vi.mocked(target["messaging.send"]).mock.calls.map(([job]) => job.outboundId)).toEqual([
+      "first",
+      "second",
+    ]);
     await queue.close();
   });
 
