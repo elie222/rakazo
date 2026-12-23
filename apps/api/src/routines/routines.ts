@@ -85,6 +85,7 @@ export function routineRowData(
     notify: input.notify,
     // What a watch read is not the owner's words, so it never runs as a turn in the chat.
     inChat: input.inChat && !input.watch,
+    sendToMessagingApp: input.sendToMessagingApp,
     rememberItems: input.rememberItems,
     active: input.active,
     webhookEnabled: input.webhookEnabled,
@@ -123,6 +124,7 @@ export function mapRoutine(row: {
   active: boolean;
   notify: boolean;
   inChat: boolean;
+  sendToMessagingApp?: boolean;
   rememberItems?: boolean;
   webhookEnabled: boolean;
   githubEnabled: boolean;
@@ -149,6 +151,7 @@ export function mapRoutine(row: {
     active: row.active,
     notify: row.notify,
     inChat: row.inChat,
+    sendToMessagingApp: row.sendToMessagingApp ?? false,
     rememberItems: row.rememberItems ?? false,
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,

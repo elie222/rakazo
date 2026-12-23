@@ -53,6 +53,7 @@ import {
   returnsToolSchemas,
   withComputerFileInputs,
 } from "./composio-file-inputs.js";
+import { COMPOSIO_CONNECTOR_CAPABILITIES, ComposioReads } from "./composio-reads.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
 
 export type { PluginConnectionRow } from "./composio-connection-state.js";
@@ -107,7 +108,7 @@ export type ComposioClient = {
     };
     tools: {
       list(
-        query: { toolkit_slug: string; limit: number; cursor?: string },
+        query: { toolkit_slug?: string; tool_slugs?: string; limit: number; cursor?: string },
         options?: { signal?: AbortSignal },
       ): Promise<{
         items: unknown[];
@@ -300,12 +301,15 @@ export class ComposioConnector implements ComposioProvider {
   private readonly catalogSessions = new Map<string, string>();
   private readonly executeSessions = new Map<string, { sessionId: string; key: string }>();
 
+  private readonly reads = new ComposioReads(() => this.sdk());
+  declaredReads = this.reads.declaredReads.bind(this.reads);
+
   describe() {
     return {
       id: "composio",
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { discover: true, oauth: true, secretsBrokered: true },
+      capabilities: COMPOSIO_CONNECTOR_CAPABILITIES,
     };
   }
 

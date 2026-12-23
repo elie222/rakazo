@@ -191,7 +191,8 @@ it("does not let legacy files reclaim a device already owned by another account"
 
 it("continues past files on another original volume and reports unfinished rows", async () => {
   const f = await artifactFixture();
-  const missing = { ...f.row, id: "artifact-0", storageKey: "not-on-this-volume" };
+  const missingKey = "00000000-0000-4000-8000-000000000000";
+  const missing = { ...f.row, id: "artifact-0", storageKey: missingKey };
   const rows = [missing, f.row];
   f.findMany.mockImplementation(async ({ where }) =>
     rows
@@ -209,7 +210,7 @@ it("continues past files on another original volume and reports unfinished rows"
     pending: 1,
   });
   expect(f.row.storageKey).toMatch(/^object:/);
-  expect(missing.storageKey).toBe("not-on-this-volume");
+  expect(missing.storageKey).toBe(missingKey);
   expect(await migrateLocalArtifacts(f.prisma, f.local, f.target, { dryRun: true })).toEqual({
     migrated: 0,
     pending: 1,

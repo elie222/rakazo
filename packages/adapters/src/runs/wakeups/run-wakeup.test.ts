@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import { RunExecutionHost } from "../lifecycle/run-execution.js";
 import {
+  CHECKPOINT_DRAIN_MS,
   drainRuns,
   RUN_DRAIN_MS,
   RunJobPublisher,
@@ -406,8 +407,9 @@ describe("durable direct run wakeups", () => {
   it("leaves schedules and maintenance with the background scheduler", async () => {
     const f = fixture();
     const job = { name: "routine.retry", payload: { runId: "routine" } } as const;
-    await f.publisher.enqueue(job);
-    expect(f.background.enqueue).toHaveBeenCalledExactlyOnceWith(job);
+    const onScheduled = vi.fn();
+    await f.publisher.enqueue(job, onScheduled);
+    expect(f.background.enqueue).toHaveBeenCalledExactlyOnceWith(job, onScheduled);
     expect(f.updateMany).not.toHaveBeenCalled();
   });
 
@@ -431,6 +433,21 @@ describe("durable direct run wakeups", () => {
       pending.resolve();
       await f.host.stop();
     }
+  });
+
+  it("releases a subscription that finishes opening during shutdown", async () => {
+    const f = fixture();
+    const pending = deferred();
+    const unsubscribe = vi.fn(async () => {});
+    vi.spyOn(f.realtime, "subscribe").mockImplementationOnce(async () => {
+      await pending.promise;
+      return unsubscribe;
+    });
+    const starting = f.host.start({} as BackgroundJobHandlers);
+    const stopping = f.host.stop();
+    pending.resolve();
+    await Promise.all([starting, stopping]);
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
   it("can restart after notification subscription fails", async () => {
@@ -605,6 +622,30 @@ describe("durable direct run wakeups", () => {
     }
   });
 
+  it("keeps the next dispatch in flight when its predecessor fails before claiming", async () => {
+    const f = fixture();
+    const first = deferred();
+    const next = deferred();
+    const handler = vi.fn(async () => {
+      if (handler.mock.calls.length === 1) await first.promise;
+      else await next.promise;
+    });
+    try {
+      f.starter.attach({ "run.continue": handler } as unknown as BackgroundJobHandlers);
+      f.starter.start("chat");
+      f.starter.start("chat");
+      first.reject(new Error("failed before claim"));
+      await flush();
+      expect(handler).toHaveBeenCalledTimes(2);
+      f.starter.take("chat");
+      await flush();
+      expect(handler).toHaveBeenCalledTimes(2);
+    } finally {
+      next.resolve();
+      await f.starter.stop();
+    }
+  });
+
   it("starts a run again when it is made due while this process is still finishing it", async () => {
     const f = fixture();
     const finishing = deferred();
@@ -735,7 +776,7 @@ describe("a stopping process's runs", () => {
       const worker = compose.slice(compose.indexOf("\n  worker:\n") + 1);
       const block = worker.slice(0, worker.search(/\n {2}[a-z]/));
       const minutes = Number(/\n {4}stop_grace_period: (\d+)m\n/.exec(block)?.[1]);
-      expect(minutes * 60_000).toBeGreaterThanOrEqual(RUN_DRAIN_MS * 2);
+      expect(minutes * 60_000).toBeGreaterThan(CHECKPOINT_DRAIN_MS);
     },
   );
 });

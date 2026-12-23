@@ -86,7 +86,10 @@ const IN_GUEST_REMOTE_DISK: string[] = [
   "novita",
 ];
 const UNAVAILABLE: string[] = ["none"];
+const STREAMED_WORKSPACE_ARCHIVE: string[] = ["boat"];
+const SYSTEMD_ON_RESUME: string[] = ["boat"];
 const DEV_SANDBOXES: string[] = ["boat", "fake"];
+const FORCE_RESTART: string[] = ["boat", "daytona", "docker", "fake"];
 const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false];
 
 function capabilities([
@@ -112,6 +115,7 @@ function capabilities([
     serverHomeMount,
     serverOwnsStoredTeamHome,
     storedHomeIsBackup,
+    forceRestart: false,
     ...(readStoppedFiles ? { readStoppedFiles } : {}),
     ...(sizedUsage ? { sizedUsage } : {}),
     ...(maxFileBytes ? { maxFileBytes } : {}),
@@ -127,12 +131,15 @@ describe("sandbox kind capabilities", () => {
   it.each(knownSandboxKinds)("%s declares the pinned values", (kind) => {
     expect(sandboxKindCapabilities(kind)).toEqual({
       ...capabilities(EXPECTED[kind]),
+      forceRestart: FORCE_RESTART.includes(kind),
       ...(OPTIONAL_BROWSERS.includes(kind)
         ? { browsers: [{ id: "camouwolf", name: "Camouwolf", experimental: true }] }
         : {}),
       ...(OFFERS_HOST_COMPUTER.includes(kind) ? { offersHostComputer: true } : {}),
       ...(IN_GUEST_REMOTE_DISK.includes(kind) ? { remoteDiskMount: "in-guest" as const } : {}),
       ...(UNAVAILABLE.includes(kind) ? { unavailable: true } : {}),
+      ...(STREAMED_WORKSPACE_ARCHIVE.includes(kind) ? { streamedWorkspaceArchive: true } : {}),
+      ...(SYSTEMD_ON_RESUME.includes(kind) ? { systemdOnResume: true } : {}),
       ...(DEV_SANDBOXES.includes(kind) ? { devSandboxes: true } : {}),
     });
   });
@@ -148,6 +155,7 @@ describe("sandbox kind capabilities", () => {
   });
 
   it("lists the kinds with a capability", () => {
+    expect(sandboxKindsWhere((entry) => entry.forceRestart).sort()).toEqual(FORCE_RESTART);
     expect(sandboxKindsWhere((entry) => entry.storedHomeIsBackup).sort()).toEqual([
       "desktop",
       "docker",

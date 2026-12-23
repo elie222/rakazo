@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { organizationInvitationEmail } from "@rakazo/auth";
+import { ClientError } from "@rakazo/core";
 import {
   acceptOrganizationInvitation,
   addOrganizationAllowedDomain,
@@ -14,6 +15,7 @@ import {
   leaveOrganizationSpaces,
   listMemberOrganizations,
   listOrganizationMembers,
+  OrganizationAdminRequiredError,
   previewOrganizationInvitation,
   recordAuditEvent,
   recordAuditEventInTransaction,
@@ -21,6 +23,7 @@ import {
   renameOrganization,
   revokeOrganizationMember,
   runAsSystem,
+  setMemberBudget,
   setOrganizationMemberRole,
   setOrganizationPolicy,
 } from "@rakazo/db";
@@ -39,6 +42,35 @@ function invitationUrl(deps: RouterDeps, invitationId: string): string {
 
 export function organizationsRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
+
+  function invite(userId: string, input: { organizationId: string; email: string }) {
+    return runAsSystem("invite someone to an organization", async () => {
+      const invitation = await createOrganizationInvitation(deps.prisma, {
+        organizationId: input.organizationId,
+        userId: userId,
+        email: input.email,
+        sendsEmail: Boolean(deps.email),
+        recipientKey: invitationRecipientKey(deps),
+      });
+      // Past an address's daily limit the pending invitation comes back unchanged.
+      if (invitation.created) {
+        await recordAuditEvent({
+          action: "organization.invitation.created",
+          actor: { type: "user", id: userId },
+          organizationId: input.organizationId,
+          target: { type: "invitation", id: invitation.id },
+        });
+        void deps.events?.publishOrganizationChange?.(input.organizationId);
+      }
+      const url = invitationUrl(deps, invitation.id);
+      const emailed =
+        invitation.send &&
+        (await sendInvitationEmail(deps, userId, invitation.email, (locale) =>
+          organizationInvitationEmail(invitation.email, { ...invitation, url }, locale),
+        ));
+      return { url, emailed };
+    });
+  }
 
   /** Adds or removes one allowed email domain, and signals a real change. */
   function changeAllowedDomain(
@@ -152,6 +184,19 @@ export function organizationsRoutes(ctx: RouterContext) {
             };
           }),
         ),
+        setBudget: authed.organizations.members.setBudget.handler(({ context, input }) =>
+          runAsSystem("set a member's organization credit budget", async () => {
+            await setMemberBudget(deps.prisma, {
+              organizationId: input.organizationId,
+              userId: context.actor.userId,
+              memberUserId: input.userId,
+              budgetCents: input.budgetCents,
+              recordAudit: recordAuditEventInTransaction,
+            });
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            return { ok: true as const };
+          }),
+        ),
         setRole: authed.organizations.members.setRole.handler(({ context, input }) =>
           runAsSystem("change an organization member's role", async () => {
             await setOrganizationMemberRole(deps.prisma, {
@@ -236,32 +281,32 @@ export function organizationsRoutes(ctx: RouterContext) {
       },
       invitations: {
         create: authed.organizations.invitations.create.handler(({ context, input }) =>
-          runAsSystem("invite someone to an organization", async () => {
-            const invitation = await createOrganizationInvitation(deps.prisma, {
-              organizationId: input.organizationId,
-              userId: context.actor.userId,
-              email: input.email,
-              sendsEmail: Boolean(deps.email),
-              recipientKey: invitationRecipientKey(deps),
-            });
-            // Past an address's daily limit the pending invitation comes back unchanged.
-            if (invitation.created) {
-              await recordAuditEvent({
-                action: "organization.invitation.created",
-                actor: { type: "user", id: context.actor.userId },
-                organizationId: input.organizationId,
-                target: { type: "invitation", id: invitation.id },
-              });
-              void deps.events?.publishOrganizationChange?.(input.organizationId);
+          invite(context.actor.userId, input),
+        ),
+        createMany: authed.organizations.invitations.createMany.handler(
+          async ({ context, input }) => {
+            const failed: string[] = [];
+            const manual: { email: string; url: string }[] = [];
+            const emails = new Set(input.emails.map((email) => email.toLowerCase()));
+            for (const email of emails) {
+              try {
+                const result = await invite(context.actor.userId, {
+                  organizationId: input.organizationId,
+                  email,
+                });
+                if (!result.emailed) manual.push({ email, url: result.url });
+              } catch (error) {
+                if (
+                  !(error instanceof ClientError) ||
+                  error instanceof OrganizationAdminRequiredError ||
+                  emails.size === 1
+                )
+                  throw error;
+                failed.push(email);
+              }
             }
-            const url = invitationUrl(deps, invitation.id);
-            const emailed =
-              invitation.send &&
-              (await sendInvitationEmail(deps, context.actor.userId, invitation.email, (locale) =>
-                organizationInvitationEmail(invitation.email, { ...invitation, url }, locale),
-              ));
-            return { url, emailed };
-          }),
+            return { failed, manual };
+          },
         ),
         cancel: authed.organizations.invitations.cancel.handler(({ context, input }) =>
           runAsSystem("cancel an organization invitation", async () => {

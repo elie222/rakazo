@@ -286,6 +286,11 @@ export async function runTrial(
           endpoint: hostedApps[index]!.endpoint,
           secret: hostedApps[index]!.token,
         });
+      for (const skill of scenario.skills ?? []) {
+        const { content, files } = typeof skill === "string" ? { content: skill } : skill;
+        const created = await rpc<{ id: string }>(app, cookie, "agentSkills/create", { content });
+        if (files) await prisma.agentSkill.update({ where: { id: created.id }, data: { files } });
+      }
       for (const provider of scenario.connections ?? ["GMAIL", "CRM", "GITHUB"])
         await rpc(app, cookie, "connections/begin", {
           connectorId: "composio",
@@ -1205,7 +1210,7 @@ export async function runTrial(
           notifications: structuredClone(
             notifications.sent
               .slice(notificationOffset)
-              .map(({ alertPublishedAt: _, ...message }) => message),
+              .map(({ alertPublishedAt: _, skipPhonePush: _skip, ...message }) => message),
           ),
           calls: structuredClone(services.calls),
           observedCompletion:

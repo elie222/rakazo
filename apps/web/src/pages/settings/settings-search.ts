@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { LabFeature } from "@rakazo/contracts";
+import { labCopy } from "@rakazo/i18n/workspace-apps";
 import { useEffect, useRef, useState } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { useEventListener } from "../../lib/use-event-listener";
 import type { SettingsSection } from "../shell/shell-overlay-url";
-import { useLabCopy } from "./LabsSettingsPanel";
 import type { SettingsNavItem } from "./settings-nav";
 
 type Result = { item: SettingsNavItem; label?: string; keywords?: string[] };
@@ -18,7 +19,7 @@ export function useSettingsSearch(
 ) {
   const { t } = useLingui();
   const desktop = desktopBridge();
-  const copy = useLabCopy();
+  const copy = labCopy();
   const sections: Result[] = items.map((item) => ({ item, keywords: item.keywords }));
   const results = sections.flatMap(({ item, keywords }) => {
     const rows: Result[] = [{ item, keywords }];
@@ -27,15 +28,6 @@ export function useSettingsSearch(
       case "general":
         add(t`Account`, t`Name`, t`Email`);
         if (showServerAdmin) add(t`Server admin`, t`Set up admin`);
-        if (desktop?.pointAskSettings)
-          add(
-            t`Point and Ask`,
-            t`Point Ask`,
-            t`Keyboard shortcut`,
-            t`Live control`,
-            t`Menu bar`,
-            t`Tray`,
-          );
         add(t`Appearance`, t`Theme`, t`Dark mode`);
         add(t`Sidebar density`, t`Compact`, t`Comfortable`);
         if (desktop?.appIcon) add(t`App icon`);
@@ -45,6 +37,7 @@ export function useSettingsSearch(
         add(t`Chat`);
         add(t`Send with Enter`);
         add(t`Model picker in chat`);
+        add(t`Short replies in new chats`, t`Short texts`);
         add(t`Stream replies`);
         add(t`Show tool activity and thinking`);
         add(t`Load web images automatically`);
@@ -84,9 +77,14 @@ export function useSettingsSearch(
   const searchInput = useRef<HTMLInputElement>(null);
   const [jump, setJump] = useState<{ id: SettingsSection; label?: string } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEventListener(jump ? document : null, "focusin", () => setJump(null));
   useEffect(() => {
     const body = scrollRef.current;
     if (!jump || jump.id !== section || !body) return;
+    if (active) {
+      setJump(null);
+      return;
+    }
     body.scrollTop = 0;
     if (!jump.label) {
       setJump(null);
@@ -113,7 +111,7 @@ export function useSettingsSearch(
     });
     observer.observe(body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [jump, section]);
+  }, [active, jump, section]);
 
   function select(id: SettingsSection, label?: string) {
     setJump(active ? { id, label } : null);

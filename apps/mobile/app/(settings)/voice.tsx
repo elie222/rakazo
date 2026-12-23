@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useVoiceChoices, useVoiceDraft } from "@rakazo/chat-ui/voice-settings";
 import type {
   VoiceCatalogEntry,
   VoiceCredential,
@@ -13,7 +14,6 @@ import {
   INCLUDED_VOICE,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-  remainingVoiceDraftEdits,
   savedVoiceTranscriptionVocabulary,
   selectVoiceProvider,
   voiceConnectionForm,
@@ -113,34 +113,32 @@ export default function VoiceSettings() {
     models: [],
   });
   const [provider, setProvider] = useState(cached?.provider ?? "");
-  const [apiKey, setApiKey] = useState("");
   const [voiceId, setVoiceId] = useState(cached?.credential?.voiceId ?? "");
-  const [resolvedVoices, setResolvedVoices] = useState<Record<string, VoiceInfo>>({});
-  const [speechModel, setSpeechModel] = useState(cached?.credential?.speechModel ?? "");
-  const [baseUrl, setBaseUrl] = useState(cached?.credential?.endpoint ?? "");
-  const [ttsModel, setTtsModel] = useState(cached?.credential?.ttsModel ?? "");
-  const [transcriptionVocabulary, setTranscriptionVocabulary] = useState<string>();
-  const [sttModel, setSttModel] = useState(cached?.credential?.sttModel ?? "");
-  const [sttBaseUrl, setSttBaseUrl] = useState(cached?.credential?.sttEndpoint ?? "");
-  const [sttApiKey, setSttApiKey] = useState("");
-  // The provider whose API key form is unfolded below its model connection choices.
-  const [keyFormProvider, setKeyFormProvider] = useState<string | null>(null);
-  // The connection fields as last rendered, read when a connect finishes.
-  const draft = {
+  const {
+    draft,
+    edited,
+    restoreDraft,
+    settleDraft,
+    setApiKey,
+    setSpeechModel,
+    setBaseUrl,
+    setTtsModel,
+    setSttModel,
+    setSttBaseUrl,
+    setSttApiKey,
+    setTranscriptionVocabulary,
+  } = useVoiceDraft(cached?.credential);
+  const {
+    apiKey,
     speechModel,
     baseUrl,
     ttsModel,
     sttModel,
-    transcriptionVocabulary,
     sttBaseUrl,
-    apiKey,
     sttApiKey,
-  };
-  const connection = useRef(draft);
-  connection.current = draft;
-  // Fields typed into since the last load; an opening refresh keeps them only while their
-  // provider stays selected.
-  const edited = useRef(new Set<VoiceDraftField>());
+    transcriptionVocabulary,
+  } = draft;
+  const [keyFormProvider, setKeyFormProvider] = useState<string | null>(null);
   // The provider chosen last, ahead of the render that shows it, so a field still showing the
   // previous provider cannot type into the next one.
   const selectedProvider = useRef(provider);
@@ -199,16 +197,8 @@ export default function VoiceSettings() {
       selectedProvider.current = selected;
       setProvider(selected);
       const cred = nextCredentials.find((entry) => entry.provider === selected);
-      const fields: [VoiceDraftField, (value: string) => void, string | undefined][] = [
-        ["voiceId", setVoiceId, cred?.voiceId],
-        ["speechModel", setSpeechModel, cred?.speechModel],
-        ["baseUrl", setBaseUrl, cred?.endpoint],
-        ["ttsModel", setTtsModel, cred?.ttsModel],
-        ["sttModel", setSttModel, cred?.sttModel],
-        ["sttBaseUrl", setSttBaseUrl, cred?.sttEndpoint],
-      ];
-      for (const [field, set, value] of fields) if (!edited.current.has(field)) set(value ?? "");
-      if (!edited.current.has("transcriptionVocabulary")) setTranscriptionVocabulary(undefined);
+      if (!edited.current.has("voiceId")) setVoiceId(cred?.voiceId ?? "");
+      restoreDraft(cred);
       if (cred) {
         const nextVoices = await fetchFresh(queryClient, voicesRead(target, selected), fresh);
         if (revision === loadRevision.current) setVoices(nextVoices);
@@ -216,7 +206,7 @@ export default function VoiceSettings() {
         setVoices([]);
       }
     },
-    [target],
+    [target, edited, restoreDraft],
   );
 
   const edit = (field: VoiceDraftField, set: (value: string) => void) => (value: string) => {
@@ -407,11 +397,7 @@ export default function VoiceSettings() {
     ? (speechModelChoices.find((model) => model.id === selected.defaultSpeechModel)?.label ??
       selected.defaultSpeechModel)
     : null;
-  const voiceChoices = useMemo(() => {
-    if (!voiceId || voices.some((voice) => voice.id === voiceId)) return voices;
-    const resolved = resolvedVoices[`${provider}:${voiceId}`];
-    return [resolved ?? { id: voiceId, label: voiceId }, ...voices];
-  }, [voices, voiceId, resolvedVoices, provider]);
+  const { choices: voiceChoices, rememberVoice } = useVoiceChoices(voices, provider, voiceId);
   useEffect(() => {
     if (!listsSpeechModels || !provider) return;
     let current = true;
@@ -449,10 +435,6 @@ export default function VoiceSettings() {
   /** Connects with the typed key, or through one of the account's model connections. */
   async function connect(modelCredentialId?: string): Promise<boolean> {
     if (!selected || !(modelCredentialId || canConnect)) return false;
-    // What this connect carries; anything typed after this point was not saved.
-    const sentApiKey = modelCredentialId ? "" : apiKey;
-    const sentSttApiKey = sttApiKey;
-    const sent = draft;
     setPending("connect");
     setError(null);
     if (status) setLoadError(null);
@@ -486,10 +468,7 @@ export default function VoiceSettings() {
         writeSaved(queryClient, voicesRead(target, connected.provider).queryKey, () => []),
       ]);
       if (deviceSettings && connected.voiceId) await applyAccountVoice();
-      // A key typed while the connect ran was not saved; keep it for the next try.
-      setApiKey((current) => (current === sentApiKey ? "" : current));
-      setSttApiKey((current) => (current === sentSttApiKey ? "" : current));
-      edited.current = remainingVoiceDraftEdits(edited.current, sent, connection.current);
+      settleDraft(modelCredentialId);
       await load(selected.id, { keepForm: true }).catch((err: unknown) =>
         setError(errorText(err, t`Could not load voice settings`)),
       );
@@ -609,7 +588,7 @@ export default function VoiceSettings() {
 
   async function confirmLookedUpVoice(voice: VoiceInfo): Promise<boolean> {
     if (!selected) return false;
-    setResolvedVoices((current) => ({ ...current, [`${selected.id}:${voice.id}`]: voice }));
+    rememberVoice(voice);
     return chooseVoice(voice.id);
   }
 

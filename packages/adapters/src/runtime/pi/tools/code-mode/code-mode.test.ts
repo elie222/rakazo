@@ -1,15 +1,21 @@
 import { Agent } from "@earendil-works/pi-agent-core";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { describe, expect, it, vi } from "vitest";
-import { approvalPausedToolResult } from "../../../../approvals/approval-effect.js";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  approvalPausedToolResult,
+  internalAgentToolResult,
+} from "../../../../approvals/approval-effect.js";
+import { deliverFinishedShells } from "../../../../computers/sandbox/shell-command-stream.js";
 import { routineTimerNonce } from "../../../../routines/routine-coalescing.js";
 import { prepareRoutineScript } from "../../../../routines/routine-script.js";
 import type { RunContext } from "../../../../runs/assembly/run-context.js";
+import { serializeTurnCheckpoint } from "../../../../runs/turn/turn-checkpoint.js";
 import {
   buildTurnCheckpoint,
   serializeCapturedTurnCheckpoint,
 } from "../../pi-runtime-checkpoint.js";
-import { NO_USAGE } from "../../pi-runtime-history.js";
+import { HISTORY_ASSISTANT, NO_USAGE } from "../../pi-runtime-history.js";
 import { createTurnOutput } from "../../pi-runtime-output.js";
 import { preparePiTurn } from "../../pi-runtime-turn.js";
 import type { ToolHost } from "../pi-runtime-tools.js";
@@ -36,7 +42,45 @@ function script(host: ToolHost) {
   return mailTools(host).find((tool) => tool.name === "code_mode");
 }
 
-describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
+it("keeps nested pages intact even near the tool budget without exposing them to the model", async () => {
+  const page = { body: "x".repeat(45_000), cursor: "next" };
+  const host = hostFor(async () => page);
+  const inbox = mailTools(host).find((tool) => tool.name === "inbox")!;
+  host.toolCallBudget.limit = 5;
+  host.scriptExecution = { id: "script", completed: [] };
+  const nested = await inbox.execute("page", {});
+  expect(nested.content).toEqual([{ type: "text", text: JSON.stringify(page) }]);
+  host.scriptExecution = undefined;
+  const direct = await inbox.execute("direct", {});
+  expect(JSON.stringify(direct.content)).not.toContain(page.body);
+});
+
+// CI supplies a runtime only to this suite so other process tests keep their direct tools.
+const testDeno = process.env.TEST_CODE_MODE_DENO;
+describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode", () => {
+  beforeEach(() => {
+    if (testDeno) vi.stubEnv("CODE_MODE_DENO", testDeno);
+  });
+
+  it("records sizes and nested outcomes without storing secrets or raw tool data", async () => {
+    const host = hostFor(async () => ({ subject: "hidden rows" }));
+    host.request.secrets = ["never-store-this"];
+    const record = vi.fn(async () => {});
+    host.request.recordCodeMode = record;
+    await script(host)!.execute("one", {
+      code: '// never-store-this\nawait tools.call({name:"inbox"});return 42',
+    });
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replay: false,
+        outcome: "returned",
+        outputBytes: 2,
+        inputBytes: Buffer.byteLength(JSON.stringify({ subject: "hidden rows" })),
+        calls: [{ name: "inbox", status: "completed" }],
+      }),
+    );
+    expect(JSON.stringify(record.mock.calls)).not.toMatch(/never-store-this|hidden rows/);
+  });
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
       trigger: "routine",
@@ -52,6 +96,7 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
       run,
       fence: 1,
       source: {},
+      thread: { historyCompactionGeneration: 0 },
       task: { prompt: "Daily summary" },
       bot: { instructions: "" },
       secrets: [],
@@ -67,6 +112,9 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     expect(state.routineScript).toBeDefined();
     expect(state.routineScript).not.toContain("Yesterday");
     const today = hostFor(async () => ({ subject: "Today" }));
+    vi.stubEnv("CODE_MODE_BOT_IDS", "other");
+    expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
+    vi.stubEnv("CODE_MODE_BOT_IDS", "bot");
     run.userId = "two";
     expect((await prepareRoutineScript(ctx, today.request, ctx.task.prompt))?.code).toBeUndefined();
     run.userId = "one";
@@ -76,6 +124,9 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     ctx.fence = 2;
     expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
     ctx.fence = 1;
+    ctx.thread.historyCompactionGeneration++;
+    expect((await prepareRoutineScript(ctx, today.request, ctx.task.prompt))?.code).toBeUndefined();
+    ctx.thread.historyCompactionGeneration--;
     today.request.routineScript = await prepareRoutineScript(ctx, today.request, ctx.task.prompt);
     delete state.routineScript;
     const tool = script(today)!;
@@ -104,6 +155,7 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     });
     await turn.start(agent, createTurnOutput(today), () => [tool]);
     expect(inputs).toHaveLength(1);
+    expect(JSON.stringify(inputs)).not.toContain("tools.call");
     expect(inputs[0]).toMatchObject([
       { role: "user" },
       { role: "assistant" },
@@ -112,7 +164,121 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     expect(state.routineScript).toBeDefined();
     expect(today.request.routineScript?.code).toBeUndefined();
   });
-  it("does not promote failed, one-off or later scripts", async () => {
+  it("ends a successful quiet replay without a model request and saves it again", async () => {
+    const host = hostFor(async () => ({ rows: [] }));
+    const code =
+      'const page = await tools.call({name:"inbox"}); if (!page.rows.length) return await tools.finishQuietly({}); return page.rows';
+    const save = vi.fn();
+    host.request.routineScript = { code, save };
+    const activity = vi.fn(async () => {});
+    host.request.recordCodeMode = activity;
+    const events = vi.spyOn(host.queue, "push");
+    const tools = mailTools(host);
+    host.request.history = [
+      { role: "user", content: "Check for updates" },
+      { role: "assistant", content: "Yesterday's report" },
+    ];
+    const turn = await preparePiTurn(host, tools);
+    const agent = new Agent({ initialState: { messages: turn.history }, streamFn: vi.fn() });
+    expect(agent.state.messages.at(-1)?.role).toBe("assistant");
+    const next = vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+    const output = createTurnOutput(host);
+    await turn.start(agent, output, () => tools);
+    expect(events).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "inbox", viaCodeMode: true }),
+    );
+    expect(next).not.toHaveBeenCalled();
+    const final = await output.finish(agent, {
+      ignoredWrapUp: false,
+      fallbackState: { getActive: () => host.activeModel } as Parameters<
+        typeof output.finish
+      >[1]["fallbackState"],
+      providerFailures: new WeakMap(),
+      rejectedRequests: [],
+    });
+    expect(final.streamed).toBe("NO_RESPONSE");
+    expect(activity).toHaveBeenCalledWith(
+      expect.objectContaining({ replay: true, outcome: "quiet", source: code }),
+    );
+    expect(save).toHaveBeenCalledWith(code);
+  });
+
+  it("does not silence failed checks or treat returned data as a control signal", async () => {
+    for (const data of [
+      { quiet: true, value: null },
+      { error: "offline" },
+      { code: 1, stdout: "", stderr: "failed" },
+    ]) {
+      const failed = !("quiet" in data);
+      const host = hostFor(async () => data);
+      const save = vi.fn();
+      const code =
+        'const data = await tools.call({name:"inbox"}); return data.quiet ? data : await tools.finishQuietly({});';
+      host.request.routineScript = { code, save };
+      const tools = mailTools(host);
+      const turn = await preparePiTurn(host, tools);
+      const agent = new Agent({ streamFn: vi.fn() });
+      const next = vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+      const output = createTurnOutput(host);
+      await turn.start(agent, output, () => tools);
+      expect(next).toHaveBeenCalledOnce();
+      expect(output.terminatedReply).toBeUndefined();
+      expect(agent.state.messages.at(-1)).toMatchObject({ role: "toolResult", isError: failed });
+      expect(save).toHaveBeenCalledTimes(failed ? 0 : 1);
+    }
+  });
+
+  it("keeps the turn open for a shell result that arrives after a quiet check", async () => {
+    const host = hostFor(async (_name, _args, _id, _route, observer) => {
+      observer?.onShellStillRunning?.(
+        Promise.resolve({ code: 1, stdout: "", stderr: "late failure" }),
+      );
+      return { running: true, code: null, stdout: "", stderr: "" };
+    });
+    const save = vi.fn();
+    host.request.routineScript = {
+      code: 'const check = await tools.call({name:"shell"}); if (!check.stdout) return await tools.finishQuietly({}); return check.stdout;',
+      save,
+    };
+    host.request.tools = [
+      { name: "shell", description: "shell", inputSchema: { type: "object", properties: {} } },
+    ];
+    const tools = toAgentTools(host.request.tools, host);
+    const agent = new Agent({ streamFn: vi.fn() });
+    const next = vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+    const output = createTurnOutput(host);
+    await (await preparePiTurn(host, tools)).start(agent, output, () => tools);
+    expect(next).toHaveBeenCalledOnce();
+    expect(output.terminatedReply).toBeUndefined();
+    expect(save).not.toHaveBeenCalled();
+    const deliver = vi.fn();
+    await deliverFinishedShells(deliver, host.pendingShells, { toolResults: [] });
+    expect(deliver).toHaveBeenCalledWith(expect.stringContaining("late failure"));
+  });
+
+  it("reports a script exception as a failed result during saved replay", async () => {
+    const host = hostFor(async () => ({}));
+    const save = vi.fn();
+    host.request.routineScript = { code: 'throw Error("failed to summarize")', save };
+    const tools = mailTools(host);
+    const turn = await preparePiTurn(host, tools);
+    const agent = new Agent({ streamFn: vi.fn() });
+    vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+    await turn.start(agent, createTurnOutput(host), () => tools);
+    expect(agent.state.messages.at(-1)).toMatchObject({
+      role: "toolResult",
+      toolName: "code_mode",
+      isError: true,
+      content: [{ text: expect.stringContaining("failed to summarize") }],
+    });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("does not promote failed, one-off or later scripts", async ({ onTestFinished }) => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    onTestFinished(() => installLogger(previous));
     for (const [save, code] of [
       [true, 'await tools.call({name:"inbox"});throw Error("oops")'],
       [false, 'return tools.call({name:"inbox"})'],
@@ -125,7 +291,81 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
       await tool.execute("later", { code: 'return tools.call({name:"inbox"})', save: true });
       expect(record).not.toHaveBeenCalled();
     }
+    const approval = hostFor(async () => approvalPausedToolResult());
+    approval.request.routineScript = { save: vi.fn() };
+    await script(approval)!.execute("pause", {
+      code: 'return tools.call({name:"save_draft",arguments:{body:"hello"}})',
+      save: true,
+    });
+    expect(approval.pausePending).toBe(true);
+    expect(approval.request.routineScript.save).not.toHaveBeenCalled();
+    const attempts = sink.events.filter((e) => e.message === "routine.script_attempt");
+    expect(attempts.map((e) => e.outcome)).toEqual([
+      "script_error",
+      "late",
+      "one_off",
+      "late",
+      "paused",
+    ]);
+    expect(attempts.map((e) => e.execution)).toEqual([
+      "script_error",
+      "returned",
+      "returned",
+      "returned",
+      "paused",
+    ]);
+    expect(attempts.at(-1)).toMatchObject({
+      toolCallCount: 1,
+      durationMs: expect.any(Number),
+      inputBytes: 0,
+      outputBytes: 0,
+    });
+    expect(JSON.stringify(attempts)).not.toMatch(/oops|hello|inbox|tools.call/);
   });
+  it("runs an unstarted timer script after approval without promoting it", async () => {
+    const calls: string[] = [];
+    const host = hostFor(async (name) => {
+      calls.push(name);
+      return { ok: true };
+    });
+    host.request.turnCheckpoint = serializeTurnCheckpoint({
+      version: 1,
+      provider: "test",
+      model: "test",
+      systemPrompt: "",
+      executionMode: "sequential",
+      pendingToolCallId: "draft",
+      messages: [
+        {
+          role: "assistant",
+          ...HISTORY_ASSISTANT,
+          usage: NO_USAGE,
+          timestamp: 0,
+          stopReason: "toolUse",
+          content: [
+            { type: "toolCall", name: "save_draft", id: "draft", arguments: { body: "Today" } },
+            {
+              type: "toolCall",
+              name: "code_mode",
+              id: "later",
+              arguments: {
+                code: 'return tools.call({name:"inbox"})',
+                save: true,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const tools = mailTools(host);
+    const turn = await preparePiTurn(host, tools);
+    const agent = new Agent({ initialState: { messages: turn.history }, streamFn: vi.fn() });
+    vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+    await turn.start(agent, createTurnOutput(host), () => tools);
+    expect(calls).toEqual(["save_draft", "inbox"]);
+    expect(agent.state.messages.at(-1)).toMatchObject({ toolCallId: "later", isError: false });
+  });
+
   it("keeps concurrent reads and writes on the originating host and discards VM state", async () => {
     const run = async (owner: string) => {
       const drafts: unknown[] = [];
@@ -154,9 +394,19 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     };
     await Promise.all([run("one"), run("two")]);
   });
-  it("rejects attempts to supply a different identity and validates nested arguments", async () => {
-    const execute = vi.fn(async () => ({}));
-    const tool = script(hostFor(execute))!;
+  it("rejects attempts to supply a different identity and validates nested arguments", async ({
+    onTestFinished,
+  }) => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    onTestFinished(() => installLogger(previous));
+    const execute = vi.fn(async () => {
+      throw new Error("private connector error");
+    });
+    const host = hostFor(execute);
+    host.request.routineScript = { save: vi.fn() };
+    const tool = script(host)!;
     for (const call of [
       { name: "inbox", userId: "other" },
       { name: "save_draft", arguments: {} },
@@ -166,7 +416,48 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
         tool.execute("test", { code: `return await tools.call(${JSON.stringify(call)})` }),
       ).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();
+    await expect(
+      tool.execute("dispatch", { code: 'return await tools.call({name:"inbox"})' }),
+    ).rejects.toThrow();
+    expect(execute).toHaveBeenCalledTimes(1);
+    const attempts = sink.events.filter((e) => e.message === "routine.script_attempt");
+    expect(attempts.map((e) => e.toolFailureStage)).toEqual([
+      undefined,
+      "arguments",
+      "unavailable",
+      "execute",
+    ]);
+    expect(JSON.stringify(attempts)).not.toMatch(
+      /inbox|unlisted|save_draft|private connector error/,
+    );
   });
+  it("cancels a write before dispatch and clears the script before another approval", async () => {
+    const controller = new AbortController();
+    const execute = vi.fn(async () => approvalPausedToolResult());
+    const host = hostFor(execute);
+    host.captureCheckpoint = async () => controller.abort();
+    const tools = mailTools(host);
+    const runner = tools.find((tool) => tool.name === "code_mode")!;
+    await expect(
+      runner.execute(
+        "aborted",
+        {
+          code: 'return tools.call({name:"save_draft",arguments:{body:"cancelled"}})',
+        },
+        controller.signal,
+      ),
+    ).rejects.toThrow();
+    expect(execute).not.toHaveBeenCalled();
+    expect(host.scriptExecution).toBeUndefined();
+    const capture = vi.fn(async () => {});
+    host.captureCheckpoint = capture;
+    const draft = tools.find((tool) => tool.name === "save_draft")!;
+    await draft.execute("later", { body: "next" });
+    expect(capture).toHaveBeenCalledWith("later", expect.any(String));
+    expect(host.pausePending).toBe(true);
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
   it("charges each call to the turn budget and stops before an over-budget write", async () => {
     const execute = vi.fn(async () => ({ subject: "Private" }));
     const host = hostFor(execute);
@@ -180,6 +471,31 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     expect(response.details).toMatchObject({ skipped: true });
     expect(execute).toHaveBeenCalledTimes(1);
   });
+  it.each(["JSON", "text"] as const)(
+    "stops before a write can use a %s result exceeding the sandbox limit",
+    async (kind) => {
+      const large = "x".repeat(270_000);
+      const execute = vi.fn(async () => {
+        if (kind === "JSON") return { subject: large };
+        return internalAgentToolResult({
+          kind: "agent_tool_result",
+          content: [{ type: "text", text: large }],
+          details: {},
+        });
+      });
+      const host = hostFor(execute);
+      await expect(
+        script(host)!.execute("page", {
+          code: `
+            const page = await tools.call({name:"inbox"});
+            return tools.call({name:"save_draft", arguments:{body:JSON.stringify(page)}});
+          `,
+        }),
+      ).rejects.toThrow(/too large/i);
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(host.scriptExecution).toBeUndefined();
+    },
+  );
   it("redacts run secrets before a script can transform them", async () => {
     const host = hostFor(async () => ({ subject: "fake-sensitive-string" }));
     host.request.secrets = ["fake-sensitive-string"];
@@ -191,86 +507,108 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     });
     expect(response.content).toEqual([{ type: "text", text: "false" }]);
   });
-  it("resumes only the approved child and shows the earlier script actions to the model", async () => {
-    const calls: string[] = [];
-    const host = hostFor(async (name) => {
-      calls.push(name);
-      return name === "inbox" ? { subject: "Today" } : approvalPausedToolResult();
-    });
-    const save = vi.fn();
-    host.request.routineScript = {
-      code: `
+  it.each(["saved", "new"] as const)(
+    "resumes only the approved child of a %s script and keeps earlier actions",
+    async (source) => {
+      const calls: string[] = [];
+      let pausedExecution: string | undefined;
+      const host = hostFor(async (name, _args, executionId) => {
+        if (name === "save_draft") pausedExecution = executionId;
+        calls.push(name);
+        return name === "inbox" ? { subject: "Today" } : approvalPausedToolResult();
+      });
+      const save = vi.fn();
+      const code = `
       const row = await tools.call({name:"inbox"});
       await tools.call({name:"save_draft",arguments:{body:row.subject}});
       return await tools.call({name:"inbox"});
-    `,
-      save,
-    };
-    const tools = mailTools(host);
-    const turn = await preparePiTurn(host, tools);
-    const streamFn = vi.fn();
-    const agent = new Agent({ streamFn });
-    let checkpoint: string | undefined;
-    let pendingExecution: string | undefined;
-    host.captureCheckpoint = async (id, executionId) => {
-      const saved = buildTurnCheckpoint({
-        stateMessages: agent.state.messages,
-        routineReplay: host.routineReplay,
-        restoringCalls: false,
-        tools,
-        pendingToolCallId: id,
-        toolCallCount: host.toolCallBudget.count,
-        mainModelConfig: host.request.model,
-        provider: "test",
-        modelId: "test",
-        systemPrompt: turn.systemPrompt,
-        representedHistoryIds: turn.representedHistoryIds,
+    `;
+      if (source === "saved") host.request.routineScript = { code, save };
+      const tools = mailTools(host);
+      const turn = await preparePiTurn(host, tools);
+      const streamFn = vi.fn().mockImplementationOnce(() => {
+        const stream = new AssistantMessageEventStream();
+        stream.push({
+          type: "done",
+          reason: "toolUse",
+          message: {
+            role: "assistant",
+            ...HISTORY_ASSISTANT,
+            usage: structuredClone(NO_USAGE),
+            stopReason: "toolUse",
+            timestamp: Date.now(),
+            content: [{ type: "toolCall", id: "script", name: "code_mode", arguments: { code } }],
+          },
+        });
+        return stream;
       });
-      checkpoint = serializeCapturedTurnCheckpoint(saved, id, new Map());
-      pendingExecution = executionId;
-    };
-    await turn.start(agent, createTurnOutput(host), () => tools);
-    expect(streamFn).not.toHaveBeenCalled();
-    expect(save).not.toHaveBeenCalled();
-    expect(host.pausePending).toBe(true);
-    expect(calls).toEqual(["inbox", "save_draft"]);
-    expect(checkpoint).toBeDefined();
+      const agent = new Agent({ streamFn, initialState: { tools } });
+      let checkpoint: string | undefined;
+      let pendingExecution: string | undefined;
+      host.captureCheckpoint = async (id, executionId) => {
+        const saved = buildTurnCheckpoint({
+          stateMessages: agent.state.messages,
+          scriptExecution: host.scriptExecution,
+          restoringCalls: false,
+          tools,
+          pendingToolCallId: id,
+          toolCallCount: host.toolCallBudget.count,
+          mainModelConfig: host.request.model,
+          provider: "test",
+          modelId: "test",
+          systemPrompt: turn.systemPrompt,
+          representedHistoryIds: turn.representedHistoryIds,
+        });
+        checkpoint = serializeCapturedTurnCheckpoint(saved, new Map());
+        pendingExecution = executionId;
+      };
+      await turn.start(agent, createTurnOutput(host), () => tools);
+      expect(streamFn).toHaveBeenCalledTimes(source === "saved" ? 0 : 1);
+      expect(save).not.toHaveBeenCalled();
+      expect(host.pausePending).toBe(true);
+      expect(calls).toEqual(["inbox", "save_draft"]);
+      expect(pausedExecution).toBeDefined();
+      expect(pendingExecution).toBe(pausedExecution);
+      expect(checkpoint).toBeDefined();
+      if (source === "saved") expect(checkpoint).not.toContain("const row =");
 
-    const approved = vi.fn(async () => ({ saved: true }));
-    const next = hostFor(approved);
-    next.request.turnCheckpoint = checkpoint;
-    const resumedTools = mailTools(next);
-    const resumed = await preparePiTurn(next, resumedTools);
-    const resumedAgent = new Agent({ initialState: { messages: resumed.history }, streamFn });
-    const continuation = vi.spyOn(resumedAgent, "continue").mockResolvedValue(undefined);
-    await resumed.start(resumedAgent, createTurnOutput(next), () => resumedTools);
-    expect(approved).toHaveBeenCalledOnce();
-    expect(approved.mock.calls[0]?.slice(0, 3)).toEqual([
-      "save_draft",
-      { body: "Today" },
-      pendingExecution,
-    ]);
-    expect(continuation).toHaveBeenCalledOnce();
-    expect(resumedAgent.state.messages).toMatchObject([
-      { role: "user" },
-      { role: "assistant", content: [{ name: "code_mode" }] },
-      {
-        role: "toolResult",
-        toolName: "code_mode",
-        content: [{ text: expect.stringContaining("inbox") }],
-      },
-      { role: "assistant", content: [{ name: "save_draft" }] },
-      {
-        role: "toolResult",
-        toolName: "save_draft",
-        content: [{ text: expect.stringContaining("saved") }],
-      },
-    ]);
-  });
+      const approved = vi.fn(async () => ({ saved: true }));
+      const next = hostFor(approved);
+      next.request.turnCheckpoint = checkpoint;
+      const resumedTools = mailTools(next);
+      const resumed = await preparePiTurn(next, resumedTools);
+      const resumedAgent = new Agent({ initialState: { messages: resumed.history }, streamFn });
+      const continuation = vi.spyOn(resumedAgent, "continue").mockResolvedValue(undefined);
+      await resumed.start(resumedAgent, createTurnOutput(next), () => resumedTools);
+      expect(approved).toHaveBeenCalledOnce();
+      expect(approved.mock.calls[0]?.slice(0, 3)).toEqual([
+        "save_draft",
+        { body: "Today" },
+        pendingExecution,
+      ]);
+      expect(continuation).toHaveBeenCalledOnce();
+      expect(
+        resumedAgent.state.messages.filter((message) => message.role !== "system"),
+      ).toMatchObject([
+        { role: "user" },
+        { role: "assistant", content: [{ name: "code_mode" }, { name: "save_draft" }] },
+        {
+          role: "toolResult",
+          toolName: "code_mode",
+          content: [{ text: expect.stringContaining("inbox") }],
+        },
+        {
+          role: "toolResult",
+          toolName: "save_draft",
+          content: [{ text: expect.stringContaining("saved") }],
+        },
+      ]);
+    },
+  );
 });
 
 it("reserves code_mode for the sandbox even when a connector claims the name", () => {
-  vi.stubEnv("CODE_MODE_DENO", "/example/deno");
+  vi.stubEnv("CODE_MODE_DENO", process.execPath);
   try {
     const tools = toAgentTools(
       [
@@ -285,6 +623,39 @@ it("reserves code_mode for the sandbox even when a connector claims the name", (
     );
     expect(tools.find((tool) => tool.name === "code_mode")?.description).not.toBe("external");
     expect(tools.find((tool) => tool.description === "external")?.name).toMatch(/^code_mode_/);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("keeps direct tools available when the configured runtime is missing or a directory", () => {
+  const host = hostFor(async () => ({}));
+  vi.stubEnv("CODE_MODE_BOT_IDS", "");
+  try {
+    for (const path of [`${process.execPath}/missing-deno`, process.cwd()]) {
+      vi.stubEnv("CODE_MODE_DENO", path);
+      const names = mailTools(host).map((tool) => tool.name);
+      expect(names).not.toContain("code_mode");
+      expect(names).toEqual(expect.arrayContaining(["inbox", "save_draft"]));
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("limits code mode to exact bot IDs and rechecks access before executing", async () => {
+  const host = hostFor(async () => ({}));
+  vi.stubEnv("CODE_MODE_DENO", process.execPath);
+  vi.stubEnv("CODE_MODE_BOT_IDS", "bot-2, bot");
+  try {
+    const tool = script(host)!;
+    expect(tool).toBeDefined();
+    vi.stubEnv("CODE_MODE_BOT_IDS", "bot-2");
+    expect(script(host)).toBeUndefined();
+    expect(mailTools(host).some((tool) => tool.name === "inbox")).toBe(true);
+    await expect(tool.execute("revoked", { code: "return 1" })).rejects.toThrow(
+      "Invalid code mode request",
+    );
   } finally {
     vi.unstubAllEnvs();
   }

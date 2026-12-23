@@ -332,13 +332,16 @@ export function Input({
   placeholder,
   type = "text",
   min,
+  onSubmit,
 }: {
   label?: string;
   value?: string | number;
   onChange?: (value: string) => void;
   placeholder?: string;
-  type?: "text" | "number" | "search";
+  type?: "text" | "number" | "search" | "date" | "email" | "url" | "tel";
   min?: number;
+  /** Called when the reader presses Enter. */
+  onSubmit?: () => void;
 }) {
   const id = useId();
   return (
@@ -353,10 +356,51 @@ export function Input({
         className="rk-input"
         type={type}
         min={type === "number" ? min : undefined}
+        step={type === "number" ? "any" : undefined}
         // The phone decimal pad has no minus key, so only a field that can't go negative gets it.
         inputMode={
           type === "number" && min !== undefined && Number(min) >= 0 ? "decimal" : undefined
         }
+        value={value === undefined || value === null ? "" : String(value)}
+        placeholder={placeholder}
+        aria-label={label ? undefined : placeholder}
+        onChange={(event) => onChange?.(event.target.value)}
+        onKeyDown={
+          onSubmit &&
+          ((event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            onSubmit();
+          })
+        }
+      />
+    </div>
+  );
+}
+
+export function TextArea({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label?: string;
+  value?: string;
+  onChange?: (value: string) => void;
+  placeholder?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="rk-field">
+      {label ? (
+        <label className="rk-field-label" htmlFor={id}>
+          {label}
+        </label>
+      ) : null}
+      <textarea
+        id={id}
+        className="rk-textarea"
+        rows={3}
         value={value === undefined || value === null ? "" : String(value)}
         placeholder={placeholder}
         aria-label={label ? undefined : placeholder}
@@ -444,6 +488,8 @@ a.rk-link-text:hover,.rk-text-link:hover{text-decoration:underline;text-underlin
 .rk-select-chevron{position:absolute;right:8px;width:12px;height:12px;pointer-events:none;fill:none;stroke:var(--rk-secondary);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .rk-input{display:block;width:100%;height:28px;margin:0;padding:4px 8px;border:0;border-radius:8px;background:var(--rk-control);color:var(--foreground);font:inherit;font-size:14px;line-height:20px;letter-spacing:.1px}
 .rk-input::placeholder{color:var(--rk-secondary);opacity:1}
+.rk-input:is([type=date],[type=time],[type=datetime-local]){-webkit-appearance:none;appearance:none;display:flex;align-items:center;min-width:0;text-align:start}
+.rk-input::-webkit-date-and-time-value{text-align:start}
 .rk-input,.rk-select select{caret-color:var(--rk-accent);accent-color:var(--rk-accent)}
 .rk-input::-webkit-search-cancel-button{-webkit-appearance:none}
 .rk-toggle,.rk-checkbox{position:relative;display:inline-flex;align-items:center;gap:8px;font-size:14px;line-height:20px;letter-spacing:.1px}

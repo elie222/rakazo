@@ -33,7 +33,7 @@ import {
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
 import { CHATGPT_LIVE_CHOICE, openChatGptLiveSession } from "./chatgpt-live.js";
 import { OPENAI_LIVE_CHOICE, openOpenAILiveSession } from "./openai-live.js";
-import { openOpenAIRealtimeSession } from "./openai-realtime.js";
+import { OPENAI_REALTIME_MODEL, openOpenAIRealtimeSession } from "./openai-realtime.js";
 
 const API = "https://api.openai.com/v1";
 const TTS_MODEL = "gpt-4o-mini-tts";
@@ -171,6 +171,12 @@ export class OpenAIVoiceProvider implements VoiceProvider {
 }
 
 export const openaiVoice: VoiceProviderDefinition = {
+  liveRate: {
+    model: OPENAI_REALTIME_MODEL,
+    microsPerUnit: 1650,
+    source: "https://developers.openai.com/api/docs/pricing",
+    version: "2026-12-17",
+  },
   transcriptionUsageUnit: (model) => (model === "whisper-1" ? "seconds" : undefined),
   catalog: {
     name: "OpenAI",

@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 import type { RakazoDesktopPointAskSettings } from "@rakazo/contracts";
 import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
 
-test("Point and Ask offers a different shortcut when the default is taken", async ({
+type TestWindow = Window & { resumePointSetup?: () => void };
+
+test("Point and Ask resumes shortcut setup without promoting it in the sidebar", async ({
   page,
 }, testInfo) => {
   await signup(page, `point-${Date.now()}@rakazo.test`, "password12", "Point Tester");
@@ -31,6 +33,15 @@ test("Point and Ask offers a different shortcut when the default is taken", asyn
         update: { state: async () => ({ phase: "idle", currentVersion: "0.1.0" }) },
         pointAskSettings: {
           get: async () => saved,
+          onSetup: (listener: () => void) => {
+            (window as TestWindow).resumePointSetup = () => {
+              saved = { ...saved, shortcut: true, setup: "intro" };
+              listener();
+            };
+            return () => {
+              delete (window as TestWindow).resumePointSetup;
+            };
+          },
           setup: async (action: string, accelerator: string) => {
             if (action === "try" && accelerator === "Alt+P") {
               saved = { ...saved, shortcut: true, registered: true, accelerator, setup: "intro" };
@@ -53,11 +64,13 @@ test("Point and Ask offers a different shortcut when the default is taken", asyn
   });
   await page.reload();
   const offer = page.getByRole("button", { name: /Try it.*Space/ });
-  await expect(offer).toBeVisible();
+  await page.waitForFunction(() => !!(window as TestWindow).resumePointSetup);
+  await expect(offer).toHaveCount(0);
   await captureScreenshot(page, testInfo, "point-ask-sidebar");
-  await offer.click();
+  await page.evaluate(() => (window as TestWindow).resumePointSetup?.());
   const dialog = page.getByRole("dialog", { name: "Point and Ask" });
   const next = dialog.getByRole("button", { name: "Continue" });
+  await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(next).toBeDisabled();
   await dialog.getByRole("button", { name: "Change", exact: true }).click();
   await page.keyboard.press("Alt+p");

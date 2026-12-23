@@ -97,8 +97,10 @@ export function trackConnections(server: Server) {
         if (!response.destroyed && !response.writableEnded) response.destroy();
     };
     deploy?.addEventListener("abort", closeNow, { once: true });
+    // Compose replaces replicas with SIGTERM. Leave half its default ten seconds for teardown.
+    const spreadMs = deploy ? graceMs : Math.min(graceMs, 5_000);
     live.forEach((response, index) => {
-      if (!deploy || deploy.aborted || index === 0) {
+      if (deploy?.aborted || index === 0) {
         response.destroy();
         return;
       }
@@ -106,7 +108,7 @@ export function trackConnections(server: Server) {
         () => {
           if (!response.writableEnded) response.destroy();
         },
-        (index * graceMs) / live.length,
+        (index * spreadMs) / live.length,
       );
       response.once("close", () => clearTimeout(timer));
     });

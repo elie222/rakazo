@@ -32,6 +32,7 @@ export function createVoiceCatalogCache(ttlMs = VOICE_CATALOG_TTL_MS) {
     if (pending) return pending as Promise<T>;
     const promise = load()
       .then((value) => {
+        if (inFlight.get(key) !== promise) return value;
         const bytes = Buffer.byteLength(JSON.stringify(value) ?? "");
         if (bytes <= VOICE_CATALOG_MAX_BYTES) {
           remove(key);
@@ -50,13 +51,14 @@ export function createVoiceCatalogCache(ttlMs = VOICE_CATALOG_TTL_MS) {
         return value;
       })
       .finally(() => {
-        inFlight.delete(key);
+        if (inFlight.get(key) === promise) inFlight.delete(key);
       });
     inFlight.set(key, promise);
     return promise;
   }
 
   function clear() {
+    inFlight.clear();
     entries.clear();
     totalBytes = 0;
   }

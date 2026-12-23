@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
+import { userMentionTargets } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -244,6 +245,7 @@ it("keeps an edit made after a save when the saved status arrives late", async (
       />,
     );
   act(() => render(draft));
+  await act(() => vi.dynamicImportSettled());
   const card = () => container.querySelector('[data-testid="skill-draft-card"]')!;
   const button = () =>
     [...card().querySelectorAll("button")].find((b) => /^Save/.test(b.textContent ?? ""))!;
@@ -299,9 +301,10 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
 }
 
 it("names someone else's message", () => {
-  renderAuthored(authored);
+  const { bubble } = renderAuthored(authored);
 
-  expect(container.textContent).toBe("AnaBook the table");
+  expect(container.textContent).toBe("AAnaBook the table");
+  expect(bubble.style.backgroundColor).not.toBe("");
 });
 
 function actionsLabel() {
@@ -502,4 +505,24 @@ it("shows a point capture only as the app icon in the point panel, without hover
   expect(container.textContent).toContain("mine.png");
   expect(container.querySelector('[aria-label="Files"]')).not.toBeNull();
   expect(actions()).toBeNull();
+});
+
+it("opens a direct chat mention but keeps the same name in a URL and email literal", () => {
+  const onOpenBot = vi.fn();
+  renderView(
+    "user",
+    [{ kind: "text", text: "https://example.test/@Coder team@Coder.test ask @Coder!" }],
+    {
+      onOpenBot,
+      mentionTargets: (text) =>
+        userMentionTargets([], text, [{ id: "coder", name: "Coder", color: "orange" }]),
+    },
+  );
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
+  const chips = [...bubble.querySelectorAll("button")].filter(
+    (button) => button.textContent === "@Coder",
+  );
+  expect(chips).toHaveLength(1);
+  act(() => chips[0]!.click());
+  expect(onOpenBot).toHaveBeenCalledWith("coder");
 });

@@ -37,6 +37,7 @@ model AiDataDecline {
 
 model User {
   botTemplateShares BotTemplateShare[]
+  browserSyncConnections BrowserSyncConnection[]
   oauthClients OauthClient[]
   oauthRefreshTokens OauthRefreshToken[]
   oauthAccessTokens OauthAccessToken[]
@@ -77,8 +78,11 @@ model User {
   /// Null lets each client keep its previous device preference.
   composerModelPicker          Boolean?
   streamReplies                Boolean?
+  shortReplies                 Boolean                      @default(true)
   unifiedInbox                 Boolean                       @default(true)
   notificationSounds           Boolean                       @default(false)
+  /// Chat links leave the app without the external-link prompt.
+  openLinksWithoutPrompt       Boolean                       @default(true)
   /// IANA timezone such as "Pacific/Auckland". Null until set; bots then get UTC only.
   timezone                    String?
   /// The app language last chosen, such as "es" or "pt-BR". Null until an app reports it;
@@ -91,8 +95,11 @@ model User {
   homeNoticeRetryAfter        DateTime?
   modelConnectStarts          Int                          @default(0)
   pendingCreditsConnect       Int?
+  starterCreditRecovery       Json?
   /// When an organization this person owns first subscribed; uses up every trial kind.
   billingTrialUsedAt          DateTime?
+  /// Assigned only when a new trial enters the onboarding experiment.
+  trialModelPicker             String?
   /// When an organization this person owns was given free own-key days; uses up only that
   /// trial, and survives the organization the days belonged to.
   byokTrialUsedAt             DateTime?
@@ -111,6 +118,7 @@ model User {
   computerSize                String?
   /// Operator-set recorded hosted model usage ceiling, including pending reservations.
   modelCreditCapMicros        BigInt?
+  botEmailOwnerApprovals Boolean @default(false)
   botEmailDailyLimit          Int                          @default(10)
   /// Allows replies to authenticated incoming senders; never arbitrary outbound recipients.
   botEmailRepliesEnabled      Boolean                      @default(false)
@@ -807,6 +815,9 @@ model OrganizationModelConnection {
 }
 
 model BillingAccount {
+  storeAccountId      String?      @unique
+  storePurchaseToken  String?      @unique
+  storeCheckoutUntil  DateTime?
   organizationId      String       @id
   organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   customerId          String       @unique
@@ -930,6 +941,7 @@ model PluginSubmission {
   website      String?
   logo         String?
   claim        String?
+  category     String?
   pageSubmissionId String?
   integrationClaim PluginSubmission? @relation("PluginPageClaim", fields: [pageSubmissionId], references: [id], onDelete: SetNull)
   relatedPlugins PluginSubmission[] @relation("PluginPageClaim")
@@ -990,6 +1002,7 @@ model ActionAutoReviewPreference {
 }
 
 model Member {
+  monthlyCreditBudgetCents Int?
   id               String        @id
   organizationId   String
   organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1090,9 +1103,12 @@ model Space {
   ticketComments              TicketComment[]
   agentSkillSpaces            AgentSkillSpace[]
   mcpServerSpaces             McpServerSpace[]
+  organizationMcpServerSpaces OrganizationMcpServerSpace[]
   capabilityInstallSpaces     CapabilityInstallSpace[]
   phoneLines                  PhoneLine[]
   phoneCalls                  PhoneCall[]
+  browserSyncConnections      BrowserSyncConnection[]
+  browserSyncSites            BrowserSyncSite[]
 
   @@unique([id, organizationId])
   @@index([organizationId, createdAt])
@@ -1212,7 +1228,7 @@ model DeploymentSettings {
   deploymentModelId               String?
   deploymentModelCredentialCipher String?
   computerHost                    String?
-  /// When host access last turned on. Null while it is off; other settings writes do not move it.
+  /// Start of remembered host approvals. Switching to Docker preserves it. Clearing the choice resets it.
   computerHostEnabledAt           DateTime?
   /// Provider id for new computers chosen in Settings; null keeps SANDBOX_PROVIDER.
   computerProvider                String?
@@ -1290,6 +1306,8 @@ model UserModelCredential {
   provider    String
   label       String
   secretId    String
+  /// The secretId whose pre-expiry warning notification was already sent, so each sign-in notifies at most once.
+  signInExpiryNotifiedSecretId String?
   supportsImages Boolean              @default(false)
   createdAt   DateTime               @default(now())
   updatedAt   DateTime               @updatedAt
@@ -1425,6 +1443,8 @@ model Bot {
   computerSwitching Boolean           @default(false)
   browserEgress     Json?
   voiceId           String?
+  speakInInternalMeetings Boolean @default(false)
+  speakInExternalMeetings Boolean @default(false)
   autoSpeak         Boolean           @default(false)
   modelProvider     String?
   modelId           String?
@@ -1582,6 +1602,8 @@ model Thread {
   space                       Space      @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   botId                       String?    @unique
   bot                         Bot?       @relation("BotThread", fields: [botId], references: [id], onDelete: Cascade)
+  sideChatOfMessageId         String?
+  sideChatOfMessage           Message?   @relation("SideChats", fields: [sideChatOfMessageId], references: [id], onDelete: Cascade)
   helperBotId                 String?
   helperBot                   Bot?       @relation("BotHelperThreads", fields: [helperBotId], references: [id], onDelete: Cascade)
   groupId                     String?    @unique
@@ -1612,6 +1634,7 @@ model Thread {
 
   @@index([spaceId])
   @@index([spaceId, userId])
+  @@index([sideChatOfMessageId])
   @@index([helperBotId])
   @@unique([memberBotId, memberUserId])
   @@index([spaceId, memberUserId])
@@ -1639,6 +1662,7 @@ model ThreadRead {
 }
 
 model Message {
+  sideChats        Thread[]  @relation("SideChats")
   id               String    @id @default(cuid())
   threadId         String
   thread           Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
@@ -1667,6 +1691,9 @@ model Message {
   externalTranscriptFor  ExternalMessage?
   steeringMessages SteeringMessage[]
   pinnedAt         DateTime?
+  /// Each addition has its own position, ID and time. cartedAt indexes the newest.
+  cartEntries      Json      @default("[]")
+  cartedAt         DateTime?
   createdAt        DateTime  @default(now())
 
   @@unique([threadId, seq])
@@ -1674,7 +1701,8 @@ model Message {
   @@index([replyToMessageId])
   @@index([runId, seq])
   @@index([searchTokens], type: Gin)
-  // Partial indexes messages_tool_work_idx and messages_thread_pins_idx are created in SQL.
+  // Partial indexes messages_tool_work_idx, messages_thread_pins_idx and messages_thread_cart_idx
+  // are created in SQL.
   @@map("messages")
 }
 
@@ -1728,6 +1756,7 @@ model Task {
   /// UTF-16 length of the saved instructions before any watch data was appended.
   routinePromptLength Int?
   routineScript String?
+  codeModeActivity String?
   status    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1809,6 +1838,8 @@ model Run {
   completedAt          DateTime?
   botOutcomeReturnedAt DateTime?
   messagingMirroredAt  DateTime?
+  routineReplyMessageId String?
+  routineReplyIdentityId String?
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   attempts             Attempt[]
@@ -2053,6 +2084,7 @@ model NativeCalendarRequest {
 }
 
 model ExternalEffect {
+  approvedEmailRecipients String[] @default([])
   id             String   @id @default(cuid())
   deviceInvocation DeviceInvocation?
   spaceId        String
@@ -2098,6 +2130,7 @@ model Routine {
   /// Runs as a turn in its chat, with the whole conversation, waiting while the bot is busy there.
   /// Otherwise it runs on time alongside other work, with its recent results and the chat's last messages.
   inChat         Boolean   @default(false)
+  sendToMessagingApp Boolean @default(true)
   rememberItems  Boolean   @default(false)
   /// While set, a run may use the owner's own computer if its prompt hashes to this (see
   /// routineRunUsesOwnerComputer). Only the owner sets it, in the app. A database trigger clears it
@@ -2110,6 +2143,7 @@ model Routine {
   emailSenders   String?
   /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
   eventFilters   Json      @default("{}")
+  spaceEvents    Json      @default("[]")
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?
@@ -2161,6 +2195,7 @@ model RoutineItem {
 
 /// A bot's inbound email name. The row outlives its bot, so a name is never handed out twice.
 model BotEmailAddress {
+  allowedRecipients String[] @default([])
   name      String   @id
   botId     String?  @unique
   bot       Bot?     @relation(fields: [botId], references: [id], onDelete: SetNull)
@@ -2262,6 +2297,7 @@ model ScratchpadItem {
   notes     String   @default("")
   /// Set on notes from a member's private chat; only that member's runs see them.
   memberUserId String?
+  userCompletedAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -2578,17 +2614,25 @@ model Computer {
   homeRevision            String                   @default("empty")
   /// When the sandbox was read for `homeRevision`; null when an older release saved it.
   homeRevisionAt          DateTime?
+  /// A sleep attempt newer than the saved workspace needs its original provider disk.
+  homeBackupPendingAt     DateTime?
+  /// Last oversized portable export. Only opportunistic run saves respect the retry deadline.
+  homeSaveLimit           Json?
   /// When a damaged system last made Rakazo stop and start the computer by itself. Tried once
   /// until a later save shows the computer works again.
   autoRecoveredAt         DateTime?
   /// The machine at `providerRef` came from a start whose restore never finished, so it holds no
   /// full copy of the saved home: nothing is saved from it, and the next start restores it.
   restorePending          Boolean                  @default(false)
+  /// A failed workspace import should not allocate another billed guest on every run.
+  restoreRetryAt          DateTime?
   /// Object storage only: random id naming the home's objects, its data key (wrapped by the
   /// space key) and the revision stored there. Deleting the computer deletes the key.
   homeStorageId           String?                  @unique
   homeStorageKey          String?
   homeStorageRevision     String?
+  /// Aggregate sizes from the verified archive, scoped to its revision. No paths or contents.
+  homeInventory           Json?
   /// Changes on each restore, even when the restored revision was previously current.
   homeRestoreId           String?
   /// Remote disk storage (e.g. Archil): provider id, durable disk id, and the active mount
@@ -2608,6 +2652,8 @@ model Computer {
   controlFence            Int                      @default(0)
   screenUrl               String?
   runningSince            DateTime?
+  lastForegroundAt        DateTime?
+  awakeUntil              DateTime?
   /// Chosen for this computer alone before sizes were set per account and Space. Anything
   /// but Standard still wins until a size choice that covers the computer resets it.
   size                    String                   @default("standard")
@@ -2774,6 +2820,8 @@ model DevSandbox {
   state            String              @default("provisioning")
   /// Count of in-flight exec/save operations; expiry cleanup refuses to delete while > 0 and unexpired.
   activeOperations Int                 @default(0)
+  /// Shared by overlapping operations until a new claim replaces an idle or expired group.
+  claimGeneration  Int                 @default(0)
   /// Expiry of the latest in-flight operation claim; prevents crashed workers from stranding a sandbox.
   busyUntil        DateTime?
   /// Start of the current metered compute stretch (paired with ComputerRun).
@@ -2847,11 +2895,16 @@ model Page {
   icon           String?
   iconColor      String?
   visibility     String        @default("private")
+  /// "view" or "edit" for everyone in the Space, beside the people granted; only with visibility "people".
+  spaceAccess    String?
+  /// The first version Space members may see, as firstVersion is for a grant.
+  spaceFirstVersion Int?
   shareTokenHash String?       @unique
   /// The link token itself, sealed in the secret store so the owner can copy the link again.
   shareSecretId  String?       @unique
   shareSecret    Secret?       @relation(fields: [shareSecretId], references: [id], onDelete: SetNull)
   pinnedAt       DateTime?
+  chatPinnedAt   DateTime?
   currentVersion Int           @default(1)
   createdAt      DateTime      @default(now())
   /// Set when the page's content or title changes; pinning or sharing it is not an update.
@@ -3036,6 +3089,8 @@ model PageGrant {
   /// Retains the binding when the account is deleted. It takes a fresh grant to share the address again.
   bound          Boolean @default(false)
   firstVersion   Int
+  /// "view", or "edit" to change records in the lists the page connects to, where the page allows it.
+  access         String  @default("view")
 
   @@unique([pageId, recipientEmail])
   @@index([userId, pageId])
@@ -3260,6 +3315,9 @@ model McpServer {
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
   assignments   BotMcpServer[]
+  /// When false, only linked Spaces have access, even if none remain.
+  organizationWide Boolean @default(true)
+  organizationSpaces OrganizationMcpServerSpace[]
   oauthSessions McpOAuthSession[]
   allSpaces     Boolean           @default(false)
   availableIn   McpServerSpace[]
@@ -4010,6 +4068,18 @@ model McpServerSpace {
   @@map("mcp_server_spaces")
 }
 
+/// A Space an organization's MCP server is limited to, chosen by the organization's admins.
+model OrganizationMcpServerSpace {
+  serverId       String
+  server         McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  spaceId        String
+  space          Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@id([serverId, spaceId])
+  @@index([spaceId])
+  @@map("organization_mcp_server_spaces")
+}
+
 model CapabilityInstallSpace {
   installId String
   install   CapabilityInstall @relation(fields: [installId], references: [id], onDelete: Cascade)
@@ -4223,6 +4293,7 @@ model MeetingCalendarRule {
 }
 
 model MeetingCalendarBooking {
+  internalMeeting Boolean @default(false)
   connectionId String
   connection   MeetingCalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   eventId      String
@@ -4237,4 +4308,54 @@ model MeetingCalendarBooking {
   @@id([connectionId, eventId])
   @@index([sessionId])
   @@map("meeting_calendar_bookings")
+}
+
+/// One Chrome browser paired to continuously sync encrypted site sessions into a Space.
+/// Gated by BROWSER_SYNC_ENABLED (default off) for self-hosted and private deployments.
+model BrowserSyncConnection {
+  id            String            @id @default(cuid())
+  spaceId       String
+  space         Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  tokenHash     String            @unique
+  /// "allowlist" syncs only allowedHosts; "all" syncs every http(s) site except excludedHosts.
+  mode          String            @default("allowlist")
+  allowedHosts  String[]          @default([])
+  excludedHosts String[]          @default([])
+  paused        Boolean           @default(false)
+  revision      Int               @default(0)
+  pairedAt      DateTime?
+  lastSyncedAt  DateTime?
+  revokedAt     DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  sites         BrowserSyncSite[]
+
+  @@unique([id, spaceId])
+  @@index([spaceId, revokedAt])
+  @@index([userId, revokedAt])
+  @@map("browser_sync_connections")
+}
+
+/// Encrypted session snapshot (cookies, localStorage, IndexedDB) for one synced site.
+model BrowserSyncSite {
+  id           String                @id @default(cuid())
+  connectionId String
+  connection   BrowserSyncConnection @relation(fields: [connectionId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  spaceId      String
+  space        Space                 @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  siteKey      String
+  origin       String
+  /// AES-256-GCM sealed JSON payload bound to connectionId + siteKey.
+  ciphertext   String
+  cookieCount  Int                   @default(0)
+  storageCount Int                   @default(0)
+  revision     Int                   @default(1)
+  updatedAt    DateTime              @updatedAt
+
+  @@unique([connectionId, siteKey])
+  @@index([spaceId, connectionId])
+  @@map("browser_sync_sites")
 }

@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { CalendarEntry } from "@rakazo/contracts";
 import { hasLab } from "@rakazo/contracts";
+import { addDaysLocal, entryDayKeys, localDateOfDay, startOfDayLocal } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -20,63 +21,15 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { useCalendarWindow } from "../../lib/calendar/calendar-window";
 import { NewCalendarEventSheet } from "../../lib/calendar/new-event-sheet";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { useAppForeground } from "../../lib/platform/app-foreground";
 import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
-
-function startOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-function startOfToday(): Date {
-  return startOfDay(new Date());
-}
-
-function addDays(date: Date, days: number): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-}
-
-function dayKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function entryDaysInWindow(entry: CalendarEntry, windowStart: Date, windowEnd: Date): Date[] {
-  const startDate = new Date(entry.startsAt);
-  if (Number.isNaN(startDate.getTime())) return [];
-  const startDay = startOfDay(startDate);
-  let lastDay = startDay;
-
-  if (entry.endsAt) {
-    const endDate = new Date(entry.endsAt);
-    if (!Number.isNaN(endDate.getTime()) && endDate.getTime() > startDay.getTime()) {
-      const endMidnight =
-        endDate.getHours() === 0 &&
-        endDate.getMinutes() === 0 &&
-        endDate.getSeconds() === 0 &&
-        endDate.getMilliseconds() === 0;
-      const candidate = endMidnight ? addDays(startOfDay(endDate), -1) : startOfDay(endDate);
-      if (candidate.getTime() > lastDay.getTime()) lastDay = candidate;
-    }
-  }
-
-  const lastWindowDay = addDays(windowEnd, -1);
-  const from = startDay.getTime() < windowStart.getTime() ? windowStart : startDay;
-  const to = lastDay.getTime() > lastWindowDay.getTime() ? lastWindowDay : lastDay;
-  if (from.getTime() > to.getTime()) return [];
-
-  const days: Date[] = [];
-  for (let day = from; day.getTime() <= to.getTime(); day = addDays(day, 1)) {
-    days.push(day);
-  }
-  return days;
-}
 
 function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
   if (entry.allDay) return allDayLabel;
@@ -94,8 +47,9 @@ export default function CalendarScreen() {
   const sideInsets = useSideInsets();
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [windowStart, setWindowStart] = useState(() => startOfToday());
   const focused = useIsFocused();
+  const foreground = useAppForeground();
+  const { windowStart, setEventStart, resetWindow } = useCalendarWindow(focused, foreground);
 
   useScreenHeader({
     action: {
@@ -107,14 +61,8 @@ export default function CalendarScreen() {
     },
   });
 
-  useEffect(() => {
-    if (!focused) return;
-    const today = startOfToday();
-    setWindowStart((prev) => (dayKey(prev) === dayKey(today) ? prev : today));
-  }, [focused]);
-
   const range = useMemo(() => {
-    const to = addDays(windowStart, 30);
+    const to = addDaysLocal(windowStart, 30);
     return { from: windowStart.toISOString(), to: to.toISOString(), toDate: to };
   }, [windowStart]);
 
@@ -150,8 +98,11 @@ export default function CalendarScreen() {
       { title: string; data: Array<{ key: string; entry: CalendarEntry }> }
     >();
     for (const entry of entries) {
-      for (const day of entryDaysInWindow(entry, windowStart, range.toDate)) {
-        const key = dayKey(day);
+      for (const key of entryDayKeys(entry.startsAt, entry.endsAt, [
+        windowStart,
+        addDaysLocal(range.toDate, -1),
+      ])) {
+        const day = localDateOfDay(key);
         const item = { key: `${key}:${entry.id}`, entry };
         const existing = grouped.get(key);
         if (existing) {
@@ -199,7 +150,7 @@ export default function CalendarScreen() {
     if (entry.collectionId && collectionsEnabled) {
       const collectionId = entry.collectionId;
       buttons.push({
-        text: t`Open in CRM`,
+        text: t`Open in Lists`,
         onPress: () => router.push({ pathname: "/collections", params: { collectionId } }),
       });
     }
@@ -239,8 +190,7 @@ export default function CalendarScreen() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              const today = startOfToday();
-              setWindowStart((prev) => (dayKey(prev) === dayKey(today) ? prev : today));
+              resetWindow();
               void query.refetch().finally(() => setRefreshing(false));
             }}
           />
@@ -286,12 +236,12 @@ export default function CalendarScreen() {
         onCreated={(savedStartsAt) => {
           const eventDate = new Date(savedStartsAt);
           if (!Number.isNaN(eventDate.getTime())) {
-            const eventDay = startOfDay(eventDate);
+            const eventDay = startOfDayLocal(eventDate);
             if (
               eventDay.getTime() < windowStart.getTime() ||
               eventDay.getTime() >= range.toDate.getTime()
             ) {
-              setWindowStart(eventDay);
+              setEventStart(eventDate);
             }
           }
           void refreshRpcQueries("calendar/range");

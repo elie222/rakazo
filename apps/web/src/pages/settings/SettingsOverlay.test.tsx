@@ -471,7 +471,7 @@ it("finds a desktop shortcut from a different section and clears search on selec
     await act(async () => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    expect(onSectionChange).toHaveBeenCalledWith("general");
+    expect(onSectionChange).toHaveBeenCalledWith("live");
     expect(input.value).toBe("");
     expect(nav.querySelectorAll("button").length).toBeGreaterThan(1);
   } finally {

@@ -14,6 +14,7 @@ import {
   inboxHasNoChats,
   inboxNeedsCreateHint,
   inboxSignal,
+  parkedInboxChats,
   removeInboxSpace,
   retryInboxSpaceFallback,
   selectInboxSpace,
@@ -69,6 +70,23 @@ const bot: MobileBot = {
   autoSpeak: false,
   fleetManagement: false,
 };
+
+it("orders parked chats by pins then recency, leaving snoozed chats out until they wake", () => {
+  const inbox = space({
+    bots: [
+      bot,
+      { ...bot, id: "new", updatedAt: "2026-01-03T00:00:00Z" },
+      { ...bot, id: "pinned", pinned: true },
+      { ...bot, id: "later", snoozedUntil: "2026-01-05T00:00:00Z" },
+    ],
+  });
+  expect(parkedInboxChats(inbox, Date.parse("2026-01-04T00:00:00Z"))).toMatchObject([
+    { bot: { id: "pinned" } },
+    { bot: { id: "new" } },
+    { bot: { id: bot.id } },
+  ]);
+  expect(parkedInboxChats(inbox, Date.parse("2026-01-06T00:00:00Z"))).toHaveLength(4);
+});
 
 describe("spaceInboxItems", () => {
   it("keeps origins for pins and guest chats and offers empty Spaces in the combined list", () => {

@@ -57,7 +57,8 @@ export async function connectedModelChoices(
       provider: choice.provider,
       providerName: choice.providerLabel ?? choice.provider,
       id: choice.modelId,
-      label: choice.modelLabel ?? choice.modelId,
+      // Tool results use routing ids. Endpoint-provided display names belong only in the UI.
+      label: choice.modelId,
     }))
     .filter((choice) => !listed.has(choiceKey(choice)));
   return [...catalog, ...own];

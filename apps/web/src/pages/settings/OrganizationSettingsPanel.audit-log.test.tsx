@@ -491,3 +491,25 @@ it("sends a reader refused while loading an older page back too, and keeps Expor
   expect(container.querySelector('[role="alert"]')?.textContent).toBe("Boom");
   expect(exportButton.disabled).toBe(true);
 });
+
+it("starts a fresh page after applying an actor filter", async () => {
+  api.events.mockResolvedValue({ events: [event("e1")], nextCursor: null });
+  await open();
+  await click([...container.querySelectorAll("button")].find((b) => b.textContent === "Filters")!);
+  const actor = container.querySelector<HTMLInputElement>("#audit-Actor")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      actor,
+      "Helper",
+    );
+    actor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click(container.querySelector("button[type=submit]")!);
+  await vi.waitFor(() =>
+    expect(api.events).toHaveBeenLastCalledWith(
+      { limit: 50, actorLabel: "Helper" },
+      { context: { spaceId: "space-1" } },
+    ),
+  );
+  await act(flush);
+});

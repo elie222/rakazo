@@ -208,8 +208,7 @@ export function createInboxStyles() {
       textAlign: "center",
       writingDirection: "auto",
     },
-    pinnedUnread: {
-      color: native.label,
+    unreadName: {
       fontWeight: "700",
     },
     compactRow: {

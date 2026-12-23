@@ -48,6 +48,7 @@ export const HE_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "בודק עדכונים…",
   "Downloading Update…": "מוריד עדכון…",
   "Restart to Update…": "הפעלה מחדש לעדכון…",
+  "Installing Update…": "מתקין עדכון…",
   "Downloading Rakazo {version}…": "מוריד את Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} מוכן להתקנה.",
   Restart: "הפעלה מחדש",
@@ -72,6 +73,23 @@ export const HE_MESSAGES: Record<string, string> = {
     "לאפשר לספק השירות הקולי לקרוא את התוכן של {app} ולשלוט ביישום במהלך השיחה?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "הספק יקבל את השמע שלך ואת הטקסט שבחלון, וייתכן שיוכל לראות תמונות של חלון היישום כולו.",
+  "Allow hands-free Live on this device": "לאפשר שימוש ב-Live ללא ידיים במכשיר הזה",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "במצב ללא ידיים, Live יכול לעבור בין אפליקציות, ללחוץ ולמלא שדות ריקים בלי לבקש אישור. קולות בסביבה או תוכן מטעה על המסך עלולים להפעיל פעולות.",
+  "Allow and start Live": "אישור והפעלת Live",
+  "Allow {provider} to control apps when you start Live?":
+    "לאפשר ל־{provider} לשלוט ביישומים בעת הפעלת Live?",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "השימוש ב־Live מתחיל ב־{app} ויכול לעבור ליישומים אחרים. {provider} יקבל את השמע שלך, טקסט מחלונות ותמונות של חלונות היישומים. האישור יחול גם על הפעלות עתידיות של Live במכשיר הזה. אפשר לבטל את האישור בהגדרות השליטה בזמן אמת.",
+  "your voice provider": "ספק הקול שלך",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} יקבל את השמע שלך ויוכל לקרוא את תוכן היישומים שפתיחתם התבקשה דרך Live, לשלוט בהם ולראות תמונות של החלונות שלהם. אפשר לבטל את האישור בהגדרות השליטה בזמן אמת.",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} יקבל את הפקודות שלך כטקסט ויוכל לקרוא את תוכן היישומים, לשלוט בהם ולראות תמונות של החלונות שלהם. השמע נשאר ב־Mac הזה כל עוד התמלול המקומי מופעל. אפשר לבטל את האישור בהגדרות השליטה בזמן אמת.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "לאפשר לספק הקול לקרוא את תוכן היישומים שאליהם עוברים במהלך ההפעלה הזו ולשלוט בהם, החל מ־{app}?",
+  "Live control": "שליטה בזמן אמת",
+  "Click the app you want to control by voice.": "יש ללחוץ על היישום שבו רוצים לשלוט באמצעות הקול.",
   "Start live control": "התחלת שליטה בזמן אמת",
   "Allow local computer access?": "לאפשר גישה למחשב המקומי?",
   "Allow bots to use this computer?": "לאפשר לבוטים להשתמש במחשב הזה?",

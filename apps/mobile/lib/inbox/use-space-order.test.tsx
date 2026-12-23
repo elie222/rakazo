@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { inSpaceOrder } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -26,16 +26,15 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 type Order = ReturnType<typeof useSpaceOrder>;
 
 const space = (id: string) => ({ id, name: id }) as unknown as MobileSpace;
-const loadBots = vi.fn<() => Promise<unknown>>();
+const loadBots = vi.fn<() => Promise<boolean | undefined>>();
 const onFailed = vi.fn<(error: unknown) => void>();
 let screen: Order;
 let setInboxSpaces: Dispatch<SetStateAction<MobileSpace[]>>;
-let inboxRequestId: RefObject<number>;
 
 function Harness({ initial }: { initial: MobileSpace[] }) {
   const [spaces, setSpaces] = useState(initial);
   setInboxSpaces = setSpaces;
-  screen = useSpaceOrder({ spaces, setSpaces, loadBots, onFailed, inboxRequestId });
+  screen = useSpaceOrder({ spaces, setSpaces, loadBots, onFailed });
   return null;
 }
 
@@ -47,7 +46,6 @@ beforeEach(async () => {
   onFailed.mockReset();
   mocks.rpc.mockReset();
   mocks.selection = "space-a";
-  inboxRequestId = { current: 0 };
   loadBots.mockReset().mockResolvedValue(undefined);
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -83,7 +81,7 @@ it("shows the moved order at once, keeps it through a load with the old order, a
   act(() => setInboxSpaces(["a", "b", "c"].map(space)));
   expect(screen.spaces.map((entry) => entry.id)).toEqual(["c", "a", "b"]);
 
-  const reloading = deferred<void>();
+  const reloading = deferred<boolean>();
   loadBots.mockReturnValue(reloading.promise);
   await act(async () => saving.resolve({ ok: true }));
   await settle();
@@ -93,14 +91,14 @@ it("shows the moved order at once, keeps it through a load with the old order, a
   expect(screen.spaces.map((entry) => entry.id)).toEqual(["c", "a", "b"]);
 
   act(() => setInboxSpaces(["c", "a", "b"].map(space)));
-  await act(async () => reloading.resolve());
+  await act(async () => reloading.resolve(true));
   await settle();
   expect(screen.spaces.map((entry) => entry.id)).toEqual(["c", "a", "b"]);
   expect(screen.moveSpace).toBeDefined();
   expect(onFailed).not.toHaveBeenCalled();
 });
 
-it("returns to the server's order without invalidating reads or reloading after a refused move", async () => {
+it("returns to the server's order without reloading after a refused move", async () => {
   const saving = deferred<{ ok: true }>();
   mocks.rpc.mockReturnValue(saving.promise);
   act(() => screen.moveSpace!("a", "c"));
@@ -112,13 +110,15 @@ it("returns to the server's order without invalidating reads or reloading after 
   expect(screen.spaces.map((entry) => entry.id)).toEqual(["a", "b", "c"]);
   expect(onFailed).toHaveBeenCalledOnce();
   expect(screen.moveSpace).toBeDefined();
-  expect(inboxRequestId.current).toBe(0);
   expect(loadBots).not.toHaveBeenCalled();
 });
 
-it("keeps the saved order when the reload fails", async () => {
+it("keeps the saved order when an older read lands and the reload fails", async () => {
   mocks.rpc.mockResolvedValue({ ok: true });
-  loadBots.mockRejectedValue(new Error("offline"));
+  loadBots.mockImplementation(async () => {
+    setInboxSpaces(["a", "b", "c"].map(space));
+    return false;
+  });
   act(() => screen.moveSpace!("c", "a"));
   await settle();
   expect(screen.spaces.map((entry) => entry.id)).toEqual(["c", "a", "b"]);
@@ -184,31 +184,16 @@ it.each([false, true])(
   },
 );
 
-it("invalidates earlier inbox reads before reloading a successful move, and lets the reload's newer order win", async () => {
-  const saving = deferred<{ ok: true }>();
-  mocks.rpc.mockReturnValue(saving.promise);
-  const reloading = deferred<void>();
-  let reloadRead = -1;
-  loadBots.mockImplementation(() => {
-    reloadRead = inboxRequestId.current;
-    return reloading.promise;
+it("lets the newer order from the reload win", async () => {
+  mocks.rpc.mockResolvedValue({ ok: true });
+  // The reload is newer than the move and may carry another device's order.
+  loadBots.mockImplementation(async () => {
+    setInboxSpaces(["b", "c", "a"].map(space));
+    return true;
   });
-  const staleRead = inboxRequestId.current;
   act(() => screen.moveSpace!("c", "a"));
   await settle();
-  expect(inboxRequestId.current).toBe(staleRead);
-  expect(loadBots).not.toHaveBeenCalled();
-
-  await act(async () => saving.resolve({ ok: true }));
-  await settle();
   expect(loadBots).toHaveBeenCalledOnce();
-  expect(reloadRead).toBe(staleRead + 1);
-  expect(inboxRequestId.current).toBe(staleRead + 1);
-
-  // The reload is newer than the move and may carry another device's order.
-  act(() => setInboxSpaces(["b", "c", "a"].map(space)));
-  await act(async () => reloading.resolve());
-  await settle();
   expect(screen.spaces.map((entry) => entry.id)).toEqual(["b", "c", "a"]);
   expect(screen.moveSpace).toBeDefined();
   expect(onFailed).not.toHaveBeenCalled();

@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MailLabelDto, MailThreadSummaryDto } from "@rakazo/contracts";
+import { formatMailTimestamp } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -14,7 +15,6 @@ import { Archive, ArchiveRestore, Mail as MailIcon, MailOpen, Paperclip } from "
 import { IconTooltip } from "../../../components/IconTooltip";
 import { Notice } from "../../../components/Notice";
 import { errorText } from "../../../lib/query/user-error";
-import { formatMailTimestamp } from "./MailViewers";
 
 export type MailLayoutMode = "list" | "split";
 

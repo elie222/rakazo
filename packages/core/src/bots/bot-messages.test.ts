@@ -518,17 +518,19 @@ describe("inbound wake prompt", () => {
 
   const quietNote = "The user may not see your written reply.";
 
-  it("tells a fresh request's or question's recipient the user does not see its written answer", () => {
-    expect(prompt).toContain("automatically returned to Researcher");
-    expect(prompt).toContain(quietNote);
+  const requesterTells = "it goes to Researcher, who tells the user";
+
+  it("leaves telling the user about a fresh request or question to the bot that asked", () => {
+    expect(prompt).toContain("it goes to Researcher");
+    expect(prompt).toContain(requesterTells);
+    expect(prompt).not.toContain("message_user");
     expect(prompt).toContain("ask_user");
-    expect(prompt).toContain("A file attached to your reply also keeps it visible.");
     const question = buildBotMessageWakePrompt({
       from: bots[0]!,
       text: "Which repo?",
       intent: "question",
     });
-    expect(question).toContain(quietNote);
+    expect(question).toContain(requesterTells);
   });
 
   it("keeps a request or question that replies to the recipient's own message shown", () => {
@@ -539,14 +541,14 @@ describe("inbound wake prompt", () => {
         intent,
         inReplyTo: "request",
       });
-      expect(wake).not.toContain(quietNote);
+      expect(wake).not.toContain(requesterTells);
     }
     const crossSpace = buildBotMessageWakePrompt({
       from: bots[0]!,
       text: "Check the logs.",
       alwaysShown: true,
     });
-    expect(crossSpace).not.toContain(quietNote);
+    expect(crossSpace).not.toContain(requesterTells);
   });
 
   it("has a result or status for the recipient's own request relayed to the user", () => {
@@ -614,8 +616,8 @@ describe("inbound wake prompt", () => {
         intent,
         inReplyTo: "message",
       });
-      expect(wake).toContain(quietNote);
-      expect(wake).toContain("automatically returned to Researcher");
+      expect(wake).toContain(requesterTells);
+      expect(wake).toContain("it goes to Researcher");
     }
   });
 });

@@ -278,6 +278,8 @@ it("cancels desktop browser sign-in when switching to email in the same window",
   vi.mocked(authClient.signIn.social).mockReturnValue(new Promise(() => undefined));
   await render("in", "/sign-in");
   await act(async () => button("Continue with Example").click());
+  await act(async () => button("Continue with Example").click());
+  expect(authClient.signIn.social).toHaveBeenCalledOnce();
   expect(cancel).not.toHaveBeenCalled();
   await act(async () => button("Continue with email").click());
   expect(cancel).toHaveBeenCalledExactlyOnceWith("attempt");

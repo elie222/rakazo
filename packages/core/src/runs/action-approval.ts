@@ -22,8 +22,8 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "list_files",
   "user_computer_list",
   "read_file",
+  "diagnose",
   "read_history",
-  "read_memory_archive",
   "search_history",
   "write_file",
   "shell",
@@ -36,6 +36,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "request_secret",
   "generate_secret",
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "schedule_create",
   "schedule_list",
@@ -68,11 +69,11 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "read_email",
   "read_file",
   "read_history",
-  "read_memory_archive",
   "recall_memory",
   "reflect_memory",
   "request_takeover",
   "run_subagent",
+  "stop_subagent",
   "schedule_list",
   "schedule_events",
   "scratchpad_list",
@@ -159,13 +160,20 @@ export function connectorKindFromToolName(toolName: string, connectorKinds: stri
 
 /**
  * `readOnly` is the connector tool's declared effect (for installed APIs, derived from the stored
- * HTTP method and read-only flag). A declared write always needs approval. A declared read never
- * relaxes the name check: the provider chooses both the name and the hint.
+ * HTTP method and read-only flag). A declared write always needs approval. A server's own read hint
+ * never relaxes the name check: the server chooses both the name and the hint, and could lie.
+ * `vettedRead` is a read declared by an integration provider that vets its tools' effects, which
+ * frees a tool whose name names no read; a name that says it writes still asks.
  */
-export function connectorToolRequiresApproval(toolName: string, readOnly?: boolean): boolean {
+export function connectorToolRequiresApproval(
+  toolName: string,
+  readOnly?: boolean,
+  vettedRead = false,
+): boolean {
   if (readOnly === false) return true;
   if (MUTATING_CONNECTOR_PATTERN.test(toolName)) return true;
   if (COMPOUND_CONNECTOR_ACTION_PATTERN.test(toolName)) return true;
+  if (vettedRead) return false;
   return !READ_ONLY_CONNECTOR_PATTERN.test(toolName);
 }
 
@@ -174,6 +182,7 @@ export function watchToolRefusal(input: {
   toolName: string;
   toolAliases?: readonly string[];
   readOnly?: boolean;
+  vettedRead?: boolean;
   connectorKind?: string;
   rules: ActionApprovalRule[];
 }): string | null {
@@ -186,6 +195,7 @@ export function watchToolRefusal(input: {
     toolAliases: input.toolAliases,
     connectorKind: input.connectorKind,
     readOnly,
+    vettedRead: input.vettedRead,
     rules: input.rules,
   }).decision;
   if (decision === "deny") return `${toolName} is blocked, so a change trigger can't run it.`;
@@ -199,11 +209,12 @@ export function toolRequiresApproval(
   toolName: string,
   viaConnector: boolean,
   readOnly?: boolean,
+  vettedRead = false,
 ): boolean {
   if (APPROVAL_EXEMPT_TOOLS.has(toolName)) return false;
   if (toolRequiresExplicitApproval(toolName)) return true;
   if (APPROVAL_REQUIRED_BUILTIN_TOOLS.has(toolName)) return true;
-  if (viaConnector) return connectorToolRequiresApproval(toolName, readOnly);
+  if (viaConnector) return connectorToolRequiresApproval(toolName, readOnly, vettedRead);
   return false;
 }
 
@@ -332,6 +343,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   // Only confirms the bot's own address.
   "claim_email_address",
   "delete_email",
+  "diagnose",
   "end_call",
   "feedback",
   "generate_secret",
@@ -356,7 +368,6 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "schedule_list",
   "schedule_update",
   "scratchpad_add",
-  "scratchpad_complete",
   "scratchpad_list",
   "scratchpad_remove",
   "scratchpad_update",
@@ -587,9 +598,10 @@ function categoryMatches(
   toolName: string,
   connectorKind: string,
   readOnly: boolean | undefined,
+  vettedRead: boolean | undefined,
 ): boolean {
   const normalized = category.toLowerCase();
-  const consequential = connectorToolRequiresApproval(toolName, readOnly);
+  const consequential = connectorToolRequiresApproval(toolName, readOnly, vettedRead);
   if (normalized === "email") {
     if (EMAIL_CONNECTOR_SLUGS.has(connectorKind.toLowerCase())) return consequential;
     return consequential && /send.*mail|gmail_send|outlook_send/i.test(toolName);
@@ -612,6 +624,7 @@ function ruleMatches(
   toolName: string,
   connectorKind: string,
   readOnly: boolean | undefined,
+  vettedRead: boolean | undefined,
   site: string | undefined,
 ): boolean {
   if (
@@ -630,7 +643,7 @@ function ruleMatches(
     case "connector":
       return connectorKind.toLowerCase() === value;
     case "category":
-      return categoryMatches(rule.matchValue, toolName, connectorKind, readOnly);
+      return categoryMatches(rule.matchValue, toolName, connectorKind, readOnly, vettedRead);
     default:
       return false;
   }
@@ -690,6 +703,7 @@ export function resolveActionApprovalDetail(input: {
   toolAliases?: readonly string[];
   connectorKind?: string;
   readOnly?: boolean;
+  vettedRead?: boolean;
   site?: string;
   connectionId?: string;
   connectionRevision?: number;
@@ -708,7 +722,14 @@ export function resolveActionApprovalDetail(input: {
     }
     if (input.connectionId && rule.effect === "always_allow") return false;
     return (
-      ruleMatches(rule, input.toolName, connectorKind, input.readOnly, input.site) ||
+      ruleMatches(
+        rule,
+        input.toolName,
+        connectorKind,
+        input.readOnly,
+        input.vettedRead,
+        input.site,
+      ) ||
       (rule.matchKind === "tool" &&
         input.toolAliases?.some((alias) => alias.toLowerCase() === rule.matchValue.toLowerCase()))
     );
@@ -795,6 +816,7 @@ export function resolveActionApprovalForTools(input: {
     aliases?: readonly string[];
     connectorKind?: string;
     readOnly?: boolean;
+    vettedRead?: boolean;
     connectionId?: string;
     connectionRevision?: number;
   }>;
@@ -807,19 +829,13 @@ export function resolveActionApprovalForTools(input: {
   site?: string;
   rules: ActionApprovalRule[];
 }): ActionApprovalResolved {
-  const resolve = (tool: {
-    name: string;
-    aliases?: readonly string[];
-    connectorKind?: string;
-    readOnly?: boolean;
-    connectionId?: string;
-    connectionRevision?: number;
-  }) =>
+  const resolve = (tool: (typeof input.tools)[number]) =>
     resolveActionApprovalDetail({
       toolName: tool.name,
       toolAliases: tool.aliases,
       connectorKind: tool.connectorKind,
       readOnly: tool.readOnly,
+      vettedRead: tool.vettedRead,
       connectionId: tool.connectionId,
       connectionRevision: tool.connectionRevision,
       site: input.site,
@@ -934,16 +950,17 @@ export const CARD_TITLE_ESCAPED_CHARACTERS = "[\\\\`*_[\\]<>~|]";
 
 /**
  * The answers an approval card offers in the menu beside its title rather than as buttons: a
- * routine's Always allow, and every site on a fetch.
+ * routine or email's standing approval, and every site on a fetch.
  */
 export function approvalMenuAnswers(block: {
   routineUpdate?: unknown;
+  emailEnvelope?: unknown;
   anySite?: boolean;
   actions?: Array<{ id: string }>;
 }): string[] {
   if (!block.actions?.some((action) => action.id === "always")) return [];
   return [
-    ...(block.routineUpdate ? ["always"] : []),
+    ...(block.routineUpdate || block.emailEnvelope ? ["always"] : []),
     ...(block.anySite ? [ALLOW_ANY_SITE_ANSWER] : []),
   ];
 }

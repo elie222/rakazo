@@ -48,6 +48,7 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "正在檢查更新項目…",
   "Downloading Update…": "正在下載更新項目…",
   "Restart to Update…": "重新啟動以更新…",
+  "Installing Update…": "正在安裝更新…",
   "Downloading Rakazo {version}…": "正在下載 Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} 已可安裝。",
   Restart: "重新啟動",
@@ -70,6 +71,23 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
     "允許語音服務供應商在你說話時讀取 {app} 的內容並控制該應用程式嗎？",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "供應商會收到你的音訊和視窗中的文字，也可能看到整個應用程式視窗的影像。",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "是否允許語音服務供應商在本次工作階段讀取及控制你切換至的應用程式，從 {app} 開始？",
+  "Live control": "即時控制",
+  "Click the app you want to control by voice.": "按一下要用語音控制的應用程式。",
+  "your voice provider": "你的語音服務供應商",
+  "Allow {provider} to control apps when you start Live?":
+    "允許 {provider} 在你啟動即時控制時控制應用程式嗎？",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} 會收到文字形式的指令，可以讀取應用程式內容、控制應用程式並查看其視窗影像。除非你關閉本機轉錄功能，否則音訊不會傳出這台 Mac。你可以在「即時控制」設定中撤銷這項授權。",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} 會收到你的音訊，可以讀取你要求即時控制開啟的應用程式內容、控制這些應用程式並查看其視窗影像。你可以在「即時控制」設定中撤銷這項授權。",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "即時控制會從 {app} 開始，並可切換至其他應用程式。{provider} 會收到你的音訊、視窗中的文字及應用程式視窗的影像。這項授權也適用於這部裝置日後的即時控制工作階段。你可以在「即時控制」設定中撤銷這項授權。",
+  "Allow hands-free Live on this device": "允許在此裝置上以免持模式使用即時控制",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "在免持模式下，即時控制無須詢問即可切換 App、點按及填寫空白欄位。附近的說話聲或畫面上的誤導性內容可能會觸發操作。",
+  "Allow and start Live": "允許並啟動即時控制",
   "Start live control": "開始即時控制",
   "Allow local computer access?": "要允許存取本機電腦嗎？",
   "Allow bots to use this computer?": "要允許機器人使用這台電腦嗎？",

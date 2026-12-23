@@ -147,6 +147,28 @@ describe("account preferences", () => {
     expect(capture).toHaveBeenCalledTimes(1);
   });
 
+  it("records voice timings without accepting conversation content", async () => {
+    const { deps, actor } = preferencesDeps("robot");
+    const capture = vi.fn();
+    deps.analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+    const event = {
+      surface: "ios",
+      mode: "fallback",
+      outcome: "playing",
+      elapsedMs: 350,
+      playbackStartMs: 350,
+    } as const;
+    await client.analytics.voiceTiming(event);
+    await expect(
+      client.analytics.voiceTiming({ ...event, text: "private" } as never),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(capture).toHaveBeenCalledExactlyOnceWith(actor.userId, {
+      name: "voice_timing",
+      ...event,
+    });
+  });
+
   it("reports model credential store outages as service unavailable", async () => {
     const { deps, actor } = preferencesDeps("robot");
     Object.assign(deps.prisma, {
@@ -696,11 +718,6 @@ describe("billing", () => {
     billing?: RouterDeps["billing"],
     signupSurvey: { userId: string } | null = null,
     analytics?: RouterDeps["analytics"],
-    experiment?: {
-      assignment: NonNullable<RouterDeps["experiments"]>;
-      surface: string;
-      hadPlan?: boolean;
-    },
   ) {
     const prisma = {
       user: {
@@ -710,8 +727,6 @@ describe("billing", () => {
           name: "Test User",
           avatarStyle: "robot",
           signupSurvey,
-          signupSurface: experiment?.surface,
-          billingTrialUsedAt: experiment?.hadPlan ? surveyCreatedAt : null,
           secrets: [],
         }),
       },
@@ -723,7 +738,6 @@ describe("billing", () => {
       prisma,
       billing,
       analytics,
-      experiments: experiment?.assignment,
       env: {
         defaultProvider: "fake",
         defaultModel: "fake-model",
@@ -777,35 +791,6 @@ describe("billing", () => {
     await expect(billingDeps(false, billing, { userId: "user-1" }).me()).resolves.toMatchObject({
       needsSignupSurvey: false,
     });
-  });
-
-  it("only moves the survey for web and desktop signups assigned survey-first", async () => {
-    const billing = { status: vi.fn() } as unknown as RouterDeps["billing"];
-    const assignment = {
-      variant: vi.fn().mockReturnValue("survey-first"),
-      tags: vi.fn(),
-      running: vi.fn(),
-    };
-    for (const surface of ["web", "desktop", "ios"]) {
-      const client = billingDeps(false, billing, null, undefined, { assignment, surface });
-      await expect(client.me()).resolves.toMatchObject({
-        signupSurveyBeforePayment: surface !== "ios",
-      });
-    }
-    expect(assignment.variant).toHaveBeenCalledWith("signup-survey-order", "user-1");
-    await expect(
-      billingDeps(false, billing, null, undefined, {
-        assignment,
-        surface: "web",
-        hadPlan: true,
-      }).me(),
-    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
-    await expect(
-      billingDeps(false, billing, { userId: "user-1" }, undefined, {
-        assignment,
-        surface: "web",
-      }).me(),
-    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
   });
 
   it("sends survey choices and email-redacted text to analytics on billing deployments", async () => {

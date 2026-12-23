@@ -19,6 +19,8 @@ export interface CloudAgentConnection {
   key: string;
   /** A user's own environment, disclosed for consent; a new one asks again. */
   baseUrl?: string;
+  /** Connected by the person asking, which is their consent to share data with it. */
+  personal?: boolean;
   /** Only the offline emulator may be available in every Space. */
   spaceId?: string;
 }

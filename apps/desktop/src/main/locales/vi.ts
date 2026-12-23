@@ -48,6 +48,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Đang kiểm tra cập nhật…",
   "Downloading Update…": "Đang tải bản cập nhật…",
   "Restart to Update…": "Khởi động lại để cập nhật…",
+  "Installing Update…": "Đang cài đặt bản cập nhật…",
   "Downloading Rakazo {version}…": "Đang tải Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} đã sẵn sàng để cài.",
   Restart: "Khởi động lại",
@@ -73,6 +74,25 @@ export const VI_MESSAGES: Record<string, string> = {
     "Cho phép nhà cung cấp dịch vụ giọng nói đọc nội dung và điều khiển {app} trong khi bạn nói?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Nhà cung cấp sẽ nhận âm thanh của bạn và văn bản trong cửa sổ, đồng thời có thể xem hình ảnh toàn bộ cửa sổ ứng dụng.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Cho phép nhà cung cấp giọng nói đọc và điều khiển các ứng dụng bạn chuyển đến trong phiên này, bắt đầu với {app}?",
+  "Live control": "Điều khiển trực tiếp",
+  "Click the app you want to control by voice.":
+    "Nhấp vào ứng dụng bạn muốn điều khiển bằng giọng nói.",
+  "your voice provider": "nhà cung cấp dịch vụ giọng nói của bạn",
+  "Allow {provider} to control apps when you start Live?":
+    "Cho phép {provider} điều khiển ứng dụng khi bạn bắt đầu Điều khiển trực tiếp?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} sẽ nhận lệnh của bạn dưới dạng văn bản, có thể đọc nội dung và điều khiển ứng dụng cũng như xem hình ảnh cửa sổ ứng dụng. Âm thanh sẽ không được gửi ra ngoài máy Mac này trừ khi bạn tắt tính năng chuyển giọng nói thành văn bản trên máy. Bạn có thể thu hồi quyền này trong phần cài đặt Điều khiển trực tiếp.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} sẽ nhận âm thanh của bạn, có thể đọc nội dung và điều khiển các ứng dụng bạn yêu cầu Điều khiển trực tiếp mở cũng như xem hình ảnh cửa sổ của các ứng dụng đó. Bạn có thể thu hồi quyền này trong phần cài đặt Điều khiển trực tiếp.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Điều khiển trực tiếp bắt đầu từ {app} và có thể chuyển sang các ứng dụng khác. {provider} sẽ nhận âm thanh của bạn, văn bản trong cửa sổ và hình ảnh cửa sổ ứng dụng. Quyền này cũng áp dụng cho các phiên Điều khiển trực tiếp sau này trên thiết bị này. Bạn có thể thu hồi quyền này trong phần cài đặt Điều khiển trực tiếp.",
+  "Allow hands-free Live on this device":
+    "Cho phép Điều khiển trực tiếp rảnh tay trên thiết bị này",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Ở chế độ rảnh tay, Điều khiển trực tiếp có thể chuyển ứng dụng, nhấp và điền các trường trống mà không cần hỏi trước. Giọng nói gần đó hoặc nội dung gây hiểu lầm trên màn hình có thể kích hoạt thao tác.",
+  "Allow and start Live": "Cho phép và bắt đầu Điều khiển trực tiếp",
   "Start live control": "Bắt đầu điều khiển trực tiếp",
   "Allow local computer access?": "Cho phép truy cập máy tính cục bộ?",
   "Allow bots to use this computer?": "Cho phép trợ lý dùng máy tính này?",

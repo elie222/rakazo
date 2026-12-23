@@ -9,10 +9,8 @@ import {
   ALLOW_ANY_SITE_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
-  connectionToolRuleValue,
   encodeLoginSecret,
   loginAnswerValue,
-  MessageBlock as MessageBlockSchema,
   normalizeOneTimeCode,
 } from "@rakazo/contracts";
 import {
@@ -34,9 +32,10 @@ import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
 import {
   currentBatchStandingApproval,
-  saveStandingApproval,
+  saveStandingApprovals,
   storedBatchActions,
 } from "../bots/approval-settings.js";
+import { updateBotRecipients } from "../bots/bot-email-sends.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -60,6 +59,7 @@ import {
   changeMessageBlocks,
   isRecordingTurn,
   isRunStatusEcho,
+  pendingAskIn,
   readMessageBlocks,
 } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
@@ -141,6 +141,7 @@ function resumePrompt(
 }
 
 export interface AnswerRunInput {
+  approvalEffectId?: string;
   /** A composer message already accepted in this transaction, never client-supplied. */
   answerMessageId?: string;
   spaceId: string;
@@ -193,22 +194,6 @@ export interface RunSecretWriter {
     plaintext: string;
     tx: Prisma.TransactionClient;
   }): Promise<void>;
-}
-
-/**
- * The first unanswered ask in one stored message, read entry by entry so a sibling block the current
- * schema rejects cannot hide the card. `entry` is the row's own object, so a write-back can replace
- * exactly that block with `changeMessageBlocks` and leave the rest as they were stored.
- */
-export function pendingAskIn(message: { id: string; blocks: unknown }) {
-  for (const block of readMessageBlocks(message).blocks) {
-    if (block.kind !== "ask" || block.status === "answered") continue;
-    const parsed = MessageBlockSchema.safeParse(block);
-    if (parsed.success && parsed.data.kind === "ask") {
-      return { entry: block, ask: parsed.data };
-    }
-  }
-  return undefined;
 }
 
 /** How many of a run's newest bot messages a card lookup scans. */
@@ -291,6 +276,14 @@ async function commitAnswerRunInput(
   const { entry: pendingAskEntry, ask: pendingAsk } = found;
   const approvalAsk = isApprovalAskBlock(pendingAsk);
   const secretAsk = isSecretAskBlock(pendingAsk);
+  const callId = callIdFromClientNonce(input.clientNonce);
+  // Another client may have answered the previous question while this answer was in flight.
+  if (callId && (approvalAsk || secretAsk)) return null;
+  if (
+    input.approvalEffectId &&
+    (!approvalAsk || input.approvalEffectId !== pendingAsk.approvalEffectId)
+  )
+    return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
@@ -378,7 +371,9 @@ async function commitAnswerRunInput(
       )
         return null;
     }
-    if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
+    if (pendingAsk.emailRecipients) {
+      if (approvalEffect.kind !== "send_email") return null;
+    } else if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
       if (run.userId !== input.answeredByUserId) return null;
       // A request to a site allows only that site. A batch allows its individual actions.
       const site = standingApprovalSite(approvalEffect, input.answer);
@@ -442,7 +437,6 @@ async function commitAnswerRunInput(
   }
 
   const recordedAnswer = secretAsk ? "" : (selectedChoice?.id ?? approvalAnswer);
-  const callId = callIdFromClientNonce(input.clientNonce);
   const recordsCallUtterance = Boolean(callId && !secretAsk);
 
   // Give spoken answers the same durable, call-scoped user utterance as other voice turns.
@@ -501,6 +495,9 @@ async function commitAnswerRunInput(
       // An expired card carries a result, so a later call may ask again: nobody denied it.
       data: {
         status: decided,
+        ...(pendingAsk.emailRecipients && decided === "approved"
+          ? { approvedEmailRecipients: pendingAsk.emailRecipients }
+          : {}),
         ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
       },
@@ -508,23 +505,20 @@ async function commitAnswerRunInput(
     // The run's waiting_input -> queued claim above already serializes answers to this card.
     if (answered.count !== 1)
       throw new ClientError("CONFLICT", "This request was already answered.");
+    if (pendingAsk.emailRecipients && approvalAnswer === "always") {
+      await updateBotRecipients(
+        tx,
+        { botId: run.botId, spaceId: input.spaceId, userId: run.userId },
+        pendingAsk.emailRecipients,
+        true,
+      );
+    }
     if (standingApproval) {
-      const { site, tools } = standingApproval;
-      // Saved where the member's confirmations apply in this Space: the account or its override.
-      for (const tool of site ? [site] : tools) {
-        const target =
-          typeof tool === "string"
-            ? { matchKind: site ? "site" : "tool", matchValue: tool }
-            : {
-                matchKind: "connection_tool",
-                matchValue: connectionToolRuleValue(tool),
-              };
-        await saveStandingApproval(
-          tx,
-          { userId: input.answeredByUserId, spaceId: input.spaceId },
-          target,
-        );
-      }
+      await saveStandingApprovals(
+        tx,
+        { userId: run.userId, spaceId: input.spaceId },
+        standingApproval,
+      );
     }
   } else if (dismissed) {
     // Nothing is stored. The bot's request_secret call returns the dismissal, and the resumed
@@ -667,6 +661,8 @@ export async function answerRunInput(
     });
   }
   await notifyRealtime(realtime, committed.threadId, committed.seq);
+  if (committed.approval?.effectKind === "send_email" && committed.approval.decision === "always")
+    await publishSpaceChange(realtime, input.spaceId, "mail");
   await publishSpaceChange(realtime, input.spaceId, "runs");
   return true;
 }
@@ -813,15 +809,9 @@ async function waitsOnAnotherMember(
   return Boolean(run);
 }
 
-/** Read-only eligibility shared by image admission and composer free-text answers. */
-export async function eligibleWaitingTextAnswer(
+export async function eligibleWaitingTextQuestion(
   tx: Prisma.TransactionClient,
-  input: {
-    spaceId: string;
-    threadId: string;
-    runId: string;
-    answeredByUserId: string;
-    answer: string;
+  input: Pick<AnswerRunInput, "spaceId" | "threadId" | "runId" | "answeredByUserId"> & {
     beforeMessageSeq?: number;
     answerMessageId?: string;
     /** Strict reaction target, which must identify this run's pending question. */
@@ -830,7 +820,6 @@ export async function eligibleWaitingTextAnswer(
     replyToMessageId?: string;
   },
 ): Promise<string | null> {
-  if (!input.answer.trim()) return null;
   const found = await findTextAnswerableAsk(tx, input);
   if (!found) return null;
   if (input.messageId !== undefined) {
@@ -874,6 +863,13 @@ export async function eligibleWaitingTextAnswer(
     }
   }
   return found.messageId;
+}
+
+export async function eligibleWaitingTextAnswer(
+  tx: Prisma.TransactionClient,
+  input: Parameters<typeof eligibleWaitingTextQuestion>[1] & { answer: string },
+) {
+  return input.answer.trim() ? eligibleWaitingTextQuestion(tx, input) : null;
 }
 
 /** Commit only answers that pass the same read-only composer eligibility check. */

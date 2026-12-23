@@ -31,9 +31,10 @@ async function loadConnections(
           userId,
           spaceId: null,
         },
-        select: { id: true, ciphertext: true, modelDisplay: true },
+        select: { id: true, ciphertext: true, modelDisplay: true, createdAt: true },
       })
     : [];
+  const secretCreatedAt = new Map(secrets.map((row) => [row.id, row.createdAt]));
   const details = new Map(
     await Promise.all(
       secrets.map(
@@ -51,7 +52,7 @@ async function loadConnections(
       ),
     ),
   );
-  return { rows, details };
+  return { rows, details, secretCreatedAt };
 }
 
 /**
@@ -71,7 +72,7 @@ export async function listModelCredentials(
     const source = (await connections).details.get(secretId);
     return source?.kind === "openai_compatible" ? source.enabledModelIds : [];
   };
-  const [main, { rows, details }] = await Promise.all([
+  const [main, { rows, details, secretCreatedAt }] = await Promise.all([
     showMainModel ? resolveMemberMainModel(deps, actor, undefined, displayModelIds) : null,
     connections,
   ]);
@@ -91,27 +92,40 @@ export async function listModelCredentials(
     const runsMain = main?.credential && main.credential.id === row.id;
     const source = details.get(row.secretId);
     if (!source && runnable) return null;
-    const listed = modelCredentialDto(own, source);
-    // The connection running the main model shows that model, as apps read it,
-    // while its own model stays enabled.
+    // Keep the connection's implicit model in the list before deriving names and capabilities.
+    const display =
+      runsMain &&
+      own.defaultModel &&
+      (source?.kind === "openai_compatible" || source?.kind === "cli") &&
+      source.enabledModelIds &&
+      !source.enabledModelIds.includes(own.defaultModel)
+        ? { ...source, enabledModelIds: [...source.enabledModelIds, own.defaultModel] }
+        : source;
     const shown = runsMain
-      ? modelCredentialDto(
-          {
-            ...row,
-            isDefault: true,
-            defaultModel: main.modelId,
-            thinkingLevel: main.thinkingLevel ?? null,
-          },
-          source,
-        )
-      : listed;
+      ? {
+          ...row,
+          isDefault: true,
+          defaultModel: main.modelId,
+          thinkingLevel: main.thinkingLevel ?? null,
+        }
+      : own;
+    const credential = modelCredentialDto(
+      { ...shown, secretCreatedAt: secretCreatedAt.get(row.secretId) },
+      display,
+    );
     return {
-      ...shown,
-      ...(shown.enabledModelIds
+      ...credential,
+      ...(runsMain && own.defaultModel !== shown.defaultModel
+        ? { preferenceModelId: own.defaultModel }
+        : {}),
+      ...(runsMain &&
+      shown.defaultModel &&
+      display?.kind === "openai_compatible" &&
+      display.enabledModelIds &&
+      !display.enabledModelIds.includes(shown.defaultModel)
         ? {
-            enabledModelIds: [
-              ...new Set([...shown.enabledModelIds, ...(listed.enabledModelIds ?? [])]),
-            ],
+            displayOnlyModelId: shown.defaultModel,
+            enabledModelIds: credential.enabledModelIds?.filter((id) => id !== shown.defaultModel),
           }
         : {}),
       ...(preference ? { preferenceRank: preferenceRanks.get(preference.credentialId) } : {}),

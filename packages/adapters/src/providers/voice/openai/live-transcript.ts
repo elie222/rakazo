@@ -20,8 +20,9 @@ const EARLY_ANSWER_MS = 600;
 /** The first words of a result can be dated this long before the model is said to have read it. */
 const EARLY_RESULT_MS = 400;
 const SENTENCE_END = /[.!?…。！？]\s*$/u;
-/** Delivery cues such as "[chuckle]" that the model writes between its words. */
-const CUES = /\s*\[[\p{Ll} ]+\]/gu;
+/** Sounds such as "[chuckle]" between the words; a line can end in the middle of one. */
+const CUES = /\s*\[[\p{Ll} ]+(?:\]|$)/gu;
+const ENDS_IN_CUE = /\[[\p{Ll} ]*\]?\s*$/u;
 
 /**
  * Cuts GPT Live's two continuous transcripts into finished lines. The API sends only text
@@ -36,6 +37,7 @@ export class LiveTranscript {
   constructor(
     private readonly emit: (speaker: Speaker, text: string, relayed: boolean) => void,
     private readonly partyTurnsEnd = false,
+    private readonly preview?: (speaker: Speaker, text: string) => void,
   ) {}
 
   /** `at` is the fragment's place on the session's clock. */
@@ -43,7 +45,20 @@ export class LiveTranscript {
     if (speaker === "agent" && this.endsBefore(text, at)) this.finish(speaker);
     const line = this.open(speaker) ?? this.begin(speaker, at);
     line.words.push({ text, at });
+    this.preview?.(
+      speaker,
+      line.words
+        .map((word) => word.text)
+        .join("")
+        .replace(CUES, ""),
+    );
     this.arm(line);
+  }
+
+  /** Whether the last fragment of the open line is a sound rather than words. */
+  endsInCue(speaker: Speaker): boolean {
+    const words = this.open(speaker)?.words ?? [];
+    return ENDS_IN_CUE.test(words.map(({ text }) => text).join(""));
   }
 
   /** The model is audible, so its line goes on even while no words arrive, as in long numbers. */
@@ -137,6 +152,7 @@ export class LiveTranscript {
         .replace(/\s+/gu, " ")
         .trim();
       if (hasWords(text)) this.emit(line.speaker, text, line.relayed);
+      else this.preview?.(line.speaker, "");
     }
   }
 }

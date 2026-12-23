@@ -1,6 +1,5 @@
 {
   "apps/mobile/app/(settings)/account.tsx": 1,
-  "apps/mobile/app/(settings)/billing.tsx": 1,
   "apps/mobile/app/(settings)/spending-limit.tsx": 1,
   "apps/mobile/app/(settings)/vault.tsx": 1,
   "apps/mobile/app/pages.tsx": 1,

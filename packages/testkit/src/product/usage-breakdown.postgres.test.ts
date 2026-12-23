@@ -256,8 +256,9 @@ describeBreakdown("usage.breakdown", () => {
       },
     });
     const partial = await get({ range: "30d", botId: alpha.id });
-    expect(partial.totals).toMatchObject({ modelCalls: 6, totalTokens: 207, tokensPartial: true });
-    expect(mixed.totals.tokensPartial).toBe(false);
+    expect(partial.totals).toMatchObject({ modelCalls: 6, totalTokens: 207 });
+    expect(partial.totals.partial).toContain("totalTokens");
+    expect(mixed.totals.partial ?? []).not.toContain("totalTokens");
     // The only known price is a free call's, which says nothing about the rest.
     await prisma.usageRecord.create({
       data: {

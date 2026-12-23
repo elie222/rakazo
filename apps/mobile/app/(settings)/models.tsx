@@ -11,11 +11,10 @@ import {
   isFirstModelConnection,
   MAIN_MODEL_PROVIDER_OPTIONS,
   modelMark,
-  moreModelsSectionState,
   popularModelProvidersFirst,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError, useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
@@ -360,22 +359,12 @@ export default function Models() {
 
   const failure = error ?? loadError;
   const shownError = error ?? (me ? loadError : null);
-  const firstConnection = isFirstModelConnection(target.scope, me?.needsModel, credentials.length);
-  const {
-    mainSeesImages,
-    roles: moreModelRoles,
-    hasMoreModels,
-  } = moreModelsSectionState({
-    mainRole,
-    hasImageModels: Boolean(media?.image.options.length),
-    hasVideoModels: Boolean(media?.video.options.length),
-  });
-  const moreModelRoleLabels = {
-    computer: t`Computer-use`,
-    image: t`Image`,
-    video: t`Video`,
-  } as const;
-  const moreModelSummary = moreModelRoles.map((role) => moreModelRoleLabels[role]).join(", ");
+  const firstConnection = isFirstModelConnection(
+    target.scope,
+    me?.needsModel || me?.starterCredits,
+    credentials.length,
+  );
+  const { mainSeesImages, hasMoreModels, moreModelSummary } = moreModelsSection(mainRole, media);
   const hasOrganizationModels = (organizationModels?.connections.length ?? 0) > 0;
   const shared = {
     credentials,
@@ -422,7 +411,10 @@ export default function Models() {
         ) : null}
         {me ? (
           <>
-            {firstConnection && !hasOrganizationModels && popularFirstOptions.length > 0 ? (
+            {firstConnection &&
+            !me.classicModelPicker &&
+            !hasOrganizationModels &&
+            popularFirstOptions.length > 0 ? (
               <>
                 <SettingsGroup label={t`Connect a model`}>
                   {popularFirstOptions.map((option) => (
@@ -515,23 +507,24 @@ export default function Models() {
                   <SettingsRow
                     accessibilityRole="button"
                     accessibilityState={{ expanded: moreModelsOpen }}
+                    chevron={moreModelsOpen ? "down" : "right"}
                     title={t`More models`}
                     detail={moreModelSummary}
                     onPress={() => setMoreModelsOpen((open) => !open)}
                   />
                 </SettingsGroup>
                 {moreModelsOpen && mainSeesImages ? computerModelSection : null}
-                {media ? (
-                  <MediaModelSettings
-                    view={media}
-                    target={target}
-                    scope={target.scope}
-                    readKey={mediaRead.queryKey}
-                    openPicker={pushModelPicker}
-                    visible={moreModelsOpen}
-                  />
-                ) : null}
               </>
+            ) : null}
+            {media ? (
+              <MediaModelSettings
+                view={media}
+                target={target}
+                scope={target.scope}
+                readKey={mediaRead.queryKey}
+                openPicker={pushModelPicker}
+                visible={!firstConnection && moreModelsOpen}
+              />
             ) : null}
           </>
         ) : null}

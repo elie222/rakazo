@@ -31,7 +31,7 @@ export function McpOAuthClientSetup({
 }: {
   server: McpServer;
   botId?: string;
-  card?: RpcInput<"mcp/servers/connect">["card"];
+  card?: RpcInput<"mcp/oauth/begin">["card"];
   authorizationServer?: string | null;
   stale: readonly QueryKey[];
   onDone: () => void;
@@ -52,6 +52,7 @@ export function McpOAuthClientSetup({
   const missingSecret = Boolean(hint?.requiresClientSecret && !clientSecret && !keepsStoredSecret);
 
   const saveAndSignIn = useSave({
+    sensitive: true,
     save: async (input: { clientId: string; clientSecret: string }, send) => {
       const result = await saveClient(input, {
         update: (edit) => send("mcp/servers/update", edit),

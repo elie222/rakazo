@@ -61,7 +61,9 @@ function server(event: Record<string, unknown>) {
   provider!.send(JSON.stringify(event));
 }
 
-function open(overrides: { voiceId?: string; delegation?: undefined } = {}) {
+function open(
+  overrides: { voiceId?: string; initialHistory?: string; delegation?: undefined } = {},
+) {
   const heardEvents = events;
   return openOpenAILiveSession(
     {
@@ -131,6 +133,23 @@ it("starts a session that hands work over instead of calling tools", async () =>
   expect(events).toEqual([{ type: "closed" }]);
 });
 
+it("gives the earlier chat silently, once, when the caller first speaks", async () => {
+  const history = "Earlier chat about a jacket. ".repeat(30);
+  const session = await open({ initialHistory: history });
+  const given = () => sent("session.thinking.append");
+  await deliver(said("Hello."), heard("[noise]"));
+  expect(JSON.stringify(received)).not.toContain("jacket");
+  await deliver(heard("Hi"), heard(" there."));
+  await session.close();
+  const pieces = given().map(({ content }) => content);
+  expect(pieces.join("")).toBe(history);
+  for (const { delegation_id, content } of given()) {
+    expect(delegation_id).toBeNull();
+    // The service takes at most 500 tokens at a time.
+    expect(Buffer.byteLength(content as string)).toBeLessThanOrEqual(500);
+  }
+});
+
 it("speaks with the default voice when the chosen one belongs to another model", async () => {
   await open({ voiceId: "onyx" });
   expect(received[0]).toMatchObject({ session: { audio: { output: { voice: "marin" } } } });
@@ -184,7 +203,7 @@ it("drops silence while the socket is backed up and resumes when it drains", asy
   await open();
   const buffered = vi.spyOn(WebSocket.prototype, "bufferedAmount", "get");
   try {
-    buffered.mockReturnValue(2 * 1024 * 1024);
+    buffered.mockReturnValue(4 * 1024 * 1024);
     vi.advanceTimersByTime(500);
     await deliver();
     expect(sent("session.input_audio.append")).toHaveLength(0);
@@ -223,8 +242,13 @@ it("reports the caller's words before the delegation they caused, late ones incl
 it("says at once that the caller is talking, but not for background noise", async () => {
   await open();
   await deliver({ type: "session.input_transcript.delta", delta: " .", start_ms: 1_000 });
+  // A cough, cut off before its end.
+  await deliver({ type: "session.input_transcript.delta", delta: " [sn", start_ms: 1_100 });
+  await deliver({ type: "session.input_transcript.delta", delta: "iff", start_ms: 1_200 });
   expect(partySpeaking).toBe(0);
-  await deliver({ type: "session.input_transcript.delta", delta: " A nie", start_ms: 1_400 });
+  vi.advanceTimersByTime(5_000);
+  expect(events).toEqual([]);
+  await deliver({ type: "session.input_transcript.delta", delta: " A nie", start_ms: 7_000 });
   expect(partySpeaking).toBe(1);
   expect(events).toEqual([]);
 });
@@ -291,6 +315,10 @@ it("says why the service ended the call", async () => {
   await until(() => events.some((event) => event.type === "closed"));
   expect(events).toEqual([
     { type: "transcript", speaker: "agent", text: "Chwila" },
-    { type: "closed", error: "The call reached the longest time the voice service allows." },
+    {
+      type: "closed",
+      error: "The call reached the longest time the voice service allows.",
+      renewable: true,
+    },
   ]);
 });

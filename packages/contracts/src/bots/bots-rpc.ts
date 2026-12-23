@@ -31,9 +31,13 @@ import {
   ListedBotSchema,
   ReorderBotsInput,
   SetBotAccessInput,
-  UpdateBotInput,
 } from "./bot.js";
-import { BotEmailAddressesSchema, BotEmailAddressSchema, BotEmailNameSchema } from "./bot-email.js";
+import {
+  BotEmailAddressesSchema,
+  BotEmailAddressSchema,
+  BotEmailNameSchema,
+  BotEmailRecipientSchema,
+} from "./bot-email.js";
 import {
   MemoryDocumentSchema,
   MemoryPromptBudgetSchema,
@@ -70,6 +74,7 @@ import {
   ScratchpadItemStatusSchema,
   ScratchpadItemTitle,
 } from "./scratchpad.js";
+import { UpdateBotInput } from "./update-bot.js";
 
 const memoryConnectionVersion = z.string().regex(/^[a-f0-9]{64}$/);
 
@@ -153,6 +158,9 @@ export const botsRpc = {
       ),
     /** Groups this delete removes because fewer than two active bots would remain. */
     removePreview: oc.input(botId).output(z.array(z.object({ id: Id, name: z.string() }))),
+    setEmailRecipient: oc
+      .input(botId.extend({ address: BotEmailRecipientSchema, allow: z.boolean() }))
+      .output(z.array(BotEmailRecipientSchema)),
     emailAddress: oc.input(botId).output(BotEmailAddressSchema),
     emailAddresses: oc.output(BotEmailAddressesSchema),
     claimEmailAddress: oc

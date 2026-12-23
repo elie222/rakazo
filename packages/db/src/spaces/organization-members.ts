@@ -13,6 +13,7 @@ import {
   spaceCreationOptions,
 } from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
+import { MemberBudgetPermissionError, monthlyMemberUsage } from "../billing/member-budget.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
@@ -190,6 +191,39 @@ export async function requireOrganizationManager(
   return role;
 }
 
+export async function setMemberBudget(
+  prisma: PrismaClient,
+  input: {
+    organizationId: string;
+    userId: string;
+    memberUserId: string;
+    budgetCents: number | null;
+    recordAudit: (tx: AuditEventTx, event: AuditEventInput) => Promise<unknown>;
+  },
+) {
+  const { organizationId, userId, memberUserId, budgetCents } = input;
+  await prisma.$transaction(async (tx) => {
+    await lockOrganizationMembers(tx, organizationId);
+    const actor = await requireOrganizationManager(tx, organizationId, userId);
+    const role = await memberRole(tx, organizationId, memberUserId);
+    if (!role) throw new OrganizationMemberNotFoundError();
+    if (actor !== "owner" && (role === "owner" || userId === memberUserId))
+      throw new MemberBudgetPermissionError();
+    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await tx.member.update({
+      where: { organizationId_userId: { organizationId, userId: memberUserId } },
+      data: { monthlyCreditBudgetCents: budgetCents },
+    });
+    await input.recordAudit(tx, {
+      action: "organization.member.budget_changed",
+      actor: { type: "user", id: userId },
+      organizationId,
+      target: { type: "user", id: memberUserId },
+      metadata: { budgetCents },
+    });
+  });
+}
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
@@ -206,13 +240,14 @@ export async function listOrganizationMembers(
   const role = await memberRole(prisma, input.organizationId, input.userId);
   if (!role) throw new IsolationError();
   const canManage = role !== "member";
-  const [rows, invitations, organization] = await Promise.all([
+  const [rows, invitations, organization, report] = await Promise.all([
     prisma.member.findMany({
       where: {
         organizationId: input.organizationId,
         ...(canManage ? {} : { role: { not: GUEST_ROLE } }),
       },
       select: {
+        monthlyCreditBudgetCents: true,
         userId: true,
         role: true,
         user: { select: { name: true, email: true, image: true } },
@@ -234,6 +269,7 @@ export async function listOrganizationMembers(
       where: { id: input.organizationId },
       select: { allowedDomains: true },
     }),
+    canManage ? monthlyMemberUsage(prisma, input.organizationId) : undefined,
   ]);
   const rank = (person: OrganizationMember) =>
     person.guest ? 3 : person.role === "owner" ? 0 : person.role === "admin" ? 1 : 2;
@@ -244,6 +280,14 @@ export async function listOrganizationMembers(
       return {
         userId: row.userId,
         ...row.user,
+        ...(report && row.role !== GUEST_ROLE
+          ? {
+              monthlyUsage: {
+                ...report(row.userId, row.monthlyCreditBudgetCents),
+                editable: role === "owner" || manageable,
+              },
+            }
+          : {}),
         role: memberRole,
         ...(row.role === GUEST_ROLE ? { guest: true } : {}),
         manageable,

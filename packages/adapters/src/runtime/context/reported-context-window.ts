@@ -5,9 +5,9 @@ const REPORTED_WINDOW = [
   // vLLM and OpenRouter
   /maximum context length is (\d+) tokens/i,
   // SGLang, Together and LiteLLM: "the model's context length (N tokens)" or "of N tokens"
-  /model'?s (?:maximum )?context length (?:of )?\(?(\d+)/i,
+  /model'?s (?:maximum )?context length (?:of )?\(?(\d+)(?=\s+tokens?\b|\)|[.,;](?!\d)|$)/i,
   // llama.cpp
-  /"n_ctx"\s*:\s*(\d+)/,
+  /"n_ctx"\s*:\s*(\d+)(?=\s*(?:,(?!\d)|\}|$))/,
   // LM Studio
   /loaded with context length of only (\d+) tokens/i,
 ];

@@ -50,7 +50,8 @@ export function SourceStamp({ source }: { source?: SourceRecord }) {
           : words.t("refreshFailed")
       : "";
   const refresh = typeof source.refresh === "function" ? source.refresh : null;
-  if (!when && !pill && !refresh) return null;
+  const showRefresh = Boolean(refresh && source.status !== "snapshot");
+  if (!when && !pill && !showRefresh) return null;
   return (
     <span className="rk-stamp" title={known ? new Date(time).toISOString() : undefined}>
       {when ? <span>{when}</span> : null}
@@ -63,7 +64,7 @@ export function SourceStamp({ source }: { source?: SourceRecord }) {
           {pill}
         </span>
       ) : null}
-      {refresh && source.status !== "snapshot" ? (
+      {showRefresh && refresh ? (
         <button
           type="button"
           className="rk-stamp-refresh"

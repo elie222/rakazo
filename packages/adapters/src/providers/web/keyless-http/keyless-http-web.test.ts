@@ -337,6 +337,31 @@ describe("keyless HTTP web provider", () => {
     expect(last).toMatchObject({ text: long.slice(360), truncated: false });
   });
 
+  it("keeps a listing preview URL without accepting credentials or non-HTTPS images", async () => {
+    const listing = (image: string) => {
+      const html = `<html><head><meta property="og:image" content="${image}"></head><body><p>Daypack</p></body></html>`;
+      const provider = new KeylessHttpWebProvider({
+        fetch: async () => new Response(html, { headers: { "content-type": "text/html" } }),
+        resolveHostname: publicResolver,
+      });
+      return webFetchFromTool(provider, ctx, { url: "https://shop.example.test/packs/blue" });
+    };
+    expect(await listing("../blue.jpg")).toMatchObject({
+      previewImageUrl: "https://shop.example.test/blue.jpg",
+      text: "Daypack",
+    });
+    for (const image of [
+      "http://shop.example.test/photo",
+      "https://user@shop.example.test/photo",
+      "//192.168.1.1/photo",
+      "https://printer.local/photo",
+      "https://[::1]/photo",
+      "data:image/png,abc",
+    ]) {
+      expect(await listing(image)).not.toHaveProperty("previewImageUrl");
+    }
+  });
+
   it("keeps paragraphs, lists, table rows, code and link addresses apart", async () => {
     const prose = "A long sentence, with commas, so the extractor keeps this article. ".repeat(8);
     const html = `<html><head><title>Plans</title></head><body><article>

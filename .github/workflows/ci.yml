@@ -390,3 +390,20 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             "$SSH_USER@$SSH_HOST" "deploy-main $GITHUB_SHA"
+
+  deployment-blocked:
+    name: Production deployment blocked
+    needs: [tests, production-image, deploy-production]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true' && needs.deploy-production.result == 'skipped'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Report the failed prerequisite
+        env:
+          TESTS: ${{ needs.tests.result }}
+          IMAGE: ${{ needs.production-image.result }}
+        run: |
+          echo "::error::Production deployment skipped for $GITHUB_SHA (tests $TESTS, image $IMAGE)."
+          exit 1

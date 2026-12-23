@@ -3,10 +3,7 @@ import { hasBillingAccess, isOwnerRole } from "./billing.js";
 import { prepareCreditLots, syncLotBalance } from "./model-credit-lots.js";
 import { creditAccount } from "./model-credits.js";
 
-/**
- * The one-time model credit an own-key plan's owner is given a day in, when they have not
- * connected a model yet, so they can try the product before they do.
- */
+/** Starter balance for trying the product before connecting a model. */
 const MODEL_CREDIT_GRANT_MICROS = 2_000_000n;
 
 /** The entry, its lot and its journal source share one id, so one organization holds one grant. */
@@ -21,7 +18,7 @@ export type ModelCreditGrant = "granted" | "already-granted" | "ineligible";
  */
 export async function grantModelCredit(
   prisma: PrismaClient,
-  target: { organizationId: string; ownerUserId: string },
+  target: { organizationId: string; ownerUserId: string; trialSubscriptionId?: string },
   now = new Date(),
 ): Promise<ModelCreditGrant> {
   const { organizationId, ownerUserId } = target;
@@ -41,13 +38,22 @@ export async function grantModelCredit(
     const organization = await tx.organization.findUnique({
       where: { id: organizationId },
       select: {
-        billing: { select: { status: true, creditAmountCents: true, cancelAtPeriodEnd: true } },
+        billing: {
+          select: {
+            subscriptionId: true,
+            status: true,
+            creditAmountCents: true,
+            cancelAtPeriodEnd: true,
+          },
+        },
         modelCredits: { select: { mode: true } },
       },
     });
     const billing = organization?.billing;
     if (
       !billing ||
+      (target.trialSubscriptionId !== undefined &&
+        (billing.subscriptionId !== target.trialSubscriptionId || billing.status !== "trialing")) ||
       !hasBillingAccess(billing.status) ||
       billing.cancelAtPeriodEnd ||
       billing.creditAmountCents ||

@@ -48,19 +48,16 @@ export function describeToolActivity(
       .trim();
     return clipToolResultText(text, ACTIVITY_DETAIL_LIMIT);
   };
-  if (toolName === "shell") return `Running: ${detail(record.command)}`;
-  if (toolName === "user_computer_shell")
-    return `Running on your computer: ${detail(record.command)}`;
+  if (toolName === "shell") return "Running a command";
+  if (toolName === "user_computer_shell") return "Running on your computer";
   if (toolName === "user_computer_observe") return `Looking at ${detail(record.app)}`;
   if (toolName === "user_computer_act") return `Using ${detail(record.app)}`;
-  if (toolName === "read_file") return `Reading ${detail(record.path)}`;
-  if (toolName === "write_file") return `Writing ${detail(record.path)}`;
-  if (toolName === "list_files") return `Listing ${detail(record.path ?? ".")}`;
+  if (toolName === "read_file") return "Reading a file";
+  if (toolName === "write_file") return "Writing a file";
+  if (toolName === "list_files") return "Checking files";
   if (toolName === "attach_file")
-    return record.screenshot === true
-      ? "Attaching a screenshot"
-      : `Attaching ${detail(record.path)}`;
-  if (toolName === "open_path") return `Opening ${detail(record.path)}`;
+    return record.screenshot === true ? "Attaching a screenshot" : "Attaching a file";
+  if (toolName === "open_path") return "Opening a file";
   if (toolName === "render_plot") return "Rendering a chart";
   if (toolName === "show_products") return "Showing products";
   if (toolName === "save_page") {
@@ -70,8 +67,7 @@ export function describeToolActivity(
   if (toolName === "add_mcp_server") return `Connecting MCP server: ${detail(record.name)}`;
   if (toolName === "remove_mcp_server") return `Removing MCP server: ${detail(record.name)}`;
   if (toolName === "computer_observe") return "Looking at the screen";
-  if (toolName === "browser_navigate")
-    return `Opening page: ${detail(redactActivityUrl(record.url))}`;
+  if (toolName === "browser_navigate") return pageActivity("Opening page", record.url);
   if (toolName === "browser_snapshot") return "Reading the page";
   if (toolName === "browser_act") return "Using the page";
   if (toolName === "computer_act") return "Operating the computer";
@@ -86,12 +82,12 @@ export function describeToolActivity(
   if (toolName === "set_child_bot_model") return "Setting a bot's model";
   if (toolName === "create_child_routine") return `Scheduling routine: ${detail(record.name)}`;
   if (toolName === "remember") return "Saving a note to memory";
-  if (toolName === "read_memory_archive")
+  if (toolName === "recall_memory" && record.past === true)
     return record.query ? "Searching memory archive" : "Reading memory archive";
   if (toolName === "delete_shared_memory") return `Deleting shared memory: ${detail(record.path)}`;
   if (toolName === "suggest_team_learning") return "Suggesting a team learning";
-  if (toolName === "web_search") return `Searching the web: ${detail(record.query)}`;
-  if (toolName === "web_fetch") return `Reading page: ${detail(redactActivityUrl(record.url))}`;
+  if (toolName === "web_search") return "Searching the web";
+  if (toolName === "web_fetch") return pageActivity("Reading", record.url);
   if (toolName === "service_call") return `Using service: ${detail(record.service)}`;
   if (toolName === "skill_read")
     return record.file
@@ -107,19 +103,10 @@ export function describeToolActivity(
   return `Using ${toolName}`;
 }
 
-/** Origin + path only for activity chips; drop userinfo, query, and fragment. */
-function redactActivityUrl(value: unknown): string {
-  const raw = String(value ?? "").trim();
-  if (!raw) return raw;
-  try {
-    const url = new URL(raw);
-    url.username = "";
-    url.password = "";
-    url.search = "";
-    url.hash = "";
-    return url.toString();
-  } catch {
-    // Never echo unparsed input — it may still contain userinfo/secrets.
-    return "[invalid URL]";
-  }
+/** Keep the site recognizable without showing a path, credentials or search terms. */
+function pageActivity(action: string, value: unknown): string {
+  const url = typeof value === "string" ? URL.parse(value) : null;
+  if (!url || (url.protocol !== "https:" && url.protocol !== "http:"))
+    return action === "Reading" ? "Reading a page" : "Opening a page";
+  return `${action} ${clipToolResultText(url.hostname.replace(/^www\./, ""), ACTIVITY_DETAIL_LIMIT)}`;
 }

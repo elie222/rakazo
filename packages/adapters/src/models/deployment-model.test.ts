@@ -43,7 +43,7 @@ describe("resolveDeploymentModel", () => {
     // Switching the provider switches the key with it.
     expect(resolveDeploymentModel({ ...both, PI_DEFAULT_PROVIDER: "anthropic" })).toEqual({
       provider: "anthropic",
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       key: "sk-ant-key",
       configured: true,
       hostCredentials: false,
@@ -73,7 +73,7 @@ describe("resolveDeploymentModel", () => {
       resolveDeploymentModel({ OPENROUTER_API_KEY: "or-key", PI_DEFAULT_PROVIDER: "anthropic" }),
     ).toEqual({
       provider: "anthropic",
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       key: undefined,
       configured: false,
       hostCredentials: false,
@@ -207,7 +207,7 @@ describe("an admin's default for everyone", () => {
     expect(matchingAdminDeploymentModel(saved, "anthropic", "claude-opus-5")).toBeNull();
   });
 
-  it("offers only providers that connect with a key alone", () => {
+  it("offers key-based providers and a custom endpoint without placeholder models", () => {
     expect(listPiCatalog()).toContainEqual(
       expect.objectContaining({ provider: "local", id: "example-local-model" }),
     );
@@ -215,7 +215,10 @@ describe("an admin's default for everyone", () => {
     const ids = providers.map((provider) => provider.id);
     expect(ids).toContain("anthropic");
     expect(ids).not.toContain("local");
-    expect(ids).not.toContain("openai-compatible");
+    expect(providers.find((entry) => entry.id === "openai-compatible")).toMatchObject({
+      customEndpoint: true,
+      models: [],
+    });
     expect(ids).not.toContain("openai-codex");
     expect(ids).not.toContain("google-vertex");
     expect(providers.find((provider) => provider.id === "anthropic")?.models).toContainEqual(

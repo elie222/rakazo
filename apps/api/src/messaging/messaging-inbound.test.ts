@@ -3096,6 +3096,17 @@ describe("createMessagingInboundHandler channel routing", () => {
     );
   });
 
+  it("ignores an edit that adds a mention, since the group already took the message", async () => {
+    const deps = createDeps();
+    const handle = createMessagingInboundHandler(deps);
+
+    await handle({ ...groupEvent, editId: "edit-1" });
+
+    expect(deps.prisma.messagingChannel.upsert).not.toHaveBeenCalled();
+    expect(deps.prisma.routine.findMany).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
   it.each([
     { openSignup: false, installationSpaceId: undefined },
     { openSignup: true, installationSpaceId: "space-1" },

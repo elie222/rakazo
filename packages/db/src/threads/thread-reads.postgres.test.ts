@@ -168,12 +168,21 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     expect(await unread(bea)).toBe(true);
 
     // Ada had read up to her own message (seq 0); Bea had read nothing.
-    await expect(as(ada, () => markThreadReadFor(prisma, reader(ada)))).resolves.toBe(0);
+    await expect(as(ada, () => markThreadReadFor(prisma, reader(ada)))).resolves.toEqual({
+      unreadAfterSeq: 0,
+      unread: false,
+    });
     expect(await stateOf(ada)).toEqual({ unread: false, lastReadSeq: 1 });
     expect(await unread(bea)).toBe(true);
-    await expect(as(ada, () => markThreadReadFor(prisma, reader(ada)))).resolves.toBeNull();
+    await expect(as(ada, () => markThreadReadFor(prisma, reader(ada)))).resolves.toEqual({
+      unreadAfterSeq: null,
+      unread: false,
+    });
 
-    await expect(as(bea, () => markThreadReadFor(prisma, reader(bea)))).resolves.toBe(-1);
+    await expect(as(bea, () => markThreadReadFor(prisma, reader(bea)))).resolves.toEqual({
+      unreadAfterSeq: -1,
+      unread: false,
+    });
     expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: 1 });
   });
 
@@ -185,13 +194,13 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     // The cached transcript only shows through seq 1: the ack must not clear the seq-2 unread.
     await expect(
       as(bea, () => markThreadReadFor(prisma, reader(bea), { displayedSeq: 1 })),
-    ).resolves.toBe(1);
+    ).resolves.toEqual({ unreadAfterSeq: 1, unread: true });
     expect(await stateOf(bea)).toEqual({ unread: true, lastReadSeq: 1 });
 
     // Once the refreshed transcript renders seq 2, the full ack catches Bea up.
     await expect(
       as(bea, () => markThreadReadFor(prisma, reader(bea), { displayedSeq: 2 })),
-    ).resolves.toBe(1);
+    ).resolves.toEqual({ unreadAfterSeq: 1, unread: false });
     expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: 2 });
 
     // The shared fixture keeps accumulating: the next test assumes Ada is caught up through
@@ -261,7 +270,7 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     held.resolve();
     await otherTab;
-    await expect(read).resolves.toBe(-1);
+    await expect(read).resolves.toEqual({ unreadAfterSeq: -1, unread: false });
   });
 
   it("snoozes a chat for one person, until they open it after it wakes", async () => {

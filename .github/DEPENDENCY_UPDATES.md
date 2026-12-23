@@ -59,9 +59,25 @@ agent receives the GitHub secret-write token. Failed Codex runs print only a
 bounded, credential-filtered set of error lines; private transcripts are deleted.
 
 Runs skip the LLM for non-web changes, obsolete commits, and commits with a
-trusted completed-assessment artifact. Otherwise the agent inspects existing PR images and
-the current commit's published E2E gallery before capturing missing views. Images
-alone do not prove coverage; that decision stays with the model.
+trusted completed-assessment artifact. For chat changes, the read-only
+`replay-ui.yml` workflow renders the same gallery fixtures at the merge base
+and PR head. It matches messages by scenario and ID, aligns each crop to whole pixels
+before comparing images, and records newly expandable details. The screenshot
+agent checks the resulting pairs against the diff and selects the useful ones.
+
+Without a matching replay, the default-branch workflow builds a disposable
+preview of the merge base on a separate runner. Only PRs targeting the default
+branch qualify for this build. The agent can capture the same state on that
+preview and the deployed PR, or just the PR when the baseline is unavailable.
+The temporary preview uses no Fly capacity. Neither comparison path gates
+the main CI workflow.
+
+The publisher updates the PR description and publishes a commit-linked
+**Visual review** in GitHub's Artifacts tab. A selected video is silent,
+trimmed to remove idle time and omitted if longer than eight seconds.
+The trusted publisher needs `contents: write` and `pull-requests: write` for
+GitHub's media upload grant. An unavailable Artifacts preview leaves the
+description intact.
 
 Preview deployment and E2E publication each call the shared screenshot workflow.
 The first caller exits if the other source is still running; the second starts
@@ -72,8 +88,8 @@ capture. The result-reading job must succeed before E2E completion is recorded;
 cancelled or unapproved CI cannot authorize an assessment. Failed or skipped E2E
 publication still starts the agent, which captures from the preview; a failed preview deployment never starts it.
 Calls for the same PR and commit are serialized through publishing and recheck a trusted
-completion artifact. Successful assessments are cached even when E2E images cover
-the change and no new capture is needed, so simultaneous events cannot duplicate
+completion artifact. Successful assessments are cached even when
+no visible web change is found, so simultaneous events cannot duplicate
 the model call. PR description markers never authorize skipping an assessment.
 Every requested image must pass publication validation before completion can be
 recorded. Retries retain current-commit agent images and append missing views,

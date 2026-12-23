@@ -36,7 +36,7 @@ import {
   useCopyText,
 } from "@rakazo/ui-web";
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
-import type { ChatMarkdownProps } from "./markdown";
+import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
   closeUnterminatedFence,
   inlineMarkdownImageSrc,
@@ -59,6 +59,7 @@ import {
   useLinkFavicon,
 } from "./markdown";
 import { useMarkdownCopy } from "./markdown-copy";
+import { InReplyAnchor } from "./markdown-in-reply-link.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
 import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
 import { MarkdownMath } from "./markdown-math.web";
@@ -228,10 +229,9 @@ function MarkdownPre({
 }: React.ComponentPropsWithoutRef<"pre"> & { node?: MarkdownHast }) {
   const streamingSource = useContext(StreamingSourceContext);
   const diagram = mermaidFenceSource(node);
-  const prose = diagram === undefined && isProseFence(fenceLanguage(node));
-  const codeBlock = (
-    <CodeBlock {...props} copyable={/\S/.test(codeText(codeElement(node)))} prose={prose} />
-  );
+  const code = codeText(codeElement(node));
+  const prose = isProseFence(fenceLanguage(node), code);
+  const codeBlock = <CodeBlock {...props} copyable={/\S/.test(code)} prose={prose} />;
   if (diagram === undefined) return codeBlock;
   // Parser offsets identify the fence inside quotes and lists too. Inspect the original source,
   // since a display-only closing fence must never trigger a diagram render.
@@ -270,7 +270,7 @@ function pageOrigin() {
 function holdExternalLink(
   event: MouseEvent<HTMLAnchorElement>,
   request: (url: string) => void,
-  trustedSites: readonly string[],
+  trustedSites: TrustedLinkSites,
 ) {
   if (event.button !== 0 && event.button !== 1) return;
   const destination = event.currentTarget.href;
@@ -645,6 +645,8 @@ function MarkdownAnchor({
       <WebsiteLink {...props} href={href}>
         {plainLinkLabel(node, href) ?? props.children}
       </WebsiteLink>
+    ) : href.startsWith("#") ? (
+      <InReplyAnchor {...props} href={href} />
     ) : opens ? (
       <ConfirmableAnchor {...props} />
     ) : (
@@ -773,10 +775,12 @@ class PlainTextOnFailure extends Component<{ text: string; children: ReactNode }
 }
 
 export function LinkifiedText({
+  renderText,
   children,
   onOpenPage,
 }: {
   children: string;
+  renderText?: (text: string) => ReactNode;
   onOpenPage?: (pageId: string) => void;
 }) {
   const { request, dialog } = useExternalLinkConfirm();
@@ -784,7 +788,11 @@ export function LinkifiedText({
     <ConfirmLinkContext.Provider value={request}>
       {plainTextLinkParts(children).map((part, index) =>
         part.type === "text" ? (
-          part.value
+          renderText ? (
+            renderText(part.value)
+          ) : (
+            part.value
+          )
         ) : part.type === "page" ? (
           <PageChip key={index} pageId={part.pageId} openPage={onOpenPage}>
             {part.value}

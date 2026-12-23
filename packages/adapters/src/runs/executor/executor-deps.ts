@@ -24,6 +24,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { IntegrationCatalogResult, LabFeature, McpSourcePreset } from "@rakazo/contracts";
 import type { PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
+import type { Experiments } from "../../analytics/experiments.js";
 import type {
   CloudAgentConnection,
   UserCloudAgents,
@@ -76,6 +77,8 @@ export interface ExecutorDeps {
   billingEnabled?: boolean;
   /** Measures when a run first spends an own-key plan's credit grant. */
   analytics?: ProductAnalytics;
+  /** Which A/B variant a person gets; every test is at its control without it. */
+  experiments?: Pick<Experiments, "variant">;
   deploymentModelKey?: string;
   /** The deployment default model can run; see resolveDeploymentModel. */
   deploymentModelConfigured?: boolean;
@@ -87,6 +90,7 @@ export interface ExecutorDeps {
   /** Labs features this deployment turns on for every account. */
   deploymentLabs?: readonly LabFeature[];
   phoneCallsEnabled?: boolean;
+  browserSyncEnabled?: boolean;
   /** Calls a bot places to phone numbers; absent where telephony is not configured. */
   phoneCalls?: PhoneCallService;
   /** The domain bot email addresses are on; absent when this server receives no email. */
@@ -143,6 +147,8 @@ export interface ExecutorDeps {
   browserEgress?: BrowserEgressRouteIssuer;
   /** Aborts when this process's runs must stop: each hands itself back to start elsewhere. */
   shutdownSignal?: AbortSignal;
+  /** Optional later worker deadline for a final workspace save and reply. */
+  checkpointShutdownSignal?: AbortSignal;
   /**
    * Aborts when this process begins to stop, for one that lets running turns end before
    * `shutdownSignal` (see `drainRuns`): from then on it claims no run.

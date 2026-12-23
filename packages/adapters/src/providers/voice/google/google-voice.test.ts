@@ -61,3 +61,28 @@ describe("Google Gemini model listing", () => {
     ]);
   });
 });
+
+it("speaks a reply whose audio is longer than an ordinary JSON answer", async () => {
+  const pcm = Buffer.alloc(60 * 24_000 * 2, 1);
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      candidates: [
+        {
+          content: {
+            parts: [
+              { inlineData: { mimeType: "audio/L16;rate=24000", data: pcm.toString("base64") } },
+            ],
+          },
+        },
+      ],
+    }),
+  );
+
+  const clip = await new GoogleVoiceProvider().synthesize(
+    { apiKey: "test-key", text: "A long reply.", voiceId: "Aoede" },
+    context,
+  );
+
+  expect(clip.mimeType).toBe("audio/wav");
+  expect(clip.bytes.byteLength).toBeGreaterThan(pcm.byteLength);
+});

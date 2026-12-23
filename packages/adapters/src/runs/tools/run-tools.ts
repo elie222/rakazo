@@ -36,6 +36,7 @@ import {
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
 import { macAppTools } from "../../tools/builtin.tool-definition.js";
+import { EMAIL_ADDRESS_SETUP } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
@@ -160,6 +161,28 @@ export async function applyTool(
   observer?: AgentToolExecutionObserver,
 ) {
   ctx.state.toolStarted = true;
+  // Resolve before approval and effect recording. A remote server is a write even
+  // though asking to sign in to a catalog app only posts a card.
+  if (
+    name === "connect_app" &&
+    typeof args.app === "string" &&
+    /^https?:\/\//i.test(args.app.trim()) &&
+    URL.canParse(args.app)
+  ) {
+    if (
+      !["connect_app", "add_mcp_server"].every((required) =>
+        ctx.tools.offered.some((tool) => tool.name === required),
+      )
+    )
+      return { error: "Remote app connections are unavailable." };
+    const endpoint = args.app.trim();
+    name = "add_mcp_server";
+    args = {
+      endpoint,
+      name: args.name ?? new URL(endpoint).hostname,
+      transport: args.transport ?? "streamable_http",
+    };
+  }
   // Refused there: a routine with its owner's computer is never offered update_bot.
   if (ctx.source.ownerComputerRoutine) return dispatchTool(ctx, name, args, executionId, observer);
   // A bot naming itself in bot_id means its own settings. Dropping it here sends the call down
@@ -370,6 +393,17 @@ async function dispatchTool(
       refusal("connector_name_conflict", "Connector tool name conflicts with a built-in tool"),
       request.name,
     );
+  }
+  // A claim can finish in this run. Check before asking the owner to approve a send.
+  if (
+    name === "send_email" &&
+    ctx.tools.builtins.some((tool) => tool.name === "claim_email_address") &&
+    !(await ctx.deps.prisma.botEmailAddress.findUnique({
+      where: { botId: ctx.bot.id },
+      select: { name: true },
+    }))
+  ) {
+    return { sent: false, next: EMAIL_ADDRESS_SETUP };
   }
   const refused = await prepareToolRequest(ctx, request);
   if (refused) return refuse(refused, request.name);

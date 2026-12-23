@@ -1,6 +1,6 @@
 import { inSpaceOrder, reorderBotTo } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { useMemo, useRef } from "react";
 import type { MobileSpace } from "../api/mobile-types";
 import { useSave } from "../query/query";
@@ -20,14 +20,12 @@ export function useSpaceOrder({
   setSpaces,
   loadBots,
   onFailed,
-  inboxRequestId,
 }: {
   spaces: MobileSpace[];
   setSpaces: Dispatch<SetStateAction<MobileSpace[]>>;
-  loadBots: () => Promise<unknown>;
+  /** Reads the inbox after any read already on its way; true when it was applied. */
+  loadBots: () => Promise<boolean | undefined>;
   onFailed: (error: unknown) => void;
-  /** The inbox's read counter; advancing it drops a read that was already on its way. */
-  inboxRequestId: RefObject<number>;
 }) {
   const { run, pending, input } = useSave({
     // The order belongs to the account, so switching Space in the same organization keeps the
@@ -35,12 +33,9 @@ export function useSpaceOrder({
     target: ACCOUNT_SETTINGS,
     save: async (spaceIds: string[], send) => {
       await send("spaces/reorder", { spaceIds });
-      // Kept even if the reload fails. The save stays pending over the reload, so a load that was
-      // already on its way cannot bring the old order back.
-      setSpaces((current) => inSpaceOrder(current, spaceIds));
-      // A read already on its way would publish the old order; make it stale before reloading.
-      inboxRequestId.current += 1;
-      await bestEffort("reload inbox after moving a Space", loadBots());
+      // The save stays pending over the reload, so an older read that lands first is not shown.
+      const reloaded = await bestEffort("reload inbox after moving a Space", loadBots());
+      if (!reloaded) setSpaces((current) => inSpaceOrder(current, spaceIds));
     },
     onFailed,
   });

@@ -5,13 +5,18 @@ import { createRoot } from "react-dom/client";
 import type { NavigateFunction } from "react-router-dom";
 import { BrowserRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RpcClient } from "../../lib/query/rpc";
+import { createBotInSpace } from "./bots/create-bot-in-space";
 import type * as SpaceSwitch from "./space-switch";
 import { useShellNavigation } from "./use-shell-navigation";
 import { useOpenSpaceChat } from "./use-space-switch";
 
 const state = vi.hoisted(() => ({
+  create: vi.fn(),
   prime: vi.fn(),
   discard: vi.fn(),
+  seed: vi.fn(),
+  firstFrame: vi.fn(),
   select: vi.fn(),
   cached: vi.fn(),
   call: vi.fn(),
@@ -22,7 +27,9 @@ const state = vi.hoisted(() => ({
 vi.mock("../../lib/bootstrap", () => ({
   primeSpaceBootstrap: state.prime,
   discardPrimedBootstrap: state.discard,
+  seedPrimedBootstrap: state.seed,
 }));
+vi.mock("../../lib/chat/first-frame", () => ({ firstFrameThread: state.firstFrame }));
 vi.mock("../../lib/bootstrap-target", () => ({
   initialBootstrapTarget: () => ({ botId: "target" }),
 }));
@@ -33,9 +40,11 @@ vi.mock("../../lib/calls/call-session", () => ({
 vi.mock("../../lib/spaces/organizations", () => ({ leaveOrganization: async () => {} }));
 vi.mock("../../lib/query/query", () => ({
   queryClient: { getQueryData: state.cached },
+  spaceQueries: () => ({}),
   spaceSeedKey: () => [],
 }));
 vi.mock("../../lib/query/rpc", () => ({
+  rpcForSpace: () => ({ bots: { create: state.create } }),
   selectedSpaceId: () => "old-space",
   selectSpace: state.select,
 }));
@@ -44,6 +53,9 @@ vi.mock("./space-switch", async (importOriginal) => ({
   ...(await importOriginal<typeof SpaceSwitch>()),
   remountShellForSpace: state.remount,
 }));
+
+/** What the other Space answers with: the bot being opened. */
+const loaded = { bots: [{ id: "target" }] };
 
 let root: Root;
 let open: ReturnType<typeof useOpenSpaceChat>;
@@ -90,7 +102,9 @@ beforeEach(() => {
   navigate = vi.fn();
   live = () => false;
   ended = [];
-  state.prime.mockImplementation(() => new Promise<void>((resolve) => pending.push(resolve)));
+  state.prime.mockImplementation(
+    () => new Promise((resolve) => pending.push(() => resolve(loaded))),
+  );
   state.cached.mockReturnValue(undefined);
   state.call.mockReturnValue(null);
   state.leavingSession.mockReturnValue(false);
@@ -105,29 +119,117 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+let shell: ReturnType<typeof useShellNavigation>;
+function renderNavigation() {
+  let redirect!: ReturnType<typeof useShellNavigation>["redirectKeepingOverlay"];
+  function NavigationHarness() {
+    const navigation = useShellNavigation();
+    shell = navigation;
+    redirect = navigation.redirectKeepingOverlay;
+    open = useOpenSpaceChat({
+      ...navigation,
+      bootstrapSpaceId: "old-space",
+      userId: "user",
+      closeMobileSidebar: () => {},
+      beginSpaceSwitch,
+    });
+    return null;
+  }
+  act(() =>
+    root.render(
+      <BrowserRouter>
+        <NavigationHarness />
+      </BrowserRouter>,
+    ),
+  );
+  return redirect;
+}
+
+describe("creation during navigation", () => {
+  it.each(["navigate", "popstate", "unmount", "pending switch"])(
+    "respects %s before creation resolves",
+    async (move) => {
+      renderNavigation();
+      state.create.mockResolvedValue({ id: "created" });
+      const startFocusPrompt = vi.fn(async () => {});
+      const creating = createBotInSpace(
+        {
+          name: "Example",
+          color: "blue",
+          ...(move === "popstate" || move === "unmount" ? { spaceId: "other" } : {}),
+        },
+        { bots: { create: state.create } } as unknown as RpcClient,
+        {
+          navigationRevision: shell.navigationRevision,
+          openSpaceChat: open,
+          openCreatedBot: (bot) => shell.navigate(`/app/${bot.id}`),
+          startFocusPrompt,
+          closeDialog: () => {},
+          refreshBots: async () => {},
+        },
+      );
+      act(() => {
+        if (move === "pending switch") open("new-space", "/app/newer");
+        if (move === "navigate") shell.navigate("/app/newer");
+        if (move === "popstate") {
+          window.history.replaceState({ idx: 1 }, "", "/app/newer");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        }
+        if (move === "unmount") root.render(null);
+      });
+      await act(async () => {
+        await creating;
+      });
+      if (move === "pending switch") {
+        expect(window.location.pathname).toBe("/app/old");
+        await ready();
+        act(() => expect(commits[0]!()).toBe(true));
+      } else {
+        expect(state.prime).not.toHaveBeenCalled();
+      }
+      if (move !== "unmount") expect(window.location.pathname).toBe("/app/newer");
+      expect(startFocusPrompt).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("pending space switches", () => {
+  it.each([
+    { chat: "that can be drawn at once", thread: {}, path: "/app/target", complete: true },
+    { chat: "that still has to load", thread: undefined, path: "/app/target", complete: false },
+    { chat: "opened at a message", thread: {}, path: "/app/target?m=m1", complete: false },
+  ])("holds the old screen only for a chat $chat", async ({ thread, path, complete }) => {
+    state.firstFrame.mockReturnValue(thread);
+    act(() => open("new-space", path));
+    await ready();
+    expect(state.remount).toHaveBeenCalledWith(expect.any(Function), complete);
+    expect(state.seed).toHaveBeenCalledTimes(complete ? 1 : 0);
+  });
+
+  it("abandons a pending reload after a newer navigation", async () => {
+    state.call.mockReturnValue({});
+    state.select.mockReturnValue(false);
+    await act(async () => {
+      open("new-space", "/app/new");
+      navigationRevision.current++;
+    });
+    expect(state.select).not.toHaveBeenCalled();
+  });
+
+  it("keeps one history entry when resolving a calendar return in another space", async () => {
+    const path = "/app/target?meeting-calendar=1";
+    window.history.replaceState({ idx: 1 }, "", path);
+    renderNavigation();
+    act(() => open("new-space", path));
+    await ready();
+    act(() => expect(commits[0]!()).toBe(true));
+    expect(window.location.search).toBe("?meeting-calendar=1");
+    expect(window.history.state.idx).toBe(1);
+  });
+
   it("keeps a switch when an empty space automatically redirects to the same route", async () => {
     window.history.replaceState({ idx: 0 }, "", "/app");
-    let redirect!: ReturnType<typeof useShellNavigation>["redirectKeepingOverlay"];
-    function NavigationHarness() {
-      const navigation = useShellNavigation();
-      redirect = navigation.redirectKeepingOverlay;
-      open = useOpenSpaceChat({
-        ...navigation,
-        bootstrapSpaceId: "old-space",
-        userId: "user",
-        closeMobileSidebar: () => {},
-        beginSpaceSwitch,
-      });
-      return null;
-    }
-    act(() =>
-      root.render(
-        <BrowserRouter>
-          <NavigationHarness />
-        </BrowserRouter>,
-      ),
-    );
+    const redirect = renderNavigation();
     act(() => open("new-space", "/app/new"));
     act(() => redirect("/app"));
     await ready();

@@ -1,4 +1,5 @@
 import type { ProductEvent } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   newLogoAvatarActivitySource,
@@ -25,6 +26,34 @@ const tool = {
   createdAt: "2026-10-01T00:00:00Z",
 } as ProductEvent;
 afterEach(() => webLogoAvatarActivity.clear());
+
+it.each(["resolve", "reject", "read"])(
+  "preserves replacement activity after late %s from an aborted feed",
+  async (outcome) => {
+    const abort = new AbortController();
+    const gate = deferred<ProductEvent[]>();
+    const opening = openLogoAvatarActivityFeed("chat", snapshot, 10, abort.signal, async () => {
+      if (outcome !== "read") await gate.promise;
+      if (outcome === "reject") throw new Error("offline");
+      return (async function* () {
+        yield* await gate.promise;
+      })();
+    });
+    const pending = outcome === "read" ? (await opening)[Symbol.asyncIterator]().next() : opening;
+    abort.abort();
+    const replacement = new AbortController();
+    await openLogoAvatarActivityFeed("chat", snapshot, 10, replacement.signal, async () =>
+      (async function* () {})(),
+    );
+    webLogoAvatarActivity.apply("chat", tool);
+    gate.resolve([]);
+    if (outcome === "reject") await expect(pending).rejects.toThrow("offline");
+    else await pending;
+    expect(webLogoAvatarActivity.getActivity("bot-a")).toBe("reading");
+    replacement.abort();
+    expect(webLogoAvatarActivity.getActivity("bot-a")).toBe("idle");
+  },
+);
 
 it("hydrates honest generic work and clears exact activity when a feed ends", async () => {
   const abort = new AbortController();
@@ -86,4 +115,18 @@ it("does not hydrate or connect when the signal is already aborted", async () =>
   await openLogoAvatarActivityFeed("chat", snapshot, 10, abort.signal, connect);
   expect(connect).not.toHaveBeenCalled();
   expect(webLogoAvatarActivity.getActivity("bot-a", "idle")).toBe("idle");
+});
+
+it("skips connection and releases activity when a hydration listener aborts", async () => {
+  const abort = new AbortController();
+  const unsubscribe = webLogoAvatarActivity.subscribe(() => abort.abort());
+  const connect = vi.fn(async () => (async function* () {})());
+  try {
+    const opening = openLogoAvatarActivityFeed("chat", snapshot, 10, abort.signal, connect);
+    expect(webLogoAvatarActivity.getActivity("bot-a")).toBe("idle");
+    expect(connect).not.toHaveBeenCalled();
+    await opening;
+  } finally {
+    unsubscribe();
+  }
 });

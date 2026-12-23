@@ -1,5 +1,9 @@
+import { rect } from "@observablehq/plot";
+import { chartStyle } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
+import { useMemo } from "react";
 import { useWords } from "../labels.js";
+import { indexedMarks, PlotLayer } from "./plot-layer.js";
 import type { Formatter } from "./shared.js";
 import {
   axisGutter,
@@ -20,22 +24,28 @@ import {
 } from "./shared.js";
 import { EmptyChart } from "./status.js";
 
-/** A rounded-top column path; `round` is the corner radius, `flat` keeps the bottom square. */
-function columnPath(
-  x: number,
-  top: number,
-  width: number,
-  bottom: number,
-  round: number,
-  flat = true,
-) {
-  const r = Math.max(0, Math.min(round, width / 2, (bottom - top) / 2));
-  const b = flat ? 0 : r;
-  return (
-    `M${x + r} ${top}H${x + width - r}A${r} ${r} 0 0 1 ${x + width} ${top + r}` +
-    `V${bottom - b}A${b} ${b} 0 0 1 ${x + width - b} ${bottom}H${x + b}` +
-    `A${b} ${b} 0 0 1 ${x} ${bottom - b}V${top + r}A${r} ${r} 0 0 1 ${x + r} ${top}Z`
-  );
+type Column = {
+  x1: number;
+  x2: number;
+  y1: number;
+  y2: number;
+  fill: string;
+  index: number;
+  comparison?: boolean;
+};
+
+function columnMark(columns: Column[], stacked = false) {
+  return rect(columns, {
+    x1: "x1",
+    x2: "x2",
+    y1: "y1",
+    y2: "y2",
+    fill: "fill",
+    ry1: stacked ? 2 : chartStyle.columnRadius,
+    ry2: stacked ? 2 : 0,
+    className: "rk-column",
+    render: indexedMarks(columns),
+  });
 }
 
 type ColumnPoint = { label?: ReactNode; value: number; display?: ReactNode };
@@ -60,7 +70,7 @@ export function Columns({
       ? Math.min(shown.length - 1, Math.max(0, Math.floor(x / (slot + gap))))
       : null,
   );
-  if (shown.length === 0) return <EmptyChart />;
+
   const values = shown.map((point) => point.value);
   const max = Math.max(0, ...values);
   const chosen = emphasis === undefined ? values.indexOf(max) : emphasis;
@@ -72,6 +82,25 @@ export function Columns({
   const valueRoom = slot >= Math.max(...shown.map((p) => textWidth(text(p.display ?? p.value))));
   const center = (index: number) => index * (slot + gap) + slot / 2;
   const heightOf = (v: number) => (max > 0 && v > 0 ? (v / max) * tallest : 0);
+  const layers = useMemo(() => {
+    const columns = shown.flatMap((point, index) => {
+      const h = heightOf(point.value);
+      if (h <= 0) return [];
+      const x1 = center(index) - column / 2;
+      return [
+        {
+          index,
+          x1,
+          x2: x1 + column,
+          y1: baseline - h,
+          y2: baseline,
+          fill: chosen === "none" || chosen === index ? "var(--rk-c1)" : "var(--rk-rest)",
+        },
+      ];
+    });
+    return [columnMark(columns)];
+  }, [width, points, emphasis]);
+  if (shown.length === 0) return <EmptyChart />;
   const active = hover.active;
   return (
     <div className="rk-chart rk-frame" ref={ref}>
@@ -98,6 +127,7 @@ export function Columns({
               </text>
             </>
           ) : null}
+          <PlotLayer width={width} height={PLOT.height} marks={layers} active={active} />
           {shown.map((point, index) => {
             const inked = chosen === "none" || chosen === index;
             const height = heightOf(point.value);
@@ -108,15 +138,6 @@ export function Columns({
                 data-emphasis={inked || undefined}
                 data-dim={active !== null && active !== index ? true : undefined}
               >
-                {height > 0 ? (
-                  <path
-                    className="rk-column"
-                    d={columnPath(center(index) - column / 2, top, column, baseline, 6)}
-                    style={{
-                      fill: inked ? "var(--rk-c1)" : "var(--rk-rest)",
-                    }}
-                  />
-                ) : null}
                 {valueRoom || inked ? (
                   <text
                     className="rk-column-value"
@@ -217,7 +238,7 @@ export function ColumnSeries({
   const hover = useActive(count, (x) =>
     x < left || x > right ? null : Math.min(count - 1, Math.floor((x - left) / slot)),
   );
-  if (rows.length === 0 || count === 0 || !totals.some((total) => total > 0)) return <EmptyChart />;
+
   const top = PLOT.top;
   const baseline = PLOT.height - PLOT.bottom;
   const y = (v: number) =>
@@ -231,12 +252,39 @@ export function ColumnSeries({
     : Math.min(slot * 0.62, rows.length * 28 + (rows.length - 1) * gap);
   const bar = stacked ? group : (group - gap * (rows.length - 1)) / rows.length;
   const labelWidth = Math.max(...names.map((name) => textWidth(text(name)) + 8), 1);
-  const labelled = new Set(thinLabels(count, right - left, Math.max(labelWidth, slot), 40));
+  const labelled = thinLabels(count, right - left, Math.max(labelWidth, slot), 40);
   const active = hover.active;
   let hues = 0;
   const colors = rows.map((item) =>
     item.comparison === true ? "var(--rk-other)" : seriesColor(hues++),
   );
+  const layers = useMemo(() => {
+    const columns: Column[] = [];
+    for (let index = 0; index < count; index++) {
+      const start = left + index * slot + (slot - group) / 2;
+      let sum = 0;
+      rows.forEach((item, i) => {
+        const v = value(item, index);
+        if (v <= 0) return;
+        const x1 = stacked ? start : start + i * (bar + gap);
+        const y2 = y(sum) - (sum > 0 ? gap : 0);
+        const y1 = y(sum + v);
+        if (stacked) sum += v;
+        if (stacked && y2 - y1 < 0.5) return;
+        columns.push({
+          index,
+          x1,
+          x2: x1 + bar,
+          y1,
+          y2,
+          fill: colors[i]!,
+          comparison: item.comparison === true,
+        });
+      });
+    }
+    return [columnMark(columns, stacked)];
+  }, [series, count, stacked, left, width, scale.low, scale.high]);
+  if (rows.length === 0 || count === 0 || !totals.some((total) => total > 0)) return <EmptyChart />;
   const description = describe(
     Array.from(
       { length: count },
@@ -266,54 +314,19 @@ export function ColumnSeries({
         >
           <title>{description}</title>
           <ValueGrid ticks={scale.ticks} y={y} left={left} right={right} label={label} />
-          {Array.from({ length: count }, (_, index) => {
-            const start = left + index * slot + (slot - group) / 2;
-            let sum = 0;
-            return (
-              <g key={index} data-dim={active !== null && active !== index ? true : undefined}>
-                {rows.map((item, seriesIndex) => {
-                  const v = value(item, index);
-                  if (v <= 0) return null;
-                  const comparison = item.comparison === true;
-                  const style = {
-                    fill: colors[seriesIndex]!,
-                  };
-                  if (stacked) {
-                    const bottom = y(sum) - (sum > 0 ? gap : 0);
-                    sum += v;
-                    const topEdge = y(sum);
-                    if (bottom - topEdge < 0.5) return null;
-                    return (
-                      <path
-                        key={seriesIndex}
-                        d={columnPath(start, topEdge, bar, bottom, 2, bottom >= baseline)}
-                        data-comparison={comparison || undefined}
-                        style={style}
-                      />
-                    );
-                  }
-                  return (
-                    <path
-                      key={seriesIndex}
-                      d={columnPath(start + seriesIndex * (bar + gap), y(v), bar, baseline, 6)}
-                      data-comparison={comparison || undefined}
-                      style={style}
-                    />
-                  );
-                })}
-                {labelled.has(index) ? (
-                  <text
-                    className="rk-tick"
-                    x={left + index * slot + slot / 2}
-                    y={PLOT.height - 4}
-                    textAnchor="middle"
-                  >
-                    {names[index]}
-                  </text>
-                ) : null}
-              </g>
-            );
-          })}
+          <PlotLayer width={width} height={PLOT.height} marks={layers} active={active} />
+          {labelled.map((index) => (
+            <text
+              key={index}
+              data-dim={active !== null && active !== index ? true : undefined}
+              className="rk-tick"
+              x={left + index * slot + slot / 2}
+              y={PLOT.height - 4}
+              textAnchor="middle"
+            >
+              {names[index]}
+            </text>
+          ))}
           {referenceValue !== undefined ? (
             <ReferenceLine
               y={y(referenceValue)}

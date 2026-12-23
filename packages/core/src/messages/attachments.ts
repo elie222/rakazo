@@ -471,8 +471,11 @@ export function matchesArtifactDateFilter(
 ): boolean {
   if (filter === "all") return true;
   if (filter === "today") return dayNumber(made) === dayNumber(today);
-  if (filter === "week")
-    return dayNumber(made) >= dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+  if (filter === "week") {
+    const first = dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+    const day = dayNumber(made);
+    return day >= first && day < first + 7;
+  }
   return made.year === today.year && made.month === today.month;
 }
 

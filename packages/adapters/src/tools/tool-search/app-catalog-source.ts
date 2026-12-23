@@ -45,13 +45,11 @@ export function appCatalogSource(
           ? { ...entry, connected: true }
           : entry,
       );
-    const extra = fallbackEntries
-      ? ((await bestEffort("mcp preset catalog", fallbackEntries())) ?? [])
-      : [];
-    const entries = appendPresetsOutsideCatalog(managedEntries, extra).filter((entry) =>
+    const extra = fallbackEntries ? await bestEffort("mcp preset catalog", fallbackEntries()) : [];
+    const entries = appendPresetsOutsideCatalog(managedEntries, extra ?? []).filter((entry) =>
       connectable(entry.slug),
     );
-    return { entries, incomplete: results.includes(undefined) };
+    return { entries, incomplete: extra === undefined || results.includes(undefined) };
   };
   return {
     label: "apps",

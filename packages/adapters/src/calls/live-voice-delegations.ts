@@ -1,47 +1,26 @@
-import { isFarewell, splitSentences } from "@rakazo/core";
-import { LIVE_VOICE_DELEGATION_REPLIES, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
-import type { LiveVoiceRunOutcome } from "./live-voice-run.js";
+import { announcesHangUp, isFarewell } from "@rakazo/core";
+import { LIVE_VOICE_DELEGATION_REPLIES } from "./live-voice.prompt.js";
 
 const MAX_PENDING_BYTES = 64 * 1024;
 const MAX_PENDING_LINES = 256;
 
-/** One result has to fit the 500 tokens the model takes at once, in any language. */
-const MAX_SPOKEN_CHARS = 1_000;
-/** After a goodbye the caller has this long to go on before the call ends. */
+/** After a goodbye the model has this long to answer it before the call ends. */
 const GOODBYE_TIMEOUT_MS = 5_000;
-
-interface SentWords {
-  runId: string;
-  messageId: string;
-}
 
 interface LiveVoiceDelegationHost {
   /** Adds a line to the chat. Lines and sent words land in the order they were given. */
   record(speaker: "user" | "bot", text: string): void;
-  /** Sends the caller's words to the bot, or returns null when the call has to end instead. */
-  send(words: string): Promise<SentWords | null>;
-  follow(
-    sent: SentWords,
-    signal: AbortSignal,
-    pastNeedsUser: boolean,
-  ): Promise<LiveVoiceRunOutcome>;
+  /** Sends the caller's words to the bot and follows its work on them. */
+  send(callId: string, words: string): Promise<void>;
+  /** Whether any of the bot's work for this call is still under way. */
+  underWay(): boolean;
   /** Answers a delegation; without `speak` the model takes it in silently. */
   answer(callId: string, text: string, speak: boolean): void;
-  /** The bot is working while nobody speaks. */
-  working(): void;
+  /** The caller waits for the bot while nobody speaks. */
+  waiting(): void;
   hangUp(error?: string): void;
-}
-
-/** The bot's answer as plain sentences that fit one spoken result. */
-function spokenAnswer(text: string): string {
-  let spoken = "";
-  for (const sentence of splitSentences(text)) {
-    if (spoken.length + sentence.length > MAX_SPOKEN_CHARS) {
-      return `${spoken || sentence.slice(0, MAX_SPOKEN_CHARS)} ${LIVE_VOICE_DELEGATION_REPLIES.restInChat}`;
-    }
-    spoken = spoken ? `${spoken} ${sentence}` : sentence;
-  }
-  return spoken || LIVE_VOICE_TOOL_REPLIES.done;
+  /** Hangs up once the model has been heard out, if `stillTrue` then. */
+  hangUpAfterWords(stillTrue: () => boolean): void;
 }
 
 /**
@@ -54,36 +33,46 @@ export class LiveVoiceDelegations {
   private unrecorded: string[] = [];
   /** What the model answered to those words, held back with them until it is clear who answers. */
   private reply: string[] = [];
+  /** Whether the model said something of its own since the bot last got the caller's words. */
+  acknowledged = false;
+  saidGoodbye = false;
   private pendingBytes = 0;
-  private working = 0;
-  private readonly followed = new Map<string, AbortController>();
   private goodbye: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(
-    private readonly host: LiveVoiceDelegationHost,
-    private readonly callEnded: AbortSignal,
-  ) {}
+  constructor(private readonly host: LiveVoiceDelegationHost) {}
 
   /** The caller goes on talking, so an earlier goodbye no longer ends the call. */
   speaking(): void {
     clearTimeout(this.goodbye);
     this.goodbye = undefined;
+    this.saidGoodbye = false;
   }
 
   heard(text: string): void {
     if (this.reply.length) this.flush();
     if (!this.hold(this.unrecorded, text)) return;
-    if (!isFarewell(text) || this.goodbye) return;
-    this.goodbye = setTimeout(() => this.host.hangUp(), GOODBYE_TIMEOUT_MS);
+    if (isFarewell(text)) this.sayingGoodbye();
   }
 
   /** `relayed` lines read out an answer the bot has already written in the chat. */
   said(text: string, relayed: boolean): void {
-    if ((!relayed || this.goodbye) && !this.hold(this.reply, text)) return;
+    if (!relayed) this.acknowledged = true;
+    // The model often says this without handing it over. Work under way ends the call itself.
+    if (!relayed && announcesHangUp(text)) {
+      this.saidGoodbye = true;
+      if (!this.host.underWay()) this.sayingGoodbye();
+    }
+    const { goodbye } = this;
+    if ((!relayed || goodbye) && !this.hold(this.reply, text)) return;
     // An acknowledgement can precede a handoff by any amount. Until the next turn,
     // only the live transcript should show words that send() might still write.
-    if (this.goodbye || !this.unrecorded.length) this.flush();
-    if (this.working && !this.goodbye) this.host.working();
+    if (goodbye || !this.unrecorded.length) this.flush();
+    if (goodbye) this.host.hangUpAfterWords(() => this.goodbye === goodbye);
+    else this.host.waiting();
+  }
+
+  private sayingGoodbye(): void {
+    this.goodbye ??= setTimeout(() => this.host.hangUp(), GOODBYE_TIMEOUT_MS);
   }
 
   /** End an oversized turn intact. Sending only its tail could change the caller's request. */
@@ -124,60 +113,12 @@ export class LiveVoiceDelegations {
     this.unrecorded = [];
     if (!words) {
       const { alreadyWorking, nothingToHandOver } = LIVE_VOICE_DELEGATION_REPLIES;
-      this.host.answer(callId, this.working ? alreadyWorking : nothingToHandOver, false);
+      this.host.answer(callId, this.host.underWay() ? alreadyWorking : nothingToHandOver, false);
       return;
     }
-    this.working += 1;
-    this.host.working();
-    try {
-      const work = this.work(callId, words);
-      this.flush();
-      await work;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not reach the bot.";
-      this.host.answer(callId, LIVE_VOICE_TOOL_REPLIES.handoffFailed(message), true);
-    } finally {
-      this.working -= 1;
-    }
-  }
-
-  private async work(callId: string, words: string): Promise<void> {
-    const sent = await this.host.send(words);
-    if (!sent) return;
-    // Words said during the work join the same run, which answers them together: one result.
-    this.followed.get(sent.runId)?.abort();
-    const replaced = new AbortController();
-    this.followed.set(sent.runId, replaced);
-    const signal = AbortSignal.any([replaced.signal, this.callEnded]);
-    try {
-      let outcome = await this.host.follow(sent, signal, false);
-      if (outcome.kind === "needs_user") {
-        this.host.answer(callId, LIVE_VOICE_TOOL_REPLIES.needsApproval, true);
-        outcome = await this.host.follow(sent, signal, true);
-        // Saying it once is enough; the approval stays on screen.
-        if (outcome.kind === "timeout") return;
-      }
-      if (this.callEnded.aborted) return;
-      if (outcome.kind === "aborted") {
-        this.host.answer(callId, LIVE_VOICE_DELEGATION_REPLIES.alreadyWorking, false);
-        return;
-      }
-      this.host.answer(callId, outcomeText(outcome), true);
-    } finally {
-      if (this.followed.get(sent.runId) === replaced) this.followed.delete(sent.runId);
-    }
-  }
-}
-
-function outcomeText(outcome: LiveVoiceRunOutcome): string {
-  switch (outcome.kind) {
-    case "answer":
-      return LIVE_VOICE_DELEGATION_REPLIES.result(spokenAnswer(outcome.text));
-    case "failed":
-      return LIVE_VOICE_TOOL_REPLIES.actionFailed;
-    case "unreachable":
-      return LIVE_VOICE_TOOL_REPLIES.sentToChat;
-    default:
-      return LIVE_VOICE_TOOL_REPLIES.stillWorking;
+    this.acknowledged = false;
+    const sent = this.host.send(callId, words);
+    this.flush();
+    await sent;
   }
 }

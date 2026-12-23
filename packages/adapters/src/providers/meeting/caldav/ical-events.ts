@@ -13,6 +13,7 @@ export interface ICalOccurrence {
   meetingUrl: string | null;
   cancelled: boolean;
   declined: boolean;
+  participantEmails: string[];
 }
 
 interface ICalWindow {
@@ -144,6 +145,10 @@ function occurrence(
     meetingUrl: findMeetingUrl(component, matches),
     cancelled: status === "CANCELLED",
     declined: declinedBy(component, emails),
+    participantEmails: [
+      textValue(component, "organizer"),
+      ...component.getAllProperties("attendee").map((property) => property.getFirstValue()),
+    ].map((value) => (typeof value === "string" && /^mailto:/iu.test(value) ? value.slice(7) : "")),
   };
 }
 
@@ -254,6 +259,9 @@ export function expandCalendarObject(
 
       const stopAfter = window.through.getTime() + MOVED_OCCURRENCE_MARGIN_MS;
       const earliest = window.from.getTime() - MOVED_OCCURRENCE_MARGIN_MS;
+      // ical.js drops unresolved TZIDs when cloning the series start for generated slots.
+      const tzid = master.getFirstProperty("dtstart")?.getParameter("tzid");
+      const seriesZone = typeof tzid === "string" ? tzid : window.timeZone;
       const iterator = event.iterator(hourlyStart(event, earliest));
       // A moved occurrence is kept by where it now starts, so overrides whose original slot the
       // scan below skips are read on their own.
@@ -262,7 +270,7 @@ export function expandCalendarObject(
         budget.remaining--;
         const next = iterator.next();
         if (!next) break;
-        const original = toUtc(next, window.timeZone).getTime();
+        const original = toUtc(next, seriesZone).getTime();
         if (original > stopAfter) break;
         if (original < earliest) continue;
         scannedSlots.add(original);
@@ -275,7 +283,7 @@ export function expandCalendarObject(
           true,
           matches,
           emails,
-          window.timeZone,
+          seriesZone,
         );
         if (inWindow(found)) results.push(found);
       }

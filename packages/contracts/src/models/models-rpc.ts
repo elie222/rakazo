@@ -145,7 +145,12 @@ export const modelsRpc = {
           apiProtocol: ModelApiProtocolSchema.optional(),
         }),
       )
-      .output(z.object({ models: z.array(z.string()) })),
+      .output(
+        z.object({
+          models: z.array(z.string()),
+          modelLabels: ModelCredentialSchema.shape.modelLabels,
+        }),
+      ),
     probeCatalog: oc
       .input(
         z.object({

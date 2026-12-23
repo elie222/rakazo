@@ -40,18 +40,17 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
     }),
     refetchOnWindowFocus: "always",
   });
-  const subscribe = queries.notifications.subscribe.call;
-  const { refetch } = asks;
-  useEffect(
-    () =>
-      followStream(
-        (signal) => subscribe(undefined, { signal }),
-        (frame) => {
-          if (frame.type === "runs") void refetch();
-        },
-      ),
-    [subscribe, refetch],
-  );
+  const { refetch, isPending } = asks;
+  useEffect(() => {
+    // Each stream opens with a runs signal. During the first read, refetch would join it.
+    if (isPending) return;
+    return followStream(
+      (signal) => queries.notifications.subscribe.call(undefined, { signal }),
+      (frame) => {
+        if (frame.type === "runs") void refetch();
+      },
+    );
+  }, [queries, refetch, isPending]);
   const answer = async (
     message: ThreadMessage,
     input: { answer: string; fields?: LoginFieldInput[]; remember?: false; dismiss?: true },

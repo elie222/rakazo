@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "packageManager": "pnpm@12.18.0",
   "engines": {
-    "node": "^24.24.0 || >=26.15.0"
+    "node": "^24.24.0 || >=26.15.1"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -15,7 +15,8 @@
     "verify:web": "node scripts/verify-web.mjs",
     "build": "turbo build",
     "check": "turbo check",
-    "lint": "biome check .",
+    "lint": "biome check . && node scripts/checks/client-duplicates.mjs",
+    "duplicates": "node scripts/checks/client-duplicates.mjs",
     "checks": "node --test scripts/checks/*.test.mjs",
     "format": "biome check --write .",
     "db:generate": "pnpm --filter @rakazo/db generate",
@@ -52,16 +53,17 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
-    "@lingui/cli": "6.12.0",
-    "@lingui/conf": "6.12.0",
-    "@lingui/format-po": "6.12.0",
-    "@lingui/vite-plugin": "6.12.0",
+    "@lingui/cli": "6.13.0",
+    "@lingui/conf": "6.13.0",
+    "@lingui/format-po": "6.13.0",
+    "@lingui/vite-plugin": "6.13.0",
     "@types/node": "24.19.2",
     "cross-env": "10.1.0",
     "esbuild": "0.28.2",
+    "jscpd": "5.4.4",
     "tsrs": "7.1.0-beta.tsrs4",
     "tsx": "4.23.16",
-    "turbo": "2.11.14",
+    "turbo": "2.11.16",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }

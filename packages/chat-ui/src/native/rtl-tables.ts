@@ -2,7 +2,8 @@ import { containsRtlLetter, tableTextDirection } from "../text-direction";
 
 const DELIMITER_CELL = /^:?-{1,}:?$/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
-const BLOCKQUOTE_PREFIX = /^( {0,3}(?:> ?)+)/;
+// Each nested marker allows three spaces of indentation after the optional quote space.
+const BLOCKQUOTE_PREFIX = /^( {0,3}>(?: {0,4}>)* ?)/;
 const BLOCK_INTERRUPT = /^ {0,3}(?:#{1,6}(?:\s|$)|[-*+]\s|\d+[.)]\s)/;
 
 function isThematicBreak(content: string): boolean {
@@ -18,13 +19,17 @@ function isThematicBreak(content: string): boolean {
   return count >= 3;
 }
 
-type FenceState = { char: "`" | "~"; length: number; prefix: string };
+type FenceState = { char: "`" | "~"; length: number; depth: number };
 
 function splitPrefix(line: string): { prefix: string; content: string } {
   const match = BLOCKQUOTE_PREFIX.exec(line);
   if (!match) return { prefix: "", content: line };
   const prefix = match[1] ?? "";
   return { prefix, content: line.slice(prefix.length) };
+}
+
+function quoteDepth(prefix: string): number {
+  return prefix.split(">").length - 1;
 }
 
 function isClosingFence(content: string, fence: FenceState): boolean {
@@ -42,7 +47,7 @@ function openFence(prefix: string, content: string): FenceState | null {
   const char = run[0] as "`" | "~";
   // Backtick info strings cannot contain backticks in CommonMark.
   if (char === "`" && content.slice(match[0].length).includes("`")) return null;
-  return { char, length: run.length, prefix };
+  return { char, length: run.length, depth: quoteDepth(prefix) };
 }
 
 /**
@@ -185,9 +190,11 @@ export function reorderRtlTables(markdown: string, nativeLayoutRtl: boolean): st
     const line = lines[i]!;
     const { prefix, content } = splitPrefix(line);
 
+    // A quoted fence ends with its container. Spaces after quote markers are optional.
+    if (fence && quoteDepth(prefix) < fence.depth) fence = null;
     if (fence) {
       output.push(line);
-      if (prefix === fence.prefix && isClosingFence(content, fence)) {
+      if (quoteDepth(prefix) === fence.depth && isClosingFence(content, fence)) {
         fence = null;
       }
       i += 1;

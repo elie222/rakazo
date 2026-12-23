@@ -6,9 +6,13 @@ stored files all keep working. It is an operator tool for moving a team between 
 the operators of both control. To move only your own account, use
 [Settings → Export data](self-host-backups.md#moving-an-account-between-installs) instead.
 
-Both installs must run the same release, and each must use object storage if the Spaces have
-files (run [`shared-storage artifacts`](self-host-storage.md#shared-storage-migration) and
-[`home-storage migrate`](self-host-storage.md#moving-existing-homes) on the source first if they still live on disk).
+Both installs must run the same release. For a real move with stored files, each install
+needs its own [object storage](self-host-storage.md#bot-homes-in-object-storage). Configuring a bucket does not
+move existing files. On the source, follow the instructions for
+[`shared-storage artifacts`](self-host-storage.md#shared-storage-migration) for local artifacts and
+[`home-storage migrate`](self-host-storage.md#moving-existing-homes) for local bot homes.
+These migrations apply to the whole install, not just the selected Spaces.
+
 The source's `ENCRYPTION_KEY`, `BETTER_AUTH_SECRET` and master keys never leave it. The
 destination's keys reach the source's export process, in memory only, so run it only between
 installs you operate.
@@ -80,6 +84,13 @@ ssh destination 'cd /path/to/rakazo && ./space-transfer verify <space-id> <space
 ```
 
 ## Practice run
+
+A rehearsal can read local artifacts, page images and bot homes directly from the source's
+data directory. Mount the same volumes as the API. The export encrypts these files for the
+practice install without changing the source. It uses the usual home archive limits and exclusions.
+Keep local files still for a consistent copy. A read failure stops the export, so discard any
+partial bundle. The practice install needs object storage to save files, but
+`import --rehearsal --dry-run` can check the bundle without a bucket.
 
 Before the real move, rehearse on real data without pausing anything: `export --rehearsal`
 skips the check for working runs and leaves the receipt out, so `delete-source` can never act

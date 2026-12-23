@@ -1,9 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ORPCError } from "@orpc/client";
 import type { BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
 import {
   billingPortalOffered,
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
   ModelCreditAmountSchema,
+  offeredCreditAmounts,
   SELF_HOST_URL,
 } from "@rakazo/contracts";
 import { formatBillingAmount, formatMonthlyPrice } from "@rakazo/i18n/billing";
@@ -100,12 +102,14 @@ function MonthlyPrice({ cents }: { cents: number }) {
 export function CreditChoice({
   status,
   client,
+  openBilling = (url) => window.location.assign(url),
   dismissible = false,
   initialTier = "standard",
   initialInterval = "year",
 }: {
   status: BillingStatus;
   client: RpcClient;
+  openBilling?: (url: string) => void;
   dismissible?: boolean;
   initialTier?: ByokTier;
   initialInterval?: ByokInterval;
@@ -137,8 +141,9 @@ export function CreditChoice({
       closed.current = true;
     };
   }, []);
+  const target = desktopBridge() ? { client: "desktop" as const } : undefined;
   function go(url: string) {
-    if (!closed.current) window.location.assign(url);
+    if (!closed.current) openBilling(url);
   }
   // Reported once, as first shown, and only when required: opened from the app it is not a
   // first plan choice.
@@ -156,21 +161,35 @@ export function CreditChoice({
   }, []);
   async function choose(ownKey: boolean) {
     setPending(true);
-    const terms = { interval, ...(offer ? { tier } : {}) };
+    const terms = { ...target, interval, ...(offer ? { tier } : {}) };
     try {
       if (ownKey && status.byokFreeUntil) {
         go((await client.billing.checkout(terms)).url);
       } else if (ownKey) {
         const { url } = await client.billing.selectFunding({ funding: "byok", ...terms });
-        go(url ?? "/onboarding");
+        if (url) go(url);
+        else if (!closed.current) window.location.assign("/onboarding");
       } else {
         const { url } = await client.billing.purchaseCredits({
+          ...target,
           amountCents: amount,
           monthly: true,
         });
         go(url);
       }
-    } catch {
+    } catch (error) {
+      // A second attempt can discover that the first checkout already completed.
+      if (!dismissible && error instanceof ORPCError && error.code === "CONFLICT") {
+        const current = await bestEffort(
+          "check access after a checkout conflict",
+          client.billing.refresh(),
+        );
+        if (closed.current) return;
+        if (current?.access) {
+          window.location.assign("/onboarding");
+          return;
+        }
+      }
       toast.error(t`Could not open billing`);
     } finally {
       // Desktop opens the URL in the system browser and this page stays, so re-enable.
@@ -180,7 +199,7 @@ export function CreditChoice({
   async function openPortal() {
     setPending(true);
     try {
-      go((await client.billing.portal()).url);
+      go((await client.billing.portal(target)).url);
     } catch {
       toast.error(t`Could not open billing`);
     } finally {
@@ -287,6 +306,7 @@ export function CreditChoice({
           price={
             <CreditAmountSelect
               monthly
+              offered={offeredCreditAmounts(status)}
               value={amount}
               onChange={(next) => setAmount(ModelCreditAmountSchema.parse(next))}
             />

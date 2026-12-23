@@ -1,22 +1,33 @@
 import type { RealtimeVoiceSessionRequest } from "@rakazo/adapter-kit";
+import { isLoud } from "../../../voice/pcm-loudness.js";
 import { hasWords, LiveTranscript } from "./live-transcript.js";
 
-/** RMS of a PCM16 chunk above which the model is speaking; its stream never pauses. */
-const LOUD = 250;
 /** Keeps the pauses inside a sentence. */
 const HANGOVER_MS = 400;
 /** The caller's last words can be transcribed just after the delegation they caused. */
 const LATE_WORDS_MS = 250;
 const MISSING_WORDS_MS = 1_000;
 const CLOSE_GRACE_MS = 3_000;
+/** Longer pieces are refused: by bytes on a ChatGPT sign-in, by tokens, never more, with a key. */
+const MAX_TEXT_BYTES = 500;
 
-/** Whether a chunk of PCM16 holds speech rather than silence or faint noise. */
-export function isLoud(pcm: Buffer): boolean {
-  const samples = pcm.length >> 1;
-  if (!samples) return false;
-  let sum = 0;
-  for (let i = 0; i < samples; i++) sum += pcm.readInt16LE(i * 2) ** 2;
-  return Math.sqrt(sum / samples) > LOUD;
+/** Cuts text into pieces GPT Live accepts, between characters. */
+export function textPieces(text: string): string[] {
+  const pieces: string[] = [];
+  let piece = "";
+  let bytes = 0;
+  for (const character of text) {
+    const size = Buffer.byteLength(character);
+    if (bytes + size > MAX_TEXT_BYTES) {
+      pieces.push(piece);
+      piece = "";
+      bytes = 0;
+    }
+    piece += character;
+    bytes += size;
+  }
+  if (piece) pieces.push(piece);
+  return pieces;
 }
 
 /** Why the service ended a session nobody here closed. */
@@ -34,12 +45,14 @@ export class LiveConversation {
   private readonly transcript: LiveTranscript;
   private closing: Promise<void> | undefined;
   private endedBecause: string | undefined;
+  private refused = false;
   private lastLoudAt = Number.NEGATIVE_INFINITY;
   private heldQuiet: Buffer | undefined;
   /** Delegations waiting for the words that caused them to finish arriving. */
   private waiting: { callId: string; timer: ReturnType<typeof setTimeout> }[] = [];
   private lastWordAt = Number.NEGATIVE_INFINITY;
   private wordsSinceDelegation = false;
+  private callerSpoke = false;
   private confirmClosed!: () => void;
   private readonly sessionClosed = new Promise<void>((resolve) => {
     this.confirmClosed = resolve;
@@ -48,12 +61,21 @@ export class LiveConversation {
   constructor(
     private readonly onEvent: RealtimeVoiceSessionRequest["onEvent"],
     /** The service says when the caller's turn is over, with `partyTurnEnded`. */
-    options: { partyTurnsEnd?: boolean } = {},
+    private readonly options: {
+      partyTurnsEnd?: boolean;
+      onCaption?: RealtimeVoiceSessionRequest["onCaption"];
+      /**
+       * The caller began to speak. Earlier chat waits for this: the model can speak at any
+       * moment, and would answer that chat if it had it while the line is still quiet.
+       */
+      onFirstWords?: () => void;
+    } = {},
   ) {
     this.transcript = new LiveTranscript(
       (speaker, text, relayed) =>
         onEvent({ type: "transcript", speaker, text, ...(relayed ? { relayed } : {}) }),
       options.partyTurnsEnd,
+      options.onCaption,
     );
   }
 
@@ -78,7 +100,11 @@ export class LiveConversation {
   heard(text: string | undefined, at = 0): void {
     if (!text || this.closing) return;
     this.transcript.add("party", text, at);
-    if (hasWords(text)) this.onEvent({ type: "party_speaking" });
+    if (hasWords(text) && !this.transcript.endsInCue("party")) {
+      if (!this.callerSpoke) this.options.onFirstWords?.();
+      this.callerSpoke = true;
+      this.onEvent({ type: "party_speaking" });
+    }
     this.lastWordAt = Date.now();
     this.wordsSinceDelegation = true;
     for (const entry of this.waiting) {
@@ -112,6 +138,7 @@ export class LiveConversation {
   /** The service closed the session, on its own or because `close` asked for it. */
   serviceClosed(reason: string | undefined): void {
     this.endedBecause = endReason(reason);
+    this.refused = reason === "content";
     this.confirmClosed();
   }
 
@@ -120,7 +147,9 @@ export class LiveConversation {
     this.confirmClosed();
     this.stop();
     const reason = this.closing ? undefined : (this.endedBecause ?? error);
-    this.onEvent(reason ? { type: "closed", error: reason } : { type: "closed" });
+    this.onEvent(
+      reason ? { type: "closed", error: reason, renewable: !this.refused } : { type: "closed" },
+    );
   }
 
   /** Reports the last words, asks the service to finish, and drops the connection after it did. */

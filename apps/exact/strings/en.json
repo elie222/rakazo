@@ -1,5 +1,6 @@
 {
   "purpose.notifications": "Tells you when a bot finishes or needs you.",
+  "purpose.calls": "Lets you answer a bot's call from the iPhone call screen.",
   "purpose.dictation": "Records audio when you dictate or speak in a call.",
   "purpose.deviceRecognition": "Turns speech into text on this device when you dictate."
 }

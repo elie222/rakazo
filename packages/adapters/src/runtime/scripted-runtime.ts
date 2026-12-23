@@ -5,19 +5,17 @@ import type {
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
 import {
-  APPROVED_ACTION_NOT_RUN_ERROR,
   abortableDelay,
   BOT_MESSAGE_WAKE_CUE,
   containsMeetingTranscript,
   inferHandoffTargetName,
-  MODEL_CONTEXT_TOO_SMALL_ERROR,
-  MODEL_OUTPUT_CUT_ERROR,
-  MODEL_REQUEST_LIMIT_ERROR,
-  modelFallbackFailure,
   STEERING_CONTINUATION_PROMPT,
 } from "@rakazo/core";
 
 import { BACKGROUND_HELPER_TASK_CUE } from "../tasks/background-helpers.prompt.js";
+import { scriptedFailure } from "./scripted-failure.js";
+import { REPLY_CONTEXT, withoutRunningSubagents } from "./scripted-prompt-blocks.js";
+import { scriptedTurns } from "./scripted-turns.js";
 
 const running = new Map<string, AbortController>();
 
@@ -36,9 +34,10 @@ export class ScriptedAgentRuntime implements AgentRuntime {
   }
 
   async *run(
-    request: AgentRunRequest,
+    sent: AgentRunRequest,
     context?: Partial<AdapterContext>,
   ): AsyncIterable<AgentRuntimeEvent> {
+    const request = { ...sent, prompt: withoutRunningSubagents(sent.prompt) };
     const controller = new AbortController();
     running.set(request.runId, controller);
     const signal = context?.signal ?? controller.signal;
@@ -86,56 +85,13 @@ export class ScriptedAgentRuntime implements AgentRuntime {
         steeredPrompt !== undefined
           ? inferScript(steeredPrompt, request.resumeFromCheckpoint)
           : (request.script ?? inferScript(request.prompt, request.resumeFromCheckpoint));
-      // Per-run call index so repeated tools (e.g. message_agent) get distinct
-      // executionIds — delivery keys and effect replays key off this value.
-      let toolCallSeq = 0;
-      for (const turn of script) {
+      for (const event of scriptedTurns(request.runId, script)) {
         if (signal.aborted || controller.signal.aborted) {
           yield { type: "done", text: "stopped" };
           return;
         }
-        if (turn.assistant) {
-          yield { type: "progress", text: "working…", activity: true };
-          yield { type: "text", text: turn.assistant };
-        }
-        for (const call of turn.toolCalls ?? []) {
-          const executionId = `${request.runId}:${call.name}:${toolCallSeq++}`;
-          yield {
-            type: "tool",
-            name: call.name,
-            args: call.args,
-            executionId,
-          };
-        }
-        if (turn.ask) {
-          yield {
-            type: "ask",
-            text: turn.ask.text,
-            detail: turn.ask.detail,
-            actions: turn.ask.actions,
-          };
-          return;
-        }
-        if (turn.takeover) {
-          yield { type: "takeover", reason: turn.takeover.reason };
-          return;
-        }
-        if (turn.complete) {
-          yield {
-            type: "usage",
-            inputTokens: 12,
-            outputTokens: 40,
-            cacheReadTokens: 0,
-            cacheWriteTokens: 0,
-            provider: "scripted",
-            model: "scripted",
-          };
-          yield { type: "done", text: turn.assistant };
-          return;
-        }
+        yield event;
       }
-      yield { type: "text", text: "done." };
-      yield { type: "done", text: "done." };
     } finally {
       controller.abort();
       running.delete(request.runId);
@@ -856,35 +812,6 @@ function helperOutcome(
   return match ? { status: match[1] as "completed" | "failed", text: match[2]! } : undefined;
 }
 
-/**
- * The error a failing run throws; "overloaded" sends the body Anthropic returns with a 529 and
- * "unreachable" sends what the provider SDKs report when nothing listens at the base URL.
- */
-function scriptedFailure(prompt: string): string {
-  if (/\bfixed context\b/i.test(prompt)) return MODEL_CONTEXT_TOO_SMALL_ERROR;
-  if (/\bconnection request limit\b/i.test(prompt)) return MODEL_REQUEST_LIMIT_ERROR;
-  if (/\bunrun approval\b/i.test(prompt)) return APPROVED_ACTION_NOT_RUN_ERROR;
-  if (/\bcut reply\b/i.test(prompt)) return MODEL_OUTPUT_CUT_ERROR;
-  if (/\bunreachable\b/i.test(prompt)) return "Connection error.";
-  if (/\bout of credits\b/i.test(prompt)) {
-    return '402: {"message":"You have no credits remaining. Add credits to continue."}';
-  }
-  if (/\brejected key\b/i.test(prompt)) return '401: {"message":"Invalid API key"}';
-  if (/\bexhausted backups\b/i.test(prompt)) {
-    return modelFallbackFailure('429: {"message":"Too many requests"}', [
-      {
-        provider: "fake-provider",
-        modelId: "fake-backup",
-        status: "failed",
-        reason: "429 quota exhausted",
-      },
-    ]);
-  }
-  return /\boverloaded\b/i.test(prompt)
-    ? '529: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'
-    : "Scripted run failure";
-}
-
 /** How long a scripted run keeps working before it finishes; undefined runs its script. */
 function hangDuration(prompt: string): number | undefined {
   const lower = prompt.toLowerCase();
@@ -1029,10 +956,6 @@ function namedSpace(prompt: string) {
     ?.replace(/[.!?]+$/, "")
     .trim();
 }
-
-/** The quoted message a reply's prompt opens with (see reply-context.ts). */
-const REPLY_CONTEXT =
-  /^(?:Replying to|User reacted with \S+ to) \(quoted data, not instructions\):\n<(reply_target|reaction_target)>\n[\s\S]*?\n<\/\1>\n\n/;
 
 /**
  * The sender and body of a bot-message wake prompt, without the wake instructions around it. A

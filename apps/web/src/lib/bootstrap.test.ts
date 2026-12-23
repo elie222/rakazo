@@ -114,6 +114,24 @@ describe("revisiting a space", () => {
     expect(peekBootstrapSeed("bot-b")).toBeUndefined();
   });
 
+  it("tells a seed that has just loaded from one an earlier visit left", async () => {
+    vi.stubGlobal("window", { location: { pathname: "/sign-in" } });
+    const loaded = { me: {} } as Awaited<ReturnType<typeof rpc.bootstrap>>;
+    vi.mocked(rpc.bootstrap).mockReset().mockResolvedValue(loaded);
+    vi.mocked(selectedSpaceId).mockReturnValue("space-b");
+    const { peekBootstrapSeed, peekLoadedBootstrap, primeSpaceBootstrap, seedPrimedBootstrap } =
+      await import("./bootstrap");
+    void primeSpaceBootstrap("space-b", "bot-b", loaded);
+    expect(peekBootstrapSeed("bot-b")).toBe(loaded);
+    expect(peekLoadedBootstrap("bot-b")).toBeUndefined();
+    const superseded = primeSpaceBootstrap("space-b", "bot-b");
+    const primed = primeSpaceBootstrap("space-b", "bot-b");
+    seedPrimedBootstrap(superseded, loaded);
+    expect(peekLoadedBootstrap("bot-b")).toBeUndefined();
+    seedPrimedBootstrap(primed, loaded);
+    expect(peekLoadedBootstrap("bot-b")).toBe(loaded);
+  });
+
   it("opens a visited space through any of its chats, not only the one it was left on", async () => {
     vi.stubGlobal("window", { location: { pathname: "/sign-in" } });
     vi.mocked(rpc.bootstrap)

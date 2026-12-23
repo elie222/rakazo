@@ -8,6 +8,7 @@ import {
   connectionIn,
   grantOnboardingReward,
   isOnboardingRewardBillingEligible,
+  mcpServerIn,
   onboardingRewardSource,
   personalOrOrganizationItemIn,
 } from "@rakazo/db";
@@ -90,7 +91,7 @@ export async function getOnboardingChecklist(
     }),
     deps.prisma.mcpServer.findFirst({
       where: {
-        ...personalOrOrganizationItemIn(actor),
+        ...mcpServerIn(actor),
         enabled: true,
         healthStatus: "ok",
       },

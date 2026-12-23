@@ -446,6 +446,13 @@ it("updates a mounted inbox row when the phone clock changes", () => {
   }
 });
 
+it("keeps a parked bot’s avatar identity separate from its viewport key", () => {
+  const bot = { id: "bot-a", name: "Alpha", preview: "" } as MobileBot;
+  render(<BotRow bot={bot} parkedRowKey="other:bot-a" day={0} now={0} onPress={action} />);
+  expect(ui.avatars).toContain(bot.id);
+  expect(container.querySelector("i[data-row]")?.getAttribute("data-row")).toBe("other:bot-a");
+});
+
 it("renders saved bot rows without a notification setting", () => {
   // Inboxes saved before notification settings were kept have bots without them.
   const bots = [

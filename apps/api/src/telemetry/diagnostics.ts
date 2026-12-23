@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runTimingFields } from "@rakazo/db";
 import type { AppEnv } from "../env.js";
 
 /*
@@ -32,12 +33,10 @@ export type DiagnosticsAssignment = {
   server: DiagnosticsServer;
 };
 
-export type DiagnosticsRun = {
+export type DiagnosticsRun = Parameters<typeof runTimingFields>[0] & {
   id: string;
   botId: string;
   status: string;
-  trigger: string;
-  createdAt: Date;
 };
 
 export type DiagnosticsJobQueue = {
@@ -154,12 +153,12 @@ export function renderDiagnostics(input: DiagnosticsInput): string {
   if (!input.runs.length) lines.push("- None");
   else
     lines.push(
-      "| Run | Bot | Status | Trigger | Created |",
-      "| --- | --- | --- | --- | --- |",
-      ...input.runs.map(
-        (run) =>
-          `| ${opaque(run.id)} | ${opaque(run.botId)} | ${word(run.status)} | ${word(run.trigger)} | ${run.createdAt.toISOString()} |`,
-      ),
+      "| Run | Bot | Status | Trigger | Created | Before run (ms) | Queue (ms) | First response (ms) | Total (ms) |",
+      "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+      ...input.runs.map((run) => {
+        const times = runTimingFields(run);
+        return `| ${opaque(run.id)} | ${opaque(run.botId)} | ${word(run.status)} | ${word(run.trigger)} | ${run.createdAt.toISOString()} | ${times["run.pre_run_wait_ms"]} | ${times["run.queue_wait_ms"] ?? "-"} | ${times["run.first_response_ms"] ?? "-"} | ${times["run.total_ms"] ?? "-"} |`;
+      }),
     );
   return `${lines.join("\n")}\n`;
 }

@@ -55,9 +55,7 @@ test("a new space starts empty, is renamed in its settings, and is deleted with 
   });
   expect(scout.ok()).toBe(true);
   await page.reload();
-  const occupied = sidebar
-    .locator('[data-sidebar-group^="space:"]')
-    .filter({ hasText: "Typo space" });
+  const occupied = sidebar.locator("[data-sidebar-space]").filter({ hasText: "Typo space" });
   await expect(occupied.getByRole("button", { name: /^Scout/ })).toBeVisible();
 
   const gear = sidebar.getByRole("button", { name: "Settings for Typo space" });
@@ -179,7 +177,7 @@ test("deleting the last bot in a space stays in the app after first use", {
   expect(made.ok()).toBe(true);
   await page.reload();
   const sideBot = sidebar
-    .locator('[data-sidebar-group^="space:"]')
+    .locator("[data-sidebar-space]")
     .filter({ hasText: "Side" })
     .getByRole("button", { name: /^Scout/ });
   await sideBot.click({ button: "right" });
@@ -224,6 +222,45 @@ test("deleting every bot leaves an empty space instead of a new Chief", async ({
   expect(await rpc<unknown[]>(page, "bots/list", {})).toEqual([]);
 });
 
+test("collapsing a Space hides every section and chat in its sidebar group", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `spaces-collapse-${Date.now()}@rakazo.test`, "password12", "Space Owner");
+  await completeOnboarding(page);
+  const [chief] = await rpc<Array<{ id: string }>>(page, "bots/list", {});
+  await rpc(page, "botSections/create", { botId: chief!.id, name: "Projects" });
+  await rpc(page, "bots/create", { name: "Scout", computerMode: "team" });
+  await rpc(page, "spaces/create", { name: "Support" });
+  const { spaces } = await rpc<{ spaces: Array<{ id: string; name: string; isDefault: boolean }> }>(
+    page,
+    "spaces/list",
+    {},
+  );
+  const personal = spaces.find((space) => space.isDefault)!;
+
+  await page.reload();
+  const sidebar = page.locator("aside").first();
+  const space = sidebar.locator(`[data-sidebar-space="${personal.id}"]`);
+  const toggle = space.getByRole("button", {
+    name: new RegExp(`^(Collapse|Expand) ${personal.name}$`),
+  });
+  const projects = space.getByRole("button", { name: "Collapse Projects", exact: true });
+  const scout = space.getByRole("button", { name: /^Scout/ });
+  await expect(projects).toBeVisible();
+  await expect(scout).toBeVisible();
+  await captureScreenshot(page, testInfo, "sidebar-spaces-and-sections");
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(projects).toBeHidden();
+  await expect(scout).toBeHidden();
+  await expect(sidebar.getByRole("button", { name: "Open Support", exact: true })).toBeVisible();
+
+  await toggle.click();
+  await expect(projects).toBeVisible();
+  await expect(scout).toBeVisible();
+});
+
 test("spaces can be reordered by drag, keyboard or the context menu and keep that order", async ({
   page,
 }, testInfo) => {
@@ -241,28 +278,38 @@ test("spaces can be reordered by drag, keyboard or the context menu and keep tha
   await page.reload();
 
   const sidebar = page.locator("aside").first();
-  const blocks = sidebar.locator('[data-sidebar-group^="space:"]');
   const order = () =>
-    blocks.evaluateAll((items) =>
-      items.map((item) => item.getAttribute("data-sidebar-group")!.split(":")[1]),
-    );
+    sidebar
+      .locator("[data-sidebar-space]")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("data-sidebar-space")));
   const heading = (spaceId: string) =>
     sidebar
-      .locator(`[data-sidebar-group^="space:${spaceId}:"]`)
-      .getByRole("button", { name: /^(Open|Collapse|Expand) / });
+      .locator(`[data-sidebar-space="${spaceId}"]`)
+      .getByRole("button", { name: /^(Open|Collapse|Expand) / })
+      .first();
+
+  // A move shows before it is saved, and leaving the page can cancel the save.
+  let saves = 0;
+  page.on("response", (response) => {
+    if (response.ok() && response.url().endsWith("/rpc/spaces/reorder")) saves += 1;
+  });
+  const reloadAfterSaves = async (count: number) => {
+    await expect.poll(() => saves).toBe(count);
+    await page.reload();
+  };
 
   await expect.poll(order).toEqual([personal.id, second.id, third.id]);
 
   await heading(third.id).dragTo(heading(personal.id));
   await expect.poll(order).toEqual([third.id, personal.id, second.id]);
-  await page.reload();
+  await reloadAfterSaves(1);
   await expect.poll(order).toEqual([third.id, personal.id, second.id]);
 
   await heading(third.id).focus();
   await page.keyboard.press("Alt+ArrowDown");
   await page.keyboard.press("Alt+ArrowDown");
   await expect.poll(order).toEqual([personal.id, second.id, third.id]);
-  await page.reload();
+  await reloadAfterSaves(3);
   await expect.poll(order).toEqual([personal.id, second.id, third.id]);
 
   await heading(second.id).click({ button: "right" });
@@ -271,11 +318,24 @@ test("spaces can be reordered by drag, keyboard or the context menu and keep tha
   await captureScreenshot(page, testInfo, "space-context-menu");
   await moveUp.click();
   await expect.poll(order).toEqual([second.id, personal.id, third.id]);
-  await page.reload();
+  await reloadAfterSaves(4);
   await expect.poll(order).toEqual([second.id, personal.id, third.id]);
 
   await heading(second.id).click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Move space up", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  // Pinned chats lead their own Space without moving it up the list.
+  const pinned = await rpc<{ id: string }>(page, "bots/create", {
+    name: "Pinned",
+    computerMode: "team",
+  });
+  await rpc(page, "bots/update", { botId: pinned.id, pinned: true });
+  await page.reload();
+  await expect(sidebar.locator(`[data-sidebar-group="space:${personal.id}:pinned"]`)).toContainText(
+    "Pinned",
+  );
+  await expect.poll(order).toEqual([second.id, personal.id, third.id]);
 });
 
 test("the space Calendar shows Spanish weekdays and all-day entry details", async ({

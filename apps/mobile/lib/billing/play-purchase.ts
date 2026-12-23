@@ -1,0 +1,65 @@
+import type { ByokInterval } from "@rakazo/contracts";
+import { GOOGLE_PLAY_OWN_KEY } from "@rakazo/contracts";
+import type { SubscriptionOffer } from "expo-iap";
+import type { StoreOffer, StoreOffers } from "./store-purchase";
+
+const { productId, basePlans, trialOfferId } = GOOGLE_PLAY_OWN_KEY;
+export const playProductIds: string[] = [productId];
+
+export function playOffer(
+  offers: SubscriptionOffer[],
+  interval: ByokInterval,
+  trialAvailable: boolean,
+): StoreOffer | null {
+  const period = interval === "month" ? "P1M" : "P1Y";
+  const matches = offers.filter(
+    (o) => o.basePlanIdAndroid === basePlans[interval] && o.offerTokenAndroid,
+  );
+  let base: StoreOffer | null = null;
+  for (const offer of matches) {
+    const phases = offer.pricingPhasesAndroid?.pricingPhaseList;
+    const price = phases?.at(-1);
+    if (
+      !phases ||
+      !price ||
+      price.billingPeriod !== period ||
+      !price.formattedPrice ||
+      price.recurrenceMode !== 1 ||
+      !(Number(price.priceAmountMicros) > 0)
+    )
+      continue;
+    if (phases.length === 1)
+      base = {
+        productId,
+        offerToken: offer.offerTokenAndroid!,
+        price: price.formattedPrice,
+        trial: false,
+      };
+    if (
+      trialAvailable &&
+      offer.id === trialOfferId &&
+      phases.length === 2 &&
+      phases[0]?.priceAmountMicros === "0" &&
+      ["P7D", "P1W"].includes(phases[0].billingPeriod)
+    )
+      return {
+        productId,
+        offerToken: offer.offerTokenAndroid!,
+        price: price.formattedPrice,
+        trial: true,
+      };
+  }
+  return base;
+}
+
+export async function playOffers(
+  iap: typeof import("expo-iap"),
+  trialAvailable: boolean,
+): Promise<StoreOffers | null> {
+  const products = await iap.fetchProducts({ skus: [productId], type: "subs" });
+  const product = products?.find((p) => p.id === productId && p.platform === "android");
+  const offers = product?.subscriptionOffers ?? [];
+  const month = playOffer(offers, "month", trialAvailable);
+  const year = playOffer(offers, "year", trialAvailable);
+  return month && year ? { month, year } : null;
+}

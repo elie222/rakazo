@@ -40,7 +40,10 @@ import {
   attachFileWithScreenshot,
   shellDescription,
 } from "../../tools/builtin-computer.tool-definition.js";
-import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definition.js";
+import {
+  EMAIL_ADDRESS_SETUP,
+  searchHistoryThisChat,
+} from "../../tools/builtin-memory.tool-definition.js";
 import { scheduleCreateWithTeammates } from "../../tools/builtin-work.tool-definition.js";
 import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
 import {
@@ -67,7 +70,6 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_fleet",
   "read_file",
   "read_history",
-  "read_memory_archive",
   READ_MEETING_TRANSCRIPT,
   GET_TEAM_CHAT_MESSAGE_LINK,
   READ_USAGE,
@@ -86,6 +88,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "search_history",
   "request_takeover",
   "run_subagent",
+  "stop_subagent",
   "task_catalog",
   "recall_memory",
   "reflect_memory",
@@ -191,6 +194,7 @@ const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "message_user",
   "call_user",
@@ -199,6 +203,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "update_bot",
   "update_preferences",
   "suggest_approval_rule",
+  "diagnose",
   "feedback",
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
@@ -251,7 +256,7 @@ export function selectBuiltinToolsForRun(options: {
     messageLinks?: boolean;
     deleteOwnMessage?: boolean;
   };
-  memoryArchiveAvailable?: boolean;
+  nativeMemoryEnabled?: boolean;
   routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
@@ -320,7 +325,8 @@ export function selectBuiltinToolsForRun(options: {
   const ownChatRun = ownerStartedRun && !options.groupId && !options.messagingChannelRun;
   // Claiming is offered only in the owner's own chat, so once the bot claims an address there it
   // can read the mail that follows, such as a sign-up code, in the same run.
-  const emailClaimOffered = Boolean(options.emailClaimable) && ownChatRun;
+  const emailClaimOffered =
+    Boolean(options.emailClaimable) && ownChatRun && !disabled.has("claim_email_address");
   // A run nobody is watching is offered them too; its writes wait for the owner's approval.
   const fleetToolsOffered =
     Boolean(options.fleetManagement) && (ownerStartedRun || approvalCardExpires(options.trigger));
@@ -337,6 +343,8 @@ export function selectBuiltinToolsForRun(options: {
       (options.peerIntent === "request" || options.peerIntent === "question")
     )
       return { ...tool, deferred: true };
+    if (tool.name === "send_email" && emailClaimOffered)
+      return { ...tool, description: `${EMAIL_ADDRESS_SETUP} ${tool.description}` };
     if (tool.name === "search_history" && !options.historyMyChats) return searchHistoryThisChat;
     if (tool.name === "attach_file" && screenshotAllowed) return attachFileWithScreenshot;
     if (tool.name === CONNECT_CREDENTIAL_PROXY && options.credentialProxy) {
@@ -359,6 +367,7 @@ export function selectBuiltinToolsForRun(options: {
       options.semanticMemoryEnabled,
       Boolean(options.semanticMemoryForgets),
       Boolean(options.semanticMemoryReflects),
+      options.nativeMemoryEnabled,
     ),
     options.cloudAgentEnabled ?? false,
     Boolean(options.cloudAgentCleanupEnabled),
@@ -371,6 +380,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
       (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
+      (tool.name !== "diagnose" || (ownChatRun && options.trigger === "user")) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
       // Its card waits for the person talking to the bot; a routine or webhook has nobody to answer.
       ((ownerStartedRun && PERSON_TRIGGERS.has(options.trigger ?? "")) ||
@@ -426,14 +436,12 @@ export function selectBuiltinToolsForRun(options: {
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
-      (options.memoryArchiveAvailable || tool.name !== "read_memory_archive") &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&
           !COLLECTION_TOOL_NAMES.has(tool.name) &&
           ![
             "remember",
-            "read_memory_archive",
             "delete_shared_memory",
             "suggest_team_learning",
             "remove_mcp_server",
@@ -571,7 +579,7 @@ export function offeredFleetTools(tools: readonly { name: string }[]): string[] 
 
 const FOLLOW_UP_TOOL_NAMES = [
   "scratchpad_add",
-  "scratchpad_complete",
+  "scratchpad_update",
   "schedule_create",
   "schedule_cancel",
 ];
