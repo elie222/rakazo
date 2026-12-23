@@ -98,17 +98,18 @@ def attempt():
     if room < least:
         return ${USE_MEMORY}
     room = min(room, most)
-    began, first, sent = time.monotonic(), start, False
-    heads, body, folder, grown = bytearray(), bytearray(), None, []
+    began, first, sent, more = time.monotonic(), start, False, False
+    heads, body, folder, grown, recorded = bytearray(), bytearray(), None, [], []
     with open(target, 'wb') as out:
         def flush(end):
-            nonlocal sent, grown
+            nonlocal sent, grown, more
             global start
             digest = hashlib.sha256(body).hexdigest()
             named = is_known(digest, known)
             full = start > first and out.tell() + len(heads if named else body) > room
             if full or (sent and not named and time.monotonic() - began > 30):
                 out.write(frame.pack(b'M', start, 0, 0))
+                more = True
                 return False
             if named:
                 out.write(frame.pack(b'K', start, end, len(body)) + bytes.fromhex(digest))
@@ -118,7 +119,7 @@ def attempt():
                 out.write(body)
                 sent = True
             # Only now, since the next bundle reads an unfinished pack again.
-            add_large(grown)
+            recorded.extend(grown)
             grown, start = [], end
             heads.clear()
             body.clear()
@@ -142,7 +143,7 @@ def attempt():
             top = top if top[0] in (b'bots', b'.browser-profiles') else None
             size = len(head) + len(data)
             if body and (top != folder or len(body) + size > limit) and not flush(index):
-                return 0
+                break
             folder = top
             heads.extend(head)
             body.extend(head)
@@ -150,11 +151,11 @@ def attempt():
             # The name decides where a pack ends, so a new file only changes the packs around it.
             draw = int.from_bytes(hashlib.sha256(name).digest()[:8], 'big')
             if draw * average < size << 64 and not flush(index + 1):
-                return 0
-        if body and not flush(len(names)):
-            return 0
-        add_large(grown)
-        out.write(frame.pack(b'E', start, 0, 0))
+                break
+        if not more and (not body or flush(len(names))):
+            recorded.extend(grown)
+            out.write(frame.pack(b'E', start, 0, 0))
+    add_large(recorded)
     return 0
 finish(attempt)
 `;
