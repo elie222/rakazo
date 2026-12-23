@@ -1475,7 +1475,6 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
     status: "queued",
     trigger,
     routineId: "routine-1",
-    routine: { name: "Daily check", inChat: true },
     modelProvider: COMPATIBLE_PROVIDER,
     modelId,
     thinkingLevel: null,
@@ -1532,7 +1531,7 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     $queryRaw: vi.fn(async () => []),
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
-    routine: { findUnique: vi.fn(async () => null) },
+    routine: { findUnique: vi.fn(async () => ({ name: "Daily check", inChat: true })) },
   };
 }
 
