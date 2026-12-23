@@ -16,7 +16,9 @@ export async function botUpdateAccess(
     input.conversationMode !== undefined && input.conversationMode !== conversationModeOf(existing);
   const muteOnly =
     input.notifyOnFinish !== undefined &&
-    Object.keys(input).every((key) => key === "botId" || key === "notifyOnFinish");
+    Object.entries(input).every(
+      ([key, value]) => value === undefined || key === "botId" || key === "notifyOnFinish",
+    );
   if (!muteOnly) await assertCanChangeBot(prisma, actor, existing, { modeChange });
   return modeChange;
 }

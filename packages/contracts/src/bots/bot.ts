@@ -106,7 +106,7 @@ export const BotSchema = z.object({
   defaultAvatarSet: BotAvatarSetSchema.optional(),
   /**
    * The viewer's own setting, the inverse of `muted`; installed apps still read it.
-   * compat-shim(after v0.40.0)
+   * compat-shim(after v0.41.0)
    */
   notifyOnFinish: z.boolean(),
   /** The viewer muted this bot's chat: no pushes or alerts for its news. */

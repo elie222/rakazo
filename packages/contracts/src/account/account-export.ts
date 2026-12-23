@@ -77,7 +77,6 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     /**
      * The exporter's own mute of the bot's chat; absent in archives written before mutes were
      * personal.
-     * compat-shim(after v0.40.0)
      */
     muted: z.boolean().nullable().optional(),
     pinned: z.boolean(),
@@ -112,7 +111,6 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     botIds: z.array(Id),
     /**
      * The exporter's own mute of the group's chat; absent in older archives.
-     * compat-shim(after v0.40.0)
      */
     muted: z.boolean().nullable().optional(),
     createdAt: IsoDate,

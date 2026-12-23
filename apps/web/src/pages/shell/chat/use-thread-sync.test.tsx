@@ -264,13 +264,13 @@ it("keeps a muted group's news out of browser alerts, and follows an unmute", as
   });
   await act(async () => root.render(createElement(Probe, { input: unmuted })));
   subscription.onEvent({ type: "run.completed", payload: {} } as ProductEvent, snapshot);
-  expect(unmuted.notifyBrowserForEvent).toHaveBeenCalledWith(
+  expect(unmuted.notifyBrowserForEvent).toHaveBeenLastCalledWith(
     expect.anything(),
     "thread-1",
     1,
     true,
     "Group",
-    false,
+    true,
     "group-1",
   );
   act(() => root.unmount());

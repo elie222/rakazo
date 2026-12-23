@@ -368,11 +368,15 @@ export function botsRoutes(ctx: RouterContext) {
       ...botTemplateRoutes(ctx),
       duplicate: authed.bots.duplicate.handler(async ({ context, input }) => {
         const source = await repos.getBot(context.actor, input.botId);
+        const sourceDefault = await deps.prisma.bot.findUnique({
+          where: { id: source.id },
+          select: { notifyOnFinish: true },
+        });
         const duplicate = await repos.createBot(context.actor, {
           name: duplicateBotName(source.name),
           description: source.description,
           instructions: source.instructions,
-          notifyOnFinish: source.notifyOnFinish,
+          notifyOnFinish: sourceDefault?.notifyOnFinish ?? true,
           dailyCheckIns: source.dailyCheckIns,
           color: source.color,
           avatarSet: resolveBotAvatarSet(source.avatarSet),
