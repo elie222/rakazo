@@ -2,6 +2,7 @@ import { totalmem } from "node:os";
 import type { LocalComputerSizing } from "@rakazo/adapter-kit";
 import { COMPUTER_HOST_SWITCH_ERROR, DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import {
   assertLocalComputerMemoryAvailable,
   holdsLocalComputerMemory,
@@ -28,6 +29,11 @@ interface ResolvedComputerStartCapacity {
     requestedMemoryGb: number;
     legacyMemoryGb: number;
     assertMemory: () => Promise<void>;
+    /** Raises a start's reservation to `memoryGb`, then checks it. False if the claim was lost. */
+    reserveMemory: (
+      claim: Prisma.ComputerWhereInput & { updatedAt: Date },
+      memoryGb: number,
+    ) => Promise<boolean>;
   };
 }
 
@@ -74,6 +80,14 @@ export async function resolveComputerStartCapacity(
   const legacyMemoryGb = Math.ceil(
     providerSizing?.memoryGb ?? DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb,
   );
+  const assertMemory = (memoryGb = requestedMemoryGb) =>
+    assertLocalComputerMemoryAvailable(deps.prisma, {
+      computerId: computer.id,
+      memoryGb,
+      legacyMemoryGb,
+      localKinds: sandboxKindsWhere((capabilities) => capabilities.localResources === true),
+      hostMemoryBytes: deps.hostMemoryBytes ?? totalmem(),
+    });
   return {
     provisionKind,
     local: {
@@ -81,14 +95,16 @@ export async function resolveComputerStartCapacity(
       configuredSizing,
       requestedMemoryGb,
       legacyMemoryGb,
-      assertMemory: () =>
-        assertLocalComputerMemoryAvailable(deps.prisma, {
-          computerId: computer.id,
-          memoryGb: requestedMemoryGb,
-          legacyMemoryGb,
-          localKinds: sandboxKindsWhere((capabilities) => capabilities.localResources === true),
-          hostMemoryBytes: deps.hostMemoryBytes ?? totalmem(),
-        }),
+      assertMemory: () => assertMemory(),
+      reserveMemory: async (claim, memoryGb) => {
+        const reserved = await deps.prisma.computer.updateMany({
+          where: claim,
+          data: { localMemoryGb: Math.ceil(memoryGb), updatedAt: claim.updatedAt },
+        });
+        if (reserved.count !== 1) return false;
+        await assertMemory(memoryGb);
+        return true;
+      },
     },
   };
 }

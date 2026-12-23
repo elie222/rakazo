@@ -53,7 +53,6 @@ import {
   provisionRollback,
   rollbackProvisionedComputer,
 } from "./computer-recovery.js";
-
 import type {
   ComputerLifecycleDeps,
   ComputerReplaceMode,
@@ -521,6 +520,12 @@ export async function provisionComputer(
       if (claim.count !== 1) throw busy("restore_claim_lost");
     };
     const resumeOnly = needsOriginalDisk(existing);
+    const reserveRestart = async (memoryGb: number) => {
+      if (!local || Math.ceil(memoryGb) <= (claimLocalMemoryGb ?? 0)) return;
+      checkingMemory = true;
+      if (!(await local.reserveMemory(bootClaim, memoryGb))) throw busy("boot_claim_lost");
+      checkingMemory = false;
+    };
     const provisionAt = (
       signal: AbortSignal,
       startSize: ComputerSize | undefined,
@@ -563,6 +568,7 @@ export async function provisionComputer(
                     },
                   }
                 : {}),
+              ...(local && { beforeLocalVmRestart: reserveRestart }),
             },
             { ...context, signal },
           ),

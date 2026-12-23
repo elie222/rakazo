@@ -84,11 +84,13 @@ export interface WorkspaceExportLimits {
 /** Validated memory and CPU sizing for a computer provider that declares `localResources`. */
 export type LocalComputerSizing = Pick<LocalComputerResources, "memoryGb" | "cpus">;
 
-/** Optional local VM sizing and the hook to run before creating or replacing one. */
+/** Optional local VM sizing and the hooks to run before a VM takes memory. */
 export interface LocalVmProvisionOptions {
   localResources?: LocalComputerSizing;
   /** Await after confirming prior VMs are inactive, before creating a VM. Skip on reuse. */
   beforeLocalVmCreate?: () => Promise<void>;
+  /** Await before starting a stopped VM again, which keeps the memory it was created with. */
+  beforeLocalVmRestart?: (memoryGb: number) => Promise<void>;
 }
 
 /** Storage counted against a cap the provider enforces and `df` in the computer does not show. */

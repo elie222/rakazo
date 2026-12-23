@@ -740,6 +740,27 @@ describe("AppleContainerSandboxProvider", () => {
       expect(steps(fake)).not.toContain("rakazo-old mkdir -p /dev/shm/rakazo-firewall-ready");
     });
 
+    it("leaves it stopped when its own memory does not fit", async () => {
+      const vms = { "rakazo-old": { botId: "bot-a", state: "stopped", command, memoryGb: 8 } };
+      const fake = fakeCli(vms);
+      const beforeLocalVmRestart = vi.fn().mockRejectedValue(new Error("not enough memory"));
+      await expect(
+        fake.provider.provision(
+          {
+            botId: "bot-a",
+            homePath: "/unused",
+            providerKind: "local-vm",
+            providerRef: "rakazo-old",
+            beforeLocalVmRestart,
+          },
+          context,
+        ),
+      ).rejects.toThrow("not enough memory");
+      expect(beforeLocalVmRestart).toHaveBeenCalledExactlyOnceWith(8);
+      expect(steps(fake)).toEqual(["inspect"]);
+      expect(state(fake)).toBe("stopped");
+    });
+
     it("is not usable until a start has loaded its firewall", async () => {
       const fake = fakeCli({ "rakazo-old": { botId: "bot-a", command } });
       await expect(fake.provider.isRunning(ref("rakazo-old"), context)).resolves.toBe(false);

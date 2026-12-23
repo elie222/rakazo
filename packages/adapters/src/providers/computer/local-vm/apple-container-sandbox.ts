@@ -207,6 +207,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
           started: !running,
           ...(memoryBytes ? { memoryGb: memoryBytes / 1024 ** 3 } : {}),
         };
+        if (!running && kept.memoryGb) await request.beforeLocalVmRestart?.(kept.memoryGb);
         await this.reconnect(kept, running, context);
         return kept;
       }

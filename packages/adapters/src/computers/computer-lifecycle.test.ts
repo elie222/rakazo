@@ -480,6 +480,45 @@ describe("computer provisioning", () => {
     },
   );
 
+  it.each([
+    { hostGb: 16, outcome: "refuses", state: "stopped", localMemoryGb: null },
+    { hostGb: 32, outcome: "allows", state: "running", localMemoryGb: 8 },
+  ])(
+    "$outcome restarting a guest larger than the new setting on a $hostGb GB host",
+    async ({ hostGb, state, localMemoryGb }) => {
+      const start = vi.fn();
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        activeComputers: [{ localMemoryGb: 8 }],
+        provision: vi.fn(
+          async (request: { beforeLocalVmRestart?: (memoryGb: number) => Promise<void> }) => {
+            await request.beforeLocalVmRestart?.(8);
+            expect(harness.updateMany).toHaveBeenLastCalledWith(
+              expect.objectContaining({ data: expect.objectContaining({ localMemoryGb: 8 }) }),
+            );
+            start();
+            return {
+              id: "computer-1",
+              botId: "bot-1",
+              kind: "local-vm" as const,
+              providerRef: "rakazo-new",
+              fresh: false,
+              started: true,
+              memoryGb: 8,
+            };
+          },
+        ),
+      });
+      const provisioning = runLocalProvision(harness, { hostMemoryBytes: hostGb * 1024 ** 3 });
+      if (state === "stopped")
+        await expect(provisioning).rejects.toMatchObject({ kind: "CONFLICT" });
+      else await provisioning;
+      expect(start).toHaveBeenCalledTimes(state === "running" ? 1 : 0);
+      expectMemoryUpdate(harness, "first", "booting", 2);
+      expectMemoryUpdate(harness, "last", state, localMemoryGb);
+    },
+  );
+
   it("refuses a reconnect replacement when the new allocation does not fit", async () => {
     const harness = localComputerHarness({
       deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
