@@ -714,6 +714,24 @@ describe("eval run controls and reporting", () => {
       },
     });
   });
+  it("gives cleanup its own time when a trial has used up its budget", async () => {
+    const result = await runTrial(EVAL_CASES[0]!, 1, {
+      connection: { provider: "fixture", modelId: "fixture" },
+      timeoutMs: 1,
+      maxToolCalls: 5,
+      createApp: async () =>
+        ({
+          app: { request: async () => new Response("synthetic unavailable", { status: 503 }) },
+          prisma: { usageRecord: { findMany: async () => [] } },
+          jobs: {},
+          runtime: {},
+          awaitIdle: () => new Promise<void>((resolve) => setTimeout(resolve, 50)),
+          stop: async () => {},
+        }) as unknown as EvalApp,
+    });
+    expect(result.cleanupFailed).toBe(false);
+    expect(result.reason).not.toContain("remaining trials must not start");
+  });
   it.each([
     'api_key="synthetic-credential"',
     "secret='synthetic-credential'",
