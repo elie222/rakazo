@@ -49,12 +49,10 @@ import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
+import { CustomAnswer } from "./CustomAnswer";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
-const CustomAnswer = lazyComponent(() =>
-  import("./CustomAnswer").then((module) => module.CustomAnswer),
-);
 const SecretAskCard = lazyComponent(() =>
   import("./SecretAskCard").then((module) => module.SecretAskCard),
 );
@@ -640,16 +638,12 @@ function PromptAskCard({
             </OptionRow>
           ) : !optionsClosed ? (
             customOpen ? (
-              <ErrorBoundary fallback={<SectionLoadFailed />}>
-                <Suspense fallback={<Spinner />}>
-                  <CustomAnswer
-                    letter={customLetter}
-                    submitting={submitting}
-                    onAnswer={submitAnswer}
-                    onClose={() => setCustomOpen(false)}
-                  />
-                </Suspense>
-              </ErrorBoundary>
+              <CustomAnswer
+                letter={customLetter}
+                submitting={submitting}
+                onAnswer={submitAnswer}
+                onClose={() => setCustomOpen(false)}
+              />
             ) : (
               <OptionRow
                 letter={customLetter}
