@@ -27,12 +27,13 @@ import { AccessibilityInfo, Keyboard, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LimitField } from "../../components/models/model-connection-fields";
 import { createModelsStyles } from "../../components/models/model-connection-styles";
+import { ResponseTimeoutRow } from "../../components/models/response-timeout-row";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { MenuPicker } from "../../components/ui/menu-picker";
-import type { MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
+import type { MobileMe, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
@@ -49,10 +50,14 @@ import { settingsTarget } from "../../lib/query/settings-target";
 
 type ModelRoute = { credentialId: string; modelId: string; spaceId?: string };
 
-/** The connection and the model's catalog entry, or null once the connection no longer runs the model. */
-type ModelRead = { credential: MobileModelCredential; entry: MobileModel | undefined } | null;
+/** The connection, the model's catalog entry and the account, or null once the connection no longer runs the model. */
+type ModelRead = {
+  credential: MobileModelCredential;
+  entry: MobileModel | undefined;
+  me: MobileMe;
+} | null;
 
-/** The connection and the catalog as one read, so the form never shows one without the other. */
+/** The connection, catalog and account as one read, so the form never shows them apart. */
 function modelRead(
   target: SettingsTarget,
   { credentialId, modelId }: ModelRoute,
@@ -60,19 +65,22 @@ function modelRead(
 ) {
   const credentialsRead = targetRpcQuery(target, "models/credentials");
   const catalogRead = targetRpcQuery(target, "models/list");
+  const meRead = targetRpcQuery(target, "me");
   const queryFn: QueryFunction<ModelRead> = async (context) => {
-    const [credentials, catalog] = await Promise.all([
+    const [credentials, catalog, me] = await Promise.all([
       credentialsRead.queryFn(context),
       catalogRead.queryFn(context),
+      meRead.queryFn(context),
     ]);
     const credential = credentials.find((item) => item.id === credentialId);
     if (!credential) throw new Error(notFound);
     if (!connectionServesModel(credential, catalog, modelId)) return null;
-    return { credential, entry: catalogEntryFor(catalog, credential.provider, modelId) };
+    return { credential, entry: catalogEntryFor(catalog, credential.provider, modelId), me };
   };
   return {
     queryKey: taggedQueryKey<ModelRead>([
       ...credentialsRead.queryKey,
+      ...meRead.queryKey,
       "models/list",
       credentialId,
       modelId,
@@ -191,7 +199,7 @@ function ModelSettingsForm(route: ModelRoute) {
   }
 
   const shown = loaded;
-  const { credential } = shown;
+  const { credential, me } = shown;
   const provider = credential.provider;
   const { thinkingLevels, own, saved, fields } = form;
   const runs = credential.modelDefaults?.[modelId];
@@ -254,6 +262,19 @@ function ModelSettingsForm(route: ModelRoute) {
         placeholder={defaults.maxTokens?.toString()}
         busy={pending}
       />
+      {me.modelResponseTimeoutMinutes !== undefined ? (
+        <ResponseTimeoutRow
+          value={fields.responseTimeoutMinutes ? Number(fields.responseTimeoutMinutes) : null}
+          inherited={credential.responseTimeoutMinutes ?? me.modelResponseTimeoutMinutes}
+          onChange={(responseTimeoutMinutes) =>
+            update({
+              responseTimeoutMinutes:
+                responseTimeoutMinutes === null ? "" : String(responseTimeoutMinutes),
+            })
+          }
+          disabled={pending}
+        />
+      ) : null}
       {capabilities ? (
         <SettingsGroup>
           <SettingsSwitch

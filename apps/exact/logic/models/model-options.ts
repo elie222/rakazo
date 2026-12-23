@@ -108,6 +108,7 @@ export const modelOptionsSources: Pick<Sources, "modelOptions" | "saveModelOptio
           fields: {
             contextWindow,
             maxTokens,
+            responseTimeoutMinutes: found.saved.responseTimeoutMinutes,
             images,
             maxImagesPerPrompt: maxImages,
             thinkingLevel: thinking as ThinkingLevel,

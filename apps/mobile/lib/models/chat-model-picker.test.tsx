@@ -109,7 +109,7 @@ const catalog = Array.from({ length: 11 }, (_, index) => ({
   billing: "",
   auth: "api-key",
   thinkingLevels: ["low", "medium", "high"],
-  // Only a model the provider lists live has settings of its own to manage.
+  // One model the provider lists live.
   ...(index === 1 ? { live: true } : {}),
 }));
 
@@ -979,7 +979,11 @@ describe("provider connection screen", () => {
     expect(disconnect.dataset.variant).toBe("text");
     expect([...container.querySelectorAll("button")].at(-1)).toBe(disconnect);
     expect(container.querySelector(`section[aria-label="Models"]`)?.textContent).toBe(
-      "ModelsModel 2",
+      `Models${catalog
+        .slice()
+        .reverse()
+        .map((entry) => entry.label)
+        .join("")}`,
     );
     const keySection = buttonWithText("Replace API key")!.parentElement!;
     expect(keySection.firstElementChild?.textContent).toBe("API key");
@@ -1390,7 +1394,7 @@ describe("model role lists", () => {
     mocks.backups = [model(2), model(3)];
     await renderModels();
     const ids = (title: string) => mocks.menus.get(title)!.actions.map((action) => action.id);
-    expect(ids("Model 1")).toEqual(["thinking", "moveDown", "manage", "remove"]);
+    expect(ids("Model 1")).toEqual(["thinking", "moveDown", "manageModel", "manage", "remove"]);
     expect(ids("Model 2")).toEqual([
       "thinking",
       "moveUp",
@@ -1399,9 +1403,9 @@ describe("model role lists", () => {
       "manage",
       "remove",
     ]);
-    expect(ids("Model 3")).toEqual(["thinking", "moveUp", "manage", "remove"]);
+    expect(ids("Model 3")).toEqual(["thinking", "moveUp", "manageModel", "manage", "remove"]);
     expect(rowButton("Main model", "Model 1").getAttribute("data-accessibility-actions")).toBe(
-      "Thinking: Low,Thinking: Medium,Thinking: High,Move down,Manage provider,Remove",
+      "Thinking: Low,Thinking: Medium,Thinking: High,Move down,Manage model,Manage provider,Remove",
     );
     await menuAction("Model 3", "moveUp");
     expect(rowTitles()).toEqual(["Model 1", "Model 3", "Model 2"]);

@@ -732,6 +732,33 @@ describe.skipIf(process.platform === "win32")("Claude Code CLI provider", () => 
     },
   );
 
+  it("uses the model's response timeout for the idle wait, not the HTTP timeout", async () => {
+    const previousIdle = process.env.MODEL_STREAM_IDLE_TIMEOUT_MS;
+    vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "50");
+    fakeClaude("slow-reply");
+    try {
+      const options = { timeoutMs: 1, responseTimeoutMs: 5_000 };
+      const message = await models.streamSimple(model, hello, options).result();
+      expect(message.stopReason).toBe("stop");
+    } finally {
+      vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", previousIdle);
+    }
+  });
+
+  it("fails a CLI silent past the model's response timeout", async () => {
+    const previousIdle = process.env.MODEL_STREAM_IDLE_TIMEOUT_MS;
+    vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "60000");
+    fakeClaude("slow-reply");
+    try {
+      const options = { timeoutMs: 1, responseTimeoutMs: 50 };
+      const message = await models.streamSimple(model, hello, options).result();
+      expect(message.stopReason).toBe("error");
+      expect(message.errorMessage).toMatch(/stopped responding/);
+    } finally {
+      vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", previousIdle);
+    }
+  });
+
   it.each([
     ["unoffered-tool", "feedback_not_offered"],
     ["wrong-prefix", "mcp__other__lookup_not_offered"],

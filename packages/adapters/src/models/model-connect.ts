@@ -151,6 +151,7 @@ export function buildModelConnectPlaintext(
     const reasoning = input.reasoning ?? compatiblePrevious?.reasoning;
     const compatibleCacheCapabilities =
       input.cacheCapabilities ?? compatiblePrevious?.cacheCapabilities;
+    const responseTimeoutMinutes = compatiblePrevious?.responseTimeoutMinutes;
     const secret: StoredModelSecret = {
       kind: "openai_compatible",
       baseUrl: prepared.baseUrl,
@@ -163,6 +164,7 @@ export function buildModelConnectPlaintext(
         : {}),
       ...(reasoning !== undefined ? { reasoning } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(prepared.apiKey ? { apiKey: prepared.apiKey } : {}),
       ...(includeVisionModelIds ? { visionModelIds } : {}),
@@ -233,6 +235,9 @@ export function buildModelConnectPlaintext(
     return serializeModelSecret({
       kind: "cli",
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(cliPrevious?.responseTimeoutMinutes !== undefined
+        ? { responseTimeoutMinutes: cliPrevious.responseTimeoutMinutes }
+        : {}),
       ...(enabledModelIds !== undefined ? { enabledModelIds } : {}),
       ...(cliThinkingLevels && Object.keys(cliThinkingLevels).length > 0
         ? { modelThinkingLevels: cliThinkingLevels }
@@ -253,6 +258,7 @@ export function buildModelConnectPlaintext(
   if (!modelOutputLeavesInputRoom(maxTokens, contextWindow)) {
     throw new Error("Maximum output tokens must leave room for input");
   }
+  const responseTimeoutMinutes = previous?.responseTimeoutMinutes;
   const routing =
     vertexRoutingForConnect(input, inherited) ?? cloudflareRoutingForConnect(input, previous);
   const models = previous?.models ? { models: previous.models } : {};
@@ -263,6 +269,7 @@ export function buildModelConnectPlaintext(
       kind: "api_key",
       key: apiKey,
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
       ...limits,
       ...routing,
       ...zdr,
@@ -277,6 +284,7 @@ export function buildModelConnectPlaintext(
       kind: "api_key",
       key: previous.key,
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
       ...limits,
       ...routing,
       ...zdr,
@@ -286,6 +294,7 @@ export function buildModelConnectPlaintext(
   if (previous?.kind === "cli") {
     const limit = {
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
       ...(previous.enabledModelIds !== undefined
         ? { enabledModelIds: previous.enabledModelIds }
         : {}),
@@ -298,7 +307,11 @@ export function buildModelConnectPlaintext(
     return serializeModelSecret({ kind: "cli", ...limit });
   }
   if (previous?.kind === "oauth") {
-    const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...models };
+    const limit = {
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
+      ...models,
+    };
     return serializeModelSecret(
       previous.reconnectRequired
         ? { kind: "oauth", reconnectRequired: true, ...limit }
@@ -514,6 +527,9 @@ export function modelCredentialDto(
       ...(parsed.kind === "oauth" && parsed.reconnectRequired ? { reconnectRequired: true } : {}),
       ...(signInExpiresAt ? { signInExpiresAt } : {}),
       ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
+      ...(parsed.responseTimeoutMinutes !== undefined
+        ? { responseTimeoutMinutes: parsed.responseTimeoutMinutes }
+        : {}),
       ...(parsed.kind !== "oauth"
         ? {
             cacheCapabilities: parsed.cacheCapabilities,
@@ -577,6 +593,9 @@ export function modelCredentialDto(
         : {}),
     reasoning: parsed.reasoning ?? false,
     ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
+    ...(parsed.responseTimeoutMinutes !== undefined
+      ? { responseTimeoutMinutes: parsed.responseTimeoutMinutes }
+      : {}),
     ...(parsed.contextWindow !== undefined ? { contextWindow: parsed.contextWindow } : {}),
     cacheCapabilities: parsed.cacheCapabilities,
     ...(parsed.maxImagesPerPrompt !== undefined

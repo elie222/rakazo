@@ -88,6 +88,8 @@ model User {
   /// The app language last chosen, such as "es" or "pt-BR". Null until an app reports it;
   /// emails then follow the language of the browser that asked for them.
   locale                      String?
+  /// Account-wide model response timeout in whole minutes; null uses the server default.
+  modelResponseTimeoutMinutes Int?
   labs                        String[]                     @default([])
   hiddenBuiltinSkills         String[]                     @default([])
   dismissedChangelogIds       String[]                     @default([])

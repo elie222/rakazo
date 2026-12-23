@@ -30,6 +30,7 @@ import type {
   ModelConnectIntent,
 } from "../../components/models/model-role-settings";
 import { ModelRoleSettings } from "../../components/models/model-role-settings";
+import { ResponseTimeoutRow } from "../../components/models/response-timeout-row";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SpaceBotsModel } from "../../components/settings/space-bots-model";
 import { LoadFailure } from "../../components/ui/load-failure";
@@ -478,28 +479,45 @@ export default function Models() {
             {!firstConnection && !mainSeesImages ? computerModelSection : null}
             {/* Connections are the account's in every Space, so a Space's override lists only its models. */}
             {target.scope === "account" && !firstConnection ? (
-              <ModelProviders
-                catalog={catalog}
-                credentials={credentials}
-                onManage={manage}
-                onAdd={addProvider}
-                onRename={(credential, label) =>
-                  changeConnection(
-                    (send) => send("models/rename", { credentialId: credential.id, label }),
-                    t`Could not update name`,
-                  )
-                }
-                onDisconnect={(credential) =>
-                  changeConnection(
-                    (send) =>
-                      send("models/disconnect", {
-                        provider: credential.provider,
-                        credentialId: credential.id,
-                      }),
-                    t`Could not disconnect this provider`,
-                  )
-                }
-              />
+              <>
+                <ModelProviders
+                  catalog={catalog}
+                  credentials={credentials}
+                  onManage={manage}
+                  onAdd={addProvider}
+                  onRename={(credential, label) =>
+                    changeConnection(
+                      (send) => send("models/rename", { credentialId: credential.id, label }),
+                      t`Could not update name`,
+                    )
+                  }
+                  onDisconnect={(credential) =>
+                    changeConnection(
+                      (send) =>
+                        send("models/disconnect", {
+                          provider: credential.provider,
+                          credentialId: credential.id,
+                        }),
+                      t`Could not disconnect this provider`,
+                    )
+                  }
+                />
+                {me.modelResponseTimeoutMinutes !== undefined ? (
+                  <ResponseTimeoutRow
+                    value={me.modelResponseTimeoutMinutes}
+                    onChange={(responseTimeoutMinutes) =>
+                      changeConnection(
+                        (send) =>
+                          send("preferences/update", {
+                            modelResponseTimeoutMinutes: responseTimeoutMinutes,
+                          }),
+                        t`Could not save response timeout`,
+                      )
+                    }
+                    disabled={connectionChange.pending}
+                  />
+                ) : null}
+              </>
             ) : null}
             {!firstConnection && hasMoreModels ? (
               <>

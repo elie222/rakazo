@@ -137,6 +137,8 @@ export interface AgentRunModel {
   maxImagesPerPrompt?: number;
   /** Maximum completion tokens sent to the model endpoint. */
   maxTokens?: number;
+  /** Timeout in milliseconds for both the response-header wait and post-header silence. */
+  responseTimeoutMs?: number;
   /** Generic connection context window, overriding catalog limits when configured. */
   contextWindow?: number;
   /** Live provider token pricing (USD per 1M tokens) for compatible endpoints. */

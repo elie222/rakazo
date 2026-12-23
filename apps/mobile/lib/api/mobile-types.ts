@@ -80,6 +80,7 @@ export type MobileMe = Pick<
   | "labsAvailable"
   | "botAvatarSet"
   | "chatPreferences"
+  | "modelResponseTimeoutMinutes"
   | "accountCreatedAt"
   | "dismissedChangelogIds"
 >;

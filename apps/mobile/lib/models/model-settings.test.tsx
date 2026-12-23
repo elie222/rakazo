@@ -87,6 +87,8 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     },
     /** Settings the Space keeps its own copy of. */
     overrides: [] as string[],
+    modelResponseTimeoutMinutes: undefined as number | null | undefined,
+    connectionResponseTimeoutMinutes: undefined as number | undefined,
   },
 }));
 const settingsRouter = { push, back, replace };
@@ -116,7 +118,23 @@ vi.mock("../api/api", () => ({
         defaultModel: "model-fixture",
         needsModel: saved.needsModel || Boolean(saved.firstPicker),
         classicModelPicker: saved.firstPicker === "classic",
+        ...(saved.modelResponseTimeoutMinutes !== undefined
+          ? { modelResponseTimeoutMinutes: saved.modelResponseTimeoutMinutes }
+          : {}),
       };
+    if (procedure === "preferences/update") {
+      const update = input as { modelResponseTimeoutMinutes?: number | null };
+      if (update.modelResponseTimeoutMinutes !== undefined)
+        saved.modelResponseTimeoutMinutes = update.modelResponseTimeoutMinutes;
+      return {};
+    }
+    if (procedure === "models/saveConnectionTimeout") {
+      const { responseTimeoutMinutes } = input as {
+        responseTimeoutMinutes: number | null;
+      };
+      saved.connectionResponseTimeoutMinutes = responseTimeoutMinutes ?? undefined;
+      return { ok: true };
+    }
     if (procedure === "models/probeOpenAiCompatible" && saved.failProbe)
       throw new Error(saved.failProbe);
     if (procedure === "models/probeOpenAiCompatible")
@@ -228,6 +246,9 @@ vi.mock("../api/api", () => ({
           ...(saved.thinkingLevel ? { thinkingLevel: saved.thinkingLevel } : {}),
           ...(saved.modelSettings ? { modelSettings: saved.modelSettings } : {}),
           ...(saved.enabledModelIds ? { enabledModelIds: saved.enabledModelIds } : {}),
+          ...(saved.connectionResponseTimeoutMinutes !== undefined
+            ? { responseTimeoutMinutes: saved.connectionResponseTimeoutMinutes }
+            : {}),
         },
       ];
     return [];
@@ -430,6 +451,8 @@ beforeEach(async () => {
   saved.firstPicker = undefined;
   saved.organization = { connections: [], selectedId: null, canManage: false };
   saved.overrides = [];
+  saved.modelResponseTimeoutMinutes = undefined;
+  saved.connectionResponseTimeoutMinutes = undefined;
   saved.media = { image: { options: [], selected: null }, video: { options: [], selected: null } };
   delete params.spaceId;
   back.mockClear();
@@ -462,6 +485,13 @@ async function change(label: string, value: string) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
+}
+
+function timeoutOption(label: string): HTMLButtonElement | undefined {
+  const menu = container.querySelector('[aria-label="Response timeout"]');
+  return [...(menu?.querySelectorAll("button") ?? [])].find((button) =>
+    button.textContent?.startsWith(label),
+  );
 }
 
 function expectSavedHeader() {
@@ -859,13 +889,98 @@ it("lists the connection's models, each opening its settings", async () => {
   });
 });
 
+it("opens a large catalog a part at a time, while a search reaches all of it", async () => {
+  const ids = Array.from({ length: 30 }, (_, index) => `served-${index + 1}`);
+  saved.enabledModelIds = ids;
+  const listed = () =>
+    [...container.querySelectorAll("button")].filter((button) =>
+      button.textContent?.startsWith("served-"),
+    ).length;
+  try {
+    await remount(() => renderConnection());
+    await vi.waitFor(() => expect(listed()).toBe(20));
+    await change("Search", "served-30");
+    expect(listed()).toBe(1);
+    await change("Search", "");
+    const more = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Show more",
+    );
+    await act(async () => more!.click());
+    expect(listed()).toBeGreaterThanOrEqual(30);
+  } finally {
+    saved.enabledModelIds = undefined;
+  }
+});
+
+it("saves a connection's response timeout and clears it with Default", async () => {
+  saved.modelResponseTimeoutMinutes = null;
+  saved.connectionResponseTimeoutMinutes = 20;
+  try {
+    await remount(() => renderConnection());
+    await vi.waitFor(() => expect(timeoutOption("20 minutes")).toBeDefined());
+    expect(timeoutOption("20 minutes")?.getAttribute("aria-pressed")).toBe("true");
+    await change("OpenAI-compatible server URL", "https://typed.example.test/v1");
+    await act(async () => timeoutOption("3 minutes")!.click());
+    await vi.waitFor(() => expect(saved.connectionResponseTimeoutMinutes).toBe(3));
+    await vi.waitFor(() =>
+      expect(timeoutOption("3 minutes")?.getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(field("OpenAI-compatible server URL")?.value).toBe("https://typed.example.test/v1");
+    await act(async () => timeoutOption("Default")!.click());
+    await vi.waitFor(() =>
+      expect(timeoutOption("Default")?.getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(
+      rpcCalls
+        .filter(([procedure]) => procedure === "models/saveConnectionTimeout")
+        .map(([, input]) => input),
+    ).toEqual([
+      { credentialId: "credential-fixture", responseTimeoutMinutes: 3 },
+      { credentialId: "credential-fixture", responseTimeoutMinutes: null },
+    ]);
+  } finally {
+    saved.modelResponseTimeoutMinutes = undefined;
+    saved.connectionResponseTimeoutMinutes = undefined;
+  }
+});
+
+it("saves the account response timeout and clears it with Default", async () => {
+  saved.modelResponseTimeoutMinutes = null;
+  try {
+    await remount(async () => {
+      await act(async () => root.render(createElement(Models)));
+    });
+    await vi.waitFor(() => expect(timeoutOption("10 minutes")).toBeDefined());
+    await act(async () => timeoutOption("10 minutes")!.click());
+    await vi.waitFor(() =>
+      expect(timeoutOption("10 minutes")?.getAttribute("aria-pressed")).toBe("true"),
+    );
+    await act(async () => timeoutOption("Default")!.click());
+    await vi.waitFor(() =>
+      expect(timeoutOption("Default")?.getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(
+      rpcCalls
+        .filter(([procedure]) => procedure === "preferences/update")
+        .map(([, input]) => input),
+    ).toEqual([{ modelResponseTimeoutMinutes: 10 }, { modelResponseTimeoutMinutes: null }]);
+  } finally {
+    saved.modelResponseTimeoutMinutes = undefined;
+  }
+});
+
 it("saves a model's own limits and capabilities from its Manage model screen", async () => {
   params.credentialId = "credential-fixture";
   params.modelId = "model-fixture";
+  saved.modelResponseTimeoutMinutes = 10;
+  saved.connectionResponseTimeoutMinutes = 5;
   try {
     await remount(async () => {
       await act(async () => root.render(createElement(ModelSettingsScreen)));
     });
+    expect(timeoutOption("Default")?.getAttribute("aria-pressed")).toBe("true");
+    expect(timeoutOption("5 minutes")?.getAttribute("aria-pressed")).toBe("false");
+    expect(timeoutOption("10 minutes")?.getAttribute("aria-pressed")).toBe("false");
     expect(field("Maximum output tokens")?.maxLength).toBe(String(MAX_MODEL_MAX_TOKENS).length);
     expect(field("Context limit")?.maxLength).toBe(String(MAX_MODEL_CONTEXT_WINDOW).length);
     expect(field("Context limit")?.placeholder).toBe("262144");
@@ -880,6 +995,39 @@ it("saves a model's own limits and capabilities from its Manage model screen", a
       settings: { maxTokens: 8192, images: true, reasoning: false },
     });
   } finally {
+    delete params.credentialId;
+    delete params.modelId;
+    saved.modelResponseTimeoutMinutes = undefined;
+    saved.connectionResponseTimeoutMinutes = undefined;
+  }
+});
+
+it("shows and saves a model's own response timeout instead of its inherited one", async () => {
+  params.credentialId = "credential-fixture";
+  params.modelId = "model-fixture";
+  saved.modelResponseTimeoutMinutes = 10;
+  saved.connectionResponseTimeoutMinutes = 5;
+  saved.modelSettings = { "model-fixture": { responseTimeoutMinutes: 20 } };
+  try {
+    await remount(async () => {
+      await act(async () => root.render(createElement(ModelSettingsScreen)));
+    });
+    expect(timeoutOption("20 minutes")?.getAttribute("aria-pressed")).toBe("true");
+    expect(timeoutOption("5 minutes")?.getAttribute("aria-pressed")).toBe("false");
+    expect(timeoutOption("10 minutes")?.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => timeoutOption("3 minutes")!.click());
+    await saveConnection();
+    expect(
+      rpcCalls.findLast(([procedure]) => procedure === "models/saveModelSettings")?.[1],
+    ).toEqual({
+      credentialId: "credential-fixture",
+      modelId: "model-fixture",
+      settings: { responseTimeoutMinutes: 3, images: false, reasoning: false },
+    });
+  } finally {
+    saved.modelSettings = undefined;
+    saved.modelResponseTimeoutMinutes = undefined;
+    saved.connectionResponseTimeoutMinutes = undefined;
     delete params.credentialId;
     delete params.modelId;
   }

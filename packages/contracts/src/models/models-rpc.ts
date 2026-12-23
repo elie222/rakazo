@@ -22,6 +22,7 @@ import {
   modelChoiceListSchema,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   OrganizationModelConnectInputSchema,
+  ResponseTimeoutMinutesSchema,
 } from "./model-connections.js";
 import { ModelHeadersSchema } from "./model-headers.js";
 import {
@@ -218,6 +219,15 @@ export const modelsRpc = {
       .input(z.object({ credentialId: Id, label: ModelConnectionLabelSchema }))
       .output(z.object({ ok: z.literal(true) })),
     saveModelSettings: oc.input(ModelSettingsSaveSchema).output(z.object({ ok: z.literal(true) })),
+    /** The connection's own response timeout in whole minutes; null follows the account's. */
+    saveConnectionTimeout: oc
+      .input(
+        z.object({
+          credentialId: Id,
+          responseTimeoutMinutes: ResponseTimeoutMinutesSchema.nullable(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     /** What disconnecting this connection takes with it, for the question that asks first. */
     disconnectPreview: oc
       .input(z.object({ provider: z.string().trim().min(1), credentialId: Id }))

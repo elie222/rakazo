@@ -523,6 +523,7 @@ describe("Pi model catalog", () => {
         fields: {
           contextWindow: "16384",
           maxTokens: "",
+          responseTimeoutMinutes: "",
           images: false,
           maxImagesPerPrompt: "",
           thinkingLevel: "medium",
@@ -536,6 +537,7 @@ describe("Pi model catalog", () => {
         fields: {
           contextWindow: "16384",
           maxTokens: "16384",
+          responseTimeoutMinutes: "",
           images: false,
           maxImagesPerPrompt: "",
           thinkingLevel: "medium",

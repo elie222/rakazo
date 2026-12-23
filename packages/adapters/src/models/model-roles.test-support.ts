@@ -26,6 +26,7 @@ type MockClient = {
   spaceSettingOverride?: unknown;
   spaceMember?: { findUnique?: (args: unknown) => Promise<unknown> };
   aiDataDecline?: unknown;
+  user?: { findUnique?: (args: unknown) => Promise<unknown> };
   $transaction?: ((...args: unknown[]) => Promise<unknown>) & { modelRoles?: true };
 };
 
@@ -101,6 +102,8 @@ export function withModelRoles<T>(prisma: T, rows: RoleRow[] = []): T {
             ),
           }
         : (own ?? roleTable);
+    target.user ??= {};
+    target.user.findUnique ??= vi.fn(async () => null);
     target.spaceMember ??= {};
     target.spaceMember.findUnique ??= vi.fn(async () => null);
     target.spaceSettingOverride ??= {

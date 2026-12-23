@@ -16,6 +16,7 @@ function setup(billingEnabled: boolean) {
   const deps = {
     billingEnabled,
     prisma: {
+      user: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => saved) },
       space: { findFirst: vi.fn(async () => null) },
       userModelPreference: { findFirst: vi.fn(async () => null) },

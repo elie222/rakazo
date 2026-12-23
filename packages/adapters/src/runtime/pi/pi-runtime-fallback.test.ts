@@ -710,6 +710,30 @@ describe("Pi runtime transient model retries", () => {
     );
   });
 
+  it("uses the model's response timeout for headers and same-model retries", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("MODEL_STREAM_TIMEOUT_MS", "240000");
+    providerState.delay.mockImplementation(async (delay) => {
+      vi.setSystemTime(Date.now() + delay);
+    });
+    const input = request();
+    input.model.responseTimeoutMs = 30_000;
+    providerState.stream
+      .mockImplementationOnce(() => {
+        vi.setSystemTime(Date.now() + 10_000);
+        return stream(primary, message(primary, [], "error", "Request timed out."));
+      })
+      .mockImplementation(() =>
+        stream(primary, message(primary, [{ type: "text", text: "Recovered." }], "stop")),
+      );
+
+    expect(await run(input)).toContainEqual({ type: "text", text: "Recovered." });
+    expect(providerState.stream.mock.calls.map(([, , options]) => options.timeoutMs)).toEqual([
+      30_000, 18_000,
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("bounds repeated early timeouts by elapsed request budget", async () => {
     vi.useFakeTimers();
     const { abortableDelay } = await vi.importActual<typeof Core>("@rakazo/core");
@@ -1029,6 +1053,33 @@ describe("Pi runtime ordered model fallback", () => {
       await initialRun;
     },
   );
+
+  it("lets an explicit caller timeout win over the model's response timeout", async () => {
+    const initialStream = new AssistantMessageEventStream();
+    providerState.stream.mockReturnValue(initialStream);
+    const input = request();
+    input.model.responseTimeoutMs = 30_000;
+    const initialRun = run(input);
+    await vi.waitFor(() => expect(providerState.stream).toHaveBeenCalledOnce());
+    expect(providerState.stream.mock.calls[0]?.[2].timeoutMs).toBe(30_000);
+    const agentOptions = providerState.agentOptions;
+    if (!agentOptions) throw new Error("Agent was not created");
+    const upstream = new AssistantMessageEventStream();
+    providerState.stream.mockReturnValue(upstream);
+    const response = await agentOptions.streamFn(
+      primary,
+      { messages: [] } as unknown as TranscriptContext,
+      { timeoutMs: 456 },
+    );
+    expect(providerState.stream.mock.lastCall?.[2].timeoutMs).toBe(456);
+    const done = message(primary, [{ type: "text", text: "ok" }], "stop");
+    upstream.push({ type: "done", reason: "stop", message: done });
+    upstream.end(done);
+    await response.result();
+    initialStream.push({ type: "done", reason: "stop", message: done });
+    initialStream.end(done);
+    await initialRun;
+  });
 
   it("preserves OAuth getApiKey behavior with no backup list", async () => {
     const input = request();
@@ -3859,6 +3910,33 @@ describe("Pi runtime fallback error classes and mid-run switches", () => {
 
     expect(providers()).toEqual([primary.provider, backupA.provider]);
     expect(events).toContainEqual(expect.objectContaining({ type: "text", text: "from backup" }));
+  });
+
+  it("uses each backup's own response timeout and falls back to the default", async () => {
+    vi.stubEnv("MODEL_STREAM_TIMEOUT_MS", undefined);
+    const input = request([
+      { provider: backupA.provider, id: backupA.id, apiKey: "fake-backup-a" },
+      { provider: backupB.provider, id: backupB.id, apiKey: "fake-backup-b" },
+    ]);
+    input.model.responseTimeoutMs = 30_000;
+    input.resolveFallbackModel = async (provider, id) => ({
+      provider,
+      id,
+      apiKey: `fake-${id}`,
+      ...(provider === backupA.provider ? { responseTimeoutMs: 45_000 } : {}),
+    });
+    providerState.stream.mockImplementation((target: Model<"openai-completions">) =>
+      target.provider === primary.provider || target.provider === backupA.provider
+        ? stream(target, message(target, [], "error", "429 rate_limit_error"))
+        : stream(target, message(target, [{ type: "text", text: "from backup" }], "stop")),
+    );
+
+    expect(await run(input)).toContainEqual({ type: "text", text: "from backup" });
+    expect(providerState.stream.mock.calls.map(([, , options]) => options.timeoutMs)).toEqual([
+      30_000,
+      45_000,
+      MODEL_STREAM_TIMEOUT_MS,
+    ]);
   });
 
   it("leaves retries to the backup instead of the provider SDK", async () => {

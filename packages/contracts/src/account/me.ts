@@ -4,6 +4,7 @@ import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { NavLinkSchema } from "../clients/nav-links.js";
 import { Id } from "../ids.js";
 import { LabFeatureSchema } from "../labs.js";
+import { ResponseTimeoutMinutesSchema } from "../models/model-connections.js";
 import { RoutineSchema } from "../routines/routine.js";
 import { GroupSchema } from "../spaces/groups.js";
 import { SpaceSchema } from "../spaces/space.js";
@@ -87,6 +88,8 @@ export const MeSchema = z.object({
    * Absent from servers that predate it.
    */
   locale: z.string().nullable().optional(),
+  /** The account's response timeout in whole minutes, or null when unset. */
+  modelResponseTimeoutMinutes: ResponseTimeoutMinutesSchema.nullable().optional(),
   billingEnabled: z.boolean(),
   /** True until a user of a billing deployment answers or skips the signup survey. Absent from older servers. */
   needsSignupSurvey: z.boolean().optional(),

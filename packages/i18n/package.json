@@ -29,6 +29,7 @@
     "./meeting": "./src/meeting.ts",
     "./meeting-status": "./src/meeting-status.ts",
     "./model-disconnect": "./src/model-disconnect.ts",
+    "./models/response-timeout": "./src/models/response-timeout.ts",
     "./voice": "./src/voice.ts",
     "./model-provider": "./src/model-provider.ts",
     "./page-review": "./src/page-review.ts",

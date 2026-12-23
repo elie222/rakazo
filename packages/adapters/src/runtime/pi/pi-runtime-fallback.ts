@@ -347,8 +347,10 @@ export function fallbackAwareModelStream(
     let sizingFailure: Extract<AssistantMessageEvent, { type: "error" }> | undefined;
     // Bound same-model retries. Explicit backups retain their per-model header
     // timeout: a post-header idle watchdog can already exceed that timeout.
+    const timeoutFor = (target: RuntimeModelTarget) =>
+      options?.timeoutMs ?? target.config.responseTimeoutMs ?? modelStreamTimeoutMs();
     let startedAt = Date.now();
-    const timeoutMs = options?.timeoutMs ?? modelStreamTimeoutMs();
+    let timeoutMs = timeoutFor(state.getActive());
     let firstRetryableError: Extract<AssistantMessageEvent, { type: "error" }> | undefined;
     // Set once this call has been repeated after spending its output budget on nothing visible.
     let lengthRecovered = false;
@@ -360,6 +362,7 @@ export function fallbackAwareModelStream(
     // Each backup gets a fresh deadline, retry allowance, and model-specific settings.
     const resetForBackup = () => {
       startedAt = Date.now();
+      timeoutMs = timeoutFor(state.getActive());
       retries = 0;
       recoveredIdle = false;
       firstRetryableError = undefined;

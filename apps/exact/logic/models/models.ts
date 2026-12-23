@@ -30,11 +30,7 @@ import {
   organizationModelRoleState,
   sameModelRoleChoice,
 } from "@rakazo/core/model-role-settings";
-import {
-  catalogEntryFor,
-  modelSettingsEditable,
-  modelThinkingLevels,
-} from "@rakazo/core/model-settings-form";
+import { catalogEntryFor, modelThinkingLevels } from "@rakazo/core/model-settings-form";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
@@ -228,10 +224,7 @@ function roleList(
             ...(level ? [`Thinking: ${THINKING_LABELS[level as ThinkingLevel]}`] : []),
           ].join(", "),
           connectionId: connection?.id ?? "",
-          modelRef:
-            connection && modelSettingsEditable(connection, entryFor(row), row.modelId)
-              ? modelRef(row.modelId)
-              : "",
+          modelRef: connection ? modelRef(row.modelId) : "",
           replacements:
             index === 0 && primary
               ? []

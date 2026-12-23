@@ -14,6 +14,7 @@ import {
   parseModelContextWindow,
   parseModelMaxImagesPerPrompt,
   parseModelMaxTokens,
+  ResponseTimeoutMinutesSchema,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
 import {
@@ -41,6 +42,8 @@ type SettingsEntry = Pick<ModelCatalogEntry, "live" | "contextWindow" | "maxToke
 export type ModelSettingsFields = {
   contextWindow: string;
   maxTokens: string;
+  /** Empty follows the level above; otherwise whole minutes from 1 to 60. */
+  responseTimeoutMinutes: string;
   images: boolean;
   maxImagesPerPrompt: string;
   /** "off" when the model does not think. */
@@ -52,7 +55,19 @@ export type ModelSettingsInvalidField =
   | "contextWindow"
   | "maxTokens"
   | "outputRoom"
-  | "maxImagesPerPrompt";
+  | "maxImagesPerPrompt"
+  | "responseTimeoutMinutes";
+
+const RESPONSE_TIMEOUT_CHOICES = [1, 3, 5, 10, 20, 30, 60] as const;
+
+/** Response timeout choices for a picker, keeping a saved value outside the usual ones. */
+export function responseTimeoutChoices(current?: number | null): number[] {
+  const parsed = ResponseTimeoutMinutesSchema.safeParse(current);
+  if (!parsed.success || RESPONSE_TIMEOUT_CHOICES.some((value) => value === parsed.data)) {
+    return [...RESPONSE_TIMEOUT_CHOICES];
+  }
+  return [...RESPONSE_TIMEOUT_CHOICES, parsed.data].sort((left, right) => left - right);
+}
 
 /**
  * Image input and thinking can be set only where the catalog cannot describe the model: an
@@ -132,39 +147,18 @@ export function connectionServesModel(
 }
 
 /**
- * Whether a model on this connection has settings someone may need: any model on a compatible
- * server, one its provider lists that the catalog cannot describe, or one already carrying its
- * own limits or the connection-wide ones saved before models had their own.
- */
-export function modelSettingsEditable(
-  credential: Pick<ModelCredential, "provider" | "modelSettings" | "maxTokens" | "contextWindow">,
-  entry: Pick<ModelCatalogEntry, "live"> | undefined,
-  modelId: string,
-): boolean {
-  return (
-    credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID ||
-    entry?.live === true ||
-    modelHasOwnSettings(credential, modelId) ||
-    credential.maxTokens !== undefined ||
-    credential.contextWindow !== undefined
-  );
-}
-
-/**
- * The models on a connection whose settings someone may need to set (`modelSettingsEditable`).
+ * Every model a connection serves, with the settings saved for it.
  * Models with their own settings come first, then a catalog's newest first.
  */
 export function connectionModels(
   credential: ListedCredential,
   catalog: readonly ListedEntry[],
 ): ConnectionModel[] {
-  const models = servedModels(credential, catalog)
-    .filter((model) => modelSettingsEditable(credential, model.entry, model.id))
-    .map(({ id, label }) => ({
-      id,
-      label,
-      ...(modelHasOwnSettings(credential, id) ? { settings: credential.modelSettings?.[id] } : {}),
-    }));
+  const models = servedModels(credential, catalog).map(({ id, label }) => ({
+    id,
+    label,
+    ...(modelHasOwnSettings(credential, id) ? { settings: credential.modelSettings?.[id] } : {}),
+  }));
   const ordered =
     credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? models : newestModelsFirst(models);
   return [
@@ -202,7 +196,8 @@ function ownModelThinkingLevels(
 /**
  * The settings a model on this connection runs with: its own, else the values that were saved
  * for the whole connection before models had their own. Image input and thinking fall back to
- * what the model does by default; limits stay empty so a form saves only the ones someone set.
+ * what the model does by default; limits stay empty so a form saves only the ones someone set,
+ * and so does a response timeout the model takes from its connection.
  */
 export function credentialModelSettings(
   credential: SettingsCredential,
@@ -334,6 +329,8 @@ export function modelSettingsFields(
   return {
     contextWindow: settings.contextWindow !== undefined ? String(settings.contextWindow) : "",
     maxTokens: settings.maxTokens !== undefined ? String(settings.maxTokens) : "",
+    responseTimeoutMinutes:
+      settings.responseTimeoutMinutes !== undefined ? String(settings.responseTimeoutMinutes) : "",
     images: settings.images ?? (entry?.defaultCapabilities ?? entry)?.images ?? false,
     maxImagesPerPrompt:
       settings.maxImagesPerPrompt !== undefined ? String(settings.maxImagesPerPrompt) : "",
@@ -369,6 +366,14 @@ export function modelSettingsRequest(input: {
     const maxTokens = parseModelMaxTokens(fields.maxTokens.trim());
     if (maxTokens === undefined) return { status: "invalid", field: "maxTokens" };
     settings.maxTokens = maxTokens;
+  }
+  if (fields.responseTimeoutMinutes.trim()) {
+    const responseTimeoutMinutes = ResponseTimeoutMinutesSchema.safeParse(
+      Number(fields.responseTimeoutMinutes.trim()),
+    );
+    if (!responseTimeoutMinutes.success)
+      return { status: "invalid", field: "responseTimeoutMinutes" };
+    settings.responseTimeoutMinutes = responseTimeoutMinutes.data;
   }
   const defaults = modelSettingsDefaults(provider, entry, runs);
   if (

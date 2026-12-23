@@ -17,6 +17,7 @@ import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js"
 import { fetchPairedWithDispatcher, isNodeFetch } from "../../../network/undici-fetch.js";
 import { CODEX_RESIDENCY_HEADER, codexComputeResidency } from "../models/model-auth-resolution.js";
 import {
+  MODEL_STREAM_AGENT_TIMEOUTS,
   modelStreamIdleTimeoutMs,
   modelStreamMaxRetries,
   modelStreamTimeoutMs,
@@ -39,6 +40,7 @@ export function isCodexModel(model: Pick<Model<Api>, "api" | "provider">): boole
 
 /** Abort reason recorded when a model stream goes silent past the idle bound. */
 export const MODEL_STREAM_IDLE_TIMEOUT_MESSAGE = "Model stream idle timeout";
+const MODEL_REQUEST_TIMED_OUT_MESSAGE = "Model request timed out";
 
 export interface StreamIdleWatchdog {
   signal: AbortSignal;
@@ -53,15 +55,18 @@ export interface StreamIdleWatchdog {
  * `timeoutMs` bounds only time-to-headers; after that pi reads the body until it
  * ends or the signal aborts, so silence can stall a run. The watchdog arms only on
  * a 2xx response, keeping time-to-headers and retry backoff outside the idle bound.
- * pi reports any abort as "Request was aborted", so the wrapper relabels it as an
- * idle timeout when the watchdog fired.
+ * `preResponseTimeoutMs` bounds a client that ignores timeoutMs until its first
+ * response or event, then hands over to the idle bound. pi reports any abort as
+ * "Request was aborted", so the wrapper relabels it as the timeout that fired.
  */
 export function modelStreamIdleWatchdog(
   upstream: AbortSignal | undefined,
   idleTimeoutMs: number = modelStreamIdleTimeoutMs(),
+  preResponseTimeoutMs?: number,
 ): StreamIdleWatchdog {
   const controller = new AbortController();
   let timedOut = false;
+  let timeoutMessage = MODEL_STREAM_IDLE_TIMEOUT_MESSAGE;
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -69,32 +74,40 @@ export function modelStreamIdleWatchdog(
   if (upstream?.aborted) controller.abort(upstream.reason);
   else upstream?.addEventListener("abort", onUpstreamAbort, { once: true });
 
-  const arm = () => {
-    if (disposed || controller.signal.aborted || idleTimeoutMs === 0) return;
+  const clearTimer = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+
+  const arm = (timeoutMs: number, message: string) => {
+    if (disposed || controller.signal.aborted || timeoutMs === 0) return;
     timer = setTimeout(() => {
       timer = undefined;
       if (controller.signal.aborted) return;
       timedOut = true;
-      controller.abort(new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE));
-    }, idleTimeoutMs);
+      timeoutMessage = message;
+      controller.abort(new Error(message));
+    }, timeoutMs);
     timer.unref?.();
   };
 
   const dispose = () => {
     disposed = true;
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
+    clearTimer();
     upstream?.removeEventListener("abort", onUpstreamAbort);
   };
 
-  // Nothing arms the timer before a successful response's headers land: the
+  // Nothing arms the idle timer before a successful response's headers land: the
   // pre-headers window is bounded per attempt by timeoutMs and retry backoff
   // by maxRetryDelayMs, so idle budget must not burn there and a retry always
-  // starts from a fresh full budget.
+  // starts from a fresh full budget. A client that ignores timeoutMs passes
+  // preResponseTimeoutMs, and the first ping hands over to the idle bound.
+  if (preResponseTimeoutMs !== undefined) {
+    arm(preResponseTimeoutMs, MODEL_REQUEST_TIMED_OUT_MESSAGE);
+  }
   const ping = () => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-    arm();
+    clearTimer();
+    arm(idleTimeoutMs, MODEL_STREAM_IDLE_TIMEOUT_MESSAGE);
   };
 
   const describeTimeout = (message: AssistantMessage): AssistantMessage =>
@@ -102,7 +115,7 @@ export function modelStreamIdleWatchdog(
       ? {
           ...message,
           stopReason: "error",
-          errorMessage: MODEL_STREAM_IDLE_TIMEOUT_MESSAGE,
+          errorMessage: timeoutMessage,
         }
       : message;
 
@@ -219,7 +232,7 @@ function modelRequestFetch(
     // address of a connect only 250 ms. Pair that dispatcher; any other fetch is kept as is.
     const viaNodeFetch =
       !(init && "dispatcher" in init) && isNodeFetch(fetchImpl ?? globalThis.fetch);
-    if (viaNodeFetch) modelDispatcher ??= createNodeFetchDispatcher();
+    if (viaNodeFetch) modelDispatcher ??= createNodeFetchDispatcher(MODEL_STREAM_AGENT_TIMEOUTS);
     const usedDispatcher = viaNodeFetch ? modelDispatcher : undefined;
     const request = usedDispatcher ? { ...init, dispatcher: usedDispatcher } : init;
     const transport =
@@ -246,30 +259,38 @@ function modelRequestFetch(
         requestSignal?.aborted &&
         !streamSignal.aborted
       ) {
-        throw new DOMException("Model request timed out", "TimeoutError");
+        throw new DOMException(MODEL_REQUEST_TIMED_OUT_MESSAGE, "TimeoutError");
       }
       throw error;
     }
   };
 }
 
-// Pi forwards fetch but not timeoutMs to the Google SDK. Share the remaining
-// model budget across SDK attempts, then let the idle watchdog own the body.
-function googleRequestFetch(
+/**
+ * Bounds one fetch's wait for response headers and disposes the timer once they land.
+ * Google shares one budget across SDK attempts because Pi does not forward timeoutMs to
+ * its SDK; the other APIs get a fresh budget per attempt, as their SDK timers do.
+ */
+function headerDeadlineFetch(
   transport: typeof fetch,
   streamSignal: AbortSignal,
-  timeoutMs: number,
+  headerTimeoutMs: number,
+  sharedBudget: boolean,
 ): typeof fetch {
-  const expires = Date.now() + timeoutMs;
+  const expires = sharedBudget ? Date.now() + headerTimeoutMs : undefined;
   return async (input, init) => {
-    const remaining = expires - Date.now();
-    const message = "Model request timed out";
+    const remaining = expires === undefined ? headerTimeoutMs : expires - Date.now();
+    const message = MODEL_REQUEST_TIMED_OUT_MESSAGE;
     if (remaining <= 0) throw new Error(message);
     const deadline = requestDeadline(remaining, message);
     const parent = init?.signal ?? (input instanceof Request ? input.signal : undefined);
     const signal = AbortSignal.any([streamSignal, deadline.signal, ...(parent ? [parent] : [])]);
     try {
       return await transport(input, { ...init, signal });
+    } catch (error) {
+      if (deadline.signal.aborted && !streamSignal.aborted)
+        throw new DOMException(message, "TimeoutError");
+      throw error;
     } finally {
       deadline.dispose();
     }
@@ -285,34 +306,42 @@ export function reliableModelStream(
   accessToken?: string | (() => string | undefined),
   runStream?: (options: ModelsSimpleStreamOptions) => AssistantMessageEventStream,
   cacheRetention?: ModelsSimpleStreamOptions["cacheRetention"],
+  responseTimeoutMs?: number,
 ): AssistantMessageEventStream {
-  const watchdog = modelStreamIdleWatchdog(options?.signal);
+  const idleTimeoutMs = responseTimeoutMs ?? modelStreamIdleTimeoutMs();
+  const headerTimeoutMs = options?.timeoutMs ?? responseTimeoutMs ?? modelStreamTimeoutMs();
+  const watchdog = modelStreamIdleWatchdog(
+    options?.signal,
+    idleTimeoutMs,
+    model.api === "bedrock-converse-stream" && responseTimeoutMs !== undefined
+      ? headerTimeoutMs
+      : undefined,
+  );
   try {
-    const request = modelRequestFetch(options?.fetch, modelStreamIdleTimeoutMs(), watchdog.signal);
-    const preparedOptions = reliableStreamOptions(
-      model,
-      {
-        ...options,
-        signal: watchdog.signal,
-        fetch:
-          model.api === "google-generative-ai" || model.api === "google-vertex"
-            ? googleRequestFetch(
-                request,
-                watchdog.signal,
-                options?.timeoutMs ?? modelStreamTimeoutMs(),
-              )
-            : request,
-        // Only a 2xx arms the shared watchdog. Error bodies are bounded by
-        // the fetch wrapper where supported; caller hooks still see every status.
-        onResponse: (response, requestModel) => {
-          if (response.status >= 200 && response.status < 300) watchdog.ping();
-          return options?.onResponse?.(response, requestModel);
+    const request = modelRequestFetch(options?.fetch, idleTimeoutMs, watchdog.signal);
+    const sharedHeaderBudget =
+      model.api === "google-generative-ai" || model.api === "google-vertex";
+    const preparedOptions = {
+      ...reliableStreamOptions(
+        model,
+        {
+          ...options,
+          timeoutMs: headerTimeoutMs,
+          signal: watchdog.signal,
+          fetch: headerDeadlineFetch(request, watchdog.signal, headerTimeoutMs, sharedHeaderBudget),
+          // Only a 2xx arms the shared watchdog. Error bodies are bounded by
+          // the fetch wrapper where supported; caller hooks still see every status.
+          onResponse: (response, requestModel) => {
+            if (response.status >= 200 && response.status < 300) watchdog.ping();
+            return options?.onResponse?.(response, requestModel);
+          },
         },
-      },
-      configuredMaxTokens,
-      accessToken,
-      cacheRetention,
-    );
+        configuredMaxTokens,
+        accessToken,
+        cacheRetention,
+      ),
+      ...(responseTimeoutMs !== undefined ? { responseTimeoutMs } : {}),
+    };
     const stream = runStream
       ? runStream(preparedOptions)
       : models.streamSimple(model, context, preparedOptions);

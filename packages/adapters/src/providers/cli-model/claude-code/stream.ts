@@ -358,7 +358,10 @@ interface OpenBlock {
 export function streamClaudeCode(
   model: Model<Api>,
   context: TranscriptContext,
-  options: SimpleStreamOptions & { assertAllowed?: () => Promise<void> } = {},
+  options: SimpleStreamOptions & {
+    assertAllowed?: () => Promise<void>;
+    responseTimeoutMs?: number;
+  } = {},
 ): AssistantMessageEventStream {
   const stream = createAssistantMessageEventStream();
   const output: AssistantMessage = {
@@ -466,7 +469,7 @@ export function streamClaudeCode(
       );
       const configDir = tokenConfig?.sessionsDir ?? cliConfigDir(env, cwd);
       place = { configDir, cwd };
-      const idleMs = modelStreamIdleTimeoutMs();
+      const idleMs = options.responseTimeoutMs ?? modelStreamIdleTimeoutMs();
 
       // A session that cannot be continued (gone, or refused by the CLI) is replayed in full.
       for (const resume of resumable ? [resumable, undefined] : [undefined]) {

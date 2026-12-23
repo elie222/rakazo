@@ -1,5 +1,9 @@
 import type { ModelSettings } from "@rakazo/contracts";
-import { DEFAULT_MODEL_MAX_TOKENS, withModelDefaults } from "@rakazo/contracts";
+import {
+  DEFAULT_MODEL_MAX_TOKENS,
+  ResponseTimeoutMinutesSchema,
+  withModelDefaults,
+} from "@rakazo/contracts";
 import { REASONING_MODEL_MAX_TOKENS } from "../runtime/pi/pi-runtime-limits.js";
 import { isPrivateOpenAiCompatibleHostname } from "./endpoints/openai-compatible-url.js";
 import type { StoredModelSecret } from "./model-secret.js";
@@ -7,9 +11,18 @@ import { catalogKnowsModel, compatibleModelSeesImages } from "./model-vision.js"
 
 type LegacyCredential = { supportsImages?: boolean | null; defaultModel?: string | null };
 
+/** Milliseconds for a stored timeout in whole minutes, ignoring unset or invalid values. */
+export function responseTimeoutMsForMinutes(
+  minutes: number | null | undefined,
+): number | undefined {
+  const parsed = ResponseTimeoutMinutesSchema.safeParse(minutes);
+  return parsed.success ? parsed.data * 60_000 : undefined;
+}
+
 /**
  * The settings a model on this connection runs with. A model's own saved settings replace
- * everything; until it has some, values saved for the whole connection still apply to it.
+ * everything but the connection's response timeout; until it has some, values saved for the
+ * whole connection still apply to it.
  * Image input and thinking, with its level, stay the catalog's answer for models it knows.
  * A compatible model fills what is left from `compatibleModelDefaults`.
  */
@@ -56,8 +69,10 @@ function savedModelSettings(
   credential?: LegacyCredential,
 ): ModelSettings {
   const own = secret.models?.[modelId.trim()];
-  if (own) return own;
   const settings: ModelSettings = {};
+  if (secret.responseTimeoutMinutes !== undefined)
+    settings.responseTimeoutMinutes = secret.responseTimeoutMinutes;
+  if (own) return { ...settings, ...own };
   if (secret.maxTokens !== undefined) settings.maxTokens = secret.maxTokens;
   if (secret.kind !== "oauth" && secret.contextWindow !== undefined)
     settings.contextWindow = secret.contextWindow;

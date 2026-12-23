@@ -453,10 +453,17 @@ async function runAcpTurn(
     );
     connection = agent;
     const step = <T>(work: Promise<T>) =>
-      awaitStep(work, agent, signal, descriptor, () => ({
-        quiet: toolsRunning === 0,
-        since: Math.max(quietSince, agent.lastHeardAt()),
-      }));
+      awaitStep(
+        work,
+        agent,
+        signal,
+        descriptor,
+        () => ({
+          quiet: toolsRunning === 0,
+          since: Math.max(quietSince, agent.lastHeardAt()),
+        }),
+        request.model.responseTimeoutMs,
+      );
 
     const init = await step(
       agent.request<Update>("initialize", {
@@ -764,8 +771,9 @@ async function awaitStep<T>(
   signal: AbortSignal,
   descriptor: AcpAgentDescriptor,
   activity: () => { quiet: boolean; since: number },
+  responseTimeoutMs?: number,
 ): Promise<T> {
-  const idleMs = modelStreamIdleTimeoutMs();
+  const idleMs = responseTimeoutMs ?? modelStreamIdleTimeoutMs();
   const done = new AbortController();
   let onAbort: (() => void) | undefined;
   // A long silence while no tool is running means the CLI is stuck. The watch ends with the step.

@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useListSearch, useStarterCreditRecovery } from "@rakazo/chat-ui/hooks";
+import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { useCompatibleModelDiscovery } from "@rakazo/chat-ui/model-discovery";
 import { useModelConnectionFields } from "@rakazo/chat-ui/model-fields";
 import type { ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
@@ -50,6 +50,8 @@ import { ConnectionModelList } from "../../components/models/connection-model-li
 import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { createModelsStyles } from "../../components/models/model-connection-styles";
 import { ModelSignInAction } from "../../components/models/model-sign-in-action";
+import { ConnectionTimeout } from "../../components/models/response-timeout-row";
+import { StarterCreditRecoveryButton } from "../../components/models/starter-credit-recovery-button";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
@@ -67,7 +69,7 @@ import {
   modelConnectionRequest,
 } from "../../lib/models/model-connection-request";
 import { useConfirmModelDisconnect } from "../../lib/models/model-disconnect";
-import { analyticsClient, reportStarterCreditRecovery } from "../../lib/native/analytics-surface";
+import { analyticsClient } from "../../lib/native/analytics-surface";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { openProviderPage } from "../../lib/platform/open-url";
@@ -78,22 +80,6 @@ type ModelSelection = {
 };
 
 type FeedbackAnchor = "model" | "connection";
-
-function StarterCreditRecoveryButton() {
-  const { t } = useLingui();
-  const router = useRouter();
-  const clicked = useStarterCreditRecovery(analyticsClient().surface, reportStarterCreditRecovery);
-  return (
-    <NativeActionButton
-      label={t`Try with Rakazo credits`}
-      prominence="plain"
-      onPress={() => {
-        clicked();
-        router.dismissTo("/");
-      }}
-    />
-  );
-}
 
 /** Connects or manages one provider for the model list that opened it. */
 export default function ModelConnection() {
@@ -909,6 +895,18 @@ export default function ModelConnection() {
       />
     </View>
   ) : null;
+  const connectionTimeout = credential ? (
+    <ConnectionTimeout
+      connection={credential}
+      me={me}
+      target={target}
+      // Not a load, which would reset what is being typed above.
+      onSaved={(next) =>
+        setCredentials((saved) => saved.map((entry) => (entry.id === next.id ? next : entry)))
+      }
+      onError={(error) => publishFeedback("connection", { error })}
+    />
+  ) : null;
   const modelList = credential ? (
     <ConnectionModelList
       models={connectionModels(credential, catalog)}
@@ -947,6 +945,7 @@ export default function ModelConnection() {
             <>
               {compatConfig}
               {feedback}
+              {connectionTimeout}
               {modelList}
               {disconnectButton}
             </>
@@ -955,6 +954,7 @@ export default function ModelConnection() {
               {provider === me?.hostCredentialProvider ? serverCredentialsNote : null}
               {catalogConnectionControls}
               {feedbackAnchor === "connection" ? feedback : null}
+              {connectionTimeout}
               {modelList}
               {disconnectButton}
             </>
