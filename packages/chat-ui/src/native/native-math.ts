@@ -29,6 +29,8 @@ function splitCodeAndProse(text: string): Segment[] {
   let proseBuf = "";
   let codeBuf = "";
   let openFence: { marker: string; len: number } | null = null;
+  let inIndentedCode = false;
+  let prevBlankOrCode = true;
 
   const flushProse = () => {
     if (proseBuf) {
@@ -46,7 +48,23 @@ function splitCodeAndProse(text: string): Segment[] {
   for (const line of lines) {
     const rawLine = line.replace(/\r?\n$/, "");
     const match = rawLine.match(/^(?:[ \t]*>[ \t]?)*[ \t]{0,3}(`{3,}|~{3,})(.*)$/);
+    const isBlank = /^[ \t]*$/.test(rawLine);
     if (!openFence) {
+      if (inIndentedCode) {
+        if (isBlank || /^(?: {4}|\t)/.test(rawLine)) {
+          codeBuf += line;
+          continue;
+        }
+        flushCode();
+        inIndentedCode = false;
+        prevBlankOrCode = false;
+      }
+      if (!isBlank && prevBlankOrCode && /^(?: {4}|\t)/.test(rawLine)) {
+        flushProse();
+        inIndentedCode = true;
+        codeBuf = line;
+        continue;
+      }
       if (match?.[1]) {
         const marker = match[1][0]!;
         const info = match[2] ?? "";
@@ -58,6 +76,7 @@ function splitCodeAndProse(text: string): Segment[] {
         }
       }
       proseBuf += line;
+      prevBlankOrCode = isBlank;
     } else {
       codeBuf += line;
       if (
@@ -68,10 +87,11 @@ function splitCodeAndProse(text: string): Segment[] {
       ) {
         flushCode();
         openFence = null;
+        prevBlankOrCode = true;
       }
     }
   }
-  if (openFence) flushCode();
+  if (openFence || inIndentedCode) flushCode();
   flushProse();
 
   const out: Segment[] = [];
@@ -185,7 +205,7 @@ function formatScript(kind: "^" | "_", rawVal: string): string {
 
 function isSimpleFractionPart(s: string): boolean {
   const t = s.trim();
-  return !t || (!/[+\-−=<>≤≥\s]/.test(t) && t.length <= 12);
+  return !t || (!/[+\-−=<>≤≥/\s]/.test(t) && t.length <= 12);
 }
 
 function applyCombiningAccent(rendered: string, combining: string): string {

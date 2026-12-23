@@ -11,6 +11,9 @@ it("renders inline and display TeX expressions into readable Unicode", () => {
   expect(formatNativeMathMarkdown(String.raw`\[\sqrt[3]{x} + \hat{y}\]`)).toBe(
     "\n\n> ∛x + y\u0302\n\n",
   );
+  expect(
+    formatNativeMathMarkdown(String.raw`Use $\frac{1}{\frac{a}{b}}$ and $\frac{\frac{a}{b}}{c}$.`),
+  ).toBe("Use 1/(a/b) and (a/b)/c.");
   expect(formatNativeMathMarkdown("$$\n\\begin{pmatrix}1 & 2 \\\\ 3 & 4\\end{pmatrix}\n$$")).toBe(
     "\n\n> (1, 2; 3, 4)\n\n",
   );
@@ -30,6 +33,7 @@ it("preserves prices, shell variables, escaped brackets, code, and unclosed equa
     String.raw`See \[1\] and [\[2\]](https://example.test) and [\[x^2\]](https://example.test).`,
     String.raw`- \[ \]`,
     "`$x^2$`\n\n```\n$$\nx^2\n$$\n```",
+    "    $x^2$\n\n\t\\(a + b\\)",
     "Previous paragraph.\n\n$$\n\\frac{1}{2}\n",
   ];
   for (const text of literals) {

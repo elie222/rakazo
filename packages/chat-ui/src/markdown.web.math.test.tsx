@@ -206,6 +206,14 @@ it("keeps multiline and streaming bracket math from turning into Setext headings
   });
 });
 
+it("closes a multiline bracket equation when \\] ends the final content line", async () => {
+  await withMarkdown(async ({ container, render }) => {
+    await render("\\[\nx^2\\]\n\n**Next paragraph**");
+    await vi.waitFor(() => expect(container.querySelector("math[display=block]")).not.toBeNull());
+    expect(container.querySelector("strong")?.textContent).toBe("Next paragraph");
+  });
+});
+
 it("normalizes common LaTeX display environments for KaTeX", async () => {
   await withMarkdown(async ({ container, render }) => {
     await render(
@@ -260,6 +268,25 @@ it("restores original TeX delimiters when copying a selection containing math", 
 
       expect(plainCopy.defaultPrevented).toBe(false);
       expect(plainSetData).not.toHaveBeenCalled();
+
+      // Copying math alongside a fenced code block preserves trailing spaces and blank lines in code.
+      await render("Use $x^2$ with:\n\n```py\ns = '''a  \n\n\nb'''\n```");
+      await vi.waitFor(() => expect(container.querySelector("math")).not.toBeNull());
+      const mixedRange = document.createRange();
+      mixedRange.selectNodeContents(markdownRoot!);
+      selection.removeAllRanges();
+      selection.addRange(mixedRange);
+
+      const mixedSetData = vi.fn();
+      const mixedCopy = new Event("copy", { bubbles: true, cancelable: true });
+      Object.defineProperty(mixedCopy, "clipboardData", { value: { setData: mixedSetData } });
+      markdownRoot!.dispatchEvent(mixedCopy);
+
+      expect(mixedCopy.defaultPrevented).toBe(true);
+      expect(mixedSetData).toHaveBeenCalledWith(
+        "text/plain",
+        "Use $x^2$ with:\n\ns = '''a  \n\n\nb'''",
+      );
     } finally {
       window.getSelection()?.removeAllRanges();
       container.remove();

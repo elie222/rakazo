@@ -1,67 +1,45 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type katex from "katex";
-import type { ComponentPropsWithoutRef } from "react";
+import type { ClipboardEvent, ComponentPropsWithoutRef } from "react";
 import { useEffect, useMemo, useState } from "react";
 import type { HastNode } from "./table-utils";
 
-type Katex = typeof katex;
+type MathRuntime = {
+  renderChatMath: (tex: string, displayMode: boolean) => string | undefined;
+  handleChatMarkdownCopy: (event: ClipboardEvent<HTMLElement>) => void;
+};
 
-const MAX_EQUATION_LENGTH = 4096;
-
-let loaded: Katex | undefined;
-let loading: Promise<Katex | undefined> | undefined;
+let loaded: MathRuntime | undefined;
+let loading: Promise<MathRuntime | undefined> | undefined;
 
 function loadMath() {
-  loading ??= bestEffort("load chat math renderer", import("katex")).then((module) => {
-    if (module) loaded = module.default;
-    else loading = undefined;
-    return loaded;
-  });
+  loading ??= bestEffort("load chat math renderer", import("./markdown-math-copy.web")).then(
+    (module) => {
+      if (module) loaded = module;
+      else loading = undefined;
+      return loaded;
+    },
+  );
   return loading;
 }
 
-function normalizeKatexTex(tex: string): string {
-  return tex
-    .replace(/\r\n?/g, "\n")
-    .replace(/\\begin\{(eqnarray|multline)\*?\}/g, "\\begin{aligned}")
-    .replace(/\\end\{(eqnarray|multline)\*?\}/g, "\\end{aligned}")
-    .replace(/\\(?:begin|end)\{equation\*?\}/g, "")
-    .replace(/\\label\{[^{}]*\}/g, "")
-    .replace(/\\(?:nonumber|notag)\b/g, "");
-}
-
-function renderMath(renderer: Katex | undefined, tex: string, displayMode: boolean) {
-  if (!renderer || !tex || tex.length > MAX_EQUATION_LENGTH) return undefined;
-  const normalized = normalizeKatexTex(tex);
-  if (!normalized.trim()) return undefined;
-  try {
-    return renderer.renderToString(normalized, {
-      displayMode,
-      output: "mathml",
-      trust: false,
-      maxSize: 20,
-      maxExpand: 250,
-    });
-  } catch (error) {
-    if (error instanceof renderer.ParseError || error instanceof RangeError) return undefined;
-    throw error;
-  }
+export function handleChatMarkdownCopy(event: ClipboardEvent<HTMLElement>): void {
+  loaded?.handleChatMarkdownCopy(event);
 }
 
 function MarkdownMath({ tex, source, display }: { tex: string; source: string; display: boolean }) {
-  const [renderer, setRenderer] = useState(loaded);
+  const [runtime, setRuntime] = useState(loaded);
   useEffect(() => {
-    if (renderer) return;
+    if (runtime) return;
     let current = true;
     void loadMath().then((next) => {
-      if (current && next) setRenderer(next);
+      if (current && next) setRuntime(next);
     });
     return () => {
       current = false;
     };
-  }, [renderer]);
+  }, [runtime]);
 
-  const html = useMemo(() => renderMath(renderer, tex, display), [renderer, tex, display]);
+  const html = useMemo(() => runtime?.renderChatMath(tex, display), [runtime, tex, display]);
   const className = display ? "rk-chat-math-display" : undefined;
   const kind = display ? "block" : "inline";
   // KaTeX escapes TeX input and blocks link, image and HTML commands with trust disabled.
