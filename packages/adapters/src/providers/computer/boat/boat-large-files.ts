@@ -12,36 +12,34 @@ import {
 import type { BoatCommandResult } from "./boat-command-result.js";
 import { exportFailure } from "./boat-command-result.js";
 import { decodeGuestPath } from "./boat-direct-export.js";
-import { memoryArchive, USE_MEMORY } from "./boat-export-parts.js";
+import { memoryArchive, PACKED, USE_MEMORY } from "./boat-export-parts.js";
 
 /** Bounds the list of large files: a path and a size for each. */
 export const MAX_LARGE_LIST_BYTES = 64 * 1024 ** 2;
 export const knownPartsPath = (archive: string) => `${archive}.known`;
 export const largeListPath = (archive: string) => `${archive}.large`;
-const bundlePath = (archive: string, memory: boolean) =>
+export const bundlePath = (archive: string, memory: boolean) =>
   `${memory ? archive.replace(/^\/tmp\//, "/dev/shm/") : archive}.bundle`;
 
 /** Small enough that an interrupted save loses little, large enough to need few requests. */
-const BUNDLE_BYTES = 512 * 1024 ** 2;
+export const BUNDLE_BYTES = 512 * 1024 ** 2;
 /** Stays below what one in-memory transfer may hold. */
-const MEMORY_BUNDLE_BYTES = 24 * 1024 ** 2;
-const MIN_DISK_BUNDLE_BYTES = 16 * 1024 ** 2;
+export const MEMORY_BUNDLE_BYTES = 24 * 1024 ** 2;
+export const MIN_DISK_BUNDLE_BYTES = 16 * 1024 ** 2;
 
 /**
- * Moves large files out of the inventory into a list of their own, to be sent part by part. Small
- * files share parts, so a fixed order keeps those parts the same between saves. Any failure
- * leaves an empty list and the whole inventory, which copies everything.
+ * Moves large files out of the inventory into a list of their own, so both kinds can be sent part
+ * by part. A fixed order keeps the parts small files share the same between saves. Any failure
+ * leaves the whole inventory, which copies everything.
  */
 export function separateLargeFiles(archive: string, cleanup: string) {
   const large = shellQuote(largeListPath(archive));
-  const known = shellQuote(knownPartsPath(archive));
   return [
-    `if { : > ${large}; } 2>/dev/null && python3 -I -c ${shellQuote(separate)} "$archive" ${large} ${OWN_PARTS_FILE_BYTES} 2>/dev/null; then`,
+    `if python3 -I -c ${shellQuote(separate)} "$archive" ${large} ${OWN_PARTS_FILE_BYTES} 2>/dev/null; then`,
     `  mv -f -- "$archive.list.delta" "$archive.list" && mv -f -- "$archive.sizes.delta" "$archive.sizes" || { ${cleanup}; exit 2; }`,
+    `  echo "RKZPACKED $bytes END"; exit ${PACKED}`,
     "else",
     '  rm -f -- "$archive.list.delta" "$archive.sizes.delta"',
-    // A full disk may have no room for another file, so an empty list can replace the parts.
-    `  { : > ${known} && mv -f -- ${known} ${large}; } 2>/dev/null || :`,
     "fi",
   ];
 }
@@ -57,12 +55,7 @@ with open(archive+'.list', 'rb') as src, open(archive+'.sizes', 'rb') as sizes:
         tail = names.pop()
         for name in names:
             size = next(sizes)
-            wanted = int(size) >= large
-            try:
-                name.decode('utf8')
-            except UnicodeDecodeError:
-                wanted = False
-            (later if wanted else small).append((name, size))
+            (later if int(size) >= large else small).append((name, size))
     if tail or sizes.read(1):
         sys.exit(1)
 with open(archive+'.list.delta', 'xb') as out, open(archive+'.sizes.delta', 'xb') as kept:
@@ -76,7 +69,7 @@ with open(large_path, 'w') as out:
 `;
 
 /** Where the next bundle continues; a negative size means the file's own frame is still to come. */
-type Position = { index: number; part: number; size: number };
+export type Position = { index: number; part: number; size: number };
 
 /**
  * Writes frames until the bundle is full. Each part is either named, when the worker already
@@ -105,13 +98,48 @@ export function bundleCommand(
   return `cd ${shellQuote(workspace)} || exit 2\npython3 -I -c ${shellQuote(bundle)} ${args.join(" ")}`;
 }
 
-const FRAME_BYTES = 17;
-const bundle = String.raw`
+export const FRAME_BYTES = 17;
+
+export function readFrame(header: Buffer) {
+  return {
+    kind: String.fromCharCode(header[0]!),
+    index: header.readUInt32BE(1),
+    part: header.readUInt32BE(5),
+    size: Number(header.readBigUInt64BE(9)),
+  };
+}
+
+/** What both bundle scripts share. */
+export const bundleBasics = String.raw`
 import base64, errno, hashlib, json, os, stat, struct, sys, time
+frame = struct.Struct('>cIIQ')
+def known_parts(known_path):
+    known = set()
+    if known_path:
+        with open(known_path, 'rb') as src:
+            known.update(iter(lambda: src.read(32), b''))
+    return known
+def is_known(digest, known):
+    return hashlib.sha256(digest.encode()).digest() in known
+def room_for(target):
+    # The last bundle has been read, so its space counts too.
+    open(target, 'wb').close()
+    room = os.statvfs(os.path.dirname(target))
+    return room.f_bavail * room.f_frsize * 3 // 4
+def finish(attempt):
+    try:
+        status = attempt()
+    except OSError as error:
+        # Never the path, only the reason.
+        sys.stderr.write('bundle: %s\n' % error.strerror)
+        status = 3 if error.errno == errno.EACCES else 1
+    sys.exit(status)
+`;
+
+const bundle = String.raw`${bundleBasics}
 large, known_path, target = sys.argv[1:4]
 index, part, size, most, least, step = map(int, sys.argv[4:10])
 pin = sys.argv[10]
-frame = struct.Struct('>cIIQ')
 # A file can be replaced between bundles. A hard link keeps the one being copied, so its parts all
 # come from the same file, and its identity catches a replacement where linking is not allowed.
 def identity(found):
@@ -134,14 +162,8 @@ def hold(name, found):
         pass
 def attempt():
     global index, part, size
-    known = set()
-    if known_path:
-        with open(known_path, 'rb') as src:
-            known.update(iter(lambda: src.read(32), b''))
-    # The last bundle has been read, so its space counts too.
-    open(target, 'wb').close()
-    room = os.statvfs(os.path.dirname(target))
-    room = room.f_bavail * room.f_frsize * 3 // 4
+    known = known_parts(known_path)
+    room = room_for(target)
     if room < least:
         return ${USE_MEMORY}
     room = min(room, most)
@@ -176,7 +198,7 @@ def attempt():
                     # Like tar, keep a file that shrinks while it is read.
                     data = src.read(length).ljust(length, b'\0')
                     digest = hashlib.sha256(data).hexdigest()
-                    if hashlib.sha256(digest.encode()).digest() in known:
+                    if is_known(digest, known):
                         out.write(frame.pack(b'K', index, part, length) + bytes.fromhex(digest))
                     elif sent and (out.tell() + length > room or time.monotonic() - began > 30):
                         out.write(frame.pack(b'M', index, part, size))
@@ -193,26 +215,19 @@ def attempt():
             index, part, size = index + 1, 0, -1
         out.write(frame.pack(b'E', index, 0, 0))
     return 0
-try:
-    status = attempt()
-except OSError as error:
-    # Never the path, only the reason.
-    sys.stderr.write('bundle: %s\n' % error.strerror)
-    status = 3 if error.errno == errno.EACCES else 1
-sys.exit(status)
+finish(attempt)
 `;
 
 /** Runs each bundle command and opens its result, moving to shared memory once the disk is tight. */
-export function openBundles(
+export function openBundles<At>(
   archive: string,
-  workspace: string,
-  sentParts: boolean,
-  run: (command: string) => Promise<BoatCommandResult>,
+  command: (at: At, memory: boolean) => string,
+  run: (command: string, background?: boolean) => Promise<BoatCommandResult>,
   download: (bundle: string) => Promise<AsyncIterable<Uint8Array>>,
 ) {
   let memory = false;
-  return async (position: Position) => {
-    const prepare = () => run(bundleCommand(archive, workspace, position, { memory, sentParts }));
+  return async (at: At) => {
+    const prepare = () => run(command(at, memory));
     let result = await prepare();
     if (result.exitCode === USE_MEMORY && !result.timedOut && !memory) {
       memory = true;
@@ -220,23 +235,23 @@ export function openBundles(
     }
     if (result.exitCode !== 0 || result.timedOut) throw exportFailure(result);
     const bundle = bundlePath(archive, memory);
-    return memory ? (await memoryArchive(bundle, run)).body! : download(bundle);
+    return memory
+      ? (await memoryArchive(bundle, (command) => run(command, false))).body!
+      : download(bundle);
   };
 }
 
-/** The names on the list and what they add up to. Empty when the computer could not separate them. */
+/** The names on the list, in its order. */
 export function parseLargeList(list: Uint8Array) {
   const lines = Buffer.from(list).toString("utf8").split("\n").filter(Boolean);
-  if (lines.length && lines.pop() !== "END") throw new Error("Incomplete list of large files");
-  let bytes = 0;
-  const paths = lines.map((line) => {
+  if (lines.pop() !== "END") throw new Error("Incomplete list of large files");
+  return lines.map((line) => {
     const entry: unknown = JSON.parse(line);
     if (!Array.isArray(entry) || typeof entry[0] !== "string" || !Number.isSafeInteger(entry[1]))
       throw new Error("Invalid list of large files");
-    bytes += entry[1] as number;
-    return decodeGuestPath(entry[0]).path;
+    // The computer opens the file itself, so a name that is not UTF-8 can be replaced here.
+    return decodeGuestPath(entry[0], false).path;
   });
-  return { paths, bytes };
 }
 
 /**
@@ -253,13 +268,7 @@ export async function* readLargeFiles(
   const next = async (at: Position) => {
     for (;;) {
       reader ??= new ByteReader(await open(at));
-      const header = await reader.read(FRAME_BYTES);
-      const frame = {
-        kind: String.fromCharCode(header[0]!),
-        index: header.readUInt32BE(1),
-        part: header.readUInt32BE(5),
-        size: Number(header.readBigUInt64BE(9)),
-      };
+      const frame = readFrame(await reader.read(FRAME_BYTES));
       if (frame.index !== at.index || !Number.isSafeInteger(frame.size)) throw invalid();
       if (frame.kind !== "M" && frame.kind !== "E") return { ...frame, reader };
       if (!(await reader.atEnd())) throw invalid();

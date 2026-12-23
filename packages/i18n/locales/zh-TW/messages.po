@@ -876,6 +876,10 @@ msgstr "開始按每年 {price} 計費"
 msgid "{price} / year. Cancel anytime."
 msgstr "每年 {price}。可隨時取消。"
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "每月 {price} 的 AI 額度"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}，{usage}"
@@ -1225,7 +1229,7 @@ msgstr "1 個空間"
 msgid "1 unread"
 msgstr "1 條未讀"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 msgid "2. Get a sign-in code"
 msgstr "2. 取得登入代碼"
 
@@ -2890,6 +2894,10 @@ msgstr "返回清單"
 msgid "Back to meetings"
 msgstr "返回會議"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Back to plans"
+msgstr "返回方案"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
@@ -3217,6 +3225,10 @@ msgstr "大腦標籤"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
 msgstr "分支"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "自備 AI"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
@@ -3902,6 +3914,18 @@ msgstr "正在檢查…"
 #: apps/web/src/pages/shell/chat/chat-cart-sheet.tsx
 msgid "Checkout"
 msgstr "結帳"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout canceled"
+msgstr "已取消結帳"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout complete"
+msgstr "結帳完成"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Checkout link"
+msgstr "結帳連結"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Choose"
@@ -4953,6 +4977,7 @@ msgstr "為了儲存與回想脈絡，會傳送對話、名稱、記憶、搜尋
 #: apps/web/src/components/spaces/InviteDialog.tsx
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/auth/Paywall.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
@@ -5003,6 +5028,10 @@ msgstr "複製 {label}"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Copy {name}"
 msgstr "複製{name}"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Copy checkout link"
+msgstr "複製結帳連結"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
@@ -6946,6 +6975,10 @@ msgstr "無法開啟 {app}。請手動傳送配對碼。"
 msgid "Couldn’t open System Settings."
 msgstr "無法開啟「系統設定」。"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Couldn’t open your browser"
+msgstr "無法開啟您的瀏覽器"
+
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
 msgstr "無法準備 Webhook 網址"
@@ -7976,6 +8009,7 @@ msgstr "正在中斷…"
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/thread-error-notice.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
@@ -7992,6 +8026,10 @@ msgstr "忽略"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Dismiss error"
 msgstr "關閉錯誤"
+
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Dismiss notice"
+msgstr "關閉通知"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
@@ -8418,10 +8456,25 @@ msgstr "{date} 結束"
 msgid "Ends {day}"
 msgstr "於 {day} 結束"
 
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends in {days} days"
+msgstr "{days} 天後結束"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Ends in {reset}"
 msgstr "{reset}後結束"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends today"
+msgstr "今天結束"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends tomorrow"
+msgstr "明天結束"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -8937,6 +8990,10 @@ msgstr "在聊天中尋找"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Finding…"
 msgstr "正在查詢…"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Finish checkout in your browser"
+msgstr "請在瀏覽器中完成結帳"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
@@ -11872,7 +11929,6 @@ msgstr "未設定 AI 服務。"
 msgid "No answer"
 msgstr "無人接聽"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "不需要 API 金鑰，已含 AI 用量。"
@@ -12083,10 +12139,6 @@ msgstr "沒有已配對的電腦"
 #: packages/i18n/src/vault.ts
 msgid "No password"
 msgstr "沒有密碼"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "尚無方案"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
@@ -12727,6 +12779,10 @@ msgstr "開啟通話"
 msgid "Open chat with {0}"
 msgstr "開啟與 {0} 的對話"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Open checkout"
+msgstr "開啟結帳頁面"
+
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 msgid "Open computer"
@@ -12799,6 +12855,7 @@ msgstr "開啟第 {0} 張照片，共 {1} 張"
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/auth/Redeem.tsx
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "開啟 Rakazo"
@@ -13518,10 +13575,6 @@ msgstr "方案"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "已排定"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "無法在此應用程式中購買方案。"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16313,6 +16366,11 @@ msgstr "顯示機器人"
 msgid "Show chats"
 msgstr "顯示聊天"
 
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show formatted"
+msgstr "顯示格式化內容"
+
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the menu bar"
 msgstr "在選單列中顯示"
@@ -16358,6 +16416,11 @@ msgstr "顯示更多"
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Show notifications"
 msgstr "顯示通知"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show original"
+msgstr "顯示原文"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -16426,12 +16489,12 @@ msgstr "側邊聊天"
 msgid "Sidebar density"
 msgstr "側邊欄密度"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/lib/models/localized-provider-hint.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -16443,9 +16506,10 @@ msgstr "側邊欄密度"
 msgid "Sign in"
 msgstr "登入"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
 #: apps/mobile/lib/cards/run-error-presentation.ts
@@ -16933,6 +16997,10 @@ msgstr "開始 {trialDays} 天免費試用"
 msgid "Start free trial"
 msgstr "開始免費試用"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "前往網頁版開始免費試用"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -16998,7 +17066,7 @@ msgstr "啟動中"
 msgid "Starting microphone…"
 msgstr "正在啟動麥克風…"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/lib/chat/roster-status.ts
@@ -17160,13 +17228,13 @@ msgstr "以每年 {annualPrice} 訂閱"
 msgid "Subscribe for {price} / month"
 msgstr "以每月 {price} 訂閱"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "前往網頁版訂閱"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "訂閱含 AI 方案"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "透過 App Store 訂閱"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -18957,6 +19025,10 @@ msgstr "對 {label} 使用帳號設定"
 msgid "Use an account with the same email address"
 msgstr "請使用相同電子郵件地址的帳號"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "使用 AI 訂閱或 API 金鑰。"
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "使用為 Rakazo 建立的應用程式密碼。Rakazo 會讀取你即將舉行的會議，由你選擇機器人加入哪些會議。"
@@ -19694,7 +19766,6 @@ msgstr "手機和電腦連上同一個 Wi-Fi 網路時即可使用。"
 msgid "Works with"
 msgstr "搭配使用的應用程式"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "可使用你的 ChatGPT 或 Claude 方案。"
@@ -19821,6 +19892,21 @@ msgstr "你不是伺服器管理員"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "You're signed in again."
 msgstr "你已重新登入。"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends in {days} days."
+msgstr "你的 {name} 登入將在 {days} 天後結束。"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends today."
+msgstr "你的 {name} 登入將在今天結束。"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends tomorrow."
+msgstr "你的 {name} 登入將在明天結束。"
 
 #: apps/mobile/lib/models/model-sign-in.ts
 #: apps/web/src/pages/shell/composer/composer-error.tsx
@@ -20010,6 +20096,21 @@ msgstr "你的錄音會傳送至服務進行轉錄，播放的文字則會傳送
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Your session expired"
 msgstr "你的登入工作階段已過期"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends in {days} days."
+msgstr "你的登入將在 {days} 天後結束。"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends today."
+msgstr "你的登入將在今天結束。"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends tomorrow."
+msgstr "你的登入將在明天結束。"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx

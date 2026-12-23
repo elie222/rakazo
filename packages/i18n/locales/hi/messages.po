@@ -875,6 +875,10 @@ msgstr "{price} / वर्ष शुरू होगा"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / वर्ष। कभी भी रद्द करें।"
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "हर महीने {price} के AI क्रेडिट"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -1224,7 +1228,7 @@ msgstr "1 स्पेस"
 msgid "1 unread"
 msgstr "1 अपठित"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 msgid "2. Get a sign-in code"
 msgstr "2. साइन-इन कोड पाएँ"
 
@@ -2889,6 +2893,10 @@ msgstr "सूची पर वापस जाएँ"
 msgid "Back to meetings"
 msgstr "मीटिंग पर वापस जाएं"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Back to plans"
+msgstr "प्लान पर वापस जाएं"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
@@ -3216,6 +3224,10 @@ msgstr "ब्रेन लेबल"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
 msgstr "ब्रांच"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "अपना खुद का AI इस्तेमाल करें"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
@@ -3901,6 +3913,18 @@ msgstr "जांच हो रही है…"
 #: apps/web/src/pages/shell/chat/chat-cart-sheet.tsx
 msgid "Checkout"
 msgstr "चेकआउट"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout canceled"
+msgstr "चेकआउट रद्द किया गया"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout complete"
+msgstr "चेकआउट पूरा हुआ"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Checkout link"
+msgstr "चेकआउट लिंक"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Choose"
@@ -4952,6 +4976,7 @@ msgstr "संदर्भ सहेजने और याद करने क�
 #: apps/web/src/components/spaces/InviteDialog.tsx
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/auth/Paywall.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
@@ -5002,6 +5027,10 @@ msgstr "{label} कॉपी करें"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Copy {name}"
 msgstr "{name} कॉपी करें"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Copy checkout link"
+msgstr "चेकआउट लिंक कॉपी करें"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
@@ -6945,6 +6974,10 @@ msgstr "{app} नहीं खुल सका। कोड खुद भेज�
 msgid "Couldn’t open System Settings."
 msgstr "सिस्टम सेटिंग्स नहीं खोली जा सकीं।"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Couldn’t open your browser"
+msgstr "आपका ब्राउज़र नहीं खुल सका"
+
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
 msgstr "वेबहुक URL तैयार नहीं हो सका"
@@ -7975,6 +8008,7 @@ msgstr "डिस्कनेक्ट हो रहा है…"
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/thread-error-notice.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
@@ -7991,6 +8025,10 @@ msgstr "खारिज करें"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Dismiss error"
 msgstr "त्रुटि खारिज करें"
+
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Dismiss notice"
+msgstr "सूचना खारिज करें"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
@@ -8417,10 +8455,25 @@ msgstr "{date} को समाप्त"
 msgid "Ends {day}"
 msgstr "{day} को समाप्त"
 
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends in {days} days"
+msgstr "{days} दिनों में समाप्त होगा"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Ends in {reset}"
 msgstr "{reset} में समाप्त"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends today"
+msgstr "आज समाप्त होगा"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends tomorrow"
+msgstr "कल समाप्त होगा"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -8936,6 +8989,10 @@ msgstr "चैट में खोजें"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Finding…"
 msgstr "खोजा जा रहा है…"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Finish checkout in your browser"
+msgstr "अपने ब्राउज़र में चेकआउट पूरा करें"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
@@ -11871,7 +11928,6 @@ msgstr "कोई AI सेवा कॉन्फ़िगर नहीं ह�
 msgid "No answer"
 msgstr "कोई जवाब नहीं"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "API कुंजी की ज़रूरत नहीं। AI उपयोग शामिल है।"
@@ -12082,10 +12138,6 @@ msgstr "कोई पेयर किया गया कंप्यूटर �
 #: packages/i18n/src/vault.ts
 msgid "No password"
 msgstr "कोई पासवर्ड नहीं"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "अभी तक कोई प्लान नहीं"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
@@ -12726,6 +12778,10 @@ msgstr "कॉल खोलें"
 msgid "Open chat with {0}"
 msgstr "{0} के साथ चैट खोलें"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Open checkout"
+msgstr "चेकआउट खोलें"
+
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 msgid "Open computer"
@@ -12798,6 +12854,7 @@ msgstr "{1} में से इमेज {0} खोलें"
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/auth/Redeem.tsx
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "Rakazo खोलें"
@@ -13517,10 +13574,6 @@ msgstr "प्लान"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "योजना में"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "इस ऐप में प्लान नहीं खरीदे जा सकते।"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16312,6 +16365,11 @@ msgstr "बॉट दिखाएँ"
 msgid "Show chats"
 msgstr "चैट दिखाएँ"
 
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show formatted"
+msgstr "फ़ॉर्मैट किया हुआ दिखाएँ"
+
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the menu bar"
 msgstr "मेन्यू बार में दिखाएँ"
@@ -16357,6 +16415,11 @@ msgstr "और दिखाएँ"
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Show notifications"
 msgstr "सूचनाएँ दिखाना"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show original"
+msgstr "मूल दिखाएँ"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -16425,12 +16488,12 @@ msgstr "साइड चैट"
 msgid "Sidebar density"
 msgstr "साइडबार घनत्व"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/lib/models/localized-provider-hint.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -16442,9 +16505,10 @@ msgstr "साइडबार घनत्व"
 msgid "Sign in"
 msgstr "साइन इन करें"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
 #: apps/mobile/lib/cards/run-error-presentation.ts
@@ -16932,6 +16996,10 @@ msgstr "{trialDays} दिन का मुफ़्त ट्रायल श�
 msgid "Start free trial"
 msgstr "मुफ़्त ट्रायल शुरू करें"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "वेब पर मुफ़्त ट्रायल शुरू करें"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -16997,7 +17065,7 @@ msgstr "शुरू हो रहा है"
 msgid "Starting microphone…"
 msgstr "माइक्रोफ़ोन शुरू हो रहा है…"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/lib/chat/roster-status.ts
@@ -17159,13 +17227,13 @@ msgstr "{annualPrice} / वर्ष में सब्सक्राइब �
 msgid "Subscribe for {price} / month"
 msgstr "{price} / माह पर सदस्यता लें"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "वेब पर सब्सक्राइब करें"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "AI शामिल की सदस्यता लें"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "App Store से सब्सक्राइब करें"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -18956,6 +19024,10 @@ msgstr "{label} के लिए खाते की सेटिंग्स �
 msgid "Use an account with the same email address"
 msgstr "उसी ईमेल पते वाला खाता इस्तेमाल करें"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "AI सब्सक्रिप्शन या API कुंजी इस्तेमाल करें।"
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "Rakazo के लिए बनाया गया ऐप पासवर्ड उपयोग करें। Rakazo आपकी आने वाली मीटिंग पढ़ता है, और आपका बॉट किन मीटिंग में जुड़ेगा, यह आप चुनते हैं।"
@@ -19693,7 +19765,6 @@ msgstr "यह तब तक काम करता है जब तक यह 
 msgid "Works with"
 msgstr "इनके साथ काम करता है"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "आपके ChatGPT या Claude प्लान के साथ काम करता है।"
@@ -19820,6 +19891,21 @@ msgstr "आप सर्वर एडमिन नहीं हैं"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "You're signed in again."
 msgstr "आप फिर से साइन इन हो गए हैं।"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends in {days} days."
+msgstr "आपका {name} साइन-इन {days} दिनों में समाप्त हो जाएगा।"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends today."
+msgstr "आपका {name} साइन-इन आज समाप्त हो जाएगा।"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends tomorrow."
+msgstr "आपका {name} साइन-इन कल समाप्त हो जाएगा।"
 
 #: apps/mobile/lib/models/model-sign-in.ts
 #: apps/web/src/pages/shell/composer/composer-error.tsx
@@ -20009,6 +20095,21 @@ msgstr "आपकी रिकॉर्डिंग ट्रांसक्र�
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Your session expired"
 msgstr "आपका सत्र समाप्त हो गया"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends in {days} days."
+msgstr "आपका साइन-इन {days} दिनों में समाप्त हो जाएगा।"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends today."
+msgstr "आपका साइन-इन आज समाप्त हो जाएगा।"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends tomorrow."
+msgstr "आपका साइन-इन कल समाप्त हो जाएगा।"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx

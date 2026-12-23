@@ -29,6 +29,8 @@ import { estimateTextTokens, lowTextTokens } from "../../context/context-selecti
 import type { RejectedProviderRequest } from "../../provider-request-shape.js";
 import { withRejectedRequestCapture } from "../../provider-request-shape.js";
 import { LOCAL_PROVIDER_ID } from "../models/pi-local-provider-id.js";
+import type { Upstream } from "./pi-cache-observation.js";
+import { cacheGateway, reportedUpstream } from "./pi-cache-observation.js";
 import {
   markBeforePrompt,
   requestedPiCacheWriteRetention,
@@ -37,7 +39,10 @@ import {
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "./pi-telemetry.js";
 
 /** Pi initializes absent usage to zero. Only raw numeric fields can prove reported zero. */
-export type ReportedUsageFields = Set<keyof AgentUsage>;
+export type ReportedUsageFields = Set<keyof AgentUsage> & {
+  gateway?: ReturnType<typeof cacheGateway>;
+  upstream?: Upstream;
+};
 const reportedRequestIds = new WeakMap<ReportedUsageFields, string>();
 const rejectedRequests = new WeakSet<ReportedUsageFields>();
 const sseObserved = new WeakSet<ReportedUsageFields>();
@@ -141,11 +146,19 @@ type RawUsage = Record<string, unknown> & {
 type RawCost = { total?: unknown; byok?: unknown };
 
 type RawUsageEvent = {
+  provider?: unknown;
+  model?: unknown;
   id?: unknown;
   usage?: RawUsage;
   usageMetadata?: { cachedContentTokenCount?: unknown };
   cost?: RawCost;
-  response?: { id?: unknown; usage?: RawUsage; cost?: RawCost };
+  response?: {
+    model?: unknown;
+    provider?: unknown;
+    id?: unknown;
+    usage?: RawUsage;
+    cost?: RawCost;
+  };
   message?: { id?: unknown; usage?: RawUsage; cost?: RawCost };
 };
 
@@ -180,6 +193,8 @@ async function observeUsageEvent(
     onRequestId,
   );
   try {
+    if (reported.gateway && !reported.upstream)
+      reported.upstream = reportedUpstream(reported.gateway, event);
     const usage = event.usage ?? event.response?.usage ?? event.message?.usage;
     if (!usage || typeof usage !== "object") return;
     const mark = (value: unknown, key: keyof AgentUsage) => {
@@ -275,6 +290,7 @@ export function usageReportingFetch(
   return async (input, init) => {
     const transport = fetchForRequest(fetcher, init);
     reported.clear();
+    delete reported.upstream;
     reportedValues.delete(reported);
     reportedCosts.delete(reported);
     reportedRequestIds.delete(reported);
@@ -403,7 +419,7 @@ export function observedPiStream(
   hooks?: {
     prepareContext?: (context: Context, model: Model<Api>) => Context;
     imageTokens?: ContextBudget["imageTokens"];
-    onUsage?: (usage: AgentUsage) => void;
+    onUsage?: (usage: AgentUsage, upstream?: Upstream) => void;
     recordUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
     /** Provider failures only; excludes context, reservations and usage settlement. */
     onProviderError?: (message: AssistantMessage) => void;
@@ -412,6 +428,7 @@ export function observedPiStream(
 ) {
   const stream = createAssistantMessageEventStream();
   const reported: ReportedUsageFields = new Set();
+  reported.gateway = cacheGateway(model);
   // Pi's Google and Mistral adapters count every prompt token the response does not report as
   // cached as input, and raw usage is not collected for them.
   if (
@@ -672,7 +689,7 @@ export function observedPiStream(
             }
             await emitUsage(normalized, operationKind);
             try {
-              hooks?.onUsage?.(normalized);
+              hooks?.onUsage?.(normalized, reported.upstream);
             } catch {
               /* Cache telemetry cannot discard accounted spend. */
             }

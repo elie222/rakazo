@@ -875,6 +875,10 @@ msgstr "Bắt đầu {price} / năm"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / năm. Huỷ bất cứ lúc nào."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "{price} tín dụng AI mỗi tháng"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -1224,7 +1228,7 @@ msgstr "1 không gian"
 msgid "1 unread"
 msgstr "1 chưa đọc"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 msgid "2. Get a sign-in code"
 msgstr "2. Lấy mã đăng nhập"
 
@@ -2889,6 +2893,10 @@ msgstr "Quay lại danh sách"
 msgid "Back to meetings"
 msgstr "Quay lại cuộc họp"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Back to plans"
+msgstr "Quay lại các gói"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
@@ -3216,6 +3224,10 @@ msgstr "Nhãn bộ não"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
 msgstr "nhánh"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "Dùng AI của riêng bạn"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
@@ -3901,6 +3913,18 @@ msgstr "Đang kiểm tra…"
 #: apps/web/src/pages/shell/chat/chat-cart-sheet.tsx
 msgid "Checkout"
 msgstr "Thanh toán"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout canceled"
+msgstr "Đã hủy thanh toán"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout complete"
+msgstr "Thanh toán hoàn tất"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Checkout link"
+msgstr "Liên kết thanh toán"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Choose"
@@ -4952,6 +4976,7 @@ msgstr "Hội thoại, tên, bộ nhớ, nội dung tìm kiếm và ID của tr�
 #: apps/web/src/components/spaces/InviteDialog.tsx
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/auth/Paywall.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
@@ -5002,6 +5027,10 @@ msgstr "Sao chép {label}"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Copy {name}"
 msgstr "Sao chép {name}"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Copy checkout link"
+msgstr "Sao chép liên kết thanh toán"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
@@ -6945,6 +6974,10 @@ msgstr "Không thể mở {app}. Hãy gửi mã theo cách thủ công."
 msgid "Couldn’t open System Settings."
 msgstr "Không thể mở Cài đặt hệ thống."
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Couldn’t open your browser"
+msgstr "Không thể mở trình duyệt của bạn"
+
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
 msgstr "Không chuẩn bị được URL webhook"
@@ -7975,6 +8008,7 @@ msgstr "Đang ngắt kết nối…"
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/thread-error-notice.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
@@ -7991,6 +8025,10 @@ msgstr "Bỏ qua"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Dismiss error"
 msgstr "Bỏ qua lỗi"
+
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Dismiss notice"
+msgstr "Bỏ qua thông báo"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
@@ -8417,10 +8455,25 @@ msgstr "Kết thúc {date}"
 msgid "Ends {day}"
 msgstr "Kết thúc {day}"
 
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends in {days} days"
+msgstr "Kết thúc sau {days} ngày"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Ends in {reset}"
 msgstr "Kết thúc sau {reset}"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends today"
+msgstr "Kết thúc hôm nay"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends tomorrow"
+msgstr "Kết thúc vào ngày mai"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -8936,6 +8989,10 @@ msgstr "Tìm trong hội thoại"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Finding…"
 msgstr "Đang tìm…"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Finish checkout in your browser"
+msgstr "Hoàn tất thanh toán trong trình duyệt của bạn"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
@@ -11871,7 +11928,6 @@ msgstr "Chưa cấu hình dịch vụ AI nào."
 msgid "No answer"
 msgstr "Không trả lời"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "Không cần khoá API. Đã kèm mức dùng AI."
@@ -12082,10 +12138,6 @@ msgstr "Chưa ghép nối máy tính nào"
 #: packages/i18n/src/vault.ts
 msgid "No password"
 msgstr "Không có mật khẩu"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "Chưa có gói"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
@@ -12726,6 +12778,10 @@ msgstr "Mở cuộc gọi"
 msgid "Open chat with {0}"
 msgstr "Mở hội thoại với {0}"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Open checkout"
+msgstr "Mở trang thanh toán"
+
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 msgid "Open computer"
@@ -12798,6 +12854,7 @@ msgstr "Mở ảnh {0}/{1}"
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/auth/Redeem.tsx
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "Mở Rakazo"
@@ -13517,10 +13574,6 @@ msgstr "Gói"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "Đã lên kế hoạch"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "Không thể mua gói trong ứng dụng này."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16312,6 +16365,11 @@ msgstr "Hiện trợ lý"
 msgid "Show chats"
 msgstr "Hiện hội thoại"
 
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show formatted"
+msgstr "Hiển thị bản đã định dạng"
+
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the menu bar"
 msgstr "Hiện trên thanh menu"
@@ -16357,6 +16415,11 @@ msgstr "Xem thêm"
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Show notifications"
 msgstr "Hiện thông báo"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show original"
+msgstr "Hiển thị bản gốc"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -16425,12 +16488,12 @@ msgstr "Hội thoại phụ"
 msgid "Sidebar density"
 msgstr "Mật độ thanh bên"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/lib/models/localized-provider-hint.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -16442,9 +16505,10 @@ msgstr "Mật độ thanh bên"
 msgid "Sign in"
 msgstr "Đăng nhập"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
 #: apps/mobile/lib/cards/run-error-presentation.ts
@@ -16932,6 +16996,10 @@ msgstr "Bắt đầu dùng thử miễn phí {trialDays} ngày"
 msgid "Start free trial"
 msgstr "Bắt đầu dùng thử miễn phí"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "Bắt đầu dùng thử miễn phí trên web"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -16997,7 +17065,7 @@ msgstr "Đang khởi động"
 msgid "Starting microphone…"
 msgstr "Đang khởi động micro…"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/lib/chat/roster-status.ts
@@ -17159,13 +17227,13 @@ msgstr "Đăng ký với {annualPrice} / năm"
 msgid "Subscribe for {price} / month"
 msgstr "Đăng ký với {price} / tháng"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "Đăng ký trên web"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "Đăng ký gói kèm AI"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "Đăng ký qua App Store"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -18956,6 +19024,10 @@ msgstr "Dùng cài đặt tài khoản cho {label}"
 msgid "Use an account with the same email address"
 msgstr "Dùng tài khoản có cùng địa chỉ email"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "Dùng gói đăng ký AI hoặc khoá API."
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "Dùng mật khẩu ứng dụng tạo riêng cho Rakazo. Rakazo đọc các cuộc họp sắp tới của bạn, và bạn chọn những cuộc họp mà trợ lý của bạn tham gia."
@@ -19693,7 +19765,6 @@ msgstr "Hoạt động khi điện thoại này kết nối cùng mạng Wi-Fi v
 msgid "Works with"
 msgstr "Dùng được với"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "Dùng được với gói ChatGPT hoặc Claude của bạn."
@@ -19820,6 +19891,21 @@ msgstr "Bạn không phải quản trị viên máy chủ"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "You're signed in again."
 msgstr "Bạn đã đăng nhập lại."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends in {days} days."
+msgstr "Đăng nhập {name} của bạn sẽ kết thúc sau {days} ngày."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends today."
+msgstr "Đăng nhập {name} của bạn sẽ kết thúc hôm nay."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends tomorrow."
+msgstr "Đăng nhập {name} của bạn sẽ kết thúc vào ngày mai."
 
 #: apps/mobile/lib/models/model-sign-in.ts
 #: apps/web/src/pages/shell/composer/composer-error.tsx
@@ -20009,6 +20095,21 @@ msgstr "Bản ghi âm được gửi đi để chuyển thành chữ, và văn b
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Your session expired"
 msgstr "Phiên của bạn đã hết hạn"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends in {days} days."
+msgstr "Đăng nhập của bạn sẽ kết thúc sau {days} ngày."
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends today."
+msgstr "Đăng nhập của bạn sẽ kết thúc hôm nay."
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends tomorrow."
+msgstr "Đăng nhập của bạn sẽ kết thúc vào ngày mai."
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx

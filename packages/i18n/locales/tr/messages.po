@@ -875,6 +875,10 @@ msgstr "Yılda {price} başlar"
 msgid "{price} / year. Cancel anytime."
 msgstr "Yılda {price}. İstediğin zaman iptal et."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "Her ay {price} değerinde yapay zeka kredisi"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -1224,7 +1228,7 @@ msgstr "1 alan"
 msgid "1 unread"
 msgstr "1 okunmamış"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 msgid "2. Get a sign-in code"
 msgstr "2. Oturum açma kodu al"
 
@@ -2889,6 +2893,10 @@ msgstr "Listeye dön"
 msgid "Back to meetings"
 msgstr "Toplantılara dön"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Back to plans"
+msgstr "Planlara dön"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
@@ -3216,6 +3224,10 @@ msgstr "Beyin etiketi"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
 msgstr "dal"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "Kendi yapay zekânı getir"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
@@ -3901,6 +3913,18 @@ msgstr "Kontrol ediliyor…"
 #: apps/web/src/pages/shell/chat/chat-cart-sheet.tsx
 msgid "Checkout"
 msgstr "Ödemeye geç"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout canceled"
+msgstr "Ödeme iptal edildi"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout complete"
+msgstr "Ödeme tamamlandı"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Checkout link"
+msgstr "Ödeme bağlantısı"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Choose"
@@ -4952,6 +4976,7 @@ msgstr "Bağlamı saklamak ve hatırlamak için sohbetler, adlar, hafıza kayıt
 #: apps/web/src/components/spaces/InviteDialog.tsx
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/auth/Paywall.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
@@ -5002,6 +5027,10 @@ msgstr "{label} kopyala"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Copy {name}"
 msgstr "{name} öğesini kopyala"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Copy checkout link"
+msgstr "Ödeme bağlantısını kopyala"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
@@ -6945,6 +6974,10 @@ msgstr "{app} açılamadı. Kodu elle gönderin."
 msgid "Couldn’t open System Settings."
 msgstr "Sistem Ayarları açılamadı."
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Couldn’t open your browser"
+msgstr "Tarayıcın açılamadı"
+
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
 msgstr "Webhook URL'si hazırlanamadı"
@@ -7975,6 +8008,7 @@ msgstr "Bağlantı kesiliyor…"
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/thread-error-notice.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
@@ -7991,6 +8025,10 @@ msgstr "Kapat"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Dismiss error"
 msgstr "Hatayı kapat"
+
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Dismiss notice"
+msgstr "Bildirimi kapat"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
@@ -8417,10 +8455,25 @@ msgstr "{date} tarihinde sona erer"
 msgid "Ends {day}"
 msgstr "{day} tarihinde sona eriyor"
 
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends in {days} days"
+msgstr "{days} gün içinde bitiyor"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Ends in {reset}"
 msgstr "{reset} sonra sona eriyor"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends today"
+msgstr "Bugün bitiyor"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends tomorrow"
+msgstr "Yarın bitiyor"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -8936,6 +8989,10 @@ msgstr "Sohbette bul"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Finding…"
 msgstr "Aranıyor…"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Finish checkout in your browser"
+msgstr "Ödemeyi tarayıcında tamamla"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
@@ -11871,7 +11928,6 @@ msgstr "Yapılandırılmış yapay zekâ hizmeti yok."
 msgid "No answer"
 msgstr "Yanıt yok"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "API anahtarı gerekmez. Yapay zekâ kullanımı dahil."
@@ -12082,10 +12138,6 @@ msgstr "Eşleştirilmiş bilgisayar yok"
 #: packages/i18n/src/vault.ts
 msgid "No password"
 msgstr "Parola yok"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "Henüz plan yok"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
@@ -12726,6 +12778,10 @@ msgstr "Aramayı aç"
 msgid "Open chat with {0}"
 msgstr "{0} ile sohbeti aç"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Open checkout"
+msgstr "Ödemeyi aç"
+
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 msgid "Open computer"
@@ -12798,6 +12854,7 @@ msgstr "Fotoğrafı aç ({0}/{1})"
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/auth/Redeem.tsx
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "Rakazo'yu aç"
@@ -13517,10 +13574,6 @@ msgstr "Plan"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "Planlandı"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "Planlar bu uygulamadan satın alınamaz."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16312,6 +16365,11 @@ msgstr "Botları göster"
 msgid "Show chats"
 msgstr "Sohbetleri göster"
 
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show formatted"
+msgstr "Biçimlendirilmişi göster"
+
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the menu bar"
 msgstr "Menü çubuğunda göster"
@@ -16357,6 +16415,11 @@ msgstr "Daha fazla göster"
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Show notifications"
 msgstr "Bildirim göstermek"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show original"
+msgstr "Orijinali göster"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -16425,12 +16488,12 @@ msgstr "Yan sohbet"
 msgid "Sidebar density"
 msgstr "Kenar çubuğu yoğunluğu"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/lib/models/localized-provider-hint.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -16442,9 +16505,10 @@ msgstr "Kenar çubuğu yoğunluğu"
 msgid "Sign in"
 msgstr "Oturum aç"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
 #: apps/mobile/lib/cards/run-error-presentation.ts
@@ -16932,6 +16996,10 @@ msgstr "{trialDays} günlük ücretsiz denemeyi başlat"
 msgid "Start free trial"
 msgstr "Ücretsiz denemeyi başlat"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "Ücretsiz denemeyi web'de başlat"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -16997,7 +17065,7 @@ msgstr "Başlatılıyor"
 msgid "Starting microphone…"
 msgstr "Mikrofon başlatılıyor…"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/lib/chat/roster-status.ts
@@ -17159,13 +17227,13 @@ msgstr "Yıllık {annualPrice} ile abone ol"
 msgid "Subscribe for {price} / month"
 msgstr "Aylık {price} ile abone ol"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "Web'de abone ol"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "Yapay zekâ dahil planına abone ol"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "App Store ile abone ol"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -18956,6 +19024,10 @@ msgstr "{label} için hesap ayarlarını kullan"
 msgid "Use an account with the same email address"
 msgstr "Aynı e-posta adresine sahip bir hesap kullan"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "Bir yapay zekâ aboneliği veya API anahtarı kullan."
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "Rakazo için oluşturulmuş bir uygulama şifresi kullan. Rakazo yaklaşan toplantılarını okur, botunun hangilerine katılacağını sen seçersin."
@@ -19693,7 +19765,6 @@ msgstr "Bu telefon bilgisayarınızla aynı Wi-Fi ağına bağlıyken çalışı
 msgid "Works with"
 msgstr "Uyumlu uygulamalar"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "ChatGPT veya Claude aboneliğinle çalışır."
@@ -19820,6 +19891,21 @@ msgstr "Sunucu yöneticisi değilsin"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "You're signed in again."
 msgstr "Yeniden oturum açtınız."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends in {days} days."
+msgstr "{name} oturumun {days} gün içinde bitiyor."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends today."
+msgstr "{name} oturumun bugün bitiyor."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends tomorrow."
+msgstr "{name} oturumun yarın bitiyor."
 
 #: apps/mobile/lib/models/model-sign-in.ts
 #: apps/web/src/pages/shell/composer/composer-error.tsx
@@ -20009,6 +20095,21 @@ msgstr "Kayıtların yazıya dökülmek için gönderilir, oynattığın metin d
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Your session expired"
 msgstr "Oturumunun süresi doldu"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends in {days} days."
+msgstr "Oturumun {days} gün içinde bitiyor."
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends today."
+msgstr "Oturumun bugün bitiyor."
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends tomorrow."
+msgstr "Oturumun yarın bitiyor."
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx

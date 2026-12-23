@@ -7,6 +7,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import {
   Alert,
+  Platform,
   Pressable,
   RefreshControl,
   SectionList,
@@ -23,6 +24,7 @@ import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { useCalendarWindow } from "../../lib/calendar/calendar-window";
 import { NewCalendarEventSheet } from "../../lib/calendar/new-event-sheet";
+import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
@@ -31,9 +33,9 @@ import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../../lib/que
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
 
-function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
+function formatEntryTime(entry: CalendarEntry, allDayLabel: string, locale: string): string {
   if (entry.allDay) return allDayLabel;
-  return new Date(entry.startsAt).toLocaleTimeString(undefined, {
+  return new Date(entry.startsAt).toLocaleTimeString(locale, {
     hour: "numeric",
     minute: "2-digit",
   });
@@ -42,6 +44,7 @@ function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
 export default function CalendarScreen() {
   useBackToSettings();
   const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
@@ -109,7 +112,7 @@ export default function CalendarScreen() {
           existing.data.push(item);
         } else {
           grouped.set(key, {
-            title: day.toLocaleDateString(undefined, {
+            title: day.toLocaleDateString(dateLocale, {
               weekday: "long",
               month: "short",
               day: "numeric",
@@ -122,12 +125,14 @@ export default function CalendarScreen() {
     return [...grouped.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([, section]) => section);
-  }, [query.data, range.toDate, windowStart]);
+  }, [query.data, range.toDate, windowStart, dateLocale]);
 
   const allDayLabel = t`All day`;
 
   function openEntry(entry: CalendarEntry) {
-    const detail = [formatEntryTime(entry, allDayLabel), entry.notes].filter(Boolean).join("\n\n");
+    const detail = [formatEntryTime(entry, allDayLabel, dateLocale), entry.notes]
+      .filter(Boolean)
+      .join("\n\n");
     const buttons: Array<{
       text: string;
       style?: "default" | "cancel" | "destructive";
@@ -154,8 +159,14 @@ export default function CalendarScreen() {
         onPress: () => router.push({ pathname: "/collections", params: { collectionId } }),
       });
     }
-    buttons.push({ text: t`Close`, style: "cancel" });
-    Alert.alert(entry.title, detail || undefined, buttons);
+    // Android alerts fit three buttons. Back or tapping outside closes a full one.
+    const full = Platform.OS === "android" && buttons.length === 3;
+    Alert.alert(
+      entry.title,
+      detail || undefined,
+      full ? buttons : [...buttons, { text: t`Close`, style: "cancel" }],
+      { cancelable: true },
+    );
   }
 
   if (query.isPending && !query.data) {
@@ -226,7 +237,9 @@ export default function CalendarScreen() {
                 </Text>
               ) : null}
             </View>
-            <Text style={styles.rowTime}>{formatEntryTime(item.entry, allDayLabel)}</Text>
+            <Text style={styles.rowTime}>
+              {formatEntryTime(item.entry, allDayLabel, dateLocale)}
+            </Text>
           </Pressable>
         )}
       />

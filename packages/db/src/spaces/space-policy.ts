@@ -74,8 +74,9 @@ export async function lockSpacePolicy(tx: LockDb, spaceId: string, change = fals
 async function allowedMcpServerWhere(
   db: PolicyDb,
   spaceId: string,
+  policy?: SpacePolicy,
 ): Promise<Prisma.McpServerWhereInput> {
-  const { allowedTools: allowed } = await readSpacePolicy(db, spaceId);
+  const { allowedTools: allowed } = policy ?? (await readSpacePolicy(db, spaceId));
   if (!allowed) return {};
   return {
     OR: [
@@ -86,11 +87,11 @@ async function allowedMcpServerWhere(
 }
 
 /** For cleanup and detecting temporary policy blocks only. New work requires usableMcpServerIn. */
-export async function enabledMcpServerIn(db: PolicyDb, scope: SpaceRef) {
+export async function enabledMcpServerIn(db: PolicyDb, scope: SpaceRef, policy?: SpacePolicy) {
   return {
     enabled: true,
     ...mcpServerIn(scope),
-    AND: [await allowedMcpServerWhere(db, scope.spaceId)],
+    AND: [await allowedMcpServerWhere(db, scope.spaceId, policy)],
   };
 }
 
@@ -121,8 +122,9 @@ export function organizationMcpServerWhere(spaceId: string): Prisma.McpServerWhe
 export async function usableMcpServerIn(
   db: PolicyDb,
   scope: SpaceRef,
+  policy?: SpacePolicy,
 ): Promise<Prisma.McpServerWhereInput> {
-  const enabled = await enabledMcpServerIn(db, scope);
+  const enabled = await enabledMcpServerIn(db, scope, policy);
   return { ...enabled, AND: [...enabled.AND, organizationMcpServerWhere(scope.spaceId)] };
 }
 
@@ -179,8 +181,12 @@ export async function refuseLockedModelChange(
 }
 
 /** Whether this person may create bots in the Space: its owner always, a member unless barred. */
-export async function mayCreateBots(db: MemberDb, ref: SpaceRef): Promise<boolean> {
-  const { membersCreateBots } = await readSpacePolicy(db, ref.spaceId);
+export async function mayCreateBots(
+  db: MemberDb,
+  ref: SpaceRef,
+  policy?: SpacePolicy,
+): Promise<boolean> {
+  const { membersCreateBots } = policy ?? (await readSpacePolicy(db, ref.spaceId));
   return membersCreateBots || isSpaceOwner(db, ref);
 }
 

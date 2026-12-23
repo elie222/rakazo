@@ -98,6 +98,28 @@ describe("desktop deep-link events", () => {
     desktop.currentTargetUrl = null;
   });
 
+  it("brings checkout back to the app without navigating the signed-in window", () => {
+    const events = listen();
+    const win = fakeWindow();
+    desktop.mainWindow = win;
+    expect(events.openUrl("rakazo://billing")).toHaveBeenCalled();
+    events.launch("rakazo://billing/");
+    expect(win.focus).toHaveBeenCalledTimes(2);
+    expect(win.webContents.loadURL).not.toHaveBeenCalled();
+  });
+
+  it("reopens a closed window on checkout return without racing startup or an existing open", () => {
+    const events = listen();
+    events.openUrl("rakazo://billing");
+    expect(events.reopen).not.toHaveBeenCalled();
+    events.finishStartup();
+    events.openUrl("rakazo://billing");
+    expect(events.reopen).toHaveBeenCalledOnce();
+    events.isOpening.mockReturnValue(true);
+    events.openUrl("rakazo://billing/");
+    expect(events.reopen).toHaveBeenCalledOnce();
+  });
+
   it("opens a page only in the server window it belongs to", () => {
     const events = listen();
     events.finishStartup();
@@ -224,7 +246,7 @@ describe("desktop deep-link events", () => {
     desktop.mainWindow = win;
 
     events.launch("--regular-launch");
-    expect(events.openUrl("rakazo://billing")).not.toHaveBeenCalled();
+    expect(events.openUrl("rakazo://billing/unknown")).not.toHaveBeenCalled();
     expect(win.focus).toHaveBeenCalledOnce();
     expect(win.webContents.loadURL).not.toHaveBeenCalled();
   });

@@ -63,26 +63,19 @@ import {
   archivePartCommand,
   archiveSpace,
   memoryArchive,
+  PACKED,
   parseSelection,
   planArchiveParts,
   reportLimit,
   USE_MEMORY,
 } from "./boat-export-parts.js";
 import { signedFileUrl } from "./boat-file-url.js";
-import {
-  knownPartsPath,
-  largeListPath,
-  MAX_LARGE_LIST_BYTES,
-  openBundles,
-  parseLargeList,
-  readLargeFiles,
-  separateLargeFiles,
-} from "./boat-large-files.js";
+import { knownPartsPath, MAX_LARGE_LIST_BYTES, separateLargeFiles } from "./boat-large-files.js";
 import { BOAT_ARCHIVE_PREFIX } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
-
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
+import { readPackedWorkspace } from "./boat-small-files.js";
 
 export const BOAT_HOME = "/home/user";
 export const BOAT_WORKSPACE = `${BOAT_HOME}/rakazo-home`;
@@ -156,7 +149,6 @@ export class BoatFiles {
     let archiveMs = 0;
     let parts: ReturnType<typeof parseParts>["parts"] | undefined;
 
-    let large: string[] = [];
     let completed = false;
     let archiveBytes: number | undefined;
     let guestAvailableBytes: number | undefined;
@@ -167,7 +159,7 @@ export class BoatFiles {
       return Math.floor(started + budget - EXPORT_MARGIN_MS - performance.now());
     };
     try {
-      const run = async (command: string) => {
+      const run = async (command: string, background = true) => {
         const start = performance.now();
         try {
           const remaining = remainingMs();
@@ -176,9 +168,9 @@ export class BoatFiles {
             sandbox,
             command,
             undefined,
-            remaining,
+            background ? remaining : Math.min(remaining, 60_000),
             context.signal,
-            true,
+            background,
           );
         } finally {
           archiveMs += performance.now() - start;
@@ -188,7 +180,7 @@ export class BoatFiles {
       await this.commands.removeLeftoverArchives(id, diskArchive);
       const proofs = stored?.proofs;
       // Without them the computer copies everything, so a full disk must not stop the save.
-      const sentParts =
+      let sentParts =
         !!proofs?.length &&
         !!(await bestEffort(
           "send known backup parts",
@@ -197,18 +189,49 @@ export class BoatFiles {
       context.signal.throwIfAborted();
       const inventory = { limits, largeFiles: stored && diskArchive };
       let result = await run(archiveBoatWorkspaceCommand(archive, inventory));
-
-      if (result.exitCode === USE_MEMORY && !result.timedOut && limits) {
+      const diskFull = !result.timedOut && /No space left on device/i.test(result.stderr);
+      if ((result.exitCode === USE_MEMORY || diskFull) && !result.timedOut && limits) {
+        if (diskFull) {
+          await this.commands.removeArchive(id, diskArchive);
+          sentParts = false;
+        }
         archive = path.posix.join("/dev/shm", path.basename(archive));
         result = await run(archiveBoatWorkspaceCommand(archive, inventory));
         // The inventory and its per-part copies can fill shared memory before any transfer.
-        if (!result.timedOut && [1, 2, 86].includes(result.exitCode)) {
+        if (!diskFull && !result.timedOut && [1, 2, 86].includes(result.exitCode)) {
           await this.commands.removeArchive(id, archive);
           archive = diskArchive;
           result = await run(
             archiveBoatWorkspaceCommand(archive, { ...inventory, diskOnly: true }),
           );
         }
+      }
+      if (stored && result.exitCode === PACKED && !result.timedOut) {
+        const selected = /^RKZPACKED (\d{1,15}) END$/.exec(result.stdout.trim());
+        if (!selected) throw new Error("Invalid workspace inventory");
+        selectedBytes = Number(selected[1]);
+        const download = async (bundle: string) => {
+          const transferMs = remainingMs();
+          if (transferMs <= 0) throw new WorkspaceSaveFailedError("timed_out");
+          const open = (signal: AbortSignal) =>
+            this.signedDownload(sandbox, bundle, signal, transferMs);
+          const { body, headers } = await open(context.signal);
+          if (!body) throw new Error("Boat returned an empty bundle");
+          archiveBytes = (archiveBytes ?? 0) + Number(headers.get("content-length") ?? 0);
+          return archiveDownload(body, context.signal, open);
+        };
+        yield* readPackedWorkspace(stored, {
+          archive: diskArchive,
+          listed: archive,
+          workspace: BOAT_WORKSPACE,
+          sentParts,
+          run,
+          download,
+          readList: (list) =>
+            this.readRemoteFile(sandbox, list, context.signal, MAX_LARGE_LIST_BYTES),
+        });
+        completed = true;
+        return;
       }
       const output = archiveOutput(result, limits, !!plan?.candidates.size);
       const { reuseReport } = output;
@@ -244,19 +267,6 @@ export class BoatFiles {
           }
           throw exportFailure(result);
         }
-        if (index === 0 && stored) {
-          const list = parseLargeList(
-            await this.readRemoteFile(
-              sandbox,
-              largeListPath(diskArchive),
-              context.signal,
-              MAX_LARGE_LIST_BYTES,
-            ),
-          );
-          large = list.paths;
-          if (selectedBytes !== undefined) selectedBytes += list.bytes;
-        }
-
         if (index === 0 && plan && reuseReport !== undefined)
           yield* plan.recover(reuseReport, context.signal);
         const transferMs = remainingMs();
@@ -264,7 +274,7 @@ export class BoatFiles {
         const meta = direct && part ? directMetadata(result.stdout, part.digest) : undefined;
         const source = meta ? path.posix.join(BOAT_WORKSPACE, meta.guestPath) : archive;
         const response = source.startsWith("/dev/shm/")
-          ? await memoryArchive(source, run)
+          ? await memoryArchive(source, (command) => run(command, false))
           : await this.signedDownload(sandbox, source, context.signal, transferMs);
         if (!response.body) throw new Error("Boat returned an empty workspace archive");
         const length = response.headers.get("content-length");
@@ -293,20 +303,6 @@ export class BoatFiles {
           if (!shouldSkipPortableWorkspaceFile(file.path)) yield plan ? plan.observe(file) : file;
         }
       }
-      if (stored && large.length)
-        yield* readLargeFiles(
-          large,
-          stored,
-          openBundles(diskArchive, BOAT_WORKSPACE, sentParts, run, async (bundle) => {
-            const transferMs = remainingMs();
-            if (transferMs <= 0) throw new WorkspaceSaveFailedError("timed_out");
-            const download = (signal: AbortSignal) =>
-              this.signedDownload(sandbox, bundle, signal, transferMs);
-            const { body } = await download(context.signal);
-            if (!body) throw new Error("Boat returned an empty bundle");
-            return archiveDownload(body, context.signal, download);
-          }),
-        );
       completed = true;
     } finally {
       const finished = performance.now();

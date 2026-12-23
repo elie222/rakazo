@@ -148,6 +148,17 @@ function secretAskToolSurface() {
   return secretAskSurface;
 }
 
+/** On work a teammate handed over, where the reply goes back to that teammate. */
+export const messageUserFromDelegatedTurn: ConnectorTool = {
+  name: "message_user",
+  description: "Send a message to the user in this chat now; your turn continues.",
+  inputSchema: {
+    type: "object",
+    properties: { message: { type: "string" } },
+    required: ["message"],
+  },
+};
+
 /** Questions, messages, secrets, plots, pages and connectors. */
 export const conversationTools: ConnectorTool[] = [
   {

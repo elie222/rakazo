@@ -80,9 +80,14 @@ Ports are saved in `.native-ports` (database, API, and which runtime holds the d
 relaunches; a taken port is replaced and saved. A process that crashes after the stack is ready,
 the database VM included, restarts with backoff (1 s doubling to 30 s, reset after a minute up); a
 crash during start fails the start with that process's last log lines. Output goes to
-`logs/<name>.log` (the previous launch's in `<name>.previous.log`). Quitting the app stops
-everything: SIGTERM, then the database VM with SIGINT, which the runtime passes to Postgres for a
-fast clean shutdown, SIGKILL after a grace.
+`logs/<name>.log` (the previous launch's in `<name>.previous.log`). Quitting the app saves and
+stops everything: the API and web get SIGTERM, then the worker gets SIGUSR2, on which it saves and
+stops every running bot computer before it exits. Bot turns in progress resume on the next launch.
+That usually takes seconds, and up to three minutes for very large workspaces. A computer that
+cannot be saved in that time stays running rather than lose files, and the next launch takes it
+over. The database VM stops last, with SIGINT, which the runtime passes to Postgres for a fast
+clean shutdown. Each is killed after a grace. Restarting the services, as after a settings change,
+leaves the computers running.
 
 ### Computer runtime resolution
 
