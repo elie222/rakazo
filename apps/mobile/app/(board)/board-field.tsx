@@ -5,7 +5,7 @@ import {
   TICKET_FIELD_TYPES,
 } from "@rakazo/contracts";
 import { errorCode, localDateKey } from "@rakazo/core";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet } from "react-native";
 import { BoardLoadState } from "../../components/board/board-load-state";
@@ -18,6 +18,7 @@ import {
 } from "../../components/settings/settings-group";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { TextFieldDialog } from "../../components/ui/name-dialog";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import type { FieldForm, FieldSave } from "../../lib/board/field-form";
 import {
@@ -32,7 +33,7 @@ import { promptText } from "../../lib/dialogs/text-prompt";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { rpcQuery, useSave } from "../../lib/query/query";
+import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 // The code the server gives when tickets lack a value for a field that is becoming required.
@@ -48,6 +49,7 @@ export default function BoardFieldScreen() {
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const listRead = rpcQuery("tickets/list", {});
+  useSpaceChanges("board", () => refreshRpcQueries("tickets/list"), useIsFocused());
   const list = useScreenQuery(listRead);
   const existing = list.data?.fields?.find((field) => field.id === fieldId);
   const [edits, setEdits] = useState<Partial<FieldForm>>({});

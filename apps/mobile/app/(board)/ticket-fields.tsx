@@ -1,16 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, ScrollView, StyleSheet } from "react-native";
 import { BoardLoadState } from "../../components/board/board-load-state";
 import { TicketFieldEditor } from "../../components/board/ticket-field-editor";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import type { TicketFieldChanges } from "../../lib/board/ticket-field-edit";
 import { fieldDraft, ticketFieldChanges } from "../../lib/board/ticket-field-edit";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { rpcQuery, useSave } from "../../lib/query/query";
+import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 /** Edits the values of a board ticket's fields, saved together from the header. */
@@ -21,6 +22,7 @@ export default function TicketFieldsScreen() {
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const listRead = rpcQuery("tickets/list", {});
+  useSpaceChanges("board", () => refreshRpcQueries("tickets/list"), useIsFocused());
   const list = useScreenQuery(listRead);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const ticket = list.data?.tickets.find((row) => row.id === ticketId);

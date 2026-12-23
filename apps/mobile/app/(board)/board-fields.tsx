@@ -1,13 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { ScrollView, StyleSheet } from "react-native";
 import { BoardLoadState } from "../../components/board/board-load-state";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { fieldTypeLabel } from "../../lib/board/field-form";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { rpcQuery } from "../../lib/query/query";
+import { refreshRpcQueries, rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 /** The board's fields, each opening its own screen, and the way to add one. */
@@ -17,6 +18,7 @@ export default function BoardFieldsScreen() {
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const list = useScreenQuery(rpcQuery("tickets/list", {}));
+  useSpaceChanges("board", () => refreshRpcQueries("tickets/list"), useIsFocused());
   const fields = list.data?.fields;
   useScreenHeader({
     action: { label: t`Add field`, onPress: () => router.push("/board-field") },
