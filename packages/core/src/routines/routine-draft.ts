@@ -208,16 +208,20 @@ export function quotedEventPhrases(phrases: readonly string[], locale: string): 
 /**
  * The "Use my computer" part of an editor's update, given the name and prompt it will send. Turning
  * it on approves the prompt shown, and so does saving an edited prompt or name while it shows on,
- * which would otherwise turn it off on the server. Left out when the viewer isn't offered it, when
- * an outside event starts the routine (the server refuses it) or when nothing it covers changed.
+ * which would otherwise turn it off on the server. Left out when the viewer isn't offered it or
+ * when nothing it covers changed.
  */
 export function routineComputerUpdate(
   routine: Pick<Routine, "useComputer" | "name" | "prompt">,
-  next: { useComputer: boolean | undefined; name: string; prompt: string; eventTriggered: boolean },
+  next: {
+    useComputer: boolean | undefined;
+    name: string;
+    prompt: string;
+    eventTriggered?: boolean;
+  },
 ): { useComputer?: boolean; prompt?: string } {
   if (routine.useComputer === undefined) return {};
   const on = next.useComputer ?? routine.useComputer;
-  if (on && next.eventTriggered) return {};
   if (on !== routine.useComputer)
     return on ? { useComputer: on, prompt: next.prompt } : { useComputer: on };
   return on && (next.prompt !== routine.prompt || next.name !== routine.name)

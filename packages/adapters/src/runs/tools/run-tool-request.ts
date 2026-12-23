@@ -1,11 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import {
-  approvalCardExpires,
-  extractForcedSkillName,
-  redactSecrets,
-  textEditsGiven,
-} from "@rakazo/core";
+import { approvalCardExpires, redactSecrets, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
@@ -46,10 +41,7 @@ import {
   purchaseApprovalOf,
   purchaseCardSummary,
 } from "../../payments/purchase-gate.js";
-import {
-  routineComputerFingerprint,
-  routineRunUsesOwnerComputer,
-} from "../../routines/routine-owner-computer.js";
+import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { reachesManagedRoutines } from "../../routines/routine-target.js";
 import { canonicalToolEvents } from "../../routines/routine-triggers.js";
 import { listVaultItems } from "../../secrets/bot-secrets.js";
@@ -66,7 +58,7 @@ import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-defi
 import { isFleetApprovalTool, prepareFleetRequest, resolveBot } from "../../tools/fleet-tools.js";
 import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
-import { listAgentSkillRecords, SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
+import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   isRunTainted,
@@ -134,12 +126,7 @@ async function ownerDeviceRefusal(
 ): Promise<string | undefined> {
   const { prisma } = ctx.deps;
   if (ctx.source.ownerComputerRoutine) {
-    const prompt = ctx.task.prompt;
-    if (
-      !(await routineRunUsesOwnerComputer(prisma, ctx.run)) ||
-      ((prompt.includes("@") || extractForcedSkillName(prompt)) &&
-        routineComputerFingerprint(prompt, await listAgentSkillRecords(prisma, ctx.run)) === null)
-    )
+    if (!(await routineRunUsesOwnerComputer(prisma, ctx.run)))
       return `This routine no longer has permission to use the user's ${device}.`;
   }
   const handedOver = await prisma.steeringMessage.findFirst({

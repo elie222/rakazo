@@ -117,7 +117,7 @@ export async function lockRoutineItemScope(tx: Prisma.TransactionClient, runId: 
   const [routine] = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM routines WHERE id = ${routineId} AND "spaceId" = ${spaceId}
       AND "userId" = ${userId} AND "botId" = ${botId}
-      AND "rememberItems" AND "computerPromptHash" IS NULL
+      AND "rememberItems"
     FOR UPDATE
   `;
   if (routine) return { routineId, spaceId, userId, botId };

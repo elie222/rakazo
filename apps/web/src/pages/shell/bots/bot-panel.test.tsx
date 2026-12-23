@@ -354,13 +354,12 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual([
-    "Model",
-    "Notifications",
-    "Own computer",
-    "Manage other bots",
-    "Reply in short texts",
-  ]);
+  ).toEqual(["Model", "Notifications", "Own computer", "Reply in short texts"]);
+  const permissionsCard = settings.children[1]!;
+  expect(permissionsCard.textContent).toContain("Permissions");
+  expect(
+    [...permissionsCard.querySelectorAll("label")].map((node) => node.firstChild?.textContent),
+  ).toEqual(["Use my computer", "Manage other bots"]);
 });
 
 it.each([

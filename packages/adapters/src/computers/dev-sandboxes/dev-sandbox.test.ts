@@ -825,10 +825,5 @@ describe("sandbox tool selection", () => {
         (t) => t.name === DEV_SANDBOX_TOOL,
       ),
     ).toBe(false);
-    expect(
-      selectBuiltinToolsForRun({ ...baseOptions, ownPromptOnly: true }).some(
-        (t) => t.name === DEV_SANDBOX_TOOL,
-      ),
-    ).toBe(false);
   });
 });

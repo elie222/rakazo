@@ -325,15 +325,8 @@ export async function buildTurnPrompt(
   const { takeoverResume } = hold.takeover;
   const { checkpointModelResolver, savedComputerMode } = parts.saved;
   let { turnCheckpoint } = parts.saved;
-  const {
-    agentSkills,
-    nonOwnerChatRun,
-    ownerComputerRoutine,
-    savedSkills,
-    task,
-    thread,
-    conversationThread,
-  } = parts.records;
+  const { agentSkills, nonOwnerChatRun, savedSkills, task, thread, conversationThread } =
+    parts.records;
   const { connectedPlugins, context } = parts.connected;
   const { compactedHistory, people, speakers } = parts.thread;
   const {
@@ -357,17 +350,9 @@ export async function buildTurnPrompt(
   } = parts.capabilities;
   const { approvedEffects, tools } = parts.tools;
   const { ctx } = parts;
-  // A routine with its owner's computer runs the exact text they approved
-  // and reads no app or skill names, which others can change after the owner approved it.
-  const pluginLine = ownerComputerRoutine
-    ? undefined
-    : connectedPluginsInstruction(connectedPlugins);
-  const runSavedSkills = nonOwnerChatRun || ownerComputerRoutine ? [] : savedSkills;
-  const runAgentSkills = ownerComputerRoutine
-    ? []
-    : nonOwnerChatRun
-      ? builtinAgentSkillRecords()
-      : agentSkills;
+  const pluginLine = connectedPluginsInstruction(connectedPlugins);
+  const runSavedSkills = nonOwnerChatRun ? [] : savedSkills;
+  const runAgentSkills = nonOwnerChatRun ? builtinAgentSkillRecords() : agentSkills;
   const taughtSkillIndex = runSavedSkills.slice(0, 20);
   const taughtSkillsLine = taughtSkillsInstruction(
     taughtSkillIndex.map((skill) => ({
@@ -499,7 +484,7 @@ export async function buildTurnPrompt(
     [replyContextRow, userTimeZone, routine, sharedSpaceNote, subagents, items, offer],
   ] = await Promise.all([
     loadHistory(),
-    conversationThread.groupId || ownerComputerRoutine || !parts.tools.hasOtherGroups
+    conversationThread.groupId || !parts.tools.hasOtherGroups
       ? undefined
       : timing.measure("prompt_directory", () => loadBotGroupDirectory(deps.prisma, run)),
     timing.measure("prompt_metadata", () =>
@@ -539,8 +524,7 @@ export async function buildTurnPrompt(
               }),
             )
           : Promise.resolve(undefined),
-        // Other members' account names are text the owner of a routine with their computer never approved.
-        (people || parts.records.privateMemberUserId) && !ownerComputerRoutine
+        people || parts.records.privateMemberUserId
           ? loadSharedSpaceNote(
               deps.prisma,
               run.spaceId,
@@ -574,9 +558,8 @@ export async function buildTurnPrompt(
   let routineNote: string | undefined;
   let lateRoutineNote: string | undefined;
   if (run.trigger === "routine" && run.routineId) {
-    // The name is not part of what the owner approved, and any of their runs can rename it.
     routineNote = routineRunInstruction(
-      ownerComputerRoutine ? undefined : routine?.name,
+      routine?.name,
       parts.records.historyReach === "recent",
       routine ? routineEnded(routine) : false,
     );
