@@ -151,3 +151,27 @@ export function useExpiredModelSignIn<T extends { id: string; reconnectRequired?
     data?.some((entry) => entry.id === seen.id && !entry.reconnectRequired) === true;
   return { expired, renewed };
 }
+
+/**
+ * The earliest-expiring active subscription sign-in, with a per-expiry dismiss
+ * action so the user is warned calmly without nagging after dismissing it.
+ */
+export function useExpiringModelSignIn<
+  T extends { id: string; reconnectRequired?: boolean; signInExpiresAt?: string },
+>(credentials?: readonly T[]): { expiring: T | undefined; dismiss: () => void } {
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const candidate = credentials
+    ?.filter(
+      (entry): entry is T & { signInExpiresAt: string } =>
+        !entry.reconnectRequired && typeof entry.signInExpiresAt === "string",
+    )
+    .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0];
+  const key = candidate ? `${candidate.id}:${candidate.signInExpiresAt}` : null;
+  const expiring = key && key !== dismissedKey ? candidate : undefined;
+  return {
+    expiring,
+    dismiss: () => {
+      if (key) setDismissedKey(key);
+    },
+  };
+}

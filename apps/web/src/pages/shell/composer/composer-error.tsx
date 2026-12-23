@@ -15,6 +15,13 @@ export type ModelSignInRecovery = {
   /** Signed in again since the failure, so the reply can run. */
   renewed: boolean;
   onSignIn: () => void;
+  /** Active subscription sign-in nearing expiry, shown calmly when no error is active. */
+  expiring?: {
+    name: string;
+    days: number;
+    onSignIn: () => void;
+    onDismiss: () => void;
+  } | null;
 };
 
 export type ComposerErrorProps = {
@@ -176,7 +183,47 @@ export function ComposerError({
               }
             : null;
 
+  const expiring = !sendError && !runError ? modelSignIn?.expiring : null;
   const warning = Boolean(sendError) && imageConfirmation;
+  if (expiring) {
+    const expiringSummary =
+      expiring.days <= 0
+        ? t`Your ${ph({ name: expiring.name })} sign-in ends today.`
+        : expiring.days === 1
+          ? t`Your ${ph({ name: expiring.name })} sign-in ends tomorrow.`
+          : t`Your ${ph({ name: expiring.name })} sign-in ends in ${ph({ days: expiring.days })} days.`;
+    return (
+      <div
+        role="status"
+        data-testid="composer-sign-in-expiring"
+        className="mb-3 flex items-center gap-2 rounded-[14px] border border-warning/40 bg-warning/10 px-4 py-2 text-body-sm text-warning animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
+      >
+        <div className="min-w-0 flex-1">
+          {expiringSummary}{" "}
+          <Button
+            type="button"
+            variant="link"
+            data-testid="composer-sign-in-expiring-action"
+            onClick={expiring.onSignIn}
+            className="h-auto p-0 font-medium text-inherit underline underline-offset-2 hover:text-foreground"
+          >
+            {t`Sign in again`}
+          </Button>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={t`Dismiss notice`}
+          data-testid="composer-sign-in-expiring-dismiss"
+          onClick={expiring.onDismiss}
+          className="shrink-0 text-warning hover:text-foreground"
+        >
+          <X size={13} strokeWidth={2} />
+        </Button>
+      </div>
+    );
+  }
   return sendError || runError ? (
     <div
       ref={runErrorRef}

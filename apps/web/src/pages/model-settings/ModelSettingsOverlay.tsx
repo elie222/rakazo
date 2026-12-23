@@ -230,10 +230,12 @@ export function ModelSettingsOverlay({
     if (credentialByProvider.has(initialProvider)) {
       if (!refreshed) return;
       appliedInitialProvider.current = initialProvider;
-      const expired = credentials.find(
-        (entry) => entry.provider === initialProvider && entry.reconnectRequired,
+      const attention = credentials.find(
+        (entry) =>
+          entry.provider === initialProvider &&
+          (entry.reconnectRequired || Boolean(entry.signInExpiresAt)),
       );
-      if (expired) openProviderRef.current(expired.id);
+      if (attention) openProviderRef.current(attention.id);
       onClearInitialProvider?.();
       return;
     }

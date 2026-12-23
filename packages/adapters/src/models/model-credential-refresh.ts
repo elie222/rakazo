@@ -403,7 +403,16 @@ export function persistRefreshedModelCredential(
         )
           return null;
       }
-      return { kind: "oauth", credential: toOAuthCredential(next), ...keptModelSettings(current) };
+      const signInExpiresAt =
+        current.kind === "oauth" && !current.reconnectRequired
+          ? current.signInExpiresAt
+          : undefined;
+      return {
+        kind: "oauth",
+        credential: toOAuthCredential(next),
+        ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
+        ...keptModelSettings(current),
+      };
     });
   };
 }

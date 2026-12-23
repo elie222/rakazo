@@ -65,3 +65,15 @@ export async function waitForModelOAuthCompletion(
 function throwIfAborted(signal?: AbortSignal) {
   if (signal?.aborted) throw signal.reason ?? new Error("OAuth polling cancelled");
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whole days left until a subscription sign-in expires: 0 when it ends today or has
+ * already passed, 1 when it ends tomorrow, and N for N days ahead.
+ */
+export function daysUntilSignInExpiry(expiresAt: string, now = Date.now()): number {
+  const target = Date.parse(expiresAt);
+  if (!Number.isFinite(target) || target <= now) return 0;
+  return Math.ceil((target - now) / DAY_MS);
+}
