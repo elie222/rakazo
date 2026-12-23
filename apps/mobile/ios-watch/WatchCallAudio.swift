@@ -36,6 +36,8 @@ final class WatchCallAudio {
 
   /// Speech is playing or about to.
   private(set) var playing = false
+  /// Of all that plays. The player's own volume is taken: it lowers speech the caller talks over.
+  var gain: Float = 1 { didSet { engine?.mainMixerNode.outputVolume = gain } }
   private var engine: AVAudioEngine?
   private var tapFormat: AVAudioFormat?
   private let player: LiveSpeechPlayer
@@ -136,6 +138,7 @@ final class WatchCallAudio {
       catch { log("no echo cancellation (code: \((error as NSError).code))") }
       engine.attach(player.node)
       engine.connect(player.node, to: engine.mainMixerNode, format: player.format)
+      engine.mainMixerNode.outputVolume = gain
     }
     let input = engine.inputNode.outputFormat(forBus: 0)
     guard input.sampleRate > 0, input.channelCount > 0 else { throw Failure.noMicrophone }
