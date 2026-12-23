@@ -1,3 +1,4 @@
+import { expandSkillReferencesInPrompt } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
@@ -45,6 +46,37 @@ describe("routineRunUsesOwnerComputer", () => {
 
   it("holds for the owner's own run of the exact text they approved", async () => {
     expect(await routineRunUsesOwnerComputer(prisma(routine), run)).toBe(true);
+  });
+
+  it("holds for a manual Run now snapshot whose @skill reference was expanded", async () => {
+    const skillPrompt = "Run @backups";
+    const skill = {
+      name: "backups",
+      description: "",
+      content: "Copy files.",
+      source: "user" as const,
+      readOnly: false,
+    };
+    const approved = {
+      ...routine,
+      spaceId: "space-1",
+      prompt: skillPrompt,
+      computerPromptHash: routineComputerFingerprint(skillPrompt),
+    };
+    const db = {
+      routine: { findUnique: async () => approved },
+      task: {
+        findUnique: async () => ({
+          prompt: expandSkillReferencesInPrompt(skillPrompt, [skill]),
+          routinePromptLength: null,
+          routinePromptSnapshot: true,
+        }),
+      },
+      thread: { findUnique: async () => ({ groupId: null }) },
+      space: { findFirst: async () => null },
+      agentSkill: { findMany: async () => [skill] },
+    } as unknown as PrismaClient;
+    expect(await routineRunUsesOwnerComputer(db, run)).toBe(true);
   });
 
   it("refuses when the bot's computer permission is off, and logs why", async () => {

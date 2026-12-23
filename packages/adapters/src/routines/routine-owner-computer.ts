@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { botAllowsUserComputer } from "@rakazo/contracts";
+import { expandSkillReferencesInPrompt } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { advisoryLock } from "../locks/advisory-lock.js";
+import { listAgentSkillRecords } from "../tools/skill-tools.js";
 import { routineTaskInstructions } from "./routine-watch.js";
 
 function promptFingerprint(text: string): string {
@@ -76,8 +78,10 @@ export async function routineRunUsesOwnerComputer(
   const routine = await prisma.routine.findUnique({
     where: { id: run.routineId },
     select: {
+      spaceId: true,
       userId: true,
       botId: true,
+      prompt: true,
       computerPromptHash: true,
       bot: { select: { userId: true, disabledBuiltinTools: true } },
     },
@@ -86,7 +90,7 @@ export async function routineRunUsesOwnerComputer(
   const [task, thread] = await Promise.all([
     prisma.task.findUnique({
       where: { id: run.taskId },
-      select: { prompt: true, routinePromptLength: true },
+      select: { prompt: true, routinePromptLength: true, routinePromptSnapshot: true },
     }),
     prisma.thread.findUnique({ where: { id: run.threadId }, select: { groupId: true } }),
   ]);
@@ -95,6 +99,23 @@ export async function routineRunUsesOwnerComputer(
       ? task.prompt.slice(0, task.routinePromptLength)
       : routineTaskInstructions(task.prompt)
     : null;
+  let current = taskInstructions !== null ? promptFingerprint(taskInstructions) : null;
+  // Manual "Run now" snapshots expand @skills (and optional taught-skill prefix) into task.prompt.
+  if (
+    task?.routinePromptSnapshot &&
+    routine.prompt &&
+    current !== routine.computerPromptHash &&
+    promptFingerprint(routine.prompt) === routine.computerPromptHash
+  ) {
+    const skills = await listAgentSkillRecords(prisma, {
+      spaceId: routine.spaceId,
+      userId: routine.userId,
+    });
+    const expanded = expandSkillReferencesInPrompt(routine.prompt, skills);
+    if (task.prompt === expanded || task.prompt.endsWith(`\n\n${expanded}`)) {
+      current = routine.computerPromptHash;
+    }
+  }
   const refused =
     routine.botId !== run.botId
       ? "other_bot"
@@ -105,7 +126,7 @@ export async function routineRunUsesOwnerComputer(
           groupThread: !thread || thread.groupId !== null,
           botAllowsComputer: botAllowsUserComputer(routine.bot.disabledBuiltinTools),
           approved: routine.computerPromptHash,
-          current: taskInstructions !== null ? promptFingerprint(taskInstructions) : null,
+          current,
         });
   if (refused) {
     // The switch is on but this run won't get the computer, so say why.
