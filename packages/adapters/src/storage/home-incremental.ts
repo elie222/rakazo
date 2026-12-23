@@ -11,11 +11,11 @@ import {
   MAX_PART_BYTES,
   PART_BOUNDARY,
   READ_CHUNK,
-  StoredBody,
   StoredPart,
 } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
 import type { StoredHome } from "./home-records.js";
+import type { PartGroup, SaveProgress } from "./home-save-progress.js";
 import { uploadParts } from "./object-storage-common.js";
 
 /** Restrict new-format writes to one workspace during a pilot. Readers always support both formats. */
@@ -25,6 +25,11 @@ export function incrementalHomes(setting: string | undefined) {
   return (homeKey: string) =>
     setting === `sha256:${createHash("sha256").update(homeKey).digest("hex")}`;
 }
+
+/** Names a save, and the group of parts it writes, by when it started. */
+export const REVISION_ID = /^rev-\d+-[a-f0-9]{32}$/;
+export const newRevisionId = () => `rev-${Date.now()}-${randomUUID().replaceAll("-", "")}`;
+export const revisionTime = (id: string) => Number(id.split("-")[1]);
 
 // Each revision depends only on its own parts and one same-day baseline. No chains.
 // The sweep can protect both owners from revision names without decrypting homes.
@@ -38,10 +43,11 @@ export async function planBlocks(
   stored: StoredHome,
   revision: string | null,
   source?: AsyncIterable<Uint8Array>,
+  /** Given for an export that can be interrupted and continued. */
+  { own = newRevisionId(), progress }: { own?: string; progress?: SaveProgress } = {},
 ) {
-  const own = `rev-${Date.now()}-${randomUUID().replaceAll("-", "")}`;
   const owners = revision ? blockOwners(revision) : undefined;
-  const day = (id: string) => Math.floor(Number(id.split("-")[1]) / 86400000);
+  const day = (id: string) => Math.floor(revisionTime(id) / 86400000);
   const known = new Map<string, Part>();
   const displaced = new Set<string>();
   let base = own;
@@ -89,15 +95,43 @@ export async function planBlocks(
       base = own;
     }
   }
-  const stock = owners && new StoredParts(storage, stored, owners, previous);
-  return { revision: `${own}-b1-${base}`, known, displaced, previous, stock };
+  // A new day is always published, so an unchanged workspace still gets its recovery point.
+  const comparable = base !== own;
+  const earlier = progress?.earlier ?? [];
+  const [largest] = earlier;
+  // A revision can reference one earlier group. Take the unfinished save's unless it is small
+  // beside the published one, then copy the other's parts within storage.
+  const unfinished = partBytes(earlier.flatMap((group) => group.parts));
+  const resumed = !!largest && unfinished * 4 > partBytes(known.values());
+  if (resumed) {
+    progress?.resume(largest);
+    known.clear();
+    displaced.clear();
+    for (const part of largest.parts) known.set(part.hash, { ...part, baseline: true });
+    base = largest.owner;
+  }
+  const stock =
+    owners || largest ? new StoredParts(storage, stored, owners, previous, earlier) : undefined;
+  /** New parts join the resumed group, so any number of interruptions still leaves one. */
+  const writer = resumed ? base : own;
+  return {
+    revision: `${own}-b1-${base}`,
+    known,
+    displaced,
+    previous,
+    comparable,
+    stock,
+    resumed,
+    writer,
+    progress,
+  };
 }
 
 export type BlockPlan = Awaited<ReturnType<typeof planBlocks>>;
 
 /** Bounds decoded data in memory to this many parts. */
 const READ_CONCURRENCY = 3;
-const manifest = z
+export const manifest = z
   .array(
     z.object({
       id: z.string().uuid(),
@@ -109,9 +143,15 @@ const manifest = z
     }),
   )
   .max(200000);
-type Part = z.infer<typeof manifest>[number];
+export type Part = z.infer<typeof manifest>[number];
 
-async function index(source: AsyncIterable<Uint8Array>) {
+export const partBytes = (parts: Iterable<Part>) => {
+  let bytes = 0;
+  for (const part of parts) bytes += part.bytes ?? 0;
+  return bytes;
+};
+
+export async function readJson(source: AsyncIterable<Uint8Array>): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of source) {
@@ -119,7 +159,11 @@ async function index(source: AsyncIterable<Uint8Array>) {
     if (size > 32 * 1024 ** 2) throw new HomeArchiveError("Oversized backup index");
     chunks.push(Buffer.from(chunk));
   }
-  return manifest.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+async function index(source: AsyncIterable<Uint8Array>) {
+  return manifest.parse(await readJson(source));
 }
 
 function path(stored: StoredHome, owner: string, id: string) {
@@ -128,13 +172,13 @@ function path(stored: StoredHome, owner: string, id: string) {
 
 type Owners = NonNullable<ReturnType<typeof blockOwners>>;
 
-function partKey(stored: StoredHome, owners: Owners, part: Part) {
+export function partKey(stored: StoredHome, owners: Owners, part: Part) {
   return path(stored, part.baseline ? owners.base : owners.own, part.id);
 }
 
 // List only the two possible owner prefixes. Reading the parts themselves
 // would cost as much as downloading the entire workspace.
-async function missingParts(
+export async function missingParts(
   storage: Pick<ObjectStorage, "list">,
   stored: StoredHome,
   owners: Owners,
@@ -207,40 +251,40 @@ function partHash(chunks: readonly Uint8Array[]) {
 export class StoredPartError extends Error {}
 
 /**
- * The previous save's parts, offered to an export so it can leave out files made only of them.
+ * The parts of the previous save and of those since interrupted, offered to an export so it can
+ * leave them out.
  * A revision can reference one earlier group of parts; the save copies any others within storage.
  */
 export class StoredParts {
-  private readonly parts: ReadonlyMap<string, Part>;
+  private readonly parts = new Map<string, { part: Part; owners: Owners }>();
 
   constructor(
     private readonly storage: Pick<ObjectStorage, "get">,
     private readonly stored: StoredHome,
-    private readonly owners: Owners,
+    owners: Owners | undefined,
     parts: readonly Part[],
+    unfinished: readonly PartGroup[] = [],
   ) {
-    this.parts = new Map(parts.map((part) => [part.hash, { ...part }]));
+    if (owners) for (const part of parts) this.parts.set(part.hash, { part: { ...part }, owners });
+    for (const { owner, parts } of unfinished)
+      for (const part of parts)
+        this.parts.set(part.hash, { part, owners: { own: owner, base: owner } });
   }
 
   hashes() {
-    return [...this.parts.values()].filter((part) => part.bytes).map((part) => part.hash);
+    return [...this.parts.values()].flatMap(({ part }) => (part.bytes ? [part.hash] : []));
   }
 
-  /** A file of `size` bytes made of these parts, or undefined unless every one is stored and fits. */
-  file(size: number, hashes: readonly string[]) {
-    if (!hashes.length || hashes.length !== Math.ceil(size / MAX_PART_BYTES)) return;
-    const parts = hashes.map(
-      (hash, i) => new StoredPart(hash, Math.min(MAX_PART_BYTES, size - i * MAX_PART_BYTES)),
-    );
-    if (parts.some((part) => this.parts.get(part.hash)?.bytes !== part.length)) return;
-    return new StoredBody(parts, ({ hash }) => this.read(hash));
+  /** The stored part with this hash, or undefined unless it has exactly `length` bytes. */
+  part(hash: string, length: number) {
+    if (this.parts.get(hash)?.part.bytes === length) return new StoredPart(hash, length);
   }
 
   async read(hash: string, signal?: AbortSignal) {
-    const part = this.parts.get(hash);
-    if (!part) throw new StoredPartError("Unknown backup part");
+    const found = this.parts.get(hash);
+    if (!found) throw new StoredPartError("Unknown backup part");
     try {
-      return await readPart(this.storage, this.stored, this.owners, part, signal);
+      return await readPart(this.storage, this.stored, found.owners, found.part, signal);
     } catch (error) {
       signal?.throwIfAborted();
       throw new StoredPartError("Unreadable backup part", { cause: error });
@@ -362,6 +406,12 @@ export async function* homePartGroups(source: AsyncIterable<ArchiveChunk>) {
     consecutive = full ? consecutive + 1 : 0;
     chunks.push(chunk);
     size += chunk.length;
+    // Store a finished part now, not once the computer sends more of the file.
+    if (ownParts && size === MAX_PART_BYTES) {
+      yield chunks;
+      chunks = [];
+      size = 0;
+    }
   }
   if (size) yield chunks;
 }
@@ -369,7 +419,7 @@ export async function* homePartGroups(source: AsyncIterable<ArchiveChunk>) {
 export async function writeBlocks(
   storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
-  { revision, known, displaced, previous, stock }: BlockPlan,
+  { revision, known, displaced, previous, comparable, stock, writer, progress }: BlockPlan,
   source: AsyncIterable<ArchiveChunk>,
   signal?: AbortSignal,
 ) {
@@ -380,7 +430,7 @@ export async function writeBlocks(
   let digestible = true;
   // While the archive repeats the previous one, leave out what this revision cannot reference.
   // Only a difference needs those parts, and storage already has them.
-  let repeats = owners.base !== owners.own;
+  let repeats = comparable;
   const postponed: { position: number; part: StoredPart }[] = [];
   const upload = async (group: Buffer[] | StoredPart, partNumber: number) => {
     signal?.throwIfAborted();
@@ -409,7 +459,7 @@ export async function writeBlocks(
     const again = known.get(hash);
     if (again) return again;
     const id = randomUUID();
-    const key = path(stored, owners.own, id);
+    const key = path(stored, writer, id);
     const sealed = sealArtifact(
       stored.key,
       key,
@@ -426,7 +476,7 @@ export async function writeBlocks(
       hash,
       bytes: length,
       storedBytes: 0,
-      baseline: owners.own === owners.base,
+      baseline: writer === owners.base,
       repeated: length >= READ_CHUNK && displaced.has(hash) ? true : undefined,
     };
     // Reserve the hash before yielding. A failed write rejects the entire
@@ -434,7 +484,11 @@ export async function writeBlocks(
     known.set(hash, part);
     await storage.put(key, measured(), signal);
     bytes += part.storedBytes;
-    written.push(part);
+    if (progress) {
+      // Read back now, not at the end, so an interrupted save never repeats the check.
+      await readPart(storage, stored, owners, part, signal);
+      progress.add(part);
+    } else written.push(part);
     return part;
   };
   const groups = homePartGroups(source);
@@ -455,6 +509,7 @@ export async function writeBlocks(
     reused,
     entries,
     written,
+    verified: !!progress,
     /** Every byte passed through here, so the archive has a digest to compare with. */
     digestible,
     unchanged,

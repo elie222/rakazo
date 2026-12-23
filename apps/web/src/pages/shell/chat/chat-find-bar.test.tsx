@@ -162,3 +162,21 @@ it("keeps the first returning match selected when older history arrives", async 
     vi.useRealTimers();
   }
 });
+
+it("finds text in a closed handoff and opens it", () => {
+  scopeElement.innerHTML =
+    '<div data-testid="transcript"><div data-message-id="m1"><div data-handoff hidden="until-found">Check the venue</div></div></div>';
+  const panel = scopeElement.querySelector("[data-handoff]")!;
+  // jsdom does no layout.
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  const opened = vi.fn();
+  panel.addEventListener("beforematch", opened);
+  const input = container.querySelector("input") as HTMLInputElement;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "venue");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(container.textContent).toContain("1/1");
+  expect(opened).toHaveBeenCalledOnce();
+  expect(panel.hasAttribute("hidden")).toBe(false);
+});

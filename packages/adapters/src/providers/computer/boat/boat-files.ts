@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { FileUrlResponse } from "@boatdev/sdk";
 import type {
   AdapterContext,
   ComputerFileEntry,
@@ -51,15 +50,10 @@ import {
   BOAT_LISTING_UNREADABLE,
   commandFailure,
   commandStatus,
-  diskFailure,
+  exportFailure,
 } from "./boat-command-result.js";
 import type { BoatCommands } from "./boat-commands.js";
-import {
-  decodeGuestPath,
-  directFileCommand,
-  directMetadata,
-  verifiedFile,
-} from "./boat-direct-export.js";
+import { directFileCommand, directMetadata, verifiedFile } from "./boat-direct-export.js";
 import { BoatApiError } from "./boat-errors.js";
 import { filterExport } from "./boat-export.js";
 import type { parseParts } from "./boat-export-parts.js";
@@ -75,18 +69,20 @@ import {
   USE_MEMORY,
 } from "./boat-export-parts.js";
 import { signedFileUrl } from "./boat-file-url.js";
+import {
+  knownPartsPath,
+  largeListPath,
+  MAX_LARGE_LIST_BYTES,
+  openBundles,
+  parseLargeList,
+  readLargeFiles,
+  separateLargeFiles,
+} from "./boat-large-files.js";
 import { BOAT_ARCHIVE_PREFIX } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
 
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
-import type { StoredFileLists } from "./boat-stored-files.js";
-import {
-  knownPartsPath,
-  leaveOutStoredFiles,
-  MAX_STORED_REPORT_BYTES,
-  storedReportPath,
-} from "./boat-stored-files.js";
 
 export const BOAT_HOME = "/home/user";
 export const BOAT_WORKSPACE = `${BOAT_HOME}/rakazo-home`;
@@ -160,7 +156,7 @@ export class BoatFiles {
     let archiveMs = 0;
     let parts: ReturnType<typeof parseParts>["parts"] | undefined;
 
-    let leftOut: StreamedPortableFile[] = [];
+    let large: string[] = [];
     let completed = false;
     let archiveBytes: number | undefined;
     let guestAvailableBytes: number | undefined;
@@ -199,7 +195,7 @@ export class BoatFiles {
           this.uploadBytes(sandbox, knownPartsPath(diskArchive), proofs, context).then(() => true),
         ));
       context.signal.throwIfAborted();
-      const inventory = { limits, stored: stored && { archive: diskArchive, sentParts } };
+      const inventory = { limits, largeFiles: stored && diskArchive };
       let result = await run(archiveBoatWorkspaceCommand(archive, inventory));
 
       if (result.exitCode === USE_MEMORY && !result.timedOut && limits) {
@@ -246,22 +242,19 @@ export class BoatFiles {
             guestAvailableBytes = Number(space[1]);
             selectedBytes = Number(space[2]);
           }
-          const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
-          const reason = result.timedOut
-            ? "timed_out"
-            : result.exitCode === BOAT_LISTING_UNREADABLE || result.stdoutTruncated
-              ? "unreadable"
-              : diskFailure(result.stderr);
-          throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
+          throw exportFailure(result);
         }
-        if (index === 0 && stored && sentParts) {
-          const report = await this.readRemoteFile(
-            sandbox,
-            storedReportPath(diskArchive),
-            context.signal,
-            MAX_STORED_REPORT_BYTES,
+        if (index === 0 && stored) {
+          const list = parseLargeList(
+            await this.readRemoteFile(
+              sandbox,
+              largeListPath(diskArchive),
+              context.signal,
+              MAX_LARGE_LIST_BYTES,
+            ),
           );
-          leftOut = stored.files(report, (name) => decodeGuestPath(name).path);
+          large = list.paths;
+          if (selectedBytes !== undefined) selectedBytes += list.bytes;
         }
 
         if (index === 0 && plan && reuseReport !== undefined)
@@ -300,7 +293,20 @@ export class BoatFiles {
           if (!shouldSkipPortableWorkspaceFile(file.path)) yield plan ? plan.observe(file) : file;
         }
       }
-      yield* leftOut;
+      if (stored && large.length)
+        yield* readLargeFiles(
+          large,
+          stored,
+          openBundles(diskArchive, BOAT_WORKSPACE, sentParts, run, async (bundle) => {
+            const transferMs = remainingMs();
+            if (transferMs <= 0) throw new WorkspaceSaveFailedError("timed_out");
+            const download = (signal: AbortSignal) =>
+              this.signedDownload(sandbox, bundle, signal, transferMs);
+            const { body } = await download(context.signal);
+            if (!body) throw new Error("Boat returned an empty bundle");
+            return archiveDownload(body, context.signal, download);
+          }),
+        );
       completed = true;
     } finally {
       const finished = performance.now();
@@ -316,8 +322,7 @@ export class BoatFiles {
         archiveMs: Math.round(archiveMs),
         downloadAndStageMs: Math.round(finished - started - archiveMs),
       });
-      await this.commands.removeArchive(id, archive);
-      if (archive !== diskArchive) await this.commands.removeArchive(id, diskArchive);
+      await this.commands.removeArchive(id, diskArchive);
     }
   }
 
@@ -927,8 +932,8 @@ export function archiveBoatWorkspaceCommand(
     limits?: WorkspaceExportLimits;
     workspace?: string;
     diskOnly?: boolean;
-    /** Leaves out files already backed up. */
-    stored?: StoredFileLists;
+    /** The archive path, always on disk, whose list receives the files to send part by part. */
+    largeFiles?: string;
   } = {},
 ): string {
   const { limits, workspace = BOAT_WORKSPACE } = options;
@@ -960,7 +965,7 @@ export function archiveBoatWorkspaceCommand(
         ]
       : []),
     ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
-    ...(options.stored ? leaveOutStoredFiles(options.stored, cleanup) : []),
+    ...(options.largeFiles ? separateLargeFiles(options.largeFiles, cleanup) : []),
     ...(limits ? planArchiveParts(memory, cleanup) : []),
     ...archiveListing(),
     cleanup,

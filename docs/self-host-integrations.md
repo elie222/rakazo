@@ -288,6 +288,11 @@ anonymous callers a small hourly quota per address. If plugin previews start to 
 Anyone who can browse or import plugins triggers requests using this token, so use only
 a classic token with no scopes to avoid granting private repo or other access.
 
+The API reads the Cursor and xAI plugin registries from GitHub when it starts, and again when
+someone browses plugins. Set `PLUGIN_REGISTRIES_ENABLED=false` on the API to stop both. Their
+plugins leave the list; built-in skill packs and approved submissions stay. Previewing or
+importing a plugin hosted on GitHub still contacts GitHub.
+
 A call on a shared mailbox is refused when the Outlook sign-in does not request the matching
 `.Shared` permission, and a connection made through Composio's default Outlook setup has been seen
 to lack it. To let a bot read or send from one, create an Outlook auth config in the Composio
