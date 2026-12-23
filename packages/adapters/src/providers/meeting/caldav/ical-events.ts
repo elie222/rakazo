@@ -267,21 +267,31 @@ export function expandCalendarObject(
         continue;
       }
 
-      const stopAfter = window.through.getTime() + MOVED_OCCURRENCE_MARGIN_MS;
-      const earliest = window.from.getTime() - MOVED_OCCURRENCE_MARGIN_MS;
       // ical.js drops unresolved TZIDs when cloning the series start for generated slots.
       const tzid = master.getFirstProperty("dtstart")?.getParameter("tzid");
       const seriesZone = typeof tzid === "string" ? tzid : window.timeZone;
       const overrides = new Map<number, ICAL.Event>();
+      let earliestShift = 0;
+      let latestShift = 0;
       for (const exception of exceptions) {
         const override = new ICAL.Event(exception);
         if (!override.recurrenceId) continue;
         try {
-          overrides.set(toUtc(override.recurrenceId, seriesZone).getTime(), override);
+          const slot = toUtc(override.recurrenceId, seriesZone).getTime();
+          overrides.set(slot, override);
+          if (override.modifiesFuture()) {
+            const shift = toUtc(override.startDate, seriesZone).getTime() - slot;
+            earliestShift = Math.min(earliestShift, shift);
+            latestShift = Math.max(latestShift, shift);
+          }
         } catch {
           incomplete("expansion");
         }
       }
+      // RANGE=THISANDFUTURE moves subsequent slots too, potentially beyond the usual margin.
+      // Search original slots that can move into the window, keeping the margin for zone changes.
+      const earliest = window.from.getTime() - MOVED_OCCURRENCE_MARGIN_MS - latestShift;
+      const stopAfter = window.through.getTime() + MOVED_OCCURRENCE_MARGIN_MS - earliestShift;
       const iterator = event.iterator(hourlyStart(event, earliest));
       // A moved occurrence is kept by where it now starts, so overrides whose original slot the
       // scan below skips are read on their own.

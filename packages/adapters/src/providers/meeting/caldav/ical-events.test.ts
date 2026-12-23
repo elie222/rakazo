@@ -257,6 +257,40 @@ describe("expandCalendarObject", () => {
     ]);
   });
 
+  it.each([
+    ["20261108T100000Z", "20261129T100000Z", "20261129T110000Z", "2026-11-15T10:00:00.000Z"],
+    ["20261129T100000Z", "20261108T100000Z", "20261108T110000Z", "2026-12-27T10:00:00.000Z"],
+  ])("finds future occurrences after a range shift from %s to %s", (slot, start, end, original) => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:range@example.test",
+      "DTSTART:20261101T100000Z",
+      "DTEND:20261101T110000Z",
+      "RRULE:FREQ=WEEKLY",
+      "SUMMARY:Weekly review",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:range@example.test",
+      `RECURRENCE-ID;RANGE=THISANDFUTURE:${slot}`,
+      `DTSTART:${start}`,
+      `DTEND:${end}`,
+      "SUMMARY:Moved weekly review",
+      "END:VEVENT",
+    );
+    const day = {
+      from: new Date("2026-12-06T00:00:00Z"),
+      through: new Date("2026-12-06T23:59:59Z"),
+    };
+    expect(expandCalendarObject(text, day, isMeeting)).toMatchObject([
+      {
+        title: "Moved weekly review",
+        startsAt: new Date("2026-12-06T10:00:00Z"),
+        endsAt: new Date("2026-12-06T11:00:00Z"),
+        recurrenceId: original,
+      },
+    ]);
+  });
+
   it("replaces a slot named in another time zone than the series", () => {
     // As DAVx5 stored a change made on a phone set to Brussels for a series kept in Tokyo time.
     const override = (slot: string, ...lines: string[]) => [
