@@ -33,6 +33,17 @@ export async function fakeComputerLifecycle(
   };
 }
 
+/** `$executeRaw` for a fake database: applies the saved-turn write to `rows`, ignores other SQL. */
+export function fakeCheckpointWrite(rows: Array<{ idempotencyKey: string; result?: unknown }>) {
+  return async (sql: TemplateStringsArray, result?: unknown, idempotencyKey?: unknown) => {
+    if (!sql[0]?.includes("UPDATE external_effects SET result")) return 0;
+    const row = rows.find((candidate) => candidate.idempotencyKey === idempotencyKey);
+    if (!row) return 0;
+    row.result = JSON.parse(String(result));
+    return 1;
+  };
+}
+
 const EMPTY_TABLE: Record<string, () => Promise<unknown>> = {
   findMany: async () => [],
   findFirst: async () => null,

@@ -436,7 +436,7 @@ function cutMiddle(text: string, keep: number, marker: string): string | undefin
  * control-preserving rules, shrink sibling parts and outer metadata the same way, and re-wrap.
  * Non-JSON envelopes fall through to the generic path.
  */
-function isJsonTextPart(part: { type?: string; text?: unknown } | undefined): part is {
+export function isJsonTextPart(part: { type?: string; text?: unknown } | undefined): part is {
   type: "text";
   text: string;
 } {

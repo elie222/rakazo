@@ -247,7 +247,11 @@ export function expandCalendarObject(
         }
         continue;
       }
-      const event = new ICAL.Event(master, { exceptions });
+      // ical.js pairs an override with its slot by local time as written, so it only gets the ones
+      // that also change later slots. The rest are paired by instant below.
+      const event = new ICAL.Event(master, {
+        exceptions: exceptions.filter((exception) => new ICAL.Event(exception).modifiesFuture()),
+      });
       if (!event.isRecurring()) {
         const found = occurrence(
           event,
@@ -268,6 +272,16 @@ export function expandCalendarObject(
       // ical.js drops unresolved TZIDs when cloning the series start for generated slots.
       const tzid = master.getFirstProperty("dtstart")?.getParameter("tzid");
       const seriesZone = typeof tzid === "string" ? tzid : window.timeZone;
+      const overrides = new Map<number, ICAL.Event>();
+      for (const exception of exceptions) {
+        const override = new ICAL.Event(exception);
+        if (!override.recurrenceId) continue;
+        try {
+          overrides.set(toUtc(override.recurrenceId, seriesZone).getTime(), override);
+        } catch {
+          incomplete("expansion");
+        }
+      }
       const iterator = event.iterator(hourlyStart(event, earliest));
       // A moved occurrence is kept by where it now starts, so overrides whose original slot the
       // scan below skips are read on their own.
@@ -280,7 +294,15 @@ export function expandCalendarObject(
         if (original > stopAfter) break;
         if (original < earliest) continue;
         scannedSlots.add(original);
-        const details = event.getOccurrenceDetails(next);
+        const override = overrides.get(original);
+        const details = override
+          ? {
+              item: override,
+              startDate: override.startDate,
+              endDate: override.endDate,
+              recurrenceId: next,
+            }
+          : event.getOccurrenceDetails(next);
         const found = occurrence(
           details.item,
           details.startDate,
@@ -297,13 +319,8 @@ export function expandCalendarObject(
         incomplete("scan_limit");
         break;
       }
-      for (const exception of exceptions) {
-        const moved = new ICAL.Event(exception);
-        if (
-          !moved.recurrenceId ||
-          scannedSlots.has(toUtc(moved.recurrenceId, window.timeZone).getTime())
-        )
-          continue;
+      for (const [slot, moved] of overrides) {
+        if (scannedSlots.has(slot)) continue;
         const found = occurrence(
           moved,
           moved.startDate,
@@ -312,7 +329,7 @@ export function expandCalendarObject(
           true,
           matches,
           emails,
-          window.timeZone,
+          seriesZone,
         );
         if (inWindow(found)) results.push(found);
       }
