@@ -339,6 +339,25 @@ describe("time zones without VTIMEZONE", () => {
       endsAt: new Date("2026-11-20T16:00:00Z"),
     });
   });
+
+  it.each([undefined, "Europe/Brussels"])(
+    "ends a meeting given as a duration in its own zone with calendar zone %s",
+    (timeZone) => {
+      const text = calendar(
+        "BEGIN:VEVENT",
+        "UID:duration@example.test",
+        "DTSTART;TZID=America/New_York:20261120T100000",
+        "DURATION:PT1H",
+        "END:VEVENT",
+      );
+      expect(expandCalendarObject(text, { ...window, timeZone }, isMeeting)).toMatchObject([
+        {
+          startsAt: new Date("2026-11-20T15:00:00Z"),
+          endsAt: new Date("2026-11-20T16:00:00Z"),
+        },
+      ]);
+    },
+  );
 });
 
 it.each([undefined, "UTC"])("keeps the series TZID with calendar zone %s", (timeZone) => {
