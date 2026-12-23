@@ -64,6 +64,27 @@ describe("manual Anthropic OAuth", () => {
     expect(JSON.parse(String(requests[0]?.body))).toMatchObject({ redirect_uri: redirect });
   });
 
+  it("preserves refresh_token_expires_in as refreshExpires when returned", async () => {
+    const login = createManualAnthropicOAuthLogin({
+      fetch: (async () =>
+        Response.json({
+          access_token: "access-token",
+          refresh_token: "refresh-token",
+          expires_in: 3600,
+          refresh_token_expires_in: 28 * 24 * 60 * 60,
+        })) as typeof fetch,
+      createVerifier: () => "expected-state",
+    });
+
+    const before = Date.now();
+    const credential = await login(interactionFor("code#expected-state"));
+    const after = Date.now();
+    const refreshExpires = (credential as Record<string, unknown>).refreshExpires;
+    expect(typeof refreshExpires).toBe("number");
+    expect(refreshExpires as number).toBeGreaterThanOrEqual(before + 28 * 24 * 60 * 60 * 1000);
+    expect(refreshExpires as number).toBeLessThanOrEqual(after + 28 * 24 * 60 * 60 * 1000);
+  });
+
   it("rejects a pasted callback with the wrong OAuth state before exchange", async () => {
     let requested = false;
     const login = createManualAnthropicOAuthLogin({

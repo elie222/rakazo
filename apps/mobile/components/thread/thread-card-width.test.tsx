@@ -245,7 +245,7 @@ vi.mock("../../lib/api/api", async (original) => ({
 
 import { RemoteImagesContext } from "@rakazo/chat-ui/native";
 import { rpc } from "../../lib/api/api";
-import { subscribeComposerOffer } from "../../lib/composer/composer-offer";
+import { ComposerOfferContext, subscribeComposerOffer } from "../../lib/composer/composer-offer";
 import { ThreadReadOnlyContext } from "../../lib/thread/thread-read-only";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { MessageBubble } from "./message-bubble";
@@ -319,6 +319,7 @@ describe("thread cards", () => {
   };
   const text = (value: string): MessageBlock => ({ kind: "text", text: value });
 
+  const offered = vi.fn();
   function renderBlocks(
     blocks: MessageBlock[],
     overrides = {},
@@ -326,14 +327,16 @@ describe("thread cards", () => {
   ) {
     act(() =>
       root.render(
-        <Bubble
-          botId="bot-1"
-          bots={[]}
-          message={{ id: "message-1", role, blocks }}
-          canAnswer={false}
-          actionProps={{}}
-          {...overrides}
-        />,
+        <ComposerOfferContext value={offered}>
+          <Bubble
+            botId="bot-1"
+            bots={[]}
+            message={{ id: "message-1", role, blocks }}
+            canAnswer={false}
+            actionProps={{}}
+            {...overrides}
+          />
+        </ComposerOfferContext>,
       ),
     );
   }
@@ -624,8 +627,7 @@ describe("thread cards", () => {
   it("opens a hotel booking draft in the chat without following the link", () => {
     i18n.load("en", {});
     i18n.activate("en");
-    const offered = vi.fn();
-    const stop = subscribeComposerOffer("bot-1", offered);
+    offered.mockClear();
     renderBlocks([
       {
         kind: "products",
@@ -644,7 +646,6 @@ describe("thread cards", () => {
       (button) => button.textContent === "Book",
     );
     act(() => book!.click());
-    stop();
     expect(offered).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining("May 12–15, two guests"),
     );
@@ -667,8 +668,7 @@ describe("thread cards", () => {
   it("offers a sold-out item's restock watch to the composer, outside its link", () => {
     i18n.load("en", {});
     i18n.activate("en");
-    const offered = vi.fn();
-    const stop = subscribeComposerOffer("bot-1", offered);
+    offered.mockClear();
     renderBlocks([soldOut]);
     const card = container.querySelector('[role="link"]')!;
     expect(card.textContent).toContain("Out of stock");
@@ -678,19 +678,45 @@ describe("thread cards", () => {
     );
     expect(watch?.closest('[role="link"]')).toBeNull();
     act(() => watch!.click());
-    stop();
     expect(offered).toHaveBeenCalledExactlyOnceWith(
       'Notify me when "Kettle" (Matte black) is back in stock: https://shop.example.test/kettle',
     );
     expect(linkConfirm).not.toHaveBeenCalled();
   });
 
+  it("keeps a side chat offer out of the same bot's main draft", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const main = vi.fn();
+    const side = vi.fn();
+    const stop = subscribeComposerOffer("bot-1", main);
+    try {
+      act(() =>
+        root.render(
+          <ComposerOfferContext value={side}>
+            <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
+          </ComposerOfferContext>,
+        ),
+      );
+      const watch = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Notify me",
+      );
+      act(() => watch!.click());
+      expect(main).not.toHaveBeenCalled();
+      expect(side).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Kettle"));
+    } finally {
+      stop();
+    }
+  });
+
   it("offers no restock watch in a chat the reader cannot write in", () => {
     act(() =>
       root.render(
-        <ThreadReadOnlyContext.Provider value={true}>
-          <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
-        </ThreadReadOnlyContext.Provider>,
+        <ComposerOfferContext value={offered}>
+          <ThreadReadOnlyContext.Provider value={true}>
+            <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
+          </ThreadReadOnlyContext.Provider>
+        </ComposerOfferContext>,
       ),
     );
     expect(container.textContent).toContain("Out of stock");

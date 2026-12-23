@@ -33,6 +33,7 @@ import { createRunExecutor } from "../executor/executor.js";
 import type { TurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { serializeTurnCheckpoint } from "../turn/turn-checkpoint.js";
 import {
+  CHECKPOINT_DRAIN_MS,
   drainRuns,
   RUN_DRAIN_MS,
   RunJobPublisher,
@@ -205,11 +206,14 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
    */
   function startProcess(
     workerId: string,
-    options: { drains: boolean; steps?: number; writeOnce?: boolean },
+    options: { drains: boolean; steps?: number; writeOnce?: boolean; textOnly?: boolean },
   ) {
     const steps = options.steps ?? 1;
     const stopping = new AbortController();
     const drain = options.drains ? drainRuns(stopping.signal) : undefined;
+    const checkpointDrain = options.drains
+      ? drainRuns(stopping.signal, CHECKPOINT_DRAIN_MS)
+      : undefined;
     const starter = new RunStarter(realtime, { signal: stopping.signal });
     const jobs = new RunJobPublisher(
       prisma,
@@ -236,7 +240,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
               { path: "notes.txt", content: "saved" },
               "drain-write",
             );
-        } else
+        } else if (!options.textOnly)
           await request.executeTool!("list_files", { path: "drain-fixture" }, "drain-computer-use");
         const resumedAt = request.turnCheckpoint
           ? (JSON.parse(request.turnCheckpoint) as TurnCheckpoint).messages.length
@@ -272,9 +276,10 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         yield { type: "done" as const, text: `Hello from ${workerId}.` };
       },
     };
+    const events = createThreadEvents(prisma, realtime);
     const executor = createRunExecutor({
       prisma,
-      events: createThreadEvents(prisma, realtime),
+      events,
       realtime: leaseSignals,
       jobs,
       sandbox,
@@ -288,7 +293,11 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       deploymentModelConfigured: true,
       dataDir,
       ...(drain
-        ? { stoppingSignal: stopping.signal, shutdownSignal: drain.signal }
+        ? {
+            stoppingSignal: stopping.signal,
+            shutdownSignal: drain.signal,
+            checkpointShutdownSignal: checkpointDrain?.signal,
+          }
         : { shutdownSignal: stopping.signal }),
     } as unknown as Parameters<typeof createRunExecutor>[0]);
     const continueRun = async (runId: string, onRunStarted?: () => void) => {
@@ -306,11 +315,13 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       return stopped;
     };
     const exit = async () => {
+      checkpointDrain?.end();
       drain?.end();
       await stop();
     };
     processes.push({ turns, exit });
     return {
+      events,
       jobs,
       continueRun,
       start: () =>
@@ -409,9 +420,10 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     expect(replacement.turnsOf(run.id)).toHaveLength(0);
   });
 
+  const savedTurns = (runId: string) =>
+    system.externalEffect.count({ where: { runId, kind: "runtime_checkpoint" } });
+
   describe("a turn of several steps", () => {
-    const savedTurns = (runId: string) =>
-      system.externalEffect.count({ where: { runId, kind: "runtime_checkpoint" } });
     const stepsOf = (on: ReturnType<typeof startProcess>, runId: string) =>
       on.turnsOf(runId).map((turn) => turn.step);
     /** The reply's steps, and the calls later turns replay from its tool history. */
@@ -612,6 +624,99 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     });
     expect(leaving.turnsOf(delivered.id)).toHaveLength(0);
   });
+
+  it("saves files written before a model error without retrying the failed run", async () => {
+    const { createRun, computer } = await seedBot();
+    const run = await createRun();
+    const worker = startProcess("staying", { drains: true, writeOnce: true });
+    const writes = vi.spyOn(sandbox, "writeFile");
+    await worker.start();
+    const turn = await runInFlight(worker, run);
+    turn.finish.reject(new Error("model unavailable"));
+    await wait(async () => expect((await runRow(run.id)).status).toBe("failed"));
+    expect(turn.signal.aborted).toBe(true);
+    const [, file, context] = writes.mock.calls[0]!;
+    const home = new LocalAgentHomeStore(dataDir);
+    expect(await home.readFile(computer.homeKey, file.path, context)).toBe("saved");
+    expect(await savedTurns(run.id)).toBe(0);
+  });
+
+  it.each(["finishes", "times out", "times out after a model error"])(
+    "a final workspace save %s during shutdown",
+    async (outcome) => {
+      const { createRun, computer } = await seedBot();
+      const run = await createRun();
+      const leaving = startProcess("leaving", { drains: true, writeOnce: true });
+      const writes = vi.spyOn(sandbox, "writeFile");
+      const original = sandbox.exportWorkspace.bind(sandbox);
+      const exportSpy = vi.spyOn(sandbox, "exportWorkspace");
+      async function drainDuringExport(worker: ReturnType<typeof startProcess>) {
+        const entered = deferred<AbortSignal>();
+        const release = deferred();
+        exportSpy.mockImplementationOnce(async function* (computer, context) {
+          entered.resolve(context.signal);
+          await release.promise;
+          context.signal.throwIfAborted();
+          yield* original(computer, context);
+        });
+        await worker.start();
+        const turn = await runInFlight(worker, run);
+        const modelFailed = worker === leaving && outcome === "times out after a model error";
+        if (modelFailed) turn.finish.reject(new Error("model unavailable"));
+        else turn.finish.resolve();
+        const saving = await entered.promise;
+        if (outcome === "finishes") {
+          // The reply must still retry a brief outage after the ordinary deadline.
+          vi.spyOn(worker.events, "finalizeRun").mockRejectedValueOnce(
+            Object.assign(new Error("terminating connection"), { code: "57P01" }),
+          );
+        }
+        try {
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+          worker.signalStop();
+          vi.advanceTimersByTime(CHECKPOINT_DRAIN_MS - 1);
+          expect(saving.aborted).toBe(false);
+          if (outcome !== "finishes") {
+            vi.advanceTimersByTime(1);
+            expect(saving.aborted).toBe(true);
+          }
+        } finally {
+          vi.useRealTimers();
+          release.resolve();
+        }
+        await worker.stop();
+      }
+      await drainDuringExport(leaving);
+      if (outcome !== "finishes") {
+        expect(await attemptsOf(run.id)).toEqual([{ fence: 1, status: "interrupted" }]);
+        expect((await runRow(run.id)).status).toBe("queued");
+        expect(await repliesOf(run.id)).toBe(0);
+        const starts = vi.spyOn(sandbox, "provision");
+        expect(await savedTurns(run.id)).toBe(1);
+        // A second deploy can interrupt the retry before it makes any local edits.
+        const retry = startProcess("retry", { drains: true, textOnly: true });
+        await drainDuringExport(retry);
+        expect((await runRow(run.id)).status).toBe("queued");
+        expect(await repliesOf(run.id)).toBe(0);
+        const next = startProcess("next", { drains: false, textOnly: true });
+        await next.start();
+        (await runInFlight(next, run)).finish.resolve();
+        await wait(async () => expect((await runRow(run.id)).status).toBe("completed"));
+        expect(await repliesOf(run.id)).toBe(1);
+        expect(starts).not.toHaveBeenCalled();
+        expect(exportSpy).toHaveBeenCalledTimes(3);
+        expect(new Set(exportSpy.mock.calls.map(([ref]) => ref.providerRef)).size).toBe(1);
+        const home = new LocalAgentHomeStore(dataDir);
+        expect(writes).toHaveBeenCalledOnce();
+        const [, file, context] = writes.mock.calls[0]!;
+        expect(await home.readFile(computer.homeKey, file.path, context)).toBe("saved");
+        expect(await savedTurns(run.id)).toBe(0);
+        return;
+      }
+      expect(await attemptsOf(run.id)).toEqual([{ fence: 1, status: "completed" }]);
+      expect(await repliesOf(run.id)).toBe(1);
+    },
+  );
 
   it("hands a turn still running at the drain limit back, and another process resumes it", async () => {
     const { createRun } = await seedBot();

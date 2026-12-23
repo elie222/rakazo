@@ -31,9 +31,9 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { pageLiveBindings } from "@rakazo/page-kit/compile";
+import { pageCollectionBindings, pageLiveBindings } from "@rakazo/page-kit/compile";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
-import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
+import { checkPageSource, PAGE_KIT_GUIDE, PAGE_LISTS_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../approvals/approval-ask.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
@@ -59,6 +59,7 @@ import {
   stagePageImages,
   storePageImages,
 } from "./run-tools-page-images.js";
+import { listAccessLines, pageListProblem } from "./run-tools-page-lists.js";
 
 /**
  * A bot reaches its own pages and its group's pages, from any of its chats or routines; another
@@ -254,6 +255,7 @@ export async function holdSharedPageSave(
     ...(typeof args.pin === "boolean"
       ? [args.pin ? "Sidebar: pin page" : "Sidebar: unpin page"]
       : []),
+    ...(await listAccessLines(ctx, current, proposed.source)),
     ...changedLines(current, proposed.source),
     ...Object.entries(
       await pageImageSourceLabels(ctx, pageImagesNamedIn(sources, proposed.source)),
@@ -309,7 +311,10 @@ async function liveWriteTool(ctx: RunContext, source: string): Promise<string | 
 async function savePage(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot } = ctx;
   const { args } = call;
-  if (args.help === true) return { guide: PAGE_KIT_GUIDE };
+  if (args.help === true)
+    return {
+      guide: ctx.collectionsEnabled ? `${PAGE_KIT_GUIDE}\n${PAGE_LISTS_GUIDE}` : PAGE_KIT_GUIDE,
+    };
   if (args.list === true) return listPages(ctx, args);
   const pageId = argumentGiven(args.pageId) ? String(args.pageId) : undefined;
   const hasSource = argumentGiven(args.source);
@@ -454,6 +459,16 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     };
   }
 
+  const listProblem = await pageListProblem(ctx, source);
+  if (listProblem) return { error: `${listProblem} Nothing was saved.`, unchanged: true };
+  const connectsLists = Object.keys(pageCollectionBindings(source)).length > 0;
+  if (connectsLists && page?.visibility === "link")
+    return {
+      error:
+        "Anyone with the link can open this page, so it can't show lists. Ask the user to share it with people instead; nothing was saved.",
+      unchanged: true,
+    };
+
   const kept = keptPageImageNames(previousImages, sources, source);
   if (kept.length > PAGE_IMAGES_MAX)
     return { error: `A page shows at most ${PAGE_IMAGES_MAX} images.`, unchanged: true };
@@ -550,6 +565,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             : approvedVisibility
               ? { visibility: { in: ["private", approvedVisibility] } }
               : {}),
+          ...(connectsLists ? { NOT: { visibility: "link" } } : {}),
         },
         data: {
           currentVersion: version,

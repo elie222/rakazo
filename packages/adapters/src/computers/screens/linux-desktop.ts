@@ -300,10 +300,15 @@ export class LinuxDesktop {
         [
           `DISPLAY=${layout.display}`,
           `RAKAZO_CDP_PORT=${layout.debugPort}`,
+          ...(request.command === "hydrate_session"
+            ? [`RAKAZO_BROWSER_PROFILE=${shellQuote(browserProfilePathForScreen(key, env))}`]
+            : []),
           // Uploads are confined to the bot's home, which is the workspace here.
           `HOME=${shellQuote(env.workspaceDir)}`,
           "RAKAZO_BROWSER_ARGS_STDIN=1",
-          ...(request.command !== "purchase_check" && this.host.browserVmMemory
+          ...(request.command !== "purchase_check" &&
+          request.command !== "hydrate_session" &&
+          this.host.browserVmMemory
             ? ["RAKAZO_BROWSER_VM_MEMORY=1"]
             : []),
           "/usr/local/bin/rakazo-page-browser",

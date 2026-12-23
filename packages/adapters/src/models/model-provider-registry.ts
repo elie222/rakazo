@@ -108,6 +108,10 @@ export interface ModelProviderDefinition {
     billing: string;
     /** A setting the account must turn on first, or the provider refuses the sign-in. */
     setup?: ModelCatalogEntry["signInSetup"];
+    /** Fixed lifetime of a subscription sign-in before the user must sign in again. */
+    lifetimeMs?: number;
+    /** How far ahead of expiry to warn the user and offer to sign in again. */
+    warnBeforeMs?: number;
   };
   /** Trustworthy provider-reported subscription allowance reader for OAuth connections. */
   planLimits?: PlanLimitsProvider;
@@ -235,16 +239,19 @@ export const modelProviders = {
   anthropic: {
     recommendedModel: "claude-haiku-5-5",
     reviewModel: "claude-haiku-5-5",
-    subscriptionModel: { id: "claude-opus-5-5", thinkingLevel: "low" },
+    subscriptionModel: { id: "claude-opus-5-6", thinkingLevel: "low" },
     subscriptionName: subscriptionNames.anthropic.message,
     subscriptionNameId: subscriptionNames.anthropic.id,
-    deployment: { keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5-5" },
+    deployment: { keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5-6" },
     signIn: {
       mode: "auth-url",
       loginLabel: "Sign in with Claude",
       hint: "Claude Pro/Max / key",
       // Button + "Or paste an API key" already explain the choices; no extra paragraph.
       billing: "",
+      // Claude subscription sign-ins expire after ~4 weeks regardless of use.
+      lifetimeMs: 28 * 24 * 60 * 60 * 1000,
+      warnBeforeMs: 4 * 24 * 60 * 60 * 1000,
     },
     planLimits: claudePlanLimitsProvider,
   },

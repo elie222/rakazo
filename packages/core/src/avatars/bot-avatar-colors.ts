@@ -86,6 +86,39 @@ export function botNameColor(
   return contrastingTint(hex, surface.muted, 4.5, surface.foreground);
 }
 
+/** White, gray and brown tint too close to a bot's plain bubble, and red reads as an error. */
+const NOT_PERSON_COLORS = new Set(["white", "gray", "brown", "red"]);
+const PERSON_COLORS = BOT_COLOR_LIST.filter(({ id }) => !NOT_PERSON_COLORS.has(id));
+/** How much of a person's color their bubble takes over the received surface. */
+const PERSON_TINT = 0.2;
+
+/**
+ * Someone else's messages in a shared chat: a soft tint of a color that is always theirs, so they
+ * read apart from bots (plain bubble) and from you (solid bubble).
+ */
+export function personColors(personId: string, surface: { muted: string; foreground: string }) {
+  const { hex } = PERSON_COLORS[shippedHash(personId) % PERSON_COLORS.length]!;
+  const bubble = mixHex(surface.muted, hex, PERSON_TINT);
+  return {
+    bubble,
+    name: contrastingTint(hex, bubble, 4.5, surface.foreground),
+    avatar: contrastingTint(hex, LIGHT_TEXT, BUBBLE_TEXT_CONTRAST, "#000000"),
+    avatarText: LIGHT_TEXT,
+  };
+}
+
+function mixHex(base: string, tint: string, amount: number): string {
+  const [from, to] = [expandHex(base), expandHex(tint)];
+  return `#${[0, 2, 4]
+    .map((offset) => {
+      const channel = (hex: string) => Number.parseInt(hex.slice(offset, offset + 2), 16);
+      return Math.round(channel(from) * (1 - amount) + channel(to) * amount)
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`.toUpperCase();
+}
+
 function contrastingTint(
   hex: string | undefined,
   surface: string,

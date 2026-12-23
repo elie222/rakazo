@@ -142,7 +142,9 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(replyChip.nth(1)).toContainText("growth");
   await expect(page.getByTestId("quote-comment")).toBeFocused();
 
+  // Closing the comment hands focus back, which would clear a selection made before it.
   await page.keyboard.press("Enter");
+  await expect(composer).toBeFocused();
 
   // A bot message quotes the same way as one of my own, and the same passage twice stays one quote.
   await botRow.click();
@@ -152,6 +154,7 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(replyChip).toHaveCount(3);
   await expect(replyChip.nth(2)).toContainText("forty two percent");
   await page.getByTestId("quote-comment").press("Enter");
+  await expect(composer).toBeFocused();
   await sourceRow.click();
   await selectAndRelease(page, sourceRow, "**forty two percent**");
   await page.keyboard.press("ControlOrMeta+Shift+L");
@@ -173,6 +176,8 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
     .first()
     .getByRole("button", { name: /Edit citation/ })
     .click();
+  // The saved citation's editor is still closing.
+  await expect(page.getByTestId("quote-comment")).toHaveCount(1);
   await page.getByTestId("quote-comment").fill("Discard this edit");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("quote-comment")).toHaveCount(0);
@@ -293,6 +298,8 @@ test("an armed reply survives the parent paging out of the transcript", async ({
   await composer.press("Enter");
   const replyRow = userRow(replyText);
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
+  // The stored copy replaces the row, which would fold the quote again.
+  await expectStoredSend(replyRow);
   const parentPreview = replyRow.getByTestId("reply-quote");
   await expect(parentPreview).toBeVisible();
   await expect(parentPreview).toContainText(`evict-parent-${stamp}`);

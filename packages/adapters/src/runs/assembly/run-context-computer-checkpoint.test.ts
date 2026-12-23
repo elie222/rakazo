@@ -81,7 +81,7 @@ it("never redirects a saved code call to a same-named connector after rollout ch
   const ctx = fixture([
     { ...tool("code_mode"), route: { connectorId: "external", toolName: "code_mode" } },
   ]);
-  vi.stubEnv("CODE_MODE_DENO", "/example/deno");
+  vi.stubEnv("CODE_MODE_DENO", process.execPath);
   vi.stubEnv("CODE_MODE_BOT_IDS", "bot");
   try {
     expect(restoreTurnCheckpointEffects(ctx, blob, model)).toBe(blob);

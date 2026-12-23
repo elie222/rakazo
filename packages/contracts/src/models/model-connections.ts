@@ -182,6 +182,11 @@ export const ModelCredentialSchema = z.object({
    * owner has to sign in again. Model choices on this connection are kept.
    */
   reconnectRequired: z.boolean().optional(),
+  /**
+   * ISO timestamp when an expiring subscription sign-in will end, present only
+   * during the pre-expiry warning window while the connection is still usable.
+   */
+  signInExpiresAt: z.string().datetime().optional(),
 });
 export type ModelCredential = z.infer<typeof ModelCredentialSchema>;
 

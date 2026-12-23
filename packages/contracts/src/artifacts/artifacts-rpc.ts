@@ -73,6 +73,13 @@ import {
   PageVersionNumber,
 } from "./page-collaboration.js";
 import {
+  PageCollectionReadSchema,
+  PageCollectionsTickSchema,
+  PageCollectionWriteSchema,
+  ReadPageCollectionInputSchema,
+  WritePageCollectionInputSchema,
+} from "./page-collections.js";
+import {
   PageSourceReadInputSchema,
   PageSourceReadSchema,
   PageSourceTickSchema,
@@ -80,6 +87,7 @@ import {
 import { PageStateSchema } from "./page-reader-state.js";
 import {
   PAGE_LIST_MAX_LIMIT,
+  PageAccessLevelSchema,
   PageDetailSchema,
   PageImageSourceSchema,
   PageImagesSchema,
@@ -177,7 +185,15 @@ export const artifactsRpc = {
       .input(PageAccessInput.extend({ version: PageVersionNumber.optional() }))
       .output(PageReviewSchema),
     grants: oc.input(PageAccessInput).output(z.array(PageGrantSchema)),
-    grant: oc.input(PageAccessInput.extend({ email: z.email().max(254) })).output(PageGrantSchema),
+    /** Adding someone again changes their access; without `access` it stays as it was. */
+    grant: oc
+      .input(
+        PageAccessInput.extend({
+          email: z.email().max(254),
+          access: PageAccessLevelSchema.optional(),
+        }),
+      )
+      .output(PageGrantSchema),
     revoke: oc
       .input(PageAccessInput.extend({ grantId: Id }))
       .output(z.object({ ok: z.literal(true) })),
@@ -249,7 +265,14 @@ export const artifactsRpc = {
      * read; turning it off breaks the old link, so the next turn-on issues a new one.
      */
     setVisibility: oc
-      .input(z.strictObject({ pageId: Id, visibility: PageVisibilitySchema }))
+      .input(
+        z.strictObject({
+          pageId: Id,
+          visibility: PageVisibilitySchema,
+          /** With `people`: also everyone in the page's Space, who may view or edit. */
+          spaceAccess: PageAccessLevelSchema.optional(),
+        }),
+      )
       .output(
         z.strictObject({ visibility: PageVisibilitySchema, shareUrl: z.string().nullable() }),
       ),
@@ -282,6 +305,17 @@ export const artifactsRpc = {
      * and only while the caller may still read the page. The host reads the source again on each.
      */
     followSource: oc.input(PageSourceReadInputSchema).output(eventIterator(PageSourceTickSchema)),
+    /**
+     * A batch of the records of a list the page declares, for anyone the page is shared with. The
+     * list and its fields come from the stored page, never from the request.
+     */
+    readCollection: oc.input(ReadPageCollectionInputSchema).output(PageCollectionReadSchema),
+    /** One change to a record, where the page and the caller's access to it both allow it. */
+    writeCollection: oc.input(WritePageCollectionInputSchema).output(PageCollectionWriteSchema),
+    /** While open, a content-free `tick` whenever a list in the page's Space may have changed. */
+    followCollections: oc
+      .input(z.strictObject({ pageId: Id }))
+      .output(eventIterator(PageCollectionsTickSchema)),
   },
   /** The caller's own pages installed as apps on their devices. */
   pageApps: {

@@ -632,7 +632,7 @@ describe("messaging another bot", () => {
     expect(prompt(unasked)).toContain("you did not ask for, so it ends quietly");
     const fresh = deps();
     await messageBot(fresh.deps, run, sender, { bot_id: "bot-target", message: "check this" });
-    expect(prompt(fresh)).toContain("The user may not see your written reply.");
+    expect(prompt(fresh)).toContain("who tells the user");
   });
 
   it("has the requester relay a result a later run sends for its open request", async () => {
@@ -837,6 +837,106 @@ describe("messaging another bot", () => {
     mimeType: "text/plain",
     size: 42,
   };
+
+  const queuedStatus = {
+    id: "progress",
+    runId: "queued-run",
+    replyToMessageId: originalRequest.id,
+    blocks: [statusReceipt],
+  };
+
+  function progressDelivery() {
+    const harness = deps({
+      hopBlocks: [
+        {
+          ...statusReceipt,
+          fromBotId: "bot-target",
+          fromBotName: "Analyst",
+          intent: "request",
+          returnToMessageId: originalRequest.id,
+        },
+      ],
+    });
+    const send = (options: Partial<Parameters<typeof messageBot>[3]> = {}) =>
+      messageBot(harness.deps, { ...run, sourceMessageId: "source" }, sender, {
+        bot_id: "bot-target",
+        intent: "status",
+        message: statusReceipt.text,
+        ...options,
+      });
+    return { ...harness, send };
+  }
+
+  it("records repeated progress in both chats but wakes the requester once while queued", async () => {
+    const harness = progressDelivery();
+    harness.tx.message.findMany.mockResolvedValue([
+      { ...queuedStatus, id: "repeat", runId: null },
+      queuedStatus,
+    ]);
+    harness.tx.run.findFirst
+      .mockResolvedValueOnce({ id: run.id })
+      .mockImplementationOnce(async ({ where }) =>
+        where.id === queuedStatus.runId &&
+        where.status === "queued" &&
+        where.startedAt === null &&
+        where.sourceMessageId === queuedStatus.id &&
+        where.threadId === "thread-target" &&
+        where.userId === run.userId
+          ? { id: where.id }
+          : null,
+      );
+    const sent = await harness.send({ deliveryKey: "another-call" });
+    expect(sent).toMatchObject({
+      ok: true,
+      note: expect.stringContaining("without starting another run"),
+    });
+    expect(harness.tx.message.create).toHaveBeenCalledTimes(2);
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          clientNonce: "bot-message:another-call",
+          replyToMessageId: originalRequest.id,
+        }),
+      }),
+    );
+    expect(harness.notify).toHaveBeenCalledTimes(2);
+    expect(harness.tx.run.create).not.toHaveBeenCalled();
+    expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("wakes the requester again once the earlier status is no longer queued", async () => {
+    const harness = progressDelivery();
+    harness.tx.message.findMany.mockResolvedValue([queuedStatus]);
+    harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce(null);
+    await harness.send();
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, Partial<Parameters<typeof messageBot>[3]>]>([
+    ["new progress", { message: "Finished indexing" }],
+    ["an attachment", { files: [reportFile] }],
+    ["a shared path", { hasSharedFiles: true }],
+    ["the final result", { intent: "result" }],
+    ["a question", { intent: "question" }],
+    ["a request", { intent: "request" }],
+  ])("still delivers %s after a queued status", async (_, options) => {
+    const harness = progressDelivery();
+    harness.tx.message.findMany.mockResolvedValue([queuedStatus]);
+    await harness.send(options);
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a different request", { replyToMessageId: "different" }],
+    ["a different peer", { blocks: [{ ...statusReceipt, fromBotId: "other" }] }],
+    ["a file", { blocks: [statusReceipt, reportFile] }],
+    ["a user message", { blocks: [{ kind: "text", text: "Please check again." }] }],
+  ])("does not skip past %s to find matching progress", async (_, change) => {
+    const harness = progressDelivery();
+    harness.tx.message.findMany.mockResolvedValue([{ ...queuedStatus, ...change }, queuedStatus]);
+    await harness.send();
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
 
   it.each([
     { intent: "result" as const, delivery: "no files", options: {} },
@@ -1250,7 +1350,7 @@ describe("messaging another bot", () => {
       message: "Now do round two.",
       intent: "request",
     });
-    expect(prompt(harness)).toContain("The user may not see your written reply.");
+    expect(prompt(harness)).toContain("who tells the user");
   });
 
   it("does not inherit a request reply link when messaging another bot", async () => {

@@ -253,7 +253,6 @@ describe("computer control leases", () => {
 
   it("revokes screen control, counting a gone sandbox as released", async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const prisma = { computer: { updateMany } } as unknown as PrismaClient;
     const setScreenControl = vi
       .fn()
       .mockRejectedValue(
@@ -266,6 +265,11 @@ describe("computer control leases", () => {
       kind: "docker",
       providerRef: "provider-1",
     };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+      $queryRaw: vi.fn(async () => []),
+      computer: { updateMany, findUnique: vi.fn().mockResolvedValue(computer) },
+    } as unknown as PrismaClient;
     const context = {
       operationId: "op",
       traceId: "op",
@@ -419,6 +423,8 @@ function controlHarness(
     userId: "user",
   };
   const prisma = {
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+    $queryRaw: vi.fn(async () => []),
     computer: {
       findUnique: vi.fn().mockResolvedValue(computer),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),

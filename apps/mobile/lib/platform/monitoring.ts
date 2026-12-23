@@ -1,6 +1,6 @@
 // Import just the classifier: monitoring loads before the app, ahead of the full core barrel.
 import { isAbandonedRequest, isConnectionFailure } from "@rakazo/core/user-error";
-import type { ClientOperation, MonitoringConfig } from "@rakazo/logging/monitoring";
+import type { MonitoringConfig } from "@rakazo/logging/monitoring";
 import {
   createClientErrorReporter,
   isMonitoringUserId,
@@ -18,7 +18,7 @@ import {
   startExpoErrorWindow,
 } from "./startup-error";
 
-const errors = createClientErrorReporter();
+const errors = createClientErrorReporter(isConnectionFailure);
 let sdk: typeof NativeSentry | undefined;
 let generation = 0;
 let connectionKey: string | undefined;
@@ -65,15 +65,7 @@ async function flushStartupError(): Promise<void> {
   }
 }
 
-export function reportMobileError(
-  error: unknown,
-  operation: ClientOperation,
-  tags?: Record<string, string>,
-): void {
-  // A request that lost its connection, timed out or was cancelled is the network, not a bug.
-  if (operation === "rpc.transport" && isConnectionFailure(error)) return;
-  errors.capture(error, operation, tags);
-}
+export const reportMobileError = errors.capture;
 
 /** A coarse screen name, so an out-of-memory report says what was open; never route params. */
 export function setMobileMonitoringScreen(next: string | undefined): void {

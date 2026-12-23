@@ -55,13 +55,34 @@ function clipRoutineReplay(text: string): string {
 }
 
 /** Only standalone messages from the run can accompany its saved reply. */
-function historyTurn(message: RunRecords["messages"][number], transcript?: string) {
+function historyTurn(
+  message: RunRecords["messages"][number],
+  content: string,
+  transcript?: string,
+) {
   const { runId, clientNonce } = message;
   if (!runId) return;
   if (transcript) return { runId, kind: "reply" } as const;
   const { blocks, intact } = readMessageBlocks(message);
   if (!intact || blocks.length !== 1) return;
   const block = blocks[0]!;
+  // Tools publish these alongside their result. Keep the visible description
+  // with the final reply without splitting the tool call from its result.
+  switch (block.kind) {
+    case "bot_message_sent":
+    case "page":
+    case "file":
+    case "image":
+    case "chart":
+    case "products":
+    case "app":
+      return { runId, kind: "outbound" } as const;
+  }
+  // A display-only card contributes no message to the model. Steps can still
+  // carry structured calls even without text.
+  if (block.kind !== "steps" && !content.trim()) return { runId, kind: "outbound" } as const;
+  if (block.kind === "ask" && block.status === "answered" && block.settingsUpdate)
+    return { runId, kind: "outbound" } as const;
   if (block.kind === "text" && isUserProgressClientNonce(clientNonce))
     return { runId, kind: "progress" } as const;
   if (block.kind === "ask" && block.status === "answered" && isApprovalAskBlock(block))
@@ -189,7 +210,9 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
               )
             : stored;
         const turn =
-          m.role === "bot" && !speaker && !partial ? historyTurn(m, transcript) : undefined;
+          m.role === "bot" && !speaker && !partial
+            ? historyTurn(m, content, transcript)
+            : undefined;
         return {
           ...(turn && { turn }),
           id: m.id,

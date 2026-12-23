@@ -4,6 +4,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { describe, expect, it, vi } from "vitest";
 import {
+  markBeforePrompt,
   requestedPiCacheWriteRetention,
   resolvePiCacheRetention,
   turnRetentionMs,
@@ -300,4 +301,26 @@ describe("installed Pi cache protocol controls", () => {
     expect(long).toMatchObject({ prompt_cache_retention: "24h" });
     expect(long).not.toHaveProperty("prompt_cache_options");
   });
+});
+
+it("uses only a spare explicit marker with the configured TTL before a trailing effort setting", () => {
+  const text = { type: "text", text: "Example" };
+  const marked = { ...text, cache_control: { type: "ephemeral", ttl: "1h" } };
+  const assistant = { role: "assistant", content: [text] };
+  const user = { role: "user", content: [marked] };
+  const effort = { role: "system", content: [], output_config: { effort: "medium" } };
+  const body = { tools: [marked], system: [marked], messages: [assistant, user, effort] };
+  expect(markBeforePrompt(body)).toEqual({
+    ...body,
+    messages: [{ ...assistant, content: [marked] }, user, effort],
+  });
+  expect(assistant.content[0]).not.toHaveProperty("cache_control");
+  for (const unchanged of [
+    { ...body, system: [marked, marked] },
+    { ...body, cache_control: marked.cache_control },
+    { messages: [assistant, { role: "user", content: [text] }] },
+    { messages: [assistant, { role: "user", content: [{ ...marked, type: "tool_result" }] }] },
+    { messages: [{ role: "assistant", content: [{ type: "thinking" }] }, user] },
+  ])
+    expect(markBeforePrompt(unchanged)).toBe(unchanged);
 });

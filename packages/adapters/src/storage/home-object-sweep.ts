@@ -6,15 +6,60 @@ import type { AgentHomeRecords } from "./home-records.js";
 
 const STALE_REVISION_MS = 24 * 60 * 60_000;
 
+// Finish listing before any deletion. Bound both the database lookup and the
+// backlog held in memory when many incremental revisions expire together.
+const PAGE_SIZE = 1_000;
+const MAX_CANDIDATES = 10_000;
+type HomeObject = ListedObject & { storageId: string; revision: string };
+
 export async function sweepHomeObjects(
   storage: ObjectStorage,
-  records: AgentHomeRecords,
+  records: Pick<AgentHomeRecords, "revisions">,
   now: number,
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
-  const homes = new Set<string>();
-  const objects: Array<ListedObject & { storageId: string; revision: string }> = [];
+  const retained = async (ids: string[]) => {
+    const result = await records.revisions(ids);
+    for (const revisions of result.values()) {
+      for (const revision of revisions) {
+        const owners = blockOwners(revision);
+        if (owners) {
+          revisions.add(`blocks/${owners.base}`);
+          revisions.add(`blocks/${owners.own}`);
+        }
+      }
+    }
+    return result;
+  };
+  let objects = 0;
+  let knownHome = false;
+  let retainedBytes = 0;
+  let pendingBytes = 0;
+  let unknownSizes = 0;
+  let deferredObjects = 0;
+  const page: HomeObject[] = [];
+  const candidates: (HomeObject & { known: boolean })[] = [];
+  const classify = async () => {
+    signal?.throwIfAborted();
+    const kept = await retained([...new Set(page.map((object) => object.storageId))]);
+    knownHome ||= kept.size > 0;
+    for (const object of page) {
+      const { storageId, revision, lastModified, size } = object;
+      if (size === undefined) unknownSizes++;
+      const revisions = kept.get(storageId);
+      const stale = now - lastModified.getTime() > STALE_REVISION_MS;
+      if (revisions?.has(revision)) retainedBytes += size ?? 0;
+      else if (revisions && !stale) pendingBytes += size ?? 0;
+      else if (candidates.length < MAX_CANDIDATES)
+        candidates.push({ ...object, known: !!revisions });
+      else {
+        deferredObjects++;
+        pendingBytes += size ?? 0;
+      }
+    }
+    page.length = 0;
+  };
   for await (const object of storage.list(HOMES_PREFIX, signal)) {
     signal?.throwIfAborted();
     const [storageId, name, owner, id, extra] = object.key.slice(HOMES_PREFIX.length).split("/");
@@ -30,51 +75,26 @@ export async function sweepHomeObjects(
           ? `blocks/${owner}`
           : undefined;
     if (!revision) continue;
-    homes.add(storageId);
-    objects.push({ ...object, storageId, revision });
+    objects++;
+    page.push({ ...object, storageId, revision });
+    if (page.length === PAGE_SIZE) await classify();
   }
+  if (page.length) await classify();
   signal?.throwIfAborted();
-  const retained = async (ids: string[]) => {
-    const result = await records.revisions(ids);
-    for (const revisions of result.values()) {
-      for (const revision of revisions) {
-        const owners = blockOwners(revision);
-        if (owners) {
-          revisions.add(`blocks/${owners.base}`);
-          revisions.add(`blocks/${owners.own}`);
-        }
-      }
-    }
-    return result;
-  };
-  const kept = await retained([...homes]);
   // An empty result for a populated bucket can mean the wrong database.
-  if (homes.size && !kept.size) {
-    getLogger().warn("home.storage.sweep_skipped", { "home.objects.unknown": homes.size });
+  if (objects && !knownHome) {
+    getLogger().warn("home.storage.sweep_skipped", { "home.objects.unknown": objects });
     return 0;
   }
 
-  let retainedBytes = 0;
-  let pendingBytes = 0;
-  let unknownSizes = 0;
-  const candidates = objects.filter(({ storageId, revision, lastModified, size }) => {
-    if (size === undefined) unknownSizes++;
-    const revisions = kept.get(storageId);
-    if (revisions?.has(revision)) retainedBytes += size ?? 0;
-    else if (!revisions || now - lastModified.getTime() > STALE_REVISION_MS) return true;
-    else pendingBytes += size ?? 0;
-    return false;
-  });
-
   // A save may have published while we were scanning other homes.
-  signal?.throwIfAborted();
   const ids = new Set(candidates.map((object) => object.storageId));
-  const latest = ids.size ? await retained([...ids]) : kept;
+  const latest = ids.size ? await retained([...ids]) : new Map<string, Set<string>>();
   const doomed: string[] = [];
   let removableBytes = 0;
-  for (const { storageId, revision, key, size } of candidates) {
+  for (const { storageId, revision, key, size, known } of candidates) {
     if (latest.get(storageId)?.has(revision)) retainedBytes += size ?? 0;
-    else if (latest.has(storageId) !== kept.has(storageId)) pendingBytes += size ?? 0;
+    else if (latest.has(storageId) !== known) pendingBytes += size ?? 0;
     else {
       doomed.push(key);
       removableBytes += size ?? 0;
@@ -82,7 +102,8 @@ export async function sweepHomeObjects(
   }
   signal?.throwIfAborted();
   getLogger().info("home.storage.inventory", {
-    objects: objects.length,
+    objects,
+    deferredObjects,
     retainedBytes,
     pendingBytes,
     removableBytes,

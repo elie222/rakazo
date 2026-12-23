@@ -1,8 +1,8 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import type { ModelCatalogEntry } from "@rakazo/contracts";
+import type { MediaModelsView, ModelCatalogEntry, ModelRoleView } from "@rakazo/contracts";
 import { organizationModelProviders, providerDisplayName } from "@rakazo/contracts";
-import { popularModelProvidersFirst } from "@rakazo/core";
+import { moreModelsSectionState, popularModelProvidersFirst } from "@rakazo/core";
 
 export function modelChangeLabel(name?: string | null) {
   if (name === null) return t`Switched to the default model`;
@@ -54,4 +54,21 @@ export function cliSelfHostSetupAdvice(): string {
     message:
       "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify.",
   });
+}
+
+export function moreModelsSection(
+  mainRole: ModelRoleView | null | undefined,
+  media: MediaModelsView | null | undefined,
+) {
+  const { mainSeesImages, roles, hasMoreModels } = moreModelsSectionState({
+    mainRole,
+    hasImageModels: Boolean(media?.image.options.length),
+    hasVideoModels: Boolean(media?.video.options.length),
+  });
+  const labels = { computer: t`Computer-use`, image: t`Image`, video: t`Video` };
+  return {
+    mainSeesImages,
+    hasMoreModels,
+    moreModelSummary: roles.map((role) => labels[role]).join(", "),
+  };
 }

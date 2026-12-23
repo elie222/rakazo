@@ -1,7 +1,9 @@
+import type { BackupGroup } from "@rakazo/contracts";
 import {
   COMPUTER_ALLOWANCE_USED_ERROR,
   COMPUTER_DAMAGED_ERROR,
   COMPUTER_DISK_TOO_LARGE_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_START_FAILED_ERROR,
@@ -53,13 +55,17 @@ export class SandboxUnresponsiveError extends Error {
 }
 
 /**
- * The deployment's own provider account refused the request, for example because it is unpaid.
- * Only the operator can fix it, so users get a neutral message and the cause stays in the logs.
+ * The provider account refused the request, for example because it is unpaid. Only the operator
+ * can fix the deployment's own, so users get a neutral message and the cause stays in the logs.
+ * With `ownAccount` it is the account the person connected, and the message says so.
  */
 export class SandboxProviderAccountError extends SandboxUnresponsiveError {
   readonly code = "SANDBOX_PROVIDER_ACCOUNT";
-  constructor(options?: { cause?: unknown }) {
-    super(COMPUTER_PROVIDER_UNAVAILABLE_ERROR, options);
+  readonly ownAccount: boolean;
+  constructor(options?: { cause?: unknown; ownAccount?: boolean }) {
+    const ownAccount = options?.ownAccount ?? false;
+    super(ownAccount ? COMPUTER_OWN_ACCOUNT_ERROR : COMPUTER_PROVIDER_UNAVAILABLE_ERROR, options);
+    this.ownAccount = ownAccount;
     this.name = "SandboxProviderAccountError";
   }
 }
@@ -114,7 +120,7 @@ export class WorkspaceTooLargeError extends Error {
   readonly code = "WORKSPACE_TOO_LARGE";
   constructor(
     readonly limit: "bytes" | "files",
-    readonly selected?: { bytes: number; files: number },
+    readonly selected?: { bytes: number; files: number; groups?: BackupGroup[] },
   ) {
     super(
       limit === "bytes"
