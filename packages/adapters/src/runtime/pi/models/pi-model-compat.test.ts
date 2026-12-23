@@ -174,7 +174,12 @@ describe("Gemini Helium compatibility models", () => {
     const models = builtinModels();
     const google = models.getProvider("google")!;
     const base = models.getModel("google", "gemini-4-hydrogen")!;
-    const native = { ...base, id: "gemini-helium", name: "Native Helium" } as typeof base;
+    const native = {
+      ...base,
+      id: "gemini-helium",
+      name: "Native Helium",
+      thinkingLevelMap: { ...base.thinkingLevelMap, xhigh: null },
+    } as typeof base;
     const listed = [...google.getModels(), native];
     models.setProvider({ ...google, getModels: () => listed, getAllModels: () => listed });
     const result = applyPiModelCompatibility(models).getProvider("google")!.getModels();
