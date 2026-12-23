@@ -8,6 +8,7 @@ import type {
   ComputerRef,
   JobPublisher,
   JobTransaction,
+  LocalVmProvisionOptions,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import {
@@ -490,24 +491,22 @@ describe("computer provisioning", () => {
       const harness = localComputerHarness({
         deployment: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
         activeComputers: [{ localMemoryGb: 8 }],
-        provision: vi.fn(
-          async (request: { beforeLocalVmRestart?: (memoryGb: number) => Promise<void> }) => {
-            await request.beforeLocalVmRestart?.(8);
-            expect(harness.updateMany).toHaveBeenLastCalledWith(
-              expect.objectContaining({ data: expect.objectContaining({ localMemoryGb: 8 }) }),
-            );
-            start();
-            return {
-              id: "computer-1",
-              botId: "bot-1",
-              kind: "local-vm" as const,
-              providerRef: "rakazo-new",
-              fresh: false,
-              started: true,
-              memoryGb: 8,
-            };
-          },
-        ),
+        provision: vi.fn(async (request: LocalVmProvisionOptions) => {
+          await request.beforeLocalVmRestart?.(8);
+          expect(harness.updateMany).toHaveBeenLastCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ localMemoryGb: 8 }) }),
+          );
+          start();
+          return {
+            id: "computer-1",
+            botId: "bot-1",
+            kind: "local-vm" as const,
+            providerRef: "rakazo-new",
+            fresh: false,
+            started: true,
+            memoryGb: 8,
+          };
+        }),
       });
       const provisioning = runLocalProvision(harness, { hostMemoryBytes: hostGb * 1024 ** 3 });
       if (state === "stopped")
@@ -518,6 +517,127 @@ describe("computer provisioning", () => {
       expectMemoryUpdate(harness, "last", state, localMemoryGb);
     },
   );
+
+  it.each([
+    { restarts: true, outcome: "restarts it at its own size" },
+    { restarts: false, outcome: "refuses a replacement at the new size" },
+  ])(
+    "with a stopped guest smaller than a setting that does not fit, $outcome",
+    async ({ restarts }) => {
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state: "error", localMemoryGb: null },
+        activeComputers: [{ localMemoryGb: 8 }],
+        provision: vi.fn(async (request: LocalVmProvisionOptions) => {
+          if (restarts) await request.beforeLocalVmRestart?.(2);
+          else await request.beforeLocalVmCreate?.();
+          return {
+            id: "computer-1",
+            botId: "bot-1",
+            kind: "local-vm" as const,
+            providerRef: "rakazo-new",
+            fresh: false,
+            started: true,
+            memoryGb: 2,
+          };
+        }),
+      });
+      Object.assign(harness.sandbox, { isStopped: vi.fn().mockResolvedValue(true) });
+      const provisioning = runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 });
+      if (restarts) await provisioning;
+      else await expect(provisioning).rejects.toMatchObject({ kind: "CONFLICT" });
+      expect(harness.provision).toHaveBeenCalledOnce();
+      expectMemoryUpdate(harness, "last", restarts ? "running" : "error", restarts ? 2 : null);
+    },
+  );
+
+  describe("restarting a stopped guest that keeps its own size", () => {
+    const guest = (memoryGb: number, overrides: Partial<ComputerRef> = {}): ComputerRef => ({
+      id: "computer-1",
+      botId: "bot-1",
+      kind: "local-vm",
+      providerRef: "rakazo-new",
+      fresh: false,
+      started: true,
+      memoryGb,
+      ...overrides,
+    });
+    const settings = {
+      memoryGb: 8,
+      cpus: 2,
+      screenTimeoutSeconds: 30,
+      autoRecovery: true,
+    } as const;
+    const hostMemoryBytes = 16 * 1024 ** 3;
+
+    it("checks it even when an interrupted boot already reserved it", async () => {
+      const harness = localComputerHarness({
+        deployment: settings,
+        row: { state: "booting", scope: "team", localMemoryGb: 8 },
+        activeComputers: [{ localMemoryGb: 8 }],
+        provision: vi.fn(async (request: LocalVmProvisionOptions) => {
+          await request.beforeLocalVmRestart?.(8);
+          return guest(8);
+        }),
+      });
+      await expect(runLocalProvision(harness, { hostMemoryBytes })).rejects.toMatchObject({
+        kind: "CONFLICT",
+      });
+      expectMemoryUpdate(harness, "last", "error", null);
+    });
+
+    it("keeps the requested size reserved while recovery may replace it", async () => {
+      const harness = localComputerHarness({
+        deployment: settings,
+        row: { state: "error", localMemoryGb: null },
+        stateful: true,
+        prepare: vi.fn().mockRejectedValueOnce(new SandboxDamagedError()).mockResolvedValue(null),
+        provision: vi
+          .fn()
+          .mockImplementationOnce(async (request: LocalVmProvisionOptions) => {
+            await request.beforeLocalVmRestart?.(2);
+            return guest(2);
+          })
+          .mockImplementationOnce(async () => {
+            expect(harness.row.localMemoryGb).toBe(8);
+            return guest(8, { providerRef: "rakazo-next", fresh: true, started: false });
+          }),
+      });
+      await runLocalProvision(harness, { hostMemoryBytes });
+      expect(harness.provision).toHaveBeenCalledTimes(2);
+      expect(harness.row).toMatchObject({ state: "running", localMemoryGb: 8 });
+    });
+
+    it("records its size when setup fails and it stays up", async () => {
+      const harness = localComputerHarness({
+        localSizing: { memoryGb: 2, cpus: 2 },
+        row: { state: "running", localMemoryGb: null },
+        provision: vi.fn(async (request: LocalVmProvisionOptions) => {
+          await request.beforeLocalVmRestart?.(8);
+          return guest(8);
+        }),
+        prepare: vi.fn().mockRejectedValue(new Error("setup failed")),
+      });
+      await expect(runLocalProvision(harness, { hostMemoryBytes })).rejects.toThrow("setup failed");
+      expect(harness.stop).not.toHaveBeenCalled();
+      expectMemoryUpdate(harness, "last", "running", 8);
+    });
+
+    it.each(["running", "error"])("releases it when it fails to start (from %s)", async (state) => {
+      const harness = localComputerHarness({
+        deployment: settings,
+        row: { state, localMemoryGb: 8 },
+        provision: vi.fn(async (request: LocalVmProvisionOptions) => {
+          await request.beforeLocalVmRestart?.(8);
+          throw new Error("did not start");
+        }),
+      });
+      await expect(runLocalProvision(harness, { hostMemoryBytes })).rejects.toThrow(
+        "did not start",
+      );
+      expectMemoryUpdate(harness, "last", "error", null);
+    });
+  });
 
   it("refuses a reconnect replacement when the new allocation does not fit", async () => {
     const harness = localComputerHarness({

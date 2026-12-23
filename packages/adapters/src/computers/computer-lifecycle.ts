@@ -13,7 +13,6 @@ import {
 import type { ComputerSize } from "@rakazo/contracts";
 import { anySignal, isAbortError } from "@rakazo/core";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
-import type { PrismaClient } from "@rakazo/db";
 import {
   computerServesBot,
   deploymentModelChangesScope,
@@ -36,6 +35,7 @@ import {
   isLiveSuspending,
   keepBootClaim,
 } from "./computer-execution-lease.js";
+import { computerOwnerLocale } from "./computer-owner-locale.js";
 import {
   confirmedRunning,
   waitForComputerReady,
@@ -109,30 +109,6 @@ export {
   rollbackSuspension,
 } from "./computer-replacement.js";
 export { toComputerRef } from "./screens/computer-support.js";
-
-/**
- * The owner's time zone and app language for the computer's clock and browser, so pages see the
- * account's instead of the server's. Unknown, or unreadable, leaves the provider's defaults: a
- * computer still starts without them.
- */
-async function computerOwnerLocale(
-  prisma: PrismaClient,
-  userId: string,
-): Promise<{ timezone?: string; language?: string }> {
-  try {
-    const owner = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { timezone: true, locale: true },
-    });
-    return {
-      ...(owner?.timezone ? { timezone: owner.timezone } : {}),
-      ...(owner?.locale ? { language: owner.locale } : {}),
-    };
-  } catch (error) {
-    getLogger().warn("computer.owner_locale_unavailable", { error });
-    return {};
-  }
-}
 
 export async function provisionComputer(
   deps: ComputerLifecycleDeps,
@@ -480,12 +456,22 @@ export async function provisionComputer(
   let recoverySpent = false;
   let incomplete = false;
   let browserSetupPending = false;
-  let oldGuestGone = false;
+  let oldGuestInactive = false;
   let checkingMemory = heldMemoryGb === null && !reconnecting && local !== undefined;
   let restoring = false;
   try {
     await signalReservation();
-    if (checkingMemory) await local?.assertMemory();
+    // A stopped guest that starts again keeps its own size, which the provider reports below.
+    const restartsGuest =
+      checkingMemory &&
+      existing.providerRef !== null &&
+      existing.kind === provisionKind &&
+      (await bestEffort(
+        "check stopped computer",
+        deps.sandbox.isStopped?.(toComputerRef(existing), context),
+      )) === true;
+    context.signal.throwIfAborted();
+    if (checkingMemory && !restartsGuest) await local?.assertMemory();
     checkingMemory = false;
     // A computer that mounts the server's home boots on the object store's cached copy, so that
     // copy must hold the stored revision before provision. The kind is the one provision will
@@ -511,19 +497,26 @@ export async function provisionComputer(
     await mkdir(homePath, { recursive: true });
     await onProgress?.("recreating");
     const owner = await computerOwnerLocale(deps.prisma, existing.userId);
+    const updateClaim = async (data: { restorePending: true } | { localMemoryGb: number }) => {
+      const claimed = { ...data, updatedAt: bootClaim.updatedAt };
+      const claim = await deps.prisma.computer.updateMany({ where: bootClaim, data: claimed });
+      if (claim.count !== 1) throw busy("boot_claim_lost");
+    };
     const markIncomplete = async () => {
       incomplete = true;
-      const claim = await deps.prisma.computer.updateMany({
-        where: bootClaim,
-        data: { restorePending: true, updatedAt: bootClaim.updatedAt },
-      });
-      if (claim.count !== 1) throw busy("restore_claim_lost");
+      await updateClaim({ restorePending: true });
     };
     const resumeOnly = needsOriginalDisk(existing);
-    const reserveRestart = async (memoryGb: number) => {
-      if (!local || Math.ceil(memoryGb) <= (claimLocalMemoryGb ?? 0)) return;
+    const reserveRestart = async (guestGb: number | undefined) => {
+      if (!local) return;
+      oldGuestInactive = true;
+      const memoryGb = Math.ceil(guestGb ?? local.requestedMemoryGb);
+      // One recorded as running was checked when it started.
+      if (reconnecting && memoryGb <= (heldMemoryGb ?? 0)) return;
       checkingMemory = true;
-      if (!(await local.reserveMemory(bootClaim, memoryGb))) throw busy("boot_claim_lost");
+      // Never lowered here: recovery may still replace the guest at the requested size.
+      if (memoryGb > (claimLocalMemoryGb ?? 0)) await updateClaim({ localMemoryGb: memoryGb });
+      await local.assertMemory(memoryGb);
       checkingMemory = false;
     };
     const provisionAt = (
@@ -560,11 +553,13 @@ export async function provisionComputer(
               ...(useTrial ? { trial: true } : {}),
               ...owner,
               ...(local?.configuredSizing ? { localResources: local.configuredSizing } : {}),
-              ...((heldMemoryGb !== null || reconnecting) && local
+              ...((heldMemoryGb !== null || reconnecting || restartsGuest) && local
                 ? {
                     beforeLocalVmCreate: async () => {
-                      oldGuestGone = true;
+                      oldGuestInactive = true;
+                      checkingMemory = true;
                       await local.assertMemory();
+                      checkingMemory = false;
                     },
                   }
                 : {}),
@@ -594,11 +589,12 @@ export async function provisionComputer(
       ).catch((error) => {
         if (!resumeOnly || !isSandboxGoneError(error)) throw error;
         // A local VM that no longer runs holds no memory.
-        if (local) oldGuestGone = true;
+        if (local) oldGuestInactive = true;
         throw new ComputerRecoveryRequiredError();
       });
       // Keep a returned machine for fenced rollback even if renewing its claim throws.
       provisioned = machine;
+      if (machine.started && !machine.fresh) oldGuestInactive = false;
       // A slow provider may have returned the same guest a successor has already resumed.
       if (
         (lost.signal.aborted || isAbandonedLifecycleClaim(bootClaim.updatedAt)) &&
@@ -720,7 +716,7 @@ export async function provisionComputer(
           await deps.sandbox.destroy(ref, context, { discardUnsaved: true });
         else await deps.sandbox.stop(ref, context, { discardUnsaved: true });
         if (local) {
-          oldGuestGone = true;
+          oldGuestInactive = true;
           provisioned = undefined;
         }
         ref = await provision();
@@ -900,7 +896,7 @@ export async function provisionComputer(
       cleanup?.ref ?? (rollback ? (rollbackError ? rollback : undefined) : retained);
     // A replacement local VM has no deferred cleanup job. The row must own its reference.
     const stillReconnecting =
-      keepLive && !oldGuestGone && !cleanup && !(local && provisioned?.fresh);
+      keepLive && !oldGuestInactive && !cleanup && !(local && provisioned?.fresh);
     const { kept, releaseControl, data } = failedProvision(existing, {
       provisioned: cleanup?.ref ?? provisioned,
       reconnecting: stillReconnecting,
@@ -915,11 +911,13 @@ export async function provisionComputer(
     // A failed import gets one more start. Activation or explicit replacement clears the mark.
     const restoreRetryAt = restoreFailed && !restoreExhausted ? new Date() : undefined;
     // An unanswered lookup cannot release the old reservation. Confirmed removal can.
+    const liveMemoryGb =
+      rollback || provisioned?.memoryGb === undefined ? heldMemoryGb : guestMemoryGb(provisioned);
     const failedMemoryGb = survivingGuest
       ? guestMemoryGb(survivingGuest)
-      : rollback || oldGuestGone
+      : rollback || oldGuestInactive
         ? null
-        : heldMemoryGb;
+        : liveMemoryGb;
     const refusedStart = checkingMemory || (!provisioned && error instanceof ComputerBusyError);
     const rollbackData = {
       ...data,
@@ -927,7 +925,7 @@ export async function provisionComputer(
         ? { state: existing.state }
         : {}),
       // Rolling back a remote replacement leaves the original local VM running.
-      ...memorySnapshot(data.state === "running" ? heldMemoryGb : failedMemoryGb),
+      ...memorySnapshot(data.state === "running" ? liveMemoryGb : failedMemoryGb),
       ...(restoreRetryAt ? { restoreRetryAt } : {}),
     };
     let recordedFailure: boolean;

@@ -90,7 +90,7 @@ export interface LocalVmProvisionOptions {
   /** Await after confirming prior VMs are inactive, before creating a VM. Skip on reuse. */
   beforeLocalVmCreate?: () => Promise<void>;
   /** Await before starting a stopped VM again, which keeps the memory it was created with. */
-  beforeLocalVmRestart?: (memoryGb: number) => Promise<void>;
+  beforeLocalVmRestart?: (memoryGb: number | undefined) => Promise<void>;
 }
 
 /** Storage counted against a cap the provider enforces and `df` in the computer does not show. */
