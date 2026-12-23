@@ -2118,34 +2118,27 @@ PURCHASE_HELPERS = r"""
     }
     return "";
   }
-  // The amount next to the last total line; multiple prices on one line are ambiguous.
+  // Never let a later label replace an ambiguous or conflicting checkout total.
   function totalShown() {
-    const rawLines = String(document.body?.innerText || "").split("\n").filter((line) => line.trim() !== "");
-    const windows = rawLines.length > 4000 ? [rawLines.slice(0, 1000), rawLines.slice(-3000)] : [rawLines];
+    const lines = String(document.body?.innerText || "").split("\n").filter((line) => line.trim() !== "");
+    // Skipping the middle of a long page could hide a conflicting amount.
+    if (lines.length > 4000) return "?";
     let found = "";
-    let fromSameLine = false;
-    for (const lines of windows) {
-      lines.forEach((line, i) => {
-        if (!isTotalText(tidy(line.slice(0, 200)))) return;
-        const next = tidy(lines[i + 1] || "");
-        const onLine = moneyIn(line) || (ONLY_CURRENCY.test(next) ? moneyIn(`${line} ${next}`) : "");
-        if (onLine) {
-          found = onLine;
-          fromSameLine = true;
-          return;
-        }
-        const fromNext = splitMoneyAt(lines, i + 1);
-        if (fromNext) {
-          found = fromNext;
-          fromSameLine = false;
-        }
-      });
+    let labels = 0;
+    let inline = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!isTotalText(tidy(line.slice(0, 200)))) continue;
+      labels++;
+      const next = tidy(lines[i + 1] || "");
+      const onLine = moneyIn(line) || (ONLY_CURRENCY.test(next) ? moneyIn(`${line} ${next}`) : "");
+      const amount = onLine || splitMoneyAt(lines, i + 1);
+      if (amount === "?" || (labels > 1 && (!amount || amount !== found))) return "?";
+      found = amount;
+      inline = Boolean(onLine);
     }
-    if (found === "?") return "?";
-    if (!fromSameLine) {
-      const fromRow = totalInDom();
-      if (fromRow) return fromRow;
-    }
+    // A single amount-first row can be followed by a separate fee on the next line.
+    if (labels === 1 && !inline) return totalInDom() || found;
     return found;
   }
   // Cookie notices and site menus come around every page; they are not the checkout.
@@ -2366,13 +2359,6 @@ PURCHASE_HELPERS = r"""
       return { purchase: shown ? shownPurchase("payment_page", final ? wordsOf(final)[0] || "" : "") : null,
         frames: hasFrames() };
     },
-    // The page's own total and order lines, used when a purchase click lands inside a child payment frame
-    // that does not repeat the checkout summary.
-    pageSummary() {
-      const total = totalShown();
-      const items = orderItems();
-      return { total, ...(items.length ? { items } : {}) };
-    },
   };
   return true;
 })()
@@ -2425,10 +2411,6 @@ class Purchases:
         self.client.close()
 
     def ask(self, session: str, world: int | None, call: str) -> Any:
-        timeout_s = getattr(self, "_ask_timeout", None)
-        if timeout_s is not None:
-            return page_secrets.eval_json(self.client, session, f"{PURCHASE_HELPERS}, window.__rakazoPurchase.{call}",
-                                          context_id=world, timeout_s=timeout_s)
         return page_secrets.eval_json(self.client, session, f"{PURCHASE_HELPERS}, window.__rakazoPurchase.{call}",
                                       context_id=world)
 
@@ -2496,32 +2478,6 @@ class Purchases:
                     continue
         return found
 
-    def with_page_total(self, purchase: dict[str, Any], deadline: float = float("inf")) -> dict[str, Any]:
-        """A purchase found inside a child frame that names no amount inherits the top page's summary."""
-        if purchase.get("amount"):
-            return purchase
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return purchase
-        previous = getattr(self, "_ask_timeout", None)
-        if remaining < float("inf"):
-            self._ask_timeout = max(0.1, min(10.0, remaining))
-        try:
-            top = self.ask(self.session, None, "pageSummary()")
-        except Exception:  # noqa: BLE001
-            return purchase
-        finally:
-            self._ask_timeout = previous
-        if not isinstance(top, dict):
-            return purchase
-        merged = dict(purchase)
-        if isinstance(top.get("total"), str) and top["total"]:
-            merged["amount"] = top["total"]
-            merged["amountFrom"] = "page"
-        if not merged.get("items") and isinstance(top.get("items"), list) and top["items"]:
-            merged["items"] = top["items"]
-        return merged
-
     def signals(self, enter: bool, deadline: float = float("inf"), frames: bool = True) -> dict[str, Any] | None:
         """The purchase the page shows without a spot to look at: in the page itself, else in any of its frames."""
         call = "paymentPage(%s, " + json.dumps(enter) + ")"
@@ -2534,7 +2490,7 @@ class Purchases:
             except Exception:  # noqa: BLE001
                 continue
             if isinstance(inside, dict) and isinstance(inside.get("purchase"), dict):
-                return self.with_page_total(inside["purchase"], deadline)
+                return inside["purchase"]
         return None
 
     def signals_or_ask(self, enter: bool) -> dict[str, Any] | None:
@@ -2582,9 +2538,7 @@ class Purchases:
                     "functionDeclaration": "function () { return window.__rakazoPurchase.purchaseOfNode(this, false); }",
                 }, session_id=session))
                 # Nothing paying in the frame itself: the page around it may still be the checkout.
-                if isinstance(value, dict):
-                    return "buy", self.with_page_total(value, deadline) if depth == 0 else value
-                return "unknown", None
+                return ("buy", value) if isinstance(value, dict) else ("unknown", None)
             if not is_frame:
                 return "unknown", None
             # A frame of another process: its own session answers, for the spot as that frame's page sees it.
@@ -2599,10 +2553,7 @@ class Purchases:
                 client.call("Page.enable", session_id=child)
                 inner = page_secrets.world_in(client, child, frame["id"])
                 # The box is where the frame is in the viewport, scroll included.
-                verdict, value = self.at_point(child, inner, x - box[0], y - box[1], deadline, depth + 1)
-                if verdict == "buy" and isinstance(value, dict) and depth == 0:
-                    return verdict, self.with_page_total(value, deadline)
-                return verdict, value
+                return self.at_point(child, inner, x - box[0], y - box[1], deadline, depth + 1)
         except Deadline:
             raise
         except Exception:  # noqa: BLE001

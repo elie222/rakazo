@@ -583,15 +583,11 @@ def page_value(result: dict[str, Any]) -> Any:
     return (result.get("result") or {}).get("value")
 
 
-def eval_json(client: CdpClient, session_id: str, expression: str, context_id: int | None = None,
-              timeout_s: float | None = None) -> Any:
-    kwargs: dict[str, Any] = {"session_id": session_id}
-    if timeout_s is not None:
-        kwargs["timeout_s"] = timeout_s
+def eval_json(client: CdpClient, session_id: str, expression: str, context_id: int | None = None) -> Any:
     return page_value(client.call("Runtime.evaluate", {
         "expression": expression, "contextId": client.context_id if context_id is None else context_id,
         "returnByValue": True, "awaitPromise": True,
-    }, **kwargs))
+    }, session_id=session_id))
 
 
 def call_with(client: CdpClient, session_id: str, world: int, function: str, *values: Any) -> Any:

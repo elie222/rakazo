@@ -12,7 +12,6 @@ type Purchase = {
 } | null;
 type Helper = {
   paymentPage: (frame?: boolean, enter?: boolean) => { purchase: Purchase };
-  pageSummary: () => { total: string; items?: Array<{ name: string; amount: string }> };
   pagePoint: (x: number, y: number) => { x: number; y: number; inside: boolean } | null;
   purchaseAt: (
     x: number,
@@ -436,14 +435,11 @@ describe("purchase detection in the page helper", () => {
     );
     expect(trailingSepCurrencyAfter.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
 
-    // A page past the 4,000-line window cutoff never stitches a head label to a tail price.
-    const head = Array.from({ length: 999 }, (_, i) => `item ${i}`).join("\n");
-    const middle = Array.from({ length: 50 }, (_, i) => `skipped ${i}`).join("\n");
-    const tail = Array.from({ length: 2999 }, (_, i) => `tail ${i}`).join("\n");
-    const windowGap = page(
-      `<p>${head}\nTotal\n${middle}\n$12.00\n${tail}</p><button type="button">Pay now</button>`,
+    // A partial scan could miss a conflicting total.
+    const oversized = page(
+      `<p>Total $10\n${"item\n".repeat(4000)}Total $20</p><button>Pay now</button>`,
     );
-    expect(windowGap.intent("Pay now")?.amount).toBe("");
+    expect(oversized.intent("Pay now")?.amount).toBe("?");
 
     // Never steal a sibling fee when the total line itself names no amount.
     const unrelatedSibling = page(
@@ -455,11 +451,19 @@ describe("purchase detection in the page helper", () => {
       `<p>לתשלום: 659.26 ש”ח</p>\n<button type="button">אישור תשלום</button>`,
     );
     expect(shekelWord.intent("אישור תשלום")?.amount).toBe("659.26 ש”ח");
+  });
 
-    expect(shufersal.helper.pageSummary().total).toBe("659.26 ₪");
+  it("accepts repeated identical checkout totals", () => {
+    const checkout = page(`<p>Amount due ₪659.26\nTotal ₪659.26</p><button>Pay now</button>`);
+    expect(checkout.intent("Pay now")?.amount).toBe("₪659.26");
   });
 
   it.each([
+    "₪659.26\nTotal ₪29.90",
+    "₪29.90\nAmount due ₪659.26",
+    "₪659.26 or ₪29.90\nTotal ₪29.90",
+    "₪659.26\nTotal\n29.90\n₪",
+    "₪659.26\nTotal $659.26",
     "$100, fee .99 USD",
     `$${"0".repeat(40)}1, total $100`,
     "\n.99 USD $100",

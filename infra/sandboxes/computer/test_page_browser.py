@@ -1046,28 +1046,6 @@ class DesktopPurchaseTest(unittest.TestCase):
                 patch.object(secrets, "world_in", return_value=4), patch.object(secrets, "eval_json"):
             self.assertEqual(found.click({"x": 0, "y": 0, "width": 10, "height": 10}, False), PAY)
 
-    def test_a_purchase_inside_a_frame_without_an_amount_inherits_the_top_page_summary(self):
-        frame_pay = {"reason": "card_form", "label": "אישור תשלום", "amount": "", "amountFrom": "page"}
-        summary = {"total": "659.26 ₪", "items": [{"name": "Milk", "amount": "12.00 ₪"}]}
-        found, _ = self.purchases({
-            "purchaseAt": {"purchase": None, "inFrame": True, "scroll": [0, 0], "frames": True},
-            "pageSummary": summary,
-        })
-        calls = {"DOM.getNodeForLocation": {"backendNodeId": 9, "frameId": "inner"},
-                 "Page.getFrameTree": {"frameTree": {"frame": {"id": "top"}}},
-                 "DOM.describeNode": {"node": {"nodeName": "BUTTON"}},
-                 "DOM.resolveNode": {"object": {"objectId": "button"}},
-                 "Runtime.callFunctionOn": {"result": {"value": frame_pay}}}
-        found.client.call.side_effect = lambda method, *args, **kwargs: calls[method]
-        with patch.object(secrets, "payment_frames", return_value=[]), \
-                patch.object(secrets, "world_in", return_value=4), patch.object(secrets, "eval_json"):
-            self.assertEqual(
-                found.click({"x": 0, "y": 0, "width": 10, "height": 10}, False),
-                {**frame_pay, "amount": "659.26 ₪", "items": summary["items"]},
-            )
-        # No summary lookup runs once the purchase-check deadline has already expired.
-        self.assertEqual(found.with_page_total(frame_pay, deadline=time.monotonic() - 1.0), frame_pay)
-
 
 class ActTest(unittest.TestCase):
     def act(self, actions, browser=None):
