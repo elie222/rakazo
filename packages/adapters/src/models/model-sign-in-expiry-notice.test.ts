@@ -176,7 +176,7 @@ describe("notifyExpiringModelSignIns", () => {
     expect(h.prisma.userModelCredential.updateMany).not.toHaveBeenCalled();
   });
 
-  it("releases the claim when push delivery fails so a later sweep retries", async () => {
+  it("releases the claim only when all delivery channels fail so a later sweep retries", async () => {
     const h = harness({
       candidates: [
         {
@@ -190,6 +190,7 @@ describe("notifyExpiringModelSignIns", () => {
       ],
       activeRoutine: { spaceId: "space-1", botId: "bot-1", threadId: "thread-1" },
     });
+    vi.mocked(h.events.publishChatAlert!).mockRejectedValueOnce(new Error("alert outage"));
     vi.mocked(h.notifications.send).mockRejectedValueOnce(new Error("push outage"));
 
     await notifyExpiringModelSignIns({ ...h, now: () => now })();

@@ -229,9 +229,9 @@ export function notifyExpiringModelSignIns(
               getLogger().warn("expiring model sign-in notification failed", { error });
             }
           }
-          // Release the claim if push failed so the next sweep retries instead of dropping the notice.
+          // Release the claim only when neither channel delivered, so retries never repeat a sent alert.
           const liveDelivered = (await alertPublishedAt) !== null;
-          if ((deps.notifications && !pushDelivered) || (!deps.notifications && !liveDelivered)) {
+          if (!pushDelivered && !liveDelivered) {
             await bestEffort(
               "release expiring model sign-in notice claim",
               runAsSystem("release expiring model sign-in notice claim", () =>
