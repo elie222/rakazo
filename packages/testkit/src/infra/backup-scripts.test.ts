@@ -81,6 +81,10 @@ if (args[0] === "inspect") {
 } else if (args.includes("--environment")) {
   if (process.env.OBJECT_STORAGE_BUCKET) console.log("OBJECT_STORAGE_BUCKET=" + process.env.OBJECT_STORAGE_BUCKET);
 } else if (args.includes("dist/cli/backup-objects.js")) {
+  if (args.includes("restore")) {
+    const state = JSON.parse(fs.readFileSync(process.env.SERVICE_STATE, "utf8"));
+    if (Object.values(state).some(value => value !== "stopped")) process.exit(18);
+  }
   if (process.env.FAIL_OBJECTS) process.exit(17);
   if (args.at(-1) === "backup") {
     const dir = args[args.indexOf("-v")+1].replace(":/snapshot", "");
@@ -380,10 +384,11 @@ describe("development backup failures", () => {
     const backup = f.run("scripts/backup.sh", ["example"], env);
     expect(backup.status, backup.stderr).toBe(0);
     expect(f.run("scripts/restore.sh", [snapshot], { ...env, FAIL_OBJECTS: "1" }).status).toBe(17);
+    expect(f.serviceStates()).toEqual(stoppedWriters);
     rmSync(path.join(snapshot, "objects"), { recursive: true });
     expect(f.run("scripts/restore.sh", [snapshot], env).status).toBe(1);
     expect(f.commands().some((args) => args.includes("psql"))).toBe(false);
-    expect(f.serviceStates()).toEqual(runningWriters);
+    expect(f.serviceStates()).toEqual(stoppedWriters);
   });
 
   it.each([false, true])("archives data with a root env file present: %s", (hasEnv) => {

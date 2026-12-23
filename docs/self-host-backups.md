@@ -52,7 +52,9 @@ The database-only option skips objects too.
 Keep the three parts together. Restore uses the destination's existing object storage settings
 and prefix. It verifies the manifest and files before importing SQL, reuses identical objects
 and refuses to overwrite different contents. The store must support conditional creation.
-An interrupted restore can leave newly created objects in place. Retry with the same snapshot.
+Restore stops Compose writers before copying objects so cleanup cannot delete restored homes.
+Keep other writers stopped too. A failed copy leaves writers stopped and can leave newly created
+objects in place. Retry with the same snapshot.
 Older backups without objects still require a separate copy of the original bucket.
 
 ## Restore
