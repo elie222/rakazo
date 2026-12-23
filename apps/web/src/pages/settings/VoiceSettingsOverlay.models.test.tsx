@@ -97,7 +97,7 @@ it("offers provider dictation only where the browser would dictate and the provi
     ]);
   voice.credentials.mockReset().mockResolvedValue([fish]);
   voice.voices.mockReset().mockResolvedValue([{ id: "voice-1", label: "Voice" }]);
-  const offered = async (transcribe: boolean) => {
+  const offered = async (transcribe: boolean, scope: "account" | "space" = "account") => {
     voice.status.mockReset().mockResolvedValue({ ready: true, provider: "fish-audio", transcribe });
     const container = document.createElement("div");
     document.body.append(container);
@@ -105,11 +105,11 @@ it("offers provider dictation only where the browser would dictate and the provi
     try {
       await act(async () => {
         root.render(
-          withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => {}} />),
+          withQueries(<VoiceSettingsOverlay embedded scope={scope} onClose={() => {}} />),
         );
       });
       await vi.waitFor(() =>
-        expect(container.textContent).toContain("Detect call language automatically"),
+        expect(container.querySelectorAll('[role="combobox"]').length).toBeGreaterThan(0),
       );
       return container.textContent.includes("Dictate with the voice provider");
     } finally {
@@ -121,6 +121,8 @@ it("offers provider dictation only where the browser would dictate and the provi
   vi.stubGlobal("webkitSpeechRecognition", class {});
   expect(await offered(true)).toBe(true);
   expect(await offered(false)).toBe(false);
+  // A Space can have its own provider, so its settings offer the choice too.
+  expect(await offered(true, "space")).toBe(true);
 });
 
 it("offers the speech models a provider lists and follows the new model's voices", async () => {

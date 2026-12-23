@@ -943,7 +943,7 @@ export function VoiceSettingsOverlay({
             />
           ) : null}
           {/* Phones and the desktop app already dictate through the provider. */}
-          {scope === "account" && status?.transcribe && !usesServerDictation(true) ? (
+          {status?.transcribe && !usesServerDictation(true) ? (
             <SettingsSwitchRow
               label={t`Dictate with the voice provider`}
               checked={dictatesWithProvider}
