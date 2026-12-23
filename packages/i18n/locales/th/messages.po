@@ -12187,6 +12187,10 @@ msgstr "ไม่พบเสียงพูด บันทึกเสีย�
 msgid "No submissions"
 msgstr "ไม่มีรายการที่ส่งมา"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "ไม่พบการสมัครใช้งาน"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "ยังไม่มีงาน"
@@ -14888,6 +14892,10 @@ msgstr "คืนค่าที่บันทึกล่าสุด"
 msgid "Restore last save?"
 msgstr "คืนค่าที่บันทึกล่าสุดไหม?"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "กู้คืนการซื้อ"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17139,6 +17147,10 @@ msgstr "สมัครใช้งาน {price} / เดือน"
 msgid "Subscribe to AI included"
 msgstr "สมัครใช้งานแบบรวม AI"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "สมัครใช้งานผ่าน App Store"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "สมัครใช้งานด้วย AI ของตนเอง"
@@ -18480,6 +18492,7 @@ msgstr "ลองอีกครั้ง"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19810,6 +19823,12 @@ msgstr "คำตอบของคุณ"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Anthropic ของคุณ"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "การสมัครใช้งานผ่าน App Store ของคุณจะถูกเรียกเก็บเงินต่อไปจนกว่าคุณจะยกเลิกใน App Store"
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"

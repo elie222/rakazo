@@ -12193,6 +12193,10 @@ msgstr "未检测到语音。音频已保存。"
 msgid "No submissions"
 msgstr "暂无提交"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "未找到订阅"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "还没有任务"
@@ -14894,6 +14898,10 @@ msgstr "恢复上次保存"
 msgid "Restore last save?"
 msgstr "恢复上次保存？"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "恢复购买"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17145,6 +17153,10 @@ msgstr "以每月 {price} 订阅"
 msgid "Subscribe to AI included"
 msgstr "订阅含 AI 方案"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "通过 App Store 订阅"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "使用自己的 AI 订阅"
@@ -18486,6 +18498,7 @@ msgstr "重试"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19816,6 +19829,12 @@ msgstr "你的回答"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "你的 Anthropic"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "在 App Store 中取消之前，您的 App Store 订阅会持续扣费。"
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"

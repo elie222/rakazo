@@ -12193,6 +12193,10 @@ msgstr "Không phát hiện giọng nói. Đã lưu âm thanh."
 msgid "No submissions"
 msgstr "Chưa có bài gửi"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "Không tìm thấy gói đăng ký"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "Chưa có tác vụ"
@@ -14894,6 +14898,10 @@ msgstr "Khôi phục bản lưu gần nhất"
 msgid "Restore last save?"
 msgstr "Khôi phục bản lưu gần nhất?"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "Khôi phục giao dịch mua"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17145,6 +17153,10 @@ msgstr "Đăng ký với {price} / tháng"
 msgid "Subscribe to AI included"
 msgstr "Đăng ký gói kèm AI"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "Đăng ký qua App Store"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "Đăng ký bằng AI của riêng bạn"
@@ -18486,6 +18498,7 @@ msgstr "Thử lại"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19816,6 +19829,12 @@ msgstr "Câu trả lời của bạn"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Anthropic của bạn"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "Gói đăng ký App Store của bạn sẽ tiếp tục bị tính phí cho đến khi bạn huỷ trong App Store."
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"

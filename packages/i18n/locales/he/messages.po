@@ -12193,6 +12193,10 @@ msgstr "לא זוהה דיבור. האודיו נשמר."
 msgid "No submissions"
 msgstr "אין הגשות"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "לא נמצא מנוי"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "אין משימות עדיין"
@@ -14894,6 +14898,10 @@ msgstr "שחזור השמירה האחרונה"
 msgid "Restore last save?"
 msgstr "לשחזר את השמירה האחרונה?"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "שחזור רכישות"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17145,6 +17153,10 @@ msgstr "הרשמה במחיר {price} לחודש"
 msgid "Subscribe to AI included"
 msgstr "הרשמה למנוי עם AI כלול"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "הרשמה למנוי דרך ה-App Store"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "הרשמה למנוי עם ה-AI שלך"
@@ -18486,6 +18498,7 @@ msgstr "לנסות שוב"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19816,6 +19829,12 @@ msgstr "התשובה שלך"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Anthropic"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "המנוי שלך ב-App Store ימשיך להתחייב בתשלום עד שתבטל אותו ב-App Store."
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"
