@@ -188,7 +188,7 @@ export function useBrowserNotifications(
           alert.botId === activeBotId.current &&
           alert.threadId === openThreadId;
       const desktop = Boolean(desktopBridge());
-      const playSound = desktop && soundEnabled.current && asksOwner;
+      const playSound = desktop && soundEnabled.current;
       const hidden = document.visibilityState !== "visible" || !document.hasFocus();
       // Takeovers and queued-run reminders have no thread-stream notification.
       const serverOnly = alert.kind === "takeover" || (alert.kind === "help" && !asksOwner);
@@ -217,7 +217,7 @@ export function useBrowserNotifications(
       if (threadHandles) return;
       // Reuse the thread stream's tag where both paths show this alert.
       const tag =
-        isOpen && playSound && alert.kind === "failure"
+        isOpen && playSound && (alert.kind === "failure" || alert.kind === "completion")
           ? alert.threadId
           : `${alert.threadId}:${isOpen && playSound && alert.kind === "help" ? "ask" : alert.kind}`;
       try {

@@ -162,6 +162,7 @@ export function routineCopy<
     webhookEnabled?: boolean;
     githubEnabled?: boolean;
     emailSenders?: Routine["emailSenders"];
+    subscriptions?: Routine["subscriptions"];
   },
 >(routine: T, name: string, now = Date.now()): T | null {
   if (isOneShotRoutineCrons(routine.crons)) return null;
@@ -178,21 +179,30 @@ export function routineCopy<
           ...(routine.webhookEnabled !== undefined ? { webhookEnabled: false } : {}),
           ...(routine.githubEnabled !== undefined ? { githubEnabled: false } : {}),
           ...(routine.emailSenders !== undefined ? { emailSenders: null } : {}),
+          ...(routine.subscriptions !== undefined
+            ? {
+                subscriptions: routine.subscriptions.filter((sub) => sub.kind === "chat"),
+              }
+            : {}),
         }),
   };
 }
 
-/** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
+/** Whether outside events start it (webhook, Git, chat app, email, or Space event), so it can't use the computer. */
 export function routineEventTriggered(
   triggers: Partial<
-    Pick<Routine, "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders">
+    Pick<
+      Routine,
+      "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders" | "subscriptions"
+    >
   >,
 ): boolean {
   return Boolean(
     triggers.webhookEnabled ||
       triggers.githubEnabled ||
       triggers.messageProvider ||
-      triggers.emailSenders,
+      triggers.emailSenders ||
+      (triggers.subscriptions && triggers.subscriptions.length > 0),
   );
 }
 

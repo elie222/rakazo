@@ -2711,10 +2711,10 @@ describe("computer provisioning", () => {
     { kind: "boat" as const, providerRef: "provider-2", fresh: false, state: "running" },
     { kind: "e2b" as const, providerRef: "provider-1", fresh: false, state: "running" },
     { kind: "boat" as const, providerRef: "provider-1", fresh: true, state: "running" },
-    // Taking over an abandoned boot: the provider resumes the same machine, which may be part-way.
-    { kind: "boat" as const, providerRef: "provider-1", fresh: false, state: "booting" },
+    // Taking over an abandoned boot: the same reference may name a new, empty machine.
+    { kind: "kubernetes" as const, providerRef: "provider-1", fresh: false, state: "booting" },
     {
-      kind: "boat" as const,
+      kind: "kubernetes" as const,
       providerRef: "provider-1",
       fresh: false,
       state: "booting",
@@ -2723,6 +2723,7 @@ describe("computer provisioning", () => {
   ])(
     "restores saved files before starting $kind/$providerRef (fresh=$fresh) from $state (team=$team)",
     async ({ state, team, ...next }) => {
+      const kind = state === "booting" ? next.kind : "boat";
       const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-reconnect-update-"));
       const home = new LocalAgentHomeStore(dataDir);
       const sandbox = new FakeSandboxProvider();
@@ -2748,7 +2749,7 @@ describe("computer provisioning", () => {
             id: "computer-1",
             homeKey: "bot-1",
             providerRef: "provider-1",
-            kind: "boat",
+            kind,
             scope: team ? "team" : "dedicated",
             restorePending: team ?? false,
             state,
@@ -2830,7 +2831,7 @@ describe("computer provisioning", () => {
             id: "computer-1",
             state: "booting",
             providerRef: "provider-1",
-            kind: "boat",
+            kind,
             updatedAt: expect.any(Date),
             AND: [computerServesBot("bot-1")],
           },
@@ -2853,7 +2854,7 @@ describe("computer provisioning", () => {
                   state: "booting",
                   updatedAt: expect.any(Date),
                   providerRef: "provider-1",
-                  kind: "boat",
+                  kind,
                   maintenanceId: null,
                 },
                 data: { restorePending: true, updatedAt: expect.any(Date) },

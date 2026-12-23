@@ -114,6 +114,7 @@ export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";
 export * from "./email/lifecycle-email.js";
+export * from "./events/space-events.js";
 export * from "./ingress/ingress-factory.js";
 export { isMcpPresetConnected, mcpPresetCatalogItems } from "./integrations/connect-app.js";
 export * from "./integrations/connection-cleanup.js";

@@ -1,9 +1,9 @@
 import { supportedDevSandboxProviders } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 
 /** Model-facing reasons for a built-in tool this run was not offered, by why it was dropped. */
-export function groupMessageBotUnavailableReason(handoffOffered: boolean): string {
-  return handoffOffered
-    ? "message_bot is not available in group threads. Use handoff_to_bot with the group_id and the member's bot_id instead."
+export function groupMessageBotUnavailableReason(messageGroupOffered: boolean): string {
+  return messageGroupOffered
+    ? "message_bot is not available in group threads. Use message_group with the member's bot_id instead."
     : "message_bot is not available in group threads.";
 }
 

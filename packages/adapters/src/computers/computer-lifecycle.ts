@@ -450,11 +450,17 @@ export async function provisionComputer(
     await signalReservation();
     throw blocked.error;
   }
+  const resumeOnly = needsOriginalDisk(existing);
+  // A start that died may have left an empty machine or an older disk under the stored reference.
+  const mayBeReplacement =
+    reclaimStamp !== null &&
+    !resumeOnly &&
+    !sandboxKindCapabilities(existing.kind).refNamesLatestDisk;
   let provisioned: ComputerRef | undefined;
   let lostBootClaim = false;
   let activationMayHaveCommitted = false;
   let recoverySpent = false;
-  let incomplete = false;
+  let incomplete = mayBeReplacement;
   let browserSetupPending = false;
   let oldGuestInactive = false;
   let checkingMemory = heldMemoryGb === null && !reconnecting && local !== undefined;
@@ -506,7 +512,6 @@ export async function provisionComputer(
       incomplete = true;
       await updateClaim({ restorePending: true });
     };
-    const resumeOnly = needsOriginalDisk(existing);
     const reserveRestart = async (guestGb: number | undefined) => {
       if (!local) return;
       oldGuestInactive = true;
@@ -605,9 +610,9 @@ export async function provisionComputer(
       }
       return machine;
     };
-    // A new machine under the stored name, or any machine of a reclaimed boot, is incomplete until
-    // restored. Mark it as soon as the provider returns it, so a start that fails or dies after that
-    // point leaves the row marked; a failed start records the mark even if this write did not land.
+    // A new machine under the stored name, or one that may be, is incomplete until restored. Mark
+    // it as soon as the provider returns it, so a start that fails or dies after that point leaves
+    // the row marked; a failed start records the mark even if this write did not land.
     const markReplacement = async (next: ComputerRef) => {
       const same = next.kind === existing.kind && next.providerRef === existing.providerRef;
       if (resumeOnly) {
@@ -615,7 +620,7 @@ export async function provisionComputer(
           throw new ComputerRecoveryRequiredError();
         return;
       }
-      if (reclaimStamp !== null || (same && next.fresh)) await markIncomplete();
+      if (mayBeReplacement || (same && next.fresh)) await markIncomplete();
     };
     // Damage can surface in any setup command, not only in prepare, so all of setup is retried.
     const setUp = async (current: ComputerRef) => {
@@ -629,9 +634,7 @@ export async function provisionComputer(
         sandboxKindCapabilities(current.kind).serverHomeMount === "always"
       )
         throw new Error("Computer host changed while it was starting");
-      const restores =
-        !resumeOnly &&
-        (incomplete || needsWorkspaceRestore(existing, current, reclaimStamp !== null));
+      const restores = !resumeOnly && (incomplete || needsWorkspaceRestore(existing, current));
       if (restores) {
         await onProgress?.("restoring");
         const lost = new AbortController();
@@ -906,7 +909,6 @@ export async function provisionComputer(
       unsafeStop: isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError),
       rollbackFailed: Boolean(survivingGuest),
       retainForRetry,
-      reclaimed: reclaimStamp !== null,
     });
     // A failed import gets one more start. Activation or explicit replacement clears the mark.
     const restoreRetryAt = restoreFailed && !restoreExhausted ? new Date() : undefined;

@@ -721,7 +721,7 @@ export async function selectRunTools(
           orderBy: { createdAt: "asc" },
           take: BOT_DIRECTORY_LIMIT,
         }),
-    // Another group the bot belongs to, which post_to_group can post into.
+    // Another group the bot belongs to, which message_group can post into.
     deps.prisma.chatGroup.findMany({
       where: {
         spaceId: run.spaceId,
