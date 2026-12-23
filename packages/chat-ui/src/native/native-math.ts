@@ -485,6 +485,16 @@ function isWordChar(ch: string | undefined): boolean {
   return ch !== undefined && /[A-Za-z0-9_]/.test(ch);
 }
 
+function isCleanLineRest(s: string, pos: number, allowPunct: boolean): boolean {
+  let k = pos;
+  while (k < s.length && (s[k] === " " || s[k] === "\t")) k++;
+  if (allowPunct && k < s.length && ".,;:!?。，；：！？".includes(s[k]!)) {
+    k++;
+    while (k < s.length && (s[k] === " " || s[k] === "\t")) k++;
+  }
+  return k === s.length || s[k] === "\n";
+}
+
 function transformProse(prose: string): string {
   let s = prose.replace(/\r\n?/g, "\n");
 
@@ -494,8 +504,9 @@ function transformProse(prose: string): string {
   while (i < s.length) {
     if (s[i] === "\\" && s[i + 1] === "[" && !isEscaped(s, i)) {
       let j = i + 2;
+      const limit = Math.min(s.length - 1, i + 2 + MAX_EQUATION_LENGTH);
       let closeIdx = -1;
-      while (j < s.length - 1) {
+      while (j < limit) {
         if (s[j] === "\\" && s[j + 1] === "]" && !isEscaped(s, j)) {
           closeIdx = j;
           break;
@@ -511,8 +522,7 @@ function transformProse(prose: string): string {
         const atLineStart = Boolean(qMatch) || /^[ \t]*$/.test(beforeOnLine);
         const afterChar = s[closeIdx + 2];
         const hasSignal = hasBracketMathSignal(body);
-        const restOfLine = s.slice(closeIdx + 2).match(/^[^\n]*/)?.[0] ?? "";
-        const endsLineCleanly = /^[ \t]*(?:[.,;:!?。，；：！？][ \t]*)?$/.test(restOfLine);
+        const endsLineCleanly = isCleanLineRest(s, closeIdx + 2, true);
         const isLinkBracket = afterChar === "]";
         const valid =
           body.trim().length > 0 &&
@@ -542,8 +552,9 @@ function transformProse(prose: string): string {
   // 2. Display $$ ... $$ (skips price tiers like `($$) or ($$)` and `$$ or $$`)
   out = "";
   i = 0;
+  let noMoreDoubleDollar = false;
   while (i < s.length) {
-    if (s[i] === "$" && s[i + 1] === "$" && !isEscaped(s, i)) {
+    if (!noMoreDoubleDollar && s[i] === "$" && s[i + 1] === "$" && !isEscaped(s, i)) {
       const prev = i > 0 ? s[i - 1] : undefined;
       const first = s[i + 2];
       const tightSingleLine =
@@ -563,14 +574,16 @@ function transformProse(prose: string): string {
 
       if (prev !== "$" && !/\d/.test(prev ?? "") && (tightSingleLine || isFenceStart)) {
         let j = i + 2;
+        const limit = Math.min(s.length - 1, i + 2 + MAX_EQUATION_LENGTH);
         let closeIdx = -1;
-        while (j < s.length - 1) {
+        while (j < limit) {
           if (s[j] === "$" && s[j + 1] === "$" && !isEscaped(s, j)) {
             closeIdx = j;
             break;
           }
           j++;
         }
+        if (closeIdx === -1 && j >= s.length - 1) noMoreDoubleDollar = true;
         if (closeIdx !== -1) {
           const body = s.slice(i + 2, closeIdx);
           const last = body[body.length - 1];
@@ -583,9 +596,7 @@ function transformProse(prose: string): string {
             after !== "$" &&
             !isWordChar(after);
           const validFence =
-            isFenceStart &&
-            body.includes("\n") &&
-            /^\s*$/.test(s.slice(closeIdx + 2).match(/^[^\n]*/)?.[0] ?? "");
+            isFenceStart && body.includes("\n") && isCleanLineRest(s, closeIdx + 2, false);
 
           if ((validSingleLine || validFence) && body.trim().length > 0) {
             const rendered = renderDisplayBlock(body, qMatch?.[1] ?? "");
@@ -612,12 +623,14 @@ function transformProse(prose: string): string {
   while (i < s.length) {
     if (s[i] === "\\" && s[i + 1] === "(" && !isEscaped(s, i)) {
       let j = i + 2;
+      const limit = Math.min(s.length - 1, i + 2 + MAX_EQUATION_LENGTH);
       let closeIdx = -1;
-      while (j < s.length - 1) {
+      while (j < limit) {
         if (s[j] === "\\" && s[j + 1] === ")" && !isEscaped(s, j)) {
           closeIdx = j;
           break;
         }
+        if (s[j] === "\\" && s[j + 1] === "(" && !isEscaped(s, j)) break;
         if (s[j] === "\n" && s[j + 1] === "\n") break;
         j++;
       }
@@ -652,10 +665,11 @@ function transformProse(prose: string): string {
         first !== "$"
       ) {
         let j = i + 1;
+        const limit = Math.min(s.length, i + 1 + MAX_EQUATION_LENGTH);
         let closeIdx = -1;
-        while (j < s.length) {
+        while (j < limit) {
           if (s[j] === "\n") break;
-          if (s[j] === "\\" && j + 1 < s.length) {
+          if (s[j] === "\\" && j + 1 < limit) {
             j += 2;
             continue;
           }

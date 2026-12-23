@@ -256,24 +256,29 @@ export function splitCodeAndProse(text: string): Segment[] {
     const s = blk.value;
     let i = 0;
     let segStart = 0;
+    const unmatchedTickLens = new Set<number>();
     while (i < s.length) {
       if (s[i] === "`" && !isEscaped(s, i)) {
         let tickEnd = i;
         while (tickEnd < s.length && s[tickEnd] === "`") tickEnd++;
         const tickLen = tickEnd - i;
-        const delim = "`".repeat(tickLen);
-        let search = tickEnd;
         let closeIdx = -1;
-        while (search < s.length) {
-          const found = s.indexOf(delim, search);
-          if (found === -1) break;
-          const beforeOk = found === 0 || s[found - 1] !== "`";
-          const afterOk = found + tickLen >= s.length || s[found + tickLen] !== "`";
-          if (beforeOk && afterOk) {
-            closeIdx = found;
-            break;
+        if (!unmatchedTickLens.has(tickLen)) {
+          const delim = "`".repeat(tickLen);
+          let search = tickEnd;
+          while (search < s.length) {
+            const found = s.indexOf(delim, search);
+            if (found === -1) break;
+            const beforeOk = found === 0 || s[found - 1] !== "`";
+            const afterOk = found + tickLen >= s.length || s[found + tickLen] !== "`";
+            if (beforeOk && afterOk) {
+              closeIdx = found;
+              break;
+            }
+            search = found + tickLen;
+            while (search < s.length && s[search] === "`") search++;
           }
-          search = found + 1;
+          if (closeIdx === -1) unmatchedTickLens.add(tickLen);
         }
         if (closeIdx !== -1) {
           if (i > segStart) out.push({ type: "prose", value: s.slice(segStart, i) });

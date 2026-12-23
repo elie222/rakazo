@@ -80,3 +80,11 @@ it("bounds recursion depth for deeply nested math groups without throwing", () =
   const deepFrac = `\\[${"\\frac{1}{".repeat(300)}x${"}".repeat(300)}\\]`;
   expect(() => formatNativeMathMarkdown(deepFrac)).not.toThrow();
 });
+
+it("handles long sequences of unmatched inline delimiters in linear time", () => {
+  const unmatchedParens = "\\(".repeat(40_000);
+  expect(formatNativeMathMarkdown(unmatchedParens)).toBe(unmatchedParens);
+
+  const nestedOpener = String.raw`\(foo \(x^2\)`;
+  expect(formatNativeMathMarkdown(nestedOpener)).toBe(String.raw`\(foo x²`);
+});
