@@ -7,3 +7,4 @@
 /.exact/
 /.env.local
 /shared/
+/.web-tests-*/
