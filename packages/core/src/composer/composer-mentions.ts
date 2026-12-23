@@ -45,6 +45,10 @@ export type ComposerMention = {
   searchOrder?: number;
 };
 
+export function canMentionTeammates(bot?: { conversationMode?: string; access?: string }) {
+  return bot?.conversationMode === "shared" && bot.access !== "selected";
+}
+
 export type MentionPickerBot = {
   id: string;
   name: string;
@@ -468,8 +472,8 @@ export function buildComposerMentionOptions(input: {
     });
   }
 
-  if (input.currentGroupId) {
-    for (const person of input.people ?? []) {
+  if (input.people) {
+    for (const person of input.people) {
       const name = person.name.trim();
       if (!name || person.userId === input.myUserId || !matches(name)) continue;
       const duplicate = input.people?.some(

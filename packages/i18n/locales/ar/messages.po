@@ -5686,6 +5686,7 @@ msgid "Could not load"
 msgstr "تعذّر التحميل"
 
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 msgid "Could not load access"
 msgstr "تعذّر تحميل صلاحيات الوصول"
 
@@ -6099,6 +6100,7 @@ msgstr "تعذّر الوصول إلى ذلك الخادم"
 
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/lib/api/user-error.ts
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -12191,6 +12193,10 @@ msgstr "لم يُرصد أي كلام. تم حفظ الصوت."
 msgid "No submissions"
 msgstr "لا توجد طلبات مقدَّمة"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "لم يتم العثور على اشتراك"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "لا توجد مهام بعد"
@@ -14892,6 +14898,10 @@ msgstr "استعادة آخر حفظ"
 msgid "Restore last save?"
 msgstr "استعادة آخر حفظ؟"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "استعادة المشتريات"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17143,6 +17153,10 @@ msgstr "اشترك مقابل {price} / شهر"
 msgid "Subscribe to AI included"
 msgstr "الاشتراك مع تضمين الذكاء الاصطناعي"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "الاشتراك عبر App Store"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "اشترك باستخدام الذكاء الاصطناعي الخاص بك"
@@ -18484,6 +18498,7 @@ msgstr "حاول مرة أخرى"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19814,6 +19829,12 @@ msgstr "إجابتك"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Anthropic الخاص بك"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "سيستمر تحصيل رسوم اشتراكك في App Store إلى أن تلغيه من App Store."
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"

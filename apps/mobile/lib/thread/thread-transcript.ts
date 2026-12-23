@@ -1,6 +1,7 @@
 import {
   expandPeerReplies,
   foldPeerReplies,
+  otherAuthor,
   peerExchangeLines,
   projectBotMentions,
   projectMessageReactions,
@@ -66,6 +67,7 @@ export function useThreadTranscript(
   snapshotMessages: MobileMessage[] | undefined,
   inGroup: boolean,
   newerCursor: number | null,
+  userId: string | undefined,
 ) {
   // A pinned announcement must not fold into a reply beyond the gap.
   const messages = useMemo(
@@ -82,11 +84,12 @@ export function useThreadTranscript(
     () =>
       shouldShowBotSenderName({
         isGroup: inGroup,
+        hasOtherPeople: (messages ?? []).some((message) => otherAuthor(message.author, userId)),
         speakerBotIds: (messages ?? [])
           .filter((message) => message.role === "bot")
           .map((message) => message.botId),
       }),
-    [inGroup, messages],
+    [inGroup, messages, userId],
   );
   const peerTranscript = useMemo(
     () => foldPeerReplies(messages ?? [], { includePeerReceipts: true }),

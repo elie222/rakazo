@@ -4,6 +4,7 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
   activeThreadRuns,
   buildComposerMentionOptions,
+  canMentionTeammates,
   chatUserBubbleColors,
   composerMentionGroup,
   isComposingProgress,
@@ -302,7 +303,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
-  const transcript = useThreadTranscript(snap?.messages, inGroup, pinnedNewerCursor);
+  const transcript = useThreadTranscript(snap?.messages, inGroup, pinnedNewerCursor, userId);
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
   const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
@@ -312,9 +313,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // title seats the inbox's copy until then.
   const groupMembers = threadGroupMembers(groupId, snap, mentionGroups);
   const spaceId = uploadConfig?.spaceId;
-  const people = useScreenQuery(rpcQuery("spaces/members/list", { spaceId: spaceId ?? "" }), {
-    enabled: inGroup && Boolean(spaceId),
+  const showPeople = !sideThreadId && (inGroup || canMentionTeammates(currentBot));
+  const roster = useScreenQuery(rpcQuery("spaces/members/list", { spaceId: spaceId ?? "" }), {
+    enabled: showPeople && Boolean(spaceId),
   }).data?.members;
+  const people = showPeople && spaceId ? roster : undefined;
   const composerMentionTargets = useMemo(
     () =>
       buildComposerMentionOptions({

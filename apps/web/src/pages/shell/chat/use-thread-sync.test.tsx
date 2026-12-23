@@ -2,6 +2,7 @@
 
 import type { ComputerStatus, ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
 import { runThreadSubscription } from "@rakazo/core";
+import { fetchFresh } from "@rakazo/core/query";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -1192,3 +1193,28 @@ it.each([true, false])(
     act(() => root.unmount());
   },
 );
+
+it("reads the skills of a chat that came with the first load, without reading the chat again", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(runThreadSubscription).mockClear();
+  const primed = { botId: "bot-1", threadId: "thread-1", cursor: 1 } as ThreadSnapshot;
+  const recording = [{ id: "skill-1", status: "recording" }];
+  const get = vi.fn();
+  const input = syncInput({ inGroup: false, get, commitSnapshot: vi.fn() });
+  input.thread.bootstrappedThread.current = primed as never;
+  vi.mocked(fetchFresh).mockResolvedValueOnce(recording);
+
+  function Probe() {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+  await expect(vi.mocked(runThreadSubscription).mock.calls[0]![0].loadInitial()).resolves.toBe(
+    primed,
+  );
+  await vi.waitFor(() => expect(input.thread.setTaughtSkills).toHaveBeenCalledWith(recording));
+  expect(input.thread.setTaughtSkillsBotId).toHaveBeenCalledWith("bot-1");
+  expect(get).not.toHaveBeenCalled();
+  act(() => root.unmount());
+});

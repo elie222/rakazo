@@ -5686,6 +5686,7 @@ msgid "Could not load"
 msgstr "Não foi possível carregar"
 
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 msgid "Could not load access"
 msgstr "Não foi possível carregar o acesso"
 
@@ -6099,6 +6100,7 @@ msgstr "Não foi possível acessar esse servidor"
 
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/lib/api/user-error.ts
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -12191,6 +12193,10 @@ msgstr "Nenhuma fala detectada. Áudio salvo."
 msgid "No submissions"
 msgstr "Nenhum envio"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "Nenhuma assinatura encontrada"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "Nenhuma tarefa ainda"
@@ -14892,6 +14898,10 @@ msgstr "Restaurar último salvamento"
 msgid "Restore last save?"
 msgstr "Restaurar último salvamento?"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "Restaurar compras"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17143,6 +17153,10 @@ msgstr "Assinar por {price} / mês"
 msgid "Subscribe to AI included"
 msgstr "Assinar IA incluída"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "Assinar pela App Store"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "Assinar com sua própria IA"
@@ -18484,6 +18498,7 @@ msgstr "Tentar novamente"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19814,6 +19829,12 @@ msgstr "Sua resposta"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Seu Anthropic"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "Sua assinatura da App Store continua sendo cobrada até que você a cancele na App Store."
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"

@@ -542,7 +542,7 @@ export const MessageRow = memo(function MessageRow({
           flexDirection: "row",
           alignItems: "flex-start",
           gap: 8,
-          justifyContent: message.role === "user" ? "flex-end" : "flex-start",
+          justifyContent: message.role === "user" && !authorName ? "flex-end" : "flex-start",
         }}
       >
         {activityBotId ? (
@@ -675,7 +675,7 @@ export const MessageRow = memo(function MessageRow({
                 flexWrap: "wrap",
                 gap: 4,
                 marginTop: 4,
-                justifyContent: message.role === "user" ? "flex-end" : "flex-start",
+                justifyContent: message.role === "user" && !authorName ? "flex-end" : "flex-start",
               }}
             >
               {[...displayedReactions].map(([emoji, count]) => (

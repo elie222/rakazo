@@ -29,7 +29,11 @@ import { estimateTextTokens, lowTextTokens } from "../../context/context-selecti
 import type { RejectedProviderRequest } from "../../provider-request-shape.js";
 import { withRejectedRequestCapture } from "../../provider-request-shape.js";
 import { LOCAL_PROVIDER_ID } from "../models/pi-local-provider-id.js";
-import { requestedPiCacheWriteRetention, resolvePiCacheRetention } from "./pi-cache-retention.js";
+import {
+  markBeforePrompt,
+  requestedPiCacheWriteRetention,
+  resolvePiCacheRetention,
+} from "./pi-cache-retention.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "./pi-telemetry.js";
 
 /** Pi initializes absent usage to zero. Only raw numeric fields can prove reported zero. */
@@ -541,6 +545,12 @@ export function observedPiStream(
             withChatCompletionsCompatibility(model, {
               ...options,
               ...(cacheRetention ? { cacheRetention } : {}),
+              ...(model.api === "anthropic-messages" && cacheRetention !== "none"
+                ? {
+                    onPayload: async (payload: unknown, target: Model<Api>) =>
+                      markBeforePrompt((await options?.onPayload?.(payload, target)) ?? payload),
+                  }
+                : {}),
               ...(observer ? { maxRetries: 0 } : {}),
               onResponse: (response, responseModel) => {
                 responseStatus = response.status;

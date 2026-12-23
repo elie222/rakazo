@@ -5686,6 +5686,7 @@ msgid "Could not load"
 msgstr "Не удалось загрузить"
 
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 msgid "Could not load access"
 msgstr "Не удалось загрузить доступ"
 
@@ -6099,6 +6100,7 @@ msgstr "Не удалось связаться с этим сервером"
 
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/lib/api/user-error.ts
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -12191,6 +12193,10 @@ msgstr "Речь не обнаружена. Аудио сохранено."
 msgid "No submissions"
 msgstr "Нет заявок"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "Подписка не найдена"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "Заданий пока нет"
@@ -14892,6 +14898,10 @@ msgstr "Восстановить последнее сохранение"
 msgid "Restore last save?"
 msgstr "Восстановить последнее сохранение?"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "Восстановить покупки"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17143,6 +17153,10 @@ msgstr "Подписаться за {price} / месяц"
 msgid "Subscribe to AI included"
 msgstr "Подписаться на тариф с ИИ"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "Оформить подписку через App Store"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "Оформить подписку со своим ИИ"
@@ -18484,6 +18498,7 @@ msgstr "Попробовать ещё раз"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19814,6 +19829,12 @@ msgstr "Ваш ответ"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Ваш Anthropic"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "Плата за подписку App Store будет списываться, пока вы не отмените её в App Store."
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"
