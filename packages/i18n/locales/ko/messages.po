@@ -1224,7 +1224,7 @@ msgstr "스페이스 1개"
 msgid "1 unread"
 msgstr "읽지 않음 1개"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 msgid "2. Get a sign-in code"
 msgstr "2. 로그인 코드 받기"
 
@@ -7975,6 +7975,7 @@ msgstr "연결 해제 중…"
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/thread-error-notice.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
@@ -7991,6 +7992,10 @@ msgstr "닫기"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Dismiss error"
 msgstr "오류 닫기"
+
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Dismiss notice"
+msgstr "알림 닫기"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
@@ -8417,10 +8422,25 @@ msgstr "{date}에 종료"
 msgid "Ends {day}"
 msgstr "{day}에 종료"
 
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends in {days} days"
+msgstr "{days}일 후 종료"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Ends in {reset}"
 msgstr "{reset} 후 종료"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends today"
+msgstr "오늘 종료"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends tomorrow"
+msgstr "내일 종료"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -16425,12 +16445,12 @@ msgstr "사이드 채팅"
 msgid "Sidebar density"
 msgstr "사이드바 밀도"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/lib/models/localized-provider-hint.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -16442,9 +16462,10 @@ msgstr "사이드바 밀도"
 msgid "Sign in"
 msgstr "로그인"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
 #: apps/mobile/lib/cards/run-error-presentation.ts
@@ -16997,7 +17018,7 @@ msgstr "시작하는 중"
 msgid "Starting microphone…"
 msgstr "마이크 시작하는 중…"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/lib/chat/roster-status.ts
@@ -19823,6 +19844,21 @@ msgstr "다시 로그인되었습니다."
 
 #: apps/mobile/lib/models/model-sign-in.ts
 #: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends in {days} days."
+msgstr "{name} 로그인이 {days}일 후에 종료됩니다."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends today."
+msgstr "{name} 로그인이 오늘 종료됩니다."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends tomorrow."
+msgstr "{name} 로그인이 내일 종료됩니다."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Your {name} sign-in expired."
 msgstr "{name} 로그인이 만료되었습니다."
 
@@ -20009,6 +20045,21 @@ msgstr "녹음은 텍스트 변환을 위해 전송되고, 재생하는 텍스�
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Your session expired"
 msgstr "세션이 만료되었습니다"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends in {days} days."
+msgstr "로그인이 {days}일 후에 종료됩니다."
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends today."
+msgstr "로그인이 오늘 종료됩니다."
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends tomorrow."
+msgstr "로그인이 내일 종료됩니다."
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
