@@ -913,6 +913,9 @@ describe("shared space bot permissions", () => {
     const { client } = sharedBotClient("owner");
     await expect(client.bots.emailAddress({ botId: "bot-1" })).resolves.toBeNull();
     await expect(
+      client.bots.unlinkEmailAddress({ botId: "bot-1", address: "scout@bots.test" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
       client.bots.claimEmailAddress({ botId: "bot-1", name: "scout" }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
