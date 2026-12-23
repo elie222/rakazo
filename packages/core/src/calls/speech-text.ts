@@ -38,11 +38,17 @@ const FILE_PATH = /(?:[\w.@-]+\/)+([\w.-]+\.\w{1,6})\b/g;
 const MAX_PATH_LENGTH = 512;
 
 const FILE_NAME = /^[\w.-]+\.\w{1,6}$/;
+/** `4.5`, `v3.12`, `U.S.`: numbers and initials joined by a slash are words to say, not a path. */
+const NUMBER_OR_INITIALS = /^(?:v?\d+|[a-z])(?:\.(?:\d+|[a-z]))*\.?$/i;
 
 /** `a/b/c/file.ts` → `file.ts`. A path's directories are for the eye. */
 function shortenPaths(text: string): string {
   return text.replace(PATH_LIKE, (run) => {
-    if (run.length <= MAX_PATH_LENGTH) return run.replace(FILE_PATH, "$1");
+    if (run.length <= MAX_PATH_LENGTH) {
+      return run.replace(FILE_PATH, (path: string, name: string) =>
+        path.split("/").every((part) => NUMBER_OR_INITIALS.test(part)) ? path : name,
+      );
+    }
     const name = run.slice(run.lastIndexOf("/") + 1);
     return name !== run && FILE_NAME.test(name) ? name : run;
   });
