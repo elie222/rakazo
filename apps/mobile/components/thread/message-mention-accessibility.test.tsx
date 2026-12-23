@@ -291,7 +291,8 @@ describe("bots named in a message", () => {
       { name: "reply", label: "Reply" },
     ]);
     surfaces.length = 0;
-    expect(surface("@Ada replied", "bot")!.accessibilityActions).toEqual([
+    // A reply's own tags can open bots, but the group's mention targets, like everyone, do not apply.
+    expect(surface("@everyone replied", "bot")!.accessibilityActions).toEqual([
       { name: "reply", label: "Reply" },
     ]);
   });
