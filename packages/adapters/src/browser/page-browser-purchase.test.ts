@@ -466,6 +466,15 @@ describe("purchase detection in the page helper", () => {
   });
 
   it.each([
+    '<button type="button">Amount due</button>\n<p>$100</p>',
+    '<a href="#summary">Total</a>\n<p>100</p>\n<p>$</p>',
+    '<p>100 ₪</p>\n<button>סה"כ לתשלום</button>',
+  ])("keeps conflicting prices next to interactive labels: %s", (row) => {
+    const checkout = page(`<p>Total: $10</p>\n${row}\n<button>Pay now</button>`);
+    expect(checkout.intent("Pay now")?.amount).toBe("?");
+  });
+
+  it.each([
     "$10\nAmount due: unavailable",
     "$10\nAmount due: $10.001",
     "₪659.26\nTotal ₪29.90",

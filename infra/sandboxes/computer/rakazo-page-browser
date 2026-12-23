@@ -2143,13 +2143,15 @@ PURCHASE_HELPERS = r"""
       if (!isTotalText(tidy(line.slice(0, 200)))) continue;
       const next = tidy(lines[i + 1] || "");
       const onLine = moneyIn(line) || (ONLY_CURRENCY.test(next) ? moneyIn(`${line} ${next}`) : "");
-      if (!onLine && !/\d/.test(line)) {
+      const amount = onLine || splitMoneyAt(lines, i + 1);
+      // A control can expand an order summary. Only ignore an unpriced navigation phrase
+      // like "Continue to pay" when it contains no separate total label.
+      if (!amount && !/\d/.test(line) && !TOTAL.test(tidy(line).replace(/\bto pay\b/i, ""))) {
         navigation ??= new Set([...document.querySelectorAll("button, a, [role=button], [role=link]")]
           .filter((el) => isTotalText(el.textContent || "") && seen(el)).map((el) => tidy(el.innerText)));
         if (navigation.has(tidy(line)) && lines.indexOf(line) === lines.lastIndexOf(line)) continue;
       }
       labels++;
-      const amount = onLine || splitMoneyAt(lines, i + 1);
       if (amount === "?" || (labels > 1 && (!amount || priceKey(amount) !== priceKey(found)))) return "?";
       found ||= amount;
       inline = Boolean(onLine);
