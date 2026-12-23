@@ -365,7 +365,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     }
   });
 
-  it("delivers one next stage after the original group turn ends even when two senders race", async () => {
+  it("delivers one next stage after the original group turn ends when a steered sender races a fresh sender", async () => {
     const { spaceId, userId, botId } = identity;
     const senders = await Promise.all(
       ["Writer", "Editor"].map((name) =>
@@ -383,12 +383,17 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     const { id: threadId } = await system.thread.create({
       data: { spaceId, userId, groupId: group.id },
     });
+    const tagged = await createThreadMessage(system, {
+      threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "@Writer start the draft" }],
+    });
     const { id: sourceMessageId } = await createThreadMessage(system, {
       threadId,
       role: "user",
       blocks: [{ kind: "text", text: "Draft and fact-check" }],
     });
-    async function memberTurn(botId: string) {
+    async function memberTurn(botId: string, messageId = sourceMessageId) {
       const member = { spaceId, userId, botId, threadId };
       const task = await system.task.create({
         data: { ...member, prompt: "work", status: "running" },
@@ -397,16 +402,26 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
         data: {
           ...member,
           taskId: task.id,
-          sourceMessageId,
+          sourceMessageId: messageId,
           trigger: "user",
-          groupReplyOptional: true,
+          groupReplyOptional: messageId === sourceMessageId,
           status: "running",
           startedAt: new Date(),
         },
       });
     }
     const working = await memberTurn(botId);
-    const sources = await Promise.all(senders.map((b) => memberTurn(b.id)));
+    const writer = await memberTurn(senders[0]!.id, tagged.id);
+    await system.steeringMessage.create({
+      data: {
+        messageId: sourceMessageId,
+        botId: writer.botId,
+        userId,
+        runId: writer.id,
+        claimedAt: new Date(),
+      },
+    });
+    const sources = [writer, await memberTurn(senders[1]!.id)];
     const send = (source: typeof working) =>
       handoffToGroupBot(deps, source, group.id, { bot_id: botId, message: "Check the draft" });
     const results = await Promise.all(sources.map(send));

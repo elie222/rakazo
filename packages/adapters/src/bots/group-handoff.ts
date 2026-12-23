@@ -93,7 +93,7 @@ export async function handoffToGroupBot(
         clientNonce: true,
         sourceMessageId: true,
         steeringMessages: {
-          where: { claimedAt: { not: null } },
+          where: { claimedAt: { not: null }, message: { role: "user", threadId: run.threadId } },
           orderBy: { message: { seq: "desc" } },
           take: 1,
           select: { messageId: true },
@@ -178,13 +178,16 @@ export async function handoffToGroupBot(
       } as const;
     }
 
-    // Sibling senders share a key. A later hop can return work to a previous owner.
+    // A new user message may steer a tagged turn while starting fresh sibling turns.
+    // They share a first stage key, without resetting the handoff chain's safety limit.
+    const steeredId = inGroup ? activeSource.steeringMessages?.[0]?.messageId : undefined;
     const requestId =
-      inGroup && activeSource.groupReplyOptional
-        ? (activeSource.steeringMessages[0]?.messageId ?? activeSource.sourceMessageId)
-        : groupHandoffRequestId(activeSource.clientNonce);
+      steeredId ??
+      (inGroup && activeSource.groupReplyOptional
+        ? activeSource.sourceMessageId
+        : groupHandoffRequestId(activeSource.clientNonce));
     const clientNonce = requestId
-      ? `${GROUP_HANDOFF_NONCE_PREFIX}${requestId}:${targetId}:${hop}`
+      ? `${GROUP_HANDOFF_NONCE_PREFIX}${requestId}:${targetId}:${steeredId ? 1 : hop}`
       : null;
     if (
       clientNonce &&
