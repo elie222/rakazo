@@ -37,11 +37,7 @@ import type { RunHold } from "../lifecycle/run-attempt.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
 import type { AssemblyTiming } from "./assembly-timing.js";
-import {
-  messageToAgentHistorySegments,
-  messageToAgentHistoryText,
-  messageTranscript,
-} from "./reply-context.js";
+import { messageReplay, messageToAgentHistoryText } from "./reply-context.js";
 import type { ConnectedRun, RunRecords } from "./run-assembly-records.js";
 import { threadContextForRun } from "./run-instructions.prompt.js";
 import { DELEGATED_EMPTY_NOTICE, runAllowsSilentEmpty } from "./run-replies.prompt.js";
@@ -174,36 +170,36 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
         const speaker = historySpeaker(speakers, m);
         // In a group, turns from several speakers are joined, so no line may pose as a label.
         const neutral = (value: string) => (speakers ? neutralizeSpeakerLabels(value) : value);
-        const text = neutral(messageToAgentHistoryText(m));
+        const replay =
+          m.role !== "user" && m.role !== "system" && !speaker && replaysToolHistory
+            ? messageReplay(m)
+            : undefined;
+        const text = neutral(replay?.text ?? messageToAgentHistoryText(m));
         const partial = isPartialReplyClientNonce(m.clientNonce);
         const content = partial ? `${text}\n\n${PARTIAL_REPLY_NOTE}` : text;
         // Runs for someone other than the owner replay replies as everyone saw them.
-        const segments =
-          m.role === "user" || m.role === "system" || speaker || !replaysToolHistory
-            ? undefined
-            : messageToAgentHistorySegments(m)?.map((segment) =>
-                "text" in segment
-                  ? { text: neutral(segment.text) }
-                  : {
-                      steps: segment.steps.map((step) => ({
-                        ...step,
-                        ...(step.note ? { note: neutral(step.note) } : {}),
-                        ...(step.calls
-                          ? {
-                              calls: step.calls.map((call) =>
-                                call.result ? { ...call, result: neutral(call.result) } : call,
-                              ),
-                            }
-                          : {}),
-                      })),
-                    },
-              );
+        const segments = !speakers
+          ? replay?.segments
+          : replay?.segments?.map((segment) =>
+              "text" in segment
+                ? { text: neutral(segment.text) }
+                : {
+                    steps: segment.steps.map((step) => ({
+                      ...step,
+                      ...(step.note ? { note: neutral(step.note) } : {}),
+                      ...(step.calls
+                        ? {
+                            calls: step.calls.map((call) =>
+                              call.result ? { ...call, result: neutral(call.result) } : call,
+                            ),
+                          }
+                        : {}),
+                    })),
+                  },
+            );
         // The turn exactly as this bot's model was sent it, so the next request extends it. In a
         // group, what tools returned and the bot wrote may not pose as a speaker either.
-        const stored =
-          m.role === "bot" && !speaker && replaysToolHistory && !partial
-            ? messageTranscript(m)
-            : undefined;
+        const stored = m.role === "bot" && !partial ? replay?.transcript : undefined;
         const transcript =
           stored && speakers
             ? mapTurnTranscript(stored, (value, kind) =>

@@ -104,21 +104,27 @@ export function messageToAgentHistoryText(message: ReplyMessage): string {
     .join("\n\n");
 }
 
-/** A message split at its tool steps, as messageToAgentHistoryText reads it; none without steps. */
-export function messageToAgentHistorySegments(
-  message: ReplyMessage & { toolHistory?: string | null },
-): AgentHistorySegment[] | undefined {
+/** Derive all replay fields from the same quote lookup and validated tool history. */
+export function messageReplay(message: ReplyMessage & { toolHistory?: string | null }): {
+  text: string;
+  transcript: string | undefined;
+  segments: AgentHistorySegment[] | undefined;
+} {
   const context = replyContext(message, message.threadId);
-  const segments = blocksToAgentHistorySegments(
-    withToolHistory(ownBlocks(message, context?.quotes), parsedToolHistory(message.toolHistory)),
-  );
-  if (!segments.some((segment) => "steps" in segment)) return undefined;
-  return context ? [{ text: context.note }, ...segments] : segments;
-}
-
-/** The runtime's record of the turn a reply ended, when it kept one. */
-export function messageTranscript(message: { toolHistory?: string | null }): string | undefined {
-  return parsedToolHistory(message.toolHistory)?.transcript;
+  const blocks = ownBlocks(message, context?.quotes);
+  const history = parsedToolHistory(message.toolHistory);
+  const segments = blocks.some((block) => block.kind === "steps")
+    ? blocksToAgentHistorySegments(withToolHistory(blocks, history))
+    : [];
+  return {
+    text: [context?.note, blocksToAgentHistoryText(blocks)].filter(Boolean).join("\n\n"),
+    transcript: history?.transcript,
+    segments: segments.some((segment) => "steps" in segment)
+      ? context
+        ? [{ text: context.note }, ...segments]
+        : segments
+      : undefined,
+  };
 }
 
 /** A message's stored tool history, or none when it has none or it cannot be read. */
