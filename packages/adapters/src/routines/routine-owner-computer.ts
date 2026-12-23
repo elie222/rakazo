@@ -126,10 +126,16 @@ export async function routineRunUsesOwnerComputer(
           botId: routine.botId,
           userId: routine.userId,
           status: "saved",
+          OR: [
+            { memberUserId: null },
+            {
+              memberUserId: routine.userId,
+              space: { threads: { some: { id: run.threadId, memberUserId: routine.userId } } },
+            },
+          ],
         },
         select: { name: true, goal: true, playbook: true },
-        orderBy: { updatedAt: "desc" },
-        take: 20,
+        orderBy: { id: "asc" },
       });
       const matched = taught.find((skill) =>
         promptInvokesSkill(routine.prompt, skill.name || skill.goal),
