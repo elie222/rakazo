@@ -3,7 +3,7 @@ import type { StoredFileExport } from "../../../computers/stored-file-export.js"
 import { ByteReader, MAX_PART_BYTES, OWN_PARTS_FILE_BYTES } from "../../../storage/home-archive.js";
 import { PackedFiles, readPackedEntries, teamFolder } from "../../../storage/packed-files.js";
 import type { BoatCommandResult } from "./boat-command-result.js";
-import { USE_MEMORY } from "./boat-export-parts.js";
+import { memoryArchive, USE_MEMORY } from "./boat-export-parts.js";
 import type { Position } from "./boat-large-files.js";
 import {
   BUNDLE_BYTES,
@@ -42,7 +42,7 @@ export function packCommand(
     shellQuote(`${listed}.list`),
     sentParts ? shellQuote(knownPartsPath(archive)) : "''",
     shellQuote(bundlePath(archive, memory)),
-    shellQuote(largeListPath(archive)),
+    shellQuote(largeListPath(listed)),
     index,
     maxBytes,
     memory ? 0 : MIN_DISK_BUNDLE_BYTES,
@@ -87,10 +87,21 @@ def add_large(grown):
     if not grown:
         return
     with open(large, 'r+b') as out:
-        out.seek(-4, os.SEEK_END)
-        for name in grown:
-            out.write(json.dumps([base64.b64encode(name[2:]).decode(), big]).encode() + b'\n')
-        out.write(b'END\n')
+        out.seek(0, os.SEEK_END)
+        end = out.tell()
+        payload = b''.join(
+            json.dumps([base64.b64encode(name[2:]).decode(), big]).encode() + b'\n'
+            for name in grown
+        ) + b'END\n'
+        try:
+            out.seek(end - 4)
+            out.write(payload)
+            out.flush()
+        except OSError:
+            out.truncate(end)
+            out.seek(end - 4)
+            out.write(b'END\n')
+            raise
 def attempt():
     global start
     known = known_parts(known_path)
@@ -98,17 +109,18 @@ def attempt():
     if room < least:
         return ${USE_MEMORY}
     room = min(room, most)
-    began, first, sent = time.monotonic(), start, False
-    heads, body, folder, grown = bytearray(), bytearray(), None, []
+    began, first, sent, more = time.monotonic(), start, False, False
+    heads, body, folder, grown, recorded = bytearray(), bytearray(), None, [], []
     with open(target, 'wb') as out:
         def flush(end):
-            nonlocal sent, grown
+            nonlocal sent, grown, more
             global start
             digest = hashlib.sha256(body).hexdigest()
             named = is_known(digest, known)
             full = start > first and out.tell() + len(heads if named else body) > room
             if full or (sent and not named and time.monotonic() - began > 30):
                 out.write(frame.pack(b'M', start, 0, 0))
+                more = True
                 return False
             if named:
                 out.write(frame.pack(b'K', start, end, len(body)) + bytes.fromhex(digest))
@@ -118,7 +130,7 @@ def attempt():
                 out.write(body)
                 sent = True
             # Only now, since the next bundle reads an unfinished pack again.
-            add_large(grown)
+            recorded.extend(grown)
             grown, start = [], end
             heads.clear()
             body.clear()
@@ -142,7 +154,7 @@ def attempt():
             top = top if top[0] in (b'bots', b'.browser-profiles') else None
             size = len(head) + len(data)
             if body and (top != folder or len(body) + size > limit) and not flush(index):
-                return 0
+                break
             folder = top
             heads.extend(head)
             body.extend(head)
@@ -150,11 +162,11 @@ def attempt():
             # The name decides where a pack ends, so a new file only changes the packs around it.
             draw = int.from_bytes(hashlib.sha256(name).digest()[:8], 'big')
             if draw * average < size << 64 and not flush(index + 1):
-                return 0
-        if body and not flush(len(names)):
-            return 0
-        add_large(grown)
-        out.write(frame.pack(b'E', start, 0, 0))
+                break
+        if not more and (not body or flush(len(names))):
+            recorded.extend(grown)
+            out.write(frame.pack(b'E', start, 0, 0))
+    add_large(recorded)
     return 0
 finish(attempt)
 `;
@@ -221,13 +233,21 @@ export async function* readPackedWorkspace(
   },
 ) {
   const { archive, listed, workspace, sentParts, run, download } = guest;
+  const inMemory = listed.startsWith("/dev/shm/");
   const small = (index: number, memory: boolean) =>
     packCommand(archive, listed, workspace, index, { memory, sentParts });
-  yield* readSmallFiles(stored, openBundles(archive, small, run, download));
+  yield* readSmallFiles(stored, openBundles(archive, small, run, download, inMemory));
   // Read now, since a small file that grew has joined the list.
-  const paths = parseLargeList(await guest.readList(largeListPath(archive)));
+  const listPath = largeListPath(listed);
+  const paths = parseLargeList(
+    listPath.startsWith("/dev/shm/")
+      ? new Uint8Array(
+          await (await memoryArchive(listPath, (command) => run(command, false))).arrayBuffer(),
+        )
+      : await guest.readList(listPath),
+  );
   if (!paths.length) return;
   const large = (position: Position, memory: boolean) =>
-    bundleCommand(archive, workspace, position, { memory, sentParts });
-  yield* readLargeFiles(paths, stored, openBundles(archive, large, run, download));
+    bundleCommand(archive, workspace, position, { memory, sentParts, listed });
+  yield* readLargeFiles(paths, stored, openBundles(archive, large, run, download, inMemory));
 }

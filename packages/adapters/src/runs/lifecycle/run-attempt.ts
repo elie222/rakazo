@@ -42,6 +42,7 @@ import type { resolveConnectedRunModel } from "../turn/run-model.js";
 import type { TakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { takeoverContinuePlan } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
+import { passCancelledChatTurn } from "./chat-wait.js";
 import { claimRun, finishRunAttempt, renewRunLease, requeueComputerRun } from "./run-lifecycle.js";
 
 const RUN_HEARTBEAT_MS = 60_000;
@@ -91,6 +92,7 @@ export async function findContinuableRun(
     // worker's run-scoped state for it may end now; until a next touch, the
     // connector's own idle bound holds it.
     endRunConnectorState(runId);
+    if (run.status === "cancelled") await passCancelledChatTurn(deps, run);
     return;
   }
   // Prove all three admission conditions in one tenant-scoped statement.
@@ -119,7 +121,10 @@ export async function findContinuableRun(
   // Every way work reaches a bot ends here, so a deactivated account's run stops before it starts.
   if (deactivated) {
     // Nothing cancelled: the owner is back (or the run already ended), so carry on.
-    if (await cancelDeactivatedAccountRuns(deps.prisma, deps.events, run.userId, runId)) return;
+    if (await cancelDeactivatedAccountRuns(deps.prisma, deps.events, run.userId, runId)) {
+      await passCancelledChatTurn(deps, run);
+      return;
+    }
   }
   // A run that slipped in as its Space was paused stops instead of starting.
   if (deactivated ? await spacePaused(deps.prisma, run.spaceId) : paused) {
@@ -128,6 +133,7 @@ export async function findContinuableRun(
   // Recheck after racing a reactivation or unpause.
   if (!(deactivated || paused ? await membership() : member)) {
     await cancelRunOfFormerMember(deps, run);
+    await passCancelledChatTurn(deps, run);
     return;
   }
   return run;

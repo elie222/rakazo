@@ -17,7 +17,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { handoffToGroupBot } from "../../bots/group-handoff.js";
 import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { CHAT_WAIT_MS, holdRunForChat, startRunsWaitingOnChat } from "./chat-wait.js";
+import { CHAT_WAIT_MS, holdRunForChat, startNextRunWaitingOnChat } from "./chat-wait.js";
+import { findContinuableRun } from "./run-attempt.js";
 import { claimRun } from "./run-lifecycle.js";
 
 const url = process.env.DATABASE_URL;
@@ -419,7 +420,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     expect(jobs.at(-1)?.availableAt).toBeDefined();
     jobs = [];
     await system.run.update({ where: { id: working.id }, data: { status: "completed" } });
-    await startRunsWaitingOnChat(deps, working);
+    await startNextRunWaitingOnChat(deps, working);
     expect(jobs.map((job) => job.payload)).toEqual([
       expect.objectContaining({ runId: waiting!.id }),
     ]);
@@ -484,7 +485,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       });
       jobs = [];
       await system.run.update({ where: { id: working.id }, data: { status: "completed" } });
-      await startRunsWaitingOnChat(deps, working);
+      await startNextRunWaitingOnChat(deps, working);
       expect(jobs.map((job) => job.payload)).toEqual([
         expect.objectContaining({ runId: waiting.id }),
       ]);
@@ -512,7 +513,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     expect(await claimRun(deps, waiting, "worker-2")).toBeUndefined();
 
     await system.run.update({ where: { id: working.id }, data: { status: "completed" } });
-    await startRunsWaitingOnChat(deps, working);
+    await startNextRunWaitingOnChat(deps, working);
     await holdRunForChat(deps, waiting);
 
     expect(jobs.map((job) => [job.payload, job.availableAt])).toEqual([
@@ -544,6 +545,65 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     expect(await claimRun(deps, second!, "worker-2")).toBeUndefined();
     expect(await claimRun(deps, first!, "worker-2")).toBeDefined();
     expect(await claimRun(deps, third!, "worker-2")).toBeUndefined();
+  });
+
+  it.each(["before load", "before claim", "former member"])(
+    "passes the turn on when the selected run is cancelled (%s)",
+    async (when) => {
+      const first = await createRun({
+        trigger: "routine",
+        status: "queued",
+        userId: when === "former member" ? `${identity.userId}-other` : identity.userId,
+      });
+      const next = await createRun({ trigger: "bot_message", status: "queued" });
+      await system.run.update({
+        where: { id: next.id },
+        data: { wakeAt: new Date(Date.now() + CHAT_WAIT_MS) },
+      });
+      if (when !== "former member") {
+        await system.run.update({ where: { id: first.id }, data: { status: "cancelled" } });
+      }
+      if (when === "before claim") {
+        expect(await claimRun(deps, first, "worker")).toBeUndefined();
+        await holdRunForChat(deps, first);
+      } else {
+        expect(await findContinuableRun(deps, vi.fn(), first.id)).toBeUndefined();
+      }
+      expect(jobs.map((job) => [job.payload, job.availableAt])).toEqual([
+        [expect.objectContaining({ runId: next.id }), undefined],
+      ]);
+    },
+  );
+
+  it("wakes only the oldest waiting run each time the chat frees", async () => {
+    const working = await createRun({ trigger: "user", status: "running", startedAt: new Date() });
+    const waiting = [];
+    for (const ageMs of [3_000, 2_000, 1_000]) {
+      const run = await createRun({
+        trigger: "bot_message",
+        status: "queued",
+        createdAt: new Date(Date.now() - ageMs),
+      });
+      await system.run.update({
+        where: { id: run.id },
+        data: { wakeAt: new Date(Date.now() + CHAT_WAIT_MS) },
+      });
+      waiting.push(run);
+    }
+
+    let ending = working;
+    for (const next of waiting) {
+      jobs = [];
+      await system.run.update({ where: { id: ending.id }, data: { status: "completed" } });
+      await startNextRunWaitingOnChat(deps, ending);
+      expect(jobs.map((job) => [job.payload, job.availableAt])).toEqual([
+        [expect.objectContaining({ runId: next.id }), undefined],
+      ]);
+      // The job publisher makes the woken run due; this double does not.
+      await system.run.update({ where: { id: next.id }, data: { wakeAt: null } });
+      expect(await claimRun(deps, next, "worker-2")).toBeDefined();
+      ending = next;
+    }
   });
 
   it("keeps another bot's message waiting for a turn of its own instead of handing it over", async () => {
@@ -582,7 +642,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       data: { wakeAt: new Date(Date.now() + 60_000) },
     });
 
-    await startRunsWaitingOnChat(deps, working);
+    await startNextRunWaitingOnChat(deps, working);
 
     expect(jobs).toEqual([]);
   });

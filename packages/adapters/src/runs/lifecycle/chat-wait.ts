@@ -129,8 +129,9 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
   // run was loaded.
   const current = await deps.prisma.run.findUnique({
     where: { id: run.id },
-    select: { routine: { select: { inChat: true } } },
+    select: { status: true, routine: { select: { inChat: true } } },
   });
+  if (current?.status === "cancelled") return passCancelledChatTurn(deps, run);
   if (current?.routine && !current.routine.inChat) return;
   const now = new Date();
   // Not due yet: its wake comes back here.
@@ -174,7 +175,7 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
       return;
     }
   }
-  // The run ending first starts this one sooner; see startRunsWaitingOnChat.
+  // The run ending first starts this one sooner; see startNextRunWaitingOnChat.
   await wakeRun(deps.jobs, run.id, {
     at: now < waitEnds ? waitEnds : new Date(now.getTime() + CHAT_WAIT_MS),
   });
@@ -182,12 +183,21 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
   if (!(await chatBusy())) await wakeRun(deps.jobs, run.id);
 }
 
-/** A run stopped working on its chat: runs waiting on it may start now. */
-export async function startRunsWaitingOnChat(
+/** A waiter cancelled before claim never reaches finishRunAttempt to wake its successor. */
+export async function passCancelledChatTurn(deps: ExecutorDeps, run: ChatWaitingRun) {
+  if (!isWaitingForFirstChatTurn(run)) return;
+  await bestEffort("start next run after cancellation", startNextRunWaitingOnChat(deps, run));
+}
+
+/**
+ * A run stopped working on its chat: the oldest run waiting on it may start now. Waiting runs start
+ * one at a time, so the rest stay asleep until that one ends or their own wait is over.
+ */
+export async function startNextRunWaitingOnChat(
   deps: ExecutorDeps,
   run: { id: string; botId: string; threadId: string },
 ): Promise<void> {
-  const waiting = await deps.prisma.run.findMany({
+  const next = await deps.prisma.run.findFirst({
     where: {
       id: { not: run.id },
       threadId: run.threadId,
@@ -213,5 +223,5 @@ export async function startRunsWaitingOnChat(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
   });
-  for (const { id } of waiting) await wakeRun(deps.jobs, id);
+  if (next) await wakeRun(deps.jobs, next.id);
 }

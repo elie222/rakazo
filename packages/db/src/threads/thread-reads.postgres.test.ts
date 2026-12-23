@@ -5,7 +5,7 @@ import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
 import { leaveSpace } from "../spaces/space-members.js";
-import { createThreadMessage } from "./messages.js";
+import { createThreadMessage, createThreadMessageInTransaction } from "./messages.js";
 import {
   clearThreadReads,
   markThreadReadFor,
@@ -248,6 +248,30 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: sent.seq });
     expect(await unread(ada)).toBe(true);
     await expect(asSystem(prisma).threadRead.count({ where: { userId: otto } })).resolves.toBe(0);
+  });
+
+  it("advances the sender and marks the other member unread on a reserved turn", async () => {
+    await as(ada, () => markThreadReadFor(prisma, reader(ada)));
+    await post(ada, { role: "bot", text: "Shall I check?" });
+    await as(ada, () => markThreadReadFor(prisma, reader(ada)));
+    const sent = await as(bea, () =>
+      prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+        return createThreadMessageInTransaction(
+          tx,
+          {
+            threadId,
+            role: "user",
+            authorUserId: bea,
+            blocks: [{ kind: "text", text: "Please check" }],
+          },
+          { reserveSourceRun: true },
+        );
+      }),
+    );
+    expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: sent.seq });
+    expect(await unread(ada)).toBe(true);
+    expect(await stateOf(otto)).toBeNull();
   });
 
   it("waits for a Mark as Unread from another tab instead of overwriting it", async () => {
