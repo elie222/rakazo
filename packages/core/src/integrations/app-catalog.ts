@@ -29,7 +29,8 @@ export { customMcpServerInput, deriveMcpSlug } from "./mcp.js";
 export type { McpServerAccess, RemoteMcpServerEdit } from "./mcp-server-update.js";
 export {
   mcpAdvancedInUse,
-  mcpHeaderEditValid,
+  mcpHeaderRows,
+  mcpHeaderRowsValid,
   mcpOAuthClientInput,
   mcpServerHeaders,
   mcpToolAccess,

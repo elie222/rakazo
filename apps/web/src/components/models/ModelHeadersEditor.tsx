@@ -9,11 +9,15 @@ export function ModelHeadersEditor({
   savedNames = [],
   onChange,
   disabled,
+  maxRows = 8,
+  maxValueLength = 1024,
 }: {
   rows: ModelHeaderRow[] | null;
   savedNames?: string[];
   onChange: (rows: ModelHeaderRow[]) => void;
   disabled?: boolean;
+  maxRows?: number;
+  maxValueLength?: number;
 }) {
   const { t } = useLingui();
   const visible = rows ?? savedNames.map((name) => ({ name, value: "" }));
@@ -49,7 +53,7 @@ export function ModelHeadersEditor({
             placeholder={savedNames.includes(row.name) ? "••••••••" : undefined}
             value={row.value}
             autoComplete="new-password"
-            maxLength={1024}
+            maxLength={maxValueLength}
             onChange={(event) =>
               onChange(
                 visible.map((entry, i) =>
@@ -74,7 +78,7 @@ export function ModelHeadersEditor({
         type="button"
         variant="secondary"
         size="sm"
-        disabled={visible.length >= 8}
+        disabled={visible.length >= maxRows}
         onClick={() => onChange([...visible, { name: "", value: "" }])}
       >
         <Trans>Add header</Trans>

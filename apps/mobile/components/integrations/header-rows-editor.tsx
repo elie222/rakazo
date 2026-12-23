@@ -5,20 +5,22 @@ import { useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
 
-const MAX_HEADER_ROWS = 8;
-
 /** Name and secret value pairs; the title appears only once there is a row to label. */
 export function HeaderRowsEditor({
   rows,
   onChange,
   disabled,
   savedValuePlaceholder,
+  maxRows = 8,
+  maxValueLength = 1024,
 }: {
   rows: ModelHeaderRow[];
   onChange: (rows: ModelHeaderRow[]) => void;
   disabled: boolean;
   /** True for a row whose saved value is kept unless a new one is typed. */
   savedValuePlaceholder?: (row: ModelHeaderRow) => boolean;
+  maxRows?: number;
+  maxValueLength?: number;
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -51,7 +53,7 @@ export function HeaderRowsEditor({
             textContentType="none"
             secureTextEntry
             editable={!disabled}
-            maxLength={1024}
+            maxLength={maxValueLength}
             value={row.value}
             onChangeText={(value) =>
               onChange(rows.map((entry, i) => (i === index ? { ...entry, value } : entry)))
@@ -74,8 +76,8 @@ export function HeaderRowsEditor({
           accessibilityLabel={t`Add header`}
           tinted
           leading={<NativeSymbol ios="plus" android="add" color={tokens.link} />}
-          disabled={disabled || rows.length >= MAX_HEADER_ROWS}
-          dimmed={disabled || rows.length >= MAX_HEADER_ROWS}
+          disabled={disabled || rows.length >= maxRows}
+          dimmed={disabled || rows.length >= maxRows}
           onPress={() => onChange([...rows, { name: "", value: "" }])}
         />
       </SettingsGroup>

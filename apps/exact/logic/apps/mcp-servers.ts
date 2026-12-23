@@ -3,7 +3,8 @@ import { McpStdioFilesSchema, mcpServerConnection } from "@rakazo/contracts";
 import type { McpServerAccess } from "@rakazo/core/app-catalog";
 import {
   deriveMcpSlug,
-  mcpHeaderEditValid,
+  mcpHeaderRows,
+  mcpHeaderRowsValid,
   mcpOAuthClientInput,
   mcpServerHeaders,
   sameMcpServerAccess,
@@ -119,13 +120,17 @@ function configOf(draft: Draft, editing: McpServer | null): McpServerConfigInput
   const endpoint = draft.endpoint.trim();
   if (!endpoint.startsWith("https://")) throw new Refusal("Use an HTTPS address.");
   const storedKeys = editing?.headerKeys ?? [];
-  if (!mcpHeaderEditValid(storedKeys, draft.headerName, draft.headerValue))
+  // This form edits the first header; the others keep what is stored.
+  const headers = mcpHeaderRows(storedKeys.slice(1));
+  if (storedKeys.length || draft.headerValue.trim())
+    headers.unshift({ name: draft.headerName, value: draft.headerValue });
+  if (!mcpHeaderRowsValid(headers, storedKeys))
     throw new Refusal("Enter a value for the renamed header.");
   return {
     ...base,
     transport: draft.transport === "sse" ? "sse" : "streamable_http",
     endpoint,
-    headers: mcpServerHeaders({ storedKeys, name: draft.headerName, value: draft.headerValue }),
+    headers: mcpServerHeaders(headers),
     oauthClient: client,
   };
 }
