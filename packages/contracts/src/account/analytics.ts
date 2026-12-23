@@ -86,6 +86,11 @@ export const VoiceTiming = z
   })
   .strict();
 export type VoiceTiming = z.infer<typeof VoiceTiming>;
+export const DesktopCheckoutInput = z
+  .object({
+    step: z.enum(["created", "opened", "failed", "unconfirmed", "reopened", "copied", "returned"]),
+  })
+  .strict();
 export const AnalyticsVoiceTimingInput = VoiceTiming.extend({ surface: AnalyticsSurface });
 
 export const AnalyticsScreenInput = z
@@ -285,6 +290,7 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   z.object({ name: z.literal("trial_model_picker_assigned") }).strict(),
   z.object({ name: z.literal("signed_in") }).strict(),
   z.object({ name: DesktopSsoEvent }).strict(),
+  DesktopCheckoutInput.extend({ name: z.literal("desktop_checkout") }),
   AnalyticsVoiceTimingInput.extend({ name: z.literal("voice_timing") }),
   z.object({ name: z.literal("screen_viewed"), ...AnalyticsScreenInput.shape }).strict(),
   z.object({ name: z.literal("product_changelog"), ...AnalyticsChangelogInput.shape }).strict(),
