@@ -12,12 +12,20 @@ final class FakeSocket: WatchCallSocket {
   var closedWith: Int?
   let returning: Bool
   private(set) var sent: [String] = []
+  /// What arrives while the server counts audio as in live-voice-device.ts: 256 KB, and 128 KB/s.
+  private(set) var refused = 0
+  var clock: () -> Double = { 0 }
+  private var budget = 256.0 * 1024
+  private var budgetAt = 0.0
 
   init(returning: Bool) { self.returning = returning }
 
   func send(_ text: String) {
     let message = try! JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any]
-    let details = ["token", "seq", "payload", "received"].compactMap { message[$0].map { "\($0)" } }
+    let details = ["token", "seq", "payload", "received", "ms", "lateMs"].compactMap { message[$0].map { "\($0)" } }
+    budget = min(256 * 1024, budget + (clock() - budgetAt) * 128 * 1024)
+    budgetAt = clock()
+    if Double(text.utf8.count) > budget { refused += 1 } else { budget -= Double(text.utf8.count) }
     sent.append(([message["type"] as! String] + details).joined(separator: " "))
   }
   func close(code: Int) {
@@ -67,6 +75,7 @@ final class Call: WatchCallLinkHost {
 
   func linkOpens(returning: Bool) -> WatchCallSocket {
     sockets.append(FakeSocket(returning: returning))
+    newest.clock = { [unowned self] in now }
     return newest
   }
   func linkReceived(_ message: WatchCallLink.Message) { events.append(message.type) }
@@ -102,6 +111,17 @@ do {
   back.fail()
   call.newest.open()
   expect(call.newest.sent, ["return t 7", "audio 4 d", "audio 5 e", "alive 7"])
+}
+
+// Reports a gap the caller heard, but not over a connection that is being taken back.
+do {
+  let call = Call.ready()
+  call.link.reportGap(ms: 180, lateMs: 30)
+  expect(call.newest.sent, ["gap 180 30"])
+  call.newest.fail()
+  call.newest.open()
+  call.link.reportGap(ms: 90, lateMs: 90)
+  expect(call.newest.sent, ["return t 0", "alive 0"])
 }
 
 // Notices a silent connection in two seconds, and no sooner on a slow one.
@@ -184,4 +204,116 @@ do {
   call.pass(5)
   expect(call.events, ["lost 401"])
   expect(call.sockets.count, 1)
+}
+
+/// A tenth of a second of quiet audio, told apart by its number.
+func speech(_ number: Int) -> String {
+  let name = "\(number)"
+  return name + String(repeating: "/", count: 6_400 - name.count)
+}
+
+func backlog(_ numbers: ClosedRange<Int>) -> WatchCallBacklog {
+  var backlog = WatchCallBacklog()
+  for number in numbers { _ = backlog.keep(speech(number)) }
+  return backlog
+}
+
+/// The numbers of the audio that went out, checked to be sent as those same chunks.
+@MainActor
+func spoken(_ socket: FakeSocket, numbered: Bool = true) -> [Int] {
+  socket.sent.filter { $0.hasPrefix("audio ") }.map { message in
+    let parts = message.split(separator: " ")
+    let said = Int(parts.last!.prefix { $0 != "/" })!
+    if numbered { expect(Int(parts[1])!, said) }
+    return said
+  }
+}
+
+// Sends what was said before the call was ready first, then goes on live, without the server
+// refusing any of it. A server that cannot hold a call confirms nothing.
+for resumable in [true, false] {
+  let call = resumable ? Call.ready() : Call()
+  if !resumable {
+    call.newest.open()
+    call.newest.receive(#"{"type":"ready","callId":"c","provider":"p"}"#)
+  }
+  call.link.sendBacklog(backlog(1...100))
+  var said = 100
+  for tenth in 1...200 {
+    call.now += 0.1
+    call.link.beat()
+    said += 1
+    call.link.sendAudio(speech(said))
+    if resumable, tenth % 5 == 0 {
+      let received = spoken(call.newest).last ?? 0
+      call.newest.receive(#"{"type":"alive","received":\#(received)}"#)
+    }
+  }
+  expect(spoken(call.newest, numbered: resumable), Array(1...300))
+  expect(call.newest.refused, 0)
+}
+
+// Holds the backlog back while the server confirms nothing, as on a slow connection.
+do {
+  let call = Call.ready()
+  call.link.sendBacklog(backlog(1...100))
+  call.pass(1.5)
+  expect(spoken(call.newest), Array(1...19))
+}
+
+// Takes a call back that broke off in the middle of the backlog.
+do {
+  let call = Call.ready()
+  call.link.sendBacklog(backlog(1...100))
+  call.link.sendAudio(speech(101))
+  call.newest.receive(#"{"type":"alive","received":10}"#)
+  call.newest.fail()
+  call.link.sendAudio(speech(102))
+  call.newest.open()
+  expect(spoken(call.newest), Array(11...102))
+  call.newest.receive(#"{"type":"returned","received":102}"#)
+  call.link.sendAudio(speech(103))
+  expect(spoken(call.newest), Array(11...103))
+}
+
+// Sends nothing more of the backlog once the caller hangs up.
+do {
+  let call = Call.ready()
+  call.link.sendBacklog(backlog(1...100))
+  let socket = call.newest
+  let sent = socket.sent.count
+  call.link.end()
+  call.pass(2)
+  expect(Array(socket.sent.dropFirst(sent)), ["end"])
+}
+
+// Gives up a call that falls half a minute behind, rather than lose words without a sign.
+do {
+  let call = Call.ready()
+  call.link.sendBacklog(backlog(1...300))
+  for number in 301...319 { call.link.sendAudio(speech(number)) }
+  expect(call.events, [])
+  call.link.sendAudio(speech(320))
+  expect(call.events, ["lost"])
+}
+
+// Keeps half a minute and says when there is no room for more.
+do {
+  var full = backlog(1...300)
+  expect(full.keep(speech(301)), false)
+  expect(full.payloads.count, 300)
+  expect(full.takeFirst(), speech(1))
+  expect(full.keep(speech(301)), true)
+}
+
+// Knows another sign-in than the one the caller began to speak for.
+do {
+  // The iPhone switched accounts before the access came: it is for the new one.
+  var known = WatchCallOwner("a")
+  expect(known.matches("b"), false)
+  expect(known.matches("a"), true)
+  // The watch was just opened, and heard of the switch before the saved access was read.
+  var unknown = WatchCallOwner(nil)
+  expect(unknown.matches("b"), true)
+  expect(unknown.matches("a"), false)
 }

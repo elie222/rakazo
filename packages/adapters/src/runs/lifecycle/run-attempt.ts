@@ -42,6 +42,7 @@ import type { resolveConnectedRunModel } from "../turn/run-model.js";
 import type { TakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { takeoverContinuePlan } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
+import { passCancelledChatTurn } from "./chat-wait.js";
 import { claimRun, finishRunAttempt, renewRunLease, requeueComputerRun } from "./run-lifecycle.js";
 
 const RUN_HEARTBEAT_MS = 60_000;
@@ -66,16 +67,35 @@ export async function findContinuableRun(
   // A stopping process must not claim work it cannot finish. The row stays
   // queued or expired for a worker that is still running.
   if (deps.stoppingSignal?.aborted || deps.shutdownSignal?.aborted) return;
-  const run = await deps.prisma.run.findUnique({
-    where: { id: runId },
-    include: {
-      sourceMessage: { select: { createdAt: true } },
-      routine: {
-        select: { name: true, inChat: true, rememberItems: true, computerPromptHash: true },
-      },
-    },
-  });
-  if (!run) return;
+  const row = await deps.prisma.run.findUnique({ where: { id: runId } });
+  if (!row) return;
+  // Prisma loads included relations serially, even for a null routine id.
+  // The timestamp and routine are independent of the initial admission check.
+  const [sourceMessage, routine, eligible] = await Promise.all([
+    row.sourceMessageId
+      ? deps.prisma.message.findUnique({
+          where: { id: row.sourceMessageId },
+          select: { createdAt: true },
+        })
+      : null,
+    row.routineId
+      ? deps.prisma.routine.findUnique({
+          where: { id: row.routineId },
+          select: { name: true, inChat: true, rememberItems: true, computerPromptHash: true },
+        })
+      : null,
+    row.trigger === "user" && row.status === "queued" && row.leaseFence === 0
+      ? deps.prisma.spaceMember.findUnique({
+          where: {
+            spaceId_userId: { spaceId: row.spaceId, userId: row.userId },
+            space: { pausedAt: null },
+            member: { user: { deactivatedAt: null } },
+          },
+          select: { id: true },
+        })
+      : null,
+  ]);
+  const run = { ...row, sourceMessage, routine };
   // Logs and security events raised by this run's tools name its account and space.
   enrichLogContext({
     "run.id": runId,
@@ -91,8 +111,11 @@ export async function findContinuableRun(
     // worker's run-scoped state for it may end now; until a next touch, the
     // connector's own idle bound holds it.
     endRunConnectorState(runId);
+    if (run.status === "cancelled") await passCancelledChatTurn(deps, run);
     return;
   }
+  // A miss still needs the individual checks and the cancellation locks below.
+  if (eligible) return run;
   const membership = () =>
     deps.prisma.spaceMember.findUnique({
       where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
@@ -106,7 +129,10 @@ export async function findContinuableRun(
   // Every way work reaches a bot ends here, so a deactivated account's run stops before it starts.
   if (deactivated) {
     // Nothing cancelled: the owner is back (or the run already ended), so carry on.
-    if (await cancelDeactivatedAccountRuns(deps.prisma, deps.events, run.userId, runId)) return;
+    if (await cancelDeactivatedAccountRuns(deps.prisma, deps.events, run.userId, runId)) {
+      await passCancelledChatTurn(deps, run);
+      return;
+    }
   }
   // A run that slipped in as its Space was paused stops instead of starting.
   if (deactivated ? await spacePaused(deps.prisma, run.spaceId) : paused) {
@@ -115,6 +141,7 @@ export async function findContinuableRun(
   // Recheck after racing a reactivation or unpause.
   if (!(deactivated || paused ? await membership() : member)) {
     await cancelRunOfFormerMember(deps, run);
+    await passCancelledChatTurn(deps, run);
     return;
   }
   return run;

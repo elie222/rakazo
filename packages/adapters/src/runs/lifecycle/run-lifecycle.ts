@@ -57,7 +57,7 @@ import { wakeRun } from "../wakeups/wake-run.js";
 import {
   claimWaitsForChat,
   isWaitingForFirstChatTurn,
-  startRunsWaitingOnChat,
+  startNextRunWaitingOnChat,
 } from "./chat-wait.js";
 import { notifyRun } from "./run-notifications.js";
 import { RunOriginUnauthorizedError } from "./run-origin.js";
@@ -536,6 +536,12 @@ export async function claimRun(
   const fence = nextFence(run.leaseFence);
   // A Space being deleted starts nothing; its runs wait for the deletion to end or be called
   // off. Lock in Space, thread, run order.
+  const firstChat =
+    run.status === "queued" &&
+    run.trigger === "user" &&
+    run.leaseFence === 0 &&
+    run.checkpoint === null &&
+    run.startedAt === null;
   const waitsForChat = isWaitingForFirstChatTurn(run);
   const leaseRun = () =>
     deps.prisma.$transaction(
@@ -563,7 +569,10 @@ export async function claimRun(
             ],
           },
           data: {
-            status: "leased",
+            // A fresh chat has no interrupted attempt to retire. Publish its lease
+            // and running state atomically under the original claim predicate.
+            status: firstChat ? "running" : "leased",
+            ...(firstChat ? { computerUseStartedAt: null } : {}),
             leaseOwner: workerId,
             leaseFence: fence,
             leaseExpiresAt: new Date(Date.now() + 5 * 60_000),
@@ -597,6 +606,7 @@ export async function claimRun(
           select: { startedAt: true, lateSince: true },
         });
   assertTransition("leased", "running");
+  if (firstChat) return { fence, current };
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,
@@ -809,7 +819,7 @@ export async function finishRunAttempt(
     }
   }
   if (!deps.shutdownSignal?.aborted && !lease.handedBack) {
-    await bestEffort("start runs waiting on the chat", startRunsWaitingOnChat(deps, run));
+    await bestEffort("start next run waiting on the chat", startNextRunWaitingOnChat(deps, run));
   }
   if (deps.shutdownSignal?.aborted) {
     // A renewal still in flight must not treat this release as a lost lease.

@@ -10,7 +10,7 @@ function context(commands: Record<string, MacHelperAnswer>) {
     async (command: string): Promise<MacHelperAnswer> =>
       commands[command] ?? { ok: false, error: "failed" },
   );
-  return { helper, confirm: vi.fn(async () => true) } satisfies MacAppContext;
+  return { helper } satisfies MacAppContext;
 }
 
 async function run(ctx: MacAppContext) {
@@ -19,10 +19,9 @@ async function run(ctx: MacAppContext) {
 }
 
 describe("locationHandler", () => {
-  it("reports Location Services refused as denied without asking the person", async () => {
+  it("reports Location Services refused as denied", async () => {
     const ctx = context({ access: { ok: false, error: "denied" } });
     expect(await run(ctx)).toEqual({ status: "denied" });
-    expect(ctx.confirm).not.toHaveBeenCalled();
   });
 
   it("answers unavailable rather than share a fix from earlier", async () => {

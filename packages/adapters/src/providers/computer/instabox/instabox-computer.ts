@@ -14,6 +14,7 @@ export const instaboxComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    refNamesLatestDisk: true,
     sizedUsage: true,
     remoteDiskMount: "in-guest",
   },

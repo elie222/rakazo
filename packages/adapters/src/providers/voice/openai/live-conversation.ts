@@ -1,4 +1,6 @@
 import type { RealtimeVoiceSessionRequest } from "@rakazo/adapter-kit";
+import { LIVE_VOICE_LONGEST_PAUSE_MS } from "@rakazo/contracts/voice-live";
+import { pcmMs } from "../../../voice/pcm-duration.js";
 import { isLoud } from "../../../voice/pcm-loudness.js";
 import { hasWords, LiveTranscript } from "./live-transcript.js";
 
@@ -46,8 +48,11 @@ export class LiveConversation {
   private closing: Promise<void> | undefined;
   private endedBecause: string | undefined;
   private refused = false;
-  private lastLoudAt = Number.NEGATIVE_INFINITY;
+  /** Quiet since the last loud chunk, by its own length: a chunk that is late is no silence. */
+  private quietMs = Number.POSITIVE_INFINITY;
   private heldQuiet: Buffer | undefined;
+  /** Before the first words of a session, nobody here knows how long the caller heard nothing. */
+  private leftOutMs = Number.POSITIVE_INFINITY;
   /** Delegations waiting for the words that caused them to finish arriving. */
   private waiting: { callId: string; timer: ReturnType<typeof setTimeout> }[] = [];
   private lastWordAt = Number.NEGATIVE_INFINITY;
@@ -82,15 +87,22 @@ export class LiveConversation {
   /** The model's next chunk of PCM16; the silence between its sentences is left out. */
   play(pcm: Buffer): void {
     if (this.closing) return;
-    const now = Date.now();
     if (isLoud(pcm)) {
       // The chunk before the first loud one holds the soft start of the word.
-      if (this.heldQuiet) this.emitAudio(this.heldQuiet);
-      this.lastLoudAt = now;
+      if (this.heldQuiet) {
+        const pauseMs = Math.min(Math.round(this.leftOutMs), LIVE_VOICE_LONGEST_PAUSE_MS);
+        this.emitAudio(this.heldQuiet, pauseMs);
+      }
+      this.leftOutMs = 0;
+      this.quietMs = 0;
       this.transcript.agentAudible();
-    } else if (now - this.lastLoudAt > HANGOVER_MS) {
-      this.heldQuiet = pcm;
-      return;
+    } else {
+      this.quietMs += pcmMs(pcm);
+      if (this.quietMs > HANGOVER_MS) {
+        if (this.heldQuiet) this.leftOutMs += pcmMs(this.heldQuiet);
+        this.heldQuiet = pcm;
+        return;
+      }
     }
     this.heldQuiet = undefined;
     this.emitAudio(pcm);
@@ -165,8 +177,12 @@ export class LiveConversation {
     return this.closing;
   }
 
-  private emitAudio(pcm: Buffer): void {
-    this.onEvent({ type: "audio", payload: pcm.toString("base64") });
+  private emitAudio(pcm: Buffer, pauseMs?: number): void {
+    this.onEvent({
+      type: "audio",
+      payload: pcm.toString("base64"),
+      ...(pauseMs === undefined ? {} : { pauseMs }),
+    });
   }
 
   private readonly releaseDelegations = () => {

@@ -279,6 +279,8 @@ export interface AgentRunRequest {
   resumeFromCheckpoint?: string;
   /** Opaque runtime transcript, persisted only on the server. */
   turnCheckpoint?: string;
+  /** Offer a checklist scoped to this run. */
+  checklist?: boolean;
   /** Cheap per-call capture; serialize only when persisting that call’s human pause. */
   onCheckpoint?: (capture: () => string, executionId: string) => Promise<void>;
   /**
@@ -465,6 +467,7 @@ export type AgentRuntimeEvent =
       text: string;
       detail?: string;
       detailMarkdown?: true;
+      multiple?: true;
       actions?: Array<{ id: string; label: string }>;
     }
   | { type: "takeover"; reason: string; executionId?: string }

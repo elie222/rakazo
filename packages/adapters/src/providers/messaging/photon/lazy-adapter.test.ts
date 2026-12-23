@@ -22,6 +22,13 @@ const fake = vi.hoisted(() => ({
     threadId: "imessage:any;-;+15550001111",
     raw: {},
   })),
+  resolveSpace: vi.fn(async () => ({
+    getMembers: async () => [
+      { id: "+15550001111", address: "+15550001111" },
+      { id: "+15550003333", address: "+15550003333" },
+    ],
+    getDisplayName: async () => "Family",
+  })),
 }));
 
 vi.mock("@photon-ai/chat-adapter-imessage", () => ({
@@ -34,6 +41,7 @@ vi.mock("@photon-ai/chat-adapter-imessage", () => ({
       userName: "imessage",
       initialize: fake.initialize,
       postMessage: fake.postMessage,
+      resolveSpace: fake.resolveSpace,
       startGatewayListener: async (
         options: WebhookOptions,
         durationMs: number,
@@ -207,6 +215,20 @@ describe("LazyPhotonAdapter", () => {
     expect(adapter.isDM("imessage:any;-;+15550001111")).toBe(true);
     expect(adapter.isDM("imessage:any;+;chat123~+15550002222")).toBe(false);
     expect(fake.created).toEqual([]);
+  });
+
+  it("fetches group participants and display name for group threads, skipping DMs", async () => {
+    const adapter = new LazyPhotonAdapter({ ...credentials, pollInboundMessages: false });
+    expect(await adapter.fetchGroupInfo("imessage:any;-;+15550001111")).toBeNull();
+    expect(fake.created).toEqual([]);
+
+    const info = await adapter.fetchGroupInfo("imessage:any;+;chat123~+15550002222");
+    expect(info).toMatchObject({
+      channelName: "Family",
+      participants: ["+15550001111", "+15550003333"],
+    });
+    expect(info?.rosterAt).toBeInstanceOf(Date);
+    expect(fake.resolveSpace).toHaveBeenCalledWith("imessage:any;+;chat123~+15550002222");
   });
 });
 

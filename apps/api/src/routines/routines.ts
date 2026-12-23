@@ -16,8 +16,12 @@ import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
 import {
   botAllowsUserComputer,
   canonicalPiProviderId,
+  legacyRoutineFromSubscriptions,
+  mergeSubscriptionsWithLegacy,
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
+  RoutineSubscriptionsSchema,
+  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import type { SkillRecord } from "@rakazo/core";
 import {
@@ -68,12 +72,31 @@ export function routineNextRunAt(input: CreateRoutineInput): Date | null {
   return nextRunAt;
 }
 
+export function resolveCreateRoutineEvents(input: CreateRoutineInput) {
+  if (input.subscriptions !== undefined) {
+    const legacy = legacyRoutineFromSubscriptions(input.subscriptions, input.eventFilters.watch);
+    return {
+      subscriptions: input.subscriptions,
+      ...legacy,
+    };
+  }
+  return {
+    subscriptions: subscriptionsFromLegacyRoutine(input),
+    webhookEnabled: input.webhookEnabled,
+    githubEnabled: input.githubEnabled,
+    messageProvider: input.messageProvider,
+    emailSenders: input.emailSenders,
+    eventFilters: input.eventFilters,
+  };
+}
+
 export function routineRowData(
   actor: Actor,
   input: CreateRoutineInput,
   nextRunAt: Date | null,
   privateBot = false,
 ) {
+  const events = resolveCreateRoutineEvents(input);
   return {
     spaceId: actor.spaceId,
     botId: input.botId,
@@ -89,11 +112,13 @@ export function routineRowData(
     sendToMessagingApp: input.sendToMessagingApp,
     rememberItems: input.rememberItems,
     active: input.active,
-    webhookEnabled: input.webhookEnabled,
-    githubEnabled: input.githubEnabled,
-    messageProvider: input.messageProvider,
-    emailSenders: input.emailSenders,
-    eventFilters: input.eventFilters as Prisma.InputJsonValue,
+    // compat-shim(after v0.41.0): dual-write canonical subscriptions alongside legacy columns.
+    subscriptions: events.subscriptions as Prisma.InputJsonValue,
+    webhookEnabled: events.webhookEnabled,
+    githubEnabled: events.githubEnabled,
+    messageProvider: events.messageProvider,
+    emailSenders: events.emailSenders,
+    eventFilters: events.eventFilters as Prisma.InputJsonValue,
     modelProvider: input.modelProvider,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
@@ -132,6 +157,7 @@ export function mapRoutine(row: {
   messageProvider: string | null;
   emailSenders: string | null;
   eventFilters: unknown;
+  subscriptions?: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -142,6 +168,26 @@ export function mapRoutine(row: {
   endsAt: Date | null;
   createdAt: Date;
 }): Routine {
+  const emailSenders = RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null;
+  const eventFilters = readJsonColumn(
+    RoutineEventFiltersSchema,
+    row.eventFilters,
+    { table: "routines", column: "eventFilters", id: row.id },
+    { fallback: {} },
+  );
+  const storedSubscriptions =
+    row.subscriptions !== undefined
+      ? (RoutineSubscriptionsSchema.safeParse(row.subscriptions).data ?? [])
+      : [];
+  // compat-shim(after v0.41.0): derive legacy kinds from legacy columns during mixed deploys while
+  // preserving canonical `kind: "event"` subscriptions from `row.subscriptions`.
+  const subscriptions = mergeSubscriptionsWithLegacy(storedSubscriptions, {
+    webhookEnabled: row.webhookEnabled,
+    githubEnabled: row.githubEnabled,
+    messageProvider: row.messageProvider,
+    emailSenders,
+    eventFilters,
+  });
   return {
     id: row.id,
     botId: row.botId,
@@ -157,13 +203,9 @@ export function mapRoutine(row: {
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
-    emailSenders: RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null,
-    eventFilters: readJsonColumn(
-      RoutineEventFiltersSchema,
-      row.eventFilters,
-      { table: "routines", column: "eventFilters", id: row.id },
-      { fallback: {} },
-    ),
+    emailSenders,
+    eventFilters,
+    subscriptions,
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
     modelId: row.modelId ?? null,
     thinkingLevel: (row.thinkingLevel as Routine["thinkingLevel"]) ?? null,

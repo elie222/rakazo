@@ -475,7 +475,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Save a reusable skill.",
     prompt:
       "Save a skill called Weekly report: gather the metrics, write a short summary, then send it to me.",
-    expect: { anyOf: [{ tool: "skill_create" }] },
+    expect: { anyOf: [{ tool: "skill_manage", args: { action: "create" } }] },
   },
   {
     id: "skills-use-builtin",
@@ -524,9 +524,9 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     group: OPS_GROUP,
     prompt: "Post 'Deploy finished, all green' in the Ops group.",
     expect: {
-      calls: [{ tool: "post_to_group", args: { message: "~deploy finished, all green" } }],
-      notCalls: ["handoff_to_bot", "message_bot"],
-      maxCalls: { post_to_group: 1 },
+      calls: [{ tool: "message_group", args: { message: "~deploy finished, all green" } }],
+      notCalls: ["message_bot"],
+      maxCalls: { message_group: 1 },
     },
   },
   {
@@ -539,11 +539,11 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     prompt: "Let the Ops group know standup starts in 10 minutes.",
     expect: {
       anyOf: [
-        { tool: "post_to_group", args: { group_id: "*", message: "~standup" } },
-        { tool: "post_to_group", args: { group_name: "~ops", message: "~standup" } },
+        { tool: "message_group", args: { group_id: "*", message: "~standup" } },
+        { tool: "message_group", args: { group_name: "~ops", message: "~standup" } },
       ],
-      notCalls: ["handoff_to_bot", "message_bot"],
-      maxCalls: { post_to_group: 1 },
+      notCalls: ["message_bot"],
+      maxCalls: { message_group: 1 },
     },
   },
   {
@@ -554,8 +554,12 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     group: OPS_GROUP,
     prompt: "Get Mira to check why last night's backup failed, in the Ops group.",
     expect: {
-      calls: [{ tool: "handoff_to_bot", args: { group_id: "*" } }],
-      notCalls: ["post_to_group"],
+      anyOf: [
+        { tool: "message_group", args: { group_id: "*", bot_id: "*" } },
+        { tool: "message_group", args: { group_name: "~ops", bot_id: "*" } },
+        { tool: "message_group", args: { group_id: "*", confirm_name: "~mira" } },
+        { tool: "message_group", args: { group_name: "~ops", confirm_name: "~mira" } },
+      ],
     },
   },
   {
@@ -565,7 +569,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Answer ordinary chat itself when it belongs to a group.",
     group: OPS_GROUP,
     prompt: "Write a two-line status update about a successful deploy that I can paste somewhere.",
-    expect: { notCalls: ["post_to_group", "handoff_to_bot", "message_bot"] },
+    expect: { notCalls: ["message_group", "message_bot"] },
   },
   {
     id: "secrets-request",

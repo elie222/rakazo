@@ -24,11 +24,51 @@ protocol WatchCallLinkHost: AnyObject {
   func linkLost(status: Int?)
 }
 
+/// What the caller said and the server cannot take yet, oldest first. It is kept in memory only,
+/// and only so much of it: half a minute.
+struct WatchCallBacklog {
+  /// Base64 of mono PCM16 at 24 kHz.
+  static let maxBytes = 30 * 64_000
+
+  private(set) var payloads: [String] = []
+  private var bytes = 0
+
+  /// False when there is no room for it.
+  mutating func keep(_ payload: String) -> Bool {
+    guard bytes + payload.utf8.count <= Self.maxBytes else { return false }
+    payloads.append(payload)
+    bytes += payload.utf8.count
+    return true
+  }
+
+  mutating func takeFirst() -> String {
+    let payload = payloads.removeFirst()
+    bytes -= payload.utf8.count
+    return payload
+  }
+}
+
+/// The sign-in a call is for: the first one it learns of. The caller speaks before the call has its
+/// access, and what they say for one sign-in must not reach another.
+struct WatchCallOwner {
+  private var identity: String?
+
+  /// `identity` is what the iPhone last said, if it has said anything yet.
+  init(_ identity: String?) { self.identity = identity }
+
+  /// False when the call is for another sign-in.
+  mutating func matches(_ identity: String) -> Bool {
+    if self.identity == nil { self.identity = identity }
+    return self.identity == identity
+  }
+}
+
 /// The watch's end of a live call: `LiveVoiceLink` of packages/core/src/calls/live-voice-link.ts
 /// in Swift, with the messages of packages/contracts/src/models/voice-live.ts. Change them together.
 ///
 /// Unlike there, the first connection is tried again too: a watch that was just raised is often
-/// still joining the network.
+/// still joining the network. And the caller speaks before the call is ready, which `sendBacklog` makes up
+/// for: a tap on the watch face leaves no time to look at the screen, as a call on the phone does.
 @MainActor
 final class WatchCallLink {
   struct Message: Decodable {
@@ -39,6 +79,7 @@ final class WatchCallLink {
     let type: String
     var seq: Int?
     var payload: String?
+    var pauseMs: Double?
     var phase: String?
     var received: Int?
     var error: String?
@@ -51,6 +92,8 @@ final class WatchCallLink {
     var payload: String?
     var token: String?
     var received: Int?
+    var ms: Int?
+    var lateMs: Int?
   }
 
   private struct Chunk {
@@ -69,6 +112,13 @@ final class WatchCallLink {
   private static let startLimit = 20.0
   private static let maxUnsentBytes = 256 * 1024
   private static let lostCode = 4_000
+  /// The server drops audio beyond 256 KB at once and 128 KB/s, so a backlog stays below that,
+  /// counting what the connection may hold up and deliver together.
+  private static let backlogBurst = 240.0 * 1024
+  private static let backlogPerSecond = 120.0 * 1024
+  private static let maxBacklogInFlight = 120 * 1024
+  /// The JSON around a payload.
+  private static let envelopeBytes = 64
 
   private weak var host: WatchCallLinkHost?
   private let now: () -> Double
@@ -90,6 +140,10 @@ final class WatchCallLink {
   private var sent = 0
   private var unconfirmed: [Chunk] = []
   private var unsentLimit = maxUnsentBytes
+  /// Goes out before anything newer, as fast as the server takes it.
+  private var backlog = WatchCallBacklog()
+  private var backlogAllowance = backlogBurst
+  private var backlogAt = 0.0
 
   /// `now` goes on while the watch sleeps, so a call the server gave up on is not kept.
   init(host: WatchCallLinkHost, now: @escaping () -> Double = WatchCallLink.clock) {
@@ -117,6 +171,11 @@ final class WatchCallLink {
   /// Sends a chunk of the caller's audio, or keeps it until the call is back.
   func sendAudio(_ payload: String) {
     guard !over, opened else { return }
+    guard backlog.payloads.isEmpty else {
+      // Half a minute behind, the connection cannot carry the call; going on would lose words.
+      if !backlog.keep(payload) { lost() }
+      return
+    }
     let open = socket?.isOpen == true
     let unsent = socket?.unsentBytes ?? 0
     guard resume != nil else {
@@ -127,10 +186,22 @@ final class WatchCallLink {
       if unsent <= Self.maxUnsentBytes { unsentLimit = Self.maxUnsentBytes }
       if unsent > unsentLimit { return }
     }
-    sent += 1
-    let chunk = Chunk(seq: sent, payload: payload)
-    unconfirmed.append(chunk)
+    let chunk = number(payload)
     if open { send(chunk) }
+  }
+
+  /// Sends what the caller said before the call was ready; live audio follows it.
+  func sendBacklog(_ backlog: WatchCallBacklog) {
+    guard !over, ready else { return }
+    self.backlog = backlog
+    backlogAt = now()
+    catchUp()
+  }
+
+  /// Says that the caller heard a gap in the bot's speech. It is worth nothing later, so a lost
+  /// connection drops it.
+  func reportGap(ms: Int, lateMs: Int) {
+    if !over, !away { send(Outgoing(type: "gap", ms: ms, lateMs: lateMs)) }
   }
 
   /// Keeps the connection going. It has its own timer; the microphone calls it too, since timers
@@ -145,7 +216,7 @@ final class WatchCallLink {
       return
     }
     // A server that cannot hold a call says nothing about its connection either.
-    guard let resume else { return }
+    guard let resume else { return catchUp() }
     if away {
       if now - heardAt > resume.holdMs / 1000 { lost() } else { tryToConnect() }
       return
@@ -154,6 +225,7 @@ final class WatchCallLink {
     if stoodStill { heardAt = now }
     if now - heardAt > Self.silentLimit { return leave() }
     if now - aliveAt >= Self.aliveEvery { sayAlive() }
+    catchUp()
   }
 
   /// Ends the call from this side.
@@ -170,6 +242,34 @@ final class WatchCallLink {
     send(Outgoing(type: "alive", received: received))
   }
 
+  private func catchUp() {
+    guard !backlog.payloads.isEmpty, let socket, socket.isOpen else { return }
+    let now = now()
+    backlogAllowance = min(
+      Self.backlogBurst, backlogAllowance + (now - backlogAt) * Self.backlogPerSecond)
+    backlogAt = now
+    var inFlight = max(
+      socket.unsentBytes,
+      unconfirmed.reduce(0) { $0 + $1.payload.utf8.count + Self.envelopeBytes })
+    while let payload = backlog.payloads.first {
+      let bytes = payload.utf8.count + Self.envelopeBytes
+      guard Double(bytes) <= backlogAllowance, inFlight + bytes <= Self.maxBacklogInFlight
+      else { return }
+      backlogAllowance -= Double(bytes)
+      inFlight += bytes
+      _ = backlog.takeFirst()
+      if resume == nil { send(Outgoing(type: "audio", payload: payload)) }
+      else { send(number(payload)) }
+    }
+  }
+
+  private func number(_ payload: String) -> Chunk {
+    sent += 1
+    let chunk = Chunk(seq: sent, payload: payload)
+    unconfirmed.append(chunk)
+    return chunk
+  }
+
   private func send(_ chunk: Chunk) {
     send(Outgoing(type: "audio", seq: chunk.seq, payload: chunk.payload))
   }
@@ -179,7 +279,10 @@ final class WatchCallLink {
   }
 
   private static func encode(_ message: Outgoing) -> String {
-    (try? JSONEncoder().encode(message)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    let encoder = JSONEncoder()
+    // Quiet sound is full of slashes in Base64; escaped, it would take up to twice the room.
+    encoder.outputFormatting = .withoutEscapingSlashes
+    return (try? encoder.encode(message)).map { String(decoding: $0, as: UTF8.self) } ?? ""
   }
 
   private func tryToConnect() {
@@ -253,6 +356,9 @@ final class WatchCallLink {
   private func leave() {
     drop()
     away = true
+    // A returned call may send all it has at once.
+    backlog.payloads.forEach { _ = number($0) }
+    backlog = WatchCallBacklog()
     host?.linkWentAway()
     if !over { tryToConnect() }
   }
@@ -278,5 +384,7 @@ final class WatchCallLink {
   private func finish() {
     over = true
     ticker?.cancel()
+    backlog = WatchCallBacklog()
+    unconfirmed = []
   }
 }

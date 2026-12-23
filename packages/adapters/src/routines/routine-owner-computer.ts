@@ -3,6 +3,7 @@ import { botAllowsUserComputer } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { advisoryLock } from "../locks/advisory-lock.js";
+import { routineTaskInstructions } from "./routine-watch.js";
 
 function promptFingerprint(text: string): string {
   return createHash("sha256").update(text).digest("hex");
@@ -77,17 +78,23 @@ export async function routineRunUsesOwnerComputer(
     select: {
       userId: true,
       botId: true,
-      prompt: true,
       computerPromptHash: true,
       bot: { select: { userId: true, disabledBuiltinTools: true } },
     },
   });
   if (!routine?.computerPromptHash) return false;
   const [task, thread] = await Promise.all([
-    prisma.task.findUnique({ where: { id: run.taskId }, select: { prompt: true } }),
+    prisma.task.findUnique({
+      where: { id: run.taskId },
+      select: { prompt: true, routinePromptLength: true },
+    }),
     prisma.thread.findUnique({ where: { id: run.threadId }, select: { groupId: true } }),
   ]);
-  const promptText = routine.prompt ?? task?.prompt ?? null;
+  const taskInstructions = task
+    ? task.routinePromptLength != null
+      ? task.prompt.slice(0, task.routinePromptLength)
+      : routineTaskInstructions(task.prompt)
+    : null;
   const refused =
     routine.botId !== run.botId
       ? "other_bot"
@@ -98,7 +105,7 @@ export async function routineRunUsesOwnerComputer(
           groupThread: !thread || thread.groupId !== null,
           botAllowsComputer: botAllowsUserComputer(routine.bot.disabledBuiltinTools),
           approved: routine.computerPromptHash,
-          current: promptText !== null ? promptFingerprint(promptText) : null,
+          current: taskInstructions !== null ? promptFingerprint(taskInstructions) : null,
         });
   if (refused) {
     // The switch is on but this run won't get the computer, so say why.

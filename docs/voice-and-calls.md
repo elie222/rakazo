@@ -33,13 +33,14 @@ pick a **Provider** and add its **API key**:
 Then choose a **Voice**, and use **Hear a sample** to check it. **Speech model** and
 **Transcription model** let you pick the provider's models.
 
-With **OpenAI**, **Call model** picks the model that talks during live calls:
+With an **OpenAI** API key, **Call model** picks the model that talks during live calls:
 
 - **GPT Realtime** is the default.
-- **GPT Live** keeps the conversation going while your bot works. It answers small talk, simple
+- **GPT Live 1.2** keeps the conversation going while your bot works. It answers small talk, simple
   facts and today's date itself, and hands everything else to the bot, which uses its own model
   and tools. Your OpenAI account needs access to GPT Live. It has more voices than the other
   OpenAI models; replies read aloud use **Marin** when you pick one that only GPT Live has.
+- **GPT Live 1.1** is the previous version, with fewer voices.
 - **GPT Live (ChatGPT)** is GPT Live on your ChatGPT plan instead of your OpenAI key. First choose
   **Sign in with ChatGPT** under **OpenAI Codex** in **Settings → Models**. OpenAI does not
   document this route for apps like Rakazo, so it is unofficial and can stop working at any time.

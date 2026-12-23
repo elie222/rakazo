@@ -1954,7 +1954,8 @@ describe("sendThreadMessage", () => {
 
   it("replays a human-only send without starting work or saving a second message", async () => {
     const prisma = {
-      message: { findUnique: async () => ({ id: "msg-1", seq: 4, runId: null, sourceRuns: [] }) },
+      message: { findUnique: async () => ({ id: "msg-1", seq: 4, runId: null }) },
+      run: { findMany: async () => [] },
       event: { findFirst: async () => ({ seq: 9, payload: { runIds: [] } }) },
     } as unknown as PrismaClient;
     const notify = vi.fn();

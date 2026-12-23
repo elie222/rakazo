@@ -2,6 +2,8 @@ import type {
   RoutineEventFilter,
   RoutineEventFilters,
   RoutineEventTrigger,
+  RoutineSubscription,
+  RoutineSubscriptionKind,
 } from "@rakazo/contracts";
 import { ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
 
@@ -161,6 +163,51 @@ export function routinesStartedBy<T extends { eventFilters: RoutineEventFilters 
   for (const routine of routines) {
     if (passes(routine.eventFilters[trigger])) started.push(routine);
     if (started.length >= max) break;
+  }
+  return started;
+}
+
+/**
+ * The routines whose canonical `subscriptions` match an inbound event of `kind`, preserving
+ * source-specific whole-value field matching (`ROUTINE_EVENT_WHOLE_FIELDS`).
+ */
+export function routinesMatchingSubscription<
+  T extends { subscriptions: readonly RoutineSubscription[] },
+>(
+  routines: Iterable<T>,
+  kind: Exclude<RoutineSubscriptionKind, "event">,
+  event: RoutineEvent,
+  max = Number.POSITIVE_INFINITY,
+): T[] {
+  const passes = eventReader(event, ROUTINE_EVENT_WHOLE_FIELDS[kind]);
+  const started: T[] = [];
+  if (max <= 0) return started;
+  for (const routine of routines) {
+    const matched = routine.subscriptions.some(
+      (sub) => sub.kind === kind && passes({ contains: sub.contains, where: sub.where }),
+    );
+    if (matched) started.push(routine);
+    if (started.length >= max) break;
+  }
+  return started;
+}
+
+/**
+ * The routines whose canonical `subscriptions` match a published Space event topic and payload.
+ */
+export function routinesMatchingSpaceEvent<
+  T extends { subscriptions: readonly RoutineSubscription[] },
+>(routines: Iterable<T>, topic: string, event: RoutineEvent): T[] {
+  const passes = eventReader(event);
+  const started: T[] = [];
+  for (const routine of routines) {
+    const matched = routine.subscriptions.some(
+      (sub) =>
+        sub.kind === "event" &&
+        sub.topic === topic &&
+        passes({ contains: sub.contains, where: sub.where }),
+    );
+    if (matched) started.push(routine);
   }
   return started;
 }

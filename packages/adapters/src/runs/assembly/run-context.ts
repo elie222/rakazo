@@ -53,6 +53,8 @@ import type { selectRunConnections } from "../../integrations/connection-context
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
 import { routineItemNotes } from "../../routines/items/routine-items.tool-definition.js";
+import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
+import { checklistTool } from "../../runtime/pi/tools/checklist.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
@@ -194,6 +196,7 @@ export interface ApprovalState {
 
 /** Which occurrence of an identical effect each tool call claims, across pauses. */
 export interface EffectState {
+  freshChat?: boolean;
   /** Next free occurrence per effect fingerprint. */
   counts: Map<string, number>;
   /** Occurrences assigned in this turn, saved with its checkpoint. */
@@ -718,6 +721,15 @@ export function restoreTurnCheckpointEffects(
     const { listed, deferred } = partitionTools(ctx.tools.offered);
     const namedTools = namedAgentTools(listed, deferred, ctx.run.botId);
     const available = new Set(namedTools.map((tool) => tool.name));
+    if (saved.checklist) {
+      // A local call waiting behind an approval must never resume as a connector call.
+      if (
+        available.has(checklistTool.name) ||
+        deferred.some((tool) => tool.name === checklistTool.name)
+      )
+        return undefined;
+      if (offersChecklist(ctx.run.trigger, ctx.tools.offered)) available.add(checklistTool.name);
+    }
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not
       // add it to the executor's tool table or mask a connector wire-name collision.

@@ -71,6 +71,40 @@ interface CuaWindow {
   layer?: number;
   is_on_screen?: boolean;
   z_index?: number | null;
+  bounds?: { width?: number; height?: number };
+}
+
+/** Strips under this height or width, such as Safari's toolbar, are never the main window. */
+const MIN_WINDOW_SIDE = 100;
+/** Untitled windows under this share of the app's largest visible window are popups. */
+const MIN_WINDOW_AREA_SHARE = 0.25;
+
+function windowSize(window: CuaWindow): { width: number; height: number } | undefined {
+  const width = window.bounds?.width;
+  const height = window.bounds?.height;
+  if (
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height)
+  ) {
+    return undefined;
+  }
+  return { width: Math.max(0, width), height: Math.max(0, height) };
+}
+
+function windowArea(window: CuaWindow) {
+  const size = windowSize(window);
+  return size ? size.width * size.height : 0;
+}
+
+function isAuxiliaryWindow(window: CuaWindow, largestArea: number) {
+  const size = windowSize(window);
+  if (!size) return false;
+  if (Math.min(size.width, size.height) < MIN_WINDOW_SIDE) return true;
+  // A titled window is a document or dialog the user brought forward, whatever its size.
+  if (window.title?.trim()) return false;
+  return size.width * size.height < largestArea * MIN_WINDOW_AREA_SHARE;
 }
 
 type Target = MacTarget;
@@ -211,13 +245,22 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       );
       return visible.length === 1 ? visible[0] : undefined;
     }
-    return windows
+    const candidates = windows
       .filter((window) => window.pid === pid && (window.layer ?? 0) === 0)
       .sort(
         (a, b) =>
           Number(Boolean(b.is_on_screen)) - Number(Boolean(a.is_on_screen)) ||
           (b.z_index ?? 0) - (a.z_index ?? 0),
-      )[0];
+      );
+    // Browsers keep toolbar strips and suggestion popups on layer 0 above the
+    // main window. Prefer a reasonably sized visible window, else keep the old order.
+    const largest = candidates.reduce(
+      (max, window) => (window.is_on_screen ? Math.max(max, windowArea(window)) : max),
+      0,
+    );
+    return (
+      candidates.find((w) => w.is_on_screen && !isAuxiliaryWindow(w, largest)) ?? candidates[0]
+    );
   }
 
   async function launch(app: CuaApp, signal: AbortSignal) {

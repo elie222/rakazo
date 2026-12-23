@@ -288,11 +288,6 @@ msgstr "المتبقي {0}"
 msgid "{0} MB"
 msgstr "{0} ميغابايت"
 
-#. placeholder {0}: recurrence.count
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "{0} occurrences"
-msgstr "{0} مرات"
-
 #. placeholder {0}: usd(media.leftCents / 100)
 #. placeholder {1}: usd(media.limitCents / 100)
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -1472,7 +1467,6 @@ msgstr "المنفِّذ"
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -1621,10 +1615,6 @@ msgstr "إضافة {name} آخر"
 msgid "Add another account"
 msgstr "إضافة حساب آخر"
 
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Add calendar event?"
-msgstr "هل تريد إضافة حدث إلى التقويم؟"
-
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Add client"
 msgstr "إضافة عميل"
@@ -1720,10 +1710,6 @@ msgstr "إضافة مزوّد"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Add records to the \"{0}\" list: "
 msgstr "أضف سجلات إلى قائمة \"{0}\": "
-
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Add reminder?"
-msgstr "هل تريد إضافة تذكير؟"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/approvals.tsx
@@ -1926,7 +1912,6 @@ msgstr "كل البوتات"
 
 #: apps/mobile/app/calendar/index.tsx
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "All day"
 msgstr "طوال اليوم"
@@ -1981,7 +1966,6 @@ msgstr "كل الأوقات"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
@@ -3354,6 +3338,7 @@ msgstr "فشلت المكالمة"
 msgid "Call greeting"
 msgstr "تحية المكالمة"
 
+#: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/voice-call-model-row.tsx
 msgid "Call model"
 msgstr "نموذج المكالمة"
@@ -3520,7 +3505,6 @@ msgstr "لا يمكن قراءة الصور"
 #: apps/mobile/lib/models/model-disconnect.ts
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -3674,7 +3658,7 @@ msgstr "السلة ({count})"
 msgid "Category"
 msgstr "الفئة"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc"
@@ -4434,14 +4418,9 @@ msgid "Compact"
 msgstr "مضغوط"
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Complete"
 msgstr "إكمال"
-
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Complete reminder?"
-msgstr "هل تريد إكمال التذكير؟"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
@@ -6429,6 +6408,7 @@ msgstr "تعذّر حفظ المهارة"
 msgid "Could not save spending limit"
 msgstr "تعذّر حفظ حد الإنفاق"
 
+#: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Could not save that call model"
 msgstr "تعذّر حفظ نموذج المكالمة هذا"
@@ -7449,9 +7429,9 @@ msgstr "رفض"
 msgid "Declined"
 msgstr "مرفوض"
 
-#: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/bots/bot-look-picker.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
@@ -7467,13 +7447,10 @@ msgstr "افتراضي"
 msgid "Default ({0})"
 msgstr "افتراضي ({0})"
 
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 msgid "Default ({defaultLabel})"
 msgstr "افتراضي ({defaultLabel})"
-
-#: apps/mobile/app/(settings)/voice.tsx
-msgid "Default ({defaultSpeechModelLabel})"
-msgstr "افتراضي ({defaultSpeechModelLabel})"
 
 #: packages/i18n/src/import-need.ts
 msgid "Default from Hermes"
@@ -8209,6 +8186,10 @@ msgstr "يحصل كل عضو على محادثته وحاسوبه الخاص."
 msgid "Each name can be used once."
 msgstr "يمكن استخدام كل اسم مرة واحدة."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "يمكن إضافة كل موضوع من مواضيع أحداث المساحة مرة واحدة فقط."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "مراجعة سابقة"
@@ -8495,6 +8476,14 @@ msgstr "أدخل مبلغًا بالدولار الأمريكي بحد أقصى 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "أدخل بريدًا إلكترونيًا صالحًا"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "أدخل موضوع حدث صالحًا (أحرف صغيرة أو أرقام أو نقاط أو واصلات أو شرطات سفلية)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "أدخل موضوع حدث صالحًا."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -11675,7 +11664,7 @@ msgstr "عدم السؤال أبدًا"
 msgid "Never used"
 msgstr "لم يُستخدم قط"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/mobile/components/thread/unread-divider.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -12489,6 +12478,12 @@ msgid "Notification settings"
 msgstr "إعدادات الإشعارات"
 
 #: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "أصوات الإشعارات"
+
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -12930,6 +12925,7 @@ msgstr "يفتح مربع حوار الطباعة في متصفحك. اختر «
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
@@ -14005,18 +14001,10 @@ msgstr "التفاعلات"
 msgid "Read aloud"
 msgstr "القراءة بصوت عالٍ"
 
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Read calendar events?"
-msgstr "قراءة أحداث التقويم؟"
-
 #: apps/mobile/components/cards/ask-receipt.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Read from the page, not checked"
 msgstr "مقروء من الصفحة، لم يُتحقق منه"
-
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Read reminders?"
-msgstr "قراءة التذكيرات؟"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -14578,6 +14566,11 @@ msgstr "إزالة المهارة {name}"
 msgid "Remove skills"
 msgstr "إزالة المهارات"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "إزالة حدث المساحة"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "إزالة الشرط {condition}"
@@ -14666,16 +14659,6 @@ msgstr "إعادة الترتيب"
 #: packages/i18n/src/vault.ts
 msgid "Repeated in the file"
 msgstr "مكرر في الملف"
-
-#. placeholder {0}: recurrence.interval
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Repeats every {0} day(s)"
-msgstr "يتكرر كل {0} يوم"
-
-#. placeholder {0}: recurrence.interval
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Repeats every {0} week(s)"
-msgstr "يتكرر كل {0} أسبوع"
 
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 msgid "Replace"
@@ -16386,7 +16369,7 @@ msgstr "إظهار المفتاح"
 msgid "Show keyboard"
 msgstr "إظهار لوحة المفاتيح"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Show less"
 msgstr "إظهار أقل"
@@ -16401,7 +16384,7 @@ msgstr "إظهار القائمة"
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PagesList.tsx
@@ -16854,12 +16837,6 @@ msgstr "مرتب حسب {column}، تنازليًا"
 msgid "Sorts new email and drafts the replies"
 msgstr "يفرز البريد الجديد ويصيغ مسودات الردود"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "صوت التنبيهات التي تحتاج إلى انتباه"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "المصدر"
@@ -16886,6 +16863,16 @@ msgstr "إجراءات المساحة {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "تم إنشاء المساحة"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "حدث المساحة"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "موضوع حدث المساحة"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -16931,6 +16918,7 @@ msgid "Specific sender"
 msgstr "مرسل محدد"
 
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
@@ -18298,7 +18286,7 @@ msgid "Title"
 msgstr "العنوان"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
@@ -18417,6 +18405,10 @@ msgstr "الأدوات"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "أدوات لبوتك."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "الموضوع"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
@@ -19929,6 +19921,7 @@ msgstr "تم حفظ صوت حسابك. لا يزال هذا الهاتف يست�
 msgid "Your account was created."
 msgstr "تم إنشاء حسابك."
 
+#: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Your answer"
 msgstr "إجابتك"

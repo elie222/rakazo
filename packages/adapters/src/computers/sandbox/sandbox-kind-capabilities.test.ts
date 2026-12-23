@@ -85,6 +85,20 @@ const IN_GUEST_REMOTE_DISK: string[] = [
   "instabox",
   "novita",
 ];
+// Not boat: after a forced stop it can resume an older disk under the same reference.
+const REF_NAMES_LATEST_DISK: string[] = [
+  "boxd",
+  "createos",
+  "daytona",
+  "digitalocean",
+  "e2b",
+  "exe",
+  "incus",
+  "instabox",
+  "local-vm",
+  "novita",
+  "railway",
+];
 const UNAVAILABLE: string[] = ["none"];
 const STREAMED_WORKSPACE_ARCHIVE: string[] = ["boat"];
 const SYSTEMD_ON_RESUME: string[] = ["boat"];
@@ -137,6 +151,7 @@ describe("sandbox kind capabilities", () => {
         : {}),
       ...(OFFERS_HOST_COMPUTER.includes(kind) ? { offersHostComputer: true } : {}),
       ...(IN_GUEST_REMOTE_DISK.includes(kind) ? { remoteDiskMount: "in-guest" as const } : {}),
+      ...(REF_NAMES_LATEST_DISK.includes(kind) ? { refNamesLatestDisk: true } : {}),
       ...(UNAVAILABLE.includes(kind) ? { unavailable: true } : {}),
       ...(STREAMED_WORKSPACE_ARCHIVE.includes(kind) ? { streamedWorkspaceArchive: true } : {}),
       ...(SYSTEMD_ON_RESUME.includes(kind) ? { systemdOnResume: true } : {}),

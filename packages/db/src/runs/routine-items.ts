@@ -39,7 +39,7 @@ async function routineItemIndexKey(db: PrismaClient, spaceId: string, create = f
 }
 
 function routineWhere({ routineId, spaceId, botId, userId }: RoutineItemScope) {
-  return { id: routineId, spaceId, botId, userId, rememberItems: true, computerPromptHash: null };
+  return { id: routineId, spaceId, botId, userId, rememberItems: true };
 }
 
 export async function readRoutineItems(

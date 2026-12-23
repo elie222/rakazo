@@ -3,7 +3,7 @@ export function routineRunInstruction(
   alongsideChat: boolean,
   lastRun = false,
 ): string {
-  const scheduled = `This is one scheduled run of your routine${name ? ` "${name}"` : ""}: do the work now, and do not schedule it again. If only the user can unblock you, ask for the specific action you need.`;
+  const scheduled = `This is one scheduled run of your routine${name ? ` "${name}"` : ""}: do the work now, and do not schedule it again. Keep the exact inputs of failed reads. Finish independent work, then retry each transient failure once with its original inputs. Report unverified items as gaps unless instructed to stay silent. If only the user can unblock you, ask for the specific action you need.`;
   const run = lastRun
     ? `${scheduled} It is the last run: the routine reaches its end date and is deleted after it, so say that it has ended when you report.`
     : scheduled;

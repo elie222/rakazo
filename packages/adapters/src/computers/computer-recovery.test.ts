@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, SandboxProvider } from "@rakazo/adapter-kit";
 import { SandboxDamagedError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -394,6 +395,7 @@ describe("computer recovery preserves live work", () => {
     expect(stop).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: "docker", fresh: false }),
       rollbackContext,
+      { keepUnsaved: true },
     );
     expect(destroy).not.toHaveBeenCalled();
     expect(row).toMatchObject({ state: "error", providerRef: first.providerRef });
@@ -425,6 +427,7 @@ describe("computer recovery preserves live work", () => {
     expect(stop).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "docker" }),
       rollbackContext,
+      { keepUnsaved: true },
     );
     expect(row.state).toBe("error");
   });
@@ -636,6 +639,64 @@ describe("computer recovery preserves live work", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it.each([
+    // Its new machines get new references, so this one is the original disk with newer files.
+    { kind: "local-vm", files: "live work" },
+    { kind: "local-vm", files: "live work", fails: "setup" },
+    // A new pod takes the old one's name, so this one can be an empty replacement.
+    { kind: "kubernetes", files: "checkpoint" },
+    { kind: "kubernetes", files: "checkpoint", fails: "provider" },
+    // Its last save was refused, so its disk is the only copy of the newer files.
+    { kind: "kubernetes", files: "live work", fails: "provider", refused: true },
+  ])(
+    "starts $kind with $files after a killed start (then fails: $fails, refused save: $refused)",
+    async (test) => {
+      const { deps, row, first } = await fixture();
+      const sandbox = deps.sandbox as FakeSandboxProvider;
+      const provision = sandbox.provision.bind(sandbox);
+      Object.assign(row, {
+        kind: test.kind,
+        homeBackupPendingAt: test.refused ? new Date() : null,
+      });
+      const provisions = vi.spyOn(sandbox, "provision").mockImplementation(async (...args) => ({
+        ...(await provision(...args)),
+        kind: test.kind,
+      }));
+      sandbox.boxes.get(first.id)!.running = false;
+      const killed = deferred();
+      const prepare = vi.spyOn(sandbox, "prepare").mockImplementationOnce(() => {
+        killed.resolve();
+        return new Promise(() => undefined);
+      });
+      void provisionComputer(deps, row.id, context);
+      await killed.promise;
+      expect(row).toMatchObject({ state: "booting", providerRef: first.providerRef });
+
+      row.updatedAt = new Date(0);
+      if (test.fails === "provider") {
+        provisions.mockRejectedValueOnce(new Error("provider unavailable"));
+      } else if (test.fails === "setup") {
+        prepare.mockRejectedValueOnce(new Error("setup failed"));
+        vi.spyOn(sandbox, "stop").mockRejectedValueOnce(new Error("stop failed"));
+      }
+      // Taking over first waits out the abandoned start.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const takeover = provisionComputer(deps, row.id, context).catch((error: Error) => error);
+      await vi.advanceTimersByTimeAsync(10_000);
+      vi.useRealTimers();
+      if (test.fails) {
+        expect(await takeover).toBeInstanceOf(Error);
+        expect(row.state).toBe("error");
+        await provisionComputer(deps, row.id, context);
+      }
+      await takeover;
+      expect(row).toMatchObject({ state: "running", providerRef: first.providerRef });
+      expect(new TextDecoder().decode(await sandbox.readFile(first, "notes.txt", context))).toBe(
+        test.files,
+      );
+    },
+  );
 
   it("preserves the reference and workspace through an uncertain reconnect and a retry", async () => {
     const { deps, row, first } = await fixture();

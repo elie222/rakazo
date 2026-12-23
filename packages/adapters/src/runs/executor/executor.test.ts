@@ -833,9 +833,9 @@ describe("run tool selection", () => {
         hasGroups,
       }).map((tool) => tool.name);
     for (const trigger of ["user", "bot_message", "routine", "webhook", "follow_up"]) {
-      expect(outside(trigger, true)).toContain("handoff_to_bot");
-      expect(outside(trigger)).not.toContain("handoff_to_bot");
-      expect(toolNames(trigger, "group-1")).toContain("handoff_to_bot");
+      expect(outside(trigger, true)).toContain("message_group");
+      expect(outside(trigger)).not.toContain("message_group");
+      expect(toolNames(trigger, "group-1")).toContain("message_group");
     }
     expect(toolNames("user", "group-1")).not.toContain("message_bot");
     expect(toolNames("user")).toContain("message_bot");
@@ -856,7 +856,7 @@ describe("run tool selection", () => {
     expect(names({ hasTeammates: false, fleetManagement: true })).not.toContain("message_bot");
   });
 
-  it("offers post_to_group only to a bot with a group, routines included", () => {
+  it("offers message_group only to a bot with a group, routines included", () => {
     const names = (trigger: string, hasGroups?: boolean) =>
       selectBuiltinToolsForRun({
         graphicalToolsAllowed: false,
@@ -866,10 +866,10 @@ describe("run tool selection", () => {
         messagingChannelRun: false,
         hasGroups,
       }).map((tool) => tool.name);
-    expect(names("user")).not.toContain("post_to_group");
-    expect(names("user", false)).not.toContain("post_to_group");
-    expect(names("user", true)).toContain("post_to_group");
-    expect(names("routine", true)).toContain("post_to_group");
+    expect(names("user")).not.toContain("message_group");
+    expect(names("user", false)).not.toContain("message_group");
+    expect(names("user", true)).toContain("message_group");
+    expect(names("routine", true)).toContain("message_group");
   });
 
   it("offers a member's private chat no tool that writes where other members read", () => {
@@ -887,8 +887,7 @@ describe("run tool selection", () => {
       }).map((tool) => tool.name);
     const shared = [
       "spawn_bot",
-      "post_to_group",
-      "handoff_to_bot",
+      "message_group",
       "ticket_create",
       "ticket_comment",
       "set_child_instructions",
@@ -1476,7 +1475,6 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
     status: "queued",
     trigger,
     routineId: "routine-1",
-    routine: { name: "Daily check", inChat: true },
     modelProvider: COMPATIBLE_PROVIDER,
     modelId,
     thinkingLevel: null,
@@ -1533,7 +1531,7 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     $queryRaw: vi.fn(async () => []),
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
-    routine: { findUnique: vi.fn(async () => null) },
+    routine: { findUnique: vi.fn(async () => ({ name: "Daily check", inChat: true })) },
   };
 }
 
@@ -1657,6 +1655,7 @@ describe("run notification preference", () => {
             color: true,
             avatarSet: true,
             notifyOnFinish: true,
+            conversationMode: true,
             userId: true,
             access: true,
           },
@@ -3220,10 +3219,13 @@ describe("createRunExecutor", () => {
     const prisma = {
       user: { findUnique: findUser },
       space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
-      spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
+      spaceMember: {
+        findUnique: vi.fn().mockResolvedValueOnce(null).mockResolvedValue({ id: "member-1" }),
+      },
       run: {
         findUnique: vi.fn(async () => ({
           id: "run-1",
+          trigger: "user",
           botId: "bot-1",
           threadId: "thread-1",
           userId: "user-1",
@@ -5115,7 +5117,7 @@ describe("ticket board tool capability", () => {
       trigger: "tickets",
       ticketBoardEnabled: true,
     }).map((tool) => tool.name);
-    for (const name of ["message_bot", "handoff_to_bot", "message_agent"])
+    for (const name of ["message_bot", "message_group", "message_agent"])
       expect(backgroundNames).not.toContain(name);
   });
 });
