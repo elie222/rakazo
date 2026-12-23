@@ -39,7 +39,7 @@ COPY --chmod=755 infra/updater/package.json infra/updater/
 # largest layer stays byte-identical until the lockfile changes and a deploy downloads only the
 # app's own files.
 FROM manifests AS deps
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lockfile --prod \
+RUN --mount=type=cache,id=pnpm-runtime-store,target=/pnpm/store pnpm install --frozen-lockfile --prod \
   --store-dir=/pnpm/store --cpu=current --os=current \
   --filter="@rakazo/api..." --filter="@rakazo/worker..." \
   --filter="@rakazo/web..." --filter="@rakazo/sandbox-supervisor..."
@@ -99,4 +99,6 @@ EXPOSE 3100 5173 7091
 # deploy-main.sh sends it only to an API whose image names one.
 LABEL org.rakazo.run-drain-signal=SIGUSR2
 USER node
+# Image handling loads native libraries lazily. Fail the build if the runtime cannot load them.
+RUN node -e "require('./apps/api/node_modules/sharp')"
 CMD ["pnpm", "--filter", "@rakazo/api", "start"]
