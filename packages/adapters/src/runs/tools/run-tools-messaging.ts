@@ -61,7 +61,7 @@ async function postUserMessage(ctx: RunContext, text: string) {
   const notifies =
     run.trigger === "bot_message" &&
     isQuietPeerUpdate(peer?.intent, peer?.repliesToRequest === true) &&
-    !ctx.state.reply.publishedMidTurnUserMessage;
+    ctx.state.reply.midTurnProgressCount === 0;
   const message = await publishInterimMessage(ctx, text, true);
   if (!notifies || !message) return;
   // Not awaited: a phone push first waits to see whether the user reads the message in the app.

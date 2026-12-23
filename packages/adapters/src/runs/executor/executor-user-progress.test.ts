@@ -3153,8 +3153,12 @@ describe("completion pushes", () => {
         trigger: "bot_message",
         repliesToRequest,
         runtime: async function* (request) {
-          for (const [index, message] of ["The site is down.", "It is back up."].entries())
-            await request.executeTool!("message_user", { message }, `call-${index}`);
+          // A model can send both in one step, so they overlap.
+          await Promise.all(
+            ["The site is down.", "It is back up."].map((message, index) =>
+              request.executeTool!("message_user", { message }, `call-${index}`),
+            ),
+          );
           yield { type: "text", text: "Told the user." };
           yield { type: "done", text: "" };
         },
