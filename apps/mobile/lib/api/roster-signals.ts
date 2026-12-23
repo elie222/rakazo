@@ -117,6 +117,7 @@ async function follow(signal: AbortSignal) {
           }
           if (kind === "mail") {
             void refreshRpcQueries("bots/emailAddress");
+            void refreshRpcQueries("bots/emailAddresses");
             void refreshRpcQueries("mail/mailboxes");
             void refreshRpcQueries("mail/threads");
             void refreshRpcQueries("mail/thread");
