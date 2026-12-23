@@ -51,6 +51,7 @@ describe("memory provider descriptors", () => {
       "honcho",
       "hindsight",
       "mnemoverse",
+      "mem0",
     ]);
     expect(descriptors.map((entry) => entry.displayName)).toEqual([
       "Supermemory",
@@ -58,6 +59,7 @@ describe("memory provider descriptors", () => {
       "Honcho",
       "Hindsight",
       "Mnemoverse",
+      "Mem0 OSS",
     ]);
   });
 

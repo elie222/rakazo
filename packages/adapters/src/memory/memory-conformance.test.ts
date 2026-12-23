@@ -63,6 +63,12 @@ const fixtures: Record<MemoryProviderId, MemoryConformanceFixture> = {
     selfHosted: (baseUrl) => ({ mode: "local", baseUrl }),
     elsewhere: { mode: "cloud", baseUrl: OTHER_SERVER, recallBanks: "other-bank" },
   },
+  mem0: {
+    settings: { baseUrl: PUBLIC_SERVER, endpointTrust: "public" },
+    credentials: key,
+    selfHosted: (baseUrl) => ({ baseUrl }),
+    elsewhere: { baseUrl: OTHER_SERVER },
+  },
   mnemoverse: {
     settings: {},
     credentials: key,
