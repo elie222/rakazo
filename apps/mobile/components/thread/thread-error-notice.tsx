@@ -13,6 +13,7 @@ export function ThreadErrorNotice({
   summary,
   resetAt,
   onDetails,
+  onDismiss,
   action,
   retry,
 }: {
@@ -20,6 +21,7 @@ export function ThreadErrorNotice({
   summary: string | null;
   resetAt?: number;
   onDetails?: () => void;
+  onDismiss?: () => void;
 } & RunErrorRecoveryActionsProps) {
   const { t } = useLingui();
   const dateLocale = useDateLocale();
@@ -36,7 +38,13 @@ export function ThreadErrorNotice({
           }).format(resetAt),
         })}.`
       : null;
-  const hasBody = (summary && error) || upcomingReset || action || retry || (summary && onDetails);
+  const hasBody =
+    (summary && error) ||
+    upcomingReset ||
+    action ||
+    retry ||
+    (summary && onDetails) ||
+    (summary && onDismiss);
   return (
     <View
       accessibilityRole="alert"
@@ -70,6 +78,8 @@ export function ThreadErrorNotice({
           <RunErrorRecoveryActions action={action} retry={retry} />
           {summary && onDetails ? (
             <RunErrorTextAction label={t`Details`} onPress={onDetails} />
+          ) : summary && onDismiss ? (
+            <RunErrorTextAction label={t`Dismiss`} onPress={onDismiss} />
           ) : null}
         </View>
       ) : null}

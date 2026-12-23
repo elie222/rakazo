@@ -15,6 +15,13 @@ export type ModelSignInRecovery = {
   /** Signed in again since the failure, so the reply can run. */
   renewed: boolean;
   onSignIn: () => void;
+  /** Active subscription sign-in nearing expiry, shown calmly when no error is active. */
+  expiring?: {
+    name: string;
+    days: number;
+    onSignIn: () => void;
+    onDismiss: () => void;
+  } | null;
 };
 
 export type ComposerErrorProps = {
@@ -176,12 +183,23 @@ export function ComposerError({
               }
             : null;
 
-  const warning = Boolean(sendError) && imageConfirmation;
-  return sendError || runError ? (
+  const expiring = !sendError && !runError ? modelSignIn?.expiring : null;
+  const expiringSummary = expiring
+    ? expiring.days <= 0
+      ? t`Your ${ph({ name: expiring.name })} sign-in ends today.`
+      : expiring.days === 1
+        ? t`Your ${ph({ name: expiring.name })} sign-in ends tomorrow.`
+        : t`Your ${ph({ name: expiring.name })} sign-in ends in ${ph({ days: expiring.days })} days.`
+    : null;
+  const action = expiring
+    ? { label: t`Sign in again`, onClick: expiring.onSignIn }
+    : recoveryAction;
+  const warning = Boolean(expiring) || (Boolean(sendError) && imageConfirmation);
+  return sendError || runError || expiring ? (
     <div
       ref={runErrorRef}
-      role="alert"
-      data-testid="composer-error"
+      role={expiring ? "status" : "alert"}
+      data-testid={expiring ? "composer-sign-in-expiring" : "composer-error"}
       className={`mb-3 flex items-center gap-2 rounded-[14px] border px-4 py-2 text-body-sm animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none ${warning ? "border-warning/40 bg-warning/10 text-warning" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
     >
       <div className="min-w-0 flex-1">
@@ -196,7 +214,12 @@ export function ComposerError({
             {sendError}
           </Button>
         ) : (
-          (sendError ?? signInSummary ?? hoursOutSummary ?? normalizedRunError?.summary ?? null)
+          (sendError ??
+          signInSummary ??
+          expiringSummary ??
+          hoursOutSummary ??
+          normalizedRunError?.summary ??
+          null)
         )}
         {warning && onSendAsFile ? (
           <div className="mt-2 flex flex-wrap gap-2">
@@ -218,17 +241,17 @@ export function ComposerError({
             </p>
           </div>
         ) : null}
-        {recoveryAction ? (
+        {action ? (
           <>
             {" "}
             <Button
               type="button"
               variant="link"
-              data-testid="composer-error-action"
-              onClick={recoveryAction.onClick}
+              data-testid={expiring ? "composer-sign-in-expiring-action" : "composer-error-action"}
+              onClick={action.onClick}
               className="h-auto p-0 font-medium text-inherit underline underline-offset-2 hover:text-foreground"
             >
-              {recoveryAction.label}
+              {action.label}
             </Button>
           </>
         ) : null}
@@ -259,9 +282,13 @@ export function ComposerError({
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label={t`Dismiss error`}
-        data-testid="composer-error-dismiss"
+        aria-label={expiring ? t`Dismiss notice` : t`Dismiss error`}
+        data-testid={expiring ? "composer-sign-in-expiring-dismiss" : "composer-error-dismiss"}
         onClick={() => {
+          if (expiring) {
+            expiring.onDismiss();
+            return;
+          }
           onDismissError();
           window.requestAnimationFrame(() => textareaRef.current?.focus());
         }}

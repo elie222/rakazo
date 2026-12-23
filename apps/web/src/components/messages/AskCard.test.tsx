@@ -97,6 +97,7 @@ async function render(
       />,
     ),
   );
+  await act(() => vi.dynamicImportSettled());
 }
 
 function button(name: string) {

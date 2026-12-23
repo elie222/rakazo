@@ -341,6 +341,23 @@ describe("InMemoryJobQueue", () => {
     await queue.close();
   });
 
+  it("keeps a replaced job's place when named jobs share a deadline", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const due = new Date(Date.now() + 10);
+    for (const id of ["first", "second", "first"]) {
+      await queue.enqueue({ ...messagingSendJob(id, due), queueName: "outbound" });
+    }
+    await vi.advanceTimersByTimeAsync(10);
+    expect(vi.mocked(target["messaging.send"]).mock.calls.map(([job]) => job.outboundId)).toEqual([
+      "first",
+      "second",
+    ]);
+    await queue.close();
+  });
+
   it("delivers delayed jobs", async () => {
     vi.useFakeTimers();
     const queue = new InMemoryJobQueue();

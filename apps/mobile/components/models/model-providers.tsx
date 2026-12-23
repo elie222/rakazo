@@ -1,8 +1,9 @@
 import type { MenuAction } from "@expo/ui/community/menu";
+import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
 import { canonicalPiProviderId, modelConnectionNames } from "@rakazo/contracts";
-import { modelMark } from "@rakazo/core";
+import { daysUntilSignInExpiry, modelMark } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { Alert, Platform } from "react-native";
 import { useConfirmModelDisconnect } from "../../lib/models/model-disconnect";
@@ -44,14 +45,22 @@ export function ModelProviders({
         credential,
         credentials,
       );
+      const expiryDetail = (expiresAt: string) => {
+        const days = daysUntilSignInExpiry(expiresAt);
+        if (days <= 0) return t`Ends today`;
+        if (days === 1) return t`Ends tomorrow`;
+        return t`Ends in ${ph({ days })} days`;
+      };
       return {
         credential,
         name,
         detail: credential.reconnectRequired
           ? t`Sign in again`
-          : name.startsWith(provider)
-            ? undefined
-            : provider,
+          : credential.signInExpiresAt
+            ? expiryDetail(credential.signInExpiresAt)
+            : name.startsWith(provider)
+              ? undefined
+              : provider,
       };
     })
     .sort((left, right) => left.name.localeCompare(right.name));
@@ -89,7 +98,7 @@ export function ModelProviders({
             : []),
           ...(credential.authKind !== "oauth"
             ? [{ id: "manage", title: t`Replace API key`, image: "key" as const }]
-            : credential.reconnectRequired
+            : credential.reconnectRequired || credential.signInExpiresAt
               ? [{ id: "manage", title: t`Sign in again`, image: "arrow.clockwise" as const }]
               : []),
           {
