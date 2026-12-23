@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useLatestGate, useTimeout } from "@rakazo/chat-ui/hooks";
 import { botColors, typeScale } from "@rakazo/ui-tokens";
 import type { NativeStackNavigationProp } from "expo-router";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
@@ -71,7 +71,7 @@ export default function SearchSheet() {
   const gutters = readableGutters(useWindowDimensions().width, insets);
   const field = useRef<TextInputInstance>(null);
   const opening = useRef(false);
-  const attempt = useRef(0);
+  const attempt = useLatestGate();
   const rollback = useRef<{ from: number; to: number; target: string | null } | null>(null);
   const focused = useRef(false);
   const [query, setQuery] = useState("");
@@ -94,10 +94,10 @@ export default function SearchSheet() {
   }, [loading]);
 
   const cancelOpen = useCallback(() => {
-    attempt.current += 1;
+    attempt.invalidate();
     focused.current = false;
     opening.current = true;
-  }, []);
+  }, [attempt]);
 
   useFocusEffect(
     useCallback(() => {
@@ -127,8 +127,8 @@ export default function SearchSheet() {
   const open = async (row: SearchSheetRow) => {
     if (!focused.current || opening.current) return;
     opening.current = true;
-    const currentAttempt = ++attempt.current;
-    const isCurrent = () => focused.current && attempt.current === currentAttempt;
+    const isLatest = attempt.begin();
+    const isCurrent = () => focused.current && isLatest();
     let previousSpaceId = selectedSpaceId();
     const initialSeq = spaceSelectionSeq();
     const generation = currentSessionGeneration();
