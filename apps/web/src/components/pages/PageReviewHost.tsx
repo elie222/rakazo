@@ -11,6 +11,8 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { pageHeader } from "../../lib/pages/page-header";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import {
+  PAGE_PARAM,
+  setRestored,
   useMedia,
   usePageDocument,
   usePageLists,
@@ -20,6 +22,7 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode, errorText } from "../../lib/query/user-error";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { PageNotice } from "./PageNotice";
 import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
@@ -64,16 +67,14 @@ function ReviewPage({
   onClose,
 }: {
   pageId: string;
-  initialRevision?: { version: number; anchor: PageSectionAnchor };
+  initialRevision?: { version: number; anchor?: PageSectionAnchor };
   initialDraftId?: string;
   onClose: () => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const compact = useMedia("(pointer: coarse)");
-  const [revision, setRevision] = useState<
-    { version: number; anchor: PageSectionAnchor } | undefined
-  >(initialRevision);
+  const [revision, setRevision] = useState(initialRevision);
   const version = revision?.version;
   const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(
     false,
@@ -245,9 +246,12 @@ function ReviewControls({
   return (
     <>
       {page.version !== page.currentVersion ? (
-        <Button variant="floating" size="lg" onClick={() => onVersion()}>
-          <Trans>Back to latest</Trans>
-        </Button>
+        <>
+          <Button variant="floating" size="lg" onClick={() => onVersion()}>
+            <Trans>Back to latest</Trans>
+          </Button>
+          {page.owner ? <RestoreVersion page={page} /> : null}
+        </>
       ) : null}
       <PageCommentsPopover
         selection={selection}
@@ -263,6 +267,48 @@ function ReviewControls({
           setOpen(false);
           onDraft(id);
         }}
+      />
+    </>
+  );
+}
+
+function RestoreVersion({ page }: { page: PageReview }) {
+  const queries = useSpaceQueries();
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const [confirming, setConfirming] = useState(false);
+  const restore = useSave({
+    save: (version: number, rpc) => rpc.pages.restoreVersion({ pageId: page.id, version }),
+    stale: [queries.pages.get.key()],
+    onSaved: ({ savedAt }) => {
+      setRestored({ pageId: page.id, savedAt });
+      // Back to the open page, or to it for the first time from a review link.
+      if (state?.returnToPrevious === true) void navigate(-1);
+      else void navigate(`/app?${PAGE_PARAM}=${encodeURIComponent(page.id)}`, { replace: true });
+    },
+  });
+  return (
+    <>
+      <Button
+        size="lg"
+        className="rounded-full"
+        onClick={() => {
+          restore.reset();
+          setConfirming(true);
+        }}
+      >
+        <Trans>Restore</Trans>
+      </Button>
+      <ConfirmDialog
+        open={confirming}
+        onCancel={() => setConfirming(false)}
+        busy={restore.pending}
+        variant="default"
+        title={<Trans>Restore this version?</Trans>}
+        description={<Trans>Newer versions stay in version history.</Trans>}
+        error={restore.error ? errorText(restore.error) : null}
+        confirmLabel={<Trans>Restore</Trans>}
+        onConfirm={() => restore.run(page.version)}
       />
     </>
   );

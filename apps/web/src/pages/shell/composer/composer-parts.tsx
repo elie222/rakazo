@@ -1,13 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
-import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
-import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
+import { mentionChipKey, pageVersionTime, truncateSlashDescription } from "@rakazo/core";
+import { Badge, Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
 import {
   Activity,
   ArrowUp,
   AudioLines,
   Box,
+  CircleCheck,
   MessagesSquare,
   Paperclip,
   Plus,
@@ -522,6 +523,20 @@ export function ComposerActions({
           ) : null}
         </>
       )}
+    </div>
+  );
+}
+
+/** Above the input inside an open page's composer, after its page was restored. */
+export function RestoredPill({ savedAt }: { savedAt: string }) {
+  const { t, i18n } = useLingui();
+  const time = pageVersionTime(savedAt, i18n.locale);
+  return (
+    <div className="basis-full">
+      <Badge variant="secondary" role="status" className="bg-success/10 text-success">
+        <CircleCheck data-icon="inline-start" />
+        {t`Restored the ${time} version`}
+      </Badge>
     </div>
   );
 }

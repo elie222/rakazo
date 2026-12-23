@@ -16,7 +16,13 @@ import {
   savePageReaderState,
 } from "../content/page-collaboration.js";
 import { followPageCollections, pageCollections } from "../content/page-collections.js";
-import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
+import {
+  askPageRevision,
+  getPageDraft,
+  listPageVersions,
+  publishPageDraft,
+  restorePageVersion,
+} from "../content/page-revisions.js";
 import { pageRoutineRevision, pageRoutineTarget } from "../content/page-routine-action.js";
 import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
 import {
@@ -102,6 +108,12 @@ export function pagesRoutes(ctx: RouterContext) {
       ),
       get: authed.pages.get.handler(({ context, input }) =>
         getPage(pageDeps(), context.actor, input),
+      ),
+      versions: authed.pages.versions.handler(({ context, input }) =>
+        listPageVersions(deps.prisma, context.actor, input),
+      ),
+      restoreVersion: authed.pages.restoreVersion.handler(({ context, input }) =>
+        restorePageVersion(deps, context.actor, input),
       ),
       rename: authed.pages.rename.handler(({ context, input }) =>
         renamePage(deps.prisma, context.actor, input.pageId, input.title, deps.events),

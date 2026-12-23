@@ -22,7 +22,7 @@ import {
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryKey } from "@tanstack/react-query";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
@@ -37,7 +37,7 @@ import {
 import { useSearchParams } from "react-router-dom";
 import { promptDataConsent } from "../calls/voice-consent";
 import { appVisible } from "../platform/app-visible";
-import { useSpaceQueries } from "../query/query";
+import { queryClient, useSpaceQueries } from "../query/query";
 import type { RpcClient } from "../query/rpc";
 import { errorCode } from "../query/user-error";
 import { useEventListener } from "../use-event-listener";
@@ -377,6 +377,28 @@ export async function askPageBot(
     })(),
   );
   return answer ?? null;
+}
+
+type Restored = { pageId: string; savedAt: string } | null;
+// In the query cache because opening an earlier version unmounts the chat and its page session.
+const RESTORED_KEY = ["page-restored"];
+export const setRestored = (next: Restored | ((current?: Restored) => Restored)) =>
+  queryClient.setQueryData<Restored>(RESTORED_KEY, next);
+
+/** When the version restored onto this page was saved; null when there is nothing to say. */
+export function useRestoredAt(pageId: string | null) {
+  const select = (restored: Restored) => (restored?.pageId === pageId ? restored.savedAt : null);
+  return useQuery({ queryKey: RESTORED_KEY, queryFn: skipToken, select }, queryClient).data ?? null;
+}
+
+/** A live message's restore of the open page; the person's next message clears it. */
+export function noteRestore({ role, blocks }: Record<string, unknown>) {
+  if (role === "user") setRestored(null);
+  const openPageId = new URLSearchParams(window.location.search).get(PAGE_PARAM);
+  for (const block of (blocks as MessageBlock[] | undefined) ?? []) {
+    if (block.kind === "page" && block.restoredFrom && block.pageId === openPageId)
+      setRestored({ pageId: block.pageId, savedAt: block.restoredFrom });
+  }
 }
 
 type Dock = { node: HTMLElement | null; page: { id: string; title: string } | null };

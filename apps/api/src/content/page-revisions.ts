@@ -19,6 +19,8 @@ import {
 import { pageAbilities } from "@rakazo/page-kit/validate";
 import type { RouterDeps } from "../router.js";
 import { readPageReview, StalePageReviewError, writePageReview } from "./page-collaboration.js";
+import { connectsToCollections } from "./page-collection-sharing.js";
+import { PageListsLinkError } from "./pages.js";
 
 type DraftInput = { pageId: string; requestId: string };
 type Services = { prisma: PrismaClient; events: ThreadEvents };
@@ -27,6 +29,74 @@ const MAX_OWNER_REQUESTS_PER_DAY = 10;
 const MAX_SHARED_REQUESTS_PER_DAY = 5;
 const MAX_REQUESTS_PER_REVIEWER_PER_DAY = 3;
 const DAY_MS = 86_400_000;
+const VERSION_LIST_SIZE = 50;
+
+export function listPageVersions(
+  prisma: PrismaClient,
+  actor: Actor,
+  { pageId, before }: { pageId: string; before?: number },
+) {
+  return readPageReview(
+    prisma,
+    actor,
+    pageId,
+    async (tx, { page }) => {
+      const rows = await tx.pageVersion.findMany({
+        where: { pageId, version: { lt: before ?? page.currentVersion } },
+        orderBy: { version: "desc" },
+        take: VERSION_LIST_SIZE + 1,
+        select: { version: true, title: true, createdAt: true },
+      });
+      const items = rows
+        .slice(0, VERSION_LIST_SIZE)
+        .map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+      return { items, nextCursor: rows.length > VERSION_LIST_SIZE ? items.at(-1)!.version : null };
+    },
+    true,
+  );
+}
+
+export async function restorePageVersion(
+  { prisma, events }: Services,
+  actor: Actor,
+  { pageId, version }: { pageId: string; version: number },
+) {
+  const restored = await writePageReview(
+    prisma,
+    actor,
+    pageId,
+    async (tx, { page }) => {
+      const chosen = await tx.pageVersion.findUnique({
+        where: { pageId_version: { pageId, version } },
+        select: {
+          title: true,
+          source: true,
+          code: true,
+          images: true,
+          abilities: true,
+          createdAt: true,
+        },
+      });
+      if (!chosen) throw new IsolationError();
+      const { createdAt, images, ...copy } = chosen;
+      const savedAt = createdAt.toISOString();
+      if (page.visibility === "link" && connectsToCollections(copy.source))
+        throw new PageListsLinkError();
+      const next = page.currentVersion + 1;
+      await tx.pageVersion.create({
+        data: { ...copy, images: images ?? undefined, pageId, version: next },
+      });
+      await tx.page.update({
+        where: { id: pageId },
+        data: { currentVersion: next, title: copy.title, updatedAt: new Date() },
+      });
+      return { version: next, savedAt };
+    },
+    true,
+  );
+  await signalPage(prisma, events, pageId);
+  return restored;
+}
 
 export async function getPageRevisionRecipient(deps: RouterDeps, actor: Actor, pageId: string) {
   if (!deps.pageRevisions)

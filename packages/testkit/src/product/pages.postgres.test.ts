@@ -1809,6 +1809,88 @@ describePages("pages", () => {
     expect(await db().pageVersion.count({ where: { pageId } })).toBe(2);
   });
 
+  it("lets only the owner restore an earlier version, as a new one a bot save cannot overwrite", async () => {
+    const cookie = await signup(app, `pages-restore-${stamp}@rakazo.test`, "Restorer");
+    const other = await signup(app, `pages-restore-other-${stamp}@rakazo.test`, "Other");
+    const bot = await createBot(app, cookie, "Builder");
+    const photo = await rpc<{ id: string }>(app, cookie, "artifacts/create", {
+      botId: bot.id,
+      name: "golf.png",
+      mimeType: "image/png",
+      contentBase64:
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    });
+    const save = (args: unknown) =>
+      sendAndWait(app, cookie, bot.id, { text: `call save_page with ${JSON.stringify(args)}` });
+    const pictured = `const App = () => (\n  <Page title="Golf">\n    <Image src="image:golf" alt="Golf" />\n  </Page>\n);\nexport default App;\n`;
+    await save({ title: "Golf day", source: pictured, images: { golf: photo.id } });
+    const pageId = (await lastResult(bot.id))!.pageId as string;
+    await save({ pageId, title: "Hike day", source: page("Hike") });
+    const stored = (version: number) =>
+      db().pageVersion.findUniqueOrThrow({
+        where: { pageId_version: { pageId, version } },
+        select: { title: true, source: true, code: true, images: true, abilities: true },
+      });
+    const first = await stored(1);
+
+    for (const [path, body] of [
+      ["pages/versions", { pageId }],
+      ["pages/restoreVersion", { pageId, version: 1 }],
+    ] as const) {
+      const denied = await raw(app, other, path, body);
+      expect(denied.status, `${path} ${await denied.clone().text()}`).toBe(404);
+    }
+    expect(await rpc(app, cookie, "pages/versions", { pageId })).toMatchObject({
+      items: [{ version: 1, title: "Golf day" }],
+      nextCursor: null,
+    });
+
+    expect(await rpc(app, cookie, "pages/restoreVersion", { pageId, version: 1 })).toMatchObject({
+      version: 3,
+    });
+    expect(await stored(3)).toEqual(first);
+    expect(await stored(1)).toEqual(first);
+    expect(await rpc(app, cookie, "pages/get", { pageId })).toMatchObject({ title: "Golf day" });
+    const [imageId] = Object.values(first.images as Record<string, string>);
+    expect(await rpc(app, cookie, "pageReviews/image", { pageId, version: 3, imageId })).toEqual({
+      src: expect.stringMatching(/^data:image\//),
+    });
+
+    // The bot restores through its own save, keeping the dropped picture.
+    await save({ pageId, restore: 2 });
+    await save({ pageId, restore: 1 });
+    expect(await lastResult(bot.id)).toMatchObject({ version: 5 });
+    expect((await stored(5)).images).toEqual(first.images);
+
+    // Hold the page row until the restore, then a bot save, both wait to write.
+    await holdingPageRow(pageId, async (waitFor) => {
+      const restore = rpc(app, cookie, "pages/restoreVersion", { pageId, version: 2 });
+      await waitFor(1);
+      await rpc(app, cookie, "threads/send", {
+        botId: bot.id,
+        text: `call save_page with ${JSON.stringify({ pageId, source: page("Late") })}`,
+      });
+      await waitFor(2);
+      return { restore };
+    }).then(({ restore }) => restore);
+    await sendAndWait(app, cookie, bot.id, { text: "hello" });
+    expect(await lastResult(bot.id)).toMatchObject({ unchanged: true });
+    expect((await stored(6)).source).toBe(page("Hike"));
+    expect(await db().pageVersion.count({ where: { pageId } })).toBe(6);
+
+    // A version that shows lists cannot come back to a page anyone with the link can open.
+    await db().pageVersion.update({
+      where: { pageId_version: { pageId, version: 1 } },
+      data: {
+        source: `/* page-sources {"deals":{"collection":"list-1"}} */\n${page("Deals")}`,
+      },
+    });
+    await rpc(app, cookie, "pages/setVisibility", { pageId, visibility: "link" });
+    expect((await raw(app, cookie, "pages/restoreVersion", { pageId, version: 1 })).status).toBe(
+      409,
+    );
+  });
+
   it("keeps a page editable after importing an export that a save raced", async () => {
     const cookie = await signup(app, `pages-export-race-${stamp}@rakazo.test`, "Export Racer");
     const bot = await createBot(app, cookie, "Builder");

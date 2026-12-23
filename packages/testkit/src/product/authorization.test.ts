@@ -847,6 +847,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["pages/list"],
       ["pages/chatPins"],
       ["pages/get"],
+      ["pages/versions", { pageId: "missing-page" }],
+      ["pages/restoreVersion", { pageId: "missing-page", version: 1 }],
       ["pages/rename"],
       ["pages/setVisibility"],
       ["pages/pin"],

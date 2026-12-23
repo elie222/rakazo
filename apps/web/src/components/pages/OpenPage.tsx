@@ -21,6 +21,7 @@ import {
   askPageBot,
   PAGE_PARAM,
   pageAskChat,
+  setRestored,
   useMedia,
   usePageDocument,
   usePageLists,
@@ -34,6 +35,7 @@ import { PageAppButton } from "./PageAppButton";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
 import { PageCommentsPopover } from "./PageReviewComments";
+import { PageVersionHistory } from "./PageVersionHistory";
 import { PageView } from "./PageView";
 import { SharePopover } from "./SharePopover";
 import { usePageRoutineAction } from "./use-page-routine-action";
@@ -86,6 +88,10 @@ export default function OpenPage({
   const routineVersion = canRunRoutine ? page.data?.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
+  // What was said about a restore ends with the page it was about.
+  useEffect(() => {
+    setRestored((current) => (current?.pageId === pageId ? current : null));
+  }, [pageId]);
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
@@ -272,6 +278,16 @@ export default function OpenPage({
         data ? (
           <>
             <PageAppButton page={data} />
+            {data.owner && data.version > 1 ? (
+              <PageVersionHistory
+                pageId={shownId}
+                onSelect={(version) =>
+                  void navigate(pageReviewPath(shownId), {
+                    state: { returnToPrevious: true, revision: { version } },
+                  })
+                }
+              />
+            ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger
                 aria-label={t`Pin page`}

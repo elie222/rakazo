@@ -473,7 +473,7 @@ export class PageShareConflictError extends ClientError {
   }
 }
 
-class PageListsLinkError extends ClientError {
+export class PageListsLinkError extends ClientError {
   constructor() {
     super(
       "CONFLICT",

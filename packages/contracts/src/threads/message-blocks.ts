@@ -7,7 +7,7 @@ import {
   OneTimeCodeTarget,
 } from "../bots/bot-secrets.js";
 import { FEEDBACK_KINDS } from "../bots/builtin-tools.js";
-import { Id, ThinkingLevelSchema } from "../ids.js";
+import { Id, IsoDate, ThinkingLevelSchema } from "../ids.js";
 import { AgentImportSetupItemSchema } from "../integrations/agent-import-setup.js";
 import { McpTransportSchema } from "../integrations/mcp.js";
 import { McpAppCspSchema } from "../integrations/mcp-app.js";
@@ -497,6 +497,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     pageId: Id,
     version: z.number().int().positive(),
     title: z.string().max(PAGE_TITLE_MAX_LENGTH),
+    /** Set when this save brought back an earlier version: when that one was saved. */
+    restoredFrom: IsoDate.optional(),
   }),
   z.object({
     kind: z.literal("handoff"),
