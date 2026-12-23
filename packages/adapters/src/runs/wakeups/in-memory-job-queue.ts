@@ -77,7 +77,7 @@ function isCleanupKey(key: string) {
 }
 
 function byDueTime(a: QueuedJob, b: QueuedJob, now: number): number {
-  return (a.availableAt?.getTime() ?? now) - (b.availableAt?.getTime() ?? now);
+  return (a.availableAt?.getTime() ?? now) - (b.availableAt?.getTime() ?? now) || a.place - b.place;
 }
 
 export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerHost {

@@ -828,6 +828,7 @@ export class LiveVoiceBridge {
                 devices,
                 actor,
                 botId: setup?.bot.id ?? newClientId(),
+                botName: setup?.bot.name,
                 onApp: setup ? undefined : (name) => device.send({ type: "active_app", name }),
                 onDirect: !setup && session.interrupt ? () => session.interrupt?.() : undefined,
                 onResult: (text) => device.send({ type: "transcript", speaker: "bot", text }),

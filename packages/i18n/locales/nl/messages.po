@@ -10621,6 +10621,7 @@ msgstr "Spraakanbieders laden…"
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/sign-in.tsx
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
 #: apps/mobile/lib/billing/access-gate.tsx
@@ -11928,6 +11929,10 @@ msgstr "Geen bots gevonden"
 msgid "No chat app connected"
 msgstr "Geen chatapp gekoppeld"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "No chats"
+msgstr "Geen chats"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
 msgstr "Nog geen opmerkingen."
@@ -12192,6 +12197,10 @@ msgstr "Geen spraak gedetecteerd. Audio opgeslagen."
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "No submissions"
 msgstr "Geen inzendingen"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "Geen abonnement gevonden"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
@@ -14894,6 +14903,10 @@ msgstr "Laatste opslag herstellen"
 msgid "Restore last save?"
 msgstr "Laatste opslag herstellen?"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "Aankopen herstellen"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -16282,6 +16295,10 @@ msgstr "{label} tonen"
 msgid "Show all"
 msgstr "Alles tonen"
 
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Show all accounts in inbox"
+msgstr "Alle accounts tonen in inbox"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Show all tasks"
@@ -17144,6 +17161,10 @@ msgstr "Abonneren voor {price} / maand"
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "Abonneren op AI inbegrepen"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "Abonneren via de App Store"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -18486,6 +18507,7 @@ msgstr "Opnieuw proberen"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -18576,6 +18598,10 @@ msgstr "Typ je antwoord"
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Unassigned"
 msgstr "Niet toegewezen"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Unavailable"
+msgstr "Niet beschikbaar"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -19816,6 +19842,12 @@ msgstr "Je antwoord"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Jouw Anthropic"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "Je App Store-abonnement blijft doorlopen en wordt in rekening gebracht totdat je het opzegt in de App Store."
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"

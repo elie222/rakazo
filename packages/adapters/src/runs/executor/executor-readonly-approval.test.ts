@@ -6307,7 +6307,13 @@ describe("user computer screen control", () => {
     f.effects[0]!.status = "approved";
     await f.run();
     expect(requests).toEqual([
-      { method: "screenObserve", app: "TextEdit", botId: "bot-1", runId: "run-1" },
+      {
+        method: "screenObserve",
+        app: "TextEdit",
+        botId: "bot-1",
+        botName: "Assistant",
+        runId: "run-1",
+      },
     ]);
     const text = JSON.stringify(f.results.at(-1));
     expect(text).toContain("AXTextArea");
@@ -6330,6 +6336,7 @@ describe("user computer screen control", () => {
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
     expect(requests.at(-1)).toMatchObject({
       method: "screenAct",
+      botName: "Assistant",
       app: "textedit",
       actions: [{ kind: "type", text: "hi", element: 1 }],
     });

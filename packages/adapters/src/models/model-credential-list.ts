@@ -32,9 +32,10 @@ async function loadConnections(
           userId,
           spaceId: null,
         },
-        select: { id: true, ciphertext: true, modelDisplay: true },
+        select: { id: true, ciphertext: true, modelDisplay: true, createdAt: true },
       })
     : [];
+  const secretCreatedAt = new Map(secrets.map((row) => [row.id, row.createdAt]));
   const details = new Map(
     await Promise.all(
       secrets.map(
@@ -52,7 +53,7 @@ async function loadConnections(
       ),
     ),
   );
-  return { rows, details };
+  return { rows, details, secretCreatedAt };
 }
 
 /**
@@ -69,7 +70,7 @@ export async function listModelCredentials(
 ): Promise<ModelCredential[]> {
   const connections = loadConnections(deps, actor, runnable);
   const displayDetails = async (secretId: string) => (await connections).details.get(secretId);
-  const [main, { rows, details }] = await Promise.all([
+  const [main, { rows, details, secretCreatedAt }] = await Promise.all([
     showMainModel ? resolveMemberMainModel(deps, actor, undefined, displayDetails) : null,
     connections,
   ]);
@@ -106,7 +107,10 @@ export async function listModelCredentials(
           thinkingLevel: main.thinkingLevel ?? null,
         }
       : own;
-    const credential = modelCredentialDto(shown, display);
+    const credential = modelCredentialDto(
+      { ...shown, secretCreatedAt: secretCreatedAt.get(row.secretId) },
+      display,
+    );
     return {
       ...credential,
       ...(row.secretId === revokedCliSecretId(row.id) ? { reconnectRequired: true } : {}),
