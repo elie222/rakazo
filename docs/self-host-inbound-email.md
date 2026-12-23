@@ -250,3 +250,26 @@ the bot follows what the owner asks but treats anything forwarded or quoted as d
 by mail follow the stricter [approval](./approvals.md) rules for outside events. Up to four
 attachments of verified mail are kept, within the usual upload type and size limits; the bot sees
 the names of any it could not keep, and of every file in unverified mail.
+
+## Personal external email accounts
+
+With the Mail lab enabled, open **Integrations → Email accounts → Add email**. Enter the email
+address, public IMAP hostname (implicit TLS on port 993), username and password or provider-issued
+app password. An optional SMTP hostname (implicit TLS on port 465, using the same login) enables
+sending. Servers requiring OAuth or STARTTLS rather than implicit TLS are not supported yet.
+The connection is tested before it is saved. Use a provider-generated app password if available.
+
+Each account is private to the connecting member in that Space. Its username and password are
+encrypted in Vault as a login with bot access off; mail remains on the external server. Removing
+the login or disconnecting the account does not delete external messages. The Mail UI lists
+connected accounts alongside bot inboxes. It opens recent messages individually, reads bounded
+plain-text previews, searches the selected folder, and changes read status. Sent and Archive are
+available if the server advertises those folders; moving messages requires IMAP MOVE. Attachment
+names are shown, but downloading attachments, conversation grouping, custom labels, background
+sync and bot tools for these accounts are not supported in this version. Refresh Mail to read new
+messages; no bot routines are started by external messages. For sending, the SMTP relay must
+permit the configured From address. The app never automatically retries uncertain SMTP delivery.
+
+The deployment must allow access to public TLS mail ports. Private/internal hosts are refused,
+and certificates are validated against the configured hostname on every connection. Upgrade
+clients that use the Mail lab before connecting external mailboxes.

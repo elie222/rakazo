@@ -1,4 +1,4 @@
-type MailProviderKind = "bot" | "gmail" | "outlook";
+type MailProviderKind = "bot" | "gmail" | "outlook" | "imap";
 
 export type MailFolder = "inbox" | "sent" | "archived" | "unread";
 
@@ -16,6 +16,7 @@ export type MailMailbox = {
   botColor?: string;
   botAvatarSet?: string;
   unreadCount: number;
+  canSend?: boolean;
 };
 
 export type MailLabel = {

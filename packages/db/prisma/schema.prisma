@@ -153,6 +153,7 @@ model User {
   spaceInvites                SpaceInvite[]                @relation("SpaceInviteCreator")
   botSecrets BotSecret[]
   vaultCredentials VaultCredential[]
+  externalMailAccounts ExternalMailAccount[]
   agentSecrets               AgentSecret[]
   createdTickets              Ticket[]                     @relation("TicketCreatorUser")
   ticketComments              TicketComment[]              @relation("TicketCommentAuthorUser")
@@ -1094,6 +1095,7 @@ model Space {
   chatGroups                  ChatGroup[]
   botSecrets                  BotSecret[]
   vaultCredentials            VaultCredential[]
+  externalMailAccounts        ExternalMailAccount[]
   vaultCredentialBots         VaultCredentialBot[]
   vaultCredentialLimits       VaultCredentialLimit[]
   externalConversations       ExternalConversation[]
@@ -3605,6 +3607,7 @@ model VaultCredential {
   policy     String   @default("allow")
   /// Spaces where only the owner's bots in `bots` may use it; none chosen means none may.
   limits     VaultCredentialLimit[]
+  externalMailAccount ExternalMailAccount?
   bots       VaultCredentialBot[]
   alsoOn     String[] @default([])
   /// When a run used up its tries of this login's authenticator codes; none are typed until a save.
@@ -4362,4 +4365,23 @@ model BrowserSyncSite {
   @@unique([connectionId, siteKey])
   @@index([spaceId, connectionId])
   @@map("browser_sync_sites")
+}
+
+/// An explicitly connected personal mailbox. The password and username live in its Vault login.
+model ExternalMailAccount {
+  id           String          @id
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spaceId      String
+  space        Space           @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  credentialId String          @unique
+  credential   VaultCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  address      String
+  host         String
+  smtpHost     String?
+  createdAt    DateTime        @default(now())
+
+  @@unique([userId, spaceId, address])
+  @@index([spaceId])
+  @@map("external_mail_accounts")
 }

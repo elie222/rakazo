@@ -6,7 +6,7 @@ export const MAIL_FOLDERS = ["inbox", "unread", "sent", "archived"] as const;
 const MailFolderSchema = z.enum(MAIL_FOLDERS);
 export type MailFolderView = z.infer<typeof MailFolderSchema>;
 
-const MailProviderKindSchema = z.enum(["bot", "gmail", "outlook"]);
+const MailProviderKindSchema = z.enum(["bot", "gmail", "outlook", "imap"]);
 
 export const MailMailboxSchema = z.object({
   id: Id,
@@ -17,6 +17,7 @@ export const MailMailboxSchema = z.object({
   botColor: z.string().optional(),
   botAvatarSet: z.string().optional(),
   unreadCount: z.number().int().nonnegative(),
+  canSend: z.boolean().optional(),
 });
 export type MailMailboxDto = z.infer<typeof MailMailboxSchema>;
 
@@ -157,3 +158,25 @@ export const SetMailThreadLabelsInput = z.object({
   labelIds: z.array(Id).max(50),
 });
 export type SetMailThreadLabelsInput = z.infer<typeof SetMailThreadLabelsInput>;
+
+/** Only implicit TLS on standard public mail ports is supported. No URLs or custom ports. */
+const MailServerHost = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(253)
+  .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
+export const ConnectImapAccountInput = z.object({
+  address: z.email().max(320),
+  host: MailServerHost,
+  username: z.string().trim().min(1).max(512),
+  password: z.string().min(1).max(4096),
+  smtpHost: MailServerHost.optional(),
+});
+export type ConnectImapAccountInput = z.infer<typeof ConnectImapAccountInput>;
+export const ImapAccountSchema = z.object({
+  id: Id,
+  address: z.string(),
+  host: z.string(),
+  smtpHost: z.string().nullable(),
+});

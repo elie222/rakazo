@@ -81,7 +81,10 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["tickets", "list"],
     ["tickets", "comments"],
   ],
-  vault: [["vault", "list"]],
+  vault: [
+    ["vault", "list"],
+    ["mail", "mailboxes"],
+  ],
   pages: [
     ["pages", "chatPins"],
     ["pages", "get"],
@@ -167,7 +170,8 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
     predicate: ({ queryKey: [path, options, segment] }) => {
       if (!Array.isArray(path)) return false;
       // The credential provider reads, kept under their own key in the space's.
-      if (kind === "vault" && segment === "credential-providers") return true;
+      if (kind === "vault" && (segment === "credential-providers" || path[2] === "mail"))
+        return true;
       if (kind === "deploymentModel")
         return path[2] === "me" || path[2] === "models" || path[2] === "cloudAccounts";
       if (

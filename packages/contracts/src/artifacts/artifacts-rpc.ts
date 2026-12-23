@@ -42,9 +42,11 @@ import {
 } from "./collections.js";
 import { ImageMarksSchema } from "./image-markup.js";
 import {
+  ConnectImapAccountInput,
   CreateMailLabelInput,
   DeleteMailLabelInput,
   GetMailThreadInput,
+  ImapAccountSchema,
   ListMailThreadsInput,
   ListMailThreadsOutput,
   MailLabelSchema,
@@ -366,6 +368,11 @@ export const artifactsRpc = {
   },
   /** Unified workspace mail backed by provider-neutral MailProvider adapters. */
   mail: {
+    externalAccounts: {
+      list: oc.output(z.array(ImapAccountSchema)),
+      connect: oc.input(ConnectImapAccountInput).output(ImapAccountSchema),
+      disconnect: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+    },
     mailboxes: oc.output(z.array(MailMailboxSchema)),
     threads: oc.input(ListMailThreadsInput).output(ListMailThreadsOutput),
     thread: oc.input(GetMailThreadInput).output(MailThreadDetailSchema),

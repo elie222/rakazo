@@ -90,6 +90,8 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("connections/tools");
           }
           if (kind === "vault") {
+            void refreshRpcQueries("mail/mailboxes");
+            void refreshRpcQueries("mail/externalAccounts/list");
             void refreshRpcQueries("vault/list");
             void refreshRpcQueries("credentialProviders/status");
             void refreshRpcQueries("credentialProviders/logins");
@@ -116,6 +118,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("pins/list");
           }
           if (kind === "mail") {
+            void refreshRpcQueries("mail/externalAccounts/list");
             void refreshRpcQueries("bots/emailAddress");
             void refreshRpcQueries("mail/mailboxes");
             void refreshRpcQueries("mail/threads");
