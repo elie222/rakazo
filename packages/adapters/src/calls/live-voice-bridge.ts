@@ -452,7 +452,7 @@ export class LiveVoiceBridge {
             const caller = { timeZone: user?.timezone, language: params.language };
             /** The facts of the call, for its first session or for one that takes over. */
             const callContext = (goingOn?: { said: string; working: boolean }) =>
-              [liveVoiceCallContext(new Date(), caller, goingOn), chat, opening?.context]
+              [liveVoiceCallContext(new Date(), caller, goingOn), opening?.context]
                 .filter(Boolean)
                 .join("\n\n");
             return {
@@ -828,6 +828,7 @@ export class LiveVoiceBridge {
                 devices,
                 actor,
                 botId: setup?.bot.id ?? newClientId(),
+                botName: setup?.bot.name,
                 onApp: setup ? undefined : (name) => device.send({ type: "active_app", name }),
                 onDirect: !setup && session.interrupt ? () => session.interrupt?.() : undefined,
                 onResult: (text) => device.send({ type: "transcript", speaker: "bot", text }),

@@ -11,6 +11,7 @@ import {
   displayName,
   isConversationalRun,
   isTerminal,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   nextFence,
   PERSON_RUN_TRIGGERS,
   redactSecrets,
@@ -165,6 +166,9 @@ export async function failRunBeforeTurn(
     leaseFence: lease.fence,
     outcome: "failed",
     error: message,
+    // Nothing has run yet, so the reply can start afresh once the sign-in is renewed.
+    retryable:
+      run.trigger === "user" && lease.fence === 1 && message === MODEL_SIGN_IN_EXPIRED_ERROR,
   });
   if (!failed) return false;
   await enqueueSteeringContinuation(deps, failed.continuationRunId);
@@ -542,7 +546,7 @@ export async function claimRun(
           await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
         }
         const now = new Date();
-        return tx.run.updateMany({
+        const claimed = await tx.run.updateMany({
           where: {
             id: run.id,
             ...continueRunClaimFence(run),
@@ -567,6 +571,15 @@ export async function claimRun(
             wakeAt: null,
           },
         });
+        // A crashed worker never reaches finishRunAttempt. Retire only attempts
+        // fenced out by this successful takeover, in the same transaction.
+        if (claimed.count === 1 && (run.status === "running" || run.status === "leased")) {
+          await tx.attempt.updateMany({
+            where: { runId: run.id, fence: { lt: fence }, status: "running" },
+            data: { status: "interrupted", finishedAt: now },
+          });
+        }
+        return claimed;
       },
       waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
     );
@@ -774,19 +787,12 @@ export async function finishRunAttempt(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
-    if (
-      computerLease &&
-      computerUse.screenRelease &&
-      lease.valid &&
-      isConversationalRun(run.trigger)
-    ) {
-      scheduleComputerSleep(deps.jobs, computerLease.computerId);
-    } else if (
-      !isConversationalRun(run.trigger) &&
-      computerLease &&
-      computerUse.screenRelease?.computer.started
-    ) {
-      scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+    if (computerLease && computerUse.screenRelease && lease.valid) {
+      if (isConversationalRun(run.trigger)) {
+        scheduleComputerSleep(deps.jobs, computerLease.computerId);
+      } else if (computerUse.screenRelease.computer.started) {
+        scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+      }
     }
     // A stopping process requeues this run instead, and a run handed back after a database
     // outage resumes here; either must keep its turn.

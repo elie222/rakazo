@@ -56,6 +56,7 @@ export function ModelStep({
     error,
     funding,
     needsPlan,
+    creditAmounts,
     amount,
     setAmount,
     offerCredits,
@@ -320,7 +321,7 @@ export function ModelStep({
               plan won’t renew.
             </Trans>
           </p>
-          <CreditAmountSelect monthly value={amount} onChange={setAmount} />
+          <CreditAmountSelect monthly offered={creditAmounts} value={amount} onChange={setAmount} />
         </div>
       ) : null}
       {error ? (

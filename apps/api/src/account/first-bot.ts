@@ -1,5 +1,4 @@
-import type { Experiments } from "@rakazo/adapters";
-import type { Actor, Bot, ReplyMode } from "@rakazo/contracts";
+import type { Actor, Bot } from "@rakazo/contracts";
 import { BOT_COLOR_LIST, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { BotCreationLockedError, runAsSystem } from "@rakazo/db";
@@ -13,14 +12,12 @@ type BotCreate = {
   description: string;
   instructions: string;
   notifyOnFinish: boolean;
-  replyMode: ReplyMode;
   color?: string;
   spawnKey?: string;
 };
 
 export type FirstBotDeps = {
   prisma: PrismaClient;
-  experiments?: Experiments;
   /** Idempotent on spawnKey: a concurrent create of the same key returns the bot that won. */
   createBot: (actor: Actor, input: BotCreate) => Promise<Bot>;
   /** Starts a new bot's intro run, which asks what it is for when a model is set up. */
@@ -72,7 +69,6 @@ async function createFirstBot(deps: FirstBotDeps, actor: Actor): Promise<string 
       description: "",
       instructions: "",
       notifyOnFinish: true,
-      replyMode: deps.experiments?.variant("first-bot-reply-mode", actor.userId) ?? "chat",
       color: BOT_COLOR_LIST.find((color) => color.id === "orange")?.hex,
       spawnKey: FIRST_BOT_SPAWN_KEY,
     });

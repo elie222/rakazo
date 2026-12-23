@@ -87,7 +87,12 @@ function server(event: Record<string, unknown>) {
 }
 
 function open(
-  overrides: { apiKey?: string; voiceId?: string; connects?: (connect: () => void) => void } = {},
+  overrides: {
+    apiKey?: string;
+    voiceId?: string;
+    initialHistory?: string;
+    connects?: (connect: () => void) => void;
+  } = {},
 ) {
   const { connects = (connect) => connect(), ...request } = overrides;
   const heardEvents = events;
@@ -171,6 +176,21 @@ it("starts the call as Rakazo on the ChatGPT account, over WebRTC and a socket b
       originator: "rakazo",
       "user-agent": "rakazo",
     });
+  }
+});
+
+it("gives the earlier chat silently, once, when the caller first speaks", async () => {
+  const history = "Earlier chat: zażółć gęślą jaźń. ".repeat(30);
+  const session = await open({ initialHistory: history });
+  const given = () => sent("session.context.append").slice(1);
+  await deliver(said("Hello."), heard("[noise]"));
+  expect(given()).toEqual([]);
+  await deliver(heard("Hi"), heard(" there."));
+  await session.close();
+  expect(given().map(textOf).join("")).toBe(history);
+  for (const message of given()) {
+    expect(message.channel).toBe("commentary");
+    expect(Buffer.byteLength(textOf(message))).toBeLessThanOrEqual(500);
   }
 });
 

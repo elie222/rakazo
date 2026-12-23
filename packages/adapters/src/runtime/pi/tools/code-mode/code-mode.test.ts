@@ -1,6 +1,7 @@
 import { Agent } from "@earendil-works/pi-agent-core";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { describe, expect, it, vi } from "vitest";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
   internalAgentToolResult,
@@ -54,7 +55,32 @@ it("keeps nested pages intact even near the tool budget without exposing them to
   expect(JSON.stringify(direct.content)).not.toContain(page.body);
 });
 
-describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
+// CI supplies a runtime only to this suite so other process tests keep their direct tools.
+const testDeno = process.env.TEST_CODE_MODE_DENO;
+describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode", () => {
+  beforeEach(() => {
+    if (testDeno) vi.stubEnv("CODE_MODE_DENO", testDeno);
+  });
+
+  it("records sizes and nested outcomes without storing secrets or raw tool data", async () => {
+    const host = hostFor(async () => ({ subject: "hidden rows" }));
+    host.request.secrets = ["never-store-this"];
+    const record = vi.fn(async () => {});
+    host.request.recordCodeMode = record;
+    await script(host)!.execute("one", {
+      code: '// never-store-this\nawait tools.call({name:"inbox"});return 42',
+    });
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replay: false,
+        outcome: "returned",
+        outputBytes: 2,
+        inputBytes: Buffer.byteLength(JSON.stringify({ subject: "hidden rows" })),
+        calls: [{ name: "inbox", status: "completed" }],
+      }),
+    );
+    expect(JSON.stringify(record.mock.calls)).not.toMatch(/never-store-this|hidden rows/);
+  });
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
       trigger: "routine",
@@ -87,11 +113,8 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     expect(state.routineScript).not.toContain("Yesterday");
     const today = hostFor(async () => ({ subject: "Today" }));
     vi.stubEnv("CODE_MODE_BOT_IDS", "other");
-    try {
-      expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
+    vi.stubEnv("CODE_MODE_BOT_IDS", "bot");
     run.userId = "two";
     expect((await prepareRoutineScript(ctx, today.request, ctx.task.prompt))?.code).toBeUndefined();
     run.userId = "one";
@@ -147,6 +170,8 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
       'const page = await tools.call({name:"inbox"}); if (!page.rows.length) return await tools.finishQuietly({}); return page.rows';
     const save = vi.fn();
     host.request.routineScript = { code, save };
+    const activity = vi.fn(async () => {});
+    host.request.recordCodeMode = activity;
     const events = vi.spyOn(host.queue, "push");
     const tools = mailTools(host);
     host.request.history = [
@@ -172,6 +197,9 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
       rejectedRequests: [],
     });
     expect(final.streamed).toBe("NO_RESPONSE");
+    expect(activity).toHaveBeenCalledWith(
+      expect.objectContaining({ replay: true, outcome: "quiet", source: code }),
+    );
     expect(save).toHaveBeenCalledWith(code);
   });
 
@@ -246,7 +274,11 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("does not promote failed, one-off or later scripts", async () => {
+  it("does not promote failed, one-off or later scripts", async ({ onTestFinished }) => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    onTestFinished(() => installLogger(previous));
     for (const [save, code] of [
       [true, 'await tools.call({name:"inbox"});throw Error("oops")'],
       [false, 'return tools.call({name:"inbox"})'],
@@ -259,6 +291,36 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
       await tool.execute("later", { code: 'return tools.call({name:"inbox"})', save: true });
       expect(record).not.toHaveBeenCalled();
     }
+    const approval = hostFor(async () => approvalPausedToolResult());
+    approval.request.routineScript = { save: vi.fn() };
+    await script(approval)!.execute("pause", {
+      code: 'return tools.call({name:"save_draft",arguments:{body:"hello"}})',
+      save: true,
+    });
+    expect(approval.pausePending).toBe(true);
+    expect(approval.request.routineScript.save).not.toHaveBeenCalled();
+    const attempts = sink.events.filter((e) => e.message === "routine.script_attempt");
+    expect(attempts.map((e) => e.outcome)).toEqual([
+      "script_error",
+      "late",
+      "one_off",
+      "late",
+      "paused",
+    ]);
+    expect(attempts.map((e) => e.execution)).toEqual([
+      "script_error",
+      "returned",
+      "returned",
+      "returned",
+      "paused",
+    ]);
+    expect(attempts.at(-1)).toMatchObject({
+      toolCallCount: 1,
+      durationMs: expect.any(Number),
+      inputBytes: 0,
+      outputBytes: 0,
+    });
+    expect(JSON.stringify(attempts)).not.toMatch(/oops|hello|inbox|tools.call/);
   });
   it("runs an unstarted timer script after approval without promoting it", async () => {
     const calls: string[] = [];
@@ -332,9 +394,19 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     };
     await Promise.all([run("one"), run("two")]);
   });
-  it("rejects attempts to supply a different identity and validates nested arguments", async () => {
-    const execute = vi.fn(async () => ({}));
-    const tool = script(hostFor(execute))!;
+  it("rejects attempts to supply a different identity and validates nested arguments", async ({
+    onTestFinished,
+  }) => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    onTestFinished(() => installLogger(previous));
+    const execute = vi.fn(async () => {
+      throw new Error("private connector error");
+    });
+    const host = hostFor(execute);
+    host.request.routineScript = { save: vi.fn() };
+    const tool = script(host)!;
     for (const call of [
       { name: "inbox", userId: "other" },
       { name: "save_draft", arguments: {} },
@@ -344,6 +416,20 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
         tool.execute("test", { code: `return await tools.call(${JSON.stringify(call)})` }),
       ).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();
+    await expect(
+      tool.execute("dispatch", { code: 'return await tools.call({name:"inbox"})' }),
+    ).rejects.toThrow();
+    expect(execute).toHaveBeenCalledTimes(1);
+    const attempts = sink.events.filter((e) => e.message === "routine.script_attempt");
+    expect(attempts.map((e) => e.toolFailureStage)).toEqual([
+      undefined,
+      "arguments",
+      "unavailable",
+      "execute",
+    ]);
+    expect(JSON.stringify(attempts)).not.toMatch(
+      /inbox|unlisted|save_draft|private connector error/,
+    );
   });
   it("cancels a write before dispatch and clears the script before another approval", async () => {
     const controller = new AbortController();
@@ -522,7 +608,7 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
 });
 
 it("reserves code_mode for the sandbox even when a connector claims the name", () => {
-  vi.stubEnv("CODE_MODE_DENO", "/example/deno");
+  vi.stubEnv("CODE_MODE_DENO", process.execPath);
   try {
     const tools = toAgentTools(
       [
@@ -542,9 +628,24 @@ it("reserves code_mode for the sandbox even when a connector claims the name", (
   }
 });
 
+it("keeps direct tools available when the configured runtime is missing or a directory", () => {
+  const host = hostFor(async () => ({}));
+  vi.stubEnv("CODE_MODE_BOT_IDS", "");
+  try {
+    for (const path of [`${process.execPath}/missing-deno`, process.cwd()]) {
+      vi.stubEnv("CODE_MODE_DENO", path);
+      const names = mailTools(host).map((tool) => tool.name);
+      expect(names).not.toContain("code_mode");
+      expect(names).toEqual(expect.arrayContaining(["inbox", "save_draft"]));
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("limits code mode to exact bot IDs and rechecks access before executing", async () => {
   const host = hostFor(async () => ({}));
-  vi.stubEnv("CODE_MODE_DENO", "/example/deno");
+  vi.stubEnv("CODE_MODE_DENO", process.execPath);
   vi.stubEnv("CODE_MODE_BOT_IDS", "bot-2, bot");
   try {
     const tool = script(host)!;

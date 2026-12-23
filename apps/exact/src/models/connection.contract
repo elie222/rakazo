@@ -3,7 +3,7 @@
 // own settings can be set, and can be disconnected from Models.
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Reply, Choice from "../shapes.contract"
-use ConnectionForm, ModelEndpointPolicy, ModelHeaderInput, ModelHeaderValidation, Probe, Connected, SignInStart from "./shapes.contract"
+use ConnectionForm, CompatibleChoices, ModelEndpointPolicy, ModelHeaderInput, ModelHeaderValidation, Probe, Connected, SignInStart from "./shapes.contract"
 use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
 use IconButton from "../ui/buttons.contract"
@@ -93,7 +93,7 @@ component ConnectionBody
   derive savedEnabledModels = endpoint.savedAddress ? form.enabledModelIds : []
   derive enabledModelIds = editedEnabledModels ? enabledDraft : savedEnabledModels
   derive offersAdvanced = endpointReady and (not usesPreset or form.credentialId != "" or protocolDraft != "")
-  derive suggestedModel = match first(found) { case some(m) => m, case none => previousSuggestion }
+  derive suggestedModel = match first(found) { case some(m) => m.key, case none => previousSuggestion }
   derive modelId = modelEdited ? modelDraft : (form.modelId != "" or typingModel ? form.modelId : suggestedModel)
   derive retention = retentionEdited ? retentionDraft : form.retentionOn
   derive probe = match probed { case some(p) => p, case none => Probe(asked="", models=[], error="") }
@@ -109,6 +109,10 @@ component ConnectionBody
   derive showHeaderError = headerValidation.revision == headerRevision and headerValidation.error != ""
   derive probeKey = `${providerKey}:${credentialId}:${probeRevision}`
   derive found = probe.asked == probeKey ? probe.models : []
+  derive useSavedTitles = endpointReady and endpoint.savedAddress and apiKey.trim() == "" and not editingHeaders and (protocol == "auto" or protocol == form.apiProtocol)
+  resource modelRows = compatibleModels(savedEnabledModels, enabledModelIds, (useSavedTitles ? form.models : []), found,
+    (form.publicModels and form.hasKey)) as shape CompatibleChoices else empty()
+  derive selectedModelTitle = modelTitle(modelRows.rows, modelId)
   derive start = match started { case some(r) => r, case none => SignInStart(error="", loginId="", mode="", url="", userCode="", expires=0) }
   derive signingIn = loginId != "" and start.loginId == loginId
   derive busy = pending(connected) or pending(started) or pending(finished)
@@ -317,8 +321,8 @@ component ConnectionBody
               if found.length > 0 and not typingModel
                 button popovertarget="compatible-models" disabled=busy appearance="none" min-width=0 display="flex"
                   align-items="center" gap=6 background-color="transparent" color="muted-foreground"
-                  aria-label=`Model, ${modelId}` testId="connection-model"
-                  text (modelId == "" ? "Choose a model" : modelId) line-clamp=1 min-width=0
+                  aria-label=`Model, ${selectedModelTitle}` testId="connection-model"
+                  text (modelId == "" ? "Choose a model" : selectedModelTitle) line-clamp=1 min-width=0
                   image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
               else
                 FormInput(value=modelId, label="Model", kind="text", placeholder="", disabled=busy, edit=editModel,
@@ -331,8 +335,8 @@ component ConnectionBody
                   SettingsChoice(id="connection-protocol", optionTestId="connection-protocol-option", label="Protocol",
                     choices=form.protocols, selected=protocol, selectedTitle=protocolTitle, disabled=busy, pick=editProtocol)
           if endpointReady and (found.length > 0 or savedEnabledModels.length > 0 or enabledModelIds.length > 0)
-            CompatibleModels(native=native, busy=busy, defaultId=modelId, saved=savedEnabledModels, enabled=enabledModelIds,
-              discovered=found, limit=form.enabledModelLimit, edit=enableModel)
+            CompatibleModels(native=native, busy=busy, defaultId=modelId, enabled=enabledModelIds,
+              models=modelRows.rows, limit=form.enabledModelLimit, edit=enableModel)
           if showAdvanced and offersAdvanced
             SettingsSection(title="Headers")
               if editingHeaders
@@ -365,7 +369,7 @@ component ConnectionBody
                   ActionRow(label="Add header", destructive=false, busy=busy, first=true, press=addHeader,
                     testId="connection-header-edit")
           ChoiceMenu(menuId="compatible-models", label="Model",
-            choices=found.map(m => Choice(key=m, title=m)).concat([Choice(key="\n", title="Other model…")]),
+            choices=modelRows.menu.concat([Choice(key="\n", title="Other model…")]),
             selected=modelId, pick=pickModel, testId="compatible-model")
           if probe.error != "" and probe.asked == probeKey
             SettingsError(message=probe.error, testId="connection-probe-error")

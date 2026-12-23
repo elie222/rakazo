@@ -20,12 +20,20 @@ export function pointStateFeed(
   setState: (state: RakazoDesktopPointAskState) => void,
 ) {
   let live = true;
+  let request = 0;
   function receive(next: RakazoDesktopPointAskState) {
     if (!live || next.session < latest.current.session) return;
+    request++;
     latest.current = next;
     setState(next);
   }
-  const read = () => void bridge.state().then((now) => now && receive(now));
+  const read = () => {
+    const id = ++request;
+    const before = latest.current;
+    void bridge.state().then((now) => {
+      if (now && id === request && before === latest.current) receive(now);
+    });
+  };
   const off = bridge.onState(receive);
   document.addEventListener("visibilitychange", read);
   window.addEventListener("focus", read);

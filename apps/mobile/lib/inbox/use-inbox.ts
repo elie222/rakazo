@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { createRefreshCoalescer, isRetryableError, reportUiLocale } from "@rakazo/core";
+import { isRetryableError, reportUiLocale } from "@rakazo/core";
 import { needsFirstBot } from "@rakazo/core/first-bot";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect } from "expo-router";
@@ -32,6 +32,7 @@ import { useInboxReads } from "./inbox-reads";
 import { retainInboxValue } from "./inbox-retention";
 import { beginHomeBotsRead } from "./publish-home-bots";
 import { saveInbox } from "./saved-chats";
+import { useInboxLoader } from "./use-inbox-loader";
 
 /** The account this launch has saved its language to (see the inbox load). */
 let localeReportedFor: string | null = null;
@@ -88,9 +89,6 @@ export function useInbox(
   const [badgeLoad, setBadgeLoad] = useState<{ generation: number } | null>(null);
   const inboxRequestId = useRef(0);
   const inboxLoaded = useRef(false);
-  const lastLoadResult = useRef<boolean | undefined>(undefined);
-  const coalescerRef = useRef<ReturnType<typeof createRefreshCoalescer> | null>(null);
-  const fetchBotsRef = useRef<() => Promise<boolean | undefined>>(async () => undefined);
 
   const { unreadOverrides, dispatch } = useInboxReads();
   const fetchBots = useCallback(async () => {
@@ -118,8 +116,7 @@ export function useInbox(
       if (!isCurrent()) return;
       if (!(await acceptInboxSpace(selection, navigation.current.id, nextMe.spaceId))) {
         // Selecting the same space changes its generation without reconnecting the roster stream.
-        if (isCurrent() && selection !== currentSpaceSelectionGeneration())
-          void coalescerRef.current?.invalidate();
+        if (isCurrent() && selection !== currentSpaceSelectionGeneration()) void loadBots();
         return;
       }
       if (!isCurrent() || navigation.current.id !== selectedSpaceId()) return;
@@ -161,7 +158,7 @@ export function useInbox(
           rpc("onboarding/firstBot"),
         )
           .then(async (botId) => {
-            if (botId && sameSession()) await coalescerRef.current?.invalidate();
+            if (botId && sameSession()) await loadBots();
           })
           .finally(() => setCreatingFirstBot(false));
       }
@@ -190,24 +187,12 @@ export function useInbox(
     }
   }, []);
 
-  fetchBotsRef.current = fetchBots;
+  const loadBots = useInboxLoader(fetchBots);
 
   useEffect(() => {
     return () => {
       inboxRequestId.current += 1;
-      coalescerRef.current?.dispose();
-      coalescerRef.current = null;
     };
-  }, []);
-
-  const loadBots = useCallback(async () => {
-    if (!coalescerRef.current) {
-      coalescerRef.current = createRefreshCoalescer(async () => {
-        lastLoadResult.current = await fetchBotsRef.current();
-      });
-    }
-    await coalescerRef.current.invalidate();
-    return lastLoadResult.current;
   }, []);
 
   const prevVisible = useRef(visible);

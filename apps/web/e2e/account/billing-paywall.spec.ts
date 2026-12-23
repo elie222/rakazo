@@ -1,4 +1,3 @@
-import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { BillingStatus } from "@rakazo/contracts";
 import {
@@ -15,24 +14,7 @@ import {
   signup,
 } from "../helpers/helpers";
 
-const price = { amount: 1200, currency: "usd", interval: "month", intervalCount: 1 } as const;
-
-function billingStatus(overrides: Partial<BillingStatus>): BillingStatus {
-  return {
-    access: false,
-    canManage: true,
-    trialAvailable: true,
-    trialDays: 7,
-    state: "none",
-    price,
-    seats: 1,
-    trialEndsAt: null,
-    currentPeriodEndsAt: null,
-    cancelAtPeriodEnd: false,
-    hasCustomer: false,
-    ...overrides,
-  };
-}
+import { billingStatus, enableBilling, price } from "./billing-fixture";
 
 const tiers: NonNullable<BillingStatus["byokTiers"]> = [
   {
@@ -69,18 +51,6 @@ const tiers: NonNullable<BillingStatus["byokTiers"]> = [
   },
 ];
 
-async function enableBilling(
-  route: Route,
-  path: "me" | "bootstrap",
-  account: Record<string, unknown> = {},
-) {
-  const response = await route.fetch();
-  const body = (await response.json()) as { json?: Record<string, unknown> };
-  const me = path === "me" ? body.json : (body.json?.me as Record<string, unknown> | undefined);
-  if (me) Object.assign(me, { billingEnabled: true }, account);
-  await route.fulfill({ response, json: body });
-}
-
 test("an own-key trial can start a bot with starter credits", async ({ page }, testInfo) => {
   await page.route("**/api/auth/capabilities", async (route) => {
     const response = await route.fetch();
@@ -105,6 +75,7 @@ test("an own-key trial can start a bot with starter credits", async ({ page }, t
   await captureScreenshot(page, testInfo, "onboarding-starter-credits");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page).toHaveURL(/\/app\//, { timeout: 20_000 });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("an own-key trial can choose monthly credits after using its starter balance", async ({
@@ -808,7 +779,7 @@ test("move an own-key plan to a bigger tier", async ({ page }, testInfo) => {
   const settings = await openUserSettings(page, "billing");
   const plan = settings.getByTestId("own-key-plan");
   await expect(
-    plan.getByText("Up to 4 vCPU and 8 GB, 100 Standard computer hours a month"),
+    plan.getByText("Up to 4 vCPU and 8 GB, 150 Standard computer hours a month"),
   ).toBeVisible();
   await plan.getByRole("combobox", { name: "Plan", exact: true }).click();
   await expect(page.getByRole("option", { name: /^Max\s*\$99 \/ month/ })).toBeVisible();

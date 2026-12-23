@@ -1,9 +1,12 @@
 import type { BillingStatus } from "@rakazo/contracts";
-import { GOOGLE_PLAY_SUBSCRIPTIONS_URL, MOBILE_BILLING_CALLBACK_URL } from "@rakazo/contracts";
+import {
+  APP_STORE_SUBSCRIPTIONS_URL,
+  GOOGLE_PLAY_SUBSCRIPTIONS_URL,
+  MOBILE_BILLING_CALLBACK_URL,
+} from "@rakazo/contracts";
 import { subscriptionLive } from "@rakazo/core";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import type { SaveSend } from "../query/query";
-import { allowsWebCheckout } from "./store-billing";
 
 export type Plan = "byok" | "credits";
 
@@ -68,9 +71,12 @@ export function isPaywallShown() {
  * app does not wait on the webhook.
  */
 export async function openBillingPage(url: string, send: SaveSend): Promise<BillingStatus> {
-  if (!allowsWebCheckout()) {
-    // The subscription can expire between loading Settings and requesting the portal.
-    if (url.startsWith(`${GOOGLE_PLAY_SUBSCRIPTIONS_URL}?`)) await Linking.openURL(url);
+  const storePage =
+    url === APP_STORE_SUBSCRIPTIONS_URL || url.startsWith(`${GOOGLE_PLAY_SUBSCRIPTIONS_URL}?`);
+  // A Play subscription can expire between loading Settings and requesting the portal, and the
+  // web portal it would then open is not allowed in a Play build.
+  if (storePage || Platform.OS === "android") {
+    if (storePage) await Linking.openURL(url);
     return send("billing/refresh", undefined);
   }
   // Defer the native module so billing still opens (in Safari) on older binaries.

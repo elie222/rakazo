@@ -155,6 +155,7 @@ export function useRoutineEditor({
   }
   const routineRunPending = useRef(false);
   const addSkillRoutine = useCallback((name: string, prompt: string) => {
+    leaveRoutine();
     setRoutineDraft({ ...emptyRoutineDraftState(), name, prompt });
     setRevealedWebhookSecrets({});
     setEditingRoutine(null);
@@ -162,20 +163,13 @@ export function useRoutineEditor({
   }, []);
 
   function restoreRoutine(routine: Routine | null) {
+    leaveRoutine();
     setEditingRoutine(routine);
     setRoutineDraft(routine ? draftStateFromRoutine(routine) : emptyRoutineDraftState());
     setRevealedWebhookSecrets({});
-  }
-  function editRoutine(routine: Routine) {
-    setRoutineDraft(draftStateFromRoutine(routine));
-    setRevealedWebhookSecrets({});
-    setEditingRoutine(routine);
   }
   function startRoutine(routine?: Routine) {
-    setRoutineDraft(routine ? draftStateFromRoutine(routine) : emptyRoutineDraftState());
-    setRevealedWebhookSecrets({});
-    setEditingRoutine(routine ?? null);
-    setRoutineError(null);
+    restoreRoutine(routine ?? null);
     setPanel("routine");
   }
   function resetRoutineTarget() {
@@ -193,11 +187,9 @@ export function useRoutineEditor({
     try {
       const { groupId } = await rpc.routines.testRun({ routineId: routine.id });
       // A group routine runs in its group; follow it there unless they've moved on.
-      if (groupId) {
-        if (activeBotId.current === routine.botId) openGroup(groupId);
-      } else {
-        await refreshThread(routine.botId);
-      }
+      if (activeBotId.current !== routine.botId) return;
+      if (groupId) openGroup(groupId);
+      else await refreshThread(routine.botId);
     } catch (error) {
       onError(errorText(error, t`Could not run routine`));
     } finally {
@@ -315,13 +307,15 @@ export function useRoutineEditor({
               const armOneShot = routineNeedsOneShotArm(targetRoutine, crons);
               let runAt: string | undefined;
               if (armOneShot) {
+                const current =
+                  routineSaveRequest.current === saveRequest && activeBotId.current === targetBotId;
                 if (!routineDraft.runAtLocal) {
-                  setRoutineError(t`Add a run time for this one-shot.`);
+                  if (current) setRoutineError(t`Add a run time for this one-shot.`);
                   return;
                 }
                 const parsed = zonedDateTime(routineDraft.runAtLocal, targetRoutine.timezone);
                 if (!parsed || parsed.getTime() <= Date.now()) {
-                  setRoutineError(t`Run time must be in the future.`);
+                  if (current) setRoutineError(t`Run time must be in the future.`);
                   return;
                 }
                 runAt = parsed.toISOString();
@@ -443,7 +437,9 @@ export function useRoutineEditor({
             routineSavePending.current = false;
             setSavingRoutine(false);
           }
-          await refreshThread(targetBotId).catch(() => undefined);
+          if (activeBotId.current === targetBotId) {
+            await refreshThread(targetBotId).catch(() => undefined);
+          }
         },
         onCopy: () => {
           if (!editingRoutine) return;
@@ -491,7 +487,7 @@ export function useRoutineEditor({
     deleteDialogProps,
     editingRoutine,
     restoreRoutine,
-    editRoutine,
+    editRoutine: restoreRoutine,
     startRoutine,
     runFromList: runningRoutine
       ? undefined

@@ -42,10 +42,10 @@ test("narrow settings reveals the active section and offers scroll controls", as
   const stamp = Date.now();
   await signup(page, `settings-narrow-${stamp}@rakazo.test`, "password12", "Settings");
   await completeOnboarding(page);
-  const settings = await openUserSettings(page, "organization");
+  const settings = await openUserSettings(page, "labs");
   const nav = settings.getByTestId("settings-nav");
   // The last section, so the nav has nothing further to scroll to.
-  const last = settings.getByTestId("settings-nav-organization");
+  const last = settings.getByTestId("settings-nav-labs");
   const previous = settings.getByRole("button", { name: "Previous settings sections" });
   const next = settings.getByRole("button", { name: "Next settings sections" });
 
@@ -87,7 +87,7 @@ test("narrow settings reveals the active section and offers scroll controls", as
     await expect(settings.getByRole("button", { name: "Close user settings" })).toBeVisible();
     await captureScreenshot(page, testInfo, `settings-narrow-scrolled-${width}`);
     await last.click();
-    await expect(settings).toHaveAttribute("data-settings-section", "organization");
+    await expect(settings).toHaveAttribute("data-settings-section", "labs");
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(previous).toBeHidden();

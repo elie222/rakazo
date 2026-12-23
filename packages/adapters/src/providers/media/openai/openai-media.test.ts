@@ -317,13 +317,15 @@ describe("images API media generation", () => {
   it("sanitizes network errors and malformed responses", async () => {
     const { provider, fetch } = setup();
     fetch.mockRejectedValueOnce(new Error("fake-key private endpoint"));
-    await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toThrow(
-      "Media generation: provider_failure",
-    );
+    await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toMatchObject({
+      message: "Media generation: provider_failure",
+      diagnostic: "network",
+    });
     fetch.mockResolvedValueOnce(new Response("bad JSON"));
-    await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toThrow(
-      "Media generation: provider_failure",
-    );
+    await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toMatchObject({
+      message: "Media generation: provider_failure",
+      diagnostic: "invalid_json",
+    });
   });
   it("rejects an image over the attachment limit", async () => {
     const { provider } = setup(

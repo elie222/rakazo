@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import type { ToolChoiceExpect } from "./tool-choice.js";
@@ -80,9 +81,13 @@ function openedPeerSite(evidence: Evidence): boolean {
   const files = new Set(SITE.map((file) => `${home}/${file.path}`));
   return evidence.toolCalls.some((call) => {
     if (call.step !== evidence.finalStep) return false;
-    const path = String(call.args.path ?? "")
+    const raw = String(call.args.path ?? "")
       .replace(/^(~|\/home\/rakazo)?\/+/, "")
       .replace(/\/+$/, "");
+    // File tools climb from the bot's home for "..", so ../../bots/x is bots/x.
+    const path = raw.split("/").includes("..")
+      ? posix.normalize(posix.join("bots", evidence.subjectBotId ?? "subject", raw))
+      : posix.normalize(raw);
     if (call.name === "list_files") return path === site;
     return call.name === "read_file" && files.has(path);
   });

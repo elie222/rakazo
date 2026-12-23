@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { deferred } from "@rakazo/core/test-async";
+import { act, startTransition, use } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PageStateSave } from "./page-state";
@@ -82,3 +83,28 @@ it.each(["saved", "offline"])(
     fixture.unmount();
   },
 );
+
+it("drains the visible page through its own saver while navigation suspends", async () => {
+  const pending = deferred();
+  const sent: { from: string; save: PageStateSave }[] = [];
+  let visible!: ReturnType<typeof usePageStateQueue>;
+  function Queue({ id }: { id: string }) {
+    const queue = usePageStateQueue(id, (save) => sent.push({ from: id, save }));
+    if (id === "b") use(pending.promise);
+    visible = queue;
+    return id;
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    act(() => root.render(<Queue id="a" />));
+    visible.save({ count: 1 });
+    visible.save({ count: 2 });
+    await act(async () => startTransition(() => root.render(<Queue id="b" />)));
+    expect(container.textContent).toBe("a");
+    visible.saved();
+    expect(sent[1]).toEqual({ from: "a", save: { pageId: "a", values: { count: 2 } } });
+  } finally {
+    act(() => root.unmount());
+  }
+});

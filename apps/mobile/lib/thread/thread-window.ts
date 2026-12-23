@@ -11,7 +11,7 @@ import {
 } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { captureApiRequestContext, rpc } from "../api/api";
-import type { MobileSnapshot } from "../api/mobile-types";
+import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
 import { isVerifiedScopeCurrent } from "../api/verified-scope";
 import type { SavedChatsScope } from "../inbox/saved-chats";
 import { liveSavedChatsScope } from "../inbox/saved-chats";
@@ -144,34 +144,41 @@ export async function applyThreadMessageJump(
   // The generation check drops a jump superseded by a newer tap, a thread-only open, a clear,
   // or a chat switch — including failures, so stale errors never overwrite a newer jump.
   if (!isCurrent() || !isVerifiedScopeCurrent(scope)) return;
-  if (snapResult.status === "rejected" || pageResult.status === "rejected") {
+  if (snapResult.status === "rejected") {
     jump.jumpAnchor.current.release();
-    if (snapResult.status === "fulfilled") {
-      jump.expandedHistoryThread.current = null;
-      jump.pinnedAroundRef.current = null;
-      jump.jumpScrollTarget.current = null;
-      jump.newerLoadFailed.current = false;
-      jump.joinPinnedAfterLayout.current = null;
-      jump.setThreadScrollState(jump.scrollBehavior.current.state());
-      jump.snapshotOrigin.current = scope;
-      jump.commitSnap(snapResult.value);
-      jump.setShowingSaved(false);
-      throw pageResult.status === "rejected"
-        ? pageResult.reason
-        : new Error("Could not open message");
-    }
     if (!jump.pinnedAroundRef.current) jump.jumpScrollTarget.current = null;
     jump.showSavedFallback?.(scope);
     throw pageResult.status === "rejected" ? pageResult.reason : snapResult.reason;
   }
-  const snap = snapResult.value;
+  // The live thread may advance while the requested page is still loading.
+  const fetched = snapResult.value;
+  const current = jump.snapRef.current;
+  const snap =
+    current &&
+    current.threadId === fetched.threadId &&
+    (current.cursor ?? -1) > (fetched.cursor ?? -1)
+      ? leaveThreadWindow(current, jump.pinnedAroundRef.current?.newerCursor ?? null)
+      : fetched;
+  if (pageResult.status === "rejected") {
+    jump.jumpAnchor.current.release();
+    jump.expandedHistoryThread.current = null;
+    jump.pinnedAroundRef.current = null;
+    jump.jumpScrollTarget.current = null;
+    jump.newerLoadFailed.current = false;
+    jump.joinPinnedAfterLayout.current = null;
+    jump.setThreadScrollState(jump.scrollBehavior.current.state());
+    jump.snapshotOrigin.current = scope;
+    jump.commitSnap(snap);
+    jump.setShowingSaved(false);
+    throw pageResult.reason;
+  }
   const page = pageResult.value;
   // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
   const transcript = foldPeerReplies(page.messages, { includePeerReceipts: true });
   const receiptId = jumpTargetId(transcript, target.messageId);
   const messageId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
   const targetInPage = page.messages.some((message) => message.id === messageId);
-  const opened = targetInPage ? openThreadWindow(snap, page) : null;
+  const opened = targetInPage ? openThreadWindow<MobileMessage, MobileSnapshot>(snap, page) : null;
   jump.expandedHistoryThread.current = targetInPage ? page.threadId : null;
   jump.pinnedAroundRef.current = opened
     ? {

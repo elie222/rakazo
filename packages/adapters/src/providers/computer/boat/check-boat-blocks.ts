@@ -5,8 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ObjectStorage } from "@rakazo/adapter-kit";
 import { hashHomeArchive, packHome, unpackHome } from "../../../storage/home-archive.js";
-import { blockRevision } from "../../../storage/home-incremental.js";
-import { downloadHome, uploadHome } from "../../../storage/home-object.js";
+import { downloadHome, planHomeBlocks, uploadHome } from "../../../storage/home-object.js";
 import type { StoredHome } from "../../../storage/home-records.js";
 
 // Exercise the same encrypted object format in a disposable local directory.
@@ -18,30 +17,42 @@ export async function checkBoatBlocks(root: string, saved: string, edit: () => P
     key: { id: "fixture", spaceId: "fixture", version: 1, key: randomBytes(32) },
   };
   const file = (id: string) => path.join(root, createHash("sha256").update(id).digest("hex"));
-  const storage: Pick<ObjectStorage, "put" | "get"> = {
-    put: (id, body) => writeFile(file(id), body, { flag: "wx" }),
+  const ids: string[] = [];
+  const storage: Pick<ObjectStorage, "put" | "get" | "list" | "delete"> = {
+    put: async (id, body) => {
+      await writeFile(file(id), body, { flag: "wx" });
+      ids.push(id);
+    },
+    async *list(prefix) {
+      for (const key of ids) if (key.startsWith(prefix)) yield { key, lastModified: new Date() };
+    },
     get: (id) => createReadStream(file(id)),
+    delete: async () => {},
   };
-  const save = async (label: string) => {
-    const revision = blockRevision(stored.revision);
+  const save = async (label: string, directory = saved) => {
+    const plan = await planHomeBlocks(storage, stored, stored.revision, directory);
+    const { revision } = plan;
     const hash = createHash("sha256");
     const { bytes } = await uploadHome(
       storage,
       stored,
-      revision,
-      hashHomeArchive(packHome(saved), hash),
+      plan,
+      hashHomeArchive(packHome(directory), hash),
       true,
     );
     stored.revision = revision;
     return { label, revision, written: bytes, digest: hash.digest("hex") };
   };
+  // The payload arrives after the first backup of the day.
+  const empty = path.join(root, "empty-baseline");
+  await mkdir(empty);
+  await save("initial", empty);
   const before = await save("before");
   await edit();
   const after = await save("after");
   assert.ok(after.written < 1024 * 1024, "unchanged payload was uploaded again");
   assert.notEqual(before.digest, after.digest);
-  for (const { label, revision, written, digest } of [after, before]) {
-    const dest = path.join(root, label);
+  const restore = async (dest: string, { label, revision, written, digest }: typeof after) => {
     await mkdir(dest);
     await unpackHome(downloadHome(storage, stored, revision), dest);
     const hash = createHash("sha256");
@@ -50,5 +61,10 @@ export async function checkBoatBlocks(root: string, saved: string, edit: () => P
     process.stdout.write(
       `${label} edit: ${written} encrypted bytes written, full restore verified\n`,
     );
-  }
+  };
+  await restore(path.join(root, before.label), before);
+  return async (dest: string) => {
+    await restore(dest, after);
+    return after.digest;
+  };
 }

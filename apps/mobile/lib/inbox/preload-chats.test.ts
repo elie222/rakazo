@@ -204,3 +204,20 @@ it("prioritizes new replies over untouched chats on a cold start", async () => {
     "cold",
   ]);
 });
+
+it("reports a failed fetch even when a newer inbox replaces the remaining queue", async () => {
+  const started = deferred<void>();
+  const answer = deferred<unknown>();
+  state.rpc.mockImplementationOnce(() => {
+    started.resolve();
+    return answer.promise;
+  });
+  const first = preloadChats([{ botId: "gone" }, { botId: "stale" }]);
+  await started.promise;
+  const next = preloadChats([{ botId: "new" }]);
+  const error = Object.assign(new Error("Gone"), { status: 410 });
+  answer.reject(error);
+  await expect(first).rejects.toBe(error);
+  await next;
+  expect(state.rpc.mock.calls.map(([, input]) => input.botId)).toEqual(["gone", "new"]);
+});

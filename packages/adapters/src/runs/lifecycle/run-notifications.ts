@@ -186,8 +186,7 @@ export async function notifyRun(
 }
 
 /**
- * Another member's message in a chat: everyone else in the Space hears about it, as they would a
- * reply. Nothing goes to the person who wrote it, or anywhere when the chat is muted.
+ * A group mention limits alerts to the people named. Nothing goes to the person who wrote it, or anywhere when the chat is muted.
  */
 export async function notifyMemberMessage(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
@@ -197,11 +196,13 @@ export async function notifyMemberMessage(
     authorUserId: string;
     text: string;
     messageId?: string;
+    alertUserIds?: string[];
   },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
   const recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
-    (userId) => userId !== input.authorUserId,
+    (userId) =>
+      userId !== input.authorUserId && (!input.alertUserIds || input.alertUserIds.includes(userId)),
   );
   if (!recipients.length) return;
   const [thread, author] = await Promise.all([

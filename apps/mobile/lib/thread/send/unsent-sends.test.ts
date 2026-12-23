@@ -56,7 +56,8 @@ vi.mock("./thread-feedback", () => ({
   unsentSendsReadable: vi.fn(() => true),
 }));
 
-const { notDelivered } = vi.mocked(configureUnsentSends).mock.calls[0]![0];
+const { notDelivered, scope: currentOutboxScope } =
+  vi.mocked(configureUnsentSends).mock.calls[0]![0];
 function attempt(error: string): SendAttempt {
   return { error } as SendAttempt;
 }
@@ -259,4 +260,18 @@ describe("unsentSendsRestored", () => {
     await expect(restored).resolves.toBe(true);
     expect(restoreUnsentSends).toHaveBeenCalledOnce();
   });
+});
+
+it("keeps an in-flight receipt valid across overlapping restores of the same scope", async () => {
+  session.generation = 50;
+  const saved = await loadVerifiedScope();
+  const delayed = deferred<typeof saved>();
+  vi.mocked(loadVerifiedScope).mockReturnValueOnce(delayed.promise);
+  const first = prepareUnsentSends();
+  await prepareUnsentSends();
+  const dispatched = currentOutboxScope();
+  expect(dispatched).toBeTruthy();
+  delayed.resolve(saved);
+  await first;
+  expect(currentOutboxScope()).toBe(dispatched);
 });

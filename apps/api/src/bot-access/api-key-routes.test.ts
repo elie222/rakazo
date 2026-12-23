@@ -17,10 +17,12 @@ const actor = {
 
 function setup({
   confirmed = true,
+  plans,
   existing = 0,
   maxApiKeysPerAccount,
 }: {
   confirmed?: boolean;
+  plans?: { status: string | null; trialEndsAt?: Date }[];
   existing?: number;
   maxApiKeysPerAccount?: number;
 } = {}) {
@@ -36,7 +38,9 @@ function setup({
   }));
   const held = new Set<string>();
   const deps = {
+    billing: plans ? {} : undefined,
     prisma: {
+      billingAccount: { findMany: async () => plans },
       $queryRaw: async (sql: TemplateStringsArray, key: string) => {
         if (sql[0]?.includes("DELETE")) {
           held.delete(key);
@@ -79,6 +83,28 @@ describe("API key procedures", () => {
       lastUsedAt: null,
     });
     expect(createApiKey).toHaveBeenCalledWith(actor.userId, "laptop");
+  });
+
+  it.each([
+    { label: "no customer", plans: [] },
+    { label: "checkout only", plans: [{ status: null }] },
+    { label: "incomplete", plans: [{ status: "incomplete" }] },
+    { label: "canceled", plans: [{ status: "canceled" }] },
+    { label: "expired trial", plans: [{ status: "trialing", trialEndsAt: new Date(0) }] },
+  ])("refuses API key creation with $label", async ({ plans }) => {
+    const { client, createApiKey } = setup({ plans });
+    await expect(client.apiKeys.create({ name: "laptop" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(createApiKey).not.toHaveBeenCalled();
+    await expect(client.apiKeys.list()).resolves.toEqual([]);
+  });
+
+  it.each(["active", "trialing"])("allows a member with an %s plan", async (status) => {
+    const { client } = setup({
+      plans: [{ status: null }, { status, trialEndsAt: new Date("2100-01-01") }],
+    });
+    await expect(client.apiKeys.create({ name: "laptop" })).resolves.toMatchObject({ id: "key-2" });
   });
 
   it("asks the person to confirm it's them before making a key", async () => {

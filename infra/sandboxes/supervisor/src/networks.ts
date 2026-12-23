@@ -430,29 +430,41 @@ export async function ensureBotNetwork(botId: string, owner: string) {
   });
 }
 
+// Docker's default-pool allocator races when two networks are created at once,
+// even when pools still have room. Serialize creates across bots in this supervisor.
+const computerNetworkCreateLocks = new Map<string, Promise<unknown>>();
+
 // Docker's default address pools hold about 31 networks for the whole host. Once other
 // projects or computers have used them up, the computer network takes a subnet the
 // supervisor picks from SANDBOX_COMPUTER_SUBNETS.
 async function createComputerNetwork(options: (subnet?: string) => Docker.NetworkCreateOptions) {
-  try {
-    return await docker.createNetwork(options());
-  } catch (error) {
-    if (!isAddressPoolExhausted(error)) throw error;
-  }
-  // A concurrent provision can take the same subnet first; Docker refuses the overlap
-  // and the next try picks again.
-  return retry(
-    async () => {
-      const networks = await docker.listNetworks();
-      const used = networks.flatMap(
-        (network) => network.IPAM?.Config?.flatMap((config) => config.Subnet ?? []) ?? [],
-      );
-      const subnet = freeComputerSubnet(computerSubnets, used);
-      if (!subnet) throw new Error(ADDRESS_POOL_EXHAUSTED_MESSAGE);
-      return docker.createNetwork(options(subnet));
-    },
-    { attempts: 5, delayMs: 0, retryable: (error) => /overlap/i.test(String(error)) },
-  );
+  return withKeyedLock(computerNetworkCreateLocks, "computer-network", async () => {
+    try {
+      // Another process on the host can still race the allocator; retry that overlap
+      // instead of treating it as pool exhaustion.
+      return await retry(() => docker.createNetwork(options()), {
+        attempts: 5,
+        delayMs: 0,
+        retryable: (error) => /pool overlaps/i.test(String(error)),
+      });
+    } catch (error) {
+      if (!isAddressPoolExhausted(error)) throw error;
+    }
+    // A concurrent provision can take the same subnet first; Docker refuses the overlap
+    // and the next try picks again.
+    return retry(
+      async () => {
+        const networks = await docker.listNetworks();
+        const used = networks.flatMap(
+          (network) => network.IPAM?.Config?.flatMap((config) => config.Subnet ?? []) ?? [],
+        );
+        const subnet = freeComputerSubnet(computerSubnets, used);
+        if (!subnet) throw new Error(ADDRESS_POOL_EXHAUSTED_MESSAGE);
+        return docker.createNetwork(options(subnet));
+      },
+      { attempts: 5, delayMs: 0, retryable: (error) => /overlap/i.test(String(error)) },
+    );
+  });
 }
 
 // A network created before SANDBOX_COMPUTER_EGRESS=restricted has a generic br-*

@@ -71,6 +71,7 @@ describe("built-in tool bridge", () => {
       "shell",
       "skill_read",
       "stop_subagent",
+      "task_catalog",
       "update_bot",
       "update_preferences",
       "use_tool",
@@ -86,6 +87,7 @@ describe("built-in tool bridge", () => {
     expect(Buffer.byteLength(JSON.stringify(definitions))).toBeLessThanOrEqual(28_000);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
+        "diagnose",
         "render_plot",
         "show_products",
         "create_space",
