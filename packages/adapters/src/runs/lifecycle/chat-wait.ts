@@ -108,8 +108,9 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
   // run was loaded.
   const current = await deps.prisma.run.findUnique({
     where: { id: run.id },
-    select: { routine: { select: { inChat: true } } },
+    select: { status: true, routine: { select: { inChat: true } } },
   });
+  if (current?.status === "cancelled") return passCancelledChatTurn(deps, run);
   if (current?.routine && !current.routine.inChat) return;
   const now = new Date();
   // Not due yet: its wake comes back here.
@@ -159,6 +160,12 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
   });
   // A run that ended before the wake time was saved found nothing to start.
   if (!(await chatBusy())) await wakeRun(deps.jobs, run.id);
+}
+
+/** A waiter cancelled before claim never reaches finishRunAttempt to wake its successor. */
+export async function passCancelledChatTurn(deps: ExecutorDeps, run: ChatWaitingRun) {
+  if (!isWaitingForFirstChatTurn(run)) return;
+  await bestEffort("start next run after cancellation", startNextRunWaitingOnChat(deps, run));
 }
 
 /**

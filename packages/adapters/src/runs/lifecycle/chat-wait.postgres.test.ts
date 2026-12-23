@@ -17,6 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { CHAT_WAIT_MS, holdRunForChat, startNextRunWaitingOnChat } from "./chat-wait.js";
+import { findContinuableRun } from "./run-attempt.js";
 import { claimRun } from "./run-lifecycle.js";
 
 const url = process.env.DATABASE_URL;
@@ -451,6 +452,34 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     expect(await claimRun(deps, first!, "worker-2")).toBeDefined();
     expect(await claimRun(deps, third!, "worker-2")).toBeUndefined();
   });
+
+  it.each(["before load", "before claim", "former member"])(
+    "passes the turn on when the selected run is cancelled (%s)",
+    async (when) => {
+      const first = await createRun({
+        trigger: "routine",
+        status: "queued",
+        userId: when === "former member" ? `${identity.userId}-other` : identity.userId,
+      });
+      const next = await createRun({ trigger: "bot_message", status: "queued" });
+      await system.run.update({
+        where: { id: next.id },
+        data: { wakeAt: new Date(Date.now() + CHAT_WAIT_MS) },
+      });
+      if (when !== "former member") {
+        await system.run.update({ where: { id: first.id }, data: { status: "cancelled" } });
+      }
+      if (when === "before claim") {
+        expect(await claimRun(deps, first, "worker")).toBeUndefined();
+        await holdRunForChat(deps, first);
+      } else {
+        expect(await findContinuableRun(deps, vi.fn(), first.id)).toBeUndefined();
+      }
+      expect(jobs.map((job) => [job.payload, job.availableAt])).toEqual([
+        [expect.objectContaining({ runId: next.id }), undefined],
+      ]);
+    },
+  );
 
   it("wakes only the oldest waiting run each time the chat frees", async () => {
     const working = await createRun({ trigger: "user", status: "running", startedAt: new Date() });
