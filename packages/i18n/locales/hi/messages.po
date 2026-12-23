@@ -16332,6 +16332,11 @@ msgstr "बॉट दिखाएँ"
 msgid "Show chats"
 msgstr "चैट दिखाएँ"
 
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show formatted"
+msgstr "फ़ॉर्मैट किया हुआ दिखाएँ"
+
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the menu bar"
 msgstr "मेन्यू बार में दिखाएँ"
@@ -16377,6 +16382,11 @@ msgstr "और दिखाएँ"
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Show notifications"
 msgstr "सूचनाएँ दिखाना"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show original"
+msgstr "मूल दिखाएँ"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
