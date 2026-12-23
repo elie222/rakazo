@@ -9,6 +9,7 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { selectedSpaceId, subscribeSpaceSelection } from "../api/api";
 import {
+  currentReadySessionGeneration,
   currentSessionGeneration,
   settledSessionSnapshot,
   subscribeSessionGeneration,
@@ -30,12 +31,15 @@ const accessRetry = {
 
 export function useAppAccess() {
   useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
+  // A session reads as signed out until its token is saved. Asking again once it is ready keeps
+  // that answer from sending a signed-in user back to sign-in, which returns them here.
+  const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
   const space = useSyncExternalStore(subscribeSpaceSelection, selectedSpaceId);
   const foreground = useAppForeground();
   const me = rpcQuery("me", undefined, undefined, accessRequest);
   const session = useQuery(
     {
-      queryKey: [...me.queryKey, "access"],
+      queryKey: [...me.queryKey, "access", ready],
       gcTime: 0,
       ...accessRetry,
       queryFn: async (context) => {
