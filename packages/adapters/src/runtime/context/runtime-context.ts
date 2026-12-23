@@ -46,7 +46,7 @@ import {
   navigationSnapshotsPrompt,
   RECALLED_MEMORY_LEAD,
 } from "./runtime-context.prompt.js";
-import type { Size, TurnCache, TurnDiagnostic } from "./turn-cache.js";
+import type { LastCacheRequest, Size, TurnCache, TurnDiagnostic } from "./turn-cache.js";
 import {
   COMPACTED_LEAD,
   makeTurnCache,
@@ -262,7 +262,7 @@ export function createRuntimeContextPolicy(
   }
   let sent: SentTranscript | undefined;
   let sizes = new WeakMap<Message[], Size>();
-  let lastRequest: { model: Model<Api>; startedAt: number; inputTokens?: number } | undefined;
+  let lastRequest: LastCacheRequest | undefined;
 
   // Only remember shortening actually sent, never speculative rebuild candidates.
   const shortenedResults = new Map<string, Message>();
@@ -929,7 +929,7 @@ export function createRuntimeContextPolicy(
         model,
       );
     },
-    onUsage(usage: AgentUsage | null | undefined) {
+    onUsage(usage: AgentUsage | null | undefined, upstream?: LastCacheRequest["upstream"]) {
       if (!pending) return;
       const reported =
         usage &&
@@ -957,6 +957,7 @@ export function createRuntimeContextPolicy(
         if (retention === undefined ? observedCache : retention > 0)
           lastRequest = {
             model: pendingModel,
+            upstream,
             startedAt: pending.startedAt,
             inputTokens:
               usage?.inputTokens != null && usage.cacheReadTokens != null

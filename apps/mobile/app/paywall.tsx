@@ -645,7 +645,7 @@ export default function Paywall() {
                   </MenuView>
                 ),
               }}
-              detail={t`No separate AI plan needed.`}
+              detail={t`${ph({ price: creditPrice })} in AI credits each month`}
             />
           )}
         </View>

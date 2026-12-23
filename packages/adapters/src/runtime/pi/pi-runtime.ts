@@ -69,6 +69,8 @@ import {
   toolCallBudgetFor,
 } from "./tools/pi-runtime-tools.js";
 import { turnBudget } from "./tools/turn-budget.js";
+import type { Upstream } from "./usage/pi-cache-observation.js";
+import { cacheObservation } from "./usage/pi-cache-observation.js";
 import { withPiTelemetry } from "./usage/pi-telemetry.js";
 import { observedPiStream } from "./usage/pi-usage.js";
 
@@ -345,11 +347,11 @@ export class PiAgentRuntime implements AgentRuntime {
         const usageHooks = {
           imageTokens: estimatePiImageTokens,
           recordUsage: request.onUsage,
-          onUsage: (usage: AgentUsage) => {
-            contextPolicy.onUsage(usage);
+          onUsage: (usage: AgentUsage, upstream?: Upstream) => {
+            contextPolicy.onUsage(usage, upstream);
             const decision = contextPolicy.getDecision();
             if (decision?.turnReuse) {
-              const { previousInputTokens, ...diagnostic } = decision.turnReuse;
+              const { previousInputTokens, previousUpstream, ...diagnostic } = decision.turnReuse;
               getLogger().info("model.turn_cache", {
                 ...diagnostic,
                 userTriggered: request.userTriggered,
@@ -360,12 +362,13 @@ export class PiAgentRuntime implements AgentRuntime {
                 droppedMessages: decision.droppedMessages,
                 truncatedToolResults: decision.truncatedToolResults,
                 // Log numeric buckets together. Keys containing "token" are secret-redacted.
-                promptUsage: {
-                  previousTotal: previousInputTokens,
-                  uncached: usage.inputTokens,
-                  read: usage.cacheReadTokens,
-                  write: usage.cacheWriteTokens,
-                },
+                ...cacheObservation(
+                  activeStreamTarget.model,
+                  usage,
+                  previousInputTokens,
+                  previousUpstream,
+                  upstream,
+                ),
               });
             }
             if (decision)

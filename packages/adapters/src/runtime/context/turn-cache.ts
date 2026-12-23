@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { z } from "zod";
+import type { Upstream } from "../pi/usage/pi-cache-observation.js";
+import { UpstreamSchema } from "../pi/usage/pi-cache-observation.js";
 import { observedCacheWindowMs, turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
 import { withoutSignedThinking, withoutThinkingFrom } from "../thinking-signatures.js";
 import {
@@ -35,6 +37,7 @@ export const TurnCacheSchema = z.object({
           prefix: z.string().length(64).optional(),
         })
         .optional(),
+      upstream: UpstreamSchema.optional().catch(undefined),
       inputTokens: z.number().nonnegative().optional(),
     })
     .optional()
@@ -123,6 +126,7 @@ export interface TurnDiagnostic {
   hintMiss?: TurnCacheMiss;
   ageMs?: number;
   previousInputTokens?: number;
+  previousUpstream?: Upstream;
   routeChanged?: boolean;
   systemChanged?: boolean;
   changedSections?: string[];
@@ -185,9 +189,16 @@ export function containsImage(message: Message) {
   return Array.isArray(message.content) && message.content.some((part) => part.type === "image");
 }
 
+export interface LastCacheRequest {
+  model: Model<Api>;
+  startedAt: number;
+  inputTokens?: number;
+  upstream?: Upstream;
+}
+
 export function makeTurnCache(
   request: AgentRunRequest,
-  lastRequest: { model: Model<Api>; startedAt: number; inputTokens?: number },
+  lastRequest: LastCacheRequest,
   sent: Context & { head: string },
   hash: (message: Message) => string,
   shortenedResults: Iterable<Message>,
@@ -222,6 +233,7 @@ export function makeTurnCache(
       sections: request.turnCheckpoint ? undefined : request.instructionDigests,
       latest: latest.length ? { count: latest.length, digest: digest(latest), prefix } : undefined,
       inputTokens: lastRequest.inputTokens,
+      upstream: lastRequest.upstream,
     },
     ...(stripped.length ? { stripped } : {}),
     shortened: messages.flatMap((message, i) =>
@@ -355,6 +367,7 @@ export function warmHistory(
       : changedInstructions(ctx.messages[latest] as CachedReply, request, current.system),
     ageMs: age,
     previousInputTokens: prior.diagnostics?.inputTokens,
+    previousUpstream: prior.diagnostics?.upstream,
   };
   if (age < 0) return { ...stats, reason: "clock-skew" };
   if (!retention) return { ...stats, reason: "disabled" };

@@ -72,6 +72,7 @@ import {
   assertRoutineTriggers,
   createRoutineTestRun,
   findRoutineTestRun,
+  findWorkingTestRun,
   listRoutinesDto,
   manualRoutineInstructions,
   nextRoutineDate,
@@ -235,6 +236,10 @@ export function routinesRoutes(ctx: RouterContext) {
                 { ...pageAction, routineId: target.routine.id },
                 { ...target, prompt },
               );
+            } else if (!nonce) {
+              // A request id must find its own run again later, so it never borrows another one.
+              const working = await findWorkingTestRun(tx, actor, target, prompt);
+              if (working) return working;
             }
             return createRoutineTestRun(tx, actor, target, instructions, nonce);
           },
@@ -246,7 +251,7 @@ export function routinesRoutes(ctx: RouterContext) {
       if (existing) return runResult(existing);
       throw error;
     }
-    await wakeRun(deps.jobs, run.id);
+    await wakeRun(deps.jobs, run.id, { keepExisting: true });
     return runResult(run);
   }
 

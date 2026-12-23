@@ -875,6 +875,10 @@ msgstr "Ab dann {price} / Jahr"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / Jahr. Jederzeit kündbar."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "{price} KI-Guthaben pro Monat"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -12202,10 +12206,6 @@ msgstr "Kein Skript verfügbar."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Kein Auswahlfeld für die Board-Ansicht"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "Kein separater KI-Tarif nötig."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"

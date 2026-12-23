@@ -875,6 +875,10 @@ msgstr "{price} / वर्ष शुरू होगा"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / वर्ष। कभी भी रद्द करें।"
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "हर महीने {price} के AI क्रेडिट"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -12202,10 +12206,6 @@ msgstr "कोई स्क्रिप्ट उपलब्ध नहीं �
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "बोर्ड व्यू के लिए कोई चयन फ़ील्ड नहीं है"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "अलग से AI प्लान की ज़रूरत नहीं।"
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"

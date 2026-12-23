@@ -875,6 +875,10 @@ msgstr "מתחיל חיוב של {price} / שנה"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / שנה. אפשר לבטל בכל עת."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "קרדיטי AI בשווי {price} בכל חודש"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -12202,10 +12206,6 @@ msgstr "אין סקריפט זמין."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "אין שדה בחירה לתצוגת הלוח"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "אין צורך בתוכנית AI נפרדת."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"

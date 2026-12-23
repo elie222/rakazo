@@ -869,6 +869,10 @@ msgstr "{price} / tahun dimulai"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / tahun. Batalkan kapan saja."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "Kredit AI senilai {price} setiap bulan"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -12196,10 +12200,6 @@ msgstr "Tidak ada skrip yang tersedia."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Tidak ada kolom pilihan untuk tampilan papan"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "Tidak perlu paket AI terpisah."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"

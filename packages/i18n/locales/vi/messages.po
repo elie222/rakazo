@@ -875,6 +875,10 @@ msgstr "Bắt đầu {price} / năm"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / năm. Huỷ bất cứ lúc nào."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "{price} tín dụng AI mỗi tháng"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -12202,10 +12206,6 @@ msgstr "Không có tập lệnh nào."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Không có trường lựa chọn cho chế độ xem bảng"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "Không cần gói AI riêng."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"

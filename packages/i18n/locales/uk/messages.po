@@ -870,6 +870,10 @@ msgstr "{price} на рік почнеться"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} на рік. Скасувати можна будь-коли."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "{price} у кредитах ШІ щомісяця"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -12197,10 +12201,6 @@ msgstr "Скрипт недоступний."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Немає поля вибору для вигляду дошки"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "Окремий план для ШІ не потрібен."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
