@@ -12478,6 +12478,12 @@ msgid "Notification settings"
 msgstr "إعدادات الإشعارات"
 
 #: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "أصوات الإشعارات"
+
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -16830,12 +16836,6 @@ msgstr "مرتب حسب {column}، تنازليًا"
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Sorts new email and drafts the replies"
 msgstr "يفرز البريد الجديد ويصيغ مسودات الردود"
-
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "صوت التنبيهات التي تحتاج إلى انتباه"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
