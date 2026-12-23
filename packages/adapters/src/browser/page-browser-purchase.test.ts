@@ -453,12 +453,21 @@ describe("purchase detection in the page helper", () => {
     expect(shekelWord.intent("אישור תשלום")?.amount).toBe("659.26 ש”ח");
   });
 
-  it("accepts repeated identical checkout totals", () => {
-    const checkout = page(`<p>Amount due ₪659.26\nTotal ₪659.26</p><button>Pay now</button>`);
+  it.each(["₪659.26", "659.26 ₪", "659,26 ILS"])("accepts an equivalent total of %s", (other) => {
+    const checkout = page(`<p>Amount due ₪659.26\nTotal ${other}</p><button>Pay now</button>`);
     expect(checkout.intent("Pay now")?.amount).toBe("₪659.26");
   });
 
+  it("does not mistake an unpriced navigation control for a second total", () => {
+    const checkout = page(
+      `<p>Total: $10</p>\n<button>Continue to pay</button>\n<button>Pay now</button>`,
+    );
+    expect(checkout.intent("Pay now")?.amount).toBe("$10");
+  });
+
   it.each([
+    "$10\nAmount due: unavailable",
+    "$10\nAmount due: $10.001",
     "₪659.26\nTotal ₪29.90",
     "₪29.90\nAmount due ₪659.26",
     "₪659.26 or ₪29.90\nTotal ₪29.90",

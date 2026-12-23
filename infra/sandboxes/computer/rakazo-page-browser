@@ -2118,6 +2118,17 @@ PURCHASE_HELPERS = r"""
     }
     return "";
   }
+  // Compare simple decimals without changing the displayed price sent for approval.
+  // Leave unfamiliar grouping distinct rather than guessing its value.
+  function priceKey(price) {
+    const number = price.match(/[.,\d][.,\d ]*/)?.[0].trim();
+    const decimal = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(number);
+    if (!decimal) return price;
+    const mark = price.replace(number, "").trim().toUpperCase();
+    const currency = ({ "$": "USD", "€": "EUR", "£": "GBP", "₪": "ILS", NIS: "ILS" })[mark]
+      || (/^ש["״”]ח$/.test(mark) ? "ILS" : mark);
+    return currency + ":" + decimal[1] + "." + (decimal[2] || "").padEnd(2, "0");
+  }
   // Never let a later label replace an ambiguous or conflicting checkout total.
   function totalShown() {
     const lines = String(document.body?.innerText || "").split("\n").filter((line) => line.trim() !== "");
@@ -2125,16 +2136,22 @@ PURCHASE_HELPERS = r"""
     if (lines.length > 4000) return "?";
     let found = "";
     let labels = 0;
+    let navigation;
     let inline = false;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (!isTotalText(tidy(line.slice(0, 200)))) continue;
-      labels++;
       const next = tidy(lines[i + 1] || "");
       const onLine = moneyIn(line) || (ONLY_CURRENCY.test(next) ? moneyIn(`${line} ${next}`) : "");
+      if (!onLine && !/\d/.test(line)) {
+        navigation ??= new Set([...document.querySelectorAll("button, a, [role=button], [role=link]")]
+          .filter((el) => isTotalText(el.textContent || "") && seen(el)).map((el) => tidy(el.innerText)));
+        if (navigation.has(tidy(line)) && lines.indexOf(line) === lines.lastIndexOf(line)) continue;
+      }
+      labels++;
       const amount = onLine || splitMoneyAt(lines, i + 1);
-      if (amount === "?" || (labels > 1 && (!amount || amount !== found))) return "?";
-      found = amount;
+      if (amount === "?" || (labels > 1 && (!amount || priceKey(amount) !== priceKey(found)))) return "?";
+      found ||= amount;
       inline = Boolean(onLine);
     }
     // A single amount-first row can be followed by a separate fee on the next line.
