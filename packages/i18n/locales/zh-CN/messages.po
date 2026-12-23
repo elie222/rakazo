@@ -16758,6 +16758,7 @@ msgstr "出了点问题。请重试。"
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "出了点问题。请重试。"
 
@@ -17465,6 +17466,10 @@ msgstr "该地址缺少主机名"
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "此服务器不提供该语音，因此改用了 {served}。"
 
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "备用模型无法回答。请检查其额度或切换模型。"
+
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
@@ -17538,6 +17543,10 @@ msgstr "群组 {names} 也会被删除，包括其中的消息、文件和页面
 #: packages/i18n/src/meeting.ts
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "麦克风正在使用中。请先结束通话或听写。"
+
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "模型无法回答。请检查你的模型额度或切换模型。"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

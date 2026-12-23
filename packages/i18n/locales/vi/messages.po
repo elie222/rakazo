@@ -16758,6 +16758,7 @@ msgstr "Đã có lỗi. Thử lại."
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "Đã có lỗi. Thử lại."
 
@@ -17465,6 +17466,10 @@ msgstr "URL đó thiếu host"
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "Máy chủ này không có giọng đó, nên đã dùng {served} thay thế."
 
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "Mô hình dự phòng không thể trả lời. Hãy kiểm tra tín dụng của mô hình đó hoặc chuyển sang mô hình khác."
+
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
@@ -17538,6 +17543,10 @@ msgstr "Các nhóm {names} cũng sẽ bị xoá, kèm tin nhắn, tệp và tran
 #: packages/i18n/src/meeting.ts
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "Micro đang được sử dụng. Hãy kết thúc cuộc gọi hoặc đọc chính tả trước."
+
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "Mô hình không thể trả lời. Hãy kiểm tra tín dụng mô hình của bạn hoặc chuyển sang mô hình khác."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

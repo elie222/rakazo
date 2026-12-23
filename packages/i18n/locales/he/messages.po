@@ -16758,6 +16758,7 @@ msgstr "משהו השתבש. אפשר לנסות שוב."
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "משהו השתבש. אפשר לנסות שוב."
 
@@ -17465,6 +17466,10 @@ msgstr "בכתובת הזו חסר מארח"
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "השרת הזה לא מציע את הקול הזה, לכן נעשה שימוש ב־{served} במקום."
 
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "מודל הגיבוי לא הצליח לענות. יש לבדוק את הקרדיטים שלו או לעבור למודל אחר."
+
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
@@ -17538,6 +17543,10 @@ msgstr "גם הקבוצות {names} יימחקו, כולל ההודעות, הק�
 #: packages/i18n/src/meeting.ts
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "המיקרופון בשימוש. יש לסיים קודם את השיחה או את ההכתבה."
+
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "המודל לא הצליח לענות. יש לבדוק את קרדיטי המודל או לעבור למודל אחר."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

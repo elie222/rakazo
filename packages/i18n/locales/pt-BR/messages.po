@@ -16758,6 +16758,7 @@ msgstr "Algo deu errado. Tente novamente."
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "Algo deu errado. Tente novamente."
 
@@ -17465,6 +17466,10 @@ msgstr "Falta o host nessa URL"
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "Este servidor não oferece essa voz, então {served} foi usada no lugar."
 
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "O modelo de backup não conseguiu responder. Verifique os créditos dele ou troque de modelo."
+
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
@@ -17538,6 +17543,10 @@ msgstr "Os grupos {names} também serão excluídos, incluindo mensagens, arquiv
 #: packages/i18n/src/meeting.ts
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "O microfone está em uso. Encerre a chamada ou o ditado primeiro."
+
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "O modelo não conseguiu responder. Verifique os créditos do seu modelo ou troque de modelo."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
