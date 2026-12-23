@@ -213,10 +213,15 @@ export class McpConnector implements ConnectorProvider {
     const startedAt = Date.now();
     let tools: ConnectorTool[];
     try {
-      if (context.deferMcpDiscovery && !context.pinnedWatch) {
+      if (context.mcpDiscovery && !context.pinnedWatch) {
         const assignments = await this.assignments(context);
-        const groups = mcpCatalogGroups(assignments.map(({ server }) => server));
-        return deferredCatalogTools(catalogToolPrefix("mcp"), "mcp", "MCP", [...groups.values()]);
+        if (!assignments.length) return [];
+        return deferredCatalogTools(
+          catalogToolPrefix("mcp"),
+          "mcp",
+          "MCP",
+          context.mcpDiscovery === "resume" ? await this.authorizedTools(context) : undefined,
+        );
       }
       tools = await this.authorizedTools(context);
     } catch (error) {

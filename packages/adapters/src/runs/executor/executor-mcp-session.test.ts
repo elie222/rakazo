@@ -339,6 +339,30 @@ function catalogCall(executionId?: string) {
 }
 
 describe("run-scoped MCP sessions across attempts", () => {
+  it("restores both installed call formats without embedding source labels in catalog instructions", async () => {
+    const server = statefulMcpServer();
+    const { connector, run } = await executorHarness(server);
+    const context = {
+      spaceId: run.spaceId,
+      userId: run.userId,
+      botId: run.botId,
+      runId: run.id,
+      operationId: run.id,
+      traceId: "trace",
+      signal: new AbortController().signal,
+    };
+    try {
+      const deferred = await connector.discoverTools({ ...context, mcpDiscovery: "deferred" });
+      expect(JSON.stringify(deferred)).not.toContain(server.install.name);
+      const resumed = await connector.discoverTools({ ...context, mcpDiscovery: "resume" });
+      expect(resumed.map((tool) => tool.name)).toEqual(
+        expect.arrayContaining(["get_resume", "installed_execute_tool"]),
+      );
+    } finally {
+      connector.endRun(run.id);
+    }
+  });
+
   it.each(["user", "created", "follow_up", "messaging"])(
     "does not open a remote MCP session for a %s turn without tools",
     async (trigger) => {

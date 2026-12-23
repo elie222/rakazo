@@ -495,6 +495,7 @@ export async function loadRunRecords(
     ),
     agentSkills,
     nonOwnerChatRun,
+    storedTurnCheckpoint: parts.saved.storedTurnCheckpoint,
     replaysToolHistory,
     ticketBoardEnabled,
     calendarEnabled,
@@ -601,8 +602,12 @@ export async function connectRun(
         connector.discoverTools({
           ...context,
           // Routine scripts and pinned watches can depend on direct tool names.
-          deferMcpDiscovery:
-            run.trigger === "user" || run.trigger === "follow_up" || run.trigger === "messaging",
+          mcpDiscovery:
+            run.trigger === "user" || run.trigger === "follow_up" || run.trigger === "messaging"
+              ? parts.records.storedTurnCheckpoint
+                ? "resume"
+                : "deferred"
+              : undefined,
         }),
       )
     : Promise.resolve([]);

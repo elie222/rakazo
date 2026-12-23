@@ -23,11 +23,11 @@ export function lazyCatalogToolDefinitions(
   connectorId: string,
   label: string,
   grouped: CatalogNameGroup[],
-  sources?: string[],
+  deferred = false,
 ): ConnectorTool[] {
   const scope = `Search connected ${label} tools from the sources listed here only. Other connected tools are separate, so an empty result does not mean one is unavailable.`;
-  const searchDescription = sources
-    ? `${scope} Pass group to search one source. Load parameters only when inputSchema is missing. Sources: ${sources.join(", ")}`
+  const searchDescription = deferred
+    ? `Search connected ${label} tools. Omit query to list sources. Pass group to search one source. Load parameters only when inputSchema is missing.`
     : grouped.length > 0 && fitsNameIndexBudget(grouped)
       ? `${scope} Empty query lists names by source. Pass group to expand one source.\n${formatNameIndexText(grouped)}`
       : `${scope} Empty query lists sources. Pass group to list names in one source, or query to search.${sourceSummaryText(grouped)}`;
@@ -41,8 +41,9 @@ export function lazyCatalogToolDefinitions(
           query: {
             type: "string",
             maxLength: MAX_QUERY_LENGTH,
-            description:
-              "Words describing the tool to find in the listed sources. Omit to list names by source.",
+            description: deferred
+              ? "Words describing the tool to find. Omit to list names by source."
+              : "Words describing the tool to find in the listed sources. Omit to list names by source.",
           },
           group: {
             type: "string",
@@ -56,7 +57,7 @@ export function lazyCatalogToolDefinitions(
       route: {
         connectorId,
         toolName: CATALOG_SEARCH,
-        ...(sources ? { inlineCatalogSchemas: true } : {}),
+        ...(deferred ? { inlineCatalogSchemas: true } : {}),
       },
     },
     {

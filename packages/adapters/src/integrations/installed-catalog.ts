@@ -3,7 +3,6 @@ import type { PrismaClient } from "@rakazo/db";
 import { allowedCapabilityInstallWhere, availableInSpace } from "@rakazo/db";
 import {
   catalogEntries,
-  catalogGroupLabel,
   DIRECT_TOOL_LIMIT,
   deferredCatalogTools,
   lazyCatalogTools,
@@ -16,7 +15,7 @@ export async function discoverInstalledTools(
 ) {
   const installs = await authorizedInstalls(prisma, context);
   if (
-    context.deferMcpDiscovery &&
+    context.mcpDiscovery &&
     !context.pinnedWatch &&
     installs.some((install) => install.kind === "mcp")
   ) {
@@ -24,7 +23,7 @@ export async function discoverInstalledTools(
       "installed",
       "installed",
       "API",
-      installs.map((install) => catalogGroupLabel(install.name, install.kind, install.id)),
+      context.mcpDiscovery === "resume" ? await list(installs) : undefined,
     );
   }
   const tools = await list(installs);

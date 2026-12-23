@@ -4054,14 +4054,34 @@ describe("MCP connector tool list cache", () => {
     vi.unstubAllGlobals();
   });
 
-  it("advertises assigned sources offline and rechecks authorization on catalog use", async () => {
+  it("keeps direct names and catalog calls available when restoring a saved chat", async () => {
+    const connector = cachedConnector({ initializations: 0, failNext: false });
+    try {
+      const resumed = await connector.discoverTools({
+        spaceId: "w1",
+        userId: "u1",
+        botId: "bot-1",
+        traceId: "trace",
+        operationId: "op",
+        signal: new AbortController().signal,
+        mcpDiscovery: "resume",
+      });
+      expect(resumed.map((tool) => tool.name)).toEqual(
+        expect.arrayContaining(["mcp__demo__echo", "connectors_execute_tool"]),
+      );
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("offers discovery offline and rechecks authorization on catalog use", async () => {
     const state = { initializations: 0, failNext: false, lists: 0 };
     const fetch = mcpFetch(state);
     vi.stubGlobal("fetch", fetch);
     const other = {
       ...ASSIGNMENT,
       serverId: "other",
-      server: { ...SERVER, id: "other", slug: "other" },
+      server: { ...SERVER, id: "other", slug: "other", name: "private-source-label" },
     };
     const assigned = vi.fn(async () => [ASSIGNMENT, other]);
     const connector = new McpConnector(
@@ -4080,12 +4100,11 @@ describe("MCP connector tool list cache", () => {
       traceId: "trace",
       operationId: "op",
       signal: new AbortController().signal,
-      deferMcpDiscovery: true,
+      mcpDiscovery: "deferred" as const,
     };
     try {
       const [search, load, execute] = await connector.discoverTools(ctx);
-      expect(search?.description).toContain("demo");
-      expect(search?.description).toContain("other");
+      expect(JSON.stringify([search, load, execute])).not.toContain("private-source-label");
       expect(fetch).not.toHaveBeenCalled();
       const results = [];
       for await (const event of connector.execute(

@@ -69,16 +69,17 @@ export function lazyCatalogTools(
   return lazyCatalogToolDefinitions(prefix, connectorId, label, groupedNames(entries));
 }
 
-/** Only source labels reach the prompt. Resolve live tools and permissions at use time. */
+/** Saved turns may have paused on either a direct tool or a catalog wrapper. */
 export function deferredCatalogTools(
   prefix: string,
   connectorId: string,
   label: string,
-  sources: string[],
+  resumedTools?: ConnectorTool[],
 ) {
-  return sources.length
-    ? lazyCatalogToolDefinitions(prefix, connectorId, label, [], [...new Set(sources)].sort())
-    : [];
+  const catalog = lazyCatalogToolDefinitions(prefix, connectorId, label, [], true);
+  return resumedTools && resumedTools.length <= DIRECT_TOOL_LIMIT
+    ? [...catalog, ...resumedTools]
+    : catalog;
 }
 
 export function isLazyCatalogControlRoute(route: ConnectorRoute | undefined): boolean {
