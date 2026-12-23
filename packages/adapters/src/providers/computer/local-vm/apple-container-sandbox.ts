@@ -235,12 +235,12 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     }
   }
 
-  /** Removes the VM and its network; either may already be gone. */
+  /** Removes the VM and its network; either may already be gone. Throws if the VM is still there. */
   private async remove(name: string) {
     try {
-      await this.cliRun(["rm", "--force", name], AbortSignal.timeout(CLI_TIMEOUT_MS), {
-        allowFailure: true,
-      });
+      await this.cliRun(["rm", "--force", name], AbortSignal.timeout(CLI_TIMEOUT_MS));
+    } catch (error) {
+      if (await this.inspect(name, AbortSignal.timeout(CLI_TIMEOUT_MS))) throw error;
     } finally {
       await this.cliRun(["network", "rm", name], AbortSignal.timeout(CLI_TIMEOUT_MS), {
         allowFailure: true,

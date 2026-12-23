@@ -86,6 +86,19 @@ import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
 import type { AssemblyTiming } from "./assembly-timing.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
 
+// A user run cannot have recorded turn state before its first fenced lease.
+// Treat incomplete snapshots conservatively and keep the full resume path.
+export function isFreshChat({ run, fence }: RunHold) {
+  return (
+    run.trigger === "user" &&
+    run.status === "queued" &&
+    run.leaseFence === 0 &&
+    fence === 1 &&
+    run.startedAt === null &&
+    run.checkpoint === null
+  );
+}
+
 export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold) {
   const { resolveConnectedModel } = services;
   const { deps, run, secrets: runSecrets } = hold;
@@ -93,7 +106,7 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
   let saved: Awaited<ReturnType<typeof loadRunTurnState>> | undefined;
   let checkpointLoadError: Error | undefined;
   try {
-    saved = await loadRunTurnState(deps.prisma, run);
+    if (!isFreshChat(hold)) saved = await loadRunTurnState(deps.prisma, run);
   } catch (error) {
     checkpointLoadError = error instanceof Error ? error : new Error("Unsupported turn checkpoint");
   }
@@ -246,7 +259,7 @@ export async function loadRunRecords(
   const [
     policy,
     sourceMessage,
-    { bot, ownerLabs },
+    { bot, owner },
     thread,
     { messages, firstSiblingSeq, inboundDelivery },
     peerMessage,
@@ -271,12 +284,10 @@ export async function loadRunRecords(
       })
       .then(async (bot) => ({
         bot,
-        ownerLabs: (
-          await deps.prisma.user.findUnique({
-            where: { id: bot.userId },
-            select: { labs: true },
-          })
-        )?.labs,
+        owner: await deps.prisma.user.findUnique({
+          where: { id: bot.userId },
+          select: { labs: true, timezone: bot.userId === run.userId },
+        }),
       })),
     deps.prisma.thread.findUniqueOrThrow({
       where: { id: run.threadId },
@@ -330,8 +341,8 @@ export async function loadRunRecords(
     vaultScope.then((scope) => loadCommandVariables(deps.prisma, deps.secretStore, scope)),
     vaultScope.then((scope) => loadLoginPasswordRedactions(deps.prisma, deps.secretStore, scope)),
     deps.paymentWallet ? loadPurchaseRedactions(deps, run) : [],
-    loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
-    loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
+    isFreshChat(hold) ? [] : loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
+    isFreshChat(hold) ? [] : loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
   parts.timing.historyRows(messages.length);
   // Timer ticks and manual snapshots never append watch data, even when they quote its marker.
@@ -392,7 +403,7 @@ export async function loadRunRecords(
     fromUser: messages.find((message) => message.id === run.sourceMessageId)?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
   });
-  const effectiveLabs = resolveLabs(ownerLabs, deps.deploymentLabs);
+  const effectiveLabs = resolveLabs(owner?.labs, deps.deploymentLabs);
   const ticketBoardEnabled = hasLab(effectiveLabs, "board");
   const calendarEnabled = hasLab(effectiveLabs, "calendar");
   const collectionsEnabled = hasLab(effectiveLabs, "collections");
@@ -490,6 +501,7 @@ export async function loadRunRecords(
     ),
     main,
     mainRole,
+    ownerTimeZone: owner?.timezone,
     settings,
     configuredMemory,
     // A member's private skills reach only their own private chat.
@@ -507,6 +519,7 @@ export async function loadRunRecords(
     agentEnvironmentInstruction,
     shellProxyInstruction,
     modelChoice,
+    policy,
     modelLocked: Boolean(policy.model),
     // A saved turn can't switch models midway, so a lock set since it started ends it.
     lockedTurnError:
