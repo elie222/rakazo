@@ -299,6 +299,39 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     ]);
   });
 
+  it.each(["private", "shared"] as const)(
+    "records a model switch in the chat the editor sees after switching to %s",
+    async (conversationMode) => {
+      const id = `model-mode-${conversationMode}-${suffix}`;
+      await system.bot.create({
+        data: {
+          id,
+          spaceId,
+          userId: alice,
+          name: "Writer",
+          color: "#000",
+          conversationMode: conversationMode === "private" ? "shared" : "private",
+          modelProvider: "example",
+          modelId: "previous",
+        },
+      });
+      const shared = await system.thread.create({ data: { spaceId, botId: id, userId: alice } });
+      const before = (await as(alice).bots.list()).find((bot) => bot.id === id)?.threadId;
+      await as(alice).bots.update({
+        botId: id,
+        conversationMode,
+        modelProvider: null,
+        modelId: null,
+      });
+      const { messages } = await as(alice).threads.messages({ botId: id });
+      expect(messages).toMatchObject([
+        { role: "system", blocks: [{ kind: "model_change", name: null }] },
+      ]);
+      expect(messages[0]!.threadId).not.toBe(before);
+      if (conversationMode === "shared") expect(messages[0]!.threadId).toBe(shared.id);
+    },
+  );
+
   it("keeps a duplicated private bot private", async () => {
     const sourceId = `private-dup-source-${suffix}`;
     await system.bot.create({

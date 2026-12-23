@@ -7,9 +7,39 @@ import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { writeBotInstructions } from "./bot-instructions.js";
-import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
+import {
+  assertBotIdleForModeSwitch,
+  assertCanChangeLockedBot,
+  conversationModeOf,
+  ensureMemberThread,
+} from "./member-threads.js";
 
 type AppendEvent = typeof appendEventInTransaction;
+
+/**
+ * The chat the editor sees once this save commits. A mode switch in the same save moves them
+ * from the shared chat to their private one or back, so the previous thread would be hidden.
+ */
+async function editorThreadAfter(
+  tx: Prisma.TransactionClient,
+  options: { spaceId: string; threadId: string; botId: string; actor?: Pick<Actor, "userId"> },
+  mode: Prisma.BotUncheckedUpdateInput["conversationMode"],
+  asSystem: <T>(fn: () => Promise<T>) => Promise<T>,
+): Promise<string> {
+  if (typeof mode !== "string" || !options.actor) return options.threadId;
+  if (conversationModeOf({ conversationMode: mode }) === "private") {
+    return ensureMemberThread(tx, {
+      spaceId: options.spaceId,
+      userId: options.actor.userId,
+      botId: options.botId,
+    });
+  }
+  // Already locked above with the bot's other threads.
+  const shared = await asSystem(() =>
+    tx.thread.findFirst({ where: { botId: options.botId }, select: { id: true } }),
+  );
+  return shared?.id ?? options.threadId;
+}
 
 /**
  * When profile labels or instructions change, write `bot.updated` in the same
@@ -199,7 +229,13 @@ export async function commitBotUpdate(
     });
     // Only the editor's visible chat gets a row, never the other members' private threads.
     if (options.modelChange) {
-      const { threadId, botId, spaceId } = options;
+      const { botId, spaceId } = options;
+      const threadId = await editorThreadAfter(
+        tx,
+        options,
+        data.conversationMode,
+        forAllBotThreads,
+      );
       const blocks = [options.modelChange];
       const message = await createThreadMessageInTransaction(tx, {
         threadId,

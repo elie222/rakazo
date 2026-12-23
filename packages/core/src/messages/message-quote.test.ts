@@ -345,6 +345,9 @@ const visibleBlocks: Array<[MessageBlock, string]> = [
     { kind: "bot_message_received", fromBotId: "two", fromBotName: "Helper", text: "Checked" },
     "Checked",
   ],
+  [{ kind: "model_change", name: "Claude Opus" }, "Switched to Claude Opus"],
+  [{ kind: "model_change", name: null }, "Switched to the default model"],
+  [{ kind: "model_change" }, "Model changed"],
 ];
 
 it.each(visibleBlocks)("previews a visible $kind block", (block, expected) => {

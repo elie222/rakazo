@@ -208,7 +208,9 @@ function replyBlockText(block: MessageBlock): string {
     case "routine_event":
       return block.name;
     case "model_change":
-      return block.name ?? "";
+      // Matches the chat row, so a reply still says which switch it answers.
+      if (block.name === null) return "Switched to the default model";
+      return block.name ? `Switched to ${block.name}` : "Model changed";
     case "products":
       return block.items.map((item) => item.title).join(", ");
     case "app":
