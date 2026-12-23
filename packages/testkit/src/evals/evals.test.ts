@@ -10,7 +10,7 @@ import {
   PRODUCT_JUDGE_CALIBRATION,
   PRODUCT_JUDGE_VERSION,
 } from "./cases.js";
-import { regradeTrial } from "./grading.js";
+import { isUnknownModelNotice, regradeTrial } from "./grading.js";
 import { HISTORY_JUDGE_VERSION } from "./history-fixtures.js";
 import type { EvalJudge } from "./judge.js";
 import {
@@ -645,6 +645,15 @@ describe("eval run controls and reporting", () => {
       validateControls({ trials: 3, timeoutMs: 180000, maxToolCalls: 30 }),
     ).not.toThrow();
     expect(() => validateControls({ trials: 3, timeoutMs: 0, maxToolCalls: 30 })).toThrow();
+  });
+  it("takes only the runtime's own notice as a provider failure, not a reply about one", () => {
+    expect(isUnknownModelNotice("Unknown model openrouter/example/model-1")).toBe(true);
+    for (const reply of [
+      'Slack says "authentication failed" because its sign-in expired. Reconnect it.',
+      "An invalid API key error means the key was revoked.",
+      "Unknown model openrouter/example means that model was removed. Pick another one.",
+    ])
+      expect(isUnknownModelNotice(reply)).toBe(false);
   });
   it("reports fixture startup failures without passing or exposing supplied secrets", async () => {
     const result = await runTrial(EVAL_CASES[0]!, 1, {
