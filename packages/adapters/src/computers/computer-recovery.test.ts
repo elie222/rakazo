@@ -394,6 +394,7 @@ describe("computer recovery preserves live work", () => {
     expect(stop).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: "docker", fresh: false }),
       rollbackContext,
+      { keepUnsaved: true },
     );
     expect(destroy).not.toHaveBeenCalled();
     expect(row).toMatchObject({ state: "error", providerRef: first.providerRef });
@@ -425,6 +426,7 @@ describe("computer recovery preserves live work", () => {
     expect(stop).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "docker" }),
       rollbackContext,
+      { keepUnsaved: true },
     );
     expect(row.state).toBe("error");
   });

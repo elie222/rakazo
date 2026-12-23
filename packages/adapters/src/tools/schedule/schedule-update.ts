@@ -20,6 +20,7 @@ import {
 import {
   hasRoutineEvents,
   routineEventsView,
+  routineSubscriptionWriteData,
   storedRoutineEvents,
   withStoredWatchFilter,
 } from "../../routines/routine-triggers.js";
@@ -451,7 +452,7 @@ export async function updateScheduleFromTool(
       ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
       ...(watchChanged && savedWatch ? { watch: savedWatch as Prisma.InputJsonValue } : {}),
       ...(edit.eventChanged ? { watchState: Prisma.DbNull } : {}),
-      ...(eventsChanged ? events : {}),
+      ...(eventsChanged ? routineSubscriptionWriteData(events) : {}),
       ...(endChanged ? { endsAt } : {}),
     },
   } satisfies Prisma.RoutineUpdateManyArgs;

@@ -288,7 +288,7 @@ async function runTurn({
       taughtSkill: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
       agentSkill: { findMany: vi.fn(async () => []) },
-      scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+      $queryRaw: vi.fn(async () => []),
       externalEffect: { findMany: vi.fn(async () => []) },
       userActionApprovalRule: { findMany: vi.fn(async () => []) },
       userActionAutoReviewPreference: { findUnique: vi.fn(async () => null) },

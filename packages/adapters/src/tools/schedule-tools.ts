@@ -27,6 +27,7 @@ import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
   captureRoutineCreated,
   hasRoutineEvents,
+  routineSubscriptionWriteData,
   routineTriggerListView,
 } from "../routines/routine-triggers.js";
 import {
@@ -322,7 +323,7 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
         sendToMessagingApp: input.sendToMessagingApp,
         inChat: input.inChat ?? false,
         active: true,
-        ...events,
+        ...routineSubscriptionWriteData(events),
         nextRunAt: eventsOnly ? null : resolved.nextRunAt,
         endsAt: end.endsAt,
       },

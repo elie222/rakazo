@@ -1,5 +1,5 @@
 import type { iMessageAdapter } from "@photon-ai/chat-adapter-imessage";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type {
   Adapter,
   AdapterPostableMessage,
@@ -56,6 +56,12 @@ const photonLogger: Logger = {
 
 function logBindings(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
+}
+
+/** Minimal slice of a resolved Spectrum group space used for roster/name lookups. */
+interface PhotonGroupSpace {
+  getMembers?: () => Promise<Array<{ id?: string; address?: string }>>;
+  getDisplayName?: () => Promise<string | undefined>;
 }
 
 /** The part of a Spectrum stream message's content that can carry files. */
@@ -257,6 +263,34 @@ export class LazyPhotonAdapter implements Adapter {
   }
   async fetchThread(threadId: string) {
     return (await this.load()).fetchThread(threadId);
+  }
+  async fetchGroupInfo(threadId: string): Promise<{
+    channelName: string | null;
+    participants: string[];
+    rosterAt: Date;
+  } | null> {
+    if (this.isDM(threadId)) return null;
+    const adapter = await this.load();
+    const resolveSpace: unknown = Reflect.get(adapter, "resolveSpace");
+    if (typeof resolveSpace !== "function") return null;
+    const space = (await (
+      resolveSpace as (id: string) => Promise<PhotonGroupSpace | undefined>
+    ).call(adapter, threadId)) as PhotonGroupSpace | undefined;
+    if (!space?.getMembers) return null;
+    const [members, displayName] = await Promise.all([
+      space.getMembers(),
+      space.getDisplayName
+        ? bestEffort("look up Photon group display name", space.getDisplayName())
+        : Promise.resolve(undefined),
+    ]);
+    const participants = members
+      .map((member) => member.address || member.id)
+      .filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
+    return {
+      channelName: displayName || null,
+      participants,
+      rosterAt: new Date(),
+    };
   }
   async openDM(userId: string) {
     return (await this.load()).openDM(userId);

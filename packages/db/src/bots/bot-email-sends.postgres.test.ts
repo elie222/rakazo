@@ -144,7 +144,7 @@ describePostgres("bot email send limits (PostgreSQL)", () => {
   it("requires a verified active owner, permits only the owner by default, and supports a pause", async () => {
     expect(
       await reserve("bot", "space", ["stranger@example.test"], "stranger@example.test"),
-    ).toEqual({ blocked: ["stranger@example.test"] });
+    ).toEqual({ blocked: ["stranger@example.test"], ownerApprovals: true });
     await asSystem(prisma).user.update({ where: { id: userId }, data: { emailVerified: false } });
     expect(await reserve("bot", "space")).toBe("unverified");
     await asSystem(prisma).user.update({
@@ -168,6 +168,7 @@ describePostgres("bot email send limits (PostgreSQL)", () => {
     expect(await reserve("bot", "space", ["reports@example.test"])).toHaveProperty("id");
     expect(await reserve("bot", "space", ["other@example.test"])).toEqual({
       blocked: ["other@example.test"],
+      ownerApprovals: true,
     });
     await asSystem(prisma).user.update({
       where: { id: userId },
@@ -175,6 +176,7 @@ describePostgres("bot email send limits (PostgreSQL)", () => {
     });
     expect(await reserve("bot", "space", ["reports@example.test"])).toEqual({
       blocked: ["reports@example.test"],
+      ownerApprovals: true,
     });
   });
 

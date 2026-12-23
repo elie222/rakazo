@@ -477,6 +477,7 @@ export type AgentRuntimeEvent =
       text: string;
       detail?: string;
       detailMarkdown?: true;
+      multiple?: true;
       actions?: Array<{ id: string; label: string }>;
     }
   | { type: "takeover"; reason: string; executionId?: string }

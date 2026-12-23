@@ -11,10 +11,10 @@ import type {
 import {
   canonicalPiProviderId,
   DEFAULT_NEW_BOT_AVATAR_SET,
-  disabledBuiltinToolSet,
   InstructionVersionSchema,
   initialBotMemory,
   resolveBotAvatarSet,
+  storedDisabledBuiltinTools,
 } from "@rakazo/contracts";
 import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
@@ -90,12 +90,6 @@ function rosterRunErrorId(
     return null;
   }
   return latestRun.id;
-}
-
-// Roster rows show when the chat last moved. Bot.updatedAt also moves on settings, pin,
-// section and reorder writes, so the newest message's time wins when the chat has one.
-function rosterUpdatedAt(newestMessage: { createdAt: Date } | undefined, botUpdatedAt: Date) {
-  return newestMessage?.createdAt ?? botUpdatedAt;
 }
 
 function mapBot(
@@ -183,8 +177,8 @@ function mapBot(
     dailyCheckIns: bot.dailyCheckIns ?? true,
     fleetManagement: bot.fleetManagement ?? true,
     replyMode: bot.replyMode === "messages" ? "messages" : "chat",
-    // Stored lists may name a tool that no longer exists; settings resend what they read.
-    disabledBuiltinTools: [...disabledBuiltinToolSet(bot.disabledBuiltinTools)],
+    // Preserve unknown slugs written by newer releases so rolling deploys never wipe settings.
+    disabledBuiltinTools: storedDisabledBuiltinTools(bot.disabledBuiltinTools),
     webhookConfigured: Boolean(bot.webhookSecretId),
     spawnKey: bot.spawnKey ?? null,
     conversationMode: conversationModeOf(bot),
@@ -294,7 +288,9 @@ export function createRepos(
         status: activeRun?.status ?? "idle",
         threadStatus: threadRunStatus(bot.runs, bot.thread.id),
         runErrorId: rosterRunErrorId(bot.thread.runs[0], activeRun),
-        updatedAt: rosterUpdatedAt(bot.thread.messages[0], bot.updatedAt).toISOString(),
+        // Roster rows show when the chat last moved. Bot.updatedAt also moves on settings, pin,
+        // section and reorder writes, so the newest message's time wins when the chat has one.
+        updatedAt: (bot.thread.messages[0]?.newestAt ?? bot.updatedAt).toISOString(),
         conversationMode: conversationModeOf(bot),
         access: botAccessOf(bot),
         canEdit: canEditBotRecord(bot, userId, spaceOwner, bot.members?.[0]?.role),

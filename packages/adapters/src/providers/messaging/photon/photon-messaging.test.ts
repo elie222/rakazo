@@ -125,13 +125,40 @@ describe("Photon messaging conformance", () => {
     await surface.shutdown();
   });
 
-  it("does not route groups even on a project with group access", async () => {
+  it("routes signed group chat messages with group metadata and transport", async () => {
     const { surface, events } = createSurface();
+    const sentAt = "2026-11-05T10:00:00.000Z";
+    const payload = delivery("inbound", "any;+;group-test");
     expect(
-      (await surface.handleWebhook("photon", webhook(delivery("inbound", "any;+;group-test"))))
-        ?.status,
+      (
+        await surface.handleWebhook(
+          "photon",
+          webhook({
+            ...payload,
+            message: {
+              ...payload.message,
+              sender: { id: "+15550001111", service: "iMessage" },
+              space: { id: "any;+;group-test", displayName: "Family" },
+              timestamp: sentAt,
+            },
+          }),
+        )
+      )?.status,
     ).toBe(200);
-    expect(events).toEqual([]);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: "message",
+      provider: "photon",
+      threadId: "photon:any;+;group-test",
+      isDirect: false,
+      handle: "msg-test",
+      from: "+15550001111",
+      channelName: "Family",
+      participants: [],
+      transport: "iMessage",
+      sentAt: new Date(sentAt),
+      content: "hello bot",
+    });
     await surface.shutdown();
   });
 
