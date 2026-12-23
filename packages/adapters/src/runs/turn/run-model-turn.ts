@@ -487,6 +487,8 @@ function modelTurnRequest(
       return audited;
     },
     claimSteering: async (seenIds) => {
+      // A handed-off turn suppresses its reply. Leave new messages for a continuation.
+      if (state.handedOff) return [];
       const messages = await claimRunSteering(
         deps,
         {

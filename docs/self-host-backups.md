@@ -42,6 +42,21 @@ files. The script reserves `backups/.pending/` for work in progress. If a run is
 publication, check that no backup is running and recover `.pending/<stamp>/previous` if the
 original stamp is missing before clearing that stamp's staging directory.
 
+With `OBJECT_STORAGE_BUCKET` configured, a full source backup also saves remote artifacts,
+page images and retained computer homes in `objects/`. Build the current API image first
+(`docker compose --env-file .env -f infra/compose/docker-compose.yml build api`). Allow downtime
+for the full copy. The script stops running Compose writers and starts them again on exit.
+Keep any other writers stopped during the backup. Use a fresh stamp for each object backup.
+The database-only option skips objects too.
+
+Keep the three parts together. Restore uses the destination's existing object storage settings
+and prefix. It verifies the manifest and files before importing SQL, reuses identical objects
+and refuses to overwrite different contents. The store must support conditional creation.
+Restore stops Compose writers before copying objects so cleanup cannot delete restored homes.
+Keep other writers stopped too. A failed copy leaves writers stopped and can leave newly created
+objects in place. Retry with the same snapshot.
+Older backups without objects still require a separate copy of the original bucket.
+
 ## Restore
 
 For backups created by `scripts/backup.sh`, use an empty database in the development

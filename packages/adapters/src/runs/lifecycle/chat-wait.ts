@@ -1,7 +1,8 @@
 import {
   APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
   CHAT_WAITING_RUN_TRIGGERS,
-  isAppConnectionFollowUp,
+  GROUP_HANDOFF_NONCE_PREFIX,
+  groupHandoffStage,
   PERSON_RUN_TRIGGERS,
   QUEUE_HOLDING_RUN_STATUSES,
 } from "@rakazo/core";
@@ -32,8 +33,15 @@ interface ChatWaitingRun {
   routine: { name: string; inChat: boolean } | null;
 }
 
+const waitingFollowUps = [APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX, GROUP_HANDOFF_NONCE_PREFIX];
+const waitingNonces = waitingFollowUps.map((startsWith) => ({ clientNonce: { startsWith } }));
+
 function waitsForChat(run: Pick<ChatWaitingRun, "trigger" | "clientNonce">) {
-  return CHAT_WAITING_TRIGGERS.includes(run.trigger) || isAppConnectionFollowUp(run);
+  return (
+    CHAT_WAITING_TRIGGERS.includes(run.trigger) ||
+    (run.trigger === "follow_up" &&
+      waitingFollowUps.some((prefix) => run.clientNonce?.startsWith(prefix)))
+  );
 }
 
 export function isWaitingForFirstChatTurn(
@@ -43,7 +51,7 @@ export function isWaitingForFirstChatTurn(
 }
 
 /**
- * A scheduled task, a message from another bot or an app connection follow-up waits for its chat, so
+ * A scheduled task, a bot message, a group handoff or an app follow-up waits for its chat, so
  * their messages never mix and it reads what that run did instead of doing the same work at the
  * same time: its claim waits for that run to end. Holds until then; after a while a scheduled task
  * hands itself to that run instead, so a run that goes on for hours does not hold it back. A
@@ -51,7 +59,7 @@ export function isWaitingForFirstChatTurn(
  * in the chat.
  */
 export function claimWaitsForChat(
-  run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "createdAt">,
+  run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "createdAt" | "clientNonce">,
   now: Date,
 ): Prisma.RunWhereInput {
   const chatFree: Prisma.RunWhereInput = { thread: { runs: { none: busyRunWhere(run, now) } } };
@@ -62,11 +70,7 @@ export function claimWaitsForChat(
 /** A person's turn that never waits for its chat, so a chat-waiting run must not start first. */
 const PERSON_TURN: Prisma.RunWhereInput = {
   trigger: { in: [...PERSON_RUN_TRIGGERS] },
-  OR: [
-    { trigger: { not: "follow_up" } },
-    { clientNonce: null },
-    { NOT: { clientNonce: { startsWith: APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX } } },
-  ],
+  OR: [{ trigger: { not: "follow_up" } }, { clientNonce: null }, { NOT: waitingNonces }],
 };
 
 /**
@@ -74,12 +78,10 @@ const PERSON_TURN: Prisma.RunWhereInput = {
  * person's turn, since someone waiting for an answer goes before work queued for the bot.
  */
 function busyRunWhere(
-  run: Pick<ChatWaitingRun, "id" | "botId" | "createdAt">,
+  run: Pick<ChatWaitingRun, "id" | "botId" | "createdAt" | "clientNonce">,
   now: Date,
 ): Prisma.RunWhereInput {
-  return {
-    id: { not: run.id },
-    botId: run.botId,
+  const busy: Prisma.RunWhereInput = {
     status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
     ...HOLDS_CHAT,
     OR: [
@@ -92,6 +94,25 @@ function busyRunWhere(
           PERSON_TURN,
         ],
         AND: [{ OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] }],
+      },
+    ],
+  };
+  // An unanswered question holds only the next stage of that same request.
+  const requestId = groupHandoffStage(run.clientNonce)?.requestId;
+  const target = { id: { not: run.id }, botId: run.botId };
+  if (!requestId) return { ...target, ...busy };
+  return {
+    ...target,
+    OR: [
+      busy,
+      {
+        status: "waiting_input",
+        OR: [
+          { sourceMessageId: requestId },
+          // A previous stage points to the handoff message, not the original request.
+          { clientNonce: { startsWith: `${GROUP_HANDOFF_NONCE_PREFIX}${requestId}:` } },
+          { steeringMessages: { some: { messageId: requestId } } },
+        ],
       },
     ],
   };
@@ -192,7 +213,7 @@ export async function startNextRunWaitingOnChat(
         {
           // The active turn can finish before the follow-up has recorded its wait.
           trigger: "follow_up",
-          clientNonce: { startsWith: APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX },
+          OR: waitingNonces,
         },
       ],
       // A retry, or a run backing off after a failed attempt, keeps its own delay.

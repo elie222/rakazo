@@ -1,6 +1,10 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
 import { S3Client } from "@aws-sdk/client-s3";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -13,6 +17,7 @@ import {
   runCorrelatedJob,
 } from "@rakazo/logging";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { backupObjects, restoreObjects } from "../../../storage/backup-objects.js";
 import {
   MemoryObjectStorage,
   objectStorageConformance,
@@ -91,6 +96,8 @@ function fakeS3() {
       uploads.get(query.get("uploadId")!)?.parts.set(Number(query.get("partNumber")), body);
       return send(200, "", { ETag: `"part-${query.get("partNumber")}"` });
     }
+    if (req.headers["if-none-match"] === "*" && objects.has(key))
+      return send(412, "<Error><Code>PreconditionFailed</Code></Error>");
     if (req.method === "PUT") {
       objects.set(key, { body, lastModified: new Date() });
       return send(200, "", { ETag: '"object"' });
@@ -186,6 +193,49 @@ function storage(prefix = "", bucket = "test-bucket") {
 let run = 0;
 describe("S3ObjectStorage", () => {
   objectStorageConformance(async () => storage(`run-${++run}/`));
+
+  it("preflights every file and conflict, then restores into the target prefix only", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "object-backup-"));
+    try {
+      const from = storage("source/");
+      const to = storage("target/");
+      const home = "homes/example/revision";
+      const file = "artifacts/example/content";
+      await from.put(home, Readable.from([Buffer.from("home")]));
+      await from.put(file, Readable.from([Buffer.from("file")]));
+      const checksum = await backupObjects(from, new Set([home, file]), directory);
+      const restore = () => restoreObjects(to, directory, checksum);
+      await writeFile(join(directory, "1"), "oops");
+      await expect(restore()).rejects.toThrow("Invalid object backup");
+      expect(fake.objects.has(`target/${home}`)).toBe(false);
+      await writeFile(join(directory, "1"), "file");
+      await to.put(file, Readable.from([Buffer.from("keep")]));
+      await expect(restore()).rejects.toThrow("Refusing to replace");
+      expect(fake.objects.has(`target/${home}`)).toBe(false);
+      expect(fake.objects.get(`target/${file}`)?.body.toString()).toBe("keep");
+      await to.delete([file]);
+      await restore();
+      await restore();
+      expect(fake.objects.get(`target/${home}`)?.body.toString()).toBe("home");
+      expect(fake.objects.get(`target/${file}`)?.body.toString()).toBe("file");
+      await writeFile(join(directory, "manifest.json"), "[]");
+      await expect(restore()).rejects.toThrow("manifest does not match");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([1, 17 * 1024 * 1024])(
+    "rejects a concurrent create when restoring %i bytes",
+    async (size) => {
+      const target = storage("race/");
+      await target.put("existing", Readable.from([Buffer.from("keep")]));
+      await expect(
+        target.putIfAbsent("existing", Readable.from([Buffer.alloc(size)])),
+      ).rejects.toThrow();
+      expect(fake.objects.get("race/existing")?.body.toString()).toBe("keep");
+    },
+  );
 
   it("does not start another deletion batch after shutdown", async () => {
     const stop = new AbortController();
