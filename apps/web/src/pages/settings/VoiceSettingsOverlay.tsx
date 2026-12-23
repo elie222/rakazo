@@ -49,6 +49,8 @@ import {
 } from "../../components/settings/SettingsRows";
 import { callAutoLanguage } from "../../lib/calls/call-language-preference";
 import { useCallSession } from "../../lib/calls/call-session";
+import { usesServerDictation } from "../../lib/calls/dictation";
+import { providerDictation } from "../../lib/calls/provider-dictation-preference";
 import { speaker } from "../../lib/calls/tts";
 import { useModelOAuthSignIn } from "../../lib/models/use-model-oauth-signin";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -106,6 +108,7 @@ export function VoiceSettingsOverlay({
   const { t } = useLingui();
   const call = useCallSession();
   const autoLanguage = callAutoLanguage.use();
+  const dictatesWithProvider = providerDictation.use();
   const apiKeyId = useId();
   const voiceSelectId = useId();
   const baseUrlId = useId();
@@ -937,6 +940,14 @@ export function VoiceSettingsOverlay({
               label={t`Detect call language automatically`}
               checked={autoLanguage}
               onCheckedChange={(checked) => callAutoLanguage.set(checked)}
+            />
+          ) : null}
+          {/* Phones and the desktop app already dictate through the provider. */}
+          {scope === "account" && status?.transcribe && !usesServerDictation(true) ? (
+            <SettingsSwitchRow
+              label={t`Dictate with the voice provider`}
+              checked={dictatesWithProvider}
+              onCheckedChange={(checked) => providerDictation.set(checked)}
             />
           ) : null}
         </SettingsGroup>

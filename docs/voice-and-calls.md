@@ -56,6 +56,9 @@ On web and desktop, hold the microphone and speak. Slide up to lock recording ha
 Release to send if the message box was empty. If you already typed something, chose a skill,
 or attached a file, you can review the dictation before sending.
 
+Browsers turn speech into text themselves by default. If your voice provider can transcribe, turn on
+**Dictate with the voice provider** in **Settings → Voice** to use it instead in that browser.
+
 On mobile, tap the microphone to dictate into the message box. Tap **Stop dictating** to finish,
 then review or send the text.
 
