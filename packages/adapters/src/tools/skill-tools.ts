@@ -11,7 +11,7 @@ import {
   renameRoutineSkillMentions,
   routineSkillMentionSequence,
 } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   agentListFilters,
@@ -19,11 +19,13 @@ import {
   availableInSpace,
   availableSkillsIn,
   lockOwner,
+  Prisma,
   personalOrOrganizationItemIn,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES } from "../integrations/plugin-connectors.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 
 export const SKILL_TOOL_NAMES = new Set(["skill_read", "skill_manage", "skill_delete"]);
@@ -597,7 +599,50 @@ export async function skillDeleteFromTool(
 }
 
 const ALLOWED_SKILL_FILE_PREFIXES = ["references/", "templates/", "scripts/", "assets/"] as const;
-const MAX_SKILL_FILES = 50;
+const MAX_SKILL_FILE_BYTES = 100_000;
+
+function validateSupportingFiles(
+  files: Record<string, string>,
+  writtenContent?: string,
+): string | undefined {
+  if (writtenContent !== undefined && Buffer.byteLength(writtenContent) > MAX_SKILL_FILE_BYTES) {
+    return `Skill files must be at most ${MAX_SKILL_FILE_BYTES} UTF-8 bytes each.`;
+  }
+  const contents = Object.values(files);
+  if (contents.length > MAX_SKILL_FILES) {
+    return `A skill can have at most ${MAX_SKILL_FILES} files.`;
+  }
+  if (
+    contents.reduce((bytes, text) => bytes + Buffer.byteLength(text), 0) > MAX_SKILL_FILES_BYTES
+  ) {
+    return `Skill files can use at most ${MAX_SKILL_FILES_BYTES} UTF-8 bytes in total.`;
+  }
+  return undefined;
+}
+
+async function saveSupportingFiles(
+  prisma: PrismaClient,
+  owner: SkillOwner,
+  row: { id: string; files: unknown },
+  nextFiles: Record<string, string>,
+  writtenContent?: string,
+): Promise<{ error: string } | undefined> {
+  const invalid = validateSupportingFiles(nextFiles, writtenContent);
+  if (invalid) return { error: invalid };
+  const updated = await prisma.agentSkill.updateMany({
+    where: {
+      id: row.id,
+      ...availableInSpace(owner),
+      source: "user",
+      files: { equals: (row.files ?? Prisma.AnyNull) as Prisma.InputJsonValue },
+    },
+    data: { files: nextFiles },
+  });
+  if (updated.count !== 1) {
+    return { error: "The skill changed while saving its file. Read it and try again." };
+  }
+  return undefined;
+}
 
 function normalizeSupportingFilePath(
   raw: string | undefined,
@@ -729,13 +774,9 @@ export async function skillManageFromTool(
           Boolean(input.replace_all),
         );
         if ("error" in patched) return patched;
-        const oversized = rejectOversizedContent(patched.text);
-        if (oversized) return { error: oversized };
         const nextFiles = { ...files, [checked.path]: patched.text };
-        await prisma.agentSkill.updateMany({
-          where: { id: row.id, ...availableInSpace(owner), source: "user" },
-          data: { files: nextFiles },
-        });
+        const failed = await saveSupportingFiles(prisma, owner, row, nextFiles, patched.text);
+        if (failed) return failed;
         return {
           ok: true,
           id: row.id,
@@ -769,17 +810,10 @@ export async function skillManageFromTool(
       const checked = normalizeSupportingFilePath(input.file);
       if ("error" in checked) return checked;
       if (input.file_content === undefined) return { error: "write_file requires file_content." };
-      const oversized = rejectOversizedContent(input.file_content);
-      if (oversized) return { error: oversized };
       const files = skillFiles(row.files);
-      if (!Object.hasOwn(files, checked.path) && Object.keys(files).length >= MAX_SKILL_FILES) {
-        return { error: `A skill can have at most ${MAX_SKILL_FILES} supporting files.` };
-      }
       const nextFiles = { ...files, [checked.path]: input.file_content };
-      await prisma.agentSkill.updateMany({
-        where: { id: row.id, ...availableInSpace(owner), source: "user" },
-        data: { files: nextFiles },
-      });
+      const failed = await saveSupportingFiles(prisma, owner, row, nextFiles, input.file_content);
+      if (failed) return failed;
       return { ok: true, id: row.id, name: row.name, file: checked.path };
     }
     case "remove_file": {
@@ -800,10 +834,8 @@ export async function skillManageFromTool(
       }
       const nextFiles = { ...files };
       delete nextFiles[checked.path];
-      await prisma.agentSkill.updateMany({
-        where: { id: row.id, ...availableInSpace(owner), source: "user" },
-        data: { files: nextFiles },
-      });
+      const failed = await saveSupportingFiles(prisma, owner, row, nextFiles);
+      if (failed) return failed;
       return { ok: true, id: row.id, name: row.name, removed: checked.path };
     }
     default:
