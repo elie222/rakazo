@@ -13,6 +13,7 @@ import {
   keepToolStepResult,
   keptToolArguments,
   keptToolResult,
+  newestHistoryResults,
   RESULT_NOT_KEPT,
   runReplaysToolHistory,
   saveLatestStepScreenshot,
@@ -395,6 +396,22 @@ describe("tool step outcomes", () => {
       [],
     );
     expect(reply.toolStepCalls.get("call-1")).toEqual({ arguments: "{}", result: IMAGE_NOT_KEPT });
+  });
+
+  it("reads the newest kept calls first across turns and steps without changing replay order", () => {
+    const step = (results: string[]) => ({
+      label: "Read",
+      count: results.length,
+      tool: "web_fetch",
+      calls: results.map((result) => ({ arguments: "{}", result })),
+    });
+    const history = ["first", "second"].map((turn) => ({
+      role: "assistant" as const,
+      content: "Done.",
+      segments: [{ steps: [step([turn, RESULT_NOT_KEPT]), step(["a", "b"])] }],
+    }));
+    expect([...newestHistoryResults(history)]).toEqual(["b", "a", "second", "b", "a", "first"]);
+    expect(history[0]?.segments[0]?.steps[1]?.calls[0]?.result).toBe("a");
   });
 
   it("starts a run as having read outside content when history replays a kept outside result", () => {

@@ -19,12 +19,17 @@ const optionalSecretString = z
   .transform((value) => (value.length > 0 ? value : undefined))
   .optional();
 
+const optionalOnOffBoolean = z
+  .union([z.boolean(), z.enum(["on", "off"]).transform((value) => value === "on")])
+  .optional();
+
 const TelegramDeploymentSchema = z.object({
   provider: z.literal("telegram"),
   enabled: z.boolean().default(true),
   botToken: secretString,
   webhookSecret: secretString,
-  groups: z.boolean().optional(),
+  groups: optionalOnOffBoolean,
+  businessMode: optionalOnOffBoolean,
 });
 
 const SlackDeploymentSchema = z.object({
@@ -76,17 +81,24 @@ const telegramDeploymentCodec: DeploymentMessagingProviderCodec<
 > = {
   provider: "telegram",
   parse: (raw) => TelegramDeploymentSchema.parse(raw),
-  summarize: (config) => ({
-    provider: config.provider,
-    enabled: config.enabled,
-    ...(config.groups === false ? { details: { groups: false } } : {}),
-  }),
+  summarize: (config) => {
+    const details = {
+      ...(config.groups === false ? { groups: false } : {}),
+      ...(config.businessMode === true ? { businessMode: true } : {}),
+    };
+    return {
+      provider: config.provider,
+      enabled: config.enabled,
+      ...(Object.keys(details).length > 0 ? { details } : {}),
+    };
+  },
   mount: (config, context) =>
     telegramMessaging.mount(
       {
         telegramBotToken: config.botToken,
         telegramWebhookSecret: config.webhookSecret,
         telegramGroups: config.groups === false ? "off" : "on",
+        telegramBusinessMode: config.businessMode ? "on" : "off",
         telegramBots: [],
       },
       context,
@@ -241,6 +253,15 @@ const DEPLOYMENT_MESSAGING_UI_META: Record<
     fields: [
       { key: "botToken", label: "Bot token", secret: true, required: true },
       { key: "webhookSecret", label: "Webhook secret", secret: true, required: true },
+      {
+        key: "businessMode",
+        label: "Business mode",
+        defaultValue: "off",
+        options: [
+          { value: "off", label: "Off" },
+          { value: "on", label: "On" },
+        ],
+      },
     ],
   },
   "linq-whatsapp": {
@@ -316,14 +337,27 @@ const DEPLOYMENT_MESSAGING_UI_META: Record<
   },
 };
 
-export function deploymentMessagingDescriptor(provider: string): {
+export function deploymentMessagingDescriptor(
+  provider: string,
+  details?: Record<string, unknown>,
+): {
   label: string;
   fields: DeploymentMessagingField[];
 } {
   const meta = DEPLOYMENT_MESSAGING_UI_META[provider];
+  if (!meta) return { label: provider, fields: [] };
   return {
-    label: meta?.label ?? provider,
-    fields: meta ? [...meta.fields] : [],
+    label: meta.label,
+    fields: meta.fields.map((field) => {
+      const saved = details?.[field.key];
+      if (typeof saved === "boolean") {
+        return { ...field, defaultValue: saved ? "on" : "off" };
+      }
+      if (typeof saved === "string" && saved) {
+        return { ...field, defaultValue: saved };
+      }
+      return field;
+    }),
   };
 }
 

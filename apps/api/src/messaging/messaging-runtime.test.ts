@@ -10,6 +10,7 @@ import {
 } from "./messaging-runtime.js";
 
 const directMessages = vi.hoisted(() => ({
+  handle: vi.fn(async () => undefined),
   prepareHandOff: vi.fn(async () => undefined),
   handOffPending: vi.fn(async () => undefined),
 }));
@@ -17,10 +18,10 @@ const directMessages = vi.hoisted(() => ({
 vi.mock("./messaging-inbound.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   createMessagingInboundHandler: () =>
-    Object.assign(
-      vi.fn(async () => undefined),
-      directMessages,
-    ),
+    Object.assign(directMessages.handle, {
+      prepareHandOff: directMessages.prepareHandOff,
+      handOffPending: directMessages.handOffPending,
+    }),
 }));
 
 describe("startMessagingRuntime", () => {
@@ -58,6 +59,160 @@ describe("startMessagingRuntime", () => {
     expect(directMessages.prepareHandOff.mock.invocationCallOrder[0]).toBeLessThan(
       directMessages.handOffPending.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it("routes Telegram Business messages to the owner's linked bot and never to direct DM intake", async () => {
+    directMessages.handle.mockClear();
+    let onInbound: ((event: unknown) => Promise<void>) | undefined;
+    const messaging = {
+      onInbound: vi.fn((sink) => {
+        onInbound = sink;
+      }),
+      stopReceiving: vi.fn(async () => undefined),
+      shutdown: vi.fn(async () => undefined),
+      platforms: () => [],
+      acknowledge: vi.fn(),
+      handleWebhook: vi.fn(),
+    };
+    const upserted: unknown[] = [];
+    const prisma = {
+      messagingIdentity: {
+        findUnique: vi.fn(
+          async ({ where }: { where: { provider_address: { address: string } } }) =>
+            where.provider_address.address === "111"
+              ? { userId: "user-alice", spaceId: "space-1", botId: "bot-alice" }
+              : null,
+        ),
+      },
+      user: { findUnique: vi.fn(async () => ({ deactivatedAt: null })) },
+      space: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
+      bot: {
+        findFirst: vi.fn(async () => ({
+          id: "bot-alice",
+          spaceId: "space-1",
+          userId: "user-alice",
+        })),
+        findUnique: vi.fn(async () => ({
+          id: "bot-alice",
+          spaceId: "space-1",
+          userId: "user-alice",
+        })),
+      },
+      externalConversation: {
+        upsert: vi.fn(async (args: unknown) => {
+          upserted.push(args);
+          return {
+            id: "ext-conv-1",
+            provider: "telegram",
+            workspaceId: "biz:conn-1:bot-alice",
+            externalKey: "222",
+            conversationId: "telegram:biz:conn-1:222",
+            displayName: "Bob",
+            spaceId: "space-1",
+            botId: "bot-alice",
+            userId: "user-alice",
+            thread: { id: "thread-bob" },
+          };
+        }),
+      },
+      externalMessage: {
+        findUnique: vi.fn(async () => null),
+        create: vi.fn(async () => ({
+          id: "ext-msg-1",
+          externalConversationId: "ext-conv-1",
+          providerEventId: "222:21",
+          kind: "direct",
+          senderId: "222",
+          senderName: "Bob",
+          senderIsBot: false,
+          content: "Are you free tomorrow?",
+          voiceTranscripts: null,
+          replyThreadId: null,
+          status: "received",
+          threadMessageId: "msg-1",
+        })),
+      },
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+    };
+    const jobs = { enqueueIn: vi.fn(async () => undefined) };
+    const teamChat = {
+      mirrorTranscript: vi.fn(async () => undefined),
+      startAgentRun: vi.fn(async () => undefined),
+      scheduleAmbientIn: vi.fn(async () => undefined),
+      storedFiles: vi.fn(async () => ({ artifacts: [], unavailable: [] })),
+    };
+
+    const runtime = await startMessagingRuntime({
+      app: new Hono(),
+      prisma: prisma as never,
+      events: {} as never,
+      jobs: jobs as never,
+      sandbox: {} as never,
+      secrets: {} as never,
+      artifacts: {} as never,
+      env: { maxUploadSizeBytes: 10, messagingOpenSignup: false } as never,
+      messaging: messaging as never,
+      messagingInstallations: undefined,
+      delivery: {} as never,
+      teamChat: teamChat as never,
+    });
+
+    // Unlinked owner is silently dropped and never hits direct DM intake.
+    await onInbound?.({
+      type: "message",
+      provider: "telegram",
+      handle: "222:20",
+      threadId: "telegram:biz:conn-unknown:222",
+      isDirect: true,
+      from: "222",
+      fromLabel: "Bob",
+      businessOwnerAddress: "999",
+      workspaceId: "biz:conn-unknown",
+      conversationKey: "222",
+      channelName: "Bob",
+      participants: [],
+      kind: "direct",
+      replyThreadId: null,
+      content: "Hello?",
+      mediaUrl: null,
+    });
+    expect(upserted).toHaveLength(0);
+    expect(directMessages.handle).not.toHaveBeenCalled();
+
+    // Linked owner routes to their bot's external conversation.
+    await onInbound?.({
+      type: "message",
+      provider: "telegram",
+      handle: "222:21",
+      threadId: "telegram:biz:conn-1:222",
+      isDirect: true,
+      from: "222",
+      fromLabel: "Bob",
+      businessOwnerAddress: "111",
+      workspaceId: "biz:conn-1",
+      conversationKey: "222",
+      channelName: "Bob",
+      participants: [],
+      kind: "direct",
+      replyThreadId: null,
+      content: "Are you free tomorrow?",
+      mediaUrl: null,
+    });
+    expect(upserted).toHaveLength(1);
+    expect(upserted[0]).toMatchObject({
+      create: {
+        provider: "telegram",
+        workspaceId: "biz:conn-1:bot-alice",
+        externalKey: "222",
+        conversationId: "telegram:biz:conn-1:222",
+        displayName: "Bob",
+        botId: "bot-alice",
+      },
+    });
+    expect(teamChat.startAgentRun).toHaveBeenCalledWith("ext-msg-1", ["received"]);
+    expect(directMessages.handle).not.toHaveBeenCalled();
+
+    await runtime.stop();
   });
 });
 

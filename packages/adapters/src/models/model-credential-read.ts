@@ -22,6 +22,7 @@ export async function readModelCredential(
   /** Stops waiting on a remote store; the read itself may still finish for others sharing it. */
   signal?: AbortSignal,
 ): Promise<string> {
+  const start = performance.now();
   let success = false;
   try {
     const value = await store.load(ciphertext, signal ? { recordId, signal } : recordId);
@@ -32,6 +33,7 @@ export async function readModelCredential(
       "model.record_id": recordId,
       "model.read_purpose": purpose,
       "model.read_success": success,
+      "model.read_ms": Math.round(performance.now() - start),
     });
   }
 }

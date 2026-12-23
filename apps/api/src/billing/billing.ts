@@ -122,9 +122,10 @@ export function createBillingService(deps: {
   const { prisma, provider } = deps;
   const appUrl = `${deps.webOrigin}/app`;
   const returnUrl = `${deps.webOrigin}${BILLING_RETURN_PATH}`;
-  const nativeReturnUrl = (client: BillingClient) => {
+  const nativeReturnUrl = (client: BillingClient, checkout?: "success" | "cancel") => {
     // Electron opens the system browser. It may be signed out or signed in as someone else.
-    if (client === "desktop") return `${deps.webOrigin}/integrations/callback`;
+    if (client === "desktop")
+      return `${deps.webOrigin}/integrations/callback${checkout ? `?checkout=${checkout}` : ""}`;
     return client ? `${returnUrl}?client=${client}` : null;
   };
   const modelCredits = provider.describe().capabilities.modelCredits === true;
@@ -519,8 +520,8 @@ export function createBillingService(deps: {
             interval,
             tier,
             ...(hold ? { trialDays: days } : {}),
-            successUrl: nativeReturnUrl(client) ?? returnUrl,
-            cancelUrl: nativeReturnUrl(client) ?? appUrl,
+            successUrl: nativeReturnUrl(client, "success") ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client, "cancel") ?? appUrl,
           });
         } catch (error) {
           // No session came out of this attempt, so its hold goes back; a newer payable
@@ -616,8 +617,8 @@ export function createBillingService(deps: {
           provider.createCreditCheckout!({
             customerId,
             ...input,
-            successUrl: nativeReturnUrl(client) ?? returnUrl,
-            cancelUrl: nativeReturnUrl(client) ?? `${appUrl}?billing=canceled`,
+            successUrl: nativeReturnUrl(client, "success") ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client, "cancel") ?? `${appUrl}?billing=canceled`,
           }),
         );
         await prisma.modelCreditAccount.update({
@@ -881,8 +882,8 @@ export function createBillingService(deps: {
             customerId,
             seats,
             ...trial,
-            successUrl: nativeReturnUrl(client) ?? returnUrl,
-            cancelUrl: nativeReturnUrl(client) ?? appUrl,
+            successUrl: nativeReturnUrl(client, "success") ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client, "cancel") ?? appUrl,
           }),
         );
       } catch (error) {

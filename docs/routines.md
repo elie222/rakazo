@@ -128,7 +128,8 @@ runs only on items or events it can confirm match.
 
 ## Test, pause and review
 
-- **Test run** runs a saved routine now.
+- **Run now** runs a saved routine now. Pressing it again while that run is working returns to the
+  same run, unless you changed the routine's instructions or its own model.
 - Turn off **Active** to pause a routine without deleting it.
 - **Run history** shows each past run and its result.
 - A running routine shows **Running** in the list, with **Stop**.

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { isRecord } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { createRowId } from "../database/row-id.js";
@@ -40,6 +41,15 @@ const EVENT_PAYLOAD_PLAIN_KEYS = new Set([
   "updatedAt",
   "streaming",
 ]);
+
+// Limit observation to the caller's read, even when other queries run concurrently.
+const readTiming = new AsyncLocalStorage<(queryMs: number, openMs: number) => void>();
+export function measureContentRead<T>(
+  observe: (queryMs: number, openMs: number) => void,
+  read: () => Promise<T>,
+): Promise<T> {
+  return readTiming.run(observe, async () => await read());
+}
 
 const NO_PLAINTEXT_KEYS = new Set<string>();
 
@@ -548,11 +558,15 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
     }
     // Tokens cover the fields written here: indexed models write all of them together.
     if (spec.searchTokens && fields.some((field) => !spec.fields[field]!.hidden))
-      next.searchTokens = searchTokens(
-        key,
-        { words: words.join("\n"), strings },
-        { hanPairs: spec.searchTokens === "han-pairs" },
-      );
+      // Prisma sends a list in `set` as a parameter. A bare list becomes part of the query text it
+      // keeps for its last 1,000 distinct queries, so every message written would stay in memory.
+      next.searchTokens = {
+        set: searchTokens(
+          key,
+          { words: words.join("\n"), strings },
+          { hanPairs: spec.searchTokens === "han-pairs" },
+        ),
+      };
     ring.remember(spec.table, rowId, context);
     return next;
   }
@@ -754,8 +768,12 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
           const planned = plan(model, next);
           if (!planned.plan) return query(next);
           next = planned.args;
+          const observe = readTiming.getStore();
+          const start = observe ? performance.now() : 0;
           const result = await query(next);
+          const returned = observe ? performance.now() : 0;
           await openAll(result, planned.plan);
+          observe?.(returned - start, performance.now() - returned);
           return result;
         },
       },

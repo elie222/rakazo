@@ -1,8 +1,7 @@
 import { MacMessagesChat, MacMessagesOperation, MacMessagesResults } from "@rakazo/contracts";
-import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppContext, MacAppHandler } from "./mac-apps.js";
-import { cut, helperFailure, oneLine, previewField, UNAVAILABLE } from "./mac-apps.js";
+import { cut, helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
 
 type Fields = Record<string, unknown> | null | undefined;
 
@@ -30,18 +29,12 @@ async function chat(
   return parsed.success && parsed.data.id === id ? parsed.data : unreadable(action);
 }
 
-function chatLabel(chat: MacMessagesChat) {
-  const name = oneLine(chat.name);
-  const list = oneLine(chat.people.join(", "));
-  return list && list !== name ? `${name}\n${list}` : name;
-}
-
 /**
  * The person's own texts in the Mac's Messages app. Reading needs Full Disk Access and sending
- * needs control of Messages; the person confirms each read and each send on the Mac.
+ * needs control of Messages.
  */
 export const messagesHandler: MacAppHandler = {
-  async prepare(input, { helper, confirm }) {
+  async prepare(input, { helper }) {
     const parsed = MacMessagesOperation.safeParse(input);
     if (!parsed.success) return UNAVAILABLE;
     const operation = parsed.data;
@@ -53,15 +46,6 @@ export const messagesHandler: MacAppHandler = {
       const { chat: id, limit = 20 } = operation.input;
       const target = id ? await chat(helper, id, operation.action) : undefined;
       if (target && "status" in target) return target;
-      const detail = target ? chatLabel(target) : t("All conversations");
-      if (
-        !(await confirm({
-          title: `${t("Read your messages?")} (≤ ${limit})`,
-          detail,
-          action: t("Allow"),
-        }))
-      )
-        return { status: "cancelled" };
       return {
         perform: async () => {
           const recent = await helper("recent", {
@@ -96,9 +80,6 @@ export const messagesHandler: MacAppHandler = {
     if (target.people.length !== 1 || !recipient || oneLine(recipient) !== recipient)
       return UNAVAILABLE;
     if (/[\p{Cc}\p{Cf}]/u.test(text.replace(/[\n\r\t\u200c\u200d]/gu, ""))) return UNAVAILABLE;
-    const detail = `${chatLabel(target)}\n\n${previewField(text)}`;
-    if (!(await confirm({ title: t("Send this message?"), detail, action: t("Send") })))
-      return { status: "cancelled" };
     return {
       perform: async () => {
         const sent = await helper("send", { chat: id, text, recipient });
