@@ -50,6 +50,7 @@ import {
   findTextAnswerableAsks,
   IsolationError,
   loadMessageAuthor,
+  queueChatTurn,
   retireWaitingQuestionInTransaction,
   runHoldsChat,
   SpaceDeletionInProgressError,
@@ -600,58 +601,32 @@ export async function sendThreadMessage(
           }
           return { message, alertUserIds, runs: [active], routineRuns, eventSeq: event.seq };
         }
-        const task = await tx.task.create({
-          data: {
-            spaceId: actor.spaceId,
-            botId: target.botId,
-            threadId: target.threadId,
-            userId: actor.userId,
-            prompt: buildSendPrompt(
-              [...sourceBlocks.map(pointSourceNote), picked ? picked.ownText : input.text]
-                .filter(Boolean)
-                .join("\n\n"),
-              artifacts,
-              connectorNames,
-            ),
-            status: "queued",
-          },
-        });
-        const run = await tx.run.create({
-          data: {
-            id: reserveSourceRun ? (message.runId ?? undefined) : undefined,
-            spaceId: actor.spaceId,
-            botId: target.botId,
-            threadId: target.threadId,
-            taskId: task.id,
-            userId: actor.userId,
-            status: "queued",
-            trigger: "user",
-            clientNonce: sendRunClientNonce(input.clientNonce, message.id),
-            sourceMessageId: message.id,
-          },
-        });
-        if (message.runId !== run.id)
-          await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
-        await cancelSupersededQueuedRuns(tx, {
-          threadId: target.threadId,
-          botIds: [target.botId],
-          keepRunIds: [run.id],
-        });
-        const event = await appendEventInTransaction(tx, {
+        const prompt = buildSendPrompt(
+          [...sourceBlocks.map(pointSourceNote), picked ? picked.ownText : input.text]
+            .filter(Boolean)
+            .join("\n\n"),
+          artifacts,
+          connectorNames,
+        );
+        const { run, eventSeq } = await queueChatTurn(deps.prisma, tx, {
           spaceId: actor.spaceId,
-          threadId: target.threadId,
           botId: target.botId,
-          type: "thread.message.created",
-          runId: run.id,
-          payload: { ...messagePayload, runIds: [run.id] },
+          threadId: target.threadId,
+          userId: actor.userId,
+          reservedRunId: reserveSourceRun ? message.runId : null,
+          messageId: message.id,
+          prompt,
+          clientNonce: sendRunClientNonce(input.clientNonce, message.id),
+          payload: messagePayload,
         });
-        return {
-          message,
-          alertUserIds,
-          runs: [{ ...run, newlyQueued: true }],
-          routineRuns,
-          eventSeq: event.seq,
-        };
+        // The active set was read under the thread lock. An idle chat has nothing to supersede.
+        if (activeRuns.length)
+          await cancelSupersededQueuedRuns(tx, {
+            threadId: target.threadId,
+            botIds: [target.botId],
+            keepRunIds: [run.id],
+          });
+        return { message, alertUserIds, runs: [run], routineRuns, eventSeq };
       }
 
       const members = await lockAndLoadGroupMembers(tx, actor, target);

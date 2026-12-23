@@ -202,6 +202,10 @@ export async function sendModelAccess(deps: RouterDeps, actor: Actor, confirming
   if (confirmingImages) return modelSetup(deps, actor);
   const ready = { needsModel: false, hasDeployment: false, creditsAvailable: false };
   if (deps.env.agentRuntime === "scripted") return ready;
+  // Admission only asks whether *any* model is available. Without a billing gate,
+  // the configured deployment is sufficient. The worker still resolves the actual
+  // model (including personal and organization overrides) for this turn.
+  if (deps.env.deploymentModelConfigured && !deps.billing) return { ...ready, hasDeployment: true };
   const [main, settings] = await modelInputs(deps, actor);
   if (main) return ready;
   const access = await deploymentModelAccess(deps, actor, settings);

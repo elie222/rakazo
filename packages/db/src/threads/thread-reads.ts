@@ -1,7 +1,11 @@
 import { botSettingsLock } from "../bots/bot-locks.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
-import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
+import {
+  currentDbContext,
+  runAsSystem,
+  runAsSystemInTransaction,
+} from "../database/row-security.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -90,6 +94,40 @@ export function mutedFor(
   bot?: { notifyOnFinish: boolean } | null,
 ): boolean {
   return thread.reads[0]?.muted ?? chatMutedByDefault(bot, thread.groupId);
+}
+
+/**
+ * A sender can advance their own read position under normal tenant permissions.
+ * Only enter a system scope when the message actually has other recipients.
+ * The caller already holds the thread lock, so the sequence and recipient check
+ * use a snapshot taken after any preceding writer committed.
+ */
+export async function advanceSenderRead(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  authorUserId: string,
+) {
+  const actor = currentDbContext();
+  if (actor?.kind !== "tenant" || actor.userId !== authorUserId) return;
+  const [thread] = await tx.$queryRaw<
+    Array<{ nextMessageSeq: number; spaceId: string; others: boolean }>
+  >`
+    WITH advanced AS (
+      UPDATE threads SET "nextMessageSeq" = "nextMessageSeq" + 1
+      WHERE id = ${threadId} AND "spaceId" = ${actor.spaceId}
+      RETURNING "nextMessageSeq", "spaceId", "memberUserId"
+    ), writer AS (
+      UPDATE thread_reads SET unread = false,
+        "lastReadSeq" = GREATEST("lastReadSeq", advanced."nextMessageSeq" - 1)
+      FROM advanced WHERE "threadId" = ${threadId} AND "userId" = ${authorUserId}
+    )
+    SELECT "nextMessageSeq", "spaceId", EXISTS (
+      SELECT 1 FROM space_members m WHERE m."spaceId" = advanced."spaceId"
+        AND m."userId" <> ${authorUserId}
+        AND (advanced."memberUserId" IS NULL OR advanced."memberUserId" = m."userId")
+    ) AS others FROM advanced`;
+  if (!thread) throw new Error("Thread not found");
+  return thread;
 }
 
 /** Both updates belong to the same message and share one transaction-local permission scope. */
