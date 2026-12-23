@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   BUILTIN_TOOL_NAMES,
-  canonicalBuiltinToolNames,
   DisabledBuiltinToolsSchema,
   disabledBuiltinToolSet,
+  storedDisabledBuiltinTools,
   withRetiredBuiltinToolNames,
 } from "./builtin-tools.js";
 
@@ -41,7 +41,7 @@ describe("stored disabled tools", () => {
   });
 
   it("reads only the retired names as aliases", () => {
-    expect(canonicalBuiltinToolNames(["skill_create", "constructor"])).toEqual([
+    expect(storedDisabledBuiltinTools(["skill_create", "constructor"])).toEqual([
       "skill_manage",
       "constructor",
     ]);

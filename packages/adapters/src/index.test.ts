@@ -246,8 +246,13 @@ describe("builtin tools", () => {
     ).toBe(false);
   });
 
-  it("keeps paid service and archive opt-outs when loading retired tool names", () => {
-    const disabledBuiltinTools = ["service_search", "read_memory_archive", "scratchpad_complete"];
+  it("keeps paid service and archive opt-outs and preserves unknown slugs for rolling deploys", () => {
+    const disabledBuiltinTools = [
+      "service_search",
+      "read_memory_archive",
+      "scratchpad_complete",
+      "future_tool_v2",
+    ];
     const tools = selectBuiltinToolsForRun({
       graphicalToolsAllowed: false,
       groupId: null,
@@ -261,7 +266,10 @@ describe("builtin tools", () => {
     expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual([
       "service_call",
       "read_memory_archive",
+      "scratchpad_complete",
+      "future_tool_v2",
     ]);
+    expect(() => DisabledBuiltinToolsSchema.parse(["not valid!"])).toThrow();
   });
 
   it("exposes the tools the executor actually applies", async () => {

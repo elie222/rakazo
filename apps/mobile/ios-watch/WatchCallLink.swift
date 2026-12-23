@@ -79,6 +79,7 @@ final class WatchCallLink {
     let type: String
     var seq: Int?
     var payload: String?
+    var pauseMs: Double?
     var phase: String?
     var received: Int?
     var error: String?

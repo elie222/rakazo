@@ -1,4 +1,6 @@
 import type { Actor, UpdateBotInput } from "@rakazo/contracts";
+import { disabledBuiltinToolSet } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { assertCanChangeBot, conversationModeOf } from "@rakazo/db";
 
@@ -24,13 +26,24 @@ export async function botUpdateAccess(
 }
 
 /**
- * The stored list as written guards a tool-list write. It can hold retired names that the bot
- * read model shows as their replacement.
+ * Refuses a tool-list save made against a list that has changed since, and returns the stored list
+ * as written to guard the write. It can hold retired names the bot read model shows as their
+ * replacement.
  */
-export async function storedDisabledBuiltinTools(prisma: PrismaClient, botId: string) {
+export async function guardDisabledBuiltinTools(
+  prisma: PrismaClient,
+  botId: string,
+  expected: readonly string[] | undefined,
+): Promise<string[] | undefined> {
+  if (!expected) return undefined;
   const bot = await prisma.bot.findUnique({
     where: { id: botId },
     select: { disabledBuiltinTools: true },
   });
-  return bot?.disabledBuiltinTools ?? [];
+  const stored = bot?.disabledBuiltinTools ?? [];
+  const current = disabledBuiltinToolSet(stored);
+  const wanted = disabledBuiltinToolSet(expected);
+  if (wanted.size !== current.size || [...wanted].some((tool) => !current.has(tool)))
+    throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+  return stored;
 }

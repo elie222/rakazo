@@ -45,6 +45,7 @@ import {
   botInboundPath,
   botInboundUrl,
   disabledBuiltinToolSet,
+  mergeDisabledBuiltinTools,
   noneSkipped,
   resolveBotAvatarSet,
   VaultPolicy,
@@ -86,7 +87,7 @@ import { enqueueBotIntroRun } from "../bots/bot-intro.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
-import { botUpdateAccess, storedDisabledBuiltinTools } from "../bots/bot-update-access.js";
+import { botUpdateAccess, guardDisabledBuiltinTools } from "../bots/bot-update-access.js";
 import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-update-data.js";
 import { botEmailRoutes } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
@@ -417,18 +418,11 @@ export function botsRoutes(ctx: RouterContext) {
         const existing = await repos.getBot(context.actor, input.botId);
         const modeChange = await botUpdateAccess(deps.prisma, context.actor, existing, input);
         const expectedTools = input.expectedDisabledBuiltinTools;
-        const storedTools = expectedTools
-          ? await storedDisabledBuiltinTools(deps.prisma, existing.id)
-          : undefined;
-        if (expectedTools) {
-          const current = disabledBuiltinToolSet(storedTools);
-          if (
-            expectedTools.length !== current.size ||
-            expectedTools.some((tool) => !current.has(tool))
-          ) {
-            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
-          }
-        }
+        const storedTools = await guardDisabledBuiltinTools(
+          deps.prisma,
+          existing.id,
+          expectedTools,
+        );
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
             where: {
@@ -476,6 +470,13 @@ export function botsRoutes(ctx: RouterContext) {
           thinkingLevel: thinkingLevel as UpdateBotInput["thinkingLevel"],
           conversationMode: modeChange ? input.conversationMode : undefined,
         });
+        if (data.disabledBuiltinTools !== undefined) {
+          data.disabledBuiltinTools = mergeDisabledBuiltinTools(
+            data.disabledBuiltinTools,
+            existing.disabledBuiltinTools,
+            expectedTools,
+          );
+        }
         const expectedModel = expectedModelFor(
           existing,
           Boolean(modelPatch) || thinkingLevel !== undefined,

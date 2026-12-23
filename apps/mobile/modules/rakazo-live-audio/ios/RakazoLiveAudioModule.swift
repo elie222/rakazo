@@ -37,6 +37,7 @@ public class RakazoLiveAudioModule: Module {
   public func definition() -> ModuleDefinition {
     Name("RakazoLiveAudio")
     Constant("supportsTurnTiming") { true }
+    Constant("supportsPauses") { true }
     Events("onAudio", "onPlaybackStarted", "onPlaybackDrained", "onFailed", "onMeetingBlock", "onMeetingError")
 
     OnCreate {
@@ -67,10 +68,10 @@ public class RakazoLiveAudioModule: Module {
       try self.queue.sync { try self.start(sampleRate: sampleRate) }
     }
 
-    Function("play") { (base64: String) in
+    Function("play") { (base64: String, pauseMs: Double?) in
       self.queue.async {
         guard self.running, let data = Data(base64Encoded: base64) else { return }
-        self.player?.enqueue(data)
+        self.player?.enqueue(data, afterPause: pauseMs.map { $0 / 1000 })
       }
     }
 
