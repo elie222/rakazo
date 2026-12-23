@@ -182,12 +182,19 @@ async function startClaimedAttempt(
   { run, runId, workerId, fence, current, takeover }: ClaimedRun,
 ) {
   const { resumeCheckpoint, heldForTakeover, takeoverResume } = takeover;
-  const [leaseTarget] = await Promise.all([
-    runComputerTarget(deps.prisma, run),
-    deps.events.publishSpaceChange?.(run.spaceId, "runs"),
-  ]);
   // Only takeover resumes need the computer before model work starts.
   const needsComputerNow = heldForTakeover || Boolean(takeoverResume);
+  const [leaseTarget] = await Promise.all([
+    needsComputerNow
+      ? runComputerTarget(deps.prisma, run)
+      : deps.prisma.bot
+          .findUniqueOrThrow({
+            where: { id: run.botId },
+            select: { computerSwitching: true },
+          })
+          .then(({ computerSwitching }) => ({ computerSwitching, computerId: null, scope: null })),
+    deps.events.publishSpaceChange?.(run.spaceId, "runs"),
+  ]);
   if (!leaseTarget.computerId && needsComputerNow) throw new Error("Bot has no computer");
   if (leaseTarget.computerSwitching) {
     await requeueComputerRun(deps, runId, workerId, fence, resumeCheckpoint, heldForTakeover);

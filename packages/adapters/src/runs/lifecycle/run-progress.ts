@@ -45,6 +45,7 @@ export async function createReplyState(
   deps: ExecutorDeps,
   run: Run,
   secrets: string[],
+  freshChat = false,
 ): Promise<ReplyState> {
   const reply: ReplyState = {
     assembled: "",
@@ -79,6 +80,7 @@ export async function createReplyState(
     assistantTurnBreakPending: false,
     redactor: createStreamingRedactor(secrets),
   };
+  if (freshChat) return reply;
   const priorProgress = await deps.prisma.message.findMany({
     where: { runId: run.id, role: "bot" },
     orderBy: { seq: "asc" },

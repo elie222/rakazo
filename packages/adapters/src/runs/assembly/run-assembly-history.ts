@@ -467,7 +467,13 @@ export async function loadTurnContext(
         threadId: thread.id,
         botId: run.botId,
         trigger: run.trigger,
-        sourceMessageId: run.sourceMessageId,
+        // Steering still needs a fresh read, but the immutable source blocks are already open.
+        sourceMessageId:
+          parts.records.sourceMessage &&
+          parts.records.sourceMessage.id === run.sourceMessageId &&
+          !storedMessageBlocks(parts.records.sourceMessage).some((block) => block.kind === "image")
+            ? null
+            : run.sourceMessageId,
       }),
     ),
   ]);

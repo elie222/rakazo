@@ -8,7 +8,7 @@ import { finishQueryTiming, withQueryTiming } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
-import { botsRunOwnModels, modelSetup } from "../routes/shared.js";
+import { botsRunOwnModels, sendModelAccess } from "../routes/shared.js";
 import { assertShownThread } from "./chat-moved.js";
 import { sendThreadMessage } from "./thread-dispatch.js";
 import { takeoverReleaser } from "./thread-takeover.js";
@@ -40,8 +40,10 @@ export async function sendAsUser(
   return withQueryTiming(async () => {
     const receivedAt = Date.now();
     const started = performance.now();
+    const confirmingImages =
+      input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
     const [setup, target] = await Promise.all([
-      modelSetup(deps, actor),
+      sendModelAccess(deps, actor, confirmingImages),
       resolveThreadTarget(deps.prisma, actor, input),
     ]);
     const resolved = performance.now();
@@ -65,9 +67,7 @@ export async function sendAsUser(
     if (target.kind === "bot") {
       await assertTeachingSendAllowed(deps.prisma, actor, target.botId);
     }
-    const confirmingImages =
-      input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
-    // Reuse the funding modelSetup resolved; a send never asks billing twice.
+    // Reuse the funding image admission needs; a send never asks billing twice.
     const deployment = setup.hasDeployment
       ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
       : null;
