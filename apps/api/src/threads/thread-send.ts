@@ -4,9 +4,9 @@ import { isStopMessage, nativeCalendarDeviceDigest } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError, MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { finishQueryTiming, withQueryTiming } from "@rakazo/db";
+import { finishQueryTiming, loadMessageAuthor, withQueryTiming } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
+import { teachingHoldsChat } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
 import { botsRunOwnModels, sendModelAccess } from "../routes/shared.js";
 import { assertShownThread } from "./chat-moved.js";
@@ -42,9 +42,13 @@ export async function sendAsUser(
     const started = performance.now();
     const confirmingImages =
       input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
-    const [setup, target] = await Promise.all([
+    // Only read the sender's display name and lesson state here. Resolve access
+    // and validate the selected thread before exposing any admission result.
+    const [setup, target, author, teaching] = await Promise.all([
       sendModelAccess(deps, actor, confirmingImages),
       resolveThreadTarget(deps.prisma, actor, input),
+      loadMessageAuthor(deps.prisma, actor.userId),
+      input.botId ? teachingHoldsChat(deps.prisma, actor, input.botId) : false,
     ]);
     const resolved = performance.now();
     assertShownThread(target, input.expectedThreadId);
@@ -64,8 +68,8 @@ export async function sendAsUser(
     if (noModel && !isStopMessage(input)) {
       throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
     }
-    if (target.kind === "bot") {
-      await assertTeachingSendAllowed(deps.prisma, actor, target.botId);
+    if (teaching) {
+      throw new ORPCError("CONFLICT", { message: "Stop teaching first" });
     }
     // Reuse the funding image admission needs; a send never asks billing twice.
     const deployment = setup.hasDeployment
@@ -76,6 +80,7 @@ export async function sendAsUser(
     const result = await sendThreadMessage(
       {
         ...deps,
+        sender: { author },
         maxAttachmentsPerMessage: deps.env.maxAttachmentsPerMessage,
         imageAdmission: confirmingImages
           ? {

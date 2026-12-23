@@ -93,6 +93,19 @@ export async function findContinuableRun(
     endRunConnectorState(runId);
     return;
   }
+  // Prove all three admission conditions in one tenant-scoped statement.
+  // A miss still needs the individual checks and the cancellation locks below.
+  if (run.trigger === "user" && run.status === "queued" && run.leaseFence === 0) {
+    const eligible = await deps.prisma.spaceMember.findUnique({
+      where: {
+        spaceId_userId: { spaceId: run.spaceId, userId: run.userId },
+        space: { pausedAt: null },
+        member: { user: { deactivatedAt: null } },
+      },
+      select: { id: true },
+    });
+    if (eligible) return run;
+  }
   const membership = () =>
     deps.prisma.spaceMember.findUnique({
       where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
