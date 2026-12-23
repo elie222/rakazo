@@ -46,10 +46,9 @@ import {
 } from "../../tools/schedule-tools.js";
 import { routineApprovalChanges, routineApprovalLines } from "../../tools/schedule-update-view.js";
 import {
-  skillCreateFromTool,
   skillDeleteFromTool,
+  skillManageFromTool,
   skillReadFromTool,
-  skillUpdateFromTool,
 } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
@@ -342,42 +341,29 @@ export const taskTools: ToolHandlers = {
       },
     };
   },
-  async skill_create(ctx, call) {
+  async skill_manage(ctx, call) {
     const { deps, run } = ctx;
     const { args } = call;
     return call.finish(
-      await skillCreateFromTool(
+      await skillManageFromTool(
         deps.prisma,
         {
           spaceId: run.spaceId,
           userId: run.userId,
         },
         {
-          name: args.name ? String(args.name) : undefined,
-          description: args.description ? String(args.description) : undefined,
-          body: args.body ? String(args.body) : undefined,
-          content: args.content ? String(args.content) : undefined,
-        },
-      ),
-    );
-  },
-  async skill_update(ctx, call) {
-    const { deps, run } = ctx;
-    const { args } = call;
-    return call.finish(
-      await skillUpdateFromTool(
-        deps.prisma,
-        {
-          spaceId: run.spaceId,
-          userId: run.userId,
-        },
-        {
+          action: args.action ? String(args.action) : undefined,
           name: args.name ? String(args.name) : undefined,
           skillId: args.skillId ? String(args.skillId) : undefined,
           newName: args.newName ? String(args.newName) : undefined,
           description: args.description !== undefined ? String(args.description) : undefined,
           body: args.body !== undefined ? String(args.body) : undefined,
           content: args.content ? String(args.content) : undefined,
+          old_string: args.old_string !== undefined ? String(args.old_string) : undefined,
+          new_string: args.new_string !== undefined ? String(args.new_string) : undefined,
+          replace_all: args.replace_all === true,
+          file: args.file ? String(args.file) : undefined,
+          file_content: args.file_content !== undefined ? String(args.file_content) : undefined,
         },
         deps.events,
       ),

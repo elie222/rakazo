@@ -124,8 +124,7 @@ export const BUILTIN_TOOL_NAMES = [
   "place_call",
   "read_phone_call",
   "skill_read",
-  "skill_create",
-  "skill_update",
+  "skill_manage",
   "skill_delete",
   "run_subagent",
   "stop_subagent",
@@ -158,6 +157,8 @@ const TOOL_SLUG_PATTERN = /^[a-z0-9_]+$/;
  */
 const RETIRED_TOOL_ALIASES: ReadonlyMap<string, string> = new Map([
   ["service_search", "service_call"],
+  ["skill_create", "skill_manage"],
+  ["skill_update", "skill_manage"],
 ]);
 
 /** Canonical current name for a retired tool name; current or unknown names pass through. */
