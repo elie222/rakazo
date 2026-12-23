@@ -199,6 +199,8 @@ export function threadsRoutes(ctx: RouterContext) {
             const ask = message
               ? storedMessageBlocks(message).find((block) => block.kind === "ask")
               : undefined;
+            if (typeof input.answer !== "string")
+              return input.answer.selectedIds.length ? ("option" as const) : ("freeform" as const);
             return ask?.kind === "ask" && resolveAskChoice(input.answer, ask.actions)
               ? ("option" as const)
               : ("freeform" as const);
@@ -213,7 +215,9 @@ export function threadsRoutes(ctx: RouterContext) {
         messageId: input.messageId,
         answeredByUserId: actor.userId,
         approvalEffectId: input.approvalEffectId,
-        answer: input.answer,
+        ...(typeof input.answer !== "string"
+          ? { answer: input.answer.otherAnswer ?? "", choiceIds: input.answer.selectedIds }
+          : { answer: input.answer }),
         clientNonce: input.clientNonce,
         fields: input.fields,
         username: input.username,
