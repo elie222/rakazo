@@ -72,6 +72,7 @@ import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { isHandoff, messageFrame } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
+import { LazyTranscriptMinimap } from "./minimap/lazy-transcript-minimap";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
@@ -686,14 +687,14 @@ export const Transcript = memo(function Transcript({
     });
   }, [onLoadOlder, scrollRef]);
 
-  function pauseFollowing(scrollTop: number) {
+  const pauseFollowing = useCallback((scrollTop: number) => {
     previewWheelTop.current = null;
     lastScrollTop.current = scrollTop;
     autoScrolling.current = false;
     following.current = false;
     messagesBeforeReply.current = null;
     heldAt.current = null;
-  }
+  }, []);
 
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -960,6 +961,14 @@ export const Transcript = memo(function Transcript({
           range={quoteDraft.range}
           scrollRef={scrollRef}
           onQuote={applyQuote}
+        />
+      ) : null}
+      {!pointPanel && !showTail && shownMessages.length >= 3 ? (
+        <LazyTranscriptMinimap
+          scrollRef={scrollRef}
+          messages={shownMessages}
+          onBeforeJump={pauseFollowing}
+          onJumpFallback={jumpToMessage}
         />
       ) : null}
       <Button
