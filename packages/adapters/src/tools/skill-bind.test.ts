@@ -248,4 +248,63 @@ describe("bindSkillManageRequest", () => {
     ]);
     expect(request.effectRequest).toEqual(request.args);
   });
+
+  it("keeps two stored spellings of one name apart after a patch", async () => {
+    const rows = [
+      { ...row, id: "skill-1", name: "Caf\u00e9", content: "---\nname: Caf\u00e9\n---\nA" },
+      { ...row, id: "skill-2", name: "Cafe\u0301", content: "---\nname: Cafe\u0301\n---\nB" },
+    ];
+    const twoSpellings = {
+      space,
+      agentSkill: {
+        findMany: async () => rows.map(({ id, name }) => ({ id, name })),
+        findFirst: async ({ where }: { where: { id: string } }) =>
+          rows.find((candidate) => candidate.id === where.id),
+      },
+    };
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [
+          { action: "patch", name: "Caf\u00e9", old_string: "A", new_string: "C" },
+          {
+            action: "write_file",
+            name: "Cafe\u0301",
+            file_path: "references/a.md",
+            file_content: "y",
+          },
+        ],
+      } as Record<string, unknown>,
+    };
+
+    expect(await bindSkillManageRequest(twoSpellings as never, owner, request)).toBeUndefined();
+    expect(
+      (request.args.operations as Array<{ skillId?: string }>).map(({ skillId }) => skillId),
+    ).toEqual(["skill-1", "skill-2"]);
+  });
+
+  it("follows a rename in a document the save's character limit allows", async () => {
+    const content = `---\nname: Invoices\ndescription: Bills\n---\n${"\u00e9".repeat(60_000)}`;
+    const long = {
+      ...prisma,
+      agentSkill: { ...prisma.agentSkill, findFirst: async () => ({ ...row, content }) },
+    };
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [
+          {
+            action: "patch",
+            name: "Invoices",
+            old_string: "Invoices",
+            new_string: "Billing",
+            replace_all: true,
+          },
+          { action: "write_file", name: "Billing", file_path: "notes.md", file_content: "x" },
+        ],
+      } as Record<string, unknown>,
+    };
+
+    expect(await bindSkillManageRequest(long as never, owner, request)).toBeUndefined();
+  });
 });

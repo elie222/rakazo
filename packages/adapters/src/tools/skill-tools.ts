@@ -246,7 +246,10 @@ function uniqueSkills(records: Awaited<ReturnType<typeof listVisibleSkillRecords
 type SkillKey = Pick<AgentSkillRow, "id" | "name">;
 type SkillLookup = { skillId?: string; name?: string };
 
-function matchSkill<T extends SkillKey>(skills: readonly T[], input: SkillLookup) {
+export function matchSkill<T extends { id?: string; name: string }>(
+  skills: readonly T[],
+  input: SkillLookup,
+) {
   if (input.skillId) return skills.find((skill) => skill.id === input.skillId);
   if (!input.name?.trim()) return undefined;
   const match = findSkillByName(skills, input.name);
@@ -263,7 +266,7 @@ function matchSkill<T extends SkillKey>(skills: readonly T[], input: SkillLookup
   return normalizedMatch;
 }
 
-export function skillNameInNfc(name: string): string {
+function skillNameInNfc(name: string): string {
   return name.trim().normalize("NFC").toLowerCase().normalize("NFC");
 }
 
@@ -715,6 +718,17 @@ const SKILL_ROW_SELECT = {
   organizationId: true,
 } as const;
 
+/** The same names and order as skill_read, so an edit lands on the skill the bot read. */
+export async function visibleSkillNames(
+  prisma: Pick<Prisma.TransactionClient, "agentSkill" | "space">,
+  owner: SkillOwner,
+) {
+  return prisma.agentSkill.findMany({
+    ...(await visibleSkillListQuery(prisma, owner)),
+    select: { id: true, name: true },
+  });
+}
+
 export async function findOwnedSkillRow(
   prisma: Pick<Prisma.TransactionClient, "agentSkill" | "space">,
   owner: SkillOwner,
@@ -728,12 +742,7 @@ export async function findOwnedSkillRow(
     return row ?? undefined;
   }
   if (!input.name?.trim()) return undefined;
-  // The same name match and order as skill_read, so an edit lands on the skill the bot read.
-  const rows = await prisma.agentSkill.findMany({
-    ...(await visibleSkillListQuery(prisma, owner)),
-    select: { id: true, name: true },
-  });
-  const match = matchSkill(rows, input);
+  const match = matchSkill(await visibleSkillNames(prisma, owner), input);
   if (!match) return undefined;
   const found = await prisma.agentSkill.findFirst({
     where: { id: match.id, ...personalOrOrganizationItemIn(owner) },

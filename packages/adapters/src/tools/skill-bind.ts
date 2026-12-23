@@ -6,7 +6,13 @@ import { replaceInText } from "./skill-file-operations.js";
 import type { SkillManageOperation } from "./skill-operation-parse.js";
 import { parseSkillOperation } from "./skill-operation-parse.js";
 import type { SkillOwner } from "./skill-tools.js";
-import { findOwnedSkillRow, MAX_SKILL_OPERATIONS, skillNameInNfc } from "./skill-tools.js";
+import {
+  findOwnedSkillRow,
+  MAX_SKILL_OPERATIONS,
+  matchSkill,
+  visibleSkillNames,
+} from "./skill-tools.js";
+import { MAX_SKILL_CONTENT_CHARS } from "./skill-validation.js";
 
 /** The SKILL.md a patch leaves, when it rewrites that document. */
 function patchedSkillMd(operation: SkillManageOperation, content: string | undefined) {
@@ -18,6 +24,7 @@ function patchedSkillMd(operation: SkillManageOperation, content: string | undef
     operation.old_string ?? "",
     operation.new_string ?? "",
     operation.replace_all === true,
+    { unit: "chars", value: MAX_SKILL_CONTENT_CHARS },
   );
 }
 
@@ -40,9 +47,12 @@ async function bindSkillManageOperations(
     return { error: "These operations name more than one approval can show; split them." };
   const bound: unknown[] = [];
   // The save runs the batch in order, so a later operation may name a skill this batch creates
-  // (no id yet) or renames. Names compare as the save's lookup does, so an equivalent spelling
-  // finds them too; each maps to its SKILL.md so far and, once it exists, its id.
-  const named = new Map<string, { skillId?: string; content?: string }>();
+  // (no id yet) or renames. Each operation picks its skill as the save will, from the visible
+  // skills as the batch has changed them so far.
+  const skills: Array<{ id?: string; name: string; content?: string }> = await visibleSkillNames(
+    prisma,
+    owner,
+  );
   for (const [index, raw] of operations.entries()) {
     // An operation the save would refuse never reaches an approval card.
     const parsed = parseSkillOperation(raw);
@@ -51,24 +61,26 @@ async function bindSkillManageOperations(
     const { skillId: _supplied, ...record } = raw as Record<string, unknown>;
     const name = parsed.name;
     if (parsed.action === "create") {
-      named.set(skillNameInNfc(name), { content: parsed.content });
+      skills.push({ name, content: parsed.content });
       bound.push(record);
       continue;
     }
-    let target = named.get(skillNameInNfc(name));
-    if (!target) {
-      const row = await findOwnedSkillRow(prisma, owner, { name });
-      if (!row) return { error: `No skill named "${name}".` };
+    const target = matchSkill(skills, { name });
+    if (!target) return { error: `No skill named "${name}".` };
+    if (target.id && target.content === undefined) {
+      const row = await findOwnedSkillRow(prisma, owner, { skillId: target.id });
+      // A rename since the list was read must not bind the renamed skill under the old name.
+      if (!row || row.name !== target.name) return { error: `No skill named "${name}".` };
       if (row.source !== "user" || row.organizationId)
         return { error: "Builtin and plugin skills are read-only." };
-      target = { skillId: row.id, content: row.content };
+      target.content = row.content;
     }
-    bound.push(target.skillId ? { ...record, skillId: target.skillId } : record);
+    bound.push(target.id ? { ...record, skillId: target.id } : record);
     const content = patchedSkillMd(parsed, target.content);
     if (content === undefined) continue;
     const skill = parseSkillMd(content);
-    named.delete(skillNameInNfc(name));
-    named.set(skillNameInNfc("error" in skill ? name : skill.name), { ...target, content });
+    target.content = content;
+    if (!("error" in skill)) target.name = skill.name;
   }
   return { operations: bound };
 }
