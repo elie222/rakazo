@@ -38,7 +38,7 @@ import {
   Table2,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -129,14 +129,21 @@ export function CollectionsPage() {
     writeLastCollectionId(userId, activeCollection.spaceId, activeCollection.id);
   }, [activeCollection, collectionId, userId]);
 
+  const recordsSearch = useDeferredValue(search.trim());
   const recordsQueryOptions = queries.collections.records.list.queryOptions({
     input: activeCollection
-      ? { collectionId: activeCollection.id, query: search.trim() || undefined }
+      ? { collectionId: activeCollection.id, query: recordsSearch || undefined }
       : skipToken,
   });
   const recordsQuery = useQuery({
     ...recordsQueryOptions,
     refetchOnWindowFocus: "always",
+    // A search keeps showing this collection's last results until its own arrive.
+    placeholderData: (previous, previousQuery) =>
+      (previousQuery?.queryKey[1] as { input?: { collectionId?: string } } | undefined)?.input
+        ?.collectionId === activeCollection?.id
+        ? previous
+        : undefined,
   });
 
   const moveRecord = useSave({
