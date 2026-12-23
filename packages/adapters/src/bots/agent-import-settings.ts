@@ -140,7 +140,8 @@ export function readAgentImportSettings(
     if (!isRecord(job)) continue;
     // A job bound to another OpenClaw agent belongs to that agent's import.
     if (text(job.agentId) && text(job.agentId) !== agentId) continue;
-    const result = folder.source === "hermes" ? hermesJob(job) : openClawJob(job);
+    const result =
+      folder.source === "hermes" ? hermesJob(job, text(config.timezone)) : openClawJob(job);
     const label = `cron/jobs.json: ${text(job.name) || text(job.id) || index + 1}`;
     if ("reason" in result) skipped.push({ path: label, reason: result.reason });
     else routines.push({ ...result, id: `routine:${text(job.id) || index}` });
@@ -603,7 +604,8 @@ function openClawJob(job: Json): JobResult {
   return routine(job, message, cron, text(schedule.tz), dropped, schedule.kind === "every");
 }
 
-function hermesJob(job: Json): JobResult {
+// A job runs in its own time zone, else the profile's `timezone`.
+function hermesJob(job: Json, profileTimezone: string): JobResult {
   if (text(job.script) || job.no_agent === true) return { reason: "unsupported" };
   const schedule = isRecord(job.schedule) ? job.schedule : {};
   const cron =
@@ -619,7 +621,14 @@ function hermesJob(job: Json): JobResult {
     Boolean(text(job.model) || text(job.provider) || text(job.base_url)) ||
     list(job.enabled_toolsets) ||
     Boolean(text(job.workdir));
-  return routine(job, text(job.prompt), cron, "", dropped, schedule.kind === "interval");
+  return routine(
+    job,
+    text(job.prompt),
+    cron,
+    text(job.timezone) || profileTimezone,
+    dropped,
+    schedule.kind === "interval",
+  );
 }
 
 function routine(

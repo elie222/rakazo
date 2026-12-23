@@ -14,18 +14,16 @@ import {
   AppState,
   FlatList,
   Platform,
-  Pressable,
   RefreshControl,
-  Text,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotOrganizeModal } from "../components/inbox/bot-organize-modal";
 import { BotReorderList } from "../components/inbox/bot-reorder-list";
-import { ActivitySection } from "../components/inbox/inbox-activity";
 import { InboxErrorState } from "../components/inbox/inbox-error-state";
 import { InboxFooter, inboxFooterRoom } from "../components/inbox/inbox-footer";
 import { InboxHeader, inboxHeaderHeight } from "../components/inbox/inbox-header";
+import { InboxListHeader } from "../components/inbox/inbox-list-header";
 import {
   InboxListFooter,
   InboxNewBot,
@@ -36,13 +34,9 @@ import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inb
 import { createInboxStyles, inboxListPadding } from "../components/inbox/inbox-styles";
 import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
-import {
-  OnboardingChecklist,
-  useOnboardingChecklist,
-} from "../components/inbox/onboarding-checklist";
-import { InboxOrganizationFilter } from "../components/inbox/organization-menu";
+import { useOnboardingChecklist } from "../components/inbox/onboarding-checklist";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
-import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
+import { usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
@@ -62,6 +56,7 @@ import { hasSignedInBefore, rememberSignedIn } from "../lib/auth/returning-user"
 import { AvatarViewportScope, createAvatarViewport } from "../lib/bots/avatar-life";
 import { mobileLogoAvatarActivity } from "../lib/bots/logo-avatar-activity";
 import { useUiLocale } from "../lib/i18n/i18n";
+import { fetchSpaceActivity } from "../lib/inbox/activity";
 import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
 import { chatRpc } from "../lib/inbox/chat-rpc";
 import type { CreateAction } from "../lib/inbox/create-chooser";
@@ -315,11 +310,12 @@ function Home({
 
   const { activity, activityStatus, clearActivity, activityRequestId, loadActivity } =
     useSpaceActivity({
-      hasSession,
-      activityMode,
+      active: hasSession && activityMode,
       inSight: paneVisible,
+      readActivity: fetchSpaceActivity,
       spaceActionRef,
     });
+  useSpaceChanges("runs", loadActivity, hasSession && activityMode && paneVisible);
 
   const visible = useMemo(
     () => withoutArchiving("bot", applyUnreadOverrides("bot", bots, unreadOverrides), archiving),
@@ -794,53 +790,48 @@ function Home({
     );
   };
   const listHeader = (
-    <>
-      {showFilter ? <InboxOrganizationFilter inbox={inbox} setFilter={setFilter} /> : null}
-      {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
-      {spaceRecoveryId ? (
-        <Pressable
-          accessibilityRole="button"
-          disabled={spaceBusy}
-          onPress={() => void chooseInboxSpace(spaceRecoveryId)}
-          style={styles.recoveryAction}
-        >
-          <Text style={styles.spaceTitle}>{t`Try again.`}</Text>
-        </Pressable>
-      ) : null}
-      {showPins ? <PinnedPagesSection enabled /> : null}
-      {showOnboarding ? (
-        <OnboardingChecklist
-          checklist={checklist}
-          onWriteMessage={() => (visible[0] ? openBot(visible[0]) : newBot())}
-          onOpenIntegrations={() => router.push("/integrations")}
-          onOpenRoutines={openFirstBotRoutines}
-          onCreateBot={() => newBot()}
-        />
-      ) : null}
-      {showActivity ? (
-        <ActivitySection
-          activity={activity}
-          status={activityStatus}
-          bots={visible}
-          groups={visibleGroups}
-          toggledSections={collapsed}
-          onToggleSection={toggleCollapsed}
-          openChat={openChat}
-          swipe={
-            SWIPE_ROWS
-              ? {
-                  botAction,
-                  groupAction,
-                  sections: botSections,
-                  onOrganize: organizeFromMenu,
-                  onEditSection: editSectionFromMenu,
-                  onSnooze: snoozeChat,
-                }
-              : undefined
-          }
-        />
-      ) : null}
-    </>
+    <InboxListHeader
+      filter={showFilter ? { inbox, setFilter } : undefined}
+      inlineError={inlineError}
+      spaceRecoveryId={spaceRecoveryId}
+      spaceBusy={spaceBusy}
+      onRetrySpace={(spaceId) => void chooseInboxSpace(spaceId)}
+      showPins={showPins}
+      onboarding={
+        showOnboarding
+          ? {
+              checklist,
+              onWriteMessage: () => (visible[0] ? openBot(visible[0]) : newBot()),
+              onOpenIntegrations: () => router.push("/integrations"),
+              onOpenRoutines: openFirstBotRoutines,
+              onCreateBot: () => newBot(),
+            }
+          : undefined
+      }
+      activity={
+        showActivity
+          ? {
+              activity,
+              status: activityStatus,
+              bots: visible,
+              groups: visibleGroups,
+              toggledSections: collapsed,
+              onToggleSection: toggleCollapsed,
+              openChat,
+              swipe: SWIPE_ROWS
+                ? {
+                    botAction,
+                    groupAction,
+                    sections: botSections,
+                    onOrganize: organizeFromMenu,
+                    onEditSection: editSectionFromMenu,
+                    onSnooze: snoozeChat,
+                  }
+                : undefined,
+            }
+          : undefined
+      }
+    />
   );
   const listEmpty =
     showLoadFailure && loadFailure ? (
@@ -967,9 +958,7 @@ function Home({
         />
       )}
       {/* Keep Settings available even if the account details haven't loaded. */}
-      {embedded && !onShareSelect && !reordering ? (
-        <InboxFooter columnInsets={columnInsets} />
-      ) : null}
+      {embedded && !onShareSelect && !reordering && <InboxFooter columnInsets={columnInsets} />}
       {organizeChat && organizeTarget ? (
         <BotOrganizeModal
           bot={organizeChat}

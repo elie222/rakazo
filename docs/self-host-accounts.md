@@ -626,6 +626,9 @@ PASSKEY_APPLE_APP_IDS=ABCDE12345.com.rakazo.app,ABCDE12345.dev.rakazo.desktop
 # Android: SHA-256 fingerprints of the app signing certificates, comma-separated.
 # Served as /.well-known/assetlinks.json and accepted as passkey origins.
 PASSKEY_ANDROID_CERT_SHA256=AA:BB:...:FF
+# Android: the app's package. Set it only when you build the app under your own package;
+# defaults to com.rakazo.app.
+PASSKEY_ANDROID_PACKAGE=org.example.chat
 ```
 
 Until a platform's setting is set, the native app on that platform hides passkeys for this
