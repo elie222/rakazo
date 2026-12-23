@@ -3,10 +3,13 @@ import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
+  displayName,
+  isQuietPeerUpdate,
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
 import { isPrivateBot } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import {
   connectAgent,
   messageConnectedAgent,
@@ -19,10 +22,12 @@ import {
   normalizeWorkspacePath,
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
+import { emitSpaceEvent } from "../../events/space-events.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import { stopBackgroundHelper } from "../../tasks/running-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { completionNotificationPreview, notifyRun } from "../lifecycle/run-notifications.js";
 import {
   canPostLongTaskHeadsUp,
   canPostUnwatchedUpdate,
@@ -46,6 +51,34 @@ import {
   readWorkspaceFile,
   saveWorkspaceFile,
 } from "./run-tools-files.js";
+
+/**
+ * A teammate's update ends without a completion notification, so the run's first message to the
+ * user sends it.
+ */
+async function postUserMessage(ctx: RunContext, text: string) {
+  const { deps, run, bot } = ctx;
+  const peer = ctx.source.peerMessage;
+  const notifies =
+    run.trigger === "bot_message" &&
+    isQuietPeerUpdate(peer?.intent, peer?.repliesToRequest === true) &&
+    ctx.state.reply.midTurnProgressCount === 0;
+  const message = await publishInterimMessage(ctx, text, true);
+  if (!notifies || !message) return;
+  // Not awaited: a phone push first waits to see whether the user reads the message in the app.
+  void bestEffort(
+    "message_user notification",
+    notifyRun(deps, run, {
+      kind: "completion",
+      title: displayName(bot.name, "Bot"),
+      body: completionNotificationPreview(text),
+      messageId: message.id,
+      botId: bot.id,
+      threadId: message.threadId,
+      runId: run.id,
+    }),
+  );
+}
 
 const ZIP_HELPS = new Set([FILE_NOT_READABLE, FILE_TOO_LARGE, "unsupported attachment type"]);
 
@@ -352,7 +385,7 @@ export const messagingTools: ToolHandlers = {
       await showNarrationStatus(ctx, text);
       return call.finish({ ...result, posted: false, reason: "working_status_only" });
     }
-    if (!repeat) await publishInterimMessage(ctx, text, true);
+    if (!repeat) await postUserMessage(ctx, text);
     // The person already has this message; notes written before it are no longer a missing answer.
     if (ctx.replyMode === "messages") {
       reply.workingNotes.length = 0;
@@ -399,6 +432,27 @@ export const messagingTools: ToolHandlers = {
       name: sent.name,
       note: sent.note,
     });
+  },
+  async emit_event(ctx, call) {
+    const { deps, run, bot } = ctx;
+    const result = await emitSpaceEvent(
+      deps,
+      {
+        spaceId: run.spaceId,
+        botId: bot.id,
+        botName: bot.name,
+        userId: run.userId,
+        trigger: run.trigger,
+      },
+      {
+        topic: call.args.topic,
+        data: call.args.data,
+        deliveryKey: call.effectKey,
+        secrets: ctx.secrets,
+      },
+    );
+    if (!result.ok) return call.finish({ error: result.error });
+    return call.finish(result);
   },
   async connect_agent(ctx, call) {
     const { deps, run, bot } = ctx;
@@ -497,12 +551,6 @@ export const messagingTools: ToolHandlers = {
       groupId ??= thread.groupId ?? undefined;
       if (!groupId) {
         return call.finish({ error: "group_id or group_name is required outside a group chat" });
-      }
-      if (ctx.groupReplyOptional && groupId === thread.groupId) {
-        return call.finish({
-          error:
-            "every member of this group already received that message, so handing it off here is unnecessary. Nothing was sent.",
-        });
       }
       const invalid = messageError(ctx, args.message);
       if (invalid) return call.finish({ error: invalid });

@@ -415,7 +415,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "message_bot",
     description:
-      "Message a teammate directly. Your final reply already answers a delegated request; never send it twice. You relay a teammate's result, so don't ask it to update the user. Skip acknowledgements and routine progress.",
+      "Message a teammate directly. Your final reply already answers a delegated request; never send it twice. You relay a teammate's result, so don't ask it to update the user. Skip acknowledgements and routine progress. Never repeat an update already published as an event.",
     inputSchema: {
       type: "object",
       properties: {
@@ -473,6 +473,26 @@ export const fleetTools: ConnectorTool[] = [
         },
       },
       required: ["message"],
+    },
+  },
+  {
+    name: "emit_event",
+    description:
+      "Publish a structured fact to a Space event topic for subscribed routines. Publishing succeeds even with no subscribers. Use message_bot for a named recipient. Send each update through one channel only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        topic: {
+          type: "string",
+          description:
+            'Lowercase dot-separated event topic, e.g. "server.cpu.high" or "feature.ready".',
+        },
+        data: {
+          type: "object",
+          description: "Structured JSON object describing what happened.",
+        },
+      },
+      required: ["topic"],
     },
   },
   {

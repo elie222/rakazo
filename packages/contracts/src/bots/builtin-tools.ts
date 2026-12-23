@@ -135,6 +135,7 @@ export const BUILTIN_TOOL_NAMES = [
   "archive_bot",
   "message_bot",
   "message_group",
+  "emit_event",
   "update_preferences",
   "suggest_approval_rule",
   "diagnose",

@@ -32,6 +32,7 @@ import {
   routineDefaults,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
+  subscriptionsFromDraft,
   watchFromDraft,
 } from "../../lib/routines/routine-draft";
 import type { RoutineEditor } from "../routines/RoutineEditor";
@@ -322,6 +323,16 @@ export function useRoutineEditor({
               }
               const name = routineDraft.name || routineDefaults().name;
               const prompt = routineDraft.prompt || routineDefaults().prompt;
+              const hasSpaceEventsChange =
+                routineDraft.spaceEvents.length > 0 ||
+                Boolean(targetRoutine.subscriptions?.some((sub) => sub.kind === "event"));
+              const builtSubscriptions = hasSpaceEventsChange
+                ? subscriptionsFromDraft(routineDraft, conditions.filters)
+                : undefined;
+              if (builtSubscriptions && "error" in builtSubscriptions) {
+                setRoutineError(builtSubscriptions.error);
+                return;
+              }
               saved = await rpc.routines.update({
                 routineId: targetRoutine.id,
                 name,
@@ -332,10 +343,14 @@ export function useRoutineEditor({
                 ...(armOneShot || routineDraft.active !== targetRoutine.active
                   ? { active: armOneShot ? true : routineDraft.active }
                   : {}),
-                webhookEnabled: routineDraft.webhookEnabled,
-                githubEnabled: routineDraft.githubEnabled,
-                messageProvider: routineDraft.messageProvider,
-                emailSenders: routineDraft.emailSenders,
+                ...(builtSubscriptions
+                  ? { subscriptions: builtSubscriptions.subscriptions }
+                  : {
+                      webhookEnabled: routineDraft.webhookEnabled,
+                      githubEnabled: routineDraft.githubEnabled,
+                      messageProvider: routineDraft.messageProvider,
+                      emailSenders: routineDraft.emailSenders,
+                    }),
                 // Sent only when edited: the server drops a removed trigger's condition itself.
                 ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
                 watch,
@@ -360,6 +375,13 @@ export function useRoutineEditor({
               });
             } else {
               const createTimezone = routineDraft.timezone ?? timezone ?? localTimezone();
+              const builtSubscriptions = routineDraft.spaceEvents.length
+                ? subscriptionsFromDraft(routineDraft, conditions.filters)
+                : undefined;
+              if (builtSubscriptions && "error" in builtSubscriptions) {
+                setRoutineError(builtSubscriptions.error);
+                return;
+              }
               saved = await rpc.routines.create({
                 botId: targetBotId,
                 name: routineDraft.name || routineDefaults().name,
@@ -368,10 +390,14 @@ export function useRoutineEditor({
                 timezone: createTimezone,
                 active: routineDraft.active,
                 notify: true,
-                webhookEnabled: routineDraft.webhookEnabled,
-                githubEnabled: routineDraft.githubEnabled,
-                messageProvider: routineDraft.messageProvider,
-                emailSenders: routineDraft.emailSenders,
+                ...(builtSubscriptions
+                  ? { subscriptions: builtSubscriptions.subscriptions }
+                  : {
+                      webhookEnabled: routineDraft.webhookEnabled,
+                      githubEnabled: routineDraft.githubEnabled,
+                      messageProvider: routineDraft.messageProvider,
+                      emailSenders: routineDraft.emailSenders,
+                    }),
                 eventFilters: conditions.filters,
                 watch,
                 inChat: routineDraft.inChat,

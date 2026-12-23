@@ -303,7 +303,7 @@ export async function uploadHome(
   };
 }
 
-function downloadObject(
+export function downloadObject(
   storage: Pick<ObjectStorage, "get">,
   stored: StoredHome,
   revision: string,

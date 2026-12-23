@@ -668,7 +668,7 @@ export async function selectRunTools(
     privateMemberUserId,
   } = parts.records;
   const { connectedPlugins, semanticMemory } = parts.connected;
-  const { discovered, groupReplyOptional, history, semanticMemoryEnabled } = parts.turnContext;
+  const { discovered, history, semanticMemoryEnabled } = parts.turnContext;
   const {
     cloudAgentEnabled,
     cloudAgentCleanupEnabled,
@@ -779,12 +779,7 @@ export async function selectRunTools(
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
       voiceCall,
-      // Every member already got a message that names nobody, so a handoff in this group only
-      // repeats it. Keep message_group available when the bot also belongs to other groups.
-      disabledBuiltinTools:
-        groupReplyOptional && otherGroups.length === 0
-          ? [...(bot.disabledBuiltinTools ?? []), "message_group"]
-          : bot.disabledBuiltinTools,
+      disabledBuiltinTools: bot.disabledBuiltinTools,
       fleetManagement: bot.fleetManagement,
       createBotsAllowed,
       hasTeammates: teammates.length > 0,
@@ -879,7 +874,6 @@ export async function selectRunTools(
     run.trigger === "created"
       ? strategicBuiltins
       : [...strategicBuiltins, ...strategicConnectorTools];
-  // Reasons come from the bot's own settings, not the message_group entry added above.
   const unavailableToolReasons = unavailableBuiltinToolReasons(
     {
       groupId: conversationThread.groupId,

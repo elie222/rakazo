@@ -120,11 +120,18 @@ async function deleteIfSpent(
 ): Promise<boolean> {
   const routine = await deps.prisma.routine.findUnique({ where: { id: input.routineId } });
   if (!routine || routine.userId !== input.userId || routine.nextRunAt) return false;
+  const hasSpaceEvents =
+    Array.isArray(routine.subscriptions) &&
+    routine.subscriptions.some(
+      (sub) =>
+        typeof sub === "object" && sub !== null && (sub as { kind?: unknown }).kind === "event",
+    );
   const oneShot =
     oneShots &&
     !routine.active &&
     isOneShotRoutineCrons(routine.crons) &&
     routine.lastRunAt !== null &&
+    !hasSpaceEvents &&
     !routine.webhookEnabled &&
     !routine.githubEnabled &&
     !routine.messageProvider &&
@@ -142,6 +149,7 @@ async function deleteIfSpent(
       ...(oneShot
         ? {
             lastRunAt: { not: null },
+            NOT: { subscriptions: { array_contains: [{ kind: "event" }] } },
             webhookEnabled: false,
             githubEnabled: false,
             messageProvider: null,

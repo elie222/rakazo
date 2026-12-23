@@ -8,6 +8,7 @@ function createFakeNative() {
   let onAudio: ((payload: { base64: string; voiced?: boolean }) => void) | null = null;
   let onStarted: (() => void) | null = null;
   let onDrained: (() => void) | null = null;
+  let onGap: ((payload: { ms: number; lateMs: number }) => void) | null = null;
   let onFailed: (() => void) | null = null;
   const native: NativeLiveAudioModule = {
     start: vi.fn(async () => undefined),
@@ -20,6 +21,7 @@ function createFakeNative() {
         onAudio = listener as (payload: { base64: string; voiced?: boolean }) => void;
       if (event === "onPlaybackStarted") onStarted = listener as () => void;
       if (event === "onPlaybackDrained") onDrained = listener as () => void;
+      if (event === "onPlaybackGap") onGap = listener as typeof onGap;
       if (event === "onFailed") onFailed = listener as () => void;
       return {
         remove: () => {
@@ -35,6 +37,7 @@ function createFakeNative() {
     emitAudio: (base64: string, voiced = false) => onAudio?.({ base64, voiced }),
     emitStarted: () => onStarted?.(),
     emitDrained: () => onDrained?.(),
+    emitGap: (ms: number, lateMs: number) => onGap?.({ ms, lateMs }),
     emitFailed: () => onFailed?.(),
   };
 }
@@ -72,13 +75,20 @@ describe("mobile live voice client", () => {
   });
 
   it.each([
-    { supportsPauses: true, played: [["AAEC", 300], ["AAEC", 0], ["AAEC"]] },
-    // A module of an older app refuses an argument it does not know.
-    { supportsPauses: undefined, played: [["AAEC"], ["AAEC"], ["AAEC"]] },
-  ])("tells the player of a pause if it can take it: $supportsPauses", async (row) => {
-    const { native } = createFakeNative();
-    native.supportsPauses = row.supportsPauses;
-    const { socket } = createFakeSocket();
+    {
+      able: true,
+      played: [["AAEC", 300], ["AAEC", 0], ["AAEC"]],
+      player: "ios",
+      gaps: [{ type: "gap", ms: 180, lateMs: 30 }],
+    },
+    // A module of an older app refuses an argument it does not know, and reports no gaps.
+    { able: undefined, played: [["AAEC"], ["AAEC"], ["AAEC"]], player: null, gaps: [] },
+  ])("tells the player of pauses and the server of gaps if it can: $able", async (row) => {
+    const { native, emitGap, emitDrained } = createFakeNative();
+    native.supportsPauses = row.able;
+    native.reportsGaps = row.able;
+    const { socket, sent } = createFakeSocket();
+    const createWebSocket = vi.fn((_url: string) => socket as never);
     const client = startMobileLiveVoiceSession(
       {
         botId: "bot-1",
@@ -101,7 +111,7 @@ describe("mobile live voice client", () => {
         ensureConsent: async () => undefined,
         requestMicPermission: async () => ({ granted: true }),
         callSoundsEnabled: async () => false,
-        createWebSocket: () => socket as never,
+        createWebSocket,
       },
     );
     await flush();
@@ -113,6 +123,13 @@ describe("mobile live voice client", () => {
       socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "AAEC", pauseMs }) });
     }
     expect(vi.mocked(native.play).mock.calls).toEqual(row.played);
+    emitGap(180, 30);
+    // A reconnect cue ends a silence too, but not one in what the bot says.
+    emitDrained();
+    emitGap(5_000, 5_000);
+    const messages = sent.map((raw) => JSON.parse(raw));
+    expect(messages.filter(({ type }) => type === "gap")).toEqual(row.gaps);
+    expect(new URL(createWebSocket.mock.calls[0]![0]).searchParams.get("player")).toBe(row.player);
     client.close();
   });
 

@@ -1,8 +1,8 @@
 import type { DataTag, QueryKey } from "@tanstack/query-core";
-import { isCancelledError, QueryClient } from "@tanstack/query-core";
+import { isCancelledError, QueryClient, QueryObserver } from "@tanstack/query-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred } from "./async.test-support.js";
-import { applySaveWrites, fetchFresh, writeSaved } from "./query.js";
+import { applySaveWrites, fetchFresh, notificationResumeCursor, writeSaved } from "./query.js";
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -13,6 +13,36 @@ function key(name: string) {
 beforeEach(() => {
   client.clear();
 });
+
+it.each([true, false])(
+  "replays signals until an observed refresh succeeds (enabled %s)",
+  async (enabled) => {
+    const queryKey = key("models/list");
+    let read = deferred<string>();
+    client.setQueryData(queryKey, "old");
+    const observer = new QueryObserver(client, {
+      queryKey,
+      enabled,
+      staleTime: Infinity,
+      queryFn: () => read.promise,
+    });
+    const stop = observer.subscribe(() => {});
+    const refresh = observer.refetch();
+    expect(notificationResumeCursor(client, "checkpoint")).toBe("");
+    read.reject(new Error("offline"));
+    await refresh;
+    expect(notificationResumeCursor(client, "checkpoint")).toBe("");
+    stop();
+    expect(notificationResumeCursor(client, "checkpoint")).toBe("checkpoint");
+    read = deferred<string>();
+    const stopAgain = observer.subscribe(() => {});
+    const recovery = observer.refetch({ cancelRefetch: false });
+    read.resolve("new");
+    await recovery;
+    expect(notificationResumeCursor(client, "checkpoint")).toBe("checkpoint");
+    stopAgain();
+  },
+);
 
 describe("saves", () => {
   it("are not overwritten by a read that started before them", async () => {

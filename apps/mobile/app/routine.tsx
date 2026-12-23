@@ -54,6 +54,7 @@ import {
   routineDraftEventTriggered,
   routineSaveRequest,
   routineScheduleLocked,
+  routineSpaceEvents,
   WebhookKeyForbiddenError,
 } from "../lib/routines/routine-draft";
 import {
@@ -431,7 +432,9 @@ function RoutineEditor({
           ? t`Name this routine.`
           : request.error === "prompt"
             ? t`Write what this routine should do.`
-            : t`Add a trigger to run this routine.`,
+            : request.error === "topic"
+              ? t`Enter a valid event topic.`
+              : t`Add a trigger to run this routine.`,
       );
       return;
     }
@@ -501,6 +504,7 @@ function RoutineEditor({
         }))
       : []),
     ...(kept.webhookEnabled ? [] : [{ key: "webhook", label: t`Webhook` }]),
+    { key: "event", label: t`Space event` },
   ];
   function removeWebTrigger(trigger: { key: RoutineWebTrigger; label: string }) {
     const remove = () =>
@@ -526,6 +530,10 @@ function RoutineEditor({
     // Turned off, not left unset, so the save revokes the approval as web does.
     if (key === "email") update({ emailSenders: "owner", useComputer: false });
     if (key === "webhook") update({ webhookEnabled: true, useComputer: false });
+    if (key === "event") {
+      const current = draft.spaceEvents ?? routineSpaceEvents(source);
+      update({ spaceEvents: [...current, { topic: "" }], useComputer: false });
+    }
     if (key.startsWith("chat:")) {
       update({ messageProvider: key.slice("chat:".length), useComputer: false });
     }
@@ -651,6 +659,27 @@ function RoutineEditor({
               ))}
             </SettingsGroup>
           ) : null}
+          {(draft.spaceEvents ?? routineSpaceEvents(source)).map((eventSub, index, list) => (
+            <SettingsGroup key={`space-event-${index}`}>
+              <SettingsInputRow
+                accessibilityLabel={t`Space event topic`}
+                placeholder="server.cpu.high"
+                value={eventSub.topic}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={(topic) =>
+                  update({
+                    spaceEvents: list.map((item, at) => (at === index ? { ...item, topic } : item)),
+                  })
+                }
+              />
+              <SettingsRow
+                title={t`Remove Space event`}
+                destructive
+                onPress={() => update({ spaceEvents: list.filter((_, at) => at !== index) })}
+              />
+            </SettingsGroup>
+          ))}
           {repeats ? (
             <RoutineEndDate
               endsOn={draft.endsOn}
