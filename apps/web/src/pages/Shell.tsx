@@ -443,7 +443,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     snapshotBotId: snapshot?.botId,
     ready: shellReady,
   });
-
   const { scrollRequest, clearScrollRequest, jumpToReplyMessage } = useMessageJump({
     rpc,
     queries,
@@ -561,7 +560,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     activeGroupId,
     setSendError: composer.setSendError,
   });
-
   const openBot = useCallback((id: string) => navigate(`/app/${id}`), [navigate]);
   const { replyToMessage, quoteMessage, markMessageUnread } = useMessageActions({
     activeId: active?.id,
@@ -600,7 +598,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     bootstrapMe,
     closePanel: () => setPanel(null),
   });
-
   function openCreatedBot(bot: Bot) {
     roster.addCreatedBot(bot);
     navigate(`/app/${bot.id}`);
@@ -610,7 +607,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openCreatedBot(bot);
     void bestEffort("refresh bots after opening one", refreshBots());
   }
-
   const createBot = (input: CreateBotDialogInput, client: RpcClient) =>
     createBotInSpace(input, client, {
       navigationRevision,
@@ -620,7 +616,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       startFocusPrompt: composer.startFocusPrompt,
       closeDialog: () => dialogs.setCreateBotOpen(false),
     });
-
   const chatMenu = useChatMenu({
     bots,
     groups,
@@ -707,6 +702,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       onCollapsedChange={sidebar.setCollapsedPref}
       onPreviewCollapsedChange={sidebar.setCollapsed}
       computerOpen={computerOpen}
+      hidden={sidebar.hidden}
       data-testid="shell-root"
       data-ready={shellReady}
       className="relative flex h-full min-h-0 min-w-0 overflow-hidden bg-background text-foreground/90 [&[data-resizing-sidebar]_*[data-slot=sidebar-gap]]:transition-none [&[data-resizing-sidebar]_*[data-slot=sidebar-container]]:transition-none"
@@ -736,6 +732,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         density={botsSidebarDensity}
         collapsed={sidebar.collapsed}
         mini={sidebar.mini}
+        offcanvas={sidebar.hidden}
         setCollapsedPref={sidebar.setCollapsedPref}
         createMenuOpen={createMenuOpen}
         setCreateMenuOpen={setCreateMenuOpen}
@@ -833,8 +830,9 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             activeGroup={activeGroup}
             activeSnapshot={activeSnapshot}
             panelOpen={chatPanelOpen}
-            onOpenNavigation={() => setMobileSidebarOpen(true)}
+            onOpenNavigation={sidebar.hidden ? sidebar.reveal : () => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}
+            showNavigation={sidebar.hidden}
           />
         }
         composer={<ChatComposerArea {...composerProps} />}

@@ -10,9 +10,13 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-const { closesSplitPane, inboxPaneWidth, inboxPaneWidthDuringDrag, splitsWindow } = await import(
-  "./split-view"
-);
+const {
+  closesSplitPane,
+  hidesInboxForComposer,
+  inboxPaneWidth,
+  inboxPaneWidthDuringDrag,
+  splitsWindow,
+} = await import("./split-view");
 
 describe("split view", () => {
   it.each([
@@ -35,6 +39,17 @@ describe("split view", () => {
   it("keeps the empty pane when a heading selects a space", () => {
     expect(closesSplitPane("/", null, "space-b")).toBe(false);
     expect(closesSplitPane("/", "space-a", "space-b")).toBe(false);
+  });
+
+  it("hides the chat list for the composer only on a portrait tablet or foldable", () => {
+    expect(hidesInboxForComposer(669, 951, true, false)).toBe(true);
+    expect(hidesInboxForComposer(820, 1180, true, false)).toBe(true);
+    expect(hidesInboxForComposer(951, 669, true, false)).toBe(false);
+    expect(hidesInboxForComposer(1180, 820, true, false)).toBe(false);
+    expect(hidesInboxForComposer(669, 951, false, false)).toBe(false);
+    expect(hidesInboxForComposer(412, 874, true, false)).toBe(false);
+    expect(hidesInboxForComposer(669, 951, true, true)).toBe(false);
+    expect(hidesInboxForComposer(669, 951, true, false, 0, true)).toBe(false);
   });
 
   it("splits an unfolded foldable or a tablet, not a phone or a half-screen window", () => {

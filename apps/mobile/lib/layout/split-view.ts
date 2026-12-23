@@ -10,8 +10,18 @@ const INBOX_MIN_WIDTH = 240;
 const CONTENT_MIN_WIDTH = 360;
 const INBOX_WIDTH_KEY = "rakazo.inbox-width";
 
-type SplitState = { hidden: boolean; chosenWidth: number | null };
-let state: SplitState = { hidden: false, chosenWidth: null };
+type SplitState = {
+  hidden: boolean;
+  chosenWidth: number | null;
+  composerFocused: boolean;
+  composerReveal: boolean;
+};
+let state: SplitState = {
+  hidden: false,
+  chosenWidth: null,
+  composerFocused: false,
+  composerReveal: false,
+};
 const listeners = new Set<() => void>();
 
 function update(next: Partial<SplitState>) {
@@ -63,9 +73,47 @@ export function inboxPaneWidthDuringDrag(
   return inboxPaneWidth(windowWidth, startWidth + (rtl ? -translationX : translationX), edgeInset);
 }
 
+/**
+ * A portrait tablet or unfolded foldable is wide enough for the list beside the chat, but the
+ * keyboard leaves the chat cramped. Landscape keeps the list.
+ */
+export function hidesInboxForComposer(
+  windowWidth: number,
+  windowHeight: number,
+  composerFocused: boolean,
+  folded: boolean,
+  edgeInset = 0,
+  composerReveal = false,
+): boolean {
+  return (
+    composerFocused &&
+    !composerReveal &&
+    !folded &&
+    splitsWindow(windowWidth, edgeInset) &&
+    windowWidth < windowHeight
+  );
+}
+
 /** Hides the chat list so the open chat fills a wide window, or brings it back. */
 export function setInboxHidden(hidden: boolean) {
-  if (state.hidden !== hidden) update({ hidden });
+  if (hidden) {
+    if (state.hidden !== true || state.composerReveal)
+      update({ hidden: true, composerReveal: false });
+    return;
+  }
+  const composerReveal = state.composerFocused;
+  if (state.hidden !== false || state.composerReveal !== composerReveal) {
+    update({ hidden: false, composerReveal });
+  }
+}
+
+/** The message box has focus, so a portrait split can give the chat the full width. */
+export function setComposerFocused(focused: boolean) {
+  if (state.composerFocused === focused && (focused || !state.composerReveal)) return;
+  update({
+    composerFocused: focused,
+    composerReveal: focused ? state.composerReveal : false,
+  });
 }
 
 export function chooseInboxWidth(width: number) {
@@ -102,14 +150,26 @@ export function useSplitView() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const folds = useFoldRegions();
-  const { hidden, chosenWidth } = useSyncExternalStore(subscribe, currentState, currentState);
+  const { hidden, chosenWidth, composerFocused, composerReveal } = useSyncExternalStore(
+    subscribe,
+    currentState,
+    currentState,
+  );
   const edgeInset = I18nManager.isRTL ? insets.right : insets.left;
   const split = splitsWindow(width, edgeInset);
   const { inboxWidth, gap, folded } = splitPaneLayout(width, height, chosenWidth, folds, edgeInset);
-  const inboxShown = split && (!hidden || folded);
+  const composerHides = hidesInboxForComposer(
+    width,
+    height,
+    composerFocused,
+    folded,
+    edgeInset,
+    composerReveal,
+  );
+  const inboxShown = split && ((!hidden && !composerHides) || folded);
   return {
     split,
-    inboxHidden: hidden,
+    inboxHidden: hidden || composerHides,
     inboxShown,
     inboxWidth,
     foldGap: gap,

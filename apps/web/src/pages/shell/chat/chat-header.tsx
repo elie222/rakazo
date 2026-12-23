@@ -30,6 +30,7 @@ export function ChatHeader({
   panelOpen,
   onOpenNavigation,
   onTogglePanel,
+  showNavigation = false,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
@@ -38,6 +39,8 @@ export function ChatHeader({
   panelOpen: boolean;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
+  /** Keep Open navigation on a wide window while the sidebar is fully hidden. */
+  showNavigation?: boolean;
 }) {
   const { t } = useLingui();
   const referral = useBilling().status?.referral;
@@ -56,7 +59,7 @@ export function ChatHeader({
           data-navigation-trigger=""
           aria-label={t`Open navigation`}
           onClick={onOpenNavigation}
-          className="app-no-drag md:hidden"
+          className={showNavigation ? "app-no-drag" : "app-no-drag md:hidden"}
         >
           <Menu strokeWidth={1.75} className="size-4" />
         </Button>

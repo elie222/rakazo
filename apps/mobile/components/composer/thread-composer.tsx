@@ -47,6 +47,7 @@ import type { ComposerDraftScope } from "../../lib/composer/composer-draft";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
+import { setComposerFocused } from "../../lib/layout/split-view";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
@@ -245,6 +246,7 @@ export function ThreadComposer({
       flushDraftSave();
     };
   }, []);
+  useEffect(() => () => setComposerFocused(false), []);
   function withReply(text: string) {
     const current = draftRef.current.trimEnd();
     return current ? `${current} ${text}` : text;
@@ -812,6 +814,8 @@ export function ThreadComposer({
                 ref={inputRef}
                 // The iOS file-drop module attaches images pasted into this field only.
                 testID="chat-composer"
+                onFocus={() => setComposerFocused(true)}
+                onBlur={() => setComposerFocused(false)}
                 onChangeText={updateDraft}
                 selection={selection}
                 onSelectionChange={(event) => {
