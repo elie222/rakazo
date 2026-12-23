@@ -398,8 +398,8 @@ export function prepareCallAudio(): void {
 export function endCall(): void {
   // Hanging up while the call still connects is the user's own end to it.
   settleAnswered(true);
-  // A caller hang-up closes the call server-side, which files the marker and the wrap-up
-  // run. The bot's own end_call already did that, so only tell the server when it did not.
+  // A caller hang-up closes the call server-side, which files the marker.
+  // The bot's own end_call already did that, so only tell the server when it did not.
   if (state && ending.current.kind !== "bot_ended") {
     const { botId, connectedAt } = state;
     const closingCallId = callId;

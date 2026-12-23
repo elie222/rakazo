@@ -92,12 +92,6 @@ function rosterRunErrorId(
   return latestRun.id;
 }
 
-// Roster rows show when the chat last moved. Bot.updatedAt also moves on settings, pin,
-// section and reorder writes, so the newest message's time wins when the chat has one.
-function rosterUpdatedAt(newestMessage: { createdAt: Date } | undefined, botUpdatedAt: Date) {
-  return newestMessage?.createdAt ?? botUpdatedAt;
-}
-
 function mapBot(
   bot: {
     id: string;
@@ -294,7 +288,9 @@ export function createRepos(
         status: activeRun?.status ?? "idle",
         threadStatus: threadRunStatus(bot.runs, bot.thread.id),
         runErrorId: rosterRunErrorId(bot.thread.runs[0], activeRun),
-        updatedAt: rosterUpdatedAt(bot.thread.messages[0], bot.updatedAt).toISOString(),
+        // Roster rows show when the chat last moved. Bot.updatedAt also moves on settings, pin,
+        // section and reorder writes, so the newest message's time wins when the chat has one.
+        updatedAt: (bot.thread.messages[0]?.newestAt ?? bot.updatedAt).toISOString(),
         conversationMode: conversationModeOf(bot),
         access: botAccessOf(bot),
         canEdit: canEditBotRecord(bot, userId, spaceOwner, bot.members?.[0]?.role),
