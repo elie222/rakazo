@@ -34,13 +34,15 @@ import {
 import type { Actor, PageRoutineAction, RoutineWatch } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  hasSpaceEventSubscriptions,
   legacyRoutineFromSubscriptions,
+  mergeSubscriptionsWithLegacy,
   ROUTINE_TRIGGER_REQUIRED,
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
+  RoutineSubscriptionsSchema,
   routineEventFiltersIssue,
   routineWatchNarrowable,
-  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -356,14 +358,17 @@ export function routinesRoutes(ctx: RouterContext) {
         const bot = await repos.getBot(context.actor, input.botId);
         await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
         const events = resolveCreateRoutineEvents(input);
-        // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
+        // Webhook, GitHub, email, and Space event deliveries run as the bot's creator and select only their routines.
         if (
-          (events.webhookEnabled || events.githubEnabled || events.emailSenders) &&
+          (events.webhookEnabled ||
+            events.githubEnabled ||
+            events.emailSenders ||
+            hasSpaceEventSubscriptions(events.subscriptions)) &&
           context.actor.userId !== bot.userId
         ) {
           throw new ClientError(
             "FORBIDDEN",
-            "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+            "Only the bot's creator can add a webhook, GitHub, email, or Space event trigger to its routines.",
           );
         }
         const binding = input.watch && (await validateWatch(input.watch, context.actor, bot));
@@ -381,7 +386,7 @@ export function routinesRoutes(ctx: RouterContext) {
           {
             ...data,
             watch: input.watch,
-            events: hasRoutineEvents(events),
+            events: hasRoutineEvents(events) || hasSpaceEventSubscriptions(events.subscriptions),
           },
           { end: true, nextRun: true },
         );
@@ -451,16 +456,28 @@ export function routinesRoutes(ctx: RouterContext) {
             : input.emailSenders === undefined
               ? existing.emailSenders
               : input.emailSenders;
-        // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
+        const existingSubscriptions =
+          RoutineSubscriptionsSchema.safeParse(existing.subscriptions).data ?? [];
+        const existingSpaceEvents = existingSubscriptions.filter((sub) => sub.kind === "event");
+        const nextSpaceEvents =
+          input.subscriptions !== undefined
+            ? input.subscriptions.filter((sub) => sub.kind === "event")
+            : existingSpaceEvents;
+        const addsSpaceEvent =
+          input.subscriptions !== undefined &&
+          nextSpaceEvents.length > 0 &&
+          stableStringify(nextSpaceEvents) !== stableStringify(existingSpaceEvents);
+        // Webhook, GitHub, email, and Space event deliveries run as the bot's creator and select only their routines.
         if (
           ((webhookEnabled && !existing.webhookEnabled) ||
             (githubEnabled && !existing.githubEnabled) ||
-            (emailSenders && emailSenders !== existing.emailSenders)) &&
+            (emailSenders && emailSenders !== existing.emailSenders) ||
+            addsSpaceEvent) &&
           existing.userId !== bot.userId
         ) {
           throw new ClientError(
             "FORBIDDEN",
-            "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+            "Only the bot's creator can add a webhook, GitHub, email, or Space event trigger to its routines.",
           );
         }
         if (emailSenders && emailSenders !== existing.emailSenders) {
@@ -492,7 +509,7 @@ export function routinesRoutes(ctx: RouterContext) {
           eventFilters !== undefined;
         const nextSubscriptions = touchesEvents
           ? (input.subscriptions ??
-            subscriptionsFromLegacyRoutine({
+            mergeSubscriptionsWithLegacy(existingSpaceEvents, {
               webhookEnabled,
               githubEnabled,
               messageProvider,
@@ -568,6 +585,7 @@ export function routinesRoutes(ctx: RouterContext) {
           !githubEnabled &&
           !messageProvider &&
           !emailSenders &&
+          nextSpaceEvents.length === 0 &&
           !watch &&
           !keepsUnreadableWatch
         ) {
@@ -654,12 +672,13 @@ export function routinesRoutes(ctx: RouterContext) {
             crons,
             watch: keepsUnreadableWatch ? existing.watch : watch,
             nextRunAt,
-            events: hasRoutineEvents({
-              webhookEnabled,
-              githubEnabled,
-              messageProvider,
-              emailSenders,
-            }),
+            events:
+              hasRoutineEvents({
+                webhookEnabled,
+                githubEnabled,
+                messageProvider,
+                emailSenders,
+              }) || nextSpaceEvents.length > 0,
           },
           {
             end: input.endsAt !== undefined && endChanged,
@@ -681,7 +700,11 @@ export function routinesRoutes(ctx: RouterContext) {
                   watch,
                   botUserId: bot.userId,
                   eventTriggered: Boolean(
-                    webhookEnabled || githubEnabled || messageProvider || emailSenders,
+                    webhookEnabled ||
+                      githubEnabled ||
+                      messageProvider ||
+                      emailSenders ||
+                      nextSpaceEvents.length > 0,
                   ),
                 })
               : null;

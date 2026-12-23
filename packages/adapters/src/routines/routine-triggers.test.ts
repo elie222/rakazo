@@ -57,7 +57,7 @@ describe("toolEventsFromArg", () => {
 
   it("refuses unknown fields and senders the editor does not offer", () => {
     expect(toolEventsFromArg({ cron: "0 9 * * *" })).toEqual({
-      error: "on takes webhook, git, chat or email, not cron.",
+      error: "on takes webhook, git, chat, email or event, not cron.",
     });
     expect(toolEventsFromArg({ email: "anyone" })).toEqual({
       error: 'on.email is "owner" or "domain".',

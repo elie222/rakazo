@@ -12,7 +12,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
-import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus } from "lucide-react";
+import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus, Radio } from "lucide-react";
 import { cronFreqLabel } from "../../../lib/routines/cron";
 import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
 import { emptyWatchDraft } from "../../../lib/routines/routine-draft";
@@ -136,6 +136,19 @@ export function AddTriggerMenu({
         <DropdownMenuItem disabled={draft.webhookEnabled} onClick={() => void addWebhook()}>
           <Globe />
           <Trans>Webhook</Trans>
+        </DropdownMenuItem>
+
+        <DropdownMenuItem
+          onClick={() =>
+            onChange({
+              ...draft,
+              spaceEvents: [...draft.spaceEvents, { topic: "" }],
+              useComputer: false,
+            })
+          }
+        >
+          <Radio />
+          <Trans>Space event</Trans>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

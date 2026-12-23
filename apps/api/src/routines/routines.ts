@@ -18,8 +18,10 @@ import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   legacyRoutineFromSubscriptions,
+  mergeSubscriptionsWithLegacy,
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
+  RoutineSubscriptionsSchema,
   subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import type { SkillRecord } from "@rakazo/core";
@@ -156,6 +158,7 @@ export function mapRoutine(row: {
   messageProvider: string | null;
   emailSenders: string | null;
   eventFilters: unknown;
+  subscriptions?: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -173,9 +176,13 @@ export function mapRoutine(row: {
     { table: "routines", column: "eventFilters", id: row.id },
     { fallback: {} },
   );
-  // compat-shim(after v0.41.0): derive legacy kinds from legacy columns during mixed deploys so an
-  // older server pod's update cannot leave `subscriptions` stale.
-  const subscriptions = subscriptionsFromLegacyRoutine({
+  const storedSubscriptions =
+    row.subscriptions !== undefined
+      ? (RoutineSubscriptionsSchema.safeParse(row.subscriptions).data ?? [])
+      : [];
+  // compat-shim(after v0.41.0): derive legacy kinds from legacy columns during mixed deploys while
+  // preserving canonical `kind: "event"` subscriptions from `row.subscriptions`.
+  const subscriptions = mergeSubscriptionsWithLegacy(storedSubscriptions, {
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
