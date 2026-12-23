@@ -456,6 +456,15 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     expect(await claimRun(deps, revision, "worker-3")).toBeDefined();
     expect(await system.run.count({ where })).toBe(1);
     expect(await system.message.count({ where: { threadId, role: "bot" } })).toBe(2);
+
+    // A new stage may return to the first recipient after the draft changes.
+    await system.run.update({ where: { id: revision.id }, data: { status: "running" } });
+    const recheck = await handoffToGroupBot(deps, revision, group.id, {
+      bot_id: botId,
+      message: "Check the revised draft",
+    });
+    expect(recheck).toMatchObject({ ok: true, botId });
+    expect(await system.run.count({ where })).toBe(2);
   });
 
   it("merges the same next stage from two handoff chains of different lengths", async () => {
