@@ -20,6 +20,7 @@ import {
 import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  hasSpaceEventSubscriptions,
   legacyRoutineFromSubscriptions,
   mergeSubscriptionsWithLegacy,
   RoutineEmailSendersSchema,
@@ -56,6 +57,7 @@ export async function assertRoutineTriggers(
   owner: Pick<Actor, "spaceId" | "userId">,
   modelProvider: string | null | undefined,
   triggers: {
+    subscriptions?: CreateRoutineInput["subscriptions"];
     messageProvider?: string | null;
     webhookEnabled?: boolean;
     githubEnabled?: boolean;
@@ -66,7 +68,8 @@ export async function assertRoutineTriggers(
     !triggers.messageProvider &&
     !triggers.webhookEnabled &&
     !triggers.githubEnabled &&
-    !triggers.emailSenders
+    !triggers.emailSenders &&
+    !hasSpaceEventSubscriptions(triggers.subscriptions)
   )
     return;
   const refusal = await inboundRoutineModelRefusal(prisma, owner, modelProvider);

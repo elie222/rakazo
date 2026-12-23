@@ -1065,21 +1065,61 @@ describe("creator-only inbound event triggers", () => {
     },
   );
 
+  function personalBotFixture() {
+    const result = fixture("owner", "owner");
+    Object.assign(result.deps.prisma.bot, {
+      findFirst: async () => ({
+        id: "bot-1",
+        spaceId: "space-1",
+        userId: "owner",
+        archivedAt: null,
+        modelProvider: "antigravity-cli",
+        modelId: "personal",
+        thread: { id: "thread-1" },
+      }),
+    });
+    return result;
+  }
+
+  it
+    .skipIf(process.platform !== "linux")
+    .each([
+      { kind: "webhook" },
+      { kind: "git" },
+      { kind: "email", senders: "owner" },
+      { kind: "chat", provider: "slack" },
+      { kind: "event", topic: "ticket.created" },
+    ] as const)(
+    "rejects a personal model for a canonical $kind subscription",
+    async (subscription) => {
+      const { client, create, update, existing } = personalBotFixture();
+      const subscriptions = [subscription];
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        await expect(
+          client.routines.create({
+            botId: "bot-1",
+            name: "Inbound",
+            prompt: "Handle event.",
+            active: true,
+            subscriptions,
+          }),
+        ).rejects.toThrow("Choose a different model");
+        await expect(
+          client.routines.update({ routineId: existing.id, subscriptions }),
+        ).rejects.toThrow("Choose a different model");
+        expect(create).not.toHaveBeenCalled();
+        expect(update).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it.skipIf(process.platform !== "linux")(
     "creates a paused webhook inheriting a personal model but rejects activation",
     async () => {
-      const { client, create, update, existing, deps } = fixture("owner", "owner");
-      Object.assign(deps.prisma.bot, {
-        findFirst: async () => ({
-          id: "bot-1",
-          spaceId: "space-1",
-          userId: "owner",
-          archivedAt: null,
-          modelProvider: "antigravity-cli",
-          modelId: "personal",
-          thread: { id: "thread-1" },
-        }),
-      });
+      const { client, create, update, existing } = personalBotFixture();
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       try {
         const input = {

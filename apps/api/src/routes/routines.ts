@@ -382,7 +382,7 @@ export function routinesRoutes(ctx: RouterContext) {
             deps.prisma,
             context.actor,
             input.modelProvider ?? bot.modelProvider,
-            input,
+            events,
           );
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
@@ -395,7 +395,7 @@ export function routinesRoutes(ctx: RouterContext) {
           {
             ...data,
             watch: input.watch,
-            events: hasRoutineEvents(events) || hasSpaceEventSubscriptions(events.subscriptions),
+            events: hasRoutineEvents(events),
           },
           { end: true, nextRun: true },
         );
@@ -404,7 +404,7 @@ export function routinesRoutes(ctx: RouterContext) {
           data.watch = { ...input.watch, ...binding } as Prisma.InputJsonValue;
         const row = await saveInboundTrigger(
           deps.prisma,
-          input.active && hasRoutineEvents(input)
+          input.active && hasRoutineEvents(events)
             ? { ...context.actor, botId: bot.id, modelProvider: input.modelProvider }
             : null,
           (tx) => tx.routine.create({ data }),
@@ -499,6 +499,7 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         const triggers = {
+          subscriptions: nextSpaceEvents,
           webhookEnabled,
           githubEnabled,
           messageProvider,
@@ -566,6 +567,7 @@ export function routinesRoutes(ctx: RouterContext) {
           active &&
           (modelChanged ||
             input.active === true ||
+            input.subscriptions !== undefined ||
             input.messageProvider !== undefined ||
             input.webhookEnabled !== undefined ||
             input.githubEnabled !== undefined ||
@@ -702,7 +704,7 @@ export function routinesRoutes(ctx: RouterContext) {
             crons,
             watch: keepsUnreadableWatch ? existing.watch : watch,
             nextRunAt,
-            events: hasRoutineEvents(triggers) || nextSpaceEvents.length > 0,
+            events: hasRoutineEvents(triggers),
           },
           {
             end: input.endsAt !== undefined && endChanged,
