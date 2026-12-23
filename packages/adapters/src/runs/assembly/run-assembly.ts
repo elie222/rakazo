@@ -10,6 +10,7 @@ import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
 import type { AssemblyTiming } from "./assembly-timing.js";
 import { assemblyTiming } from "./assembly-timing.js";
 import {
+  loadDeviceAccess,
   prepareRunComputer,
   resolveRunCapabilities,
   selectRunTools,
@@ -74,6 +75,8 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   const connected = await timing.measure("connect", () =>
     connectRun(services, hold, { records, timing }),
   );
+  const deviceAccess = loadDeviceAccess(hold, records, connected);
+  void bestEffort("prepare device access", deviceAccess);
   const thread = await history;
   timing.stage("turn_context");
   const turnContext = await loadTurnContext(hold, { records, connected, thread, timing });
@@ -88,7 +91,7 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
       resolveRunCapabilities(services, hold, {
         saved,
         records,
-        connected,
+        deviceAccess,
         thread,
         model,
         computer,

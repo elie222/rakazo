@@ -466,13 +466,93 @@ export async function prepareRunComputer(
 
 export type PreparedRunComputer = Awaited<ReturnType<typeof prepareRunComputer>>;
 
+// Pairing and grants depend on the authorized run records, not the chosen model.
+// Each device tool still checks live access when called.
+export async function loadDeviceAccess(
+  hold: RunHold,
+  records: RunRecords,
+  connected: ConnectedRun,
+) {
+  const { deps, run } = hold;
+  const { bot, conversationRun, origin, sourceMessage, nonOwnerChatRun } = records;
+  const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
+  const userComputerOwnerId = userComputerOwner({
+    trigger: conversationRun.trigger,
+    sourceRole: (origin?.sourceMessage ?? sourceMessage)?.role,
+    messagingChannelRun: nonOwnerChatRun,
+    runUserId: run.userId,
+    botUserId: bot.userId,
+    // Keep the approved run isolated from new skill text even when that match
+    // turns the device switch off. The settings view checks the same fingerprint.
+    ownerComputerRoutine:
+      records.ownerComputerRoutine &&
+      routineComputerFingerprint(records.task.prompt, records.agentSkills) !== null,
+  });
+  let userComputer: UserComputerState;
+  let userComputerShell = false;
+  let userComputerScreen = false;
+  let userComputerConnected: boolean | undefined;
+  // Offer tools by pairing and grants, so connection changes leave the prompt prefix stable.
+  // Each call checks the live connection again.
+  const [computers, phones, agents] = await Promise.all([
+    userComputerOwnerId && deps.userDevices && !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
+      ? bestEffort("list the user's paired computers", deps.userDevices.list(userComputerOwnerId))
+      : undefined,
+    userComputerOwnerId && !disabledBuiltinTools.has(PHONE_APP_USAGE_TOOL)
+      ? bestEffort(
+          "list the user's granted phones",
+          grantedPhones(deps.prisma, userComputerOwnerId, APP_USAGE_TODAY),
+        )
+      : undefined,
+    connected.cloudAgentPromise,
+  ]);
+  if (computers?.length) {
+    userComputerShell = computers.some((computer) => !computer.screenOnly);
+    userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
+    if (userComputerShell || userComputerScreen) {
+      userComputer = "paired";
+      userComputerConnected = computers.some((computer) => computer.connected);
+    }
+  } else if (computers) userComputer = "unpaired";
+  const phoneAppUsage = Boolean(phones?.length);
+  const access = cloudAgentAccess(agents);
+  // Revocation blocks new instructions, but existing owned agents still need cleanup.
+  const cloudAgentCleanupEnabled = Boolean(
+    !access.cloudAgent &&
+      deps.userCloudAgents &&
+      (await deps.prisma.cloudAgent
+        .findFirst({
+          where: {
+            spaceId: run.spaceId,
+            userId: run.userId,
+            providerKey: { startsWith: USER_CLOUD_AGENT_KEY_PREFIX },
+          },
+          select: { id: true },
+        })
+        .catch((error: unknown) => {
+          getLogger().warn("cloud_agent.cleanup_lookup_failed", { error });
+          return null;
+        })),
+  );
+  return {
+    userComputerOwnerId,
+    userComputer,
+    userComputerShell,
+    userComputerScreen,
+    userComputerConnected,
+    phoneAppUsage,
+    ...access,
+    cloudAgentCleanupEnabled,
+  };
+}
+
 export async function resolveRunCapabilities(
   services: RunExecutorServices,
   hold: RunHold,
   parts: {
     saved: SavedTurn;
     records: RunRecords;
-    connected: ConnectedRun;
+    deviceAccess: ReturnType<typeof loadDeviceAccess>;
     thread: ThreadHistory;
     model: StartedTurnModel;
     computer: PreparedRunComputer;
@@ -484,7 +564,6 @@ export async function resolveRunCapabilities(
     parts.saved;
   const { bot, messagingChannelRun, nonOwnerChatRun, conversationRun, conversationThread, origin } =
     parts.records;
-  const { cloudAgentPromise } = parts.connected;
   const { people } = parts.thread;
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
     parts.model;
@@ -618,64 +697,6 @@ export async function resolveRunCapabilities(
     run.trigger !== "bot_message" &&
     !conversationThread.groupId &&
     !nonOwnerChatRun;
-  const userComputerOwnerId = userComputerOwner({
-    trigger: conversationRun.trigger,
-    sourceRole: (origin?.sourceMessage ?? sourceMessage)?.role,
-    messagingChannelRun: nonOwnerChatRun,
-    runUserId: run.userId,
-    botUserId: bot.userId,
-    // Keep the approved run isolated from new skill text even when that match
-    // turns the device switch off. The settings view checks the same fingerprint.
-    ownerComputerRoutine:
-      parts.records.ownerComputerRoutine &&
-      routineComputerFingerprint(parts.records.task.prompt, parts.records.agentSkills) !== null,
-  });
-  let userComputer: UserComputerState;
-  let userComputerShell = false;
-  let userComputerScreen = false;
-  let userComputerConnected: boolean | undefined;
-  // Offer tools by pairing and grants, so connection changes leave the prompt prefix stable.
-  // Each call checks the live connection again.
-  const [computers, phones, agents] = await Promise.all([
-    userComputerOwnerId && deps.userDevices && !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
-      ? bestEffort("list the user's paired computers", deps.userDevices.list(userComputerOwnerId))
-      : undefined,
-    userComputerOwnerId && !disabledBuiltinTools.has(PHONE_APP_USAGE_TOOL)
-      ? bestEffort(
-          "list the user's granted phones",
-          grantedPhones(deps.prisma, userComputerOwnerId, APP_USAGE_TODAY),
-        )
-      : undefined,
-    cloudAgentPromise,
-  ]);
-  if (computers?.length) {
-    userComputerShell = computers.some((computer) => !computer.screenOnly);
-    userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
-    if (userComputerShell || userComputerScreen) {
-      userComputer = "paired";
-      userComputerConnected = computers.some((computer) => computer.connected);
-    }
-  } else if (computers) userComputer = "unpaired";
-  const phoneAppUsage = Boolean(phones?.length);
-  const access = cloudAgentAccess(agents);
-  // Revocation blocks new instructions, but existing owned agents still need cleanup.
-  const cloudAgentCleanupEnabled = Boolean(
-    !access.cloudAgent &&
-      deps.userCloudAgents &&
-      (await deps.prisma.cloudAgent
-        .findFirst({
-          where: {
-            spaceId: run.spaceId,
-            userId: run.userId,
-            providerKey: { startsWith: USER_CLOUD_AGENT_KEY_PREFIX },
-          },
-          select: { id: true },
-        })
-        .catch((error: unknown) => {
-          getLogger().warn("cloud_agent.cleanup_lookup_failed", { error });
-          return null;
-        })),
-  );
   return {
     groupContext,
     hasMessagingIdentity,
@@ -699,14 +720,7 @@ export async function resolveRunCapabilities(
     emailName,
     botEmail,
     emailInbox,
-    userComputerOwnerId,
-    userComputer,
-    userComputerShell,
-    userComputerScreen,
-    userComputerConnected,
-    phoneAppUsage,
-    ...access,
-    cloudAgentCleanupEnabled,
+    ...(await parts.deviceAccess),
   };
 }
 

@@ -427,8 +427,11 @@ describe("current image send admission", () => {
     tx.message.findUnique.mockResolvedValue({
       id: "accepted",
       seq: 7,
-      sourceRuns: [{ id: "accepted-run", taskId: "accepted-task", status: "done" }],
-    } as never);
+    });
+    tx.run.findMany.mockResolvedValue([
+      { id: "accepted-run", taskId: "accepted-task", status: "done" },
+    ]);
+
     await expect(send()).resolves.toMatchObject({ seq: 7, runId: "accepted-run" });
     expect(tx.artifact.findMany).not.toHaveBeenCalled();
     expect(tx.bot.findFirst).not.toHaveBeenCalled();
