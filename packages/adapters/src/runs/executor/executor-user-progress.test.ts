@@ -107,6 +107,8 @@ async function runTurn(
     repliesToRequest?: boolean;
     /** Whether a request match is confirmed rather than an inconclusive receipt lookup. */
     confirmedRequestReply?: boolean;
+    /** Whether the worker already posted a user-visible message in its own chat. */
+    senderMessagedUser?: boolean;
     /** The run is in the bot's own chat, where a delegated request's answer can stay quiet. */
     ownThread?: boolean;
     /**
@@ -126,6 +128,7 @@ async function runTurn(
     repliesToRequest: options.repliesToRequest ?? false,
     repliesToOwnRequest: options.repliesToRequest ?? false,
     confirmedRequestReply: options.confirmedRequestReply ?? options.repliesToRequest ?? false,
+    ...(options.senderMessagedUser ? { senderMessagedUser: true as const } : {}),
     repliesToOwnUpdate: false,
   });
   const run = {
@@ -767,12 +770,26 @@ describe("quiet teammate updates", () => {
     },
   );
 
-  it("lets a chat-mode bot end silently on NO_RESPONSE when it receives a result for its own request", async () => {
+  it("keeps the visible fallback on NO_RESPONSE when a chat-mode bot receives an unseen result for its own request", async () => {
     const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
       trigger: "bot_message",
       ownThread: true,
       replyMode: "chat",
       repliesToRequest: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([
+      { kind: "text", text: "Update from Caller: Look again" },
+    ]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+  });
+
+  it("lets a chat-mode bot end silently on NO_RESPONSE when the worker already messaged the user", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      replyMode: "chat",
+      repliesToRequest: true,
+      senderMessagedUser: true,
     });
     expect(savedBlocks(finalizeRun)).toEqual([]);
     expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);

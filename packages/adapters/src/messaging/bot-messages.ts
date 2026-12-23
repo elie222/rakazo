@@ -465,6 +465,12 @@ export async function messageBot(
         const markUnread =
           options?.forceUnread === true ||
           (openRequest === "unknown" && (stopUpdateLoop || returningFyi));
+        const inReplyTo =
+          repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
+        const senderMessagedUser =
+          inReplyTo === "request" &&
+          (intent === "result" || intent === "status" || intent === "fyi") &&
+          (await runMessagedUser(tx, run));
         const inboundBlock: MessageBlock = {
           kind: "bot_message_received",
           fromBotId: sender.id,
@@ -475,6 +481,7 @@ export async function messageBot(
           returnToMessageId: outbound.id,
           ...(input.hasSharedFiles ? { hasSharedFiles: true } : {}),
           ...(markUnread ? { markUnread: true } : {}),
+          ...(senderMessagedUser ? { senderMessagedUser: true } : {}),
         };
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
@@ -486,12 +493,6 @@ export async function messageBot(
         });
         let nextRunId: string | undefined;
         if (!stopUpdateLoop && !queuedStatus) {
-          const inReplyTo =
-            repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
-          const senderMessagedUser =
-            inReplyTo === "request" &&
-            (intent === "result" || intent === "status" || intent === "fyi") &&
-            (await runMessagedUser(tx, run));
           const prompt = buildBotMessageWakePrompt({
             from: sender,
             text: message,
