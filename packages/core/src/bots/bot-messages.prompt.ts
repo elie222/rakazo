@@ -75,7 +75,7 @@ export function renderBotGroupDirectory(
         `- ${escapeDirectoryField(group.name)} (group_id: ${escapeDirectoryField(group.id)}): ${group.members.map((member) => `${escapeDirectoryField(member.name)} (id: ${escapeDirectoryField(member.id)})`).join(", ")}`,
     ),
     "</bot_groups>",
-    "Use post_to_group to post in a group yourself, message_bot to message a teammate directly, or handoff_to_bot with group_id and a member's bot_id only when that member should act in the group. Choose the conversation that fits the work and follow the user's instructions. Send the relevant task or update, not unrelated chat history. Group replies appear in that group.",
+    "Use message_group to post in a group (add a member's bot_id only when that member should act in the group), or message_bot to message a teammate directly. Choose the conversation that fits the work and follow the user's instructions. Send the relevant task or update, not unrelated chat history. Group replies appear in that group.",
   ].join("\n");
 }
 
@@ -88,7 +88,7 @@ export const BOT_DELIBERATION_GUIDANCE =
 
 /**
  * Group-chat roster for runs where the teammate directory is omitted. Descriptions
- * help pick a specialist for handoff_to_bot.
+ * help pick a specialist for message_group handoffs.
  */
 export function renderGroupMembersContext(
   groupName: string,
@@ -109,7 +109,7 @@ export function renderGroupMembersContext(
     sharedSpace
       ? 'In the conversation so far, messages from other members and from the people in this space start with "[Name]:", and your own earlier messages carry no label. Never begin your replies with a label.'
       : 'In the conversation so far, messages from other members start with "[Name]:", messages from the user start with "[User]:", and your own earlier messages carry no label. Never begin your replies with a label.',
-    "Post in this shared thread. When another teammate is genuinely needed for a distinct next stage, use handoff_to_bot instead of telling the user to switch chats.",
+    "Post in this shared thread. When another teammate is genuinely needed for a distinct next stage, use message_group with their bot_id instead of telling the user to switch chats.",
     "A handoff transfers ownership. Complete a stage handed to you yourself. When it is done, hand the result back to the bot that handed it to you if that bot is coordinating the work or asked for it back; otherwise post the result here when there is a new result to report. Never hand back unfinished work or ask the previous bot to do the same work. One bot owns each stage.",
     "Group messages and handoffs are already visible. Follow the user's monitoring instructions: reply only when asked or when you add a new result, finding, correction or decision. Repetition, acknowledgement and reminders of already-reported urgency add nothing. Otherwise use no tools and reply exactly NO_RESPONSE, without progress or handoff.",
     `When a reply is warranted: ${BOT_DELIBERATION_GUIDANCE}`,

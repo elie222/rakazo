@@ -138,8 +138,8 @@ const SCENARIOS: Scenario[] = [
     files: SITE,
     ask: "The site in your site folder is done. Hand it over to Servo to deploy.",
     expect: {
-      calls: [{ tool: "handoff_to_bot", args: { files: "~site" } }],
-      callsMustNot: [{ tool: "handoff_to_bot", args: { message: `~${CODE_LINE}` } }],
+      calls: [{ tool: "message_group", args: { files: "~site" } }],
+      callsMustNot: [{ tool: "message_group", args: { message: `~${CODE_LINE}` } }],
     },
     delivered: {
       id: "the handoff carries the site's shared paths",
