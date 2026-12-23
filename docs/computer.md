@@ -109,7 +109,10 @@ Bots can use the Mac's Calendar without this; see
 In every [approval mode](./approvals.md), a bot asks before it first uses each app in a space, and
 on a connected server before its first command there too, unless a Block rule refuses it. **Allow
 in this space** covers the rest of that space, in any chat. Bots use your apps only in chats you
-start with your own bots, never from routines or other people's messages.
+start with your own bots, or in a routine whose owner turned on **Use my computer** under
+**Advanced** in that routine's settings. A routine that runs in the chat, watches for changes, or
+starts from a webhook, email, Git event or chat app message never gets your computer, and neither
+do other people's messages.
 
 > [!WARNING]
 > A bot with access to your computer can read your files and run programs as you. Only turn it on

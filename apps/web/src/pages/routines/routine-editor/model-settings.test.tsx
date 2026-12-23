@@ -105,6 +105,20 @@ it("offers Use my computer only where the server offers it, and not with a run i
   await act(async () => hooked.root.unmount());
 });
 
+it("says why Use my computer is missing while the routine runs in the chat", async () => {
+  const draft = emptyRoutineDraftState();
+  const shown = await open({ ...draft, inChat: true }, vi.fn(), true);
+  const text = () => (document.body.textContent ?? "").replace(/\s+/g, " ");
+  expect(computerSwitch()).toBeNull();
+  expect(text()).toContain("so it can't use your computer");
+  await act(async () => shown.root.unmount());
+  document.body.replaceChildren();
+
+  const offered = await open(draft, vi.fn(), true);
+  expect(text()).not.toContain("can't use your computer");
+  await act(async () => offered.root.unmount());
+});
+
 it("turns Use my computer off when the routine starts running in the chat", async () => {
   const draft = { ...emptyRoutineDraftState(), useComputer: true };
   const { root, onChange } = await open(draft, vi.fn(), true);
