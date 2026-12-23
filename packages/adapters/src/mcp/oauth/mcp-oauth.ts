@@ -548,9 +548,9 @@ export class McpOAuthBroker {
     const networkFetch = oauthFetch(
       pending.endpoint,
       this.network,
-      // Static headers only reach the server's own origin.
+      // Static headers only reach the server's own origin, so not the one a server moved from.
       {
-        ...(current.endpoint ? { headers: tokenRequestHeaders(stored.material.headers) } : {}),
+        headers: tokenRequestHeaders(stored.material, current.endpoint === pending.endpoint),
         oauth: { clientInformation: pending.provider.clientInformation() },
       },
       this.allowPrivateEndpoint,
@@ -715,7 +715,7 @@ export class McpOAuthBroker {
                     context,
                     held,
                     options.onPersisted,
-                    endpoint ? tokenRequestHeaders(loaded.material.headers) : undefined,
+                    tokenRequestHeaders(loaded.material, Boolean(endpoint)),
                   ),
                 ),
             }

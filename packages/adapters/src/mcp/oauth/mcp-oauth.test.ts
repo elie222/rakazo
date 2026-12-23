@@ -1089,6 +1089,50 @@ describe("MCP OAuth", () => {
     expect((await shared.stored()).oauth?.tokens).toBeUndefined();
   });
 
+  it("keeps a moved server's headers from the origin its sign-in began at", async () => {
+    const shared = sharedCredentials(null);
+    const proxyHeaders: Array<string | null> = [];
+    const broker = new McpOAuthBroker(shared.prisma as never, shared.secrets as never, {
+      fetch: vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        if (logicalHref(input, init) !== "https://mcp.example.test/token")
+          throw new Error("Unexpected request");
+        const request = input instanceof Request ? input : new Request(input, init);
+        proxyHeaders.push(request.headers.get("x-api-key"));
+        return Response.json({ access_token: "issued-access", token_type: "Bearer" });
+      }),
+      resolveHostname: TEST_NETWORK.resolveHostname,
+    });
+    const session = await shared.beginSession({
+      oauth: {
+        codeVerifier: "verifier",
+        redirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
+        clientInformation: { client_id: "dynamic-1" },
+        discoveryState: {
+          authorizationServerUrl: "https://mcp.example.test",
+          authorizationServerMetadata: {
+            issuer: "https://mcp.example.test",
+            authorization_endpoint: "https://mcp.example.test/authorize",
+            token_endpoint: "https://mcp.example.test/token",
+            response_types_supported: ["code"],
+          },
+        },
+      },
+    });
+    shared.server.endpoint = "https://moved.example.test/mcp";
+    await shared.replaceStored({ headers: { "X-Api-Key": "moved-key" } });
+
+    await expect(
+      broker.complete({
+        sessionId: session.id,
+        code: "authorization-code",
+        state: session.id,
+        spaceId: shared.context.spaceId,
+        userId: shared.context.userId,
+      }),
+    ).rejects.toThrow();
+    expect(proxyHeaders).toEqual([null]);
+  });
+
   it("stores no grant when another process completes a sign-in for a server switched to stdio since", async () => {
     const shared = sharedCredentials(null);
     const broker = new McpOAuthBroker(shared.prisma as never, shared.secrets as never, {
@@ -2177,9 +2221,9 @@ describe("MCP OAuth", () => {
     ).toBe(true);
   });
 
-  it("sends the server's static headers, but not its Authorization, to a token endpoint on its origin", async () => {
+  it("sends the server's static headers, but none the token request sets itself, to a token endpoint on its origin", async () => {
     // An access proxy in front of the server checks its headers on every request.
-    const tokenRequests: Array<{ proxy: string | null; authorization: string | null }> = [];
+    const tokenRequests: Array<Record<string, string | null>> = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -2225,6 +2269,7 @@ describe("MCP OAuth", () => {
           tokenRequests.push({
             proxy: request.headers.get("cf-access-client-id"),
             authorization: request.headers.get("authorization"),
+            contentType: request.headers.get("content-type"),
           });
           return Response.json({
             access_token: "access-token",
@@ -2244,7 +2289,11 @@ describe("MCP OAuth", () => {
     });
     const load = vi.fn(async () =>
       JSON.stringify({
-        headers: { "CF-Access-Client-Id": "proxy-id", Authorization: "Bearer static" },
+        headers: {
+          "CF-Access-Client-Id": "proxy-id",
+          Authorization: "Bearer static",
+          "Content-Type": "application/json",
+        },
       }),
     );
     const server = {
@@ -2297,7 +2346,13 @@ describe("MCP OAuth", () => {
       userId: "user-1",
     });
 
-    expect(tokenRequests).toEqual([{ proxy: "proxy-id", authorization: null }]);
+    expect(tokenRequests).toEqual([
+      {
+        proxy: "proxy-id",
+        authorization: null,
+        contentType: expect.stringContaining("application/x-www-form-urlencoded"),
+      },
+    ]);
   });
 
   it("applies the transport URL policy to OAuth traffic: no plain-HTTP endpoints, no redirects", async () => {
