@@ -46,3 +46,11 @@ it("formats inline bracket display math while ignoring non-math bracket escapes"
   expect(out).toContain(String.raw`See \[1\].`);
   expect(out).toContain("> x² + y² = z²");
 });
+
+it("handles nested blockquote fences and long repeated quote prefixes in linear time", () => {
+  const quotedFence = "> > ```\n> > $x^2$\n> > ```";
+  expect(formatNativeMathMarkdown(quotedFence)).toBe(quotedFence);
+
+  const pathological = `${">\t".repeat(10_000)}not a fence`;
+  expect(formatNativeMathMarkdown(pathological)).toBe(pathological);
+});

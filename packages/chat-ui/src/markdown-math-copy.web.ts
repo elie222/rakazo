@@ -162,8 +162,8 @@ function assembleCopyText(parts: CopyPart[]): string {
       continue;
     }
     let chunk = normalizeProseText(part.text);
-    if (i === 0) chunk = chunk.replace(/^\s+/, "");
-    if (i === merged.length - 1) chunk = chunk.replace(/\s+$/, "");
+    if (i === 0) chunk = chunk.trimStart();
+    if (i === merged.length - 1) chunk = chunk.trimEnd();
     out += chunk;
   }
   return out;

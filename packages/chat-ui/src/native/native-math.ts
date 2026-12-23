@@ -23,6 +23,31 @@ function isEscaped(str: string, index: number): boolean {
   return bs % 2 === 1;
 }
 
+function matchFenceLine(rawLine: string): { marker: string; len: number; info: string } | null {
+  let i = 0;
+  // Strip nested blockquote prefixes linearly without nested regex quantifiers.
+  while (i < rawLine.length) {
+    let j = i;
+    while (j < rawLine.length && (rawLine[j] === " " || rawLine[j] === "\t")) j++;
+    if (rawLine[j] !== ">") break;
+    j++;
+    if (j < rawLine.length && (rawLine[j] === " " || rawLine[j] === "\t")) j++;
+    i = j;
+  }
+  let indent = 0;
+  while (i < rawLine.length && indent < 3 && (rawLine[i] === " " || rawLine[i] === "\t")) {
+    i++;
+    indent++;
+  }
+  const marker = rawLine[i];
+  if (marker !== "`" && marker !== "~") return null;
+  let end = i;
+  while (end < rawLine.length && rawLine[end] === marker) end++;
+  const len = end - i;
+  if (len < 3) return null;
+  return { marker, len, info: rawLine.slice(end) };
+}
+
 function splitCodeAndProse(text: string): Segment[] {
   const lines = text.split(/(?<=\n)/);
   const blocks: Segment[] = [];
@@ -47,7 +72,7 @@ function splitCodeAndProse(text: string): Segment[] {
 
   for (const line of lines) {
     const rawLine = line.replace(/\r?\n$/, "");
-    const match = rawLine.match(/^(?:[ \t]*>[ \t]?)*[ \t]{0,3}(`{3,}|~{3,})(.*)$/);
+    const fence = matchFenceLine(rawLine);
     const isBlank = /^[ \t]*$/.test(rawLine);
     if (!openFence) {
       if (inIndentedCode) {
@@ -65,12 +90,10 @@ function splitCodeAndProse(text: string): Segment[] {
         codeBuf = line;
         continue;
       }
-      if (match?.[1]) {
-        const marker = match[1][0]!;
-        const info = match[2] ?? "";
-        if (!(marker === "`" && info.includes("`"))) {
+      if (fence) {
+        if (!(fence.marker === "`" && fence.info.includes("`"))) {
           flushProse();
-          openFence = { marker, len: match[1].length };
+          openFence = { marker: fence.marker, len: fence.len };
           codeBuf = line;
           continue;
         }
@@ -80,10 +103,10 @@ function splitCodeAndProse(text: string): Segment[] {
     } else {
       codeBuf += line;
       if (
-        match?.[1] &&
-        match[1][0] === openFence.marker &&
-        match[1].length >= openFence.len &&
-        (match[2] ?? "").trim() === ""
+        fence &&
+        fence.marker === openFence.marker &&
+        fence.len >= openFence.len &&
+        fence.info.trim() === ""
       ) {
         flushCode();
         openFence = null;
