@@ -8187,6 +8187,10 @@ msgstr "每位成員都會擁有自己的聊天與電腦。"
 msgid "Each name can be used once."
 msgstr "每個名稱只能使用一次。"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "每個空間事件主題只能新增一次。"
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "較早版本"
@@ -8473,6 +8477,14 @@ msgstr "請輸入美元金額，最多兩位小數。"
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "請輸入有效的電子郵件地址"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "請輸入有效的事件主題（小寫字母、數字、句點、連字號或底線）。"
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "請輸入有效的事件主題。"
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -14549,6 +14561,11 @@ msgstr "移除技能 {name}"
 msgid "Remove skills"
 msgstr "移除技能"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "移除空間事件"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "移除條件 {condition}"
@@ -16848,6 +16865,16 @@ msgstr "{name} 的空間操作"
 msgid "Space created"
 msgstr "空間已建立"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "空間事件"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "空間事件主題"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
 msgid "Space limit reached"
@@ -18379,6 +18406,10 @@ msgstr "工具"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "為你的機器人提供的工具。"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "主題"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"

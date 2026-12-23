@@ -99,7 +99,7 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
-  it.each(["ticket_create", "post_to_group", "set_child_instructions"])(
+  it.each(["ticket_create", "message_group", "set_child_instructions"])(
     "refuses %s in a private chat before approval or execution, whatever the runtime emits",
     async (name) => {
       const ctx = { ...dispatchContext(false), privateMemberUserId: "user-1" };

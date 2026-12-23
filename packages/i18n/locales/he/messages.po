@@ -8186,6 +8186,10 @@ msgstr "כל חבר מקבל צ׳אט ומחשב משלו."
 msgid "Each name can be used once."
 msgstr "ניתן להשתמש בכל שם פעם אחת בלבד."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "אפשר להוסיף כל נושא אירוע של מרחב פעם אחת בלבד."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "גרסה קודמת"
@@ -8472,6 +8476,14 @@ msgstr "יש להזין סכום בדולרים עם עד שתי ספרות אח
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "יש להזין אימייל תקין"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "יש להזין נושא אירוע תקין (אותיות קטנות באנגלית, מספרים, נקודות, מקפים או קווים תחתונים)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "יש להזין נושא אירוע תקין."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -14548,6 +14560,11 @@ msgstr "הסרת המיומנות {name}"
 msgid "Remove skills"
 msgstr "הסרת מיומנויות"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "הסרת אירוע מרחב"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "הסרת התנאי {condition}"
@@ -16847,6 +16864,16 @@ msgstr "פעולות מרחב עבור {name}"
 msgid "Space created"
 msgstr "המרחב נוצר"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "אירוע מרחב"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "נושא אירוע מרחב"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
 msgid "Space limit reached"
@@ -18378,6 +18405,10 @@ msgstr "כלים"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "כלים לבוט שלך."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "נושא"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"

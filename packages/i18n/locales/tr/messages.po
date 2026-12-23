@@ -8186,6 +8186,10 @@ msgstr "Her üyenin kendi sohbeti ve bilgisayarı olur."
 msgid "Each name can be used once."
 msgstr "Her ad yalnızca bir kez kullanılabilir."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "Her Alan etkinliği konusu yalnızca bir kez eklenebilir."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "Önceki revizyon"
@@ -8472,6 +8476,14 @@ msgstr "En fazla iki ondalık basamaklı bir USD tutarı girin."
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "Geçerli bir e-posta girin"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "Geçerli bir etkinlik konusu girin (küçük harfler, rakamlar, nokta, tire veya alt çizgi)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "Geçerli bir etkinlik konusu girin."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -14548,6 +14560,11 @@ msgstr "{name} becerisini kaldır"
 msgid "Remove skills"
 msgstr "Becerileri kaldır"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "Alan etkinliğini kaldır"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "{condition} koşulunu kaldır"
@@ -16847,6 +16864,16 @@ msgstr "{name} alanı işlemleri"
 msgid "Space created"
 msgstr "Alan oluşturuldu"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "Alan etkinliği"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "Alan etkinliği konusu"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
 msgid "Space limit reached"
@@ -18378,6 +18405,10 @@ msgstr "Araçlar"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "Botun için araçlar."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "Konu"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"

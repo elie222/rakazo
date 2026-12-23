@@ -55,7 +55,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "run_subagent",
   "stop_subagent",
   "message_bot",
-  "handoff_to_bot",
+  "message_group",
   "skill_read",
   "update_bot",
   "update_preferences",
@@ -79,7 +79,7 @@ const FLEET_NAMES: ReadonlySet<string> = new Set(FLEET_TOOL_NAMES);
 const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
   ["secrets", (name) => name.includes("secret") || name.includes("credential")],
   ["approvals", (name) => name.includes("approval")],
-  ["bots", (name) => FLEET_NAMES.has(name) || name.endsWith("_bot") || name === "post_to_group"],
+  ["bots", (name) => FLEET_NAMES.has(name) || name.endsWith("_bot") || name === "message_group"],
   [
     "tasks",
     (name) =>
@@ -88,7 +88,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
   ["skills", (name) => name.startsWith("skill_")],
   ["collections", (name) => name.includes("collection")],
   ["calendar", (name) => /calendar|reminder/.test(name)],
-  ["schedules", (name) => name.startsWith("schedule_")],
+  ["schedules", (name) => name.startsWith("schedule_") || name === "emit_event"],
   ["memory", (name) => name.includes("memory")],
   [
     "media",
