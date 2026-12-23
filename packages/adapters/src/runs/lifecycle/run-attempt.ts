@@ -67,16 +67,35 @@ export async function findContinuableRun(
   // A stopping process must not claim work it cannot finish. The row stays
   // queued or expired for a worker that is still running.
   if (deps.stoppingSignal?.aborted || deps.shutdownSignal?.aborted) return;
-  const run = await deps.prisma.run.findUnique({
-    where: { id: runId },
-    include: {
-      sourceMessage: { select: { createdAt: true } },
-      routine: {
-        select: { name: true, inChat: true, rememberItems: true, computerPromptHash: true },
-      },
-    },
-  });
-  if (!run) return;
+  const row = await deps.prisma.run.findUnique({ where: { id: runId } });
+  if (!row) return;
+  // Prisma loads included relations serially, even for a null routine id.
+  // The timestamp and routine are independent of the initial admission check.
+  const [sourceMessage, routine, eligible] = await Promise.all([
+    row.sourceMessageId
+      ? deps.prisma.message.findUnique({
+          where: { id: row.sourceMessageId },
+          select: { createdAt: true },
+        })
+      : null,
+    row.routineId
+      ? deps.prisma.routine.findUnique({
+          where: { id: row.routineId },
+          select: { name: true, inChat: true, rememberItems: true, computerPromptHash: true },
+        })
+      : null,
+    row.trigger === "user" && row.status === "queued" && row.leaseFence === 0
+      ? deps.prisma.spaceMember.findUnique({
+          where: {
+            spaceId_userId: { spaceId: row.spaceId, userId: row.userId },
+            space: { pausedAt: null },
+            member: { user: { deactivatedAt: null } },
+          },
+          select: { id: true },
+        })
+      : null,
+  ]);
+  const run = { ...row, sourceMessage, routine };
   // Logs and security events raised by this run's tools name its account and space.
   enrichLogContext({
     "run.id": runId,
@@ -95,19 +114,8 @@ export async function findContinuableRun(
     if (run.status === "cancelled") await passCancelledChatTurn(deps, run);
     return;
   }
-  // Prove all three admission conditions in one tenant-scoped statement.
   // A miss still needs the individual checks and the cancellation locks below.
-  if (run.trigger === "user" && run.status === "queued" && run.leaseFence === 0) {
-    const eligible = await deps.prisma.spaceMember.findUnique({
-      where: {
-        spaceId_userId: { spaceId: run.spaceId, userId: run.userId },
-        space: { pausedAt: null },
-        member: { user: { deactivatedAt: null } },
-      },
-      select: { id: true },
-    });
-    if (eligible) return run;
-  }
+  if (eligible) return run;
   const membership = () =>
     deps.prisma.spaceMember.findUnique({
       where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
