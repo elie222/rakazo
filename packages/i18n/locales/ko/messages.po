@@ -2889,6 +2889,10 @@ msgstr "목록으로 돌아가기"
 msgid "Back to meetings"
 msgstr "회의로 돌아가기"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Back to plans"
+msgstr "요금제로 돌아가기"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
@@ -3901,6 +3905,18 @@ msgstr "확인 중…"
 #: apps/web/src/pages/shell/chat/chat-cart-sheet.tsx
 msgid "Checkout"
 msgstr "결제하기"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout canceled"
+msgstr "결제가 취소되었습니다"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout complete"
+msgstr "결제가 완료되었습니다"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Checkout link"
+msgstr "결제 링크"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Choose"
@@ -4952,6 +4968,7 @@ msgstr "컨텍스트를 저장하고 불러오기 위해 대화, 이름, 기억,
 #: apps/web/src/components/spaces/InviteDialog.tsx
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/auth/Paywall.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
@@ -5002,6 +5019,10 @@ msgstr "{label} 복사"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Copy {name}"
 msgstr "{name} 복사"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Copy checkout link"
+msgstr "결제 링크 복사"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
@@ -6944,6 +6965,10 @@ msgstr "{app} 앱을 열지 못했습니다. 코드를 직접 보내세요."
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Couldn’t open System Settings."
 msgstr "시스템 설정을 열지 못했습니다."
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Couldn’t open your browser"
+msgstr "브라우저를 열 수 없습니다"
 
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
@@ -8956,6 +8981,10 @@ msgstr "채팅에서 찾기"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Finding…"
 msgstr "찾는 중…"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Finish checkout in your browser"
+msgstr "브라우저에서 결제를 완료하세요"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
@@ -12746,6 +12775,10 @@ msgstr "통화 열기"
 msgid "Open chat with {0}"
 msgstr "{0}과(와) 채팅 열기"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Open checkout"
+msgstr "결제 열기"
+
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 msgid "Open computer"
@@ -12818,6 +12851,7 @@ msgstr "사진 {0}/{1} 열기"
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/auth/Redeem.tsx
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "Rakazo 열기"
