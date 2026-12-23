@@ -35,7 +35,14 @@ import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
 import type { EvalCase, Evidence, SettingsSnapshot } from "./cases.js";
 import { EMPTY_SETTINGS, EVAL_BOT_EMAIL_NAME, EVAL_INBOUND_EMAIL, wakesRoutines } from "./cases.js";
-import { EvalFailure, judgeOutcome, observe, settle, withinDeadline } from "./grading.js";
+import {
+  EvalFailure,
+  isUnknownModelNotice,
+  judgeOutcome,
+  observe,
+  settle,
+  withinDeadline,
+} from "./grading.js";
 import type { HistoryMessage } from "./history-fixtures.js";
 import type { DiagnosticToolObservation, HistoryDiagnostic } from "./history-observer.js";
 import type { EvalJudge } from "./judge.js";
@@ -1240,10 +1247,9 @@ export async function runTrial(
       }
       if (/Eval spend cap|stopped scheduling inference|no configured pricing/i.test(lastText))
         throw new EvalFailure("incomplete", lastText);
-      // Provider failures end the run as failed (classified above); a reply can only carry
-      // the product's own fixed notices, never a bare status code from an explanation.
-      if (/unknown model|invalid api.?key|authentication.*(?:failed|error)/i.test(lastText))
-        throw new EvalFailure("provider", lastText);
+      // Provider failures end the run as failed (classified above). Only the runtime's own notice
+      // arrives as a reply; a bot may use the same words to explain an error.
+      if (isUnknownModelNotice(lastText)) throw new EvalFailure("provider", lastText);
     }
     let delegation: Evidence["delegation"];
     if (scenario.delegation) {
