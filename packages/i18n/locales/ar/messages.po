@@ -8186,6 +8186,10 @@ msgstr "يحصل كل عضو على محادثته وحاسوبه الخاص."
 msgid "Each name can be used once."
 msgstr "يمكن استخدام كل اسم مرة واحدة."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "يمكن إضافة كل موضوع من مواضيع أحداث المساحة مرة واحدة فقط."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "مراجعة سابقة"
@@ -8472,6 +8476,14 @@ msgstr "أدخل مبلغًا بالدولار الأمريكي بحد أقصى 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "أدخل بريدًا إلكترونيًا صالحًا"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "أدخل موضوع حدث صالحًا (أحرف صغيرة أو أرقام أو نقاط أو واصلات أو شرطات سفلية)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "أدخل موضوع حدث صالحًا."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -14548,6 +14560,11 @@ msgstr "إزالة المهارة {name}"
 msgid "Remove skills"
 msgstr "إزالة المهارات"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "إزالة حدث المساحة"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "إزالة الشرط {condition}"
@@ -16847,6 +16864,16 @@ msgstr "إجراءات المساحة {name}"
 msgid "Space created"
 msgstr "تم إنشاء المساحة"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "حدث المساحة"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "موضوع حدث المساحة"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
 msgid "Space limit reached"
@@ -18378,6 +18405,10 @@ msgstr "الأدوات"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "أدوات لبوتك."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "الموضوع"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"

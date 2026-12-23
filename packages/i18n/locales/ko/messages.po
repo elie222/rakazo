@@ -8186,6 +8186,10 @@ msgstr "각 멤버는 자신만의 채팅과 컴퓨터를 갖게 됩니다."
 msgid "Each name can be used once."
 msgstr "각 이름은 한 번만 사용할 수 있습니다."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "각 스페이스 이벤트 주제는 한 번만 추가할 수 있습니다."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "이전 수정본"
@@ -8472,6 +8476,14 @@ msgstr "소수점 둘째 자리까지 USD 금액을 입력하세요."
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "올바른 이메일을 입력하세요"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "올바른 이벤트 주제를 입력하세요(소문자, 숫자, 점, 하이픈 또는 밑줄)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "올바른 이벤트 주제를 입력하세요."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -14548,6 +14560,11 @@ msgstr "스킬 {name} 제거"
 msgid "Remove skills"
 msgstr "스킬 제거"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "스페이스 이벤트 삭제"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "조건 {condition} 제거"
@@ -16847,6 +16864,16 @@ msgstr "{name} 스페이스 작업"
 msgid "Space created"
 msgstr "스페이스를 만들었습니다"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "스페이스 이벤트"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "스페이스 이벤트 주제"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
 msgid "Space limit reached"
@@ -18378,6 +18405,10 @@ msgstr "도구"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "봇을 위한 도구입니다."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "주제"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
