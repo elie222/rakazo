@@ -75,7 +75,7 @@ export function cacheObservation(
   // leave a tail uncached because providers round down to whole blocks.
   const overlapLimit = total && previousTotal ? Math.min(total, previousTotal) : undefined;
   const covered = overlapLimit && read != null ? Math.min(read, overlapLimit) : undefined;
-  const slug = model.id.slice(model.id.lastIndexOf("/") + 1);
+  const slug = model.id.slice(model.id.lastIndexOf("/") + 1).toLowerCase();
   return {
     gateway: cacheGateway(model),
     modelFamily: slug.startsWith("deepseek-")
