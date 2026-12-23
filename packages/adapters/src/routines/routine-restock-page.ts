@@ -463,7 +463,7 @@ function productGroup(node: Json, resolve: Resolve, budget: Budget): ProductFact
 
 /** An offer's price node, given alone or in a list that may also hold the price before a sale. */
 function currentPrice(value: unknown): Json {
-  const listed = asArray(value).filter(isObject);
+  const listed = asArray(value).slice(0, MAX_OFFERS).filter(isObject);
   const isFormer = ({ priceType }: Json) =>
     ["listprice", "strikethroughprice"].includes(localName(text(priceType) ?? ""));
   return listed.find((spec) => !isFormer(spec)) ?? listed[0] ?? {};
