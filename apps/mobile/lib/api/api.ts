@@ -1,6 +1,10 @@
 import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput, RpcPath, ThreadSnapshot } from "@rakazo/contracts";
-import { CLIENT_UPDATE_REQUIRED_STATUS, parseServerHeaders } from "@rakazo/contracts";
+import {
+  CLIENT_UPDATE_REQUIRED_STATUS,
+  parseServerHeaders,
+  SpaceNavigationSchema,
+} from "@rakazo/contracts";
 import {
   aiDataUsesForProcedure,
   cancelResponseBody,
@@ -38,11 +42,15 @@ import {
   sessionSaveInProgress,
   snapshotSessionToken,
 } from "./session";
+import type { SessionRequest } from "./session-request";
+import { clientBuild, RPC_TIMEOUT_MS, requestAsSession } from "./session-request";
+
 import { errorText } from "./user-error";
 
 export const SPACE_KEY = "rakazo.space_id";
 export const SPACE_ROLLBACK_KEY = "rakazo.space_rollback";
-const RPC_TIMEOUT_MS = 8_000;
+
+export { configureClientBuild } from "./session-request";
 export const MAX_MOBILE_AUTH_RESPONSE_BYTES = 256 * 1024;
 /** Inbox bootstrap reads safe to replay without a Space header during auth recovery. */
 const SPACE_AUTH_RECOVERY_SAFE_PROCS = new Set(["spaces/list", "me"]);
@@ -156,14 +164,6 @@ export async function writeStoredValue(key: string, value: string): Promise<bool
   } catch {
     return false;
   }
-}
-let clientBuild: { headers: () => Record<string, string>; onUpdateRequired: () => void } = {
-  headers: () => ({}),
-  onUpdateRequired: () => {},
-};
-/** The app names its build on every request and decides what a refused build does. */
-export function configureClientBuild(options: typeof clientBuild): void {
-  clientBuild = options;
 }
 export async function authHeaders(
   spaceId: string | null = selectedSpaceId(),
@@ -532,55 +532,37 @@ async function reconcileProvisionalSignOuts(): Promise<void> {
  * is retried by the caller.
  */
 export async function sendAsSession(
-  record: { apiBase: string; token: string; headers: Record<string, string> },
+  record: SessionRequest,
   path: string,
 ): Promise<"delivered" | "retry"> {
-  const url = `${record.apiBase}${path}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), RPC_TIMEOUT_MS);
-  try {
-    const response = await withAbort(
-      // Not fetchServer: it reads the headers configured for the current server, and after
-      // a switch those belong to the new one — only the record still carries this server's.
-      fetch(url, {
-        method: "POST",
-        // Reject redirects where supported; native fetch also needs response validation below.
-        redirect: "error",
-        // Bearer only: this server's cookie must not reach the jar other servers share.
-        credentials: "omit",
-        headers: {
-          "content-type": "application/json",
-          origin: "rakazo://",
-          authorization: `Bearer ${record.token}`,
-          ...clientBuild.headers(),
-          ...record.headers,
-        },
-        body: "{}",
-        signal: controller.signal,
-      }),
-      controller.signal,
-      "Request timed out",
-    );
-    // Native fetch can follow redirects; only the sign-out endpoint itself confirms delivery.
-    if (response.url) {
-      const requested = new URL(url);
-      const answered = new URL(response.url);
-      if (
-        answered.origin !== requested.origin ||
-        answered.pathname.replace(/\/$/, "") !== requested.pathname
-      ) {
-        return "retry";
-      }
-    } else if (response.redirected) {
-      return "retry";
-    }
-    return response.ok || response.status === 401 ? "delivered" : "retry";
-  } catch {
-    return "retry";
-  } finally {
-    clearTimeout(timer);
-  }
+  return (
+    (await requestAsSession(record, path, "{}", (response) =>
+      response.ok || response.status === 401 ? ("delivered" as const) : ("retry" as const),
+    )) ?? "retry"
+  );
 }
+
+/** A parked read must never recover, expire or populate the active session. */
+export function readSessionInbox(record: SessionRequest, spaceId: string) {
+  return requestAsSession(
+    {
+      ...record,
+      headers: { ...record.headers, ...(spaceId ? { "x-rakazo-space-id": spaceId } : {}) },
+    },
+    "/rpc/spaces/list",
+    JSON.stringify({ json: { inbox: true } }),
+    async (response, signal) => {
+      if (!response.ok) return null;
+      const result = await readBoundedJsonResponse<{ json: unknown }>(
+        response,
+        MAX_RPC_RESPONSE_BYTES,
+        signal,
+      );
+      return SpaceNavigationSchema.parse(result.json).current;
+    },
+  );
+}
+
 /**
  * Delivers a record once at a time: callers share the attempt in flight for the same session
  * (server base, token), so the revocation is never sent twice; unrelated records deliver
