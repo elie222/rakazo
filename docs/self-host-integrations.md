@@ -440,8 +440,10 @@ settings so other workspaces can install it. Enable Slack Events API delivery to
 message/history, channel/user lookup, file read and write, and reaction-write scopes it uses;
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
-Replies post as the Slack app's bot user, so every Rakazo bot answering in a workspace shows
-that one name and icon. Change the name in the app manifest
+Each Rakazo bot's replies show that bot's name, which needs the `chat:write.customize` scope. A
+workspace connected before Rakazo asked for it shows the Slack app's name until you add the scope
+to the app and connect the workspace again. The icon, files and Rakazo's own notices always show
+as the Slack app. Change the app's name in the app manifest
 (`features.bot_user.display_name`); editing it under App Home does not change what Slack shows.
 The bot's @handle is set when the app is first installed in a workspace and does not follow
 later name changes.
@@ -475,6 +477,7 @@ a single workspace. Its bot token needs the `files:write` scope to post files bo
 to their replies; without it, the reply's text still posts and the thread says the file
 could not be sent. OAuth mode takes precedence when configured; existing static
 Slack identities/conversations must be relinked before using workspace installs.
+Add `chat:write.customize` too for replies to show each bot's name.
 `TEAM_CHAT_BOT_ID` only selects a channel bot for the static configuration. It does
 not override workspace installations or personal DMs. Slack tools authorized from
 the Integrations screen are a separate connection from this messaging surface.

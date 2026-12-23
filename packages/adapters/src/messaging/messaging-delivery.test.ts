@@ -305,6 +305,7 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
       thread: {
         userId: world.threads.find((thread) => thread.id === message.threadId)!.userId,
         spaceId: "ws-1",
+        externalConversation: { botId: "bot-1" },
       },
       replyTo: replyTo ? { id: replyTo.id, runId: replyTo.runId, blocks: replyTo.blocks } : null,
     };
@@ -2309,6 +2310,40 @@ describe("deliverRun for team chat", () => {
     ]);
     expect(t.world.externalMessages[0]!.status).toBe("delivered");
     expect(sendJobs(t)).toEqual([]);
+  });
+
+  it("posts as the bot that wrote the message, else the conversation's, and never a group post", async () => {
+    const t = setup();
+    t.messaging.platforms = () =>
+      PLATFORMS.map((platform) => ({
+        ...platform,
+        capabilities: { ...platform.capabilities, senderIdentity: true },
+      }));
+    addRun(t.world, { replies: [text("m-1", "Done.")] });
+    Object.assign(t.world.messages.at(-1)!, { botId: "bot-2" });
+    const lane = threadLane(teamThread);
+    await t.delivery.record(lane, [
+      { ...post(teamThread, "Done."), kind: "team", sourceMessageId: "m-1" },
+      { ...post(teamThread, "Could not finish."), kind: "team", sourceMessageId: "src-run-1" },
+      { ...post(teamThread, "Alice's agent: Done."), sourceMessageId: "m-1" },
+    ]);
+    await t.delivery.record(dm, [
+      {
+        idempotencyKey: "msg:m-1",
+        kind: "dm",
+        identityId: "mi-1",
+        body: "Hi",
+        sourceMessageId: "m-1",
+      },
+      { idempotencyKey: "linked", kind: "dm", identityId: "mi-1", body: "Linked." },
+    ]);
+    expect(t.sendToThread.mock.calls.map(([request]) => request.sender?.name)).toEqual([
+      "Helper",
+      "Assistant",
+      undefined,
+      "Helper",
+      undefined,
+    ]);
   });
 
   it.each([false, true])(

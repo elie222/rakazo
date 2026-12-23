@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type * as SlackAdapterModule from "@chat-adapter/slack";
 import type { AdapterContext, MessagingInboundMessage } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { getLogger } from "@rakazo/logging";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
@@ -15,6 +16,8 @@ const slack = vi.hoisted(() => ({
   requests: [] as SlackRequest[],
   reactionResult: { ok: true } as Record<string, unknown>,
   postMessageResponse: null as SlackResponse | null,
+  /** Whether a post that carries a sender's name is refused for lack of its scope. */
+  refuseSender: false,
   /** A method's answer for one test, in place of its usual one. */
   results: {} as Record<string, Record<string, unknown>>,
 }));
@@ -32,7 +35,9 @@ const slackResults: Record<string, () => Record<string, unknown>> = {
   "chat.delete": () => ({ ok: true }),
 };
 
-function slackResponse(method: string): SlackResponse {
+function slackResponse(method: string, params: Record<string, string>): SlackResponse {
+  if (slack.refuseSender && params.username)
+    return { status: 200, headers: {}, data: { ok: false, error: "missing_scope" } };
   if (method === "chat.postMessage" && slack.postMessageResponse) return slack.postMessageResponse;
   return {
     status: 200,
@@ -54,12 +59,10 @@ vi.mock("@chat-adapter/slack", async (importOriginal) => {
           ...config?.webClientOptions,
           adapter: async (request) => {
             const method = (request.url ?? "").replace("https://slack.com/api/", "");
-            slack.requests.push({
-              method,
-              params: Object.fromEntries(new URLSearchParams(String(request.data ?? ""))),
-            });
+            const params = Object.fromEntries(new URLSearchParams(String(request.data ?? "")));
+            slack.requests.push({ method, params });
             return {
-              ...slackResponse(method),
+              ...slackResponse(method, params),
               statusText: "",
               config: request,
               request: { path: `/api/${method}` },
@@ -430,6 +433,55 @@ describe("Slack thread broadcasts, links and deletes", () => {
           }),
         },
       ]);
+    }));
+
+  const sender = { name: "Renewals Bot", avatarUrl: "https://cdn.example.test/bot.png" };
+  const reply = { threadId: "slack:CTEST:1700000000.000001", body: "hi", sender };
+
+  it("posts as the sender, ignoring a picture that is not https", () =>
+    withSurface(async (surface) => {
+      await surface.sendToThread({ ...reply, broadcastToChannel: true }, context);
+      await surface.sendToThread(
+        { ...reply, sender: { ...sender, avatarUrl: "http://cdn.example.test/bot.png" } },
+        context,
+      );
+      const posts = requests("chat.postMessage").map((request) => request.params);
+      expect(posts).toEqual([
+        expect.objectContaining({
+          username: "Renewals Bot",
+          icon_url: sender.avatarUrl,
+          reply_broadcast: "true",
+        }),
+        expect.objectContaining({ username: "Renewals Bot" }),
+      ]);
+      expect(posts[1]).not.toHaveProperty("icon_url");
+    }));
+
+  it("posts without the sender where its scope is missing, warning once, until it is granted", () =>
+    withSurface(async (surface) => {
+      const warn = vi.spyOn(getLogger(), "warn").mockImplementation(() => undefined);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        slack.refuseSender = true;
+        const sent = { handle: "1700000000.000002" };
+        await expect(surface.sendToThread(reply, context)).resolves.toEqual(sent);
+        await expect(surface.sendToThread(reply, context)).resolves.toEqual(sent);
+        vi.setSystemTime(Date.now() + 60 * 60_000);
+        await surface.sendToThread(reply, context);
+        slack.refuseSender = false;
+        vi.setSystemTime(Date.now() + 60 * 60_000);
+        await surface.sendToThread(reply, context);
+        const { name } = sender;
+        expect(requests("chat.postMessage").map((request) => request.params.username)).toEqual(
+          // Refused then plain, plain, refused then plain an hour on, then accepted.
+          [name, undefined, undefined, name, undefined, name],
+        );
+        expect(warn).toHaveBeenCalledTimes(1);
+      } finally {
+        slack.refuseSender = false;
+        vi.useRealTimers();
+        warn.mockRestore();
+      }
     }));
 
   it("resolves mentions and emoji in a broadcast as in any reply, and shares only that post", () =>

@@ -20,6 +20,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { isLinkedChat } from "../threads/linked-chat-thread.js";
 import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
+import { messageSender } from "./message-sender.js";
 import {
   applyMessagingOutboundStatus,
   lockDeliveryHandle,
@@ -750,6 +751,7 @@ export class MessagingOutboundQueue {
           body: row.body,
           idempotencyKey: row.idempotencyKey,
           ...(attachment ? { attachment } : {}),
+          ...(await messageSender(this.deps.prisma, row, platform)),
         },
         context,
       );
@@ -793,7 +795,8 @@ export class MessagingOutboundQueue {
     // A reply a deactivated person's bot queued for a group is not posted after all.
     if (group && source && (await accountDeactivated(this.deps.prisma, source.thread.userId)))
       return { kind: "failed" };
-    const markdown = file ? (await this.resolvePlatform(provider))?.outbound?.markdown : undefined;
+    const platform = await this.resolvePlatform(provider);
+    const markdown = platform?.outbound?.markdown;
     const attachment = file ? source && (await attach(source.thread.spaceId, markdown)) : undefined;
     if (attachment === null) return { kind: "failed" };
     const sent = await this.deps.messaging.sendToThread(
@@ -802,6 +805,7 @@ export class MessagingOutboundQueue {
         body: row.body,
         idempotencyKey: row.idempotencyKey,
         ...(attachment ? { attachment } : {}),
+        ...(await messageSender(this.deps.prisma, row, platform)),
       },
       context,
     );
