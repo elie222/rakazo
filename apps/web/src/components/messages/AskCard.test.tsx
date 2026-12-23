@@ -1058,6 +1058,7 @@ it("lets the user submit a custom answer via Something else", async () => {
   const otherButton = button("CSomething else");
   expect(otherButton).toBeDefined();
   await act(async () => otherButton!.click());
+  await act(() => vi.dynamicImportSettled());
 
   const input = container.querySelector<HTMLInputElement>('input[aria-label="Something else"]');
   expect(input).not.toBeNull();
@@ -1110,6 +1111,7 @@ it("completes a bot in a custom answer before Enter submits the answer", async (
     ),
   );
   await act(async () => button("CSomething else")!.click());
+  await act(() => vi.dynamicImportSettled());
   const input = container.querySelector<HTMLInputElement>("input")!;
   const press = async (key: string, keyCode = 0) =>
     act(async () => {
