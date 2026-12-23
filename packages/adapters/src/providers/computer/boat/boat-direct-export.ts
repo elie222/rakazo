@@ -38,8 +38,8 @@ export function directMetadata(output: string, expected: string) {
 }
 
 /** Checks a base64 path the computer reported before anything uses it. */
-export function decodeGuestPath(encoded: string) {
-  const guestPath = new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(
+export function decodeGuestPath(encoded: string, exact = true) {
+  const guestPath = new TextDecoder("utf8", { fatal: exact, ignoreBOM: true }).decode(
     Buffer.from(encoded, "base64"),
   );
   const path = normalizeWorkspacePath(guestPath);
