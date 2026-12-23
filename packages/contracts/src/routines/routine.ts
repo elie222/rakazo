@@ -249,15 +249,25 @@ export const CreateRoutineInput = z
         path: ["watch"],
       });
     }
-    if (value.subscriptions === undefined) {
-      const filterIssue = routineEventFiltersIssue(value.eventFilters, value);
-      if (filterIssue) {
-        ctx.addIssue({
-          code: "custom",
-          message: filterIssue.message,
-          path: ["eventFilters", filterIssue.trigger],
-        });
-      }
+    const filterIssue =
+      value.subscriptions === undefined
+        ? routineEventFiltersIssue(value.eventFilters, value)
+        : routineEventFiltersIssue(
+            value.eventFilters.watch ? { watch: value.eventFilters.watch } : {},
+            {
+              webhookEnabled: false,
+              githubEnabled: false,
+              messageProvider: null,
+              emailSenders: null,
+              watch: value.watch,
+            },
+          );
+    if (filterIssue) {
+      ctx.addIssue({
+        code: "custom",
+        message: filterIssue.message,
+        path: ["eventFilters", filterIssue.trigger],
+      });
     }
   });
 export type CreateRoutineInput = z.infer<typeof CreateRoutineInput>;

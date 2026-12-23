@@ -39,6 +39,7 @@ import {
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
   routineEventFiltersIssue,
+  routineWatchNarrowable,
   subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import {
@@ -422,13 +423,17 @@ export function routinesRoutes(ctx: RouterContext) {
         const active = input.active ?? existing.active;
         const crons = input.crons ?? existing.crons;
         const timezone = input.timezone ?? existing.timezone;
+        const previousWatch = parseRoutineWatch(existing.watch);
+        const watch = input.watch === undefined ? previousWatch : input.watch;
+        const preservedWatchFilter =
+          input.eventFilters !== undefined
+            ? input.eventFilters.watch
+            : input.watch === undefined || routineWatchNarrowable(watch)
+              ? RoutineEventFiltersSchema.safeParse(existing.eventFilters).data?.watch
+              : undefined;
         const fromSubscriptions =
           input.subscriptions !== undefined
-            ? legacyRoutineFromSubscriptions(
-                input.subscriptions,
-                input.eventFilters?.watch ??
-                  RoutineEventFiltersSchema.safeParse(existing.eventFilters).data?.watch,
-              )
+            ? legacyRoutineFromSubscriptions(input.subscriptions, preservedWatchFilter)
             : undefined;
         const webhookEnabled =
           fromSubscriptions?.webhookEnabled ?? input.webhookEnabled ?? existing.webhookEnabled;
@@ -461,8 +466,6 @@ export function routinesRoutes(ctx: RouterContext) {
         if (emailSenders && emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
-        const previousWatch = parseRoutineWatch(existing.watch);
-        const watch = input.watch === undefined ? previousWatch : input.watch;
         const triggers = {
           webhookEnabled,
           githubEnabled,

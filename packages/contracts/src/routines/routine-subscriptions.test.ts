@@ -54,4 +54,27 @@ describe("routine subscriptions", () => {
     });
     expect(parsed.success).toBe(true);
   });
+
+  it("ignores overridden legacy trigger flags when subscriptions is empty and still validates watch filters", () => {
+    expect(
+      CreateRoutineInput.safeParse({
+        botId: "bot-1",
+        name: "No effective trigger",
+        prompt: "Never runs",
+        webhookEnabled: true,
+        subscriptions: [],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateRoutineInput.safeParse({
+        botId: "bot-1",
+        name: "Invalid watch filter",
+        prompt: "Watch page",
+        subscriptions: [],
+        watch: { kind: "http", url: "https://example.com/status" },
+        eventFilters: { watch: { where: { status: ["down"] } } },
+      }).success,
+    ).toBe(false);
+  });
 });

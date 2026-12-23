@@ -284,13 +284,14 @@ export function hasRoutineTriggers(input: {
   emailSenders?: string | null;
   watch?: unknown;
 }): boolean {
-  return (
-    input.crons.length > 0 ||
-    hasRoutineSubscriptions(input.subscriptions) ||
-    Boolean(input.webhookEnabled) ||
-    Boolean(input.githubEnabled) ||
-    Boolean(input.messageProvider) ||
-    Boolean(input.emailSenders) ||
-    input.watch != null
-  );
+  const hasEvents =
+    input.subscriptions !== undefined
+      ? hasRoutineSubscriptions(input.subscriptions)
+      : Boolean(
+          input.webhookEnabled ||
+            input.githubEnabled ||
+            input.messageProvider ||
+            input.emailSenders,
+        );
+  return input.crons.length > 0 || hasEvents || input.watch != null;
 }
