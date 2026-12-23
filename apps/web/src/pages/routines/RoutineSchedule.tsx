@@ -62,7 +62,8 @@ export function RoutineSchedule({
         label:
           i18n.locale === "ru"
             ? russianIntervalUnit(value.n, unit)
-            : value.n === 1
+            : // Polish needs the accusative here, which the singular labels do not hold.
+              value.n === 1 && i18n.locale !== "pl"
               ? cronUnitLabelSingular(unit)
               : cronUnitLabel(unit),
       }))}
