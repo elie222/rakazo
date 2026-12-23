@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { OwnerComputerRefusal } from "@rakazo/adapters";
 import {
+  advisoryLock,
   botsWithEventRoutines,
   firstWatchCheck,
   listAgentSkillRecords,
@@ -30,6 +31,7 @@ import {
   promptInvokesSkill,
   routineScheduleDelayed,
   routineSkillSnapshot,
+  WORKING_RUN_STATUSES,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -427,6 +429,43 @@ export async function findRoutineTestRun(
     },
     select: testRunSelect,
   });
+}
+
+/**
+ * The run this person's earlier Run now is still working on, so pressing again returns it. Edited
+ * instructions or another model set on the routine itself make it a new run. The lock makes
+ * presses at once wait their turn.
+ */
+export async function findWorkingTestRun(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  target: Awaited<ReturnType<typeof routineTestTarget>>,
+  prompt: string,
+) {
+  const { routine, threadId } = target;
+  await advisoryLock(tx, "routine-run-now", `${routine.id}:${actor.userId}`);
+  const { modelProvider, modelId, ...pin } = routineRunModelPin(routine);
+  const runs = await tx.run.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      routineId: routine.id,
+      threadId,
+      status: { in: [...WORKING_RUN_STATUSES] },
+      modelPinned: false,
+      ...pin,
+      // A backup model that takes over replaces the run's model, but the routine stays unedited.
+      ...(pin.modelPinned && {
+        OR: [{ modelProvider, modelId }, { createdAt: { gte: routine.updatedAt } }],
+      }),
+      // Only a run started by hand saves this; a scheduled one never stands in for a press.
+      task: { routinePromptSnapshot: true },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { ...testRunSelect, task: { select: { prompt: true } } },
+  });
+  // Prompts are encrypted at rest, so they can only be compared once read.
+  return runs.find((run) => run.task.prompt === prompt);
 }
 
 /** Resolve both kinds of skills before computing a Page revision or queuing a manual run. */
