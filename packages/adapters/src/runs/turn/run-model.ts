@@ -495,7 +495,9 @@ async function resolveModelKeyMaterial(
         resolved.secret.kind === "oauth"
       ) {
         liveCodex = await codexLiveModel(deps.codexCatalog, userId, resolved.secret, modelId, {
-          waitMs: CODEX_LIVE_RUN_WAIT_MS,
+          // Static authorization succeeded. Use cached capability hints and warm a
+          // cold account in the background. Only the auth gate above needs a live answer.
+          waitMs: 0,
         });
       }
       assertCompatibleModelEnabled(credential, resolved.secret, modelId);

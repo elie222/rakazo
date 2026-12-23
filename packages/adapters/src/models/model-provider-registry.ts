@@ -259,6 +259,7 @@ export const modelProviders = {
     inlineMedia: (id, api) =>
       api === "google-generative-ai" &&
       [
+        "gemini-helium",
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
         "gemini-3.7-flash",

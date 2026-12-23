@@ -60,6 +60,26 @@ function fixture(initial: Effect[] = []) {
   } as unknown as Parameters<typeof recordEffect>[0];
   return { deps, create, append, stored, findMany };
 }
+it("checks the current key but skips legacy probes on first-lease chats", async () => {
+  const f = fixture();
+  const call = () =>
+    recordEffect(
+      f.deps,
+      run("new"),
+      "write_fixture",
+      "current",
+      {},
+      "old",
+      new Set(),
+      undefined,
+      true,
+    );
+  expect((await call()).duplicate).toBe(false);
+  expect((await call()).duplicate).toBe(true);
+  expect(f.create).toHaveBeenCalledOnce();
+  expect(f.deps.prisma.externalEffect.findUnique).toHaveBeenCalledTimes(2);
+  expect(f.findMany).not.toHaveBeenCalled();
+});
 const run = (id: string, spaceId = "space-a") => ({
   id,
   spaceId,

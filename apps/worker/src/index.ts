@@ -2,7 +2,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { JobPublisher, JobQueueOrder, JobWorkerHost } from "@rakazo/adapter-kit";
 import { liveModelCatalogEnabled, unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
-import { stopOnShutdownSignals } from "@rakazo/core/node/shutdown-signals";
+import {
+  STOP_WITH_COMPUTERS_SIGNAL,
+  stopOnShutdownSignals,
+} from "@rakazo/core/node/shutdown-signals";
 import { startWorkerHealth, watchWorkerMemory } from "./health.js";
 
 loadRootEnv();
@@ -57,6 +60,7 @@ import {
   sandboxProviderOptionsFromEnv,
   shutdownPiTelemetry,
   startServerFoundation,
+  stopRunningComputers,
   UserDevices,
   userDeviceForwardSecret,
   withHostComputerScreen,
@@ -307,14 +311,22 @@ async function main() {
   let stopHealth: (() => Promise<void>) | undefined;
   let stopping = false;
   let stopped: Promise<void> | undefined;
+  let stopComputers = false;
   const stop = () =>
     (stopped ??= (async () => {
       stopping = true;
       shutdown.abort();
       try {
         await stopHealth?.();
-        await reconciler.stop();
-        await jobHost.stop();
+        const drained = reconciler.stop().then(() => jobHost.stop());
+        if (stopComputers) {
+          // A stuck or failed job must not cost the computers their save.
+          await Promise.race([bestEffort("drain jobs", drained), abortableDelay(60_000)]);
+          await bestEffort(
+            "stop running computers",
+            stopRunningComputers({ prisma, sandbox, home, jobs, events }),
+          );
+        } else await drained;
         await email?.drain?.();
         await accountEmail?.drain?.();
         await closeServerFoundation(foundation, { jobs, connectors });
@@ -336,7 +348,7 @@ async function main() {
   };
   // Exit rather than wait on a hung job that was handed back, which another worker now retries.
   // process.exitCode keeps a crash that arrives while draining from exiting as a clean stop.
-  stopOnShutdownSignals(() =>
+  const stopForShutdown = () =>
     stop().then(
       () => process.exit(),
       async (error) => {
@@ -344,8 +356,15 @@ async function main() {
         await logger.flush({ timeoutMs: 2_000 });
         process.exit(1);
       },
-    ),
-  );
+    );
+  stopOnShutdownSignals(stopForShutdown);
+  // The desktop stack quits the worker with this signal so it also saves and stops its computers.
+  process.on(STOP_WITH_COMPUTERS_SIGNAL, () => {
+    stopComputers = true;
+    // Bot turns hand themselves back now and resume on the next launch.
+    runDrain.end();
+    void stopForShutdown();
+  });
   // graphile-worker fires completeJob()/failJobs() without awaiting them. When the
   // database is unavailable (53300, a saturated pool's checkout timeout, read-only
   // during a failover) that rejection is unhandled. Exiting on 53300 is a crash loop:

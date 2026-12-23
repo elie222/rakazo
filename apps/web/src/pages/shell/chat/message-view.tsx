@@ -4,6 +4,7 @@ import { useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
+  CardAnswer,
   ComputerReleaseReason,
   LoginFieldInput,
   MessageBlock,
@@ -80,6 +81,7 @@ import { MessageImageRow } from "./image-gallery";
 import {
   AppConnectCard,
   ArtifactImage,
+  BotMention,
   ChartBlockView,
   ChoiceCard,
   McpApprovalCard,
@@ -162,7 +164,7 @@ export const MessageView = memo(function MessageView({
   isPageSuperseded?: (messageId: string, block: PageBlock) => boolean;
   onAnswer: (
     message: ThreadMessage,
-    text: string,
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,

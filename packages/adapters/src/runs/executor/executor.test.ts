@@ -1657,6 +1657,7 @@ describe("run notification preference", () => {
             color: true,
             avatarSet: true,
             notifyOnFinish: true,
+            conversationMode: true,
             userId: true,
             access: true,
           },
@@ -3220,10 +3221,13 @@ describe("createRunExecutor", () => {
     const prisma = {
       user: { findUnique: findUser },
       space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
-      spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
+      spaceMember: {
+        findUnique: vi.fn().mockResolvedValueOnce(null).mockResolvedValue({ id: "member-1" }),
+      },
       run: {
         findUnique: vi.fn(async () => ({
           id: "run-1",
+          trigger: "user",
           botId: "bot-1",
           threadId: "thread-1",
           userId: "user-1",

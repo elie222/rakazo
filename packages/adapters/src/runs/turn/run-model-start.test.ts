@@ -98,3 +98,25 @@ it("leaves out a backup whose provider the member declined in the Space", async 
   const backups = await runModelBackups(deps, run, {}, false, vi.fn()).load();
   expect(backups.map((choice) => choice.modelId)).toEqual(["fixture-kept"]);
 });
+
+it("uses the turn's backup snapshot and still checks the member's declined providers", async () => {
+  const declined = aiRecipient({ provider: "openai", use: "model" })!;
+  const read = vi.fn();
+  const deps = {
+    prisma: {
+      spaceSettingOverride: { findUnique: read },
+      aiDataDecline: { findMany: async () => [{ recipientKey: declined.key }] },
+      userModelPreference: { findMany: async () => [] },
+      userModelCredential: { findMany: async () => [] },
+    },
+    billingEnabled: false,
+  } as unknown as ExecutorDeps;
+  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
+  const kept = { provider: "google", modelId: "fixture-kept" };
+  const choices = runModelBackups(deps, run, {}, false, vi.fn(), false, {
+    primary: { provider: "anthropic", modelId: "fixture-primary" },
+    backups: [{ provider: "openai", modelId: "fixture-declined" }, kept],
+  });
+  expect(await choices.load()).toEqual([kept]);
+  expect(read).not.toHaveBeenCalled();
+});

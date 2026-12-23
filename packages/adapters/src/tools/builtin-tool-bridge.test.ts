@@ -111,14 +111,14 @@ describe("built-in tool bridge", () => {
         }),
       );
     const { listed, deferred } = tools(true, "request");
-    for (const name of ["message_bot", "message_user"]) {
-      expect(listed.some((tool) => tool.name === name)).toBe(false);
-      expect((await find(deferred, { names: [name] })).tools.map((tool) => tool.name)).toEqual([
-        name,
-      ]);
-      for (const other of [tools(false, "request"), tools(true, "status")]) {
-        expect(other.listed.some((tool) => tool.name === name)).toBe(true);
-      }
+    expect(listed.some((tool) => tool.name === "message_bot")).toBe(false);
+    expect(
+      (await find(deferred, { names: ["message_bot"] })).tools.map((tool) => tool.name),
+    ).toEqual(["message_bot"]);
+    expect(listed.some((tool) => tool.name === "message_user")).toBe(true);
+    for (const other of [tools(false, "request"), tools(true, "status")]) {
+      expect(other.listed.some((tool) => tool.name === "message_bot")).toBe(true);
+      expect(other.listed.some((tool) => tool.name === "message_user")).toBe(true);
     }
   });
 

@@ -29,6 +29,12 @@ export interface UnreferencedMachine {
 // biome-ignore lint/suspicious/noConfusingVoidType: providers that complete teardown return Promise<void>.
 export type SandboxStopResult = void | "paused";
 
+export type SandboxStopOptions = {
+  discardUnsaved?: boolean;
+  /** The workspace was not saved: a provider that removes stopped computers keeps this one. */
+  keepUnsaved?: boolean;
+};
+
 export type SandboxDestroyOptions = {
   discardUnsaved?: boolean;
   /** Keep the computer's reference if the provider refuses removal. */

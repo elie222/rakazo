@@ -46,8 +46,26 @@ export async function claimSteering(
   prisma: PrismaClient,
   input: ClaimSteeringInput,
 ): Promise<ClaimedSteeringMessage[]> {
-  // Runs claim before every model turn, so a briefly saturated pool must not fail the run.
-  return withTransactionRetry(() => claimSteeringOnce(prisma, input));
+  // A committed message addressed to this run or waiting for a run is the only
+  // reason to enter the locking transaction. Concurrent sends after this snapshot
+  // stay pending for the next steering check or continuation. Never claim from
+  // this broad probe — the transaction checks the lease, sender and channel.
+  return withTransactionRetry(async () => {
+    if (
+      prisma.steeringMessage &&
+      !(await prisma.steeringMessage.findFirst({
+        where: {
+          botId: input.botId,
+          OR: [{ runId: null }, { runId: input.runId }],
+          id: input.seenIds.length ? { notIn: input.seenIds } : undefined,
+        },
+        select: { id: true },
+      }))
+    )
+      return [];
+    // Runs claim before every model turn, so a briefly saturated pool must not fail the run.
+    return claimSteeringOnce(prisma, input);
+  });
 }
 
 async function claimSteeringOnce(
