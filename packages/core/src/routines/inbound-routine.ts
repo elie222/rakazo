@@ -199,7 +199,7 @@ export function routinesMatchingSubscription<
   T extends { subscriptions: readonly RoutineSubscription[] },
 >(
   routines: Iterable<T>,
-  kind: RoutineSubscriptionKind,
+  kind: Exclude<RoutineSubscriptionKind, "event">,
   event: RoutineEvent,
   max = Number.POSITIVE_INFINITY,
 ): T[] {
@@ -212,6 +212,26 @@ export function routinesMatchingSubscription<
     );
     if (matched) started.push(routine);
     if (started.length >= max) break;
+  }
+  return started;
+}
+
+/**
+ * The routines whose canonical `subscriptions` match a published Space event topic and payload.
+ */
+export function routinesMatchingSpaceEvent<
+  T extends { subscriptions: readonly RoutineSubscription[] },
+>(routines: Iterable<T>, topic: string, event: RoutineEvent): T[] {
+  const passes = eventReader(event);
+  const started: T[] = [];
+  for (const routine of routines) {
+    const matched = routine.subscriptions.some(
+      (sub) =>
+        sub.kind === "event" &&
+        sub.topic === topic &&
+        passes({ contains: sub.contains, where: sub.where }),
+    );
+    if (matched) started.push(routine);
   }
   return started;
 }

@@ -412,6 +412,9 @@ export function selectBuiltinToolsForRun(options: {
       // Alone in its Space a bot has nobody to message. A bot it creates gets its first task
       // from spawn_bot, and its reply starts a run that offers message_bot.
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
+      // Space events can always be published (even with no teammates or subscribers yet), except
+      // inside inbound webhook/event runs to prevent recursive event chains.
+      (options.trigger !== "webhook" || tool.name !== "emit_event") &&
       (options.hasGroups === true || tool.name !== "post_to_group") &&
       // Outside a group a handoff names one of the bot's groups, so it needs a group the bot is in
       // or can create.

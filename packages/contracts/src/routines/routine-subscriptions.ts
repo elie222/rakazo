@@ -94,7 +94,16 @@ export type RoutineEventFilters = z.infer<typeof RoutineEventFiltersSchema>;
 /** Maximum number of event subscriptions a single routine can carry. */
 const ROUTINE_SUBSCRIPTIONS_MAX = 20;
 
-const ROUTINE_SUBSCRIPTION_KINDS = ["webhook", "git", "email", "chat"] as const;
+const SPACE_EVENT_TOPIC_MAX_LENGTH = 100;
+export const SPACE_EVENT_MAX_BYTES = 64 * 1024;
+export const SpaceEventTopicSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SPACE_EVENT_TOPIC_MAX_LENGTH)
+  .regex(/^[a-z0-9][a-z0-9._-]*$/, "Use lowercase letters, numbers, dots, hyphens, or underscores");
+
+const ROUTINE_SUBSCRIPTION_KINDS = ["webhook", "git", "email", "chat", "event"] as const;
 export type RoutineSubscriptionKind = (typeof ROUTINE_SUBSCRIPTION_KINDS)[number];
 
 const MessageProviderSchema = z
@@ -108,7 +117,7 @@ const SubscriptionWhere = RoutineEventWhereSchema.refine(
   (where) => Object.keys(where).length > 0,
 ).optional();
 
-function whereFieldsFor(kind: RoutineSubscriptionKind) {
+function whereFieldsFor(kind: Exclude<RoutineSubscriptionKind, "event">) {
   const named = ROUTINE_EVENT_FIELDS[kind];
   if (!named) return SubscriptionWhere;
   return SubscriptionWhere.superRefine((where, ctx) => {
@@ -148,6 +157,12 @@ const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
     contains: SubscriptionContains,
     where: whereFieldsFor("chat"),
   }),
+  z.object({
+    kind: z.literal("event"),
+    topic: SpaceEventTopicSchema,
+    contains: SubscriptionContains,
+    where: SubscriptionWhere,
+  }),
 ]);
 export type RoutineSubscription = z.infer<typeof RoutineSubscriptionSchema>;
 
@@ -155,17 +170,29 @@ export const RoutineSubscriptionsSchema = z
   .array(RoutineSubscriptionSchema)
   .max(ROUTINE_SUBSCRIPTIONS_MAX)
   .superRefine((subscriptions, ctx) => {
-    const seen = new Set<RoutineSubscriptionKind>();
+    const seenKinds = new Set<RoutineSubscriptionKind>();
+    const seenTopics = new Set<string>();
     for (let i = 0; i < subscriptions.length; i++) {
       const sub = subscriptions[i]!;
-      if (seen.has(sub.kind)) {
+      if (sub.kind === "event") {
+        if (seenTopics.has(sub.topic)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Duplicate event subscription for topic "${sub.topic}"`,
+            path: [i, "topic"],
+          });
+        }
+        seenTopics.add(sub.topic);
+        continue;
+      }
+      if (seenKinds.has(sub.kind)) {
         ctx.addIssue({
           code: "custom",
           message: `A routine can have at most one ${sub.kind} subscription`,
           path: [i, "kind"],
         });
       }
-      seen.add(sub.kind);
+      seenKinds.add(sub.kind);
     }
   });
 
@@ -256,6 +283,9 @@ export function legacyRoutineFromSubscriptions(
         messageProvider = sub.provider;
         if (hasFilter) eventFilters.chat = filter;
         break;
+      case "event":
+        // Space events have no legacy column representation.
+        break;
     }
   }
   if (
@@ -266,6 +296,27 @@ export function legacyRoutineFromSubscriptions(
   }
 
   return { webhookEnabled, githubEnabled, messageProvider, emailSenders, eventFilters };
+}
+
+export function hasSpaceEventSubscriptions(
+  subscriptions: readonly RoutineSubscription[] | null | undefined,
+): boolean {
+  return Boolean(subscriptions?.some((sub) => sub.kind === "event"));
+}
+
+/**
+ * Merge persisted Space event subscriptions with legacy-column-derived subscriptions so rolling
+ * deploys stay consistent with older writers while preserving `kind: "event"` entries.
+ * compat-shim(after v0.41.0)
+ */
+export function mergeSubscriptionsWithLegacy(
+  storedSubscriptions: readonly RoutineSubscription[],
+  legacy: Parameters<typeof subscriptionsFromLegacyRoutine>[0],
+): RoutineSubscription[] {
+  return [
+    ...subscriptionsFromLegacyRoutine(legacy),
+    ...storedSubscriptions.filter((sub) => sub.kind === "event"),
+  ];
 }
 
 function hasRoutineSubscriptions(

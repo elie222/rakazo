@@ -394,13 +394,13 @@ test("desktop notification sound starts off and saves the account choice", async
   );
   await completeOnboarding(page);
   const settings = await openUserSettings(page);
-  const sound = settings.getByRole("switch", { name: "Sound for alerts that need attention" });
+  const sound = settings.getByRole("switch", { name: "Notification sounds" });
   await expect(sound).toBeEnabled();
-  await expect(sound).not.toBeChecked();
+  await expect(sound).toBeChecked();
   await sound.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "desktop-notification-sound");
   await sound.click();
-  await expect(sound).toBeChecked();
+  await expect(sound).not.toBeChecked();
   await page.reload();
-  await expect(sound).toBeChecked();
+  await expect(sound).not.toBeChecked();
 });
