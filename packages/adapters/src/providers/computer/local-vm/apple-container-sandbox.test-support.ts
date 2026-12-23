@@ -83,6 +83,11 @@ if (command === "exec") {
   } else if (command === "ls") {
     process.stdout.write(JSON.stringify(Object.values(state.vms)));
   } else if (command === "rm") {
+    if (state.rmError) { process.stderr.write(state.rmError); process.exit(1); }
+    if (!state.vms[argv[2]]) {
+      process.stderr.write('Error: notFound: "container with ID ' + argv[2] + ' not found"');
+      process.exit(1);
+    }
     delete state.vms[argv[2]];
     save();
   }
@@ -96,6 +101,8 @@ interface FakeContainerOptions {
   homeMode?: "0700" | "0755";
   /** Stderr a uid 0 exec writes before its program starts, then exits 13. */
   rootStartError?: string;
+  /** Stderr `rm` writes before exiting 1, leaving the VM in place. */
+  rmError?: string;
 }
 
 export function removeFakeClis() {
@@ -132,6 +139,7 @@ export function fakeCli(
       nftMissing,
       homeMode: options.homeMode,
       rootStartError: options.rootStartError,
+      rmError: options.rmError,
       files: Object.fromEntries(
         Object.entries(files).map(([name, content]) => [
           name,

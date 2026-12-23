@@ -511,6 +511,29 @@ write();
     });
   });
 
+  it.each(["stop", "destroy"] as const)(
+    "rejects when rm fails and the VM is still there (%s)",
+    async (action) => {
+      const fake = fakeCli(
+        { "rakazo-1": { botId: "bot-a" } },
+        false,
+        {},
+        { rmError: "Error: failed to remove VM" },
+      );
+      await expect(fake.provider[action](ref("rakazo-1"))).rejects.toThrow(
+        "container rm failed: Error: failed to remove VM",
+      );
+      expect(Object.keys(fake.vms())).toEqual(["rakazo-1"]);
+      expect(fake.calls().map((call) => call.argv.join(" "))).toContain("network rm rakazo-1");
+    },
+  );
+
+  it("stops a VM that is already gone", async () => {
+    const fake = fakeCli();
+    await expect(fake.provider.stop(ref("rakazo-1"))).resolves.toBeUndefined();
+    expect(fake.calls().map((call) => call.argv.join(" "))).toContain("network rm rakazo-1");
+  });
+
   it("removes the VM and its network when stopped", async () => {
     const fake = fakeCli({ "rakazo-1": { botId: "bot-a" } });
     await fake.provider.stop(ref("rakazo-1"));
