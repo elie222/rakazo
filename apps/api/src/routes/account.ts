@@ -64,6 +64,8 @@ import { getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
 import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
 import { submitFeedback } from "../account/feedback.js";
+import type { SpecialSpaceChange } from "../account/space-change-filter.js";
+import { hearsSpaceChange } from "../account/space-change-filter.js";
 import { analyticsRoutes } from "../analytics/analytics-routes.js";
 import {
   createAccessGrant,
@@ -545,15 +547,7 @@ export function accountRoutes(ctx: RouterContext) {
         const { spaceId, userId } = context.actor;
         const spaceChanges = async function* (
           signal: AbortSignal,
-          special?:
-            | "meetingCalendar"
-            | "nativeCalendar"
-            | "deviceWork"
-            | "pages"
-            | "deploymentModel"
-            | "preferences"
-            | "integrationInventory"
-            | "vault",
+          special?: SpecialSpaceChange,
         ): AsyncGenerator<{ spaceChange: SpaceChangeKind }> {
           if (!followSpaceChanges) return;
           let scope = spaceId;
@@ -581,29 +575,7 @@ export function accountRoutes(ctx: RouterContext) {
           // failure costs one reconnect every half minute rather than a tight loop.
           try {
             for await (const spaceChange of followSpaceChanges(scope, signal)) {
-              if (spaceChange === "localResources" && !deps.env?.desktopHostChoiceEnabled) continue;
-              if (
-                special
-                  ? spaceChange === special ||
-                    (special === "preferences" && spaceChange === "memory") ||
-                    (special === "deploymentModel" &&
-                      (spaceChange === "botTemplates" ||
-                        spaceChange === "localResources" ||
-                        (spaceChange === "computerUpdates" &&
-                          context.desktopDevice &&
-                          context.actor.isDeploymentOwner &&
-                          deps.env?.desktopHostChoiceEnabled)))
-                  : spaceChange !== "meetingCalendar" &&
-                    spaceChange !== "nativeCalendar" &&
-                    spaceChange !== "deviceWork" &&
-                    spaceChange !== "pages" &&
-                    spaceChange !== "deploymentModel" &&
-                    spaceChange !== "botTemplates" &&
-                    spaceChange !== "preferences" &&
-                    spaceChange !== "integrationInventory" &&
-                    spaceChange !== "vault"
-              )
-                yield { spaceChange };
+              if (hearsSpaceChange(spaceChange, special, context, deps.env)) yield { spaceChange };
             }
           } catch (error) {
             await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
