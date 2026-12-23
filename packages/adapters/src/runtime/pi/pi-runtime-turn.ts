@@ -122,7 +122,6 @@ export async function preparePiTurn(
     prompt = request.prompt,
   ) => withInitialSteering(prompt, initialSteering.map(text));
   const initialPrompt = promptWithSteering((item) => item.text);
-  if (initialSteering.some((item) => item.origin === "user")) host.checklist?.clear();
   const basePrompt =
     restored?.systemPrompt ??
     (request.instructions ||
@@ -429,6 +428,7 @@ export async function preparePiTurn(
       // Messages this run took up mid-turn stay its steering until it ends, and the
       // saved turn may already hold them.
       if (representedHistoryIds.has(item.messageId)) continue;
+      if (item.origin === "user") host.checklist?.clear();
       representedHistoryIds.add(item.messageId);
       const images = toPiImages(item.images);
       agent.state.messages.push({
