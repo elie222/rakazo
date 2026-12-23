@@ -1,12 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { McpServer } from "@rakazo/contracts";
+import { useOAuthClientSignIn } from "@rakazo/chat-ui/hooks";
+import type { McpServer, RpcInput } from "@rakazo/contracts";
 import type { McpOAuthIssuerHint } from "@rakazo/core";
-import {
-  MCP_OAUTH_CLIENT_GUIDE_URL,
-  mcpOAuthIssuerHint,
-  remoteMcpServerEdit,
-  remoteMcpServerUpdate,
-} from "@rakazo/core";
+import { MCP_OAUTH_CLIENT_GUIDE_URL, mcpOAuthIssuerHint } from "@rakazo/core";
 import { Button, Field, FieldLabel, FormActions, Input } from "@rakazo/ui-web";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import { useId, useState } from "react";
@@ -22,11 +18,15 @@ import { ErrorNotice } from "../ErrorNotice";
 /** Inline setup form for an MCP server whose authorization server requires a pre-registered OAuth client. */
 export function McpOAuthClientSetup({
   server,
+  botId,
+  card,
   authorizationServer,
   onSaved,
   onCancel,
 }: {
   server: McpServer;
+  botId?: string;
+  card?: RpcInput<"mcp/oauth/begin">["card"];
   authorizationServer?: string | null;
   onSaved: () => Promise<unknown>;
   onCancel?: () => void;
@@ -34,6 +34,7 @@ export function McpOAuthClientSetup({
   const { t } = useLingui();
   const baseId = useId();
   const boundSpaceId = useBoundSpaceId();
+  const { saveClient, storedClientId } = useOAuthClientSignIn(server, card);
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const [cancelledNotice, setCancelledNotice] = useState<ErrorDetails | null>(null);
@@ -41,29 +42,33 @@ export function McpOAuthClientSetup({
   const hint = mcpOAuthIssuerHint(authorizationServer ?? server.oauthAuthorizationServer);
   const redirectUri = server.oauthRedirectUri ?? mcpOAuthRedirectUri();
   const trimmedId = clientId.trim();
-  const keepsStoredSecret = Boolean(server.oauthClientId && trimmedId === server.oauthClientId);
+  const keepsStoredSecret = Boolean(storedClientId && trimmedId === storedClientId);
   const missingSecret = Boolean(hint?.requiresClientSecret && !clientSecret && !keepsStoredSecret);
 
   const saveAndSignIn = useSave({
+    sensitive: true,
     save: async (
       input: { clientId: string; clientSecret: string; spaceId: string | null },
       client,
     ) => {
-      const config = remoteMcpServerUpdate(server, {
-        ...remoteMcpServerEdit(server),
-        oauthClientId: input.clientId,
-        oauthClientSecret: input.clientSecret,
+      return saveClient(input, {
+        update: (edit) => client.mcp.servers.update(edit),
+        signIn: (signal) =>
+          connectMcpOauth(server.id, input.spaceId, card, {
+            signal,
+            botId,
+            expectedEndpoint: server.endpoint ?? undefined,
+          }),
       });
-      if (config && config.oauthClient !== undefined) {
-        await client.mcp.servers.update({ id: server.id, config });
-      }
-      // Sign in for the Space the client was saved in, whatever is selected by then.
-      return connectMcpOauth(server.id, input.spaceId);
     },
-    // A cancelled sign-in keeps the form open with its notice; the client is saved either way.
+    // A cancelled or non-OAuth sign-in keeps the form open with its notice; the client is saved either way.
     onSaved: async (result) => {
       if (result === "cancelled") {
         setCancelledNotice(errorDetails(t`Sign-in cancelled. Try again.`));
+        return;
+      }
+      if (result === "authorization_not_requested") {
+        setCancelledNotice(errorDetails(t`This server did not request browser authorization.`));
         return;
       }
       await onSaved();
@@ -90,6 +95,22 @@ export function McpOAuthClientSetup({
         });
       }}
     >
+      <p className="text-body-sm text-muted-foreground">
+        {hint ? (
+          hint.requiresClientSecret ? (
+            <Trans>
+              Create a {hint.name} OAuth web client with this redirect URI, then enter its client ID
+              and secret.
+            </Trans>
+          ) : (
+            <Trans>
+              Create a {hint.name} OAuth client with this redirect URI, then enter its client ID.
+            </Trans>
+          )
+        ) : (
+          <Trans>Register an OAuth client with this redirect URI, then enter its client ID.</Trans>
+        )}
+      </p>
       <McpRedirectUriField id={`${baseId}-redirect`} value={redirectUri} />
       <McpOAuthClientLinks hint={hint} />
       <Field>
@@ -140,7 +161,7 @@ export function McpOAuthClientSetup({
             disabled={saveAndSignIn.pending}
             onClick={onCancel}
           >
-            <Trans>Cancel</Trans>
+            {card && server.accountOfId ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
           </Button>
         ) : null}
         <Button type="submit" size="sm" disabled={!canSubmit}>

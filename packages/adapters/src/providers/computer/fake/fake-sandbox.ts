@@ -6,6 +6,11 @@ import type {
   ComputerInput,
   ComputerRef,
   ControlLeaseRef,
+  DevSandboxCommandRequest,
+  DevSandboxConnection,
+  DevSandboxCreateRequest,
+  DevSandboxRef,
+  DevSandboxTemplateTarget,
   PortableFile,
   ProcessEvent,
   SandboxProvider,
@@ -40,6 +45,16 @@ export interface FakeBox {
 
 export class FakeSandboxProvider implements SandboxProvider {
   readonly boxes = new Map<string, FakeBox>();
+  readonly devSandboxes = new Map<
+    string,
+    {
+      size: DevSandboxRef["size"];
+      templateRef?: string;
+      commands: Array<{ command: string; cwd?: string }>;
+    }
+  >();
+  readonly devTemplates = new Map<string, { sourceProviderRef: string }>();
+  private devSandboxSeq = 0;
   private readonly terminals = new FakeTerminalGateway();
   private readonly screenServer = new FakeScreenServer();
 
@@ -302,6 +317,55 @@ export class FakeSandboxProvider implements SandboxProvider {
   async destroy(computer: ComputerRef, _context: AdapterContext): Promise<void> {
     this.boxes.delete(computer.id);
     this.terminals.revoke(computer.id);
+  }
+
+  async resolveDevSandboxConnection(): Promise<DevSandboxConnection | null> {
+    return { kind: "fake", ownConnection: false, connectionUserId: null };
+  }
+
+  async createDevSandbox(request: DevSandboxCreateRequest): Promise<Omit<DevSandboxRef, "id">> {
+    if (request.templateRef && !this.devTemplates.has(request.templateRef)) {
+      throw new Error(`Template snapshot ${request.templateRef} not found`);
+    }
+    const providerRef = `fake-dev-${++this.devSandboxSeq}`;
+    this.devSandboxes.set(providerRef, {
+      size: request.size,
+      templateRef: request.templateRef,
+      commands: [],
+    });
+    return {
+      kind: "fake",
+      providerRef,
+      size: request.size,
+      ownConnection: false,
+      connectionUserId: request.connectionUserId,
+    };
+  }
+
+  async *execDevSandbox(
+    sandbox: DevSandboxRef,
+    request: DevSandboxCommandRequest,
+  ): AsyncIterable<ProcessEvent> {
+    const entry = this.devSandboxes.get(sandbox.providerRef);
+    if (!entry) throw new Error("dev sandbox not found");
+    entry.commands.push({ command: request.command, cwd: request.cwd });
+    yield { type: "stdout", data: `dev:${request.command}\n` };
+    yield { type: "exit", code: 0 };
+  }
+
+  async deleteDevSandbox(sandbox: DevSandboxRef): Promise<void> {
+    this.devSandboxes.delete(sandbox.providerRef);
+  }
+
+  async saveDevTemplate(sandbox: DevSandboxRef, templateRef: string): Promise<void> {
+    if (!this.devSandboxes.has(sandbox.providerRef)) {
+      throw new Error("dev sandbox not found");
+    }
+    this.devTemplates.set(templateRef, { sourceProviderRef: sandbox.providerRef });
+  }
+
+  async deleteDevTemplate(template: DevSandboxTemplateTarget): Promise<void> {
+    this.devTemplates.delete(template.templateRef);
   }
 
   close() {

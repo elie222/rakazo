@@ -10,9 +10,6 @@ const mocks = vi.hoisted(() => ({
     delivered: "deploy this",
     note: "Sent",
   })),
-  checkGroupHandoffTargetBusy: vi.fn(
-    async (..._args: unknown[]): Promise<{ error: string } | null> => null,
-  ),
   handoffToGroupBot: vi.fn(async (..._args: unknown[]) => ({ ok: true as const })),
   findPostableGroup: vi.fn(
     async (..._args: unknown[]): Promise<{ error: string } | { id: string; name: string }> => ({
@@ -44,10 +41,7 @@ vi.mock(import("../../messaging/bot-messages.js"), async (importOriginal) => ({
   ...(await importOriginal()),
   messageBot: mocks.messageBot,
 }));
-vi.mock("../../bots/group-handoff.js", () => ({
-  checkGroupHandoffTargetBusy: mocks.checkGroupHandoffTargetBusy,
-  handoffToGroupBot: mocks.handoffToGroupBot,
-}));
+vi.mock("../../bots/group-handoff.js", () => ({ handoffToGroupBot: mocks.handoffToGroupBot }));
 vi.mock("../../bots/group-post.js", () => ({
   findPostableGroup: mocks.findPostableGroup,
   postToGroup: mocks.postToGroup,
@@ -336,30 +330,6 @@ describe("sending files to another bot", () => {
     expect(mocks.messageBot).not.toHaveBeenCalled();
     expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
     expect(mocks.postToGroup).not.toHaveBeenCalled();
-  });
-
-  it("refuses an untagged group handoff to a busy teammate before copying files or publishing narration", async () => {
-    const { ctx } = context("computer-servo");
-    (ctx.run as { groupReplyOptional?: boolean; trigger?: string }).groupReplyOptional = true;
-    (ctx.run as { groupReplyOptional?: boolean; trigger?: string }).trigger = "user";
-    ctx.state.reply.currentTextSegment = "Draft ready to review";
-    mocks.checkGroupHandoffTargetBusy.mockResolvedValueOnce({
-      error:
-        "Servo is still handling this message; wait for its turn to finish before handing off a next stage",
-    });
-
-    await expect(
-      messagingTools.handoff_to_bot!(ctx, callWith("handoff_to_bot", { files: ["site.zip"] })),
-    ).resolves.toEqual({
-      error:
-        "Servo is still handling this message; wait for its turn to finish before handing off a next stage",
-    });
-
-    expect(mocks.readWorkspaceFile).not.toHaveBeenCalled();
-    expect(mocks.saveWorkspaceFile).not.toHaveBeenCalled();
-    expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
-    expect(ctx.state.reply.currentTextSegment).toBe("Draft ready to review");
-    expect(ctx.state.handedOff).not.toBe(true);
   });
 
   it("refuses a blank message even when shared paths would fill it", async () => {

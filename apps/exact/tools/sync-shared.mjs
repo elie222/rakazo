@@ -91,6 +91,7 @@ const CODE = {
   "app-catalog": "core/src/integrations/app-catalog",
   "messaging-providers": "core/src/messaging/messaging-providers",
   "meeting-display": "core/src/meetings/meeting-display",
+  "avatar-messages": "i18n/src/avatar-messages",
   "meeting-status": "i18n/src/meeting-status",
   "plugin-category-messages": "i18n/src/plugin-category-messages",
   "run-status": "i18n/src/run-status",

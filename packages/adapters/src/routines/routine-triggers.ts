@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
+import type { AdapterContext, ProductAnalytics, SecretStore } from "@rakazo/adapter-kit";
 import type {
+  AnalyticsEvent,
   RoutineEmailSenders,
   RoutineEventFilter,
   RoutineEventFilters,
@@ -23,6 +24,7 @@ import {
   RoutineWatchSchema,
   routineEventTriggers,
   routineWatchNarrowable,
+  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import {
@@ -34,6 +36,38 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { JsonColumnMismatchError, readJsonColumn, reportJsonColumnOnce } from "@rakazo/db";
 import { persistPreparedSecret } from "../secrets/secret-persistence.js";
+
+type RoutineCreated = Extract<AnalyticsEvent, { name: "routine_created" }>;
+
+/** Report a new routine by what starts it first. */
+export function captureRoutineCreated(
+  analytics: ProductAnalytics | undefined,
+  userId: string,
+  row: {
+    webhookEnabled: boolean;
+    githubEnabled: boolean;
+    emailSenders: unknown;
+    watch: unknown;
+    messageProvider: string | null;
+    crons: string[];
+  },
+  origin: RoutineCreated["origin"],
+): void {
+  const triggerKind: RoutineCreated["triggerKind"] = row.webhookEnabled
+    ? "webhook"
+    : row.githubEnabled
+      ? "github"
+      : row.emailSenders
+        ? "email"
+        : row.watch
+          ? "watch"
+          : row.messageProvider
+            ? "message"
+            : row.crons.length > 0
+              ? "schedule"
+              : "manual";
+  analytics?.capture(userId, { name: "routine_created", triggerKind, origin });
+}
 
 export const EMAIL_NOT_RECEIVED = "This server doesn't receive email.";
 
@@ -86,6 +120,22 @@ export function hasRoutineEvents(
   return Boolean(
     events.webhookEnabled || events.githubEnabled || events.messageProvider || events.emailSenders,
   );
+}
+
+/**
+ * Dual-write payload keeping canonical `subscriptions` in sync with legacy per-source columns
+ * during rolling deploys.
+ * compat-shim(after v0.41.0)
+ */
+export function routineSubscriptionWriteData(events: RoutineEvents) {
+  return {
+    subscriptions: subscriptionsFromLegacyRoutine(events),
+    webhookEnabled: events.webhookEnabled,
+    githubEnabled: events.githubEnabled,
+    messageProvider: events.messageProvider,
+    emailSenders: events.emailSenders,
+    eventFilters: events.eventFilters,
+  };
 }
 
 /**

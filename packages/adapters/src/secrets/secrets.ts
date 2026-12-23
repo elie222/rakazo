@@ -1,12 +1,5 @@
 import type { ScryptOptions } from "node:crypto";
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  randomBytes,
-  scrypt,
-  scryptSync,
-} from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt } from "node:crypto";
 import type {
   AdapterContext,
   SecretContext,
@@ -39,10 +32,6 @@ const SCRYPT_OPTIONS: ScryptOptions = { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024
  * file and DNS work on each view. A derived key opens only its own record.
  */
 const DERIVED_KEY_CACHE_SIZE = 1_000;
-
-function keyFrom(secret: string, salt: Buffer): Buffer {
-  return scryptSync(secret, salt, 32, SCRYPT_OPTIONS);
-}
 
 function keyFromAsync(secret: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -106,15 +95,17 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
   ): Promise<SecretRecord> {
     context.signal.throwIfAborted();
     const recordId = options.recordId ?? randomBytes(12).toString("hex");
-    const ref = this.seal(plaintext, recordId);
+    const ref = await this.seal(plaintext, recordId);
+    context.signal.throwIfAborted();
     this.changed(ref);
     return { id: recordId, ref, ciphertext: ref };
   }
 
-  private seal(plaintext: string, recordId: string): string {
+  private async seal(plaintext: string, recordId: string): Promise<string> {
     const salt = randomBytes(SALT_BYTES);
     const iv = randomBytes(IV_BYTES);
-    const cipher = createCipheriv("aes-256-gcm", keyFrom(this.encryptionKey, salt), iv);
+    const key = await keyFromAsync(this.encryptionKey, salt);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
     cipher.setAAD(Buffer.from(recordId));
     const enc = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
     const tag = cipher.getAuthTag();

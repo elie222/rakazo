@@ -8,7 +8,14 @@ import { expect, it, vi } from "vitest";
 const complete = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/query/rpc", () => ({
-  rpc: { mcp: { oauth: { complete: (input: unknown) => complete(input) } } },
+  rpc: {
+    mcp: {
+      oauth: {
+        sessionSpace: async () => "original-space",
+        complete: (input: unknown) => complete(input),
+      },
+    },
+  },
   createSpaceRpc: (spaceId: string | null) => ({
     mcp: { oauth: { complete: (input: unknown) => complete(input, spaceId) } },
   }),
@@ -36,4 +43,27 @@ it("finishes a sign-in in the Space that began it, whichever Space another tab s
     "space_a",
   );
   expect(localStorage.getItem("mcp-oauth:session-1")).toBeNull();
+});
+
+it("finds the originating Space for an external browser and reports an unapplied card", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  complete.mockResolvedValue({ ok: true, cardError: "The selected inbox changed." });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={["/mcp/oauth/callback?code=code-2&state=session-2"]}>
+          <McpOAuthCallbackPage />
+        </MemoryRouter>,
+      ),
+    );
+    expect(complete).toHaveBeenCalledWith(
+      { sessionId: "session-2", code: "code-2", state: "session-2" },
+      "original-space",
+    );
+    expect(host.textContent).toContain("The selected inbox changed.");
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

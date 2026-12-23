@@ -9,9 +9,9 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { sendThreadMessage } from "./thread-dispatch.js";
 import { loadMessagePage } from "./thread-message-pages.js";
 import type { ThreadTarget } from "./thread-target.js";
-import { sendThreadMessage } from "./thread-target.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
@@ -82,10 +82,15 @@ describe.skipIf(!enabled)("message authors (PostgreSQL)", () => {
   }
 
   it("stores who sent a message and returns them on the message and its replies", async () => {
-    await send({ text: "Find us a restaurant" });
+    const sent = await send({ text: "Find us a restaurant" });
     const firstRow = await system.message.findFirstOrThrow({
       where: { threadId: target.threadId, role: "user" },
       orderBy: { seq: "asc" },
+    });
+    expect(sent.runId).toBeTruthy();
+    expect(firstRow.runId).toBe(sent.runId);
+    expect(await system.run.findUniqueOrThrow({ where: { id: sent.runId } })).toMatchObject({
+      sourceMessageId: firstRow.id,
     });
     expect(firstRow.authorUserId).toBe(actor.userId);
 

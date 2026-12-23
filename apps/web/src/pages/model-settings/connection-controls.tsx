@@ -1,4 +1,7 @@
+import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { daysUntilSignInExpiry } from "@rakazo/core";
+import { cliSelfHostSetupAdvice } from "@rakazo/i18n/model-provider";
 import {
   Button,
   Disclosure,
@@ -126,10 +129,26 @@ export function ConnectionControls({
   useEffect(() => {
     if (keyShownFor) document.getElementById("model-api-key")?.focus();
   }, [keyShownFor]);
+  const expiringDays =
+    credential?.signInExpiresAt && !credential.reconnectRequired
+      ? daysUntilSignInExpiry(credential.signInExpiresAt)
+      : null;
   return !isOpenAiCompatible ? (
     <>
-      {subscriptionSignIn && (credential?.authKind !== "oauth" || credential.reconnectRequired) ? (
+      {subscriptionSignIn &&
+      (credential?.authKind !== "oauth" ||
+        credential.reconnectRequired ||
+        Boolean(credential.signInExpiresAt)) ? (
         <div className="mt-5 first:mt-0">
+          {expiringDays !== null && !oauth ? (
+            <Notice tone="warning" className="mb-3">
+              {expiringDays <= 0
+                ? t`Your sign-in ends today.`
+                : expiringDays === 1
+                  ? t`Your sign-in ends tomorrow.`
+                  : t`Your sign-in ends in ${ph({ days: expiringDays })} days.`}
+            </Notice>
+          ) : null}
           <SubscriptionSignInSteps
             oauth={oauth}
             setup={selected?.signInSetup}
@@ -228,7 +247,11 @@ export function ConnectionControls({
                 aria-describedby={adviceId}
                 value={apiKey}
                 onChange={(event) => updateApiKey(event.target.value)}
-                placeholder={credential?.hasKey ? t`Paste a replacement key` : "sk-…"}
+                placeholder={
+                  credential?.hasKey
+                    ? t`Paste a replacement key`
+                    : (selected?.keyPlaceholder ?? "sk-…")
+                }
                 type="password"
                 autoComplete="new-password"
                 size="lg"
@@ -299,19 +322,22 @@ export function ConnectionControls({
         <div className="mt-5 first:mt-0 space-y-4">
           {cliProbeError ? <Notice tone="error">{cliProbeError}</Notice> : null}
           {cliProbeError && selected?.cliSetup?.signInCommand ? (
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
-              <code className="min-w-0 flex-1 overflow-x-auto text-body-sm text-foreground">
-                {selected.cliSetup.signInCommand}
-              </code>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t`Copy command`}
-                onClick={() => void copyCommand(selected.cliSetup!.signInCommand)}
-              >
-                {commandCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
-              </Button>
+            <div className="space-y-2">
+              <p className="text-body-sm text-muted-foreground">{cliSelfHostSetupAdvice()}</p>
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+                <code className="min-w-0 flex-1 overflow-x-auto text-body-sm text-foreground">
+                  {selected.cliSetup.signInCommand}
+                </code>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t`Copy command`}
+                  onClick={() => void copyCommand(selected.cliSetup!.signInCommand)}
+                >
+                  {commandCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                </Button>
+              </div>
             </div>
           ) : null}
           {cliProbing && cliModels.length === 0 ? (

@@ -567,6 +567,25 @@ describe("native markdown block direction", () => {
     return nativeProps().markdown;
   };
 
+  it("reads mostly Arabic paragraphs from the right even with a Latin label", () => {
+    const markdown = "API: هذه هي الخطوات التالية.\n\nEnglish with مرحبا.";
+    expect(rendered(markdown)).toBe(`\u200F${markdown}`);
+    expect(rendered("## API شرح الإعدادات")).toBe("## \u200FAPI شرح الإعدادات");
+  });
+
+  it("counts visible link labels and inline code when choosing the majority script", async () => {
+    const href = "https://example.com/x?tracking=abcdefghijklmnopqrstuvwxyz";
+    const bare = `API: هذه صفحة التعليمات الخاصة بالفريق بالكامل ${href}`;
+    const view = await mount(<ChatMarkdown>{bare}</ChatMarkdown>);
+    await reportLinks([link(href)]);
+    expect(nativeProps().markdown).toBe(`\u200F${bare}`);
+    await view.cleanup();
+    const authored = `API: [شرح مفصل](${href})`;
+    expect(rendered(authored)).toBe(`\u200F${authored}`);
+    const code = "API: شرح الإعدادات `longEnglishIdentifier`";
+    expect(rendered(code)).toBe(code);
+  });
+
   it("lets a block's words, not its opening inline code, decide its direction", () => {
     const markdown = [
       "English intro.",
@@ -886,19 +905,17 @@ describe("native website links", () => {
   });
 
   it("keeps a link's own text when the same address is also written bare", async () => {
+    const href = "https://native-z.example.test/a?tracking=abcdefghijklmnopqrstuvwxyz";
+    const markdown = `API: هذه صفحة التعليمات الخاصة بالفريق بالكامل ${href}\n\n[Docs](${href})`;
     const view = await mount(
       withFavicons(
         { load: async () => ({ icon: null }), globe },
-        <ChatMarkdown>
-          {"[Docs](https://native-z.example.test/a) https://native-z.example.test/a"}
-        </ChatMarkdown>,
+        <ChatMarkdown>{markdown}</ChatMarkdown>,
       ),
     );
-    await reportLinks([
-      link("https://native-z.example.test/a", "Docs"),
-      link("https://native-z.example.test/a"),
-    ]);
-    expect(nativeProps().linkPillContent).toEqual({ "https://native-z.example.test/a": {} });
+    await reportLinks([link(href), link(href, "Docs")]);
+    expect(nativeProps().linkPillContent).toEqual({ [href]: {} });
+    expect(nativeProps().markdown).toBe(markdown);
     await view.cleanup();
   });
 
@@ -1357,6 +1374,56 @@ describe("user message direction", () => {
     for (const text of ["Hello there.", "你好，世界。", "Translate: שלום", "😀 123 !!", ""]) {
       expect(userBubble(text).html).not.toMatch(directionAttributes);
     }
+  });
+
+  it("aligns each piece of a long message by its own first letter", () => {
+    const english = Array.from({ length: 20 }, (_, i) => `English line ${i} ${"x".repeat(60)}`);
+    const arabic = Array.from({ length: 20 }, (_, i) => `سطر عربي ${i} ${"ب".repeat(60)}`);
+    const text = [...english, ...arabic].join("\n");
+    const blocks = textBlocks(text);
+    const html = renderToStaticMarkup(
+      <LinkifiedText color={darkTokens.foreground} linkColor={darkTokens.link} palette={darkTokens}>
+        {text}
+      </LinkifiedText>,
+    );
+    const paragraphs = [
+      ...(new DOMParser().parseFromString(html, "text/html").body.firstElementChild?.children ??
+        []),
+    ];
+    expect(paragraphs.length).toBe(blocks.length);
+    const aligns = paragraphs.map((paragraph) => paragraph.getAttribute("data-text-align"));
+    expect(aligns[0]).toBeNull();
+    expect(aligns.at(-1)).toBe("right");
+  });
+
+  it("aligns a piece of a long message that has no letter like the message", () => {
+    const arabic = `سطر عربي ${"ب ".repeat(500)}`;
+    const digits = `${"7 ".repeat(500)}= 1`;
+    const text = [arabic, digits, arabic].join("\n");
+    const html = (isRTL: boolean) => {
+      i18n.isRTL = isRTL;
+      try {
+        return renderToStaticMarkup(
+          <LinkifiedText
+            color={darkTokens.foreground}
+            linkColor={darkTokens.link}
+            palette={darkTokens}
+          >
+            {text}
+          </LinkifiedText>,
+        );
+      } finally {
+        i18n.isRTL = false;
+      }
+    };
+    const aligns = (markup: string) =>
+      [
+        ...(new DOMParser().parseFromString(markup, "text/html").body.firstElementChild?.children ??
+          []),
+      ].map((paragraph) => paragraph.getAttribute("data-text-align"));
+    expect(textBlocks(text).some((block) => !/\p{L}/u.test(block))).toBe(true);
+    expect(aligns(html(true)).every((align) => align === null)).toBe(true);
+    expect(aligns(html(false)).every((align) => align === "right")).toBe(true);
   });
 
   it("aligns an English message to the far side in a right-to-left app", () => {

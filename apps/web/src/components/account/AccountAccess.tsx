@@ -8,10 +8,11 @@ import { fetchAccountSecurity, requestAccountDeletionCode } from "../../lib/auth
 import { authClient } from "../../lib/auth/auth";
 import { forgetSignedIn } from "../../lib/auth/returning-user";
 import { holdSsoAutoStart } from "../../lib/auth/sso-auto-start";
-import { runSsoFlow } from "../../lib/auth/sso-flow";
+import { runSessionSsoFlow } from "../../lib/auth/sso-flow";
 import { clearComposerDrafts } from "../../lib/composer/composer-draft";
 import { useSave } from "../../lib/query/query";
 import { authErrorText } from "../../lib/query/user-error";
+import { AccountStoreCancelNotice } from "../billing/StoreCancelNotice";
 import { Notice } from "../Notice";
 import { SettingsRow } from "../settings/SettingsRows";
 
@@ -114,6 +115,7 @@ export function DeleteAccountForm({
               <Trans>This permanently deletes your account and data.</Trans>
             </p>
           </div>
+          <AccountStoreCancelNotice />
           {!security ? (
             <Button variant="outline" onClick={() => setAttempt((value) => value + 1)}>
               <Trans>Retry</Trans>
@@ -141,7 +143,7 @@ export function DeleteAccountForm({
                   onClick={() =>
                     void reauthenticate(async () => {
                       const returnTo = ssoReturnURL(false);
-                      const result = await runSsoFlow(
+                      const result = await runSessionSsoFlow(
                         (disableRedirect, callbackURL) =>
                           authClient.signIn.social({
                             disableRedirect,
@@ -151,7 +153,6 @@ export function DeleteAccountForm({
                             errorCallbackURL: callbackURL(returnTo),
                           }),
                         [returnTo],
-                        { appSession: true },
                       );
                       if (result.error)
                         throw new Error(authErrorText(result.error, t`Could not continue`));
@@ -252,7 +253,7 @@ export function LinkSsoRow({
     const returnTo = ssoReturnURL(false);
     const failed = ssoReturnURL(true, provider.id);
     try {
-      const result = await runSsoFlow(
+      const result = await runSessionSsoFlow(
         (disableRedirect, callbackURL) =>
           authClient.linkSocial({
             disableRedirect,
@@ -261,7 +262,6 @@ export function LinkSsoRow({
             errorCallbackURL: callbackURL(failed),
           }),
         [returnTo, failed],
-        { appSession: true },
       );
       if (result.error) setError(authErrorText(result.error, t`Could not continue`));
       else if (onSecurity) onSecurity(await fetchAccountSecurity());

@@ -1,7 +1,33 @@
+diff --git a/android/src/main/java/expo/modules/speech/SpeechModule.kt b/android/src/main/java/expo/modules/speech/SpeechModule.kt
+index af958a56b6e8710dcb5f1a26144270347447ed8c..b76ec5c543f69a9d2062e1a3a9fe52ba99efa937 100644
+--- a/android/src/main/java/expo/modules/speech/SpeechModule.kt	
++++ b/android/src/main/java/expo/modules/speech/SpeechModule.kt	
+@@ -100,7 +100,8 @@ class SpeechModule : Module() {
+         identifier = it.name,
+         name = it.name,
+         quality = quality,
+-        language = LanguageUtils.getISOCode(it.locale)
++        language = LanguageUtils.getISOCode(it.locale),
++        installed = it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+       )
+     }
+   }
+diff --git a/android/src/main/java/expo/modules/speech/VoiceRecord.kt b/android/src/main/java/expo/modules/speech/VoiceRecord.kt
+index 480ce46933b687d41694c8c7909e47ee99624580..c47afc55e97c8236fd86031bc5ccef7241410b2f 100644
+--- a/android/src/main/java/expo/modules/speech/VoiceRecord.kt	
++++ b/android/src/main/java/expo/modules/speech/VoiceRecord.kt	
+@@ -15,5 +15,6 @@ data class VoiceRecord(
+   @Field val identifier: String,
+   @Field val name: String,
+   @Field val quality: VoiceQuality,
+-  @Field val language: String
++  @Field val language: String,
++  @Field val installed: Boolean
+ ) : Record
 diff --git a/build/Speech.js b/build/Speech.js
 index a6e2c5ba83be38d2cfdd02a818179322b6420905..5d7c04da38490d4fd3481d4144f9dd7e71ec439a 100644
---- a/build/Speech.js
-+++ b/build/Speech.js
+--- a/build/Speech.js	
++++ b/build/Speech.js	
 @@ -72,7 +72,14 @@ function _registerListenersIfNeeded() {
      const id = _makeCallbackId();
      _CALLBACKS[id] = options;

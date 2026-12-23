@@ -2,8 +2,9 @@ import { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import type { Socket } from "node:net";
 import type { Duplex, Readable } from "node:stream";
+import { addAbortSignal } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
-import type { ObjectStorage } from "@rakazo/adapter-kit";
+import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
 import { warnExpectedFailure } from "@rakazo/logging";
 import type { ObjectStorageConnection } from "../../../storage/object-storage-common.js";
 import {
@@ -148,25 +149,33 @@ export class S3ObjectStorage implements ObjectStorage {
 
   /** The SDK loads on first use, so deployments without object storage never load it. */
   private connect() {
-    this.s3 ??= import("@aws-sdk/client-s3").then((sdk) => ({
-      sdk,
-      client:
-        this.client ??
-        new sdk.S3Client({
-          region: this.config.region,
-          endpoint: this.config.endpoint,
-          forcePathStyle: this.config.pathStyle,
-          credentials: {
-            accessKeyId: this.config.accessKeyId,
-            secretAccessKey: this.config.secretAccessKey,
-          },
-          // Checksums only where the protocol requires them; not every S3-compatible service
-          // accepts the newer optional ones.
-          requestChecksumCalculation: "WHEN_REQUIRED",
-          responseChecksumValidation: "WHEN_REQUIRED",
-          requestHandler: objectStorageRequestHandler(),
-        }),
-    }));
+    if (!this.s3) {
+      const pending = import("@aws-sdk/client-s3")
+        .then((sdk) => ({
+          sdk,
+          client:
+            this.client ??
+            new sdk.S3Client({
+              region: this.config.region,
+              endpoint: this.config.endpoint,
+              forcePathStyle: this.config.pathStyle,
+              credentials: {
+                accessKeyId: this.config.accessKeyId,
+                secretAccessKey: this.config.secretAccessKey,
+              },
+              // Checksums only where the protocol requires them; not every S3-compatible service
+              // accepts the newer optional ones.
+              requestChecksumCalculation: "WHEN_REQUIRED",
+              responseChecksumValidation: "WHEN_REQUIRED",
+              requestHandler: objectStorageRequestHandler(),
+            }),
+        }))
+        .catch((error: unknown) => {
+          if (this.s3 === pending) this.s3 = undefined;
+          throw error;
+        });
+      this.s3 = pending;
+    }
     return this.s3;
   }
 
@@ -183,7 +192,8 @@ export class S3ObjectStorage implements ObjectStorage {
     return `${this.config.prefix}${key}`;
   }
 
-  async put(key: string, body: AsyncIterable<Uint8Array>): Promise<void> {
+  async put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     const { sdk, client } = await this.connect();
     const Bucket = this.config.bucket;
     const Key = this.key(key);
@@ -192,20 +202,24 @@ export class S3ObjectStorage implements ObjectStorage {
     try {
       const first = await source.next();
       const second = first.done ? first : await source.next();
+      signal?.throwIfAborted();
       if (second.done) {
         const bytes = first.done ? Buffer.alloc(0) : first.value;
         await this.send(
           client.send(
             new sdk.PutObjectCommand({ Bucket, Key, Body: bytes, ContentLength: bytes.length }),
+            { abortSignal: signal },
           ),
         );
         return;
       }
+      // Finish opening the upload so even a cancelled caller can retire its upload ID.
       const { UploadId } = await this.send(
         client.send(new sdk.CreateMultipartUploadCommand({ Bucket, Key })),
       );
       if (!UploadId) throw new Error("Object storage did not start a multipart upload");
       const upload = async (bytes: Buffer, PartNumber: number) => {
+        signal?.throwIfAborted();
         const { ETag } = await this.send(
           client.send(
             new sdk.UploadPartCommand({
@@ -216,6 +230,7 @@ export class S3ObjectStorage implements ObjectStorage {
               Body: bytes,
               ContentLength: bytes.length,
             }),
+            { abortSignal: signal },
           ),
         );
         if (!ETag) throw new Error("Object storage did not acknowledge an upload part");
@@ -228,6 +243,8 @@ export class S3ObjectStorage implements ObjectStorage {
           source,
           upload,
         );
+        // Once completion starts, wait for its outcome so the caller can discard a late object.
+        signal?.throwIfAborted();
         await this.send(
           client.send(
             new sdk.CompleteMultipartUploadCommand({
@@ -244,28 +261,37 @@ export class S3ObjectStorage implements ObjectStorage {
           .catch(() => undefined);
         throw error;
       }
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error;
     } finally {
       await source.return?.(undefined);
     }
   }
 
-  async *get(key: string): AsyncGenerator<Uint8Array> {
+  async *get(key: string, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
+    signal?.throwIfAborted();
     const { sdk, client } = await this.connect();
     const { Body } = await this.send(
-      client.send(new sdk.GetObjectCommand({ Bucket: this.config.bucket, Key: this.key(key) })),
+      client.send(new sdk.GetObjectCommand({ Bucket: this.config.bucket, Key: this.key(key) }), {
+        abortSignal: signal,
+      }),
     );
     if (!Body) throw new Error("Object storage returned no body");
     try {
-      yield* Body as Readable;
+      const stream = Body as Readable;
+      yield* signal ? addAbortSignal(signal, stream) : stream;
     } catch (error) {
+      signal?.throwIfAborted();
       throw storageOutage(error);
     }
   }
 
-  async *list(prefix: string): AsyncGenerator<{ key: string; lastModified: Date }> {
+  async *list(prefix: string, signal?: AbortSignal): AsyncGenerator<ListedObject> {
     const { sdk, client } = await this.connect();
     let ContinuationToken: string | undefined;
     do {
+      signal?.throwIfAborted();
       const page = await this.send(
         client.send(
           new sdk.ListObjectsV2Command({
@@ -273,12 +299,14 @@ export class S3ObjectStorage implements ObjectStorage {
             Prefix: this.key(prefix),
             ContinuationToken,
           }),
+          { abortSignal: signal },
         ),
       );
       for (const object of page.Contents ?? []) {
         if (!object.Key?.startsWith(this.config.prefix)) continue;
         yield {
           key: object.Key.slice(this.config.prefix.length),
+          size: object.Size,
           lastModified: object.LastModified ?? new Date(0),
         };
       }
@@ -286,9 +314,10 @@ export class S3ObjectStorage implements ObjectStorage {
     } while (ContinuationToken);
   }
 
-  async delete(keys: readonly string[]): Promise<void> {
+  async delete(keys: readonly string[], signal?: AbortSignal): Promise<void> {
     const { sdk, client } = await this.connect();
     for (let start = 0; start < keys.length; start += DELETE_BATCH) {
+      signal?.throwIfAborted();
       const { Errors } = await this.send(
         client.send(
           new sdk.DeleteObjectsCommand({
@@ -300,6 +329,7 @@ export class S3ObjectStorage implements ObjectStorage {
                 .map((key) => ({ Key: this.key(key) })),
             },
           }),
+          { abortSignal: signal },
         ),
       );
       if (Errors?.length) {

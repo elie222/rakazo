@@ -19,8 +19,8 @@ import {
   McpElicitationRouter,
   toolQuestionFromElicitation,
 } from "./mcp-elicitation.js";
-import { StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import { McpSession } from "./mcp-transport.js";
+import { StoredMcpOAuthProvider } from "./oauth/mcp-oauth.js";
 import { callRemoteMcpTool, listRemoteMcpTools, RemoteMcpSessionCache } from "./remote-mcp.js";
 
 const ENDPOINT = "https://gateway.example.test/mcp";
@@ -340,6 +340,25 @@ describe("MCP elicitation", () => {
     } finally {
       await pool.close();
     }
+  });
+
+  it("withholds a direct answer when an in-flight tool has lost access", async () => {
+    const router = new McpElicitationRouter();
+    let allowed = true;
+    router.track({
+      owner: "run",
+      source: "Gateway",
+      ask: async () => {
+        allowed = false;
+        return { action: "accept", values: { approve: true } };
+      },
+      authorize: async () => {
+        if (!allowed) throw new Error("revoked");
+      },
+    });
+    expect(await router.answer(APPROVAL, new AbortController().signal, "direct")).toEqual({
+      action: "decline",
+    });
   });
 
   it("declines a question whose call is unknown while several runs have calls in flight", async () => {

@@ -10,6 +10,7 @@ import {
   clearThreadReads,
   markThreadReadFor,
   markThreadUnreadFromFor,
+  setThreadMuteFor,
   setThreadSnoozeFor,
   setThreadUnreadFor,
 } from "./thread-reads.js";
@@ -168,12 +169,21 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     expect(await unread(bea)).toBe(true);
 
     // Ada had read up to her own message (seq 0); Bea had read nothing.
-    await expect(as(ada, () => markThreadReadFor(prisma, reader(ada)))).resolves.toBe(0);
+    await expect(as(ada, () => markThreadReadFor(prisma, reader(ada)))).resolves.toEqual({
+      unreadAfterSeq: 0,
+      unread: false,
+    });
     expect(await stateOf(ada)).toEqual({ unread: false, lastReadSeq: 1 });
     expect(await unread(bea)).toBe(true);
-    await expect(as(ada, () => markThreadReadFor(prisma, reader(ada)))).resolves.toBeNull();
+    await expect(as(ada, () => markThreadReadFor(prisma, reader(ada)))).resolves.toEqual({
+      unreadAfterSeq: null,
+      unread: false,
+    });
 
-    await expect(as(bea, () => markThreadReadFor(prisma, reader(bea)))).resolves.toBe(-1);
+    await expect(as(bea, () => markThreadReadFor(prisma, reader(bea)))).resolves.toEqual({
+      unreadAfterSeq: -1,
+      unread: false,
+    });
     expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: 1 });
   });
 
@@ -185,13 +195,13 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     // The cached transcript only shows through seq 1: the ack must not clear the seq-2 unread.
     await expect(
       as(bea, () => markThreadReadFor(prisma, reader(bea), { displayedSeq: 1 })),
-    ).resolves.toBe(1);
+    ).resolves.toEqual({ unreadAfterSeq: 1, unread: true });
     expect(await stateOf(bea)).toEqual({ unread: true, lastReadSeq: 1 });
 
     // Once the refreshed transcript renders seq 2, the full ack catches Bea up.
     await expect(
       as(bea, () => markThreadReadFor(prisma, reader(bea), { displayedSeq: 2 })),
-    ).resolves.toBe(1);
+    ).resolves.toEqual({ unreadAfterSeq: 1, unread: false });
     expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: 2 });
 
     // The shared fixture keeps accumulating: the next test assumes Ada is caught up through
@@ -261,7 +271,7 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     held.resolve();
     await otherTab;
-    await expect(read).resolves.toBe(-1);
+    await expect(read).resolves.toEqual({ unreadAfterSeq: -1, unread: false });
   });
 
   it("snoozes a chat for one person, until they open it after it wakes", async () => {
@@ -291,17 +301,53 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     await as(bea, () => markThreadReadFor(prisma, reader(bea)));
     expect(await snoozeOf(bea)).toBeNull();
 
-    // Clearing the chat keeps a snooze; unsnoozing ends it.
+    // Clearing the chat keeps a snooze and moves the read position to the clear point.
     await as(bea, () => setThreadSnoozeFor(prisma, reader(bea), tomorrow));
-    await as(ada, () => prisma.$transaction((tx) => clearThreadReads(tx, threadId)));
+    const clearedAt = (
+      await asSystem(prisma).thread.findUniqueOrThrow({
+        where: { id: threadId },
+        select: { nextMessageSeq: true },
+      })
+    ).nextMessageSeq;
+    await as(ada, () => prisma.$transaction((tx) => clearThreadReads(tx, threadId, clearedAt)));
     expect(await snoozeOf(bea)).toEqual(tomorrow);
     expect(await unread(bea)).toBe(false);
+    expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: clearedAt - 1 });
     await as(bea, () => setThreadSnoozeFor(prisma, reader(bea), null));
     expect(await snoozeOf(bea)).toBeNull();
   });
 
+  it("records no mute for a chat already silent by its bot's switch", async () => {
+    const mutedOf = async (userId: string) =>
+      (
+        await as(userId, () =>
+          prisma.threadRead.findFirst({ where: { threadId, userId }, select: { muted: true } }),
+        )
+      )?.muted ?? null;
+    await asSystem(prisma).thread.update({
+      where: { id: threadId },
+      data: { bot: { update: { notifyOnFinish: false } } },
+    });
+    try {
+      // A recorded mute would let Bea's own urgent alerts through a chat that is silent for her.
+      await as(bea, () => setThreadMuteFor(prisma, reader(bea), true));
+      expect(await mutedOf(bea)).toBeNull();
+      await as(bea, () => setThreadMuteFor(prisma, reader(bea), false));
+      expect(await mutedOf(bea)).toBe(false);
+    } finally {
+      await asSystem(prisma).threadRead.updateMany({
+        where: { threadId, userId: bea },
+        data: { muted: null },
+      });
+      await asSystem(prisma).thread.update({
+        where: { id: threadId },
+        data: { bot: { update: { notifyOnFinish: true } } },
+      });
+    }
+  });
+
   it("clears every member's state with the chat", async () => {
-    await as(ada, () => prisma.$transaction((tx) => clearThreadReads(tx, threadId)));
+    await as(ada, () => prisma.$transaction((tx) => clearThreadReads(tx, threadId, 1)));
     await expect(asSystem(prisma).threadRead.count({ where: { threadId } })).resolves.toBe(0);
   });
 

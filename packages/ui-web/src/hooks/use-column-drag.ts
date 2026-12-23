@@ -12,15 +12,19 @@ export function useColumnDrag<ItemId extends string, ColumnId extends string>({
   getItemColumn: (id: ItemId) => ColumnId | undefined;
   onMove?: (id: ItemId, columnId: ColumnId) => void;
 }) {
-  const [draggedId, setDraggedId] = useState<ItemId | null>(null);
+  const [source, setSource] = useState<{ id: ItemId; column: ColumnId } | null>(null);
+  const draggedId = source?.id ?? null;
   const [destination, setDestination] = useState<ColumnId | null>(null);
   const active = !disabled && Boolean(onMove);
   const draggedColumn = draggedId !== null ? getItemColumn(draggedId) : undefined;
 
   function finishDrag() {
-    setDraggedId(null);
+    setSource(null);
     setDestination(null);
   }
+
+  // Moving or removing the source unmounts its button, so dragend may never reach React.
+  if (source && draggedColumn !== source.column) finishDrag();
 
   function canDropOn(columnId: ColumnId): boolean {
     return (
@@ -70,9 +74,11 @@ export function useColumnDrag<ItemId extends string, ColumnId extends string>({
       draggable: active,
       onDragStart: (event: DragEvent<HTMLElement>) => {
         if (!active) return;
+        const column = getItemColumn(itemId);
+        if (column === undefined) return;
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData(dragType, itemId);
-        setDraggedId(itemId);
+        setSource({ id: itemId, column });
       },
       onDragEnd: finishDrag,
     };

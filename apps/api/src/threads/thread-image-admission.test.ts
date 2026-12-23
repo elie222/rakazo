@@ -1,10 +1,11 @@
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_UNKNOWN } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { sendThreadMessage } from "./thread-dispatch.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
 import type { ThreadTarget } from "./thread-target.js";
-import { sendThreadMessage } from "./thread-target.js";
 
 // Exercise the shared production send entrypoint with an owned stored image.
 // No model transport or credential material is needed to reject known text-only input.
@@ -118,6 +119,28 @@ function fixture(group = false) {
 }
 
 describe("current image send admission", () => {
+  it("wakes a fresh run without checking takeover or waiting for realtime delivery", async () => {
+    const { tx, send, notify, enqueue, releaseTakeover } = fixture();
+    tx.run.create.mockResolvedValueOnce({
+      id: "run-1",
+      taskId: "task-1",
+      status: "queued",
+      trigger: "user",
+      userId: "user-1",
+    });
+    const delivery = deferred();
+    notify.mockReturnValueOnce(delivery.promise);
+    const sending = send(undefined, null);
+    try {
+      await vi.waitFor(() => expect(enqueue).toHaveBeenCalledOnce());
+      expect(notify).toHaveBeenCalledOnce();
+      expect(releaseTakeover).not.toHaveBeenCalled();
+    } finally {
+      delivery.resolve();
+      await sending;
+    }
+  });
+
   it("preserves legacy clients that omit image handling", async () => {
     const { tx, send } = fixture();
     await expect(send(undefined, null)).resolves.toMatchObject({ runId: "run-1" });

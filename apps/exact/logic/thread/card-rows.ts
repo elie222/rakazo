@@ -8,7 +8,6 @@ import {
   outgoingDraftPresentation,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
-import { botAvatar } from "../bots/avatar.ts";
 import { need } from "../bots/import-status.ts";
 
 type Row = Result<"thread">["rows"][number];
@@ -96,7 +95,7 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
             ? "Approved"
             : "No longer active",
     fields: [
-      ...(isPost
+      ...(shown.kind === "post"
         ? []
         : [valueField("to", "To", shown.kind === "email" ? "email" : "text", shown.to)]),
       ...(shown.kind === "email" ? [valueField("subject", "Subject", "text", shown.subject)] : []),
@@ -236,7 +235,7 @@ export function setupRow(
 }
 
 /** The chip a bot-to-bot exchange leaves in the chat, which opens the exchange. */
-export function peerRow(line: PeerLabel): CardRow {
+export function peerRow(line: PeerLabel, avatar: Row["avatar"]): CardRow {
   const peer = line.peerBotName;
   return {
     kind: "peer",
@@ -248,7 +247,7 @@ export function peerRow(line: PeerLabel): CardRow {
           : `Message from ${peer}`,
     link: line.peerBotId,
     body: peer,
-    avatar: botAvatar(line.peerBotId, ""),
+    avatar,
   };
 }
 

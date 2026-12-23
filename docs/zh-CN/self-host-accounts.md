@@ -33,7 +33,11 @@ SIGNUP_ALLOWLIST=you@example.com,@company.com
 
 拥有者和管理员可以邀请成员、修改角色和移除成员；拥有者不能被移除。被移除成员的 Space 如果没有其他人使用，会转给执行移除的人。
 
-SSO 和 SCIM 会创建账号，但不会把任何人加入组织：请在他们首次登录后再邀请。自托管服务器没有席位或计费，除非你[自行设置](../self-host-billing.md)。
+默认情况下，SSO 和 SCIM 只创建账号，你需要另行邀请用户加入组织。自托管服务器没有席位或计费，除非你[自行设置](../self-host-billing.md)。
+
+如果设置了 `AUTH_ENROLLMENT_ORGANIZATION_ID`，符合条件且邮箱已验证的用户首次登录并创建个人工作区时，可以直接成为指定组织的正式成员。仅通过 SCIM 创建账号不会授予成员资格。
+
+启用前，请先在身份提供商处限制访问权限，并设置组织允许的邮箱域名。只有在你希望所有符合条件的用户都加入同一团队时才启用此功能。如果同时配置了 OIDC 和 SCIM，满足其中任一来源的条件即可。详见[自动加入组织的配置说明（英文）](../self-host-accounts.md#enroll-new-accounts-in-one-organization)。
 
 ## 邮箱验证与登录验证码
 
@@ -123,6 +127,7 @@ SSO 兼容自托管或托管的 OpenID Connect 提供商。相关设置留空时
 
 ```env
 OIDC_ISSUER=https://identity.example.com
+OIDC_DISCOVERY_URL=
 OIDC_CLIENT_ID=replace-with-client-id
 OIDC_CLIENT_SECRET=replace-with-client-secret
 OIDC_NAME=SSO
@@ -134,6 +139,8 @@ OIDC_AUTHORIZATION_PARAMS=
 ```
 
 Issuer 必须是 HTTPS，并与发现文档中的 issuer 完全一致。Rakazo 加载 `<issuer>/.well-known/openid-configuration`，用发现 JWKS 校验 ID token 的 issuer、audience 和 nonce，并使用带 PKCE 的授权码流程。额外 scope 可以用空格或逗号分隔；`openid email profile` 总是会请求。`OIDC_NAME` 是按钮标签，默认为 “SSO”。密钥只在 API 上保留；Compose 会清除 worker 的 OIDC 凭据。能力端点只暴露标签、发现可用性和已启用的登录方式。
+
+`OIDC_DISCOVERY_URL` 覆盖 Rakazo 加载的发现文档，用于把按客户端分发的公钥发布在非标准路径的提供商。它必须是 HTTPS，且该文档仍须把 `OIDC_ISSUER` 作为 issuer 上报。请仅配置信任的主机，因为它会提供登录端点和签名密钥。发现请求仅跟随同源重定向。如果提供商重定向到其他源，请直接配置最终 URL。
 
 在提供商处注册这个回调 URI（使用公开的 `BETTER_AUTH_URL` origin）：
 

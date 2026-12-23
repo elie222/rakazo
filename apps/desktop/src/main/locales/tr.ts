@@ -48,6 +48,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Güncellemeler Denetleniyor…",
   "Downloading Update…": "Güncelleme İndiriliyor…",
   "Restart to Update…": "Güncellemek İçin Yeniden Başlat…",
+  "Installing Update…": "Güncelleme Yükleniyor…",
   "Downloading Rakazo {version}…": "Rakazo {version} indiriliyor…",
   "Rakazo {version} is ready to install.": "Rakazo {version} yüklenmeye hazır.",
   Restart: "Yeniden Başlat",
@@ -70,6 +71,29 @@ export const TR_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Güncelleme tamamlanamadı. Daha sonra yeniden deneyin.",
   "Could not reach the update server.": "Güncelleme sunucusuna ulaşılamadı.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Siz konuşurken ses hizmeti sağlayıcınızın {app} uygulamasının içeriğini okumasına ve uygulamayı kontrol etmesine izin verilsin mi?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Sağlayıcı sesinizi ve penceredeki metni alır. Ayrıca uygulama penceresinin tamamının görüntülerini görebilir.",
+  "Allow hands-free Live on this device": "Bu cihazda eller serbest Live kullanımına izin ver",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Eller serbest modunda Live, onay istemeden uygulamalar arasında geçiş yapabilir, tıklayabilir ve boş alanları doldurabilir. Yakındaki sesler veya ekrandaki yanıltıcı içerikler işlemleri tetikleyebilir.",
+  "Allow and start Live": "İzin ver ve Live’ı başlat",
+  "Allow {provider} to control apps when you start Live?":
+    "Live’ı başlattığınızda {provider} uygulamaları kontrol edebilsin mi?",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live, {app} ile başlar ve uygulamalar arasında geçiş yapabilir. {provider} sesinizi, pencerelerdeki metinleri ve uygulama pencerelerinin görüntülerini alır. Bu izin, bu cihazdaki sonraki Live oturumları için de geçerlidir. Bu izni Canlı kontrol ayarlarından kaldırabilirsiniz.",
+  "your voice provider": "ses sağlayıcınız",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} sesinizi alır, Live’dan açmasını istediğiniz uygulamaların içeriğini okuyabilir, bu uygulamaları kontrol edebilir ve pencerelerinin görüntülerini görebilir. Bu izni Canlı kontrol ayarlarından kaldırabilirsiniz.",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} komutlarınızı metin olarak alır, uygulamaların içeriğini okuyabilir, uygulamaları kontrol edebilir ve pencerelerinin görüntülerini görebilir. Yerel ses dökümünü kapatmadığınız sürece sesiniz bu Mac’te kalır. Bu izni Canlı kontrol ayarlarından kaldırabilirsiniz.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Ses sağlayıcınızın bu oturumda {app} ile başlayarak geçiş yaptığınız uygulamaları okumasına ve kontrol etmesine izin verilsin mi?",
+  "Live control": "Canlı kontrol",
+  "Click the app you want to control by voice.":
+    "Sesinizle kontrol etmek istediğiniz uygulamaya tıklayın.",
+  "Start live control": "Canlı kontrolü başlat",
   "Allow local computer access?": "Yerel bilgisayara erişime izin verilsin mi?",
   "Allow bots to use this computer?": "Botların bu bilgisayarı kullanmasına izin verilsin mi?",
   "Let a bot browse through this computer?":
@@ -143,8 +167,6 @@ export const TR_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Bu adrese ulaşılamadı.",
   "A connection attempt is already running.": "Zaten devam eden bir bağlantı denemesi var.",
   "Could not open that server. {detail}": "Bu sunucu açılamadı. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Kayıtlı sunucuya yeniden bağlanılamadı. {detail}",
   "The server page did not become ready.": "Sunucu sayfası hazır hâle gelmedi.",
   "Page failed to load.": "Sayfa yüklenemedi.",
   "Renderer stopped ({reason}).": "Oluşturucu durdu ({reason}).",
@@ -259,4 +281,32 @@ export const TR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} bildirim gösterebilsin mi?",
   "{name} was removed.": "{name} kaldırıldı.",
   "Move to Trash": "Çöp Sepetine Taşı",
+  "Can't read this part of the screen.": "Ekranın bu kısmı okunamıyor.",
+  "Click something to ask about it, or drag to select an area.":
+    "Hakkında soru sormak istediğiniz öğeye tıklayın veya bir alan seçmek için sürükleyin.",
+  "Drag the app into the list and turn it on.": "Uygulamayı listeye sürükleyip etkinleştirin.",
+  "Return to Rakazo": "Rakazo’ya dön",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "“Göster ve sor” diğer uygulamalarda çalışır. Rakazo penceresini kenara taşıyın.",
+  "Can't tell which window is on top here.":
+    "Burada hangi pencerenin en üstte olduğu anlaşılamıyor.",
+  "Password fields can't be picked.": "Parola alanları seçilemez.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Bu masaüstünde seçim kullanılamıyor. Seçmeden sormak için Enter'a basın.",
+  "Point and Ask": "Göster ve sor",
+  "Region of {app}": "{app} bölgesi",
+  Screen: "Ekran",
+  "Screen region": "Ekran bölgesi",
+  "This looks like a password or key, so it can't be picked.":
+    "Bu bir parola veya anahtar gibi görünüyor, bu yüzden seçilemez.",
+  "This window is private, so it can't be picked.": "Bu pencere özel, bu yüzden seçilemez.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Bir bölge seçmek için Sistem Ayarları > Gizlilik ve Güvenlik > Ekran Kaydı'nda Rakazo'ya izin verin.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Seçmek için Sistem Ayarları > Gizlilik ve Güvenlik > Erişilebilirlik'te Rakazo'ya izin verin.",
+  "Turn on accessibility support to pick.": "Seçmek için erişilebilirlik desteğini açın.",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloud adresine ulaşılamıyor",
+  "Can’t reach {host}": "{host} adresine ulaşılamıyor",
+  "Reconnecting…": "Yeniden bağlanılıyor…",
+  "Switch server": "Sunucuyu değiştir",
 };

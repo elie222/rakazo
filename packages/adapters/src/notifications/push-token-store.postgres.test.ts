@@ -191,6 +191,167 @@ suite("database push registrations", () => {
     expect(await api.list(user("a"))).toEqual([]);
   });
 
+  it("still reaches a second Mac when one token is unreadable", async () => {
+    const other = session("other-mac");
+    await runAsSystem("add another Mac", () =>
+      a.prisma.session.create({
+        data: {
+          id: other,
+          token: other,
+          userId: user("b"),
+          expiresAt: new Date(Date.now() + 3600_000),
+        },
+      }),
+    );
+    const bad = "12".repeat(32);
+    const good = "34".repeat(32);
+    await api.saveDesktop(user("b"), bad, session("b"));
+    await runAsSystem("corrupt one encrypted token", () =>
+      a.prisma.desktopPushDevice.update({
+        where: { id: credentialDigest(bad) },
+        data: { ciphertext: "invalid" },
+      }),
+    );
+    await expect(worker.desktopTargets(user("b"), "space-1")).rejects.toThrow("decrypt");
+    await api.saveDesktop(user("b"), good, other);
+    expect(await worker.desktopTargets(user("b"), "space-1")).toMatchObject([{ token: good }]);
+    await api.endSession(user("b"), other);
+    await api.endSession(user("b"), session("b"));
+  });
+
+  it("ignores a late rejection of a token the same Mac registered again", async () => {
+    const mac = "cd".repeat(32);
+    await api.saveDesktop(user("b"), mac, session("b"));
+    const [old] = await worker.desktopTargets(user("b"), "space-1");
+    await api.saveDesktop(user("b"), mac, session("b"));
+    await worker.removeDesktop(user("b"), old!);
+    const [current] = await worker.desktopTargets(user("b"), "space-1");
+    expect(current?.token).toBe(mac);
+    await worker.removeDesktop(user("b"), current!);
+    expect(await api.hasDesktopTarget(user("b"), "space-1")).toBe(false);
+  });
+
+  it("leaves the old alert stream behind when a Mac changes sessions", async () => {
+    const replacement = session("replacement");
+    await runAsSystem("create a replacement session", () =>
+      a.prisma.session.create({
+        data: {
+          id: replacement,
+          token: replacement,
+          userId: user("a"),
+          expiresAt: new Date(Date.now() + 3600_000),
+        },
+      }),
+    );
+    const mac = "ab".repeat(32);
+    await api.saveDesktop(user("a"), mac, session("a"));
+    await api.markDesktopLive(user("a"), session("a"), {
+      spaceId: "space-1",
+      since: new Date(1000),
+      until: new Date(Date.now() + 60_000),
+    });
+    await api.endSession(user("a"), session("a"), replacement);
+    expect(await worker.hasDesktopTarget(user("a"), "space-1")).toBe(true);
+    await api.endSession(user("a"), replacement);
+    expect(await worker.hasDesktopTarget(user("a"), "space-1")).toBe(false);
+  });
+
+  it("keeps desktop tokens per owner, skips apps live in a Space, and revokes them at sign-out", async () => {
+    const desktopToken = `${"ab".repeat(32)}`;
+    await api.saveDesktop(user("a"), desktopToken, session("a"));
+    // Never marked live: the nullable live columns must not hide it.
+    expect(await worker.desktopTargets(user("a"), "space-1")).toMatchObject([
+      { id: credentialDigest(desktopToken), token: desktopToken },
+    ]);
+    await worker.markDesktopLive(user("a"), session("a"), {
+      spaceId: "space-1",
+      since: new Date(1000),
+      until: new Date(Date.now() + 60_000),
+    });
+    expect(await api.desktopTargets(user("a"), "space-1")).toEqual([]);
+    expect(await api.desktopTargets(user("a"), "space-2")).toHaveLength(1);
+    // The Mac opened between publishing the alert and looking up its push target.
+    expect(await api.desktopTargets(user("a"), "space-1", null)).toHaveLength(1);
+    expect(await api.desktopTargets(user("a"), "space-1", new Date(999))).toHaveLength(1);
+    expect(await api.desktopTargets(user("a"), "space-1", new Date(1001))).toEqual([]);
+    await worker.markDesktopLive(user("a"), session("a"), {
+      spaceId: "space-1",
+      since: new Date(1000),
+      until: new Date(Date.now() - 1),
+    });
+    expect(await api.desktopTargets(user("a"), "space-1")).toHaveLength(1);
+    await expect(
+      worker.saveDesktop(user("b"), desktopToken.toUpperCase(), session("b")),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(await api.desktopTargets(user("a"), "space-1")).toHaveLength(1);
+    // Signing out releases the Mac for another account.
+    await api.endSession(user("a"), session("a"));
+    await worker.saveDesktop(user("b"), desktopToken.toUpperCase(), session("b"));
+    expect(await api.desktopTargets(user("a"), "space-1")).toEqual([]);
+    expect(await api.desktopTargets(user("b"), "space-1")).toHaveLength(1);
+    const ciphertext = await runAsSystem("read the sealed desktop token", () =>
+      a.prisma.desktopPushDevice.findUnique({ where: { id: credentialDigest(desktopToken) } }),
+    );
+    expect(ciphertext?.ciphertext).not.toContain(desktopToken);
+    await api.endSession(user("b"), session("b"));
+    expect(await worker.desktopTargets(user("b"), "space-1")).toEqual([]);
+    // An older stream ending after a newer one wrote its mark leaves the newer mark alone.
+    await api.saveDesktop(user("a"), desktopToken, session("a"));
+    const newer = new Date(Date.now() + 60_000);
+    await api.markDesktopLive(user("a"), session("a"), {
+      spaceId: "space-1",
+      since: new Date(1000),
+      until: newer,
+    });
+    await worker.markDesktopLive(user("a"), session("a"), {
+      spaceId: "space-2",
+      since: new Date(500),
+      until: new Date(newer.getTime() + 5000),
+    });
+    await worker.markDesktopLive(user("a"), session("a"), null, new Date(Date.now() - 5_000));
+    expect(await api.desktopTargets(user("a"), "space-1")).toEqual([]);
+    // Registering again from the same app keeps the mark its open stream set.
+    await worker.saveDesktop(user("a"), desktopToken, session("a"));
+    expect(await api.desktopTargets(user("a"), "space-1")).toEqual([]);
+    expect(await api.hasDesktopTarget(user("a"), "space-1")).toBe(false);
+    expect(await api.hasDesktopTarget(user("a"), "space-2")).toBe(true);
+    await worker.markDesktopLive(user("a"), session("a"), null, newer);
+    expect(await api.hasDesktopTarget(user("a"), "space-1")).toBe(true);
+    // A new token from the same signed-in app replaces its old one and keeps its live mark,
+    // which the open stream still clears by the time it wrote.
+    const marked = new Date(Date.now() + 60_000);
+    await api.markDesktopLive(user("a"), session("a"), {
+      spaceId: "space-1",
+      since: new Date(1000),
+      until: marked,
+    });
+    const rotated = "cd".repeat(32);
+    await api.saveDesktop(user("a"), rotated, session("a"));
+    expect(await worker.desktopTargets(user("a"), "space-1")).toEqual([]);
+    await worker.markDesktopLive(user("a"), session("a"), null, marked);
+    expect(await worker.desktopTargets(user("a"), "space-1")).toMatchObject([
+      { id: credentialDigest(rotated), token: rotated },
+    ]);
+    // A session that expires while the app is closed stops its pushes too.
+    expect(await worker.desktopTargets(user("a"), "space-1")).toHaveLength(1);
+    await runAsSystem("expire the desktop's session", () =>
+      a.prisma.session.update({ where: { id: session("a") }, data: { expiresAt: new Date(0) } }),
+    );
+    try {
+      expect(await worker.desktopTargets(user("a"), "space-1")).toEqual([]);
+      await expect(worker.saveDesktop(user("b"), rotated, session("b"))).resolves.toBe(true);
+      await worker.endSession(user("b"), session("b"));
+    } finally {
+      // The sessions are shared by the whole file: later tests sign in with this one.
+      await runAsSystem("restore the desktop's session", () =>
+        a.prisma.session.update({
+          where: { id: session("a") },
+          data: { expiresAt: new Date(Date.now() + 3600_000) },
+        }),
+      );
+    }
+  });
+
   it("removes a handed-over or unregistered device from the table the previous release sends from", async () => {
     const migration = (name: string) =>
       readFileSync(

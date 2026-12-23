@@ -243,7 +243,7 @@ export function readJsonItems(
 function resultJson(data: unknown): unknown {
   if (isMcpEnvelope(data)) {
     const structured = (data as { structuredContent?: unknown }).structuredContent;
-    if (structured && typeof structured === "object" && !Array.isArray(structured)) {
+    if (structured && typeof structured === "object") {
       return structured;
     }
     const texts = toolResultTextParts(data);
@@ -315,7 +315,7 @@ export function toolResultText(data: unknown): string {
     (data as { structuredContent?: unknown; isError?: unknown } | null) ?? {};
   const text = texts.join("\n");
   if (isError === true && text.trim() && repeatsErrorText(structured, text)) return text;
-  if (structured && typeof structured === "object" && !Array.isArray(structured)) {
+  if (structured && typeof structured === "object") {
     const json = stableStringify(structured);
     return texts.length ? `${text}\n${json}` : json;
   }

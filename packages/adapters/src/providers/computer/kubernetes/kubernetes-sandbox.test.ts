@@ -8,6 +8,7 @@ import { PassThrough } from "node:stream";
 import type { V1Pod } from "@kubernetes/client-node";
 import { Exec, KubeConfig } from "@kubernetes/client-node";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
+import { SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { shellQuote } from "@rakazo/core/node/desktop-runtime";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -173,6 +174,7 @@ describe("KubernetesSandboxProvider", () => {
         computerImage: "registry.example.test/computer:v1",
         cpuLimit: "2",
         memoryLimit: "4Gi",
+        ephemeralStorageLimit: "8Gi",
         podAnnotations: { "example.test/policy": "sandbox" },
         podLabels: { "example.test/tier": "computer" },
       },
@@ -203,7 +205,7 @@ describe("KubernetesSandboxProvider", () => {
         containers: [
           {
             image: "registry.example.test/computer:v1",
-            resources: { limits: { cpu: "2", memory: "4Gi" } },
+            resources: { limits: { cpu: "2", memory: "4Gi", "ephemeral-storage": "8Gi" } },
           },
         ],
       },
@@ -293,6 +295,15 @@ describe("KubernetesSandboxProvider", () => {
     expect(commands).not.toContain("run-id:7");
   });
 
+  it("checks the provisioned pod name after reconciliation clears the reference", async () => {
+    const read = vi.fn().mockResolvedValue(readyPod);
+    const provider = providerFor({ readNamespacedPod: read });
+    const pod = await provider.provision({ botId: computer.botId, homePath: "/unused" }, context);
+    read.mockClear();
+    await provider.hasMountedHome({ ...computer, providerRef: "" }, context);
+    expect(read.mock.calls[0]?.[0].name).toBe(pod.providerRef);
+  });
+
   it("reconnects to an existing ready pod without creating it", async () => {
     const create = vi.fn();
     const provider = providerFor({
@@ -302,6 +313,30 @@ describe("KubernetesSandboxProvider", () => {
     const result = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
     expect(result.fresh).toBe(false);
     expect(result.providerRef).toMatch(/^rakazo-bot-a-/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("does not recreate a missing unmounted pod before the first save", async () => {
+    const create = vi.fn().mockResolvedValue(readyPod);
+    const provider = providerFor({
+      readNamespacedPod: vi
+        .fn()
+        .mockRejectedValueOnce(Object.assign(new Error("missing"), { code: 404 }))
+        .mockResolvedValue(readyPod),
+      createNamespacedPod: create,
+    });
+    await expect(
+      provider.provision(
+        {
+          botId: computer.botId,
+          homePath: "/unused",
+          providerKind: "kubernetes",
+          providerRef: computer.providerRef,
+          resumeOnly: true,
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ name: "SandboxNotFoundError" });
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -514,6 +549,77 @@ describe("KubernetesSandboxProvider", () => {
       expect(result.fresh).toBe(false);
     });
 
+    describe("when a computer stops", () => {
+      const mounted = {
+        ...readyPod,
+        spec: {
+          volumes: [{ name: "home", persistentVolumeClaim: { claimName: "data-claim" } }],
+          containers: [
+            {
+              name: "computer",
+              volumeMounts: [{ name: "home", mountPath: "/home/rakazo", subPath: "homes/bot-a" }],
+            },
+          ],
+        },
+      } as V1Pod;
+      const missing = Object.assign(new Error("missing"), { code: 404 });
+      const cancelled = { ...context, signal: AbortSignal.abort(new Error("run cancelled")) };
+
+      it.each(["stop", "destroy"] as const)(
+        "closes browsers, then waits for the pod to leave (%s)",
+        async (operation) => {
+          const steps: string[] = [];
+          let deleting = false;
+          let readsLeft = 2;
+          const read = vi.fn(async () => {
+            if (!deleting) return mounted;
+            if (readsLeft-- === 0) {
+              steps.push("gone");
+              throw missing;
+            }
+            return { ...mounted, metadata: { ...mounted.metadata, deletionTimestamp: new Date() } };
+          });
+          const del = vi.fn(async (_request: { gracePeriodSeconds?: number }) => {
+            steps.push("delete");
+            deleting = true;
+            return mounted;
+          });
+          const exec = successfulExec();
+          const provider = providerFor(
+            { readNamespacedPod: read, deleteNamespacedPod: del as never },
+            vi.fn((...args: Parameters<Exec["exec"]>) => {
+              steps.push("close browsers");
+              return exec(...args);
+            }),
+            home,
+          );
+          await provider[operation](computer, cancelled);
+          expect(steps).toEqual(["close browsers", "delete", "gone"]);
+          expect(del.mock.calls[0]?.[0]).toMatchObject({ gracePeriodSeconds: 10 });
+        },
+      );
+
+      it("still stops a pod whose browsers cannot be closed", async () => {
+        const del = vi.fn().mockResolvedValue(mounted);
+        const read = vi.fn().mockResolvedValueOnce(mounted).mockRejectedValue(missing);
+        const provider = providerFor(
+          { readNamespacedPod: read, deleteNamespacedPod: del },
+          vi.fn().mockRejectedValue(new Error("connection refused")),
+          home,
+        );
+        await provider.stop(computer, context);
+        expect(del).toHaveBeenCalledOnce();
+      });
+
+      it("removes a pod without a mounted home at once", async () => {
+        const del = vi.fn().mockResolvedValue(readyPod);
+        const exec = vi.fn();
+        await providerFor({ deleteNamespacedPod: del }, exec, home).stop(computer, context);
+        expect(exec).not.toHaveBeenCalled();
+        expect(del.mock.calls[0]?.[0]).toMatchObject({ gracePeriodSeconds: 0 });
+      });
+    });
+
     it("requires the pod-affinity target", () => {
       expect(() => new KubernetesSandboxProvider({ homeClaim: "data-claim" })).toThrow(
         "pod-affinity",
@@ -563,19 +669,77 @@ describe("KubernetesSandboxProvider", () => {
     },
   );
 
-  it("times out readiness and deletes a newly created pod", async () => {
+  it.each([
+    {
+      name: "an image that cannot be pulled",
+      status: {
+        containerStatuses: [
+          {
+            name: "computer",
+            state: { waiting: { reason: "ImagePullBackOff", message: "Back-off pulling image" } },
+          },
+        ],
+      },
+      reason: "ImagePullBackOff: Back-off pulling image",
+    },
+    {
+      name: "no node with room",
+      status: {
+        conditions: [
+          {
+            type: "PodScheduled",
+            status: "False",
+            reason: "Unschedulable",
+            message: "0/1 nodes are available: 1 Insufficient memory.",
+          },
+        ],
+      },
+      reason: "Unschedulable: 0/1 nodes are available: 1 Insufficient memory.",
+    },
+  ])("times out on $name, says why and deletes the new pod", async ({ status, reason }) => {
     const read = vi
       .fn()
       .mockRejectedValueOnce(Object.assign(new Error("missing"), { code: 404 }))
-      .mockResolvedValue({ ...readyPod, status: { phase: "Pending" } });
+      .mockResolvedValue({ ...readyPod, status: { phase: "Pending", ...status } });
     const del = vi.fn().mockResolvedValue({ status: "Success" });
     const provider = providerFor({ readNamespacedPod: read, deleteNamespacedPod: del }, vi.fn(), {
       readyTimeoutMs: 1,
     });
+    const failure = await provider
+      .provision({ botId: "bot-a", homePath: "/unused" }, context)
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SandboxUnavailableError);
+    expect(((failure as Error).cause as Error).message).toMatch(
+      new RegExp(`did not become ready within 1 ms: ${reason}$`),
+    );
+    expect(del).toHaveBeenCalledOnce();
+  });
+
+  it("keeps waiting for a pod through a brief API outage", async () => {
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("missing"), { code: 404 }))
+      .mockRejectedValueOnce(Object.assign(new Error("etcd leader changed"), { code: 500 }))
+      .mockResolvedValue(readyPod);
+    const del = vi.fn();
+    const provider = providerFor({ readNamespacedPod: read, deleteNamespacedPod: del });
     await expect(
       provider.provision({ botId: "bot-a", homePath: "/unused" }, context),
-    ).rejects.toThrow("did not become ready");
-    expect(del).toHaveBeenCalledOnce();
+    ).resolves.toMatchObject({ fresh: true });
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting at once when the API refuses the read", async () => {
+    const refusal = Object.assign(new Error("forbidden"), { code: 403 });
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("missing"), { code: 404 }))
+      .mockRejectedValue(refusal);
+    const provider = providerFor({ readNamespacedPod: read });
+    await expect(provider.provision({ botId: "bot-a", homePath: "/unused" }, context)).rejects.toBe(
+      refusal,
+    );
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("rejects when a pod disappears while waiting for readiness", async () => {
@@ -605,9 +769,64 @@ describe("KubernetesSandboxProvider", () => {
       restartPolicy: "Never",
     });
     expect(spec?.containers[0]?.securityContext).toEqual({
+      runAsNonRoot: true,
       allowPrivilegeEscalation: false,
       capabilities: { drop: ["ALL"] },
       seccompProfile: { type: "RuntimeDefault" },
+    });
+  });
+
+  describe("storage counted against the pod's limit", () => {
+    const limited = (limit: string | undefined, mountsHome = false) =>
+      ({
+        ...readyPod,
+        spec: {
+          volumes: [{ name: "home", persistentVolumeClaim: { claimName: "data" } }],
+          containers: [
+            {
+              name: "computer",
+              resources: { limits: limit ? { "ephemeral-storage": limit } : {} },
+              volumeMounts: mountsHome
+                ? [{ name: "home", mountPath: "/home/rakazo", subPath: "homes/bot-a" }]
+                : [],
+            },
+          ],
+        },
+      }) as unknown as V1Pod;
+    const du = "2048\t/tmp\n4\t/var/tmp\n2052\ttotal\n";
+    const measure = async (pod: V1Pod) => {
+      const exec = successfulExec(du, "du: cannot read directory\n", 1);
+      const provider = providerFor({ readNamespacedPod: vi.fn().mockResolvedValue(pod) }, exec);
+      const storage = await provider.storageCap(computer, context);
+      return { storage, command: exec.mock.calls[0]?.[3] };
+    };
+
+    it.each([
+      ["8Gi", 8n * 1024n ** 3n],
+      ["1.5Gi", 1536n * 1024n ** 2n],
+      ["500M", 500_000_000n],
+      ["1000000", 1_000_000n],
+      ["1e9", 1_000_000_000n],
+      ["2E", 2n * 10n ** 18n],
+    ])("reads a limit of %s from the running pod", async (limit, limitBytes) => {
+      const { storage, command } = await measure(limited(limit));
+      expect(storage).toEqual({ usedBytes: 2052n * 1024n, limitBytes });
+      expect(command).toContain("/home/rakazo");
+      // The scan ends in the pod itself, not only for the caller.
+      expect(command).toEqual(expect.arrayContaining(["timeout", "5s", "du"]));
+    });
+
+    it("leaves out a mounted home, which is on its own volume", async () => {
+      const { storage, command } = await measure(limited("8Gi", true));
+      expect(storage?.usedBytes).toBe(2052n * 1024n);
+      expect(command).not.toContain("/home/rakazo");
+    });
+
+    it("measures nothing for a pod without a limit", async () => {
+      expect(await measure(limited(undefined))).toEqual({
+        storage: undefined,
+        command: undefined,
+      });
     });
   });
 

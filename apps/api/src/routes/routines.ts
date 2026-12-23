@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import {
   botsWithEventRoutines,
+  captureRoutineCreated,
   eventFiltersAfterUpdate,
   firstWatchCheck,
   hasRoutineEvents,
@@ -22,21 +23,28 @@ import {
   routineNoticeTarget,
   runBeforeEnd,
   stableStringify,
+  stopThreadRuns,
+  TRANSFERRED_WATCH_ERROR,
+  transferredToolWatch,
   validateMcpRoutineEvent,
   validateRoutineWatch,
   wakeRun,
+  watchBinding,
 } from "@rakazo/adapters";
 import type { Actor, PageRoutineAction, RoutineWatch } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  legacyRoutineFromSubscriptions,
   ROUTINE_TRIGGER_REQUIRED,
+  RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
   routineEventFiltersIssue,
+  routineWatchNarrowable,
+  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   ClientError,
-  expandSkillReferencesInPrompt,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
 } from "@rakazo/core";
@@ -66,8 +74,11 @@ import {
   assertRoutineSchedule,
   createRoutineTestRun,
   findRoutineTestRun,
+  findWorkingTestRun,
   listRoutinesDto,
+  manualRoutineInstructions,
   nextRoutineDate,
+  resolveCreateRoutineEvents,
   routineNextRunAt,
   routineRowData,
   routineRunNowTarget,
@@ -75,21 +86,24 @@ import {
   routineView,
   routineViews,
 } from "../routines/routines.js";
-import { stopThreadRuns } from "../threads/thread-stop.js";
 import type { RouterContext } from "./context.js";
 
 /** A watch the caller wrote that cannot be checked is theirs to fix; anything else is a fault. */
 async function assertRoutineWatch(
+  deps: RouterContext["deps"],
   watch: RoutineWatch,
   actor: Actor,
   bot: { id: string; computer?: { scope: string } | null },
-): Promise<void> {
-  await validateRoutineWatch({}, watch, { ...actor, botId: bot.id }, bot.computer).catch(
-    (error: unknown) => {
-      if (error instanceof RoutineWatchError) throw new ClientError("BAD_REQUEST", error.message);
-      throw error;
-    },
-  );
+) {
+  return validateRoutineWatch(
+    { connector: deps.connectors, prisma: deps.prisma },
+    watch,
+    { ...actor, botId: bot.id },
+    bot.computer,
+  ).catch((error: unknown) => {
+    if (error instanceof RoutineWatchError) throw new ClientError("BAD_REQUEST", error.message);
+    throw error;
+  });
 }
 
 async function readMcpEvents<T>(read: () => Promise<T>): Promise<T> {
@@ -111,8 +125,8 @@ export function routinesRoutes(ctx: RouterContext) {
     actor: Actor,
     bot: { id: string; computer?: { scope: string } | null },
   ) {
-    if (watch.kind !== "mcp") return assertRoutineWatch(watch, actor, bot);
-    return readMcpEvents(() => validateMcpRoutineEvent(deps, { ...actor, botId: bot.id }, watch));
+    if (watch.kind !== "mcp") return assertRoutineWatch(deps, watch, actor, bot);
+    await readMcpEvents(() => validateMcpRoutineEvent(deps, { ...actor, botId: bot.id }, watch));
   }
 
   /**
@@ -200,7 +214,8 @@ export function routinesRoutes(ctx: RouterContext) {
     const existing = await findExisting();
     if (existing) return runResult(existing);
     const skillRecords = await agentSkills.listWithContent(actor);
-    const prompt = expandSkillReferencesInPrompt(target.routine.prompt, skillRecords);
+    const instructions = await manualRoutineInstructions(deps.prisma, actor, target, skillRecords);
+    const { prompt } = instructions;
     let run: { id: string; thread: { groupId: string | null } };
     try {
       // Task + run must commit together so a nonce collision cannot leave an orphan queued Task.
@@ -224,8 +239,12 @@ export function routinesRoutes(ctx: RouterContext) {
                 { ...pageAction, routineId: target.routine.id },
                 { ...target, prompt },
               );
+            } else if (!nonce) {
+              // A request id must find its own run again later, so it never borrows another one.
+              const working = await findWorkingTestRun(tx, actor, target, prompt);
+              if (working) return working;
             }
-            return createRoutineTestRun(tx, actor, target, prompt, nonce);
+            return createRoutineTestRun(tx, actor, target, instructions, nonce);
           },
           pageAction ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
         ),
@@ -235,7 +254,7 @@ export function routinesRoutes(ctx: RouterContext) {
       if (existing) return runResult(existing);
       throw error;
     }
-    await wakeRun(deps.jobs, run.id);
+    await wakeRun(deps.jobs, run.id, { keepExisting: true });
     return runResult(run);
   }
 
@@ -326,7 +345,7 @@ export function routinesRoutes(ctx: RouterContext) {
           await stopThreadRuns(
             deps,
             actor,
-            { kind: "bot", botId: bot.id, threadId: run.threadId, bot },
+            { kind: "bot", botId: bot.id, threadId: run.threadId },
             input,
           );
         }
@@ -336,9 +355,10 @@ export function routinesRoutes(ctx: RouterContext) {
         assertRoutineSchedule(input);
         const bot = await repos.getBot(context.actor, input.botId);
         await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
+        const events = resolveCreateRoutineEvents(input);
         // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
         if (
-          (input.webhookEnabled || input.githubEnabled || input.emailSenders) &&
+          (events.webhookEnabled || events.githubEnabled || events.emailSenders) &&
           context.actor.userId !== bot.userId
         ) {
           throw new ClientError(
@@ -346,8 +366,8 @@ export function routinesRoutes(ctx: RouterContext) {
             "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
           );
         }
-        if (input.watch) await validateWatch(input.watch, context.actor, bot);
-        if (input.emailSenders) {
+        const binding = input.watch && (await validateWatch(input.watch, context.actor, bot));
+        if (events.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
@@ -361,12 +381,15 @@ export function routinesRoutes(ctx: RouterContext) {
           {
             ...data,
             watch: input.watch,
-            events: hasRoutineEvents(input),
+            events: hasRoutineEvents(events),
           },
           { end: true, nextRun: true },
         );
         if (endError) throw new ClientError("BAD_REQUEST", endError);
+        if (binding && input.watch)
+          data.watch = { ...input.watch, ...binding } as Prisma.InputJsonValue;
         const row = await deps.prisma.routine.create({ data });
+        captureRoutineCreated(deps.analytics, context.actor.userId, row, "page");
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
           ...routineNoticeTarget(row),
@@ -400,17 +423,39 @@ export function routinesRoutes(ctx: RouterContext) {
         const active = input.active ?? existing.active;
         const crons = input.crons ?? existing.crons;
         const timezone = input.timezone ?? existing.timezone;
-        const webhookEnabled = input.webhookEnabled ?? existing.webhookEnabled;
-        const githubEnabled = input.githubEnabled ?? existing.githubEnabled;
+        const previousWatch = parseRoutineWatch(existing.watch);
+        const watch = input.watch === undefined ? previousWatch : input.watch;
+        const preservedWatchFilter =
+          input.eventFilters !== undefined
+            ? input.eventFilters.watch
+            : input.watch === undefined || routineWatchNarrowable(watch)
+              ? RoutineEventFiltersSchema.safeParse(existing.eventFilters).data?.watch
+              : undefined;
+        const fromSubscriptions =
+          input.subscriptions !== undefined
+            ? legacyRoutineFromSubscriptions(input.subscriptions, preservedWatchFilter)
+            : undefined;
+        const webhookEnabled =
+          fromSubscriptions?.webhookEnabled ?? input.webhookEnabled ?? existing.webhookEnabled;
+        const githubEnabled =
+          fromSubscriptions?.githubEnabled ?? input.githubEnabled ?? existing.githubEnabled;
         const messageProvider =
-          input.messageProvider === undefined ? existing.messageProvider : input.messageProvider;
+          fromSubscriptions !== undefined
+            ? fromSubscriptions.messageProvider
+            : input.messageProvider === undefined
+              ? existing.messageProvider
+              : input.messageProvider;
         const emailSenders =
-          input.emailSenders === undefined ? existing.emailSenders : input.emailSenders;
+          fromSubscriptions !== undefined
+            ? fromSubscriptions.emailSenders
+            : input.emailSenders === undefined
+              ? existing.emailSenders
+              : input.emailSenders;
         // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
         if (
-          ((input.webhookEnabled && !existing.webhookEnabled) ||
-            (input.githubEnabled && !existing.githubEnabled) ||
-            (input.emailSenders && input.emailSenders !== existing.emailSenders)) &&
+          ((webhookEnabled && !existing.webhookEnabled) ||
+            (githubEnabled && !existing.githubEnabled) ||
+            (emailSenders && emailSenders !== existing.emailSenders)) &&
           existing.userId !== bot.userId
         ) {
           throw new ClientError(
@@ -418,11 +463,9 @@ export function routinesRoutes(ctx: RouterContext) {
             "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
           );
         }
-        if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
+        if (emailSenders && emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
-        const previousWatch = parseRoutineWatch(existing.watch);
-        const watch = input.watch === undefined ? previousWatch : input.watch;
         const triggers = {
           webhookEnabled,
           githubEnabled,
@@ -430,15 +473,36 @@ export function routinesRoutes(ctx: RouterContext) {
           emailSenders,
           watch,
         };
+        const requestedFilters = fromSubscriptions?.eventFilters ?? input.eventFilters;
         const filterIssue =
-          input.eventFilters && routineEventFiltersIssue(input.eventFilters, triggers);
+          requestedFilters && routineEventFiltersIssue(requestedFilters, triggers);
         if (filterIssue) throw new ClientError("BAD_REQUEST", filterIssue.message);
         const eventFilters = eventFiltersAfterUpdate(
           existing,
-          input.eventFilters,
+          requestedFilters,
           triggers,
           input.watch !== undefined,
         );
+        const touchesEvents =
+          input.subscriptions !== undefined ||
+          input.webhookEnabled !== undefined ||
+          input.githubEnabled !== undefined ||
+          input.messageProvider !== undefined ||
+          input.emailSenders !== undefined ||
+          eventFilters !== undefined;
+        const nextSubscriptions = touchesEvents
+          ? (input.subscriptions ??
+            subscriptionsFromLegacyRoutine({
+              webhookEnabled,
+              githubEnabled,
+              messageProvider,
+              emailSenders: RoutineEmailSendersSchema.safeParse(emailSenders).data ?? null,
+              eventFilters:
+                eventFilters ??
+                RoutineEventFiltersSchema.safeParse(existing.eventFilters).data ??
+                {},
+            }))
+          : undefined;
         const modelProvider =
           input.modelProvider === undefined ? existing.modelProvider : input.modelProvider;
         const modelId = input.modelId === undefined ? existing.modelId : input.modelId;
@@ -471,6 +535,14 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         // A stored watch that no longer reads is still the routine's trigger until it is replaced.
         const keepsUnreadableWatch = input.watch === undefined && existing.watch != null && !watch;
+        let binding =
+          input.watch?.kind === "tool" &&
+          previousWatch?.kind === "tool" &&
+          input.watch.tool === previousWatch.tool
+            ? watchBinding(existing)
+            : undefined;
+        if (active && transferredToolWatch(input.watch === undefined ? existing.watch : binding))
+          throw new ClientError("BAD_REQUEST", TRANSFERRED_WATCH_ERROR);
         const watchChanged =
           input.watch !== undefined &&
           stableStringify(input.watch) !== stableStringify(previousWatch);
@@ -488,7 +560,8 @@ export function routinesRoutes(ctx: RouterContext) {
           previousWatch?.kind === "restock" &&
           watch.url === previousWatch.url &&
           watch.variant === previousWatch.variant;
-        if (input.watch && !sameMcpEvent) await validateWatch(input.watch, context.actor, bot);
+        if (input.watch && !sameMcpEvent && !binding?.routeKey && !binding?.installId)
+          binding = await validateWatch(input.watch, context.actor, bot);
         if (
           crons.length === 0 &&
           !webhookEnabled &&
@@ -649,19 +722,34 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(input.active !== undefined ? { resumeOnRestore: false } : {}),
               notify: input.notify,
               inChat,
+              sendToMessagingApp: input.sendToMessagingApp,
               rememberItems: input.rememberItems,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
-              webhookEnabled: input.webhookEnabled,
-              githubEnabled: input.githubEnabled,
-              messageProvider: input.messageProvider,
-              emailSenders: input.emailSenders,
+              // compat-shim(after v0.41.0): dual-write canonical subscriptions alongside legacy columns.
+              ...(nextSubscriptions === undefined
+                ? {}
+                : { subscriptions: nextSubscriptions as Prisma.InputJsonValue }),
+              webhookEnabled: fromSubscriptions?.webhookEnabled ?? input.webhookEnabled,
+              githubEnabled: fromSubscriptions?.githubEnabled ?? input.githubEnabled,
+              messageProvider:
+                fromSubscriptions !== undefined
+                  ? fromSubscriptions.messageProvider
+                  : input.messageProvider,
+              emailSenders:
+                fromSubscriptions !== undefined
+                  ? fromSubscriptions.emailSenders
+                  : input.emailSenders,
               eventFilters: eventFilters as Prisma.InputJsonValue | undefined,
               ...(touchesModel ? { modelProvider, modelId, thinkingLevel } : {}),
               // Changing an MCP watch's interval preserves its subscription cursor.
               ...(input.watch === undefined
                 ? {}
-                : { watch: (input.watch as Prisma.InputJsonValue | null) ?? Prisma.DbNull }),
+                : {
+                    watch: input.watch
+                      ? ({ ...input.watch, ...binding } as Prisma.InputJsonValue)
+                      : Prisma.DbNull,
+                  }),
               ...(watchChanged && !sameMcpEvent && !sameRestockTarget
                 ? { watchState: Prisma.DbNull }
                 : {}),
@@ -724,6 +812,12 @@ export function routinesRoutes(ctx: RouterContext) {
             await deps.jobs.cancel(routineJobKey(row.id));
           }
         }
+        if (existing.active !== row.active) {
+          deps.analytics?.capture(context.actor.userId, {
+            name: "routine_toggled",
+            active: row.active,
+          });
+        }
         if (routineEdited(existing, row)) {
           await postRoutineNotice(deps, {
             ...routineNoticeTarget(existing),
@@ -750,6 +844,7 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
         }
         await deps.prisma.routine.delete({ where: { id: existing.id } });
+        deps.analytics?.capture(context.actor.userId, { name: "routine_deleted" });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {
           ...routineNoticeTarget(existing),

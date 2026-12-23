@@ -4,6 +4,8 @@ import {
   PAGE_APP_API_PATH,
   PAGE_STATE_MAX_BYTES,
   PageAppAbilitiesBodySchema,
+  PageAppCollectionReadBodySchema,
+  PageAppCollectionWriteBodySchema,
   PageAppSourceBodySchema,
   PageAppStateBodySchema,
   PageAskInputSchema,
@@ -12,6 +14,7 @@ import {
 import { abortableDelay, ClientError } from "@rakazo/core";
 import { assertSpaceNotPaused, IsolationError, pageChangesScope, runAsTenant } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { widgetValues } from "@rakazo/page-kit/compile";
 import type { Context, Hono } from "hono";
 import { clientErrorStatus } from "../client-error-status.js";
 import { readBoundedBody } from "../http/http-body.js";
@@ -27,6 +30,7 @@ import {
 } from "./page-apps.js";
 import { askFromPage } from "./page-ask.js";
 import { getPageImage, savePageReaderState } from "./page-collaboration.js";
+import { pageCollections } from "./page-collections.js";
 import {
   followPageSource,
   pageSourceReader,
@@ -34,7 +38,7 @@ import {
   storedPageBinding,
 } from "./page-source.js";
 import { mountPageWebApp, PAGE_APP_HEADERS } from "./page-web-app.js";
-import { getPage } from "./pages.js";
+import { getPage, getPageSummary, storedWidget } from "./pages.js";
 
 const MINUTE_MS = 60_000;
 const REQUESTS_PER_APP_PER_MINUTE = 600;
@@ -43,6 +47,7 @@ const REQUESTS_PER_IP_PER_MINUTE = 1_200;
 const HEARTBEAT_MS = 25_000;
 const SMALL_BODY_BYTES = 4 * 1024;
 const PAGE_ASK_BODY_BYTES = 16 * 1024;
+const RECORD_BODY_BYTES = 256 * 1024;
 
 export type PageAppRouteDeps = RouterDeps & {
   sessionActor: (request: Request, spaceId?: string | null) => Promise<Actor | null>;
@@ -126,6 +131,38 @@ export function mountPageAppRoutes(
     }),
   );
 
+  app.get(`${PAGE_APP_API_PATH}/widget`, (c) =>
+    withApp(c, async (access, stillAuthorized) => {
+      const { actor, pageId } = access;
+      const page = await getPageSummary(deps.prisma, actor, pageId);
+      const version = page.currentVersion;
+      const stored =
+        page.visibility === "private" &&
+        (await deps.prisma.pageVersion.findUnique({
+          where: { pageId_version: { pageId, version } },
+          select: { source: true },
+        }));
+      const widget = stored && storedWidget(stored.source);
+      if (!widget || widget.binding !== c.req.query("binding"))
+        return c.json({ error: "Update widget in Rakazo" }, 409, PAGE_APP_HEADERS);
+      const reading = widget.live
+        ? await pageSourceReader(deps)(actor, { pageId, version, sourceId: widget.id })
+        : { value: widget.snapshot, asOf: page.updatedAt };
+      if (!(await stillAuthorized()))
+        return c.json({ error: "Unauthorized" }, 401, PAGE_APP_HEADERS);
+      return c.json(
+        {
+          title: page.title,
+          layout: widget.layout,
+          items: widgetValues(widget, reading.value),
+          asOf: reading.asOf,
+        },
+        200,
+        PAGE_APP_HEADERS,
+      );
+    }),
+  );
+
   app.get(`${PAGE_APP_API_PATH}/images/:imageId`, (c) =>
     withApp(c, async (access) => {
       const requested = Number(c.req.query("version"));
@@ -179,6 +216,24 @@ export function mountPageAppRoutes(
           return c.json({ error: pageSourceErrorOf(error.code) }, 200, PAGE_APP_HEADERS);
         throw error;
       }
+    }),
+  );
+
+  app.post(`${PAGE_APP_API_PATH}/collection/read`, (c) =>
+    withApp(c, async (access) => {
+      const body = PageAppCollectionReadBodySchema.safeParse(await jsonBody(c, SMALL_BODY_BYTES));
+      if (!body.success) return c.json({ error: "Invalid list" }, 400, PAGE_APP_HEADERS);
+      const input = { ...body.data, pageId: access.pageId };
+      return c.json(await pageCollections(deps).read(access.actor, input), 200, PAGE_APP_HEADERS);
+    }),
+  );
+
+  app.post(`${PAGE_APP_API_PATH}/collection/write`, (c) =>
+    withApp(c, async (access) => {
+      const body = PageAppCollectionWriteBodySchema.safeParse(await jsonBody(c, RECORD_BODY_BYTES));
+      if (!body.success) return c.json({ error: "Invalid change" }, 400, PAGE_APP_HEADERS);
+      const input = { ...body.data, pageId: access.pageId };
+      return c.json(await pageCollections(deps).write(access.actor, input), 200, PAGE_APP_HEADERS);
     }),
   );
 
@@ -279,9 +334,11 @@ export function mountPageAppRoutes(
     withApp(c, async (access, stillAuthorized) => {
       const follow = deps.events.followSpaceChanges;
       if (!follow) return c.json({ error: "Not found" }, 404, PAGE_APP_HEADERS);
-      const stop = new AbortController();
       const ended = c.req.raw.signal;
-      ended.addEventListener("abort", () => stop.abort(), { once: true });
+      if (ended.aborted) return new Response(null, { status: 499, headers: PAGE_APP_HEADERS });
+      const stop = new AbortController();
+      const onEnded = () => stop.abort();
+      ended.addEventListener("abort", onEnded, { once: true });
       const encoder = new TextEncoder();
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -289,6 +346,7 @@ export function mountPageAppRoutes(
             if (!stop.signal.aborted) controller.enqueue(encoder.encode(text));
           };
           const close = () => {
+            ended.removeEventListener("abort", onEnded);
             if (stop.signal.aborted) return;
             stop.abort();
             controller.close();
@@ -314,6 +372,14 @@ export function mountPageAppRoutes(
               }
             })(),
           );
+          // Lists change apart from the page; an app that knows lists reads them again.
+          void bestEffort(
+            "page app list changes",
+            (async () => {
+              for await (const kind of follow(access.actor.spaceId, stop.signal))
+                if (kind === "collections") send("data: collections\n\n");
+            })(),
+          );
           void bestEffort(
             "page app change heartbeat",
             (async () => {
@@ -332,6 +398,7 @@ export function mountPageAppRoutes(
           );
         },
         cancel() {
+          ended.removeEventListener("abort", onEnded);
           stop.abort();
         },
       });

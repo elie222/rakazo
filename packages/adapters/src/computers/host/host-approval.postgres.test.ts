@@ -229,17 +229,16 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     expect(await gate()).toBe("allow");
   });
 
-  it("host-approval-reasks-after-off-on", async () => {
-    await allowNotepad();
+  it("host-approval-survives-off-on", async () => {
+    const { epoch } = await allowNotepad();
     await saveHost("docker");
     const off = await readHost();
     expect(off.computerHost).toBe("docker");
-    expect(off.computerHostEnabledAt).toBeNull();
+    expect(off.computerHostEnabledAt).toEqual(epoch);
     expect(await gate()).toBe("ask");
-    await pause();
     await saveHost("this-mac");
-    expect((await readHost()).computerHostEnabledAt).not.toBeNull();
-    expect(await gate()).toBe("ask");
+    expect((await readHost()).computerHostEnabledAt).toEqual(epoch);
+    expect(await gate()).toBe("allow");
   });
 
   it("host-approval-survives-resave-this-mac", async () => {

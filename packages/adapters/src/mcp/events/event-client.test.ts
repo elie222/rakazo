@@ -3,8 +3,8 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
-import { StoredMcpOAuthProvider } from "../mcp-oauth.js";
+import type { McpOAuthBroker, OAuthMaterial } from "../oauth/mcp-oauth.js";
+import { StoredMcpOAuthProvider } from "../oauth/mcp-oauth.js";
 import { isMcpEventRetryable, McpEventClient } from "./event-client.js";
 
 const scope = { spaceId: "space-1", userId: "user-1", botId: "bot-1" };

@@ -75,7 +75,7 @@ const candidate = {
   kind: { notIn: sandboxKindsWhere((capabilities) => capabilities.storedHomeIsBackup) },
 } satisfies Prisma.ComputerWhereInput;
 
-interface HomeRetentionDeps {
+export interface HomeRetentionDeps {
   prisma: PrismaClient;
   email: TransactionalEmailProvider;
   appUrl: string;
@@ -485,6 +485,7 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
         homeStorageId: null,
         homeStorageKey: null,
         homeStorageRevision: null,
+        homeInventory: Prisma.DbNull,
         homeDiskProvider: null,
         homeDiskId: null,
         homeDiskMountTokenId: null,

@@ -10,20 +10,24 @@ import { probeApiBase } from "../../lib/api/endpoint";
 import { savedServers } from "../../lib/api/saved-servers";
 import { serverHeaders } from "../../lib/api/server-headers";
 import {
-  ACCOUNT_ACTION_PREFIX,
-  ADD_ACCOUNT,
-  accountFromAction,
   accountTitle,
   accountToDropForNew,
   otherAccounts,
   serverMenuTarget,
 } from "../../lib/api/server-menu";
 import type { ParkedAccount, SignedInAccount } from "../../lib/api/server-sessions";
-import { parkedAccounts } from "../../lib/api/server-sessions";
+import { currentSessionAccount, parkedAccounts } from "../../lib/api/server-sessions";
 import { currentSessionGeneration } from "../../lib/api/session";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
 import { organizationSwitchEpoch } from "../../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../../lib/thread/send/unsent-send-warning";
+
+export function accountServer(target: ParkedAccount) {
+  const { apiBase, headers } = target;
+  return apiBase === currentApiBase()
+    ? { apiBase, headers: serverHeaders(apiBase) }
+    : (serverMenuTarget(apiBase, savedServers()) ?? { apiBase, headers });
+}
 
 function confirmDrop(account: ParkedAccount, t: ReturnType<typeof useLingui>["t"]) {
   const name = accountTitle(account);
@@ -41,7 +45,7 @@ function confirmDrop(account: ParkedAccount, t: ReturnType<typeof useLingui>["t"
 }
 
 /**
- * Switching to another signed-in account or adding one, from any menu that lists them.
+ * Switching to another signed-in account or adding one.
  * `onSwitched` runs after a switch lands, for a screen that showed the previous account.
  */
 export function useAccountSwitching(
@@ -73,16 +77,11 @@ export function useAccountSwitching(
     }
   }
 
-  const switchToAccount = (target: ParkedAccount) =>
+  const switchToAccount = (target: ParkedAccount, open?: () => void) =>
     run(async (stillCurrent) => {
       const listed = () => stillCurrent() && parkedAccounts().includes(target);
       const sameServer = target.apiBase === current;
-      const server = sameServer
-        ? { apiBase: current, headers: serverHeaders(current) }
-        : (serverMenuTarget(target.apiBase, savedServers()) ?? {
-            apiBase: target.apiBase,
-            headers: target.headers,
-          });
+      const server = accountServer(target);
       if (!sameServer) {
         const probed = await probeApiBase(server.apiBase, fetch, server.headers);
         if (!listed()) return;
@@ -93,8 +92,14 @@ export function useAccountSwitching(
       }
       if (!(await confirmUnsentSendLoss("account-switch")) || !listed()) return;
       const switched = await switchAccount(server, target.userId);
-      if (switched.ok) onSwitched?.();
-      else if (navigation.isFocused()) Alert.alert(t`Could not switch accounts`, switched.error);
+      if (switched.ok) {
+        onSwitched?.();
+        if (
+          currentApiBase() === target.apiBase &&
+          currentSessionAccount(target.apiBase)?.userId === target.userId
+        )
+          open?.();
+      } else if (navigation.isFocused()) Alert.alert(t`Could not switch accounts`, switched.error);
     });
 
   const addAccount = () =>
@@ -127,16 +132,7 @@ export function useAccountSwitching(
     run,
     /** Whether a menu action may start now: no switch running, and this session still shown. */
     canAct: () => !busy.current && navigation.isFocused() && currentApiBase() === current,
-    /** Handles "Add account…" and a listed account; false for any other action. */
-    onAccountAction(action: string): boolean {
-      if (action === ADD_ACCOUNT) {
-        void addAccount();
-        return true;
-      }
-      if (!action.startsWith(ACCOUNT_ACTION_PREFIX)) return false;
-      const target = accountFromAction(action, parkedAccounts());
-      if (target) void switchToAccount(target);
-      return true;
-    },
+    switchToAccount,
+    addAccount,
   };
 }

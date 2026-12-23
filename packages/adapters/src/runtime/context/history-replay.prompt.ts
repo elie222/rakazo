@@ -1,3 +1,5 @@
+export const CODE_MODE_ACTIVITY = "[Code Mode ran tools. Source and intermediate results omitted.]";
+
 /** Frames the message a reply or reaction points at as quoted data. */
 export function replyTargetNote(emoji: string | null, quote: string, commented = false): string {
   const kind = emoji ? "reaction_target" : "reply_target";

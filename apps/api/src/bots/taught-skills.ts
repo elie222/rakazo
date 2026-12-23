@@ -410,7 +410,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
           if (existing) {
             throw new ORPCError("CONFLICT", { message: "A teaching session is already active" });
           }
-          return tx.taughtSkill.create({
+          const created = await tx.taughtSkill.create({
             data: {
               spaceId: actor.spaceId,
               botId,
@@ -424,6 +424,8 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
               playbook: buildPlaybookFromRecording(goal, []) as never,
             },
           });
+          await deps.jobs.enqueueIn(tx, skillTeachingExpireJob(created.id, expiresAt));
+          return created;
         });
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -431,7 +433,6 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
         }
         throw error;
       }
-      await deps.jobs.enqueue(skillTeachingExpireJob(row.id, expiresAt));
       const withSnapshot = await captureTeachingSnapshot(deps, actor, bot, row);
       if (bot.thread) {
         await deps.events.append({

@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { cliSelfHostSetupAdvice } from "@rakazo/i18n/model-provider";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
@@ -61,9 +62,12 @@ export function CliConnectionSection({
     <View style={styles.keySection}>
       {probeError ? <Text style={styles.error}>{probeError}</Text> : null}
       {probeError && signInCommand ? (
-        <Text selectable style={styles.secondary}>
-          {signInCommand}
-        </Text>
+        <>
+          <Text style={styles.secondary}>{cliSelfHostSetupAdvice()}</Text>
+          <Text selectable style={styles.secondary}>
+            {signInCommand}
+          </Text>
+        </>
       ) : null}
       {probing && models.length === 0 ? <ActivityIndicator color={native.secondaryLabel} /> : null}
       {models.length > 0 ? (

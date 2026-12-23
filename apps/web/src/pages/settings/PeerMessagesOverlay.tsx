@@ -2,11 +2,14 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import {
+  botNameColor,
   loadPeerHistory,
   newestPageCards,
   pageCardSuperseded,
   peerConversations,
+  resolvePersonaColorDef,
 } from "@rakazo/core";
+import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import {
   BotAvatar,
   Button,
@@ -25,6 +28,7 @@ import { PageBlockCard } from "../../components/pages/PageBlockCard";
 import { WindowChrome } from "../../components/WindowChrome";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../lib/chat/transcript-layout";
 import { transcriptIsNearEnd } from "../../lib/chat/transcript-scroll";
+import { useAppTheme } from "../../lib/pages/pages";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
@@ -57,6 +61,9 @@ export function PeerMessagesOverlay({
   onClose: () => void;
 }) {
   const { t } = useLingui();
+  const tokens = webTokensForAppearance(useAppTheme());
+  const botTint = botNameColor(resolvePersonaColorDef(botId, botColor).hex, tokens);
+  const peerTint = botNameColor(resolvePersonaColorDef(peerBotId, peerBotColor).hex, tokens);
   const desktop = desktopBridge();
   const chromeKind = windowChromeKind(desktop);
   const hasWindowChrome = chromeKind !== "none";
@@ -126,7 +133,7 @@ export function PeerMessagesOverlay({
             dir="auto"
           >
             <BotAvatar avatarSet={botAvatarSet} color={botColor} identity={botId} size={20} />
-            <span className="truncate" style={{ color: botColor }}>
+            <span className="truncate" style={{ color: botTint }}>
               {botName}
             </span>
             <span className="text-muted-foreground" aria-hidden="true">
@@ -138,7 +145,7 @@ export function PeerMessagesOverlay({
               identity={peerBotId}
               size={20}
             />
-            <span className="truncate" style={{ color: peerBotColor }}>
+            <span className="truncate" style={{ color: peerTint }}>
               {peerBotName}
             </span>
           </DialogTitle>
@@ -194,13 +201,11 @@ export function PeerMessagesOverlay({
                   className={`flex ${sent ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart" || block.kind === "products") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl px-4 py-2.5 ${
-                      sent ? "bg-accent" : "bg-muted"
-                    }`}
+                    className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart" || block.kind === "products") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl bg-muted px-4 py-2.5`}
                   >
                     <div
                       className="mb-1 text-label font-medium"
-                      style={{ color: sent ? botColor : peerBotColor }}
+                      style={{ color: sent ? botTint : peerTint }}
                       dir="auto"
                     >
                       {sent ? botName : peerBotName}

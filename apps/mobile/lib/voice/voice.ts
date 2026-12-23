@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { SettingsScope } from "@rakazo/contracts";
 import type { SpeechFeed } from "@rakazo/core";
 import {
+  bytesToBase64,
   createSpeechFeed,
   ensureAiDataConsent,
   readVoiceAudio,
@@ -31,6 +32,11 @@ import { promptAiConsent } from "../settings/ai-consent";
 import { botVoiceChoices, voiceForBot } from "./bot-voices";
 import { loadExpoSpeech, speakOneUtterance } from "./device-speech";
 import { loadDeviceVoiceEnabled, subscribeDeviceVoiceChoice } from "./device-voice";
+import {
+  HostedSession,
+  isCurrentHostedSpeechSession,
+  startHostedSpeechSession,
+} from "./hosted-session";
 
 /** Who is speaking, for the dock: it is mounted outside any one thread's bot list. */
 export type PlaybackSpeaker = { name?: string; color?: string };
@@ -43,6 +49,8 @@ export function createSpeechOwner(): SpeechOwner {
 }
 
 type SpeechOptions = {
+  onPlaybackStart?: () => void;
+  deviceOnly?: boolean;
   callId?: string;
   requestContext?: ApiRequestContext;
   /** Which copy of the voice settings to use; omitted means whichever applies in the space. */
@@ -64,6 +72,8 @@ export type VoicePlaybackState = {
   botId?: string;
   /** The thread message this clip was spoken from, when playback started from one. */
   messageId?: string;
+  /** Set when playback belongs to an active voice call (already shown by CallCard). */
+  callId?: string;
   /** False when the active engine (Android on-device voice) can only stop, not pause. */
   canPause: boolean;
   speaker?: PlaybackSpeaker;
@@ -78,6 +88,20 @@ const playbackListeners = new Set<() => void>();
 // The speaker is remembered per bot rather than threaded through every state
 // change below: pause, resume and the device-voice path all rebuild the state.
 let announcedSpeaker: { botId: string; speaker: PlaybackSpeaker } | undefined;
+
+function playbackState(
+  status: Exclude<VoicePlaybackStatus, "idle">,
+  source: { botId?: string; messageId?: string; callId?: string },
+  canPause: boolean,
+): VoicePlaybackState {
+  return {
+    status,
+    botId: source.botId,
+    messageId: source.messageId,
+    ...(source.callId ? { callId: source.callId } : {}),
+    canPause,
+  };
+}
 
 function setPlayback(next: VoicePlaybackState, control: VoiceControl | null) {
   playback =
@@ -163,8 +187,8 @@ function changeAudioMode(change: () => Promise<void>): Promise<void> {
   return next;
 }
 
-/** iOS on-device speech shares this session too, so both read-aloud paths set it before playing. */
-function enterReadAloudAudio(): Promise<void> {
+/** Shared by read-aloud (including iOS on-device speech) and attachment playback. */
+export function enterReadAloudAudio(): Promise<void> {
   return changeAudioMode(async () => {
     await activateAudio();
     if (!onCall && !dictating) await setAudioModeAsync(READ_ALOUD_AUDIO);
@@ -323,14 +347,11 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
       setPlayback(IDLE_PLAYBACK, null);
     },
   };
-  setPlayback(
-    { status: "playing", botId: opts.botId, messageId: opts.messageId, canPause: false },
-    prepareControl,
-  );
+  setPlayback(playbackState("playing", opts, false), prepareControl);
   try {
     let useDeviceVoice = false;
     try {
-      useDeviceVoice = await loadDeviceVoiceEnabled();
+      useDeviceVoice = opts.deviceOnly || (await loadDeviceVoiceEnabled());
     } catch {
       // A read failure must not be treated as "off": that would send reply text
       // through hosted voice after the user opted for on-device only.
@@ -338,7 +359,14 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
     }
     if (!isCurrentSpeech(epoch)) return false;
     if (useDeviceVoice) {
-      const spoken = await speakOnDevice(text, opts.botId, opts.messageId, epoch);
+      const spoken = await speakOnDevice(
+        text,
+        opts.botId,
+        opts.messageId,
+        epoch,
+        opts.callId,
+        opts.onPlaybackStart,
+      );
       if (!isCurrentSpeech(epoch)) return false;
       if (!spoken && playback.status !== "idle") setPlayback(IDLE_PLAYBACK, null);
       return spoken;
@@ -362,31 +390,22 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
     // The prepare control only owns the dock; stopping it would hide Stop.
     if (activeControl !== prepareControl) activeControl?.stop();
     if (!isCurrentSpeech(epoch)) return false;
-    const session = new HostedSession(generation);
+    const session = new HostedSession(generation, opts.onPlaybackStart);
     const control: VoiceControl = {
       pause: () => {
         session.pause();
-        setPlayback(
-          { status: "paused", botId: opts.botId, messageId: opts.messageId, canPause: true },
-          control,
-        );
+        setPlayback(playbackState("paused", opts, true), control);
       },
       resume: () => {
         session.resume();
-        setPlayback(
-          { status: "playing", botId: opts.botId, messageId: opts.messageId, canPause: true },
-          control,
-        );
+        setPlayback(playbackState("playing", opts, true), control);
       },
       stop: () => {
         session.stop();
         setPlayback(IDLE_PLAYBACK, null);
       },
     };
-    setPlayback(
-      { status: "playing", botId: opts.botId, messageId: opts.messageId, canPause: true },
-      control,
-    );
+    setPlayback(playbackState("playing", opts, true), control);
     const utterances = prepared.utterances;
     // Render one clip ahead; failures ride as values so an abandoned prefetch never rejects unhandled.
     type Rendered = { audio: Uint8Array; error?: never } | { audio?: never; error: unknown };
@@ -402,11 +421,11 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
       for (let i = 0; i < utterances.length; i += 1) {
         if (session.isStopped || !isCurrentSpeech(epoch)) break;
         const current = next;
-        next = i + 1 < utterances.length ? render(utterances[i + 1] ?? "") : null;
         if (!current) break;
         const rendered = await current;
         if ("error" in rendered) throw rendered.error;
         if (session.isStopped || !isCurrentSpeech(epoch)) break;
+        next = i + 1 < utterances.length ? render(utterances[i + 1] ?? "") : null;
         await playSpeechClip(rendered.audio, session);
       }
       finished = !session.isStopped && isCurrentSpeech(epoch);
@@ -427,6 +446,7 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
 class NoVoice extends Error {}
 
 type QueuedSpeech = {
+  onPlaybackStart?: () => void;
   feed: SpeechFeed;
   epoch: number;
   owner?: SpeechOwner;
@@ -457,6 +477,7 @@ export async function queueSpeech(text: string, opts: SpeechOptions = {}): Promi
     !queued ||
     queued.feed.stopped ||
     queued.owner !== opts.owner ||
+    (queued.pending === 0 && queued.onPlaybackStart !== opts.onPlaybackStart) ||
     !isCurrentSpeech(queued.epoch)
   ) {
     queued = openQueuedSpeech(opts);
@@ -465,10 +486,7 @@ export async function queueSpeech(text: string, opts: SpeechOptions = {}): Promi
   const { feed, epoch, control } = queued;
   queued.pending += 1;
   if (activeControl !== control) {
-    setPlayback(
-      { status: "playing", botId: opts.botId, messageId: opts.messageId, canPause: false },
-      control,
-    );
+    setPlayback(playbackState("playing", opts, false), control);
   }
   try {
     await feed.push(text);
@@ -489,11 +507,13 @@ export async function queueSpeech(text: string, opts: SpeechOptions = {}): Promi
 function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
   const epoch = beginSpeech(opts.owner);
   // A read failure must not send reply text through hosted voice: see speakPrepared.
-  const onDevice = loadDeviceVoiceEnabled().catch(() => true);
+  const onDevice = opts.deviceOnly
+    ? Promise.resolve(true)
+    : loadDeviceVoiceEnabled().catch(() => true);
   const context = opts.requestContext
     ? Promise.resolve(opts.requestContext)
     : captureApiRequestContext();
-  const session = new HostedSession(startHostedSpeechSession());
+  const session = new HostedSession(startHostedSpeechSession(), opts.onPlaybackStart);
   let engine: Promise<{ Speech: typeof ExpoSpeech; voice?: string }> | undefined;
   let engineChoices = botVoiceChoices();
   // A voice picked for the bot mid-call speaks from the next utterance on.
@@ -533,7 +553,14 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
       try {
         if (typeof clip !== "string") await playSpeechClip(clip, session);
         else if (device)
-          await speakOneUtterance(device.Speech, clip, device.voice, () => !signal.aborted);
+          await speakOneUtterance(
+            device.Speech,
+            clip,
+            device.voice,
+            () => !signal.aborted,
+            undefined,
+            opts.onPlaybackStart,
+          );
       } finally {
         signal.removeEventListener("abort", stop);
       }
@@ -547,7 +574,14 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
       setPlayback(IDLE_PLAYBACK, null);
     },
   };
-  return { feed, epoch, owner: opts.owner, control, pending: 0 };
+  return {
+    feed,
+    epoch,
+    owner: opts.owner,
+    control,
+    pending: 0,
+    onPlaybackStart: opts.onPlaybackStart,
+  };
 }
 
 let deviceSpeechSession = 0;
@@ -573,6 +607,8 @@ async function speakOnDevice(
   botId?: string,
   messageId?: string,
   epoch?: number,
+  callId?: string,
+  onPlaybackStart?: () => void,
 ): Promise<boolean> {
   const utterances = toUtterances(text);
   if (utterances.length === 0) return false;
@@ -602,16 +638,17 @@ async function speakOnDevice(
     typeof pausable.pause === "function" &&
     typeof pausable.resume === "function";
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
+  const source = { botId, messageId, callId };
   const control: VoiceControl = {
     pause: () => {
       if (!canPause) return;
       void pausable.pause?.();
-      setPlayback({ status: "paused", botId, messageId, canPause }, control);
+      setPlayback(playbackState("paused", source, canPause), control);
     },
     resume: () => {
       if (!canPause) return;
       void pausable.resume?.();
-      setPlayback({ status: "playing", botId, messageId, canPause }, control);
+      setPlayback(playbackState("playing", source, canPause), control);
     },
     stop: () => {
       deviceSpeechSession += 1;
@@ -619,7 +656,7 @@ async function speakOnDevice(
       setPlayback(IDLE_PLAYBACK, null);
     },
   };
-  setPlayback({ status: "playing", botId, messageId, canPause }, control);
+  setPlayback(playbackState("playing", source, canPause), control);
   let finished = false;
   try {
     const current = () => isCurrentDeviceSpeechSession(session) && isCurrentSpeech(mine);
@@ -631,6 +668,7 @@ async function speakOnDevice(
         voice,
         current,
         () => playback.status === "paused",
+        onPlaybackStart,
       );
     }
     finished = isCurrentDeviceSpeechSession(session) && isCurrentSpeech(mine);
@@ -649,23 +687,49 @@ export async function speakUtterance(
   return renderUtterance(text, opts, requestContext);
 }
 
+let consentRequest = 0;
+
 /** Asks before audio or text reaches a voice recipient the user has not allowed yet; throws AiConsentBlocked on a refusal. */
 export async function ensureVoiceConsent(
   requestContext: ApiRequestContext,
   scope?: SettingsScope,
+  signal?: AbortSignal,
+  prompt: boolean | "live" = true,
 ): Promise<void> {
+  signal?.throwIfAborted();
   await ensureAiDataConsent({
     uses: ["voice"],
     status: () =>
       rpc(
         "aiConsent/status",
-        { uses: ["voice"], ...(scope ? { settingsScope: scope } : {}) },
-        { requestContext },
+        {
+          uses: ["voice"],
+          ...(prompt === "live" ? { liveVoice: true } : {}),
+          ...(scope ? { settingsScope: scope } : {}),
+        },
+        { requestContext, signal },
       ),
-    prompt: promptAiConsent,
-    allow: (input) =>
-      allowPromptedAiConsent(scope ? { ...input, settingsScope: scope } : input, requestContext),
-    coalesceKey: aiConsentCoalesceKey(requestContext),
+    prompt: (recipient) => {
+      signal?.throwIfAborted();
+      // Automatic meeting batches can expire in the background. Native alerts cannot be withdrawn.
+      if (!prompt) return Promise.resolve(false);
+      return withAbort(promptAiConsent(recipient), signal);
+    },
+    allow: (input) => {
+      signal?.throwIfAborted();
+      return allowPromptedAiConsent(
+        scope ? { ...input, settingsScope: scope } : input,
+        requestContext,
+        signal,
+      );
+    },
+    decline: (input) => {
+      signal?.throwIfAborted();
+      return rpc("aiConsent/decline", input, { requestContext, signal });
+    },
+    coalesceKey: signal
+      ? JSON.stringify([aiConsentCoalesceKey(requestContext), ++consentRequest])
+      : aiConsentCoalesceKey(requestContext),
   });
 }
 
@@ -713,57 +777,6 @@ async function renderUtterance(
     return await readVoiceAudio(res, deadline.signal);
   } finally {
     deadline.dispose();
-  }
-}
-
-// Hosted playback shares one HostedSession across a speakText call's utterances, so
-// Pause/Resume/Stop keep working across the gap between them.
-
-let hostedSpeechSession = 0;
-
-function startHostedSpeechSession(): number {
-  return ++hostedSpeechSession;
-}
-
-function isCurrentHostedSpeechSession(session: number): boolean {
-  return session === hostedSpeechSession;
-}
-
-type HostedPlayerHandle = { pause(): void; resume(): void; stopNow(): void };
-
-class HostedSession {
-  private paused = false;
-  private stopped = false;
-  private player: HostedPlayerHandle | null = null;
-
-  constructor(private readonly generation: number) {}
-
-  get isStopped(): boolean {
-    return this.stopped || !isCurrentHostedSpeechSession(this.generation);
-  }
-
-  get isPaused(): boolean {
-    return this.paused;
-  }
-
-  setPlayer(player: HostedPlayerHandle | null): void {
-    this.player = player;
-    if (player && this.paused) player.pause();
-  }
-
-  pause(): void {
-    this.paused = true;
-    this.player?.pause();
-  }
-
-  resume(): void {
-    this.paused = false;
-    this.player?.resume();
-  }
-
-  stop(): void {
-    this.stopped = true;
-    this.player?.stopNow();
   }
 }
 
@@ -919,6 +932,7 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
         // Android reports playing while it is still buffering, so only a moving position shows
         // the clip has started.
         if (status.playing && status.currentTime > 0 && status.duration > 0 && !session?.isPaused) {
+          session?.onStarted();
           playedSeconds = status.duration;
           armPlaybackWatchdog();
         }
@@ -961,14 +975,4 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
       // already gone
     }
   }
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  if (typeof Buffer !== "undefined") return Buffer.from(bytes).toString("base64");
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
 }

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { pageLiveBindings, pageViewerCode } from "./compile.js";
+import {
+  declaredSources,
+  pageCollectionBindings,
+  pageLiveBindings,
+  pageViewerCode,
+  pageWidget,
+  widgetValues,
+} from "./compile.js";
 
 /** Runs viewer code the way the runtime's factory does, with only `exports` and `require`. */
 function run(code: string) {
@@ -50,5 +57,57 @@ describe("pageViewerCode", () => {
       "The page-sources comment at the top of the page is not valid JSON.",
     );
     expect(() => run(badSyntax)).toThrow(/Unexpected token/);
+  });
+});
+
+describe("page widgets", () => {
+  const sales = {
+    snapshot: { rows: [{ total: 0, note: "internal" }] },
+    widget: {
+      layout: "metrics",
+      fields: [
+        { label: "Month", path: ["rows", "0", "total"] },
+        { label: "Missing", path: ["constructor"] },
+        { label: "Object", path: ["rows", "0"] },
+      ],
+    },
+    live: { tool: "read_sales", args: { region: "north" } },
+  };
+  const declare = (sources: object) => `/* page-sources\n${JSON.stringify(sources)}\n*/`;
+  it("uses the same bounded projection for a saved snapshot and a fresh reading", () => {
+    const source = declare({ sales });
+    const widget = pageWidget(source)!;
+    expect(widgetValues(widget, widget.snapshot).map((item) => item.value)).toEqual([
+      "0",
+      "—",
+      "—",
+    ]);
+    expect(widgetValues(widget, { rows: [{ total: 43 }] })[0]).toEqual({
+      label: "Month",
+      value: "43",
+    });
+    expect(declaredSources(source)).not.toContain("north");
+    expect(declaredSources(source)).not.toContain("read_sales");
+  });
+  it("rejects ambiguous widget definitions before saving the page", () => {
+    expect(() => declaredSources(declare({ sales, another: sales }))).toThrow(/Only one/);
+  });
+});
+
+describe("page lists", () => {
+  const lists = { deals: { collection: "list-secret-id", fields: ["title"], allow: ["create"] } };
+  it.each([" ", "\n"])(
+    "reads them declared after %j and shows the page only their names",
+    (gap) => {
+      const source = `/* page-sources${gap}${JSON.stringify(lists)} */\nexport default 1;`;
+      expect(pageCollectionBindings(source)).toEqual(lists);
+      const code = pageViewerCode(source);
+      expect(code).toContain('"deals":{"collection":true}');
+      expect(code).not.toContain("list-secret-id");
+    },
+  );
+  it("refuses a declaration it does not understand", () => {
+    const source = `/* page-sources {"deals":{"collection":"a","allow":["drop"]}} */`;
+    expect(() => pageCollectionBindings(source)).toThrow('Source "deals"');
   });
 });

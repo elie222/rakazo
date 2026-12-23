@@ -14,6 +14,7 @@ import {
   registerOpenAiCompatibleRuntime,
 } from "../models/pi-openai-compatible-provider.js";
 import { PiAgentRuntime } from "../pi-runtime.js";
+import { cacheObservation, reportedUpstream } from "./pi-cache-observation.js";
 import type { ReportedUsageFields } from "./pi-usage.js";
 import { normalizePiUsage, observedPiStream, usageReportingFetch } from "./pi-usage.js";
 
@@ -766,6 +767,7 @@ describe("Pi usage accounting", () => {
     }
     expect(onUsage).toHaveBeenCalledWith(
       expect.objectContaining({ costUsd: 0.25, costSource: "deployment-tariff" }),
+      undefined,
     );
     expect(push).toHaveBeenCalledWith(
       expect.objectContaining({ type: "usage", costUsd: 0.25, costSource: "deployment-tariff" }),
@@ -1212,14 +1214,17 @@ describe("Pi usage accounting", () => {
   it.each([
     ["google-generative-ai", 1200, 0.0010125],
     ["google-vertex", 1200, 0.0010125],
+    ["mistral-conversations", 1200, 0.0010125],
     ["google-generative-ai", 0, null],
+    ["mistral-conversations", 0, null],
   ] as const)(
     "prices a %s call by its prompt count unless it reported no usage (input %i)",
     async (api, input, costUsd) => {
+      const mistral = api === "mistral-conversations";
       const googleModel: Model<Api> = {
         ...model,
-        provider: "google",
-        id: "gemini-fixture",
+        provider: mistral ? "mistral" : "google",
+        id: mistral ? "mistral-fixture" : "gemini-fixture",
         api,
         cost: { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 },
       };
@@ -1230,7 +1235,7 @@ describe("Pi usage accounting", () => {
         api,
         provider: googleModel.provider,
         model: googleModel.id,
-        // Pi's Google usage: the whole prompt as input, cache reads zero unless reported.
+        // Pi's Google and Mistral usage: uncached prompt as input, cache reads zero unless reported.
         usage: {
           input,
           output,
@@ -1267,6 +1272,94 @@ describe("Pi usage accounting", () => {
       });
     },
   );
+  describe("Google cache reads reported through the provider stream", () => {
+    const googleSse = (usageMetadata?: object) =>
+      [
+        { candidates: [{ content: { role: "model", parts: [{ text: "Done" }] } }] },
+        {
+          candidates: [{ content: { role: "model", parts: [] }, finishReason: "STOP" }],
+          ...(usageMetadata ? { usageMetadata } : {}),
+        },
+      ]
+        .map((frame) => `data: ${JSON.stringify(frame)}\r\n\r\n`)
+        .join("");
+    async function runGoogle(
+      api: "google-generative-ai" | "google-vertex",
+      usageMetadata?: object,
+      onProviderStreamEvent?: SimpleStreamOptions["onProviderStreamEvent"],
+    ) {
+      const googleModel: Model<Api> = {
+        ...model,
+        provider: api === "google-vertex" ? "google-vertex" : "google",
+        id: "gemini-fixture",
+        api,
+        baseUrl: "https://google.example.test",
+        cost: { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 },
+      };
+      const events: AgentRuntimeEvent[] = [];
+      const stream = await observedPiStream(
+        builtinModels(),
+        googleModel,
+        { messages: [{ role: "user", content: "test", timestamp: 1 }] },
+        {
+          apiKey: "fake-fixture-key",
+          fetch: async () =>
+            new Response(googleSse(usageMetadata), {
+              headers: { "content-type": "text/event-stream" },
+            }),
+          ...(onProviderStreamEvent ? { onProviderStreamEvent } : {}),
+        },
+        (event) => events.push(event),
+      );
+      for await (const _event of stream) {
+        /* Real Pi Google parser consumes the synthetic endpoint. */
+      }
+      return events.filter((event) => event.type === "usage");
+    }
+    const usage = (cached?: unknown) => ({
+      promptTokenCount: 12,
+      candidatesTokenCount: 3,
+      totalTokenCount: 15,
+      ...(cached !== undefined ? { cachedContentTokenCount: cached } : {}),
+    });
+
+    it.each(["google-generative-ai", "google-vertex"] as const)(
+      "records an explicitly reported zero cache read from %s as zero",
+      async (api) => {
+        const callerStreamEvent = vi.fn();
+        const events = await runGoogle(api, usage(0), callerStreamEvent);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+          inputTokens: 12,
+          outputTokens: 3,
+          cacheReadTokens: 0,
+          costUsd: 0.00002025,
+          costSource: "pi-catalog-estimate",
+        });
+        // The caller's own provider stream hook still sees every chunk.
+        expect(callerStreamEvent).toHaveBeenCalledTimes(2);
+      },
+    );
+    it.each(["google-generative-ai", "google-vertex"] as const)(
+      "keeps positive cache reads from %s unchanged",
+      async (api) => {
+        const events = await runGoogle(api, usage(5));
+        expect(events[0]).toMatchObject({ inputTokens: 7, cacheReadTokens: 5 });
+      },
+    );
+    it.each([
+      ["google-generative-ai", "an omitted cache count", usage()],
+      ["google-vertex", "an omitted cache count", usage()],
+      ["google-generative-ai", "no usage metadata", undefined],
+      ["google-vertex", "no usage metadata", undefined],
+      ["google-generative-ai", "a negative cache count", usage(-1)],
+      ["google-vertex", "a fractional cache count", usage(1.5)],
+      ["google-generative-ai", "a cache count sent as text", usage("0")],
+    ] as const)("leaves %s cache reads unknown for %s", async (api, _case, metadata) => {
+      const events = await runGoogle(api, metadata);
+      expect(events[0]).toMatchObject({ cacheReadTokens: null });
+    });
+  });
   it.each(["prompt_cache_hit_tokens", "cached_tokens"])(
     "recognizes cache-read alias %s with fully cached input",
     async (alias) => {
@@ -1517,6 +1610,38 @@ describe("Pi usage accounting", () => {
     );
   });
 
+  it("compares cache reads with possible overlap without logging private routing values", () => {
+    const route = {
+      ...model,
+      provider: "openai-compatible",
+      baseUrl: "https://api.concentrate.ai/v1",
+      id: "deepseek-v4-1-flash",
+    };
+    const upstream = reportedUpstream("concentrate", {
+      response: { model: "relace/deepseek-v4-1-flash" },
+    });
+    const usage = {
+      inputTokens: 500,
+      outputTokens: 2,
+      cacheReadTokens: 400,
+      cacheWriteTokens: 100,
+    };
+    expect(cacheObservation(route, usage, 800, "fireworks", upstream)).toMatchObject({
+      gateway: "concentrate",
+      modelFamily: "deepseek",
+      upstream: "relace",
+      upstreamChanged: true,
+      reuse: "partial",
+      promptUsage: { total: 1000, overlapLimit: 800, overlapReadPct: 50 },
+    });
+    expect(cacheObservation(route, usage, 400).reuse).toBe("full");
+    expect(cacheObservation(route, { ...usage, cacheReadTokens: null }, 800).reuse).toBe("unknown");
+    expect(cacheObservation(route, { ...usage, cacheReadTokens: 0 }, 800).reuse).toBe("miss");
+    expect(reportedUpstream("openrouter", { provider: "private-account" })).toBeUndefined();
+    expect(reportedUpstream("concentrate", { model: "private-account/model" })).toBeUndefined();
+    expect(reportedUpstream("concentrate", { model: "deepseek-v4-1-flash" })).toBeUndefined();
+  });
+
   it("clears prior attempt request id and usage state when usageReportingFetch retries", async () => {
     const encoder = new TextEncoder();
     let attempt = 0;
@@ -1528,7 +1653,7 @@ describe("Pi usage accounting", () => {
             start(controller) {
               controller.enqueue(
                 encoder.encode(
-                  'data: {"usage":{"prompt_tokens":900,"completion_tokens":50,"total_tokens":950,"cost":0.99}}\n\n',
+                  'data: {"provider":"DeepInfra","usage":{"prompt_tokens":900,"completion_tokens":50,"total_tokens":950,"cost":0.99}}\n\n',
                 ),
               );
               controller.close();
@@ -1563,13 +1688,16 @@ describe("Pi usage accounting", () => {
     }) as unknown as typeof fetch;
 
     const reported: ReportedUsageFields = new Set();
+    reported.gateway = "openrouter";
     const onRequestId = vi.fn();
     const wrapped = usageReportingFetch(fetcher, reported, onRequestId);
 
     const first = await wrapped("https://model.example.test/v1/chat/completions");
     await first.text();
+    expect(reported.upstream).toBe("deepinfra");
     const second = await wrapped("https://model.example.test/v1/chat/completions");
     await second.text();
+    expect(reported.upstream).toBeUndefined();
 
     const normalized = normalizePiUsage(
       { input: 120, output: 30, cacheRead: 0, cacheWrite: 0, totalTokens: 150 },

@@ -15,9 +15,9 @@ import {
   transcribeVoice,
   voiceProviderFor,
 } from "../../calls/voice.js";
-import { hasCredentialVoiceConsent } from "../../voice/credential-consent.js";
 import type { DeploymentVoice } from "../../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../../voice/deployment-consent.js";
+import { meetingSpeechAllowed } from "./app-meeting-media.js";
 import { MEETING_SAMPLE_RATE, meetingAudioWav } from "./meeting-audio.js";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 import { meetingTone } from "./meeting-media.test-support.js";
@@ -30,9 +30,6 @@ vi.mock("../../calls/voice.js", () => ({
   voiceProviderFor: vi.fn(),
 }));
 vi.mock("../../voice/deployment-consent.js", () => ({ hasDeploymentVoiceConsent: vi.fn() }));
-vi.mock("../../voice/credential-consent.js", () => ({
-  hasCredentialVoiceConsent: vi.fn(),
-}));
 vi.mock("@rakazo/adapters", () => ({
   NoVoiceConfigured: class extends Error {},
   UnavailableModelForAuthError: class extends Error {},
@@ -118,6 +115,19 @@ function fixture(modelText: string) {
 }
 
 describe("live meeting voice", () => {
+  it("checks the corresponding speech permission across all copies of a call", () => {
+    const internal = { internalMeeting: true };
+    const external = { internalMeeting: false };
+    for (const speakInInternalMeetings of [true, false]) {
+      for (const speakInExternalMeetings of [true, false]) {
+        const bot = { speakInInternalMeetings, speakInExternalMeetings };
+        expect(meetingSpeechAllowed(bot, [internal, internal])).toBe(speakInInternalMeetings);
+        for (const bookings of [[], [external], [internal, external]]) {
+          expect(meetingSpeechAllowed(bot, bookings)).toBe(speakInExternalMeetings);
+        }
+      }
+    }
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(transcribeVoice).mockResolvedValue({ text: "Atlas, when is the demo?" });
@@ -273,7 +283,6 @@ describe("meeting microphone readiness", () => {
     vi.mocked(loadDefaultVoiceCredential).mockResolvedValue(
       personal as Awaited<ReturnType<typeof loadDefaultVoiceCredential>>,
     );
-    vi.mocked(hasCredentialVoiceConsent).mockResolvedValue(true);
     vi.mocked(voiceProviderFor).mockResolvedValue({
       transcribe: vi.fn(),
     } as unknown as VoiceProvider);
@@ -290,19 +299,6 @@ describe("meeting microphone readiness", () => {
 
     vi.mocked(resolveVoiceTarget).mockRejectedValue(new NoVoiceConfigured("voice"));
     expect(await meetingVoiceReady(voiceDeps, actor, "emulator-bot")).toBe(false);
-  });
-
-  it("reports the meeting microphone unavailable without personal transcription consent", async () => {
-    vi.mocked(hasCredentialVoiceConsent).mockImplementation(
-      async (_db, _actor, _provider, _key, operation) => operation === "synthesize",
-    );
-    expect(await meetingVoiceReady(voiceDeps, actor, "emulator-bot")).toBe(false);
-    expect(hasCredentialVoiceConsent).toHaveBeenCalledWith(
-      voiceDeps.prisma,
-      actor,
-      personal.cred.provider,
-      personal.apiKey,
-    );
   });
 
   it.each([

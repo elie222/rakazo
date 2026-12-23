@@ -19,6 +19,7 @@ import { positiveIntFromEnv } from "../deployment/env-flag.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { skippedImageMarker } from "./attachments.prompt.js";
+import { pointSourceNote } from "./point-sources.prompt.js";
 import { productTextLines } from "./product-text.js";
 
 export class AttachmentValidationError extends Error {
@@ -274,6 +275,7 @@ function blockHistoryText(block: MessageBlock): string {
   // without them a later turn cannot tell what it already did.
   if (block.kind === "steps") return toolStepsHistoryText(block.steps);
   if (block.kind === "chart") return `[chart: ${block.name}]`;
+  if (block.kind === "point_source") return pointSourceNote(block);
   if (block.kind === "products") return `[products: ${productTextLines(block).join("; ")}]`;
   if (block.kind === "app") return `[app: ${block.server} showed ${block.tool}]`;
   if (block.kind === "image") {
@@ -469,8 +471,11 @@ export function matchesArtifactDateFilter(
 ): boolean {
   if (filter === "all") return true;
   if (filter === "today") return dayNumber(made) === dayNumber(today);
-  if (filter === "week")
-    return dayNumber(made) >= dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+  if (filter === "week") {
+    const first = dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+    const day = dayNumber(made);
+    return day >= first && day < first + 7;
+  }
   return made.year === today.year && made.month === today.month;
 }
 

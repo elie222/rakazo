@@ -9,8 +9,8 @@ import {
   sanitizeConnectorError,
 } from "../integrations/connector-safety.js";
 import { McpConnector } from "../mcp/mcp-connector.js";
-import type { OAuthMaterial } from "../mcp/mcp-oauth.js";
-import { oauthMaterialSecrets } from "../mcp/mcp-oauth-secrets.js";
+import type { OAuthMaterial } from "../mcp/oauth/mcp-oauth.js";
+import { oauthMaterialSecrets } from "../mcp/oauth/mcp-oauth-secrets.js";
 import * as remoteMcp from "../mcp/remote-mcp.js";
 import { sanitizeIntegrationError } from "../providers/integration/composio/composio-connector.js";
 import { PipedreamConnector } from "../providers/integration/pipedream/pipedream-connector.js";

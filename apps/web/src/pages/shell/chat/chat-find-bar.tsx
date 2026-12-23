@@ -6,7 +6,7 @@ import type { RefObject } from "react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { isComposingKey } from "../shell-shortcuts";
-import { findTextRanges, sameStart } from "./chat-find";
+import { findTextRanges, openHandoff, sameStart } from "./chat-find";
 
 const MATCHES = "rk-find";
 const CURRENT = "rk-find-current";
@@ -19,6 +19,7 @@ const REFRESH_MS = 250;
 function reveal(range: Range) {
   const scroller = range.startContainer.parentElement?.closest('[data-testid="transcript"]');
   if (!scroller) return;
+  openHandoff(range);
   for (let box = range.startContainer.parentElement; box; box = box.parentElement) {
     const match = range.getBoundingClientRect();
     const view = box.getBoundingClientRect();
@@ -77,10 +78,13 @@ export function ChatFindBar({
       const next = findTextRanges(transcript, query);
       setFound((previous) => {
         const selected = previous.ranges[previous.index];
-        const kept = selected ? next.findIndex((range) => sameStart(range, selected)) : -1;
+        const kept =
+          selected && !selected.collapsed
+            ? next.findIndex((range) => sameStart(range, selected))
+            : -1;
         return {
           ranges: next,
-          index: kept === -1 ? Math.min(previous.index, next.length - 1) : kept,
+          index: kept === -1 ? Math.min(previous.index, Math.max(0, next.length - 1)) : kept,
         };
       });
     },

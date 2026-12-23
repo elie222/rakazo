@@ -1,5 +1,5 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
-import { ClientError, expandSkillReferencesInPrompt } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import { aiConsentStatus } from "../account/ai-consent.js";
 import { installPageApp, removePageApp } from "../content/page-apps.js";
 import { askFromPage } from "../content/page-ask.js";
@@ -15,17 +15,20 @@ import {
   revokePage,
   savePageReaderState,
 } from "../content/page-collaboration.js";
+import { followPageCollections, pageCollections } from "../content/page-collections.js";
 import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
 import { pageRoutineRevision, pageRoutineTarget } from "../content/page-routine-action.js";
 import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
 import {
   getPage,
+  listChatPagePins,
   listPages,
   pinPage,
   removePage,
   renamePage,
   setPageVisibility,
 } from "../content/pages.js";
+import { manualRoutineInstructions } from "../routines/routines.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, withHeartbeats } from "./shared.js";
 
@@ -111,22 +114,33 @@ export function pagesRoutes(ctx: RouterContext) {
           context.signal ?? new AbortController().signal,
         ),
       ),
+      chatPins: authed.pages.chatPins.handler(({ context, input }) =>
+        listChatPagePins(deps.prisma, context.actor, input),
+      ),
       pin: authed.pages.pin.handler(({ context, input }) =>
-        pinPage(deps.prisma, context.actor, input.pageId, input.pinned, deps.events),
+        pinPage(
+          deps.prisma,
+          context.actor,
+          input.pageId,
+          input.pinned,
+          deps.events,
+          input.destination,
+        ),
       ),
       remove: authed.pages.remove.handler(({ context, input }) =>
         removePage(pageDeps(), context.actor, input.pageId),
       ),
       routineAction: authed.pages.routineAction.handler(async ({ context, input }) => {
-        const { routine, threadId } = await pageRoutineTarget(
-          deps.prisma,
-          ctx.repos,
-          context.actor,
-          input,
-        );
+        const target = await pageRoutineTarget(deps.prisma, ctx.repos, context.actor, input);
         // The skills the prompt names are part of what the viewer confirms.
         const skills = await ctx.agentSkills.listWithContent(context.actor);
-        const prompt = expandSkillReferencesInPrompt(routine.prompt, skills);
+        const { routine, threadId } = target;
+        const { prompt } = await manualRoutineInstructions(
+          deps.prisma,
+          context.actor,
+          target,
+          skills,
+        );
         return { name: routine.name, revision: pageRoutineRevision(routine, threadId, prompt) };
       }),
       readSource: authed.pages.readSource.handler(({ context, input }) =>
@@ -135,6 +149,23 @@ export function pagesRoutes(ctx: RouterContext) {
       followSource: authed.pages.followSource.handler(async function* ({ context, input }) {
         const frames = withHeartbeats(context, (signal) =>
           followPageSource(storedPageBinding(deps.prisma), context.actor, input, signal),
+        );
+        for await (const frame of frames) {
+          yield frame === HEARTBEAT ? { type: "heartbeat" as const } : frame;
+        }
+      }),
+      readCollection: authed.pages.readCollection.handler(({ context, input }) =>
+        pageCollections(deps).read(context.actor, input),
+      ),
+      writeCollection: authed.pages.writeCollection.handler(({ context, input }) =>
+        pageCollections(deps).write(context.actor, input),
+      ),
+      followCollections: authed.pages.followCollections.handler(async function* ({
+        context,
+        input,
+      }) {
+        const frames = withHeartbeats(context, (signal) =>
+          followPageCollections(deps, context.actor, input.pageId, signal),
         );
         for await (const frame of frames) {
           yield frame === HEARTBEAT ? { type: "heartbeat" as const } : frame;

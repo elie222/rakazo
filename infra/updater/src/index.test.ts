@@ -547,6 +547,7 @@ describe("updater orchestration", () => {
       calls.push({ command, args, env: options.env });
       if (command === "git") return ok(`${targetCommit}\trefs/tags/v1.1.0\n`);
       if (args.includes("pull")) return ok("pulled");
+      if (!args.includes("up")) return ok();
       upCalls += 1;
       return upCalls === 1 ? failed("api did not become healthy") : ok("restored");
     };
@@ -577,6 +578,40 @@ describe("updater orchestration", () => {
       lastRun: { ok: false, fromTag: "v1.0.0", toTag: `sha-${targetCommit}` },
     });
   });
+
+  it.each([
+    {
+      listed: ok("20260101000000_init,20260201000000_drop_column"),
+      expected: "20260101000000_init,20260201000000_drop_column",
+    },
+    { listed: failed("No such image: ghcr.io/elie222/rakazo/app:v1.0.0"), expected: undefined },
+  ])(
+    "passes the running release's migrations to the migration run: $expected",
+    async ({ listed, expected }) => {
+      const fixture = await deployment();
+      const listings: string[][] = [];
+      const composeEnv: Array<Record<string, string> | undefined> = [];
+      const run: UpdaterCommandRunner = async (command, args, options) => {
+        if (command === "git") return ok(`${targetCommit}\trefs/tags/v1.1.0\n`);
+        if (args[0] === "run") {
+          listings.push(args);
+          return listed;
+        }
+        if (args.includes("up")) composeEnv.push(options.env);
+        return ok();
+      };
+      const response = await request(createUpdaterApp(fixture.config, { run }), "/apply", {
+        repoUrl: "https://github.com/elie222/rakazo",
+        branch: "main",
+      });
+      expect(((await response.json()) as ServerUpdateRun).ok).toBe(true);
+      expect(listings).toEqual([
+        expect.arrayContaining(["--pull", "never", "ghcr.io/elie222/rakazo/app:v1.0.0"]),
+      ]);
+      expect(composeEnv).toHaveLength(1);
+      expect(composeEnv[0]?.RAKAZO_DEPLOYED_MIGRATIONS).toBe(expected);
+    },
+  );
 
   it("resets a fork checkout when recreate fails after the fast-forward", async () => {
     const fixture = await deployment("RAKAZO_IMAGE_TAG=local\n");
@@ -761,8 +796,7 @@ describe("updater orchestration", () => {
     async (output, missing) => {
       const fixture = await deployment("RAKAZO_IMAGE_TAG=latest\n");
       const run: UpdaterCommandRunner = async (command, args) => {
-        if (command === "git" && args.includes("--heads"))
-          return ok(`${targetCommit}\trefs/heads/main\n`);
+        if (command === "docker" && args.includes("imagetools")) return ok(targetCommit);
         if (args.includes("pull")) return failed(output);
         return ok();
       };
@@ -784,11 +818,31 @@ describe("updater orchestration", () => {
     },
   );
 
-  it("plans and applies the official main branch build when channel is main", async () => {
+  it.each(["", "missing", `${targetCommit}\n${currentCommit}`])(
+    "refuses an unverifiable main snapshot before changing the pin: %s",
+    async (output) => {
+      const fixture = await deployment("RAKAZO_IMAGE_TAG=latest\n");
+      const run: UpdaterCommandRunner = async () => ok(output);
+      const response = await request(createUpdaterApp(fixture.config, { run }), "/apply", {
+        repoUrl: "https://github.com/elie222/rakazo",
+        branch: "main",
+        channel: "main",
+      });
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: expect.stringMatching(/snapshot/),
+      });
+      expect(await readFile(fixture.config.envFile, "utf8")).toBe("RAKAZO_IMAGE_TAG=latest\n");
+    },
+  );
+
+  it("plans and applies the published main snapshot even when Git has advanced", async () => {
     const fixture = await deployment("RAKAZO_IMAGE_TAG=v1.0.0\n");
     const run: UpdaterCommandRunner = async (command, args) => {
-      if (command === "git" && args.includes("ls-remote") && args.includes("--heads")) {
-        return ok(`${targetCommit}\trefs/heads/main\n`);
+      if (command === "git" && args.includes("--heads"))
+        return ok(`${"3".repeat(40)}\trefs/heads/main\n`);
+      if (command === "docker" && args.includes("ghcr.io/elie222/rakazo/app:edge")) {
+        return ok(`${targetCommit}\n${targetCommit}\n`);
       }
       return ok();
     };

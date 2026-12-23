@@ -11,11 +11,13 @@ import {
   composerHoldsUnsavedWork,
   forgetUnsavedDrafts,
   forwardComposerOffers,
+  hasUnsentComposerDraft,
   keepComposerRetryNonce,
   offerComposerText,
   readComposerDraft,
   readComposerDraftBindings,
   readComposerRetryNonce,
+  replaceComposerDraft,
   settleComposerDraftSubmission,
   subscribeComposerOffer,
   syncDraftDeletions,
@@ -82,6 +84,17 @@ describe("composer drafts", () => {
     expect(readComposerDraft("bot:1", null)).toBe("hi");
     writeComposerDraft("bot:1", "", null);
   });
+  it("reports a replacement kept only in memory when storage is unavailable", () => {
+    vi.stubGlobal("localStorage", undefined);
+    try {
+      expect(replaceComposerDraft("designer", "Make a set", [])).toBe(false);
+      expect(readComposerDraft("designer")).toBe("Make a set");
+    } finally {
+      writeComposerDraft("designer", "");
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("retires the sent draft when typing the next message during a send exceeds quota", () => {
     const storage = memoryStorage();
     vi.stubGlobal("localStorage", storage);
@@ -413,6 +426,25 @@ describe("legacy send envelope cleanup", () => {
       expect(storage.getItem("rakazo.composerNonce.bot:old")).toBe("nonce");
       expect(storage.getItem("unrelated")).toBe("keep");
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not block idle updates with saved drafts from a deleted chat", () => {
+    const storage = browserStorage();
+    vi.stubGlobal("localStorage", storage);
+    try {
+      writeComposerDraft("bot:one:private", "draft");
+      writeComposerDraft("bot:one:shared", "other draft");
+      writeComposerRetryNonce("bot:one:private", "nonce");
+      writeComposerDraft("bot:one-more:shared", "keep");
+      forgetUnsavedDrafts({ botId: "one" });
+      expect(readComposerDraft("bot:one-more:shared")).toBe("keep");
+      writeComposerDraft("bot:one-more:shared", "");
+      expect(hasUnsentComposerDraft()).toBe(false);
+      expect(readComposerRetryNonce("bot:one:private")).toBeNull();
+    } finally {
+      clearComposerDrafts();
       vi.unstubAllGlobals();
     }
   });

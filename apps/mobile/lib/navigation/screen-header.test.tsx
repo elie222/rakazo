@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ScreenHeaderAction } from "./screen-header";
-import { useScreenHeader } from "./screen-header";
+import { useHeaderSearch, useScreenHeader } from "./screen-header";
 
 type Item = {
   type: string;
@@ -348,4 +348,22 @@ it("renders multiple trailing actions with native menu selection states and icon
   items[1]?.onPress();
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("open");
   expect(onAdd).toHaveBeenCalledTimes(1);
+});
+
+it("ignores events from a search bar after it is hidden or replaced", () => {
+  const change = vi.fn();
+  function Search({ shown }: { shown: boolean }) {
+    useHeaderSearch({ shown, placeholder: "Search", onChange: change });
+    return null;
+  }
+  act(() => root.render(<Search shown />));
+  const first = state.setOptions.mock.lastCall![0].headerSearchBarOptions;
+  act(() => root.render(<Search shown={false} />));
+  first.onChangeText({ nativeEvent: { text: "late" } });
+  expect(change).toHaveBeenLastCalledWith("");
+  act(() => root.render(<Search shown />));
+  const next = state.setOptions.mock.lastCall![0].headerSearchBarOptions;
+  next.onChangeText({ nativeEvent: { text: "new" } });
+  first.onClose();
+  expect(change).toHaveBeenLastCalledWith("new");
 });

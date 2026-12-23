@@ -8,11 +8,12 @@ import {
   BROWSER_EGRESS_DESKTOP_PATH,
   USER_DEVICE_CONNECT_PATH,
 } from "@rakazo/contracts/user-devices";
+import { VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
 import type { ProxyOptions } from "vite";
 import { appendForwardedFor } from "./forwarded-for.js";
 
 /** Vite treats a proxy key starting with `^` as a pattern for the request's path and query. */
-export const DEVICE_SOCKET = `^(?:${USER_DEVICE_CONNECT_PATH}|${BROWSER_EGRESS_BROWSER_PATH}|${BROWSER_EGRESS_DESKTOP_PATH})(?:\\?|$)`;
+export const DEVICE_SOCKET = `^(?:${USER_DEVICE_CONNECT_PATH}|${BROWSER_EGRESS_BROWSER_PATH}|${BROWSER_EGRESS_DESKTOP_PATH}|${VOICE_LIVE_WS_PATH})(?:\\?|$)`;
 
 /**
  * What the web server forwards to the API, keyed the way Vite's proxy matches: a prefix, or a

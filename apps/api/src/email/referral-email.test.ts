@@ -2,7 +2,7 @@ import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startHourlySweep } from "../http/hourly-sweep.js";
+import { startPeriodicSweep } from "../http/periodic-sweep.js";
 import { unsubscribeUrl } from "./marketing-email.js";
 import { sendReferralEmails } from "./referral-email.js";
 
@@ -117,7 +117,7 @@ describe("day-one referral email", () => {
       running = deferred();
       return running.promise;
     });
-    const stop = startHourlySweep(sweep, vi.fn());
+    const stop = startPeriodicSweep(sweep, vi.fn());
     expect(sweep).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
     expect(sweep).toHaveBeenCalledTimes(1);

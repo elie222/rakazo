@@ -28,6 +28,7 @@ export function ComposerModelPicker({
   disabled,
   onSaved,
   onConnect,
+  onConnectProvider,
   open,
   onOpenChange,
   onKeysChange,
@@ -37,6 +38,8 @@ export function ComposerModelPicker({
   onSaved: (bot: Bot) => void;
   /** Opens the model connections, offered when no provider is connected yet. */
   onConnect: () => void;
+  /** Opens setup directly for a local CLI provider offered by the server. */
+  onConnectProvider?: (provider: string) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   /**
@@ -92,6 +95,7 @@ export function ComposerModelPicker({
     selectedName,
     selectedMark,
     choices,
+    connectableCliProviders,
     thinkingLevels,
     defaultThinkingLevel,
     pickedModelKey,
@@ -165,6 +169,8 @@ export function ComposerModelPicker({
       // A model with thinking levels keeps the panel open, so its level can be set next.
       // With no provider connected there is nothing to switch to, so the list offers a connection.
       onConnect={nothingConnected ? onConnect : undefined}
+      connectProviders={connectableCliProviders}
+      onConnectProvider={onConnectProvider}
       staysOpen={(key) =>
         botModelState({
           credentials,

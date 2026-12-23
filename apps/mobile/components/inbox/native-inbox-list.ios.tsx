@@ -22,7 +22,7 @@ import type { InboxSignal } from "../../lib/inbox/offscreen-unreads";
 import { offscreenUnreads } from "../../lib/inbox/offscreen-unreads";
 import { readableGutters } from "../../lib/layout/adaptive-layout";
 import { useFloatingHeaderInset, useTopBarInset } from "../../lib/layout/floating-header";
-import { native } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { canScrollNativeList, scrollNativeListToRow } from "../../lib/native/native-list-scroll";
 import { NativeInsetList } from "../native/native-inset-list";
 import { NativeListRowContext } from "../native/native-list-row";
@@ -121,13 +121,14 @@ export function NativeInboxList<Item>({
   onRefresh,
   signals,
   showJumpPills,
+  topBar = 0,
   bottomBar = 0,
 }: NativeInboxListProps<Item>) {
   const hostRef = useRef(null);
   const openSwipe = useRef<OpenSwipe | null>(null);
   const floatingHeader = useFloatingHeaderInset() > 0;
   const headerInset = useTopBarInset();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const visibility = useVisibleRows(avatarViewport);
   const column = readableGutters(width, sideInsets);
   // The last spacer measures the native row width while it is visible. When it scrolls out of
@@ -148,9 +149,10 @@ export function NativeInboxList<Item>({
       }),
     [leadingInset, trailingInset],
   );
+  const { background } = useMobileTokens();
   const baseRowModifiers = useMemo<ViewModifier[]>(
-    () => [rowInsets, listRowSeparator("hidden"), listRowBackground(native.page)],
-    [rowInsets],
+    () => [rowInsets, listRowSeparator("hidden"), listRowBackground(background)],
+    [rowInsets, background],
   );
   const rowContextCache = useMemo(
     () => new Map<string, { modifiers: ViewModifier[]; width: number | undefined }>(),
@@ -174,13 +176,10 @@ export function NativeInboxList<Item>({
   // Under the floating header the list ignores the top and bottom safe area, so it adds both.
   const spacer = (key: string, height: number, measure?: ViewModifier) =>
     height > 0 ? (
-      <Group
-        key={key}
-        modifiers={[rowInsets, listRowSeparator("hidden"), listRowBackground(native.page)]}
-      >
+      <Group key={key} modifiers={baseRowModifiers}>
         <Rectangle
           modifiers={[
-            foregroundStyle(native.page),
+            foregroundStyle(background),
             frame({ height }),
             ...(measure ? [measure] : []),
           ]}
@@ -188,13 +187,16 @@ export function NativeInboxList<Item>({
       </Group>
     ) : null;
   const showEmpty = data.length === 0 && Boolean(empty);
+  // Outside a native header SwiftUI keeps the top safe area inset, so the spacer adds only the rest.
+  const topSpacer = headerInset > 0 ? headerInset : Math.max(0, topBar - top);
+  const jumpTopInset = headerInset > 0 ? headerInset : topBar;
   // The list's rows in order, as its collection view numbers them: spacer, header, empty, items.
-  const firstItemRow = (headerInset > 0 ? 1 : 0) + (header ? 1 : 0) + (showEmpty ? 1 : 0);
+  const firstItemRow = (topSpacer > 0 ? 1 : 0) + (header ? 1 : 0) + (showEmpty ? 1 : 0);
   const list = (
     <NativeInsetList
       hostRef={hostRef}
       variant="plain"
-      background={native.page}
+      background={background}
       modifiers={[
         scrollContentBackground("hidden"),
         refreshable(onRefresh),
@@ -203,7 +205,7 @@ export function NativeInboxList<Item>({
         }),
       ]}
     >
-      {spacer("top", headerInset)}
+      {spacer("top", topSpacer)}
       {/* Rows wait for the measured width: one laid out before it keeps its first size. */}
       {rowWidth === undefined ? null : (
         <>
@@ -224,8 +226,10 @@ export function NativeInboxList<Item>({
           {footer ? hosted(FOOTER_KEY, footer) : null}
         </>
       )}
+      {/* A drag resizes the pane natively before `room` updates, so a new room remounts the
+          spacer to measure the row width against it. */}
       {spacer(
-        "bottom",
+        `bottom:${room}`,
         (floatingHeader ? bottom + 32 : 32) + bottomBar,
         onGeometryChange((frame) => {
           if (frame.width > 0)
@@ -259,7 +263,7 @@ export function NativeInboxList<Item>({
             keys={data.map(keyExtractor)}
             signals={signals}
             viewport={avatarViewport}
-            topInset={headerInset}
+            topInset={jumpTopInset}
             bottomInset={bottom + bottomBar}
             onJump={(index) => {
               openSwipe.current?.close();

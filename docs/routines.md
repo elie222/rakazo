@@ -28,6 +28,16 @@ Under **Advanced** you can give a routine its own **Model** and **Thinking** lev
 cheaper model for a simple daily check, or turn on **Remember reported and skipped items** to track
 items over the past 30 days and avoid repeating them.
 
+### Where replies go
+
+Results stay in Rakazo. New routines also send the final reply to your linked messaging app
+when a schedule, a change watch or **Run now** starts the run in your bot chat. A silent run
+sends nothing. Group conversations and incoming events stay in their original context.
+
+Ask the bot to keep a routine’s replies in Rakazo or to send them to your linked app again.
+You can also change **Also send replies to Telegram** in the editor (under **Advanced** on web
+and desktop). The label names your linked app. Existing routines start with this off.
+
 ## Triggers
 
 ### On a schedule
@@ -118,7 +128,8 @@ runs only on items or events it can confirm match.
 
 ## Test, pause and review
 
-- **Test run** runs a saved routine now.
+- **Run now** runs a saved routine now. Pressing it again while that run is working returns to the
+  same run, unless you changed the routine's instructions or its own model.
 - Turn off **Active** to pause a routine without deleting it.
 - **Run history** shows each past run and its result.
 - A running routine shows **Running** in the list, with **Stop**.

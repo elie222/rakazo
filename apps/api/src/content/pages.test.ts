@@ -32,7 +32,8 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
   };
   const tx = {
     page: {
-      findUnique: async () => (page ? { shareSecretId: page.shareSecretId } : null),
+      findUnique: async () =>
+        page ? { shareSecretId: page.shareSecretId, spaceAccess: null } : null,
       updateMany: async ({ where, data }: { where: Row; data: Partial<Row> }) => {
         hooks.onUpdate?.(updates++);
         if (!page || page.shareSecretId !== where.shareSecretId) return { count: 0 };
@@ -46,6 +47,7 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
       },
     },
     pageImage: { findMany: async () => [] },
+    pageVersion: { findUnique: async () => ({ source: "" }) },
     secret: {
       create: async ({ data }: { data: { id: string; ciphertext: string } }) => {
         secrets.set(data.id, { id: data.id, ciphertext: data.ciphertext });
@@ -58,7 +60,8 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
   };
   const prisma = {
     page: { findFirst: async () => (page ? summary(page) : null) },
-    pageVersion: { findUnique: async () => ({ code: "compiled", abilities: [] }) },
+    pageVersion: { findUnique: async () => ({ source: "", code: "compiled", abilities: [] }) },
+    spaceMember: { count: async () => 0 },
     user: { findUnique: async () => ({ name: "Owner", image: null }) },
     pageReaderState: { findUnique: async () => null },
     secret: tx.secret,
@@ -183,7 +186,11 @@ describe("page links", () => {
     const { shareUrl } = await share(fake.deps, "link");
     fake.store.load.mockClear();
     const card = await getPage(fake.deps, actor, { pageId: "page-1" });
-    expect(card).toMatchObject({ visibility: "link", shareUrl: null });
+    expect(card).toMatchObject({
+      visibility: "link",
+      shareUrl: null,
+      viewerSpaceId: "space-1",
+    });
     expect(fake.store.load).not.toHaveBeenCalled();
     const opened = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
     expect(opened.shareUrl).toBe(shareUrl);
@@ -251,16 +258,6 @@ describe("page title search", () => {
       items: [],
       nextCursor: null,
     });
-    expect(pins).not.toHaveBeenCalled();
-  });
-
-  it("rejects a previous-release cursor that stopped inside the pinned pages", async () => {
-    const { prisma, pins } = fakeList();
-    const at = new Date(0).toISOString();
-    const cursor = Buffer.from(
-      JSON.stringify({ pinnedAt: at, updatedAt: at, id: "page-1" }),
-    ).toString("base64url");
-    await expect(listPages(prisma, actor, { cursor })).rejects.toBeInstanceOf(PageListCursorError);
     expect(pins).not.toHaveBeenCalled();
   });
 

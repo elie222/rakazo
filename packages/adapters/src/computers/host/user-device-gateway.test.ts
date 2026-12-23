@@ -98,11 +98,12 @@ function fakePrisma() {
         where,
         orderBy,
       }: {
-        where: { userId: string; revokedAt: null; kind: string };
+        where: { id?: string; userId: string; revokedAt: null; kind: string };
         orderBy?: { createdAt: "asc" | "desc" };
       }) => {
         const matches = [...devices.values()].filter(
           (row) =>
+            (where.id === undefined || row.id === where.id) &&
             row.userId === where.userId &&
             !row.revokedAt &&
             (row.kind ?? "computer") === where.kind,
@@ -336,6 +337,8 @@ describe("user device gateway in the holding process", () => {
       });
     }
     await expect(devices.pairedSince(userId)).resolves.toEqual(earlier);
+    await expect(devices.pairedSince(userId, "Later")).resolves.toEqual(later);
+    await expect(devices.pairedSince(userId, "missing")).resolves.toBeNull();
   });
 
   it("streams values, skipping heartbeats, until done", async () => {

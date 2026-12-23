@@ -1,5 +1,6 @@
 import path from "node:path";
 import { wuyingScreenPolicy } from "@rakazo/adapters/wuying-screen-policy";
+import { DESKTOP_SSO_EVENT_PATH } from "@rakazo/contracts/client-build";
 import {
   COMPUTER_SCREEN_RUNTIME_PATH,
   CSP_REPORTING_ENDPOINTS,
@@ -88,7 +89,13 @@ export function forwardedRendererRequestInit(request: Request, webOrigin: string
     bypassCustomProtocolHandlers: true,
     credentials: "include",
   };
-  if (new URL(request.url).origin !== webOrigin) return init;
+  const url = new URL(request.url);
+  if (url.origin !== webOrigin) return init;
+  if (url.pathname === DESKTOP_SSO_EVENT_PATH) {
+    const headers = new Headers(request.headers);
+    headers.delete("cookie");
+    return { ...init, headers, credentials: "omit" as const, redirect: "error" as const };
+  }
   // OAuth popups and sandboxed previews share this session, so only app pages get the app origin.
   if (!fromAppPage(request, webOrigin)) return init;
   const headers = new Headers(request.headers);

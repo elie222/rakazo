@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   BOT_COLORS,
   BotAvatar,
-  BotShapePreview,
   DEFAULT_BOT_AVATAR_COLOR,
   defaultBotAvatarValue,
   parseBotAvatar,
   resolvePersonaColorDef,
 } from "./bot-avatar.js";
+import { BotShapePreview } from "./components/ui/bot-shape-preview.js";
 
 describe("BotAvatar", () => {
   it("moves a working studio shape like an organic body, without a ring", () => {

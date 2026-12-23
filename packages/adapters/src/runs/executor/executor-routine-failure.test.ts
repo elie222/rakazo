@@ -178,6 +178,7 @@ async function failRun(scenario: Scenario) {
         nextMessageSeq: 1,
       })),
     },
+    threadRead: { findMany: vi.fn(async () => []) },
     steeringMessage: {
       findMany: vi.fn(async () => []),
     },
@@ -567,6 +568,14 @@ describe("retrying a routine run after a transient model failure", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("waits for the provider reset unless the next occurrence covers it", async () => {
+    const error = new TransientModelError('429 {"headers":{"Retry-After":"1800"}}');
+    const { retries } = await failRun({ error });
+    expect(retries).toMatchObject([{ availableAt: new Date(NOW.getTime() + 30 * MINUTE) }]);
+    const covered = await failRun({ error, nextRunAt: new Date(NOW.getTime() + 50 * MINUTE) });
+    expect(covered.retries).toEqual([]);
+  });
+
   it("keeps the routine retry when finalization queues a human follow-up", async () => {
     const { retries } = await failRun({ error: overloaded(), continuationRunId: "follow-up" });
 
@@ -733,6 +742,7 @@ function retryHarness(scenario: RetryScenario = {}) {
     thread: {
       findFirst: vi.fn(async () => (scenario.invalidDestination ? null : { id: "thread-1" })),
     },
+    threadRead: { findMany: vi.fn(async () => []) },
     task: {
       create: vi.fn(async () => ({ id: "task-2" })),
       deleteMany: vi.fn(async () => ({ count: 1 })),
@@ -751,6 +761,7 @@ function retryHarness(scenario: RetryScenario = {}) {
   const prisma = {
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
+    threadRead: { findMany: vi.fn(async () => []) },
     run: {
       findUnique: vi.fn(async () => failed),
       findFirst: vi.fn(async ({ select }: { select: { id?: boolean } }) =>
@@ -850,6 +861,7 @@ describe("running a routine retry", () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(send).toHaveBeenCalledExactlyOnceWith(
         {
+          alertPublishedAt: expect.any(Promise),
           kind: "failure",
           title: "Assistant failed",
           body: overloaded().message,
@@ -1192,6 +1204,10 @@ describe("reporting a failed run", () => {
     ["a provider outage that outlasted its retries", overloaded()],
     ["a rejected model key", new ModelAccountError('401: {"message":"Invalid API-key provided."}')],
     ["the computer provider's rate limit", new SandboxRateLimitError()],
+    [
+      "the user's own unpaid provider account",
+      new SandboxProviderAccountError({ ownAccount: true }),
+    ],
   ])("logs %s as a warning, not an error report", async (_label, error) => {
     expect(await failedRunLog(error)).toEqual([
       expect.objectContaining({ level: "warn", "run.failure": error.name, reason: error.message }),

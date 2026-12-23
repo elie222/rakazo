@@ -3,7 +3,6 @@ export {
   BOT_COLORS,
   BOT_MASCOT_SHAPES,
   BotAvatar,
-  BotShapePreview,
   DEFAULT_BOT_AVATAR_COLOR,
   defaultBotAvatarValue,
   parseBotAvatar,

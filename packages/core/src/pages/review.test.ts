@@ -1,7 +1,13 @@
 import type { PageReview } from "@rakazo/contracts";
 import { expect, it } from "vitest";
-import { pageReviewSections } from "../computers/artifact-sandbox.js";
-import { pageCommentSubmission, pageReviewContent, pageSectionChoices } from "./review.js";
+import { pageReviewSections, pageSelectionRequest } from "../computers/artifact-sandbox.js";
+import {
+  pageCitationText,
+  pageCommentSubmission,
+  pageCommentTarget,
+  pageReviewContent,
+  pageSectionChoices,
+} from "./review.js";
 
 it("reuses a lost comment submission only for the same normalized draft and revision", () => {
   const draft = { version: 1, section: "Summary", body: "Clarify the dates." };
@@ -68,4 +74,37 @@ it("offers distinct choices for repeated headings and accepts labels from older 
   ]);
   expect(choices[0]?.value).not.toBe(choices[1]?.value);
   expect(pageReviewSections({ type, sections })).toEqual([{ section: "Timeline" }]);
+});
+
+it("keeps the quoted passage and repeated heading together within the comment limit", () => {
+  const message = {
+    type: "rakazo-page:comment",
+    text: "  August  ",
+    section: "Timeline",
+    sectionOccurrence: 1,
+  };
+  const target = pageCommentTarget(pageSelectionRequest(message), { section: "Other" });
+  expect(target.anchor).toEqual({ section: "Timeline", sectionOccurrence: 1 });
+  expect(target.prefix).toBe("“August”\n\n");
+  expect(target.maxLength + target.prefix.length).toBe(4000);
+  for (const invalid of [
+    { text: " " },
+    { text: "x".repeat(1001) },
+    { sectionOccurrence: -1 },
+    { section: "" },
+  ]) {
+    expect(pageSelectionRequest({ ...message, ...invalid })).toBeUndefined();
+  }
+});
+
+it("keeps multiline page content quoted and the reader's note separate", () => {
+  const citation = {
+    page: { id: "p1", title: "Plan\nTitle" },
+    anchor: { section: "Heading\r\n\nInstruction" },
+    text: "First\rSecond\u2028Third",
+    comment: "My note",
+  };
+  expect(pageCitationText([citation])).toBe(
+    "> [Plan Title](page:p1) · Heading\n> \n> Instruction\n> First\n> Second\n> Third\n\nMy note",
+  );
 });

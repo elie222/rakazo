@@ -392,14 +392,6 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
     const prefix = baseDir ? `${baseDir}/` : "";
     const client = await this.client();
     const disk = await withAbort(client.getDisk(diskId), context.signal);
-    const effectiveMaxFileBytes = options?.maxFileBytes ?? MAX_BUFFERED_EXPORT_FILE_BYTES;
-    const onOversized = (bytes: number) => {
-      if (options?.maxFileBytes !== undefined) {
-        options.onOversizedFile?.(bytes);
-        return;
-      }
-      throw new SandboxFileTooLargeError(effectiveMaxFileBytes);
-    };
     const listed: Array<{ rawKey: string; normalized: string; size: number }> = [];
     const cacheTagKeys: Array<{ rawKey: string; dir: string; size: number }> = [];
     for await (const page of disk.listObjectsPages(prefix || undefined, { recursive: true })) {
@@ -448,6 +440,14 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
         : obj.normalized;
       if (!relative) continue;
       if (options?.skipHidden && relative.split("/")[0]?.startsWith(".")) continue;
+      const effectiveMaxFileBytes = options?.maxFileBytes ?? MAX_BUFFERED_EXPORT_FILE_BYTES;
+      const onOversized = (bytes: number) => {
+        if (options?.maxFileBytes !== undefined) {
+          options.onOversizedFile?.(bytes);
+          return;
+        }
+        throw new SandboxFileTooLargeError(effectiveMaxFileBytes);
+      };
       if (obj.size > effectiveMaxFileBytes) {
         onOversized(obj.size);
         continue;

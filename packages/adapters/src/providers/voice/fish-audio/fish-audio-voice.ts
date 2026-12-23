@@ -9,7 +9,7 @@ import type {
   VoiceTranscribeRequest,
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
+import { ClientError, deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import {
   isSpeechModelId,
@@ -58,6 +58,24 @@ export class FishAudioVoiceProvider implements VoiceProvider {
       signal: context.signal,
       provider: "Fish Audio",
     });
+  }
+
+  async lookupVoice(apiKey: string, voiceId: string, context: AdapterContext): Promise<VoiceInfo> {
+    const id = voiceId.trim();
+    if (!id) throw new ClientError("BAD_REQUEST", "Enter a voice ID.");
+    const res = await fetch(`${API}/model/${encodeURIComponent(id)}`, {
+      headers: fishAudioHeaders(apiKey),
+      signal: deadlineSignal(15_000, context.signal),
+    });
+    const body = await readFishResponse(res);
+    if (res.status === 404) {
+      throw new ClientError("NOT_FOUND", "No voice found with that ID.");
+    }
+    if (!res.ok) rejectFish(res.status, "looking up voice", body, apiKey);
+    const voice =
+      body && typeof body === "object" ? modelToVoice(body as Record<string, unknown>) : null;
+    if (!voice) throw new ClientError("NOT_FOUND", "That voice is not available.");
+    return voice;
   }
 
   /** Return user-owned then bounded public Fish Audio voices as Rakazo choices. */
@@ -395,7 +413,11 @@ export const fishAudioVoice: VoiceProviderDefinition = {
     description: "Voice models, cloning, and expressive speech with optional transcription.",
     transcribe: true,
     speechModel: true,
+    get defaultSpeechModel() {
+      return deploymentFishSpeechModel();
+    },
     languages: true,
+    voiceLookup: true,
   },
   create: () => new FishAudioVoiceProvider(),
 };

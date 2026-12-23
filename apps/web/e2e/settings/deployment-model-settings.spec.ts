@@ -25,7 +25,7 @@ const settings: DeploymentModelSettings = {
         { id: "example-large", label: "Example Large" },
       ],
     },
-    { id: "other-provider", name: "Other Provider", models: [{ id: "other", label: "Other" }] },
+    { id: "openai-compatible", name: "OpenAI-compatible", customEndpoint: true, models: [] },
   ],
 };
 
@@ -68,4 +68,10 @@ test("an admin sets the model for everyone without a model of their own", async 
   // The key never comes back: the field only says one is saved.
   await expect(block.getByLabel("API key")).toHaveValue("");
   await expect(block.getByLabel("API key")).toHaveAttribute("placeholder", "Saved");
+
+  await chooseOption(block.getByLabel("Provider"), "OpenAI-compatible");
+  await block.getByLabel("Server URL").fill("https://gateway.example.com/v1");
+  await block.getByLabel("Model ID").fill("example-model");
+  await expect(block.getByLabel("API key")).toHaveAttribute("placeholder", "Optional");
+  await captureScreenshot(page, testInfo, "deployment-model-custom-endpoint");
 });

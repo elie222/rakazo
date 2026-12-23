@@ -1,5 +1,7 @@
 import type { AgentToolExecutionObserver } from "@rakazo/adapter-kit";
 import { BACKGROUND_HELPER_TRIGGER, toolResultTaintsRun } from "@rakazo/core";
+import { finishQueryTiming, withQueryTiming } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import {
   isInternalTermination,
   isTerminatingReplyResult,
@@ -28,17 +30,20 @@ import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
+import { macAppTool } from "../../personal-calendar/run-mac-app-tool.js";
 import {
   replayRoutineItemResult,
   runRoutineItemsTool,
 } from "../../routines/items/routine-items.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
+import { macAppTools } from "../../tools/builtin.tool-definition.js";
+import { EMAIL_ADDRESS_SETUP } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
-import { refusal, refusalCode } from "../turn/tool-refusal.js";
+import { locationInputRefusal, refusal, refusalCode } from "../turn/tool-refusal.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 import { gateToolCall } from "./run-tool-gate.js";
@@ -54,6 +59,7 @@ import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
 import { approvalRuleTools } from "./run-tools-approval-rules.js";
 import { collectionTools } from "./run-tools-collections.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
+import { devSandboxTools } from "./run-tools-dev-sandbox.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
 import { fileTools } from "./run-tools-files.js";
@@ -84,6 +90,7 @@ const ownComputerResult = (tool: string) =>
 
 const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(computerTools),
+  ...Object.entries(devSandboxTools),
   ...Object.entries(fileTools),
   ...Object.entries(pageTools),
   ...Object.entries(memoryTools),
@@ -136,6 +143,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
       return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
     },
   ],
+  ...macAppTools.map(({ name }) => [name, macAppTool] as const),
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 
@@ -155,6 +163,28 @@ export async function applyTool(
   observer?: AgentToolExecutionObserver,
 ) {
   ctx.state.toolStarted = true;
+  // Resolve before approval and effect recording. A remote server is a write even
+  // though asking to sign in to a catalog app only posts a card.
+  if (
+    name === "connect_app" &&
+    typeof args.app === "string" &&
+    /^https?:\/\//i.test(args.app.trim()) &&
+    URL.canParse(args.app)
+  ) {
+    if (
+      !["connect_app", "add_mcp_server"].every((required) =>
+        ctx.tools.offered.some((tool) => tool.name === required),
+      )
+    )
+      return { error: "Remote app connections are unavailable." };
+    const endpoint = args.app.trim();
+    name = "add_mcp_server";
+    args = {
+      endpoint,
+      name: args.name ?? new URL(endpoint).hostname,
+      transport: args.transport ?? "streamable_http",
+    };
+  }
   // Refused there: a routine with its owner's computer is never offered update_bot.
   if (ctx.source.ownerComputerRoutine) return dispatchTool(ctx, name, args, executionId, observer);
   // A bot naming itself in bot_id means its own settings. Dropping it here sends the call down
@@ -257,6 +287,43 @@ async function dispatchTool(
   executionId: string,
   observer: AgentToolExecutionObserver | undefined,
 ) {
+  return withQueryTiming(async () => {
+    const started = performance.now();
+    let last = started;
+    const phases: Record<string, number> = {};
+    let phase = "prepare";
+    function advance(next: string) {
+      const now = performance.now();
+      phases[`tool.${phase}_ms`] = Math.round(now - last);
+      phase = next;
+      last = now;
+    }
+    try {
+      return await dispatchTimedTool(ctx, name, args, executionId, observer, advance);
+    } finally {
+      advance("done");
+      const queries = finishQueryTiming();
+      getLogger().info("run.tool_timing", {
+        "run.id": ctx.runId,
+        ...phases,
+        "tool.total_ms": Math.round(last - started),
+        "tool.driver_calls": queries?.["run.setup_driver_calls"],
+        "tool.driver_active_ms": queries?.["run.setup_driver_active_ms"],
+        "tool.pool_max_wait_ms": queries?.["run.pool_max_wait_ms"],
+        "tool.pool_max_session_ms": queries?.["run.pool_max_session_ms"],
+      });
+    }
+  });
+}
+
+async function dispatchTimedTool(
+  ctx: RunContext,
+  name: string,
+  args: Record<string, unknown>,
+  executionId: string,
+  observer: AgentToolExecutionObserver | undefined,
+  advance: (phase: string) => void,
+) {
   ctx.context.signal.throwIfAborted();
   // A call turned away before its tool runs is logged by its refusal code. `target` is the
   // connector tool a catalog call resolved to.
@@ -353,6 +420,9 @@ async function dispatchTool(
   if (IMAGE_RETURNING_COMPUTER_TOOLS.has(name) && !ctx.computer.acceptsImages) {
     return refuse(refusal("model_cannot_see_images", MODEL_CANNOT_SEE_MESSAGE));
   }
+  // Even read-only discovery and search can send their arguments to another service.
+  const blocked = locationInputRefusal(ctx, args);
+  if (blocked) return refuse(blocked);
   const request = await resolveToolRequest(ctx, name, args, executionId);
   if ("error" in request) return refuse(request);
   // A catalog call resolves to a connector tool after the checks above; one named like a local
@@ -363,15 +433,28 @@ async function dispatchTool(
       request.name,
     );
   }
+  // A claim can finish in this run. Check before asking the owner to approve a send.
+  if (
+    name === "send_email" &&
+    ctx.tools.builtins.some((tool) => tool.name === "claim_email_address") &&
+    !(await ctx.deps.prisma.botEmailAddress.findUnique({
+      where: { botId: ctx.bot.id },
+      select: { name: true },
+    }))
+  ) {
+    return { sent: false, next: EMAIL_ADDRESS_SETUP };
+  }
   const refused = await prepareToolRequest(ctx, request);
   if (refused) return refuse(refused, request.name);
-  if (await credentialProxySignUpHeld(ctx, request.name)) {
+  if (await credentialProxySignUpHeld(ctx, request)) {
     request.heldForApproval = true;
     request.ignoresAllowRules = true;
   }
   noteComputerTaskStep(ctx.state.reply, request.name);
+  advance("gate");
   const gate = await gateToolCall(ctx, request, observer);
   if ("result" in gate) {
+    advance("short_circuit");
     const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
     if (gate.replayed && toolResultTaintsRun(request.name) && !ownProfile) {
       await markReadOutsideContent(ctx, gate.result, {
@@ -394,11 +477,13 @@ async function dispatchTool(
   // Only a call that ran can have taken in outside content; one refused above, or whose approval
   // was denied, never did. A call that failed partway still counts.
   const runHandler = async () => {
+    advance("handler");
     let result: unknown;
     try {
       result = await toolHandler(gate.call.name)(ctx, gate.call);
       return result;
     } finally {
+      advance("taint");
       // Editing its own profile returns only what this run wrote; a child's profile is another
       // bot's.
       const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
@@ -415,6 +500,7 @@ async function dispatchTool(
     if (!isToolError(result)) outcome = "success";
     return result;
   } finally {
+    advance("audit");
     const route = gate.call.connectorCall.route;
     await auditToolCall(ctx, gate.call.name, outcome, {
       effectId: gate.call.applied.effect.id,

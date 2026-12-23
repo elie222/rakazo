@@ -52,12 +52,13 @@ it.each([true, false])(
   },
 );
 
-it("admits a packaged sign-up only for a forwarded app POST while its window is open", () => {
+it("admits a packaged sign-up only for forwarded app POSTs and capabilities GETs while its window is open", () => {
   const register = vi.fn();
   const session = { webRequest: { onBeforeSendHeaders: register } } as unknown as Session;
   const origin = "http://127.0.0.1:5173";
   const other = "http://127.0.0.1:5174";
   const url = `${origin}/api/auth/sign-up/email`;
+  const capabilities = `${origin}/api/auth/capabilities`;
   const close = installServerHeaders(session, { mode: "new", serverUrl: origin }, 1, {
     origin,
     key: "test-key",
@@ -67,8 +68,8 @@ it("admits a packaged sign-up only for a forwarded app POST while its window is 
     { mode: "existing", serverUrl: other, headers: { "X-Gate": "example" } },
     2,
   );
-  function forward(from: string, destination = url, method = "POST") {
-    const request = new Request(url, { method, referrer: `${from}/app` });
+  function forward(from: string, destination = url, method = "POST", source = url) {
+    const request = new Request(source, { method, referrer: `${from}/app` });
     const init = forwardedRendererRequestInit(request, origin);
     const callback = vi.fn();
     register.mock.calls.at(-1)![0](
@@ -86,6 +87,12 @@ it("admits a packaged sign-up only for a forwarded app POST while its window is 
   expect(forward(other)).toBeUndefined();
   expect(forward(origin, url.replace(origin, other))).toBeUndefined();
   expect(forward(origin, url, "GET")).toBeUndefined();
+  expect(forward(origin, capabilities, "GET", capabilities)).toBe(
+    `${LOCAL_SIGNUP_COOKIE}=test-key`,
+  );
+  expect(forward(other, capabilities, "GET", capabilities)).toBeUndefined();
+  expect(forward(origin, capabilities.replace(origin, other), "GET", capabilities)).toBeUndefined();
   close?.();
   expect(forward(origin)).toBeUndefined();
+  expect(forward(origin, capabilities, "GET", capabilities)).toBeUndefined();
 });

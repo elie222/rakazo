@@ -1,4 +1,5 @@
 import type { ModelSettings, ThinkingLevel } from "@rakazo/contracts";
+import { connectedModelLabel } from "@rakazo/contracts/model-backups";
 import {
   MAX_MODEL_CONTEXT_WINDOW,
   MAX_MODEL_MAX_TOKENS,
@@ -47,7 +48,7 @@ async function read(store: Store, credentialId: string, modelId: string) {
   const credential = credentials.find((entry) => entry.id === credentialId);
   if (!credential || !modelId || !connectionServesModel(credential, catalog, modelId)) return null;
   const entry = catalogEntryFor(catalog, credential.provider, modelId);
-  const levels = modelSettingsThinkingLevels(credential, entry);
+  const levels = modelSettingsThinkingLevels(credential, entry, modelId);
   const own = credentialModelSettings(credential, modelId);
   const saved = modelSettingsFields(own, entry, {
     level: modelDefaultThinkingLevel(credential, modelId),
@@ -78,7 +79,7 @@ export const modelOptionsSources: Pick<Sources, "modelOptions" | "saveModelOptio
     return {
       loaded: true,
       gone: false,
-      title: entry?.label ?? modelId,
+      title: connectedModelLabel(credential, modelId, entry),
       contextWindow: saved.contextWindow,
       maxTokens: saved.maxTokens,
       contextDefault: defaults.contextWindow?.toString() ?? "",

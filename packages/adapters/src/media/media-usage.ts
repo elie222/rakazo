@@ -2,8 +2,8 @@ import type { MediaGenerationProvider } from "@rakazo/adapter-kit";
 import { MEDIA_ALLOWANCE_CENTS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { mediaAllowancePlan, mediaChargedMicros } from "@rakazo/db";
-import type { HeldImage } from "./media-queued.js";
-import { queuedMediaMicros } from "./media-queued.js";
+import type { HeldMedia } from "./media-queued.js";
+import { queuedMediaHolds } from "./media-queued.js";
 import type { MediaSourceDeps, ResolvedMediaSource } from "./media-sources.js";
 import { resolveRunMediaSources } from "./media-sources.js";
 import { MEDIA_REFUSALS } from "./media-usage.prompt.js";
@@ -23,21 +23,20 @@ type MediaPrisma = Pick<
 export async function mediaBalance(
   prisma: MediaPrisma,
   organizationId: string,
-  heldBy?: HeldImage,
+  heldBy?: HeldMedia,
 ) {
   const plan = await mediaAllowancePlan(prisma, organizationId);
   if (!plan) return null;
-  const [charged, queued] = await Promise.all([
-    mediaChargedMicros(prisma, organizationId, plan.since),
-    queuedMediaMicros(prisma, organizationId, heldBy),
-  ]);
-  return { limitMicros: plan.limitMicros, usedMicros: charged + queued, trial: plan.trial };
+  // Read holds first. A job settling between reads still counts as its hold, never twice.
+  const queued = await queuedMediaHolds(prisma, organizationId, heldBy);
+  const charged = await mediaChargedMicros(prisma, organizationId, plan.since, queued.sources);
+  return { limitMicros: plan.limitMicros, usedMicros: charged + queued.micros, trial: plan.trial };
 }
 
 /**
  * What a new hosted generation will charge the Space's organization, or why it cannot be
  * submitted. Nothing is charged where billing is off or the provider costs nothing. `heldBy`
- * checks again once the image's own price holds the balance, so images started together cannot
+ * checks again once the submission holds its price, so concurrent requests cannot
  * overspend.
  */
 export async function priceMediaGeneration(
@@ -45,14 +44,12 @@ export async function priceMediaGeneration(
   provider: MediaGenerationProvider,
   spaceId: string,
   kind: "image" | "video",
-  heldBy?: HeldImage,
+  heldBy?: HeldMedia,
   inputImages = 0,
+  videoMicros = provider.prices.videoMicros,
 ): Promise<{ charge: MediaCharge | null } | { error: string }> {
   // Each picture sent in is priced at most as high as one made, which bounds an edit's cost.
-  const micros =
-    kind === "video"
-      ? provider.prices.videoMicros
-      : provider.prices.imageMicros * (1 + inputImages);
+  const micros = kind === "video" ? videoMicros : provider.prices.imageMicros * (1 + inputImages);
   if (micros <= 0) return { charge: null };
   const space = await prisma.space.findUnique({
     where: { id: spaceId },
@@ -79,8 +76,13 @@ export function hostedMediaPrice(
   spaceId: string,
 ) {
   if (source.record.kind !== "hosted") return undefined;
-  return (kind: "image" | "video", heldBy?: HeldImage, inputImages?: number) =>
-    priceMediaGeneration(prisma, source.provider, spaceId, kind, heldBy, inputImages);
+  return (
+    kind: "image" | "video",
+    heldBy?: HeldMedia,
+    inputImages?: number,
+    videoMicros?: number,
+  ) =>
+    priceMediaGeneration(prisma, source.provider, spaceId, kind, heldBy, inputImages, videoMicros);
 }
 
 /** Which media the provider offers at a price one monthly balance can pay at least once. */
@@ -122,12 +124,27 @@ export async function hostedMediaWithinAllowance(
   }) as MediaGenerationProvider;
 }
 
-/** Whether this member's bots can make images, as a run would resolve them. */
-export async function imageGenerationAvailable(
+async function imageSource(
   deps: MediaSourceDeps & { prisma: Pick<PrismaClient, "deploymentSettings"> },
   scope: { userId: string; spaceId: string },
-): Promise<boolean> {
+) {
   const mediaGeneration = await hostedMediaWithinAllowance(deps.prisma, deps.mediaGeneration);
   const image = (await resolveRunMediaSources({ ...deps, mediaGeneration }, scope)).image;
-  return Boolean(await image?.());
+  return image?.();
+}
+
+/** The picker reflects configured tools. The balance can reset without a settings change. */
+export async function imageGenerationAvailable(...args: Parameters<typeof imageSource>) {
+  return Boolean(await imageSource(...args));
+}
+
+export async function avatarDesignerRefusal(
+  deps: MediaSourceDeps & { prisma: MediaPrisma & Pick<PrismaClient, "space"> },
+  scope: { userId: string; spaceId: string },
+) {
+  const source = await imageSource(deps, scope);
+  if (!source) return "Image generation is unavailable in this Space";
+  if (source.record.kind !== "hosted") return;
+  const price = await priceMediaGeneration(deps.prisma, source.provider, scope.spaceId, "image");
+  if ("error" in price) return price.error;
 }

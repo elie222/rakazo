@@ -16,13 +16,22 @@ import { AdminCommandError } from "./admin-command.js";
 /** The admin page's review, for working through a queue from the server. */
 export const pluginReviewCommand: AdminCommand = {
   path: ["plugin", "review"],
-  usage: "<submissionId> approve | <submissionId> reject <reason...>",
-  flags: [],
-  parse: ([id, decision, ...reason]) => {
+  usage: "<submissionId> approve | <submissionId> reject [--no-notify] <reason...>",
+  flags: ["no-notify"],
+  parse: ([id, decision, ...reason], flags) => {
     const review = PluginSubmissionReviewSchema.safeParse(
-      decision === "reject" ? { id, decision, reason: reason.join(" ") } : { id, decision },
+      decision === "reject"
+        ? {
+            id,
+            decision,
+            reason: reason.join(" "),
+            ...(flags["no-notify"] && { notify: false }),
+          }
+        : { id, decision },
     );
-    if (!review.success || (decision === "approve" && reason.length)) return null;
+    if (!review.success || (decision === "approve" && (reason.length || flags["no-notify"]))) {
+      return null;
+    }
     return (context) => reviewPlugin(context, review.data);
   },
 };

@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ModelRoleView } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   compatibleEndpointPresets,
@@ -13,7 +14,7 @@ import {
   popularModelProvidersFirst,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError, useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
@@ -92,6 +93,8 @@ export default function Models() {
   const organizationModels =
     useQuery({ ...organizationModelsRead, enabled: false }, queryClient).data ?? null;
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [moreModelsOpen, setMoreModelsOpen] = useState(false);
+  const [mainRole, setMainRole] = useState<ModelRoleView | null>(null);
   const openedRef = useRef(false);
   const pickerRequestRef = useRef<string | null>(null);
   const connectionRequestRef = useRef<string | null>(null);
@@ -356,7 +359,12 @@ export default function Models() {
 
   const failure = error ?? loadError;
   const shownError = error ?? (me ? loadError : null);
-  const firstConnection = isFirstModelConnection(target.scope, me?.needsModel, credentials.length);
+  const firstConnection = isFirstModelConnection(
+    target.scope,
+    me?.needsModel || me?.starterCredits,
+    credentials.length,
+  );
+  const { mainSeesImages, hasMoreModels, moreModelSummary } = moreModelsSection(mainRole, media);
   const hasOrganizationModels = (organizationModels?.connections.length ?? 0) > 0;
   const shared = {
     credentials,
@@ -370,6 +378,16 @@ export default function Models() {
     spaceId: target.scope === "space" ? target.spaceId : (me?.spaceId ?? ""),
     scope: target.scope,
   };
+  const computerModelSection = (
+    <ModelRoleSettings
+      {...shared}
+      modelRole="computer"
+      title={t`Computer-use model`}
+      defaultLabel={
+        mainSeesImages ? t`Same as main model` : t`Choose a model that can see the screen`
+      }
+    />
+  );
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
@@ -393,7 +411,10 @@ export default function Models() {
         ) : null}
         {me ? (
           <>
-            {firstConnection && !hasOrganizationModels && popularFirstOptions.length > 0 ? (
+            {firstConnection &&
+            !me.classicModelPicker &&
+            !hasOrganizationModels &&
+            popularFirstOptions.length > 0 ? (
               <>
                 <SettingsGroup label={t`Connect a model`}>
                   {popularFirstOptions.map((option) => (
@@ -440,6 +461,7 @@ export default function Models() {
                 hideHeading={firstConnection}
                 defaultLabel={firstConnection ? t`Connect a model` : t`Choose a model`}
                 onChanged={() => void load()}
+                onSettingsChange={setMainRole}
               />
             )}
             {me.needsModel ? null : (
@@ -453,23 +475,7 @@ export default function Models() {
                 defaultLabel={t`Choose a model`}
               />
             )}
-            {firstConnection ? null : (
-              <ModelRoleSettings
-                {...shared}
-                modelRole="computer"
-                title={t`Computer-use model`}
-                defaultLabel={t`Same as main model`}
-              />
-            )}
-            {media && !firstConnection ? (
-              <MediaModelSettings
-                view={media}
-                target={target}
-                scope={target.scope}
-                readKey={mediaRead.queryKey}
-                openPicker={pushModelPicker}
-              />
-            ) : null}
+            {!firstConnection && !mainSeesImages ? computerModelSection : null}
             {/* Connections are the account's in every Space, so a Space's override lists only its models. */}
             {target.scope === "account" && !firstConnection ? (
               <ModelProviders
@@ -493,6 +499,31 @@ export default function Models() {
                     t`Could not disconnect this provider`,
                   )
                 }
+              />
+            ) : null}
+            {!firstConnection && hasMoreModels ? (
+              <>
+                <SettingsGroup accessibilityLabel={t`More models`}>
+                  <SettingsRow
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: moreModelsOpen }}
+                    chevron={moreModelsOpen ? "down" : "right"}
+                    title={t`More models`}
+                    detail={moreModelSummary}
+                    onPress={() => setMoreModelsOpen((open) => !open)}
+                  />
+                </SettingsGroup>
+                {moreModelsOpen && mainSeesImages ? computerModelSection : null}
+              </>
+            ) : null}
+            {media ? (
+              <MediaModelSettings
+                view={media}
+                target={target}
+                scope={target.scope}
+                readKey={mediaRead.queryKey}
+                openPicker={pushModelPicker}
+                visible={!firstConnection && moreModelsOpen}
               />
             ) : null}
           </>

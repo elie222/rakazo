@@ -43,6 +43,9 @@ describePostgres("voice through a Grok sign-in (PostgreSQL contract)", () => {
     await fixture.space.create({
       data: { id, organizationId: id, name: "Voice test", isDefault: true },
     });
+    await fixture.member.create({
+      data: { id, organizationId: id, userId: id, role: "owner", createdAt: new Date() },
+    });
     const credential: OAuthCredential = {
       type: "oauth",
       access: "acc-0",

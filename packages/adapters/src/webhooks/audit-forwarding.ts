@@ -116,7 +116,7 @@ export function createAuditEventForwarder(
             data: {
               failures,
               nextAttemptAt: new Date(
-                at.getTime() + Math.min(30_000 * 2 ** (failures - 1), MAX_BACKOFF_MS),
+                now().getTime() + Math.min(30_000 * 2 ** (failures - 1), MAX_BACKOFF_MS),
               ),
             },
           });

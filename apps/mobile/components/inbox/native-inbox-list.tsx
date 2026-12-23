@@ -23,7 +23,9 @@ export type NativeInboxListProps<Item> = {
   /** Unread and attention counts by row, for the pills that jump to rows out of view. */
   signals: readonly InboxSignal[];
   showJumpPills: boolean;
-  /** Room for a bottom toolbar over the list, so the last rows scroll clear of it. */
+  /** Height of a floating custom header over the list, when there is no native navigation bar. */
+  topBar?: number;
+  /** Room for a bottom toolbar or footer over the list, so the last rows scroll clear of it. */
   bottomBar?: number;
 };
 

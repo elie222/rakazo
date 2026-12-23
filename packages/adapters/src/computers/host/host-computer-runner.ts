@@ -3,10 +3,11 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
 import { WorkspacePathError } from "../screens/computer-support.js";
 import type { HostScreen } from "../screens/host-screen.js";
-import { HostScreenError } from "../screens/host-screen.js";
+import { HostScreenError, screenTargetError } from "../screens/host-screen.js";
 import { BrowserEgressRefusedError } from "./browser-egress-destination.js";
 import type { HostComputerFrame, HostComputerRequest } from "./host-computer-protocol.js";
 import {
@@ -88,7 +89,12 @@ export function createHostComputerRunner(options: {
     context: AdapterContext,
   ): AsyncIterable<unknown> {
     const computer = ref(input.botId);
-    const scope = { botId: input.botId, signal: context.signal };
+    const scope = {
+      botId: input.botId,
+      runId: input.runId,
+      signal: context.signal,
+      ...("botName" in input ? { botName: input.botName } : {}),
+    };
     switch (input.method) {
       case "browserEgressStatus":
         yield (await options.browserEgressStatus?.(input)) ?? null;
@@ -97,12 +103,44 @@ export function createHostComputerRunner(options: {
         if (!options.browserEgress) throw new Error("Browser routing is unavailable");
         await options.browserEgress(input, context.signal);
         break;
+      case "screenSession":
+        yield (await screen().liveSession?.(
+          input.liveGrant,
+          context.signal,
+          input.switchTo,
+          input.botName,
+        )) ?? null;
+        break;
+      case "screenCheck":
+        yield screen().hasLiveGrant?.(input.liveGrant, input.app) === true;
+        break;
+      case "screenWatch": {
+        const frames = screen().watch?.(
+          { ...scope, snapshot: input.snapshot, liveGrant: input.liveGrant },
+          input.app,
+        );
+        if (frames) yield* frames;
+        break;
+      }
       case "screenObserve":
-        yield await screen().observe(scope, input.app, { query: input.query });
+        yield await screen().observe(
+          input.liveGrant ? { ...scope, live: true, liveGrant: input.liveGrant } : scope,
+          input.app,
+          {
+            query: input.query,
+          },
+        );
         break;
-      case "screenAct":
-        yield await screen().act(scope, input.app, input.actions);
+      case "screenAct": {
+        const error = screenTargetError(input.actions);
+        if (error) throw new InvalidScreenTargetError(error);
+        yield await screen().act(
+          { ...scope, snapshot: input.snapshot, liveGrant: input.liveGrant },
+          input.app,
+          input.actions,
+        );
         break;
+      }
       case "environment":
         yield await provider.environment();
         break;
@@ -273,9 +311,19 @@ export function createHostComputerRunner(options: {
   };
 }
 
+class InvalidScreenTargetError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
+  }
+}
+
 /** Only messages that reveal nothing beyond the caller's own request leave this computer. */
 function hostComputerErrorMessage(error: unknown) {
-  if (error instanceof HostScreenError || error instanceof BrowserEgressRefusedError)
+  if (
+    error instanceof InvalidScreenTargetError ||
+    error instanceof HostScreenError ||
+    error instanceof BrowserEgressRefusedError
+  )
     return error.message;
   if (error instanceof SandboxFileTooLargeError)
     return hostComputerFileTooLargeMessage(error.maxBytes);

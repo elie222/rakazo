@@ -6,6 +6,8 @@ import { getLogger } from "@rakazo/logging";
 
 const HEALTH_MESSAGE_MAX = 2000;
 
+export const MCP_TOOL_AUTH_FAILURE = "The server rejected the connection credentials.";
+
 /** What the MCP SDK throws when an authorization server offers no dynamic client
  * registration; only a client registered with it out of band can sign in. */
 export const MCP_DYNAMIC_REGISTRATION_UNSUPPORTED =
@@ -18,16 +20,27 @@ export function needsMcpOAuthClient(error: unknown, depth = 0): boolean {
   return needsMcpOAuthClient(error.cause, depth + 1);
 }
 
-export type FailedOAuthRequest = { href: string; method: string; status: number };
+export type FailedOAuthRequest = {
+  href: string;
+  method: string;
+  status: number;
+  registrationUnavailable?: boolean;
+};
 
 /** Whether the authorization server turned away our client registration as not allowed
- * (401 or 403 at its registration endpoint): it accepts only clients registered with it
+ * (401, 403 or an explicit registration refusal): it accepts only clients registered with it
  * out of band, so the user must enter one. */
 export function refusedRegistration(
   failed: FailedOAuthRequest | undefined,
   discovery: OAuthDiscoveryState | undefined,
 ): boolean {
-  if (failed?.method !== "POST" || (failed.status !== 401 && failed.status !== 403)) return false;
+  if (
+    failed?.method !== "POST" ||
+    (failed.status !== 401 &&
+      failed.status !== 403 &&
+      !(failed.status === 400 && failed.registrationUnavailable))
+  )
+    return false;
   const endpoint = discovery?.authorizationServerMetadata?.registration_endpoint;
   return endpoint !== undefined && new URL(endpoint).href === failed.href;
 }
@@ -37,6 +50,8 @@ export type McpServerHealthUpdate = {
   status: McpServerHealth["status"];
   message?: string | null;
   toolCount?: number | null;
+  observedAt?: Date;
+  toolSucceeded?: boolean;
 };
 
 /**
@@ -47,20 +62,22 @@ export async function writeMcpServerHealth(
   prisma: Pick<PrismaClient, "mcpServer">,
   where: Prisma.McpServerWhereInput & { id: string },
   update: McpServerHealthUpdate,
-  observedAt?: Date,
-): Promise<void> {
+  observedAt = update.observedAt,
+): Promise<boolean> {
   // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
   // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
   // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
-  await prisma.mcpServer.updateMany({
-    where: observedAt
-      ? {
-          AND: [
-            where,
-            { OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] },
-          ],
-        }
-      : where,
+  const conditions: Prisma.McpServerWhereInput[] = [where];
+  if (observedAt)
+    conditions.push({ OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] });
+  // A listing that started before a tool rejected credentials can finish later.
+  // Check the current row atomically, including when another worker wrote it.
+  if (update.status === "ok" && !update.toolSucceeded)
+    conditions.push({
+      OR: [{ healthMessage: null }, { healthMessage: { not: MCP_TOOL_AUTH_FAILURE } }],
+    });
+  const result = await prisma.mcpServer.updateMany({
+    where: conditions.length === 1 ? where : { AND: conditions },
     data: {
       healthStatus: update.status,
       healthMessage:
@@ -71,6 +88,7 @@ export async function writeMcpServerHealth(
       healthCheckedAt: observedAt ?? new Date(),
     },
   });
+  return result.count > 0;
 }
 
 /**
@@ -84,12 +102,13 @@ export async function recordMcpServerHealth(
   /** Only record it while the server still has this revision, so a result about old
    * settings never replaces one about the current settings. */
   revision?: number,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const where = { id: serverId, ...(revision === undefined ? {} : { revision }) };
-    await writeMcpServerHealth(prisma, where, update);
+    return await writeMcpServerHealth(prisma, where, update);
   } catch (error) {
     getLogger().error("mcp server health write failed", error, { "mcp.server.id": serverId });
+    return false;
   }
 }
 

@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
 import { IDENTITY_CONFIRMATION_REQUIRED } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -16,10 +17,12 @@ const actor = {
 
 function setup({
   confirmed = true,
+  plans,
   existing = 0,
   maxApiKeysPerAccount,
 }: {
   confirmed?: boolean;
+  plans?: { status: string | null; trialEndsAt?: Date }[];
   existing?: number;
   maxApiKeysPerAccount?: number;
 } = {}) {
@@ -33,8 +36,20 @@ function setup({
     start: "rkz_se",
     createdAt: new Date("2026-11-25T00:00:00Z"),
   }));
+  const held = new Set<string>();
   const deps = {
+    billing: plans ? {} : undefined,
     prisma: {
+      billingAccount: { findMany: async () => plans },
+      $queryRaw: async (sql: TemplateStringsArray, key: string) => {
+        if (sql[0]?.includes("DELETE")) {
+          held.delete(key);
+          return [];
+        }
+        if (held.has(key)) return [];
+        held.add(key);
+        return [{ fence: 1n }];
+      },
       apiKey: {
         findMany: vi.fn(async () => []),
         count: vi.fn(async () => existing),
@@ -70,12 +85,57 @@ describe("API key procedures", () => {
     expect(createApiKey).toHaveBeenCalledWith(actor.userId, "laptop");
   });
 
+  it.each([
+    { label: "no customer", plans: [] },
+    { label: "checkout only", plans: [{ status: null }] },
+    { label: "incomplete", plans: [{ status: "incomplete" }] },
+    { label: "canceled", plans: [{ status: "canceled" }] },
+    { label: "expired trial", plans: [{ status: "trialing", trialEndsAt: new Date(0) }] },
+  ])("refuses API key creation with $label", async ({ plans }) => {
+    const { client, createApiKey } = setup({ plans });
+    await expect(client.apiKeys.create({ name: "laptop" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(createApiKey).not.toHaveBeenCalled();
+    await expect(client.apiKeys.list()).resolves.toEqual([]);
+  });
+
+  it.each(["active", "trialing"])("allows a member with an %s plan", async (status) => {
+    const { client } = setup({
+      plans: [{ status: null }, { status, trialEndsAt: new Date("2100-01-01") }],
+    });
+    await expect(client.apiKeys.create({ name: "laptop" })).resolves.toMatchObject({ id: "key-2" });
+  });
+
   it("asks the person to confirm it's them before making a key", async () => {
     const { client, createApiKey } = setup({ confirmed: false });
     await expect(client.apiKeys.create({ name: "laptop" })).rejects.toMatchObject({
       code: IDENTITY_CONFIRMATION_REQUIRED,
     });
     expect(createApiKey).not.toHaveBeenCalled();
+  });
+
+  it("keeps two requests from taking the last slot together", async () => {
+    const { client, createApiKey } = setup({ maxApiKeysPerAccount: 1 });
+    const started = deferred<void>();
+    const finish = deferred<void>();
+    const create = createApiKey.getMockImplementation()!;
+    createApiKey.mockImplementationOnce(async (userId, name) => {
+      started.resolve();
+      await finish.promise;
+      return create(userId, name);
+    });
+    const first = client.apiKeys.create({ name: "first" });
+    await started.promise;
+    try {
+      await expect(client.apiKeys.create({ name: "second" })).rejects.toMatchObject({
+        kind: "CONFLICT",
+      });
+      expect(createApiKey).toHaveBeenCalledTimes(1);
+    } finally {
+      finish.resolve();
+      await first;
+    }
   });
 
   it("stops at the per-account limit", async () => {

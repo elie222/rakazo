@@ -1,7 +1,7 @@
 import {
   APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
   CHAT_WAITING_RUN_TRIGGERS,
-  isAppConnectionFollowUp,
+  GROUP_HANDOFF_NONCE_PREFIX,
   PERSON_RUN_TRIGGERS,
   QUEUE_HOLDING_RUN_STATUSES,
 } from "@rakazo/core";
@@ -9,9 +9,9 @@ import type { Prisma } from "@rakazo/db";
 import { HOLDS_CHAT, handQueuedRunToWorkingRun } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { dueRoutineHandoverPrompt } from "../../routines/routine-conversation.prompt.js";
-import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { wakeRun } from "../wakeups/wake-run.js";
+import { routineHandoverInstructions } from "./routine-skills.js";
 
 /** How long a run waits for its busy chat before it looks again, or a scheduled task hands over. */
 export const CHAT_WAIT_MS = 5 * 60_000;
@@ -32,8 +32,15 @@ interface ChatWaitingRun {
   routine: { name: string; inChat: boolean } | null;
 }
 
+const waitingFollowUps = [APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX, GROUP_HANDOFF_NONCE_PREFIX];
+const waitingNonces = waitingFollowUps.map((startsWith) => ({ clientNonce: { startsWith } }));
+
 function waitsForChat(run: Pick<ChatWaitingRun, "trigger" | "clientNonce">) {
-  return CHAT_WAITING_TRIGGERS.includes(run.trigger) || isAppConnectionFollowUp(run);
+  return (
+    CHAT_WAITING_TRIGGERS.includes(run.trigger) ||
+    (run.trigger === "follow_up" &&
+      waitingFollowUps.some((prefix) => run.clientNonce?.startsWith(prefix)))
+  );
 }
 
 export function isWaitingForFirstChatTurn(
@@ -43,7 +50,7 @@ export function isWaitingForFirstChatTurn(
 }
 
 /**
- * A scheduled task, a message from another bot or an app connection follow-up waits for its chat, so
+ * A scheduled task, a bot message, a group handoff or an app follow-up waits for its chat, so
  * their messages never mix and it reads what that run did instead of doing the same work at the
  * same time: its claim waits for that run to end. Holds until then; after a while a scheduled task
  * hands itself to that run instead, so a run that goes on for hours does not hold it back. A
@@ -62,11 +69,7 @@ export function claimWaitsForChat(
 /** A person's turn that never waits for its chat, so a chat-waiting run must not start first. */
 const PERSON_TURN: Prisma.RunWhereInput = {
   trigger: { in: [...PERSON_RUN_TRIGGERS] },
-  OR: [
-    { trigger: { not: "follow_up" } },
-    { clientNonce: null },
-    { NOT: { clientNonce: { startsWith: APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX } } },
-  ],
+  OR: [{ trigger: { not: "follow_up" } }, { clientNonce: null }, { NOT: waitingNonces }],
 };
 
 /**
@@ -124,17 +127,21 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
   if (run.trigger === "routine" && now >= waitEnds) {
     const task = await deps.prisma.task.findUnique({
       where: { id: run.taskId },
-      select: { prompt: true },
+      select: {
+        prompt: true,
+        spaceId: true,
+        userId: true,
+        routinePromptPluginFree: true,
+        routinePromptSnapshot: true,
+      },
     });
-    // A task queued while its routine watched still quotes what the watch read, even once the
-    // routine stops watching.
-    const handed =
-      task && !task.prompt.includes(ROUTINE_WATCH_NOTE_START)
-        ? await handQueuedRunToWorkingRun(deps.prisma, {
-            runId: run.id,
-            text: dueRoutineHandoverPrompt(run.routine?.name ?? null, task.prompt),
-          })
-        : null;
+    const prompt = task && (await routineHandoverInstructions(deps.prisma, task));
+    const handed = prompt
+      ? await handQueuedRunToWorkingRun(deps.prisma, {
+          runId: run.id,
+          text: dueRoutineHandoverPrompt(run.routine?.name ?? null, prompt),
+        })
+      : null;
     if (handed) {
       getLogger().info("routine.handed_to_working_run", {
         "run.id": run.id,
@@ -178,7 +185,7 @@ export async function startRunsWaitingOnChat(
         {
           // The active turn can finish before the follow-up has recorded its wait.
           trigger: "follow_up",
-          clientNonce: { startsWith: APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX },
+          OR: waitingNonces,
         },
       ],
       // A retry, or a run backing off after a failed attempt, keeps its own delay.

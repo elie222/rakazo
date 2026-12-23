@@ -138,8 +138,8 @@ export async function pinSidebarPage(
   await requireSpaceMembership(prisma, actor);
 
   const created = await prisma.$transaction(async (tx) => {
-    const [page] = await tx.$queryRaw<Array<{ id: string; pinnedAt: Date | null }>>`
-      SELECT "id", "pinnedAt" FROM "pages"
+    const [page] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "pages"
       WHERE "id" = ${pageId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
       FOR UPDATE
     `;
@@ -149,10 +149,6 @@ export async function pinSidebarPage(
       where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
       select: pinSelect,
     });
-    // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
-    if (page.pinnedAt === null) {
-      await tx.page.update({ where: { id: page.id }, data: { pinnedAt: new Date() } });
-    }
     if (existing) return existing;
     const count = await tx.sidebarPin.count({
       where: { spaceId: actor.spaceId, userId: actor.userId },
@@ -198,18 +194,17 @@ async function pinSidebarCollection(
   events?: ThreadEvents,
 ): Promise<SidebarPin> {
   await requireSpaceMembership(prisma, actor);
-  const collection = await prisma.collection.findFirst({
-    where: {
-      id: collectionId,
-      spaceId: actor.spaceId,
-      archivedAt: null,
-      OR: [{ memberUserId: null }, { memberUserId: actor.userId }],
-    },
-    select: { id: true },
-  });
-  if (!collection) throw new SidebarPinNotFoundError("Collection not found");
 
   const created = await prisma.$transaction(async (tx) => {
+    // The lock makes concurrent pins of one collection wait, so the second finds the first's row.
+    const [collection] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "collections"
+      WHERE "id" = ${collectionId} AND "spaceId" = ${actor.spaceId} AND "archivedAt" IS NULL
+        AND ("memberUserId" IS NULL OR "memberUserId" = ${actor.userId})
+      FOR UPDATE
+    `;
+    if (!collection) throw new SidebarPinNotFoundError("Collection not found");
+
     const existing = await tx.sidebarPin.findUnique({
       where: { userId_collectionId: { userId: actor.userId, collectionId: collection.id } },
       select: pinSelect,
@@ -225,23 +220,15 @@ async function pinSidebarCollection(
       select: { position: true },
     });
     const position = (last?.position ?? 0) + POSITION_STEP;
-    try {
-      return await tx.sidebarPin.create({
-        data: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          collectionId: collection.id,
-          position,
-        },
-        select: pinSelect,
-      });
-    } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
-      return tx.sidebarPin.findUniqueOrThrow({
-        where: { userId_collectionId: { userId: actor.userId, collectionId: collection.id } },
-        select: pinSelect,
-      });
-    }
+    return tx.sidebarPin.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        collectionId: collection.id,
+        position,
+      },
+      select: pinSelect,
+    });
   });
 
   await publishPinsChanged(prisma, events, actor);
@@ -277,12 +264,7 @@ export async function unpinSidebarPage(
     const deleted = await tx.sidebarPin.deleteMany({
       where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
     });
-    // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
-    const cleared = await tx.page.updateMany({
-      where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId, pinnedAt: { not: null } },
-      data: { pinnedAt: null },
-    });
-    return deleted.count > 0 || cleared.count > 0;
+    return deleted.count > 0;
   });
   if (removed) await publishPinsChanged(prisma, events, actor, pageId);
   return { ok: true };

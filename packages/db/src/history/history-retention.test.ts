@@ -11,6 +11,7 @@ type Fixture = {
   eventIds?: string[];
   failChunk?: boolean;
   pinnedSeqs?: number[];
+  cartedSeqs?: number[];
 };
 
 function database(fixture: Fixture = {}) {
@@ -30,6 +31,7 @@ function database(fixture: Fixture = {}) {
           seq,
           clientNonce: null,
           pinnedAt: fixture.pinnedSeqs?.includes(seq) ? NOW : null,
+          cartedAt: fixture.cartedSeqs?.includes(seq) ? NOW : null,
         })),
       ),
       deleteMany: vi.fn(async () => ({ count: pending.messageSeqs.length })),
@@ -127,9 +129,16 @@ describe("pruneChatHistory", () => {
 
 it("signals the Space when retention removes a pinned message", async () => {
   const { prisma } = database({ messageSeqs: [1, 2], pinnedSeqs: [2] });
-  const onPinsRemoved = vi.fn(async () => {});
+  const onChange = vi.fn(async () => {});
 
-  await pruneChatHistory(prisma, 30, NOW, onPinsRemoved);
+  await pruneChatHistory(prisma, 30, NOW, onChange);
 
-  expect(onPinsRemoved).toHaveBeenCalledExactlyOnceWith("space-1");
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("space-1", "messagePins");
+});
+
+it("signals only the cart when retention deletes carted cards without pins", async () => {
+  const { prisma } = database({ messageSeqs: [1, 2], cartedSeqs: [1, 2] });
+  const onChange = vi.fn(async () => {});
+  await pruneChatHistory(prisma, 30, NOW, onChange);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("space-1", "cart");
 });

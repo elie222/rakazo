@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const PACKAGES = [
   "app-icon",
+  "calls",
   "clipboard",
   "in-app-browser",
   "media-capture",

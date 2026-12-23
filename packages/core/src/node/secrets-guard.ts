@@ -152,9 +152,10 @@ export function resolveUpdaterToken(env: NodeJS.ProcessEnv = process.env): strin
  * Same XOR rationale as `hasValidBearerToken` below.
  */
 export function timingSafeStringEqual(supplied: string | undefined, expected: string): boolean {
+  if (supplied === undefined) return false;
   const encoder = new TextEncoder();
   const actual = encoder.encode(expected);
-  const candidate = encoder.encode(supplied ?? "");
+  const candidate = encoder.encode(supplied);
   if (actual.length !== candidate.length) return false;
   let difference = 0;
   for (let index = 0; index < actual.length; index += 1) {
@@ -173,7 +174,7 @@ export function timingSafeStringEqual(supplied: string | undefined, expected: st
  */
 export function hasValidBearerToken(authorization: string | undefined, expectedToken: string) {
   const supplied =
-    authorization?.slice(0, 7).toLowerCase() === "bearer " ? authorization.slice(7) : "";
+    authorization?.slice(0, 7).toLowerCase() === "bearer " ? authorization.slice(7) : undefined;
   return timingSafeStringEqual(supplied, expectedToken);
 }
 

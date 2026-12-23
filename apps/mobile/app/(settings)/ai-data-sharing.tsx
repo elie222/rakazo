@@ -13,6 +13,7 @@ import {
   SettingsSwitch,
   useStackedSettings,
 } from "../../components/settings/settings-group";
+import { EmptyState } from "../../components/ui/empty-state";
 import { errorText } from "../../lib/api/user-error";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -90,7 +91,7 @@ export default function AiDataSharing() {
       {placeholder === "failed" && (
         <SettingsFooter>{t`Could not load permissions.`}</SettingsFooter>
       )}
-      {placeholder === "empty" && <SettingsFooter>{t`No AI services configured.`}</SettingsFooter>}
+      {placeholder === "empty" && <EmptyState message={t`No AI services configured.`} />}
       {status && (
         <>
           {groupAiRecipients(status.recipients).map(({ use, recipients }) => (

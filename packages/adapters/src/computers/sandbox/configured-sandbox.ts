@@ -5,10 +5,16 @@ import type {
   ComputerInput,
   ComputerRef,
   ControlLeaseRef,
+  DevSandboxCommandRequest,
+  DevSandboxConnection,
+  DevSandboxCreateRequest,
+  DevSandboxRef,
+  DevSandboxTemplateTarget,
   PortableFile,
   ProcessEvent,
   SandboxDestroyOptions,
   SandboxProvider,
+  SandboxStopOptions,
   ScreenRequest,
   SecretStore,
   TerminalRequest,
@@ -16,6 +22,7 @@ import type {
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
+import { SandboxProviderAccountError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../../secrets/credential-digest.js";
@@ -28,6 +35,7 @@ import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import type { ComputerGrant } from "../sign-in/computer-sign-in.js";
 import { SandboxConnectionRequiredError, sandboxNotFoundError } from "./sandbox-errors.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
+import { sandboxKindCapabilities } from "./sandbox-kind-capabilities.js";
 
 export const COMPUTER_PROVIDER_SECRET_KIND = "computer-provider";
 /** Record id binding the deployment's encrypted computer settings to its settings row. */
@@ -217,7 +225,21 @@ export async function refreshComputerProvider(sandbox: SandboxProvider) {
 
 /** Resolve settings per operation; retain only the adapter for each current ciphertext. */
 export class ConfiguredSandbox implements SandboxProvider {
-  readonly pageBrowser?: SandboxProvider["pageBrowser"];
+  readonly pageBrowser: NonNullable<SandboxProvider["pageBrowser"]> = async (
+    computer,
+    request,
+    context,
+  ) => {
+    const provider = await this.route(computer);
+    return provider.pageBrowser
+      ? provider.pageBrowser(computer, request, context)
+      : {
+          ok: false,
+          uncertain: false,
+          fallback: "computer_act",
+          error: "Page browser is unavailable on this computer.",
+        };
+  };
   readonly configureBrowserEgress: NonNullable<SandboxProvider["configureBrowserEgress"]> = async (
     computer,
     route,
@@ -248,6 +270,7 @@ export class ConfiguredSandbox implements SandboxProvider {
     private readonly load: () => Promise<ComputerProviderSelection>,
     private readonly options: {
       loadOwn?: (homeKey: string) => Promise<StoredComputerSettings | null>;
+      loadOwnUser?: (userId: string) => Promise<StoredComputerSettings | null>;
       /**
        * Whether this sandbox was created on its owner's own connection, or `undefined` when no
        * record says yet. Never changes for a sandbox, so it is kept once known.
@@ -262,20 +285,9 @@ export class ConfiguredSandbox implements SandboxProvider {
     options.onSecretChange?.((ref) => {
       for (const [key, entry] of this.providers)
         if (entry.ciphertext === ref) this.providers.delete(key);
+      // Evict cached owner settings so a revoked account connection stops immediately.
+      this.owners.clear();
     });
-    // Bots are offered page tools only where the deployment's own computers have them.
-    if (primary.pageBrowser)
-      this.pageBrowser = async (computer, request, context) => {
-        const provider = await this.route(computer);
-        return provider.pageBrowser
-          ? provider.pageBrowser(computer, request, context)
-          : {
-              ok: false,
-              uncertain: false,
-              fallback: "computer_act",
-              error: "Page browser is unavailable on this computer.",
-            };
-      };
   }
   /** Rereads everything now; a save on this instance calls it so its change applies at once. */
   async refresh() {
@@ -434,6 +446,10 @@ export class ConfiguredSandbox implements SandboxProvider {
     return Boolean(await this.ownSettings(homeKey));
   }
 
+  async offersPageBrowser(homeKey: string): Promise<boolean> {
+    return Boolean((await this.target(homeKey)).pageBrowser);
+  }
+
   async provisionKind(homeKey?: string): Promise<ComputerRef["kind"]> {
     const target = await this.target(homeKey);
     if (target !== this.primary) return target.describe().id;
@@ -463,7 +479,13 @@ export class ConfiguredSandbox implements SandboxProvider {
       request.providerKind === expectedKind && (created ?? Boolean(own)) === Boolean(own)
         ? request.providerRef
         : undefined;
-    const ref = await target.provision({ ...request, providerRef }, context);
+    const ref = await target
+      .provision({ ...request, providerRef }, context)
+      .catch((error: unknown) => {
+        if (own && error instanceof SandboxProviderAccountError)
+          throw new SandboxProviderAccountError({ cause: error.cause, ownAccount: true });
+        throw error;
+      });
     this.rememberOwnConnection(`${request.botId}:${ref.kind}:${ref.providerRef}`, Boolean(own));
     return own ? { ...ref, ownConnection: true } : ref;
   }
@@ -478,6 +500,10 @@ export class ConfiguredSandbox implements SandboxProvider {
 
   async hasMountedHome(computer: ComputerRef, context: AdapterContext) {
     return (await this.route(computer)).hasMountedHome?.(computer, context) ?? false;
+  }
+
+  async storageCap(computer: ComputerRef, context: AdapterContext) {
+    return (await this.route(computer)).storageCap?.(computer, context);
   }
 
   async environment(computer: ComputerRef, context: AdapterContext) {
@@ -644,11 +670,7 @@ export class ConfiguredSandbox implements SandboxProvider {
     await (await this.route(computer)).releaseScreen?.(computer, context);
   }
 
-  async stop(
-    computer: ComputerRef,
-    context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
-  ) {
+  async stop(computer: ComputerRef, context: AdapterContext, options?: SandboxStopOptions) {
     return (await this.route(computer)).stop(computer, context, options);
   }
 
@@ -667,6 +689,45 @@ export class ConfiguredSandbox implements SandboxProvider {
     await provider.assertDestroyConnection?.(computer, signal);
   }
 
+  private async ownUserSettings(userId: string, fresh = false) {
+    const key = `user:${userId}`;
+    const cached = this.owners.get(key);
+    if (!fresh && cached && Date.now() - cached.at < SETTINGS_TTL_MS) return cached.settings;
+    const settings = Promise.resolve(this.options.loadOwnUser?.(userId) ?? null);
+    this.owners.delete(key);
+    this.owners.set(key, { at: Date.now(), settings });
+    if (this.owners.size > 1000) this.owners.delete(this.owners.keys().next().value!);
+    settings.then(
+      (loaded) => loaded || this.forgetOwner(key),
+      () => this.owners.get(key)?.settings === settings && this.owners.delete(key),
+    );
+    return settings;
+  }
+  private async routeDevSandbox(
+    binding: DevSandboxConnection,
+    { fresh = false } = {},
+  ): Promise<SandboxProvider> {
+    if (binding.ownConnection) {
+      if (!binding.connectionUserId) throw new SandboxConnectionRequiredError();
+      const own = await this.ownUserSettings(binding.connectionUserId, fresh);
+      if (!own || own.provider !== binding.kind) throw new SandboxConnectionRequiredError();
+      return this.providerFor(own, `user:${binding.connectionUserId}`);
+    }
+    await this.current().catch((error) => {
+      if (!this.selectionLoadedAt) throw error;
+    });
+    if (
+      this.selection.provider !== "default" &&
+      this.selected &&
+      this.selected.describe().id === binding.kind
+    ) {
+      return this.selected;
+    }
+    const saved = computerSettingsForProvider(this.selection.settings, binding.kind);
+    if (saved) return this.providerFor(saved, "deployment");
+    if (this.primary.describe().id === binding.kind) return this.primary;
+    throw new SandboxConnectionRequiredError();
+  }
   async deleteMachine(machine: UnreferencedMachine, signal: AbortSignal) {
     const provider = await this.route({
       kind: machine.provider,
@@ -678,5 +739,81 @@ export class ConfiguredSandbox implements SandboxProvider {
     if (provider.describe().id !== machine.provider || !provider.deleteMachine)
       throw new Error("No configured computer provider can delete this machine");
     return provider.deleteMachine(machine, signal);
+  }
+
+  async resolveDevSandboxConnection(userId: string): Promise<DevSandboxConnection | null> {
+    const own = await this.ownUserSettings(userId);
+    if (own) {
+      const provider = await this.providerFor(own, `user:${userId}`);
+      const kind = provider.describe().id;
+      if (!provider.createDevSandbox || !sandboxKindCapabilities(kind).devSandboxes) return null;
+      return { kind, ownConnection: true, connectionUserId: userId };
+    }
+    const target = await this.target();
+    const kind = target.describe().id;
+    if (!target.createDevSandbox || !sandboxKindCapabilities(kind).devSandboxes) return null;
+    return { kind, ownConnection: false, connectionUserId: null };
+  }
+
+  async createDevSandbox(
+    request: DevSandboxCreateRequest,
+    context: AdapterContext,
+  ): Promise<Omit<DevSandboxRef, "id">> {
+    const own = request.connectionUserId
+      ? await this.ownUserSettings(request.connectionUserId)
+      : null;
+    if (request.connectionUserId && !own) throw new SandboxConnectionRequiredError();
+    const target = own
+      ? await this.providerFor(own, `user:${request.connectionUserId}`)
+      : await this.target();
+    if (!target.createDevSandbox) {
+      throw new Error("Dev sandboxes are unavailable on this computer provider");
+    }
+    const created = await target.createDevSandbox(request, context);
+    return {
+      ...created,
+      ownConnection: Boolean(own),
+      connectionUserId: own ? request.connectionUserId : null,
+    };
+  }
+
+  async *execDevSandbox(
+    sandbox: DevSandboxRef,
+    request: DevSandboxCommandRequest,
+    context: AdapterContext,
+  ): AsyncIterable<ProcessEvent> {
+    const provider = await this.routeDevSandbox(sandbox);
+    if (!provider.execDevSandbox) {
+      throw new Error("Dev sandboxes are unavailable on this computer provider");
+    }
+    yield* provider.execDevSandbox(sandbox, request, context);
+  }
+
+  async deleteDevSandbox(sandbox: DevSandboxRef, signal: AbortSignal): Promise<void> {
+    const provider = await this.routeDevSandbox(sandbox, { fresh: true });
+    if (!provider.deleteDevSandbox) {
+      throw new Error("Dev sandboxes are unavailable on this computer provider");
+    }
+    await provider.deleteDevSandbox(sandbox, signal);
+  }
+
+  async saveDevTemplate(
+    sandbox: DevSandboxRef,
+    templateRef: string,
+    context: AdapterContext,
+  ): Promise<void> {
+    const provider = await this.routeDevSandbox(sandbox);
+    if (!provider.saveDevTemplate) {
+      throw new Error("Dev sandbox templates are unavailable on this computer provider");
+    }
+    await provider.saveDevTemplate(sandbox, templateRef, context);
+  }
+
+  async deleteDevTemplate(template: DevSandboxTemplateTarget, signal: AbortSignal): Promise<void> {
+    const provider = await this.routeDevSandbox(template, { fresh: true });
+    if (!provider.deleteDevTemplate) {
+      throw new Error("Dev sandbox templates are unavailable on this computer provider");
+    }
+    await provider.deleteDevTemplate(template, signal);
   }
 }

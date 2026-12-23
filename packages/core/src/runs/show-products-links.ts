@@ -9,6 +9,7 @@ export function productLinks(args: Record<string, unknown>): string[] {
   return items
     .flatMap((item: Record<string, unknown> | null) => [
       item?.href,
+      item?.orderHref,
       ...(Array.isArray(item?.images) ? item.images : []),
     ])
     .filter((link): link is string => typeof link === "string" && !!cloudAgentHttpsUrl(link));

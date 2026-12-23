@@ -101,6 +101,13 @@ function world(printed = "") {
       {
         // The membership lock a vault write takes before it writes.
         $queryRaw: async () => [{ locked: 1 }],
+        space: {
+          findUniqueOrThrow: async () => ({
+            organization: {
+              allowNeverAsk: true,
+            },
+          }),
+        },
         spaceMember: { findUnique: async () => ({ id: "member-1" }) },
         run: {
           findUnique: async () => run,

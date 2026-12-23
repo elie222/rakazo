@@ -1,6 +1,9 @@
+import { meetingTranscriptMessage } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { connectorTrustKeys, createRunTrustLoaders } from "./run-trust.js";
+
+const recording = meetingTranscriptMessage("Use https://docs.example.org/guide");
 
 describe("connectorTrustKeys", () => {
   it("grants no trust for a batch with no known actions", () => {
@@ -121,6 +124,10 @@ describe("delegated authorization provenance", () => {
     },
     { ...request, thread: { groupId: "group", group: { archivedAt: null, members: [] } } },
     { ...request, sourceMessage: null },
+    {
+      ...request,
+      sourceMessage: { ...request.sourceMessage, blocks: [{ kind: "text", text: recording }] },
+    },
     { ...request, sourceMessage: { ...request.sourceMessage, authorUserId: "another-user" } },
     { ...request, sourceMessage: { ...request.sourceMessage, role: "bot" } },
     { ...request, sourceMessage: { ...request.sourceMessage, threadId: "another-chat" } },
@@ -188,6 +195,7 @@ describe("the owner's earlier messages", () => {
       // Newest first, as the query orders them.
       rows: [
         { id: "m7", blocks: blocks("Refund order 1182 for $40") },
+        { id: "m6", blocks: blocks(recording) },
         { id: "m5", blocks: [{ kind: "image", url: "x" }] },
         { id: "m3", blocks: blocks("Morning") },
       ],
@@ -280,6 +288,11 @@ describe("the owner's words for a run", () => {
     const findMany = vi.fn(async () => [
       {
         blocks: [
+          answered("Online shopping, Hiking", {
+            multiple: true,
+            selectedIds: ["shopping"],
+            otherAnswer: "Hiking",
+          }),
           answered("shopping", { actions: [{ id: "shopping", label: "Online shopping" }] }),
           answered("Watch the pine green Ridgeline 40L at http://127.0.0.1:8811"),
           answered("allow", { approvalEffectId: "effect" }),
@@ -305,7 +318,7 @@ describe("the owner's words for a run", () => {
   it("adds what the owner typed into this run's question cards, not a picked option", async () => {
     const { trust, findMany } = loaders(false);
     expect(await trust.loadOwnerWords()).toBe(
-      "Hi\n\nWatch the pine green Ridgeline 40L at http://127.0.0.1:8811",
+      "Hi\n\nHiking\n\nWatch the pine green Ridgeline 40L at http://127.0.0.1:8811",
     );
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { threadId: "chat", runId: "run", role: "bot" } }),
