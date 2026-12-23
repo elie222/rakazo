@@ -55,9 +55,9 @@ describe("emitSpaceEvent", () => {
     expect(
       await emitSpaceEvent(fakeDeps(), sender, {
         topic: "server.cpu.high",
-        data: { token: "sk-secret-value-1234567890" },
+        data: { token: "sk-secret\nvalue-1234567890" },
         deliveryKey: "k1",
-        secrets: ["sk-secret-value-1234567890"],
+        secrets: ["sk-secret\nvalue-1234567890"],
       }),
     ).toEqual({ ok: false, error: "Event data cannot contain secrets." });
   });

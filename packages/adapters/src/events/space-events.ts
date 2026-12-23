@@ -91,7 +91,7 @@ export async function emitSpaceEvent(
   if (Buffer.byteLength(serialized, "utf8") > SPACE_EVENT_MAX_BYTES) {
     return { ok: false, error: "Event data exceeds the 64 KB size limit." };
   }
-  if (containsSecret(serialized, [...input.secrets])) {
+  if (containsSecret(data, [...input.secrets])) {
     return { ok: false, error: "Event data cannot contain secrets." };
   }
   if (await spacePaused(deps.prisma, sender.spaceId)) {
