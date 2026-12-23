@@ -667,7 +667,14 @@ export class LiveVoiceBridge {
         switch (event.type) {
           case "audio":
             floor.modelSpoke(event.payload);
-            device.send({ type: "audio", payload: event.payload }, model?.owesWords);
+            device.send(
+              {
+                type: "audio",
+                payload: event.payload,
+                ...(event.pauseMs === undefined ? {} : { pauseMs: event.pauseMs }),
+              },
+              model?.owesWords,
+            );
             return;
           case "speech_partial":
             screen?.preview(event.delta);
