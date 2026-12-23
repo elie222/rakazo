@@ -1,4 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ScopedSaveEntry } from "./scoped-save-state.js";
+import {
+  failAfterSavedEntry,
+  finishSaveEntry,
+  isScopeShown,
+  resetSaveEntry,
+  shouldSettleOnSuccess,
+  startSaveEntry,
+} from "./scoped-save-state.js";
+
+let saveTokens = 0;
 
 /** A save owns its scope until settlement. Only the screen still showing it gets callbacks. */
 export function useScopedSave<Input, Saved, Scope extends { key: string }>(options: {
@@ -11,9 +22,7 @@ export function useScopedSave<Input, Saved, Scope extends { key: string }>(optio
   onError?: (error: unknown) => void;
 }) {
   const { scopeNow } = options;
-  const [saves, setSaves] = useState<
-    Record<string, { input: Input | undefined; pending: boolean; error: Error | null }>
-  >({});
+  const [saves, setSaves] = useState<Record<string, ScopedSaveEntry<Input>>>({});
   // React state is a render behind; this is what a second call in the same tick is checked against.
   const inFlight = useRef(new Set<string>());
   // What the screen shows by the time a save ends, which can differ from what it was started for.
@@ -33,8 +42,10 @@ export function useScopedSave<Input, Saved, Scope extends { key: string }>(optio
   const reset = useCallback(() => {
     const { key: scope } = shownScope.current();
     setSaves((now) => {
-      const { [scope]: shown, ...rest } = now;
-      return shown && !shown.pending ? rest : now;
+      const next = resetSaveEntry(now[scope]);
+      if (next === now[scope]) return now;
+      const { [scope]: _, ...rest } = now;
+      return rest;
     });
   }, []);
   return {
@@ -43,19 +54,23 @@ export function useScopedSave<Input, Saved, Scope extends { key: string }>(optio
       const { key } = scope;
       if (inFlight.current.has(key)) return;
       inFlight.current.add(key);
-      const visibleInput = options.sensitive ? undefined : input;
-      setSaves((now) => ({ ...now, [key]: { input: visibleInput, pending: true, error: null } }));
+      const token = ++saveTokens;
+      const started = startSaveEntry(input, Boolean(options.sensitive), token);
+      const visibleInput = started.input;
+      setSaves((now) => ({ ...now, [key]: started }));
       const { save, onSaved, onError, onFailed, closesScreen } = options;
-      const shown = () => mounted.current && shownScope.current().key === key;
+      const shown = () => isScopeShown(mounted.current, shownScope.current().key, key);
       const finish = (error: Error | null) => {
         inFlight.current.delete(key);
-        const result = { input: visibleInput, pending: false, error };
+        const result = finishSaveEntry(visibleInput, error, token);
         if (mounted.current) setSaves((now) => ({ ...now, [key]: result }));
         return result;
       };
       void (async () => save(input, scope))().then(
         async (saved) => {
-          const settledSave = !closesScreen || !shown() ? finish(null) : null;
+          const settledSave = shouldSettleOnSuccess(Boolean(closesScreen), shown())
+            ? finish(null)
+            : null;
           if (!shown()) return;
           try {
             await onSaved?.(saved, input);
@@ -63,8 +78,9 @@ export function useScopedSave<Input, Saved, Scope extends { key: string }>(optio
             if (!settledSave) finish(error as Error);
             else if (mounted.current) {
               setSaves((now) => {
-                if (now[key] !== settledSave) return now;
-                return { ...now, [key]: { ...settledSave, error: error as Error } };
+                const updated = failAfterSavedEntry(now[key], settledSave.token, error as Error);
+                if (updated === now[key] || !updated) return now;
+                return { ...now, [key]: updated };
               });
             }
             if (shown()) onError?.(error);
