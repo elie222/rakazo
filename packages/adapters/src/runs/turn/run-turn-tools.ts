@@ -2,7 +2,6 @@ import { humanizeToolName, isBackgroundRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
-import { deleteEndedRoutine } from "../../routines/routine-end.js";
 import { connectorStepNames } from "../../runtime/pi/tools/tool-activity.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage, redactBlocks } from "../assembly/run-messages.js";
@@ -10,7 +9,7 @@ import {
   conversationRetentionMessages,
   enqueueConversationRetention,
 } from "../lifecycle/run-complete.js";
-import { notifyRunFailure } from "../lifecycle/run-fail.js";
+import { finishFailedRun } from "../lifecycle/run-fail.js";
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import {
   flushPendingTools,
@@ -248,8 +247,7 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
   );
   ctx.stopHeartbeatAfterCompletion();
   if (run.trigger === "routine" && !stopped.continuationRunId) {
-    await deleteEndedRoutine(deps, run);
-    await notifyRunFailure(ctx, stuckText);
+    await finishFailedRun(ctx, stuckText);
   }
   await enqueueSteeringContinuation(deps, stopped.continuationRunId);
   if (run.trigger === "bot_message") {
