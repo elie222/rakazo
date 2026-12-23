@@ -41,6 +41,7 @@ import type {
   RemoteDiskMount,
   SandboxCapabilities,
   SandboxDestroyOptions,
+  SandboxStopOptions,
   SandboxStopResult,
   ScreenRequest,
   ScreenSession,
@@ -309,7 +310,7 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   stop(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxStopOptions,
   ): Promise<SandboxStopResult>;
   /** Checks that the original provider connection can be resolved without starting the computer. */
   assertDestroyConnection?(computer: ComputerRef, signal: AbortSignal): Promise<void>;
