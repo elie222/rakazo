@@ -198,11 +198,13 @@ export class BoatFiles {
       const inventory = { limits, largeFiles: stored && diskArchive };
       let result = await run(archiveBoatWorkspaceCommand(archive, inventory));
 
-      if (result.exitCode === USE_MEMORY && !result.timedOut && limits) {
+      const diskFull = !result.timedOut && /No space left on device/i.test(result.stderr);
+      if ((result.exitCode === USE_MEMORY || diskFull) && !result.timedOut && limits) {
+        if (diskFull) await this.commands.removeArchive(id, diskArchive);
         archive = path.posix.join("/dev/shm", path.basename(archive));
         result = await run(archiveBoatWorkspaceCommand(archive, inventory));
         // The inventory and its per-part copies can fill shared memory before any transfer.
-        if (!result.timedOut && [1, 2, 86].includes(result.exitCode)) {
+        if (!diskFull && !result.timedOut && [1, 2, 86].includes(result.exitCode)) {
           await this.commands.removeArchive(id, archive);
           archive = diskArchive;
           result = await run(

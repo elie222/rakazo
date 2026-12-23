@@ -913,3 +913,65 @@ it("transfers in-memory archive slices without detached command logs", async () 
   expect(exported).toEqual(["note.txt"]);
   expect(sliceRequests).toEqual([{ detached: undefined }]);
 });
+
+it("falls back to shared memory when writing the inventory fills /tmp", async () => {
+  const api = new FakeBoatApi();
+  const baseCommand = FakeBoatApi.prototype.command;
+  const archiveAttempts: string[] = [];
+  vi.spyOn(api, "command").mockImplementation(async function (this: FakeBoatApi, request) {
+    const cmd = request.commandRequest.command;
+    if (cmd.includes("exit 88") && !cmd.includes("/dev/shm/")) {
+      archiveAttempts.push("disk");
+      return {
+        ok: true,
+        type: "command.finished",
+        success: false,
+        exitCode: 1,
+        stdout: "",
+        stderr: "OSError: [Errno 28] No space left on device",
+        timedOut: false,
+      };
+    }
+    if (cmd.includes("archive=") && cmd.includes("/dev/shm/")) {
+      archiveAttempts.push("memory");
+    }
+    if (cmd.includes("dd if=") && cmd.includes("/dev/shm/")) {
+      const data =
+        [...this.files(request.sandboxId).entries()].find(([filePath]) =>
+          filePath.startsWith("/dev/shm/"),
+        )?.[1].content ?? Buffer.alloc(0);
+      return {
+        ok: true,
+        type: "command.finished",
+        success: true,
+        exitCode: 0,
+        stdout: `${data.byteLength}\n${data.toString("base64")}`,
+        stderr: "",
+        timedOut: false,
+      };
+    }
+    return baseCommand.call(this, request);
+  });
+  const provider = fakeBoatProvider(api);
+  const context = {
+    operationId: "test",
+    traceId: "trace",
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    signal: new AbortController().signal,
+  };
+  const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, context);
+  api
+    .files(computer.id)
+    .set("/home/user/rakazo-home/note.txt", { content: Buffer.from("kept"), executable: false });
+  const exported: string[] = [];
+  for await (const file of provider.exportWorkspace(computer, context, {
+    maxFiles: 10,
+    maxBytes: 1024,
+  })) {
+    exported.push(file.path);
+  }
+  expect(exported).toEqual(["note.txt"]);
+  expect(archiveAttempts).toEqual(["disk", "memory"]);
+});
