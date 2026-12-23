@@ -297,7 +297,9 @@ What it needs:
 Open **Settings → Models**, choose **Add provider → OpenCode CLI**, pick a model from the list the
 CLI offers, and choose **Connect**. The **OpenCode** and **OpenCode Go** providers there are
 separate: they use an API key and Rakazo's own runtime. An OpenCode CLI model can only be the main
-model, not a backup, approval or computer model.
+model, not a backup, approval or computer model. Auto approvals do not use it either: without an
+[approval model](#approvals) or a default model in `.env`, Auto asks before each change. Connect
+one that uses an API key, such as a decision model on **OpenCode Go**.
 
 To make OpenCode the server's default model instead, set it in `.env`. The desktop app's
 **This computer** server has no such setting, so connect it in **Settings → Models** there.
