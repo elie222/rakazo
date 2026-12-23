@@ -1,8 +1,22 @@
+import type { MessagingCapabilities } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
+import {
+  IMESSAGE_BASE_CAPABILITIES,
+  imessageTransport,
+} from "../../../messaging/imessage-platform.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
-import { defineMessagingPlatform } from "../../../messaging/messaging-platform-descriptor.js";
+import {
+  asRecord,
+  defineMessagingPlatform,
+  stringField,
+} from "../../../messaging/messaging-platform-descriptor.js";
 import { LazyPhotonAdapter } from "./lazy-adapter.js";
+
+const PHOTON_CAPABILITIES = {
+  ...IMESSAGE_BASE_CAPABILITIES,
+  files: true,
+} as const satisfies MessagingCapabilities;
 
 /**
  * iMessage through Photon (Spectrum Cloud). Without a webhook secret the
@@ -94,12 +108,36 @@ function photonPlatform(
     provider,
     adapterName: "imessage",
     outbound: { markdown: true },
-    capabilities: { direct: true, groups: false, receipt: "typing" },
+    capabilities: PHOTON_CAPABILITIES,
     adapter: new LazyPhotonAdapter({
       projectId: project.projectId,
       projectSecret: project.projectSecret,
       webhookSecret: project.webhookSecret,
       pollInboundMessages: options.pollInboundMessages ?? false,
     }),
+    channelName: photonGroupName,
+    transport: photonTransport,
+    sentAt: photonSentAt,
   };
+}
+
+function photonGroupName(raw: unknown): string | null {
+  const space = asRecord(asRecord(raw)?.space);
+  if (!space) return null;
+  return stringField(space, "displayName") ?? stringField(space, "name") ?? null;
+}
+
+function photonTransport(raw: unknown): string | null {
+  const sender = asRecord(asRecord(raw)?.sender);
+  return imessageTransport(sender?.service);
+}
+
+function photonSentAt(raw: unknown): Date | null {
+  const timestamp = asRecord(raw)?.timestamp;
+  if (timestamp instanceof Date) {
+    return Number.isNaN(timestamp.getTime()) ? null : timestamp;
+  }
+  if (typeof timestamp !== "string" || !timestamp) return null;
+  const parsed = new Date(timestamp);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }

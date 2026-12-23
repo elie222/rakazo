@@ -1,8 +1,10 @@
+import type { MessagingCapabilities } from "@rakazo/adapter-kit";
 import type { Message, PostableMarkdown } from "chat";
 import { z } from "zod";
 import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
 import type { DeploymentMessagingProviderCodec } from "../../../messaging/deployment-messaging-settings.js";
 import { isPermanentHttpSendError } from "../../../messaging/http-send-error.js";
+import { IMESSAGE_BASE_CAPABILITIES } from "../../../messaging/imessage-platform.js";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
 import {
@@ -14,12 +16,20 @@ import {
   clampLinqIdempotencyKey,
   linqEventOwnerPhone,
   linqEventSenderPhone,
+  linqGroupName,
   linqOutbound,
+  linqParticipants,
   linqSentAt,
   linqTransport,
   normalizeE164,
   parseLinqStatuses,
 } from "./linq-helpers.js";
+
+/** Shared capability descriptor for both deployment-wide and personal Linq connections. */
+export const LINQ_CAPABILITIES = {
+  ...IMESSAGE_BASE_CAPABILITIES,
+  files: true,
+} as const satisfies MessagingCapabilities;
 
 interface LinqConnectionConfig {
   provider: "linq";
@@ -122,6 +132,7 @@ type LinqConcreteAdapter = {
     pendingHandle?: string;
   }): string;
   decodeThreadId(threadId: string): { chatId: string; isGroup?: boolean; pendingHandle?: string };
+  fetchThread(threadId: string): Promise<{ channelName?: string; isDM: boolean }>;
   isDM(threadId: string): boolean;
 };
 
@@ -172,14 +183,12 @@ export function createLinqPlatform(
         linq.apiClient = bounded;
       }
 
-      // Override parseMessage so Rakazo enforces configured-line filtering, DM-only pilot scope,
-      // and strict E.164 sender identity (the upstream adapter puts Linq's UUID in author.userId).
+      // Override parseMessage so Rakazo enforces configured-line filtering and strict E.164 sender
+      // identity (the upstream adapter puts Linq's UUID in author.userId).
       const originalParse = linq.parseMessage.bind(linq);
       linq.parseMessage = (raw: unknown) => {
         const parsed = originalParse(raw);
         const record = asRecord(raw);
-        const chat = asRecord(record?.chat);
-        const isGroup = chat?.is_group === true || record?.is_group === true;
         const isOutbound =
           record?.direction === "outbound" ||
           record?.is_from_me === true ||
@@ -187,9 +196,9 @@ export function createLinqPlatform(
         const owner = linqEventOwnerPhone(raw);
         const sender = linqEventSenderPhone(raw);
 
-        // Fail closed: drop groups, outbound echoes, non-E.164 senders, or events whose
-        // owner phone is missing or belongs to another Linq line.
-        if (isGroup || isOutbound || !sender || owner !== lineNumber) {
+        // Fail closed: drop outbound echoes, non-E.164 senders, or events whose owner phone
+        // is missing or belongs to another Linq line.
+        if (isOutbound || !sender || owner !== lineNumber) {
           parsed.author = {
             ...parsed.author,
             isSystem: true,
@@ -197,8 +206,6 @@ export function createLinqPlatform(
           return parsed;
         }
 
-        // Pilot scope is direct text only: strip unvalidated inbound media downloads and normalize
-        // the sender identity to strict E.164.
         parsed.author = {
           ...parsed.author,
           userId: sender,
@@ -208,7 +215,9 @@ export function createLinqPlatform(
           isMe: false,
           isSystem: false,
         };
-        parsed.attachments = [];
+        parsed.attachments = parsed.attachments.filter(
+          (attachment) => !attachment.url || attachment.url.startsWith("https://"),
+        );
         return parsed;
       };
 
@@ -237,7 +246,7 @@ export function createLinqPlatform(
     provider: "linq",
     address: lineNumber,
     outbound: linqOutbound,
-    capabilities: { direct: true, groups: false, receipt: "typing", replyOnly: true },
+    capabilities: LINQ_CAPABILITIES,
     adapter,
     postOnce: async (threadId, message, idempotencyKey) => {
       if (!loadedAdapter) {
@@ -251,8 +260,37 @@ export function createLinqPlatform(
     },
     peekStatuses: (payload) => parseLinqStatuses(payload, lineNumber),
     isPermanentSendError: isPermanentHttpSendError,
+    participants: (raw) => linqParticipants(raw, lineNumber),
+    rosterAt: linqSentAt,
+    channelName: linqGroupName,
+    fetchChannelName: linqChannelNames(() => loadedAdapter),
     transport: linqTransport,
     sentAt: linqSentAt,
+  };
+}
+
+/** How long a looked-up Linq group name is cached before re-fetching. */
+const LINQ_CHANNEL_NAME_TTL_MS = 60 * 60_000;
+
+function linqChannelNames(
+  getAdapter: () => LinqConcreteAdapter | undefined,
+  now = Date.now,
+): (threadId: string) => Promise<string | null> {
+  const names = new Map<string, { name: Promise<string | null>; expiresAt: number }>();
+  return (threadId) => {
+    const cached = names.get(threadId);
+    if (cached && cached.expiresAt > now()) return cached.name;
+    const adapter = getAdapter();
+    if (!adapter) return Promise.resolve(null);
+    const name = adapter
+      .fetchThread(threadId)
+      .then((info) => (info.isDM ? null : (info.channelName ?? null)));
+    const entry = { name, expiresAt: now() + LINQ_CHANNEL_NAME_TTL_MS };
+    names.set(threadId, entry);
+    name.catch(() => {
+      if (names.get(threadId) === entry) names.delete(threadId);
+    });
+    return name;
   };
 }
 
