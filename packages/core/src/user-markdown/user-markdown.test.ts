@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { userMarkdown } from "./user-markdown";
+import { userMarkdown } from "./user-markdown.js";
 
 it("keeps ordinary punctuation, incomplete markup and unsupported links literal", () => {
   for (const text of [
