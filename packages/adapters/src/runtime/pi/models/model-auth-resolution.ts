@@ -403,10 +403,12 @@ export async function resolveModelAuth(
         throw new RetiredModelCredentialError(OAUTH_ACCOUNT_CHANGED_ERROR);
       throw new Error(OAUTH_ACCOUNT_CHANGED_ERROR);
     }
+    const signInExpiresAt = parsed.signInExpiresAt;
     await opts?.persist?.(
       serializeModelSecret({
         kind: "oauth",
         credential,
+        ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
         ...kept,
       }),
     );
@@ -419,6 +421,7 @@ export async function resolveModelAuth(
     secret: {
       kind: "oauth",
       credential,
+      ...(parsed.signInExpiresAt !== undefined ? { signInExpiresAt: parsed.signInExpiresAt } : {}),
       ...kept,
     },
     apiKey: auth.apiKey,
