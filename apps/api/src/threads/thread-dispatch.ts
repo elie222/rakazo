@@ -19,7 +19,11 @@ import type {
   ReplyPreview,
   ReplyQuoteInput,
 } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema, messageTextFits } from "@rakazo/contracts";
+import {
+  FIRST_BOT_SPAWN_KEY,
+  MessageBlock as MessageBlockSchema,
+  messageTextFits,
+} from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -41,7 +45,6 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   answerWaitingRunWithTextInTransaction,
   appendEventInTransaction,
-  clearEndedRunState,
   createThreadMessageInTransaction,
   eligibleWaitingTextAnswer,
   findTextAnswerableAsks,
@@ -66,6 +69,8 @@ import { sendHelperReply } from "./helper-reply.js";
 import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import {
+  cancelSupersededQueuedRuns,
+  captureSend,
   enqueueRunsNeedingContinue,
   replayExistingSend,
   sendResult,
@@ -111,38 +116,6 @@ function steersMessageFrom(
   actor: Actor,
 ) {
   return steersUserMessage(run) && run.userId === actor.userId;
-}
-
-export async function cancelSupersededQueuedRuns(
-  tx: Prisma.TransactionClient,
-  input: { threadId: string; botIds: string[]; keepRunIds: string[] },
-) {
-  const superseded = await tx.run.findMany({
-    where: {
-      threadId: input.threadId,
-      botId: { in: input.botIds },
-      status: "queued",
-      OR: [{ trigger: "user", sourceMessage: { role: "user" } }, { trigger: "reaction" }],
-      id: { notIn: input.keepRunIds },
-    },
-    select: { id: true },
-  });
-  if (superseded.length === 0) return;
-  // A worker may have claimed one since the read: that run keeps going.
-  const cancelled = await tx.run.updateManyAndReturn({
-    where: { id: { in: superseded.map((run) => run.id) }, status: "queued" },
-    data: { status: "cancelled", completedAt: new Date() },
-    select: { id: true, taskId: true },
-  });
-  if (cancelled.length === 0) return;
-  await clearEndedRunState(
-    tx,
-    cancelled.map((run) => run.id),
-  );
-  await tx.task.updateMany({
-    where: { id: { in: cancelled.map((run) => run.taskId) } },
-    data: { status: "cancelled" },
-  });
 }
 
 export function latestWaitingRun<T extends { id: string; status: string; updatedAt: Date }>(
@@ -236,6 +209,7 @@ export async function sendThreadMessage(
     imageAdmission?: Parameters<typeof assertThreadImageInput>[5];
     maxAttachmentsPerMessage?: number;
     analytics?: ProductAnalytics;
+    sender?: { author: Awaited<ReturnType<typeof loadMessageAuthor>> };
     sandbox: SandboxProvider;
     notifications?: NotificationProvider;
   },
@@ -294,7 +268,7 @@ export async function sendThreadMessage(
     deps.prisma.$transaction(async (tx) => {
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
-      const author = await loadMessageAuthor(tx, actor.userId);
+      const author = deps.sender ? deps.sender.author : await loadMessageAuthor(tx, actor.userId);
       let routineRuns: Array<{ id: string; status: string }> = [];
       const picked = input.replyQuotes
         ? await pickReplyQuotes(
@@ -468,18 +442,23 @@ export async function sendThreadMessage(
             sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
           ),
         ];
-        const message = await createThreadMessageInTransaction(tx, {
-          threadId: target.threadId,
-          role: "user",
-          authorUserId: actor.userId,
-          blocks,
-          replyToMessageId,
-          replyQuote,
-          replyQuotes,
-          clientNonce: input.clientNonce,
-          nativeCalendarSessionId: input.nativeCalendarSessionId,
-          nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
-        });
+        const reserveSourceRun = wakeBot && activeRuns.length === 0;
+        const message = await createThreadMessageInTransaction(
+          tx,
+          {
+            threadId: target.threadId,
+            role: "user",
+            authorUserId: actor.userId,
+            blocks,
+            replyToMessageId,
+            replyQuote,
+            replyQuotes,
+            clientNonce: input.clientNonce,
+            nativeCalendarSessionId: input.nativeCalendarSessionId,
+            nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
+          },
+          { reserveSourceRun },
+        );
         const messagePayload = {
           messageId: message.id,
           seq: message.seq,
@@ -562,7 +541,16 @@ export async function sendThreadMessage(
             runId: primary.id,
             payload: { ...messagePayload, runIds: answered.map((run) => run.id) },
           });
-          return { message, alertUserIds, runs: answered, routineRuns, eventSeq: event.seq };
+          return {
+            message,
+            alertUserIds,
+            runs: answered,
+            routineRuns,
+            eventSeq: event.seq,
+            answeredIntro:
+              target.bot.spawnKey === FIRST_BOT_SPAWN_KEY &&
+              answered.some((run) => run.trigger === "created"),
+          };
         }
         const holdingRuns = stopping
           ? activeRuns
@@ -630,6 +618,7 @@ export async function sendThreadMessage(
         });
         const run = await tx.run.create({
           data: {
+            id: reserveSourceRun ? (message.runId ?? undefined) : undefined,
             spaceId: actor.spaceId,
             botId: target.botId,
             threadId: target.threadId,
@@ -641,7 +630,8 @@ export async function sendThreadMessage(
             sourceMessageId: message.id,
           },
         });
-        await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
+        if (message.runId !== run.id)
+          await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
         await cancelSupersededQueuedRuns(tx, {
           threadId: target.threadId,
           botIds: [target.botId],
@@ -655,7 +645,13 @@ export async function sendThreadMessage(
           runId: run.id,
           payload: { ...messagePayload, runIds: [run.id] },
         });
-        return { message, alertUserIds, runs: [run], routineRuns, eventSeq: event.seq };
+        return {
+          message,
+          alertUserIds,
+          runs: [{ ...run, newlyQueued: true }],
+          routineRuns,
+          eventSeq: event.seq,
+        };
       }
 
       const members = await lockAndLoadGroupMembers(tx, actor, target);
@@ -828,6 +824,7 @@ export async function sendThreadMessage(
         if (!current || rank(run) > rank(current)) activeByBotId.set(run.botId, run);
       }
       const runs: Array<{
+        newlyQueued?: true;
         id: string;
         taskId: string;
         botId: string;
@@ -899,7 +896,7 @@ export async function sendThreadMessage(
             sourceMessageId: message.id,
           },
         });
-        runs.push(run);
+        runs.push({ ...run, newlyQueued: true });
       }
       const firstRun = runs[0];
       // The message belongs to a run of the sender's, never to one another member started.
@@ -959,16 +956,27 @@ export async function sendThreadMessage(
     throw error;
   });
   if ("replay" in committed) return committed.replay;
-  deps.analytics?.capture(
+  captureSend(
+    deps.analytics,
     actor.userId,
-    { name: "message_sent", trigger: "user" },
-    { id: committed.message.id, at: committed.message.createdAt },
+    committed.message,
+    "answeredIntro" in committed && committed.answeredIntro === true,
   );
   if ("stop" in committed && committed.stop) {
     await finishThreadStop(deps, actor, target, committed.stop);
     return sendResult(committed.message, committed.runs);
   }
-  await deps.events.notify(target.threadId, committed.eventSeq);
+  // A fresh run cannot have requested a takeover. Only a reply steering existing work
+  // can hand a screen back. Wake the worker independently of realtime delivery.
+  const wake = async () => {
+    if (releaseTakeover && !input.meetingTranscript && !input.helperReply) {
+      for (const run of committed.runs) {
+        if (!("newlyQueued" in run) && steersMessageFrom(run, actor)) await releaseTakeover(run.id);
+      }
+    }
+    await enqueueRunsNeedingContinue(deps.jobs, [...committed.routineRuns, ...committed.runs]);
+  };
+  await Promise.all([deps.events.notify(target.threadId, committed.eventSeq), wake()]);
   if (committed.runs.length > 0 || committed.routineRuns.length > 0)
     await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
   if (
@@ -988,11 +996,5 @@ export async function sendThreadMessage(
       text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
-  if (releaseTakeover && !input.meetingTranscript && !input.helperReply) {
-    for (const run of committed.runs) {
-      if (steersMessageFrom(run, actor)) await releaseTakeover(run.id);
-    }
-  }
-  await enqueueRunsNeedingContinue(deps.jobs, [...committed.routineRuns, ...committed.runs]);
   return sendResult(committed.message, committed.runs);
 }

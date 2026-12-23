@@ -5,10 +5,7 @@ import { Platform } from "react-native";
 import { queryClient } from "../query/query";
 import { storeLibrary } from "./store-purchase";
 
-/**
- * Whether this app may sell through web checkout. Google Play never allows it, and Apple only on
- * the United States storefront. Undefined while the storefront is being read.
- */
+/** Extras outside the plan picker, such as one-time top-ups and computer upgrades. */
 export function useWebCheckout(): boolean | undefined {
   const ios = Platform.OS === "ios";
   const storefront = useQuery(

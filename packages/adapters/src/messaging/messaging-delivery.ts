@@ -628,12 +628,15 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       })) > 0;
     // A reply that only sends a file needs no placeholder text.
     const quiet = ambient || files.length > 0;
+    const isBusinessChat = isTelegramBusinessConversation(
+      message.externalConversation.conversationId,
+    );
     const body =
       run.status === "completed"
         ? reply?.silent || answeredByBroadcast
           ? ""
           : this.teamChatReplyText(reply, run, provider, quiet)
-        : ambient
+        : ambient || isBusinessChat
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
@@ -680,6 +683,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
     const conversation = message.externalConversation;
+    // External contacts in a Telegram Business chat must never see internal
+    // owner approval prompts or Rakazo app URLs; those stay in the app.
+    if (isTelegramBusinessConversation(conversation.conversationId)) return undefined;
     const outbound = this.platformFor(conversation.provider)?.outbound;
     const threadId = resolveMessagingThreadId(conversation.conversationId, message.replyThreadId);
     const appUrl =
@@ -742,9 +748,14 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const reply =
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     if (reply?.silent) return undefined;
+    const isBusinessChat = isTelegramBusinessConversation(
+      origin.externalConversation.conversationId,
+    );
     const body =
       run.status === "failed"
-        ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
+        ? isBusinessChat
+          ? ""
+          : `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
         : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
     const files = await this.teamChatFiles(reply, origin.externalConversation.provider);
     if (!body && files.length === 0) return undefined;
@@ -971,4 +982,10 @@ function teamChatFileRows(
     body: "",
     sourceMessageId: messageId,
   }));
+}
+
+/** Telegram Business thread ids take the form `<provider>:biz:<connectionId>:<chatId>`. */
+function isTelegramBusinessConversation(conversationId: string): boolean {
+  const parts = conversationId.split(":");
+  return parts.length === 4 && parts[1] === "biz";
 }

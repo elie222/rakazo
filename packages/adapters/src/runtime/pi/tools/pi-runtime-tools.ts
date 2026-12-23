@@ -97,10 +97,26 @@ function supportsResultRecovery(tool: ConnectorTool) {
 }
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
+  return prepareAgentTools(toolDefs, host).tools;
+}
+
+export function prepareAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost) {
   const { listed, deferred } = partitionTools(toolDefs);
   if (toolDefs.some(supportsResultRecovery))
     host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
   const named = namedAgentTools(listed, deferred, host.request.botId);
+  return {
+    tools: bindAgentTools(host, listed, deferred, named),
+    definitions: definitionMap(deferred, named),
+  };
+}
+
+function bindAgentTools(
+  host: ToolHost,
+  listed: readonly ConnectorTool[],
+  deferred: ConnectorTool[],
+  named: ReturnType<typeof namedAgentTools>,
+): AgentTool[] {
   const listedByExposedName = named.map(({ tool, name }) => ({ ...tool, name }));
   const tools = named.map(({ tool, name }) =>
     toAgentTool(tool, host, name, { deferred, listed: listedByExposedName }),
@@ -157,9 +173,16 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
 /** Each tool's definition under the name the model calls it, as toAgentTools exposes it. */
 export function agentToolDefinitions(toolDefs: readonly ConnectorTool[], botId: string) {
   const { listed, deferred } = partitionTools(toolDefs);
+  return definitionMap(deferred, namedAgentTools(listed, deferred, botId));
+}
+
+function definitionMap(
+  deferred: readonly ConnectorTool[],
+  named: ReturnType<typeof namedAgentTools>,
+) {
   return new Map([
     ...deferred.map((tool) => [tool.name, tool] as const),
-    ...namedAgentTools(listed, deferred, botId).map(({ tool, name }) => [name, tool] as const),
+    ...named.map(({ tool, name }) => [name, tool] as const),
   ]);
 }
 
@@ -182,25 +205,23 @@ export function namedAgentTools(
     }
     return value;
   };
+  // Only colliding names need the full canonical tie-breaker.
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const namesSeen = new Set<string>();
+  const collisions = new Set<string>();
+  for (const tool of toolDefs) {
+    if (namesSeen.has(tool.name)) collisions.add(tool.name);
+    namesSeen.add(tool.name);
+  }
   const ordered = toolDefs
     .map((tool) => ({
       tool: {
         ...tool,
         inputSchema: canonicalJson(tool.inputSchema) as Record<string, unknown>,
       },
-      key: JSON.stringify(canonicalJson(tool)),
+      key: collisions.has(tool.name) ? JSON.stringify(canonicalJson(tool)) : "",
     }))
-    .sort((a, b) =>
-      a.tool.name < b.tool.name
-        ? -1
-        : a.tool.name > b.tool.name
-          ? 1
-          : a.key < b.key
-            ? -1
-            : a.key > b.key
-              ? 1
-              : 0,
-    )
+    .sort((a, b) => compare(a.tool.name, b.tool.name) || compare(a.key, b.key))
     .map(({ tool }) => tool);
   // The notice must name the local reader even if a connector claims that name.
   if (toolDefs.some(supportsResultRecovery) || deferred.some(supportsResultRecovery))
@@ -291,6 +312,7 @@ function toAgentTool(
             ? { detail: redactedAskUserDetail(raw.detail, host.request.secrets) }
             : {}),
           // Opted in by the bot: only a literal true renders the detail as Markdown.
+          ...(raw.multiple === true ? { multiple: true as const } : {}),
           ...(raw.detail_markdown === true ? { detail_markdown: true as const } : {}),
           // Keep a missing/invalid options value as-is so schema minItems can reject it;
           // coercing to [] would look like a valid empty list upstream.
@@ -501,6 +523,7 @@ function toAgentTool(
                     ? { detail: args.detail }
                     : {}),
                   ...(args.detail_markdown === true ? { detailMarkdown: true as const } : {}),
+                  ...(args.multiple === true ? { multiple: true as const } : {}),
                   actions: options.map((label, index) => ({
                     id: `choice-${index + 1}`,
                     label,

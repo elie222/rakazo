@@ -1,71 +1,23 @@
 import type { CalendarRef } from "@rakazo/contracts";
 import { CalendarInfo, CalendarOperation, isReminderOperation } from "@rakazo/contracts";
-import { desktopLocale, t } from "../i18n.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import {
-  accountLabel,
-  cut,
-  helperFailure,
-  ok,
-  oneLine,
-  previewField,
-  UNAVAILABLE,
-} from "./mac-apps.js";
-
-type Draft = Extract<CalendarOperation, { action: "create_calendar_event" }>["input"]["event"];
+import { cut, helperFailure, ok, oneLine, UNAVAILABLE } from "./mac-apps.js";
 
 const sameCalendar = (info: CalendarInfo, ref: CalendarRef) =>
   info.source === ref.source &&
   info.accountId === ref.accountId &&
   info.calendarId === ref.calendarId;
 
-function eventPreview(event: Draft, calendar: CalendarInfo) {
-  const { timing, recurrence } = event;
-  const format = new Intl.DateTimeFormat(desktopLocale(), {
-    dateStyle: "medium",
-    ...(timing.allDay ? {} : { timeStyle: "long" }),
-    timeZone: timing.allDay ? "UTC" : timing.timeZone,
-  });
-  const start = new Date(timing.start);
-  // All-day end is exclusive in storage and inclusive in the confirmation.
-  const end = timing.allDay ? new Date(Date.parse(timing.end) - 86_400_000) : new Date(timing.end);
-  // Include the zone at both ends so a clock rollback cannot reverse the visible range.
-  const startLabel = format.format(start);
-  const endLabel = format.format(end);
-  const range = startLabel === endLabel ? startLabel : `${startLabel} – ${endLabel}`;
-  const repeat =
-    recurrence &&
-    (recurrence.frequency === "daily"
-      ? t("Repeats every {interval} day(s)", { interval: recurrence.interval })
-      : t("Repeats every {interval} week(s)", { interval: recurrence.interval }));
-  return [
-    previewField(event.title),
-    accountLabel(calendar),
-    range,
-    timing.allDay ? t("All day") : timing.timeZone,
-    previewField(event.location),
-    previewField(event.notes),
-    repeat,
-    recurrence?.count && t("{count} occurrences", { count: recurrence.count }),
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
-
 /** Event calendars in the Mac's Calendar app. Reminders are a separate app with its own handler. */
 export const calendarHandler: MacAppHandler = {
-  async prepare(input, { helper, confirm }) {
+  async prepare(input, { helper }) {
     const parsed = CalendarOperation.safeParse(input);
     if (!parsed.success) return UNAVAILABLE;
     const operation = parsed.data;
     if (isReminderOperation(operation)) return { status: "unsupported" };
 
-    if (operation.action === "list_calendars") {
-      const { source } = operation.input;
-      if (source !== "device") return UNAVAILABLE;
-      if (!(await confirm({ title: t("Share calendar names?"), detail: "", action: t("Allow") })))
-        return { status: "cancelled" };
-    }
+    if (operation.action === "list_calendars" && operation.input.source !== "device")
+      return UNAVAILABLE;
     const access = await helper("access");
     if (!access.ok) return helperFailure(access);
     const listed = await helper("calendars");
@@ -96,23 +48,6 @@ export const calendarHandler: MacAppHandler = {
 
     if (operation.action === "list_calendar_events") {
       const { from, to } = operation.input.window;
-      const local = new Intl.DateTimeFormat(desktopLocale(), {
-        dateStyle: "medium",
-        timeStyle: "long",
-      });
-      if (
-        !(await confirm({
-          title: t("Read calendar events?"),
-          detail: [
-            accountLabel(info),
-            local.format(new Date(from)),
-            local.format(new Date(to)),
-            local.resolvedOptions().timeZone,
-          ].join("\n"),
-          action: t("Allow"),
-        }))
-      )
-        return { status: "cancelled" };
       return {
         perform: async () => {
           const events = await helper("events", { target, from, to });
@@ -129,14 +64,6 @@ export const calendarHandler: MacAppHandler = {
 
     if (!info.writable) return { status: "denied" };
     const { event } = operation.input;
-    if (
-      !(await confirm({
-        title: t("Add calendar event?"),
-        detail: eventPreview(event, info),
-        action: t("Add"),
-      }))
-    )
-      return { status: "cancelled" };
     return {
       perform: async () => {
         const saved = await helper("create-event", { target, draft: event });

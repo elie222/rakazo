@@ -288,6 +288,11 @@ describe("the owner's words for a run", () => {
     const findMany = vi.fn(async () => [
       {
         blocks: [
+          answered("Online shopping, Hiking", {
+            multiple: true,
+            selectedIds: ["shopping"],
+            otherAnswer: "Hiking",
+          }),
           answered("shopping", { actions: [{ id: "shopping", label: "Online shopping" }] }),
           answered("Watch the pine green Ridgeline 40L at http://127.0.0.1:8811"),
           answered("allow", { approvalEffectId: "effect" }),
@@ -313,7 +318,7 @@ describe("the owner's words for a run", () => {
   it("adds what the owner typed into this run's question cards, not a picked option", async () => {
     const { trust, findMany } = loaders(false);
     expect(await trust.loadOwnerWords()).toBe(
-      "Hi\n\nWatch the pine green Ridgeline 40L at http://127.0.0.1:8811",
+      "Hi\n\nHiking\n\nWatch the pine green Ridgeline 40L at http://127.0.0.1:8811",
     );
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { threadId: "chat", runId: "run", role: "bot" } }),

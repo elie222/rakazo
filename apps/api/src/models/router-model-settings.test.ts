@@ -26,7 +26,9 @@ describe("model setup gate", () => {
   }) {
     const prisma = {
       spacePolicy: { findUnique: async () => null },
+      taughtSkill: { findFirst: async () => null },
       user: {
+        findMany: async () => [],
         findFirst: async () => null,
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",

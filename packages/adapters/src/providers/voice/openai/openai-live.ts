@@ -6,7 +6,11 @@ import type {
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import { ClientError, newClientId } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { OPENAI_LIVE_VOICES, openAIVoice } from "../../../voice/openai-voices.js";
+import {
+  OPENAI_LIVE_1_1_VOICES,
+  OPENAI_LIVE_VOICES,
+  openAIVoice,
+} from "../../../voice/openai-voices.js";
 import type { RealtimeSocketHandle } from "../../../voice/realtime-ws.js";
 import {
   openAiErrorStatus,
@@ -16,9 +20,21 @@ import {
 import { voiceAccountIssue } from "../../../voice/voice-http.js";
 import { LiveConversation, textPieces } from "./live-conversation.js";
 
-/** The saved choice, which stays the same when the model version moves on. */
-export const OPENAI_LIVE_CHOICE = "gpt-live";
-export const OPENAI_LIVE_MODEL = "gpt-live-1.1";
+/** By saved choice. `gpt-live` is the newest version, so it moves on when OpenAI releases one. */
+export const OPENAI_LIVE_MODELS = [
+  { id: "gpt-live", label: "GPT Live 1.2", model: "gpt-live-1.2", voices: OPENAI_LIVE_VOICES },
+  {
+    id: "gpt-live-1.1",
+    label: "GPT Live 1.1",
+    model: "gpt-live-1.1",
+    voices: OPENAI_LIVE_1_1_VOICES,
+  },
+];
+type OpenAILiveModel = (typeof OPENAI_LIVE_MODELS)[number];
+
+export function openAILiveModel(choice: string | undefined): OpenAILiveModel | undefined {
+  return OPENAI_LIVE_MODELS.find(({ id }) => id === choice);
+}
 const LIVE_URL = "wss://api.openai.com/v1/live/sessions";
 
 const SILENCE = Buffer.alloc(4_800).toString("base64");
@@ -35,12 +51,12 @@ interface LiveServerEvent {
   error?: { type?: string; code?: string; message?: string };
 }
 
-function startRefusal(error: LiveServerEvent["error"]): string | Error {
+function startRefusal(error: LiveServerEvent["error"], label: string): string | Error {
   const { code } = error ?? {};
   if (code === "invalid_model" || code === "model_not_found") {
     return new VoiceAccountError(
       undefined,
-      "This OpenAI account has no access to GPT Live. Choose GPT Realtime in Voice settings, or use another key.",
+      `This OpenAI account has no access to ${label}. Choose another call model in Voice settings, or use another key.`,
     );
   }
   const issue = voiceAccountIssue(429, { error });
@@ -53,6 +69,7 @@ function startRefusal(error: LiveServerEvent["error"]): string | Error {
  * hands everything else over with `delegation` events; it takes no function tools.
  */
 export function openOpenAILiveSession(
+  { label, model, voices }: OpenAILiveModel,
   request: RealtimeVoiceSessionRequest,
   context: AdapterContext,
   /** Tests point this at a local server. */
@@ -123,7 +140,7 @@ export function openOpenAILiveSession(
           errorCode: event.error?.code,
         });
         if (!started) {
-          handle.failBeforeOpen(startRefusal(event.error), openAiErrorStatus(event.error));
+          handle.failBeforeOpen(startRefusal(event.error, label), openAiErrorStatus(event.error));
         }
         return;
     }
@@ -139,7 +156,7 @@ export function openOpenAILiveSession(
         handle.send({
           type: "session.start",
           session: {
-            model: OPENAI_LIVE_MODEL,
+            model,
             instructions: delegation.instructions,
             ...(delegation.context
               ? {
@@ -154,7 +171,7 @@ export function openOpenAILiveSession(
               : {}),
             audio: {
               format: realtimeAudioFormatSpec(request.audioFormat),
-              output: { voice: openAIVoice(request.voiceId, OPENAI_LIVE_VOICES) },
+              output: { voice: openAIVoice(request.voiceId, voices) },
             },
             delegation: { type: "client", acknowledgement_delay_ms: 800 },
           },

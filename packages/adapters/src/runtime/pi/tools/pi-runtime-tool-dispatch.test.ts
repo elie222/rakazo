@@ -407,6 +407,7 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
           options: ["Keep going", "Stop here"],
           detail: "**Choose** a plan.",
           detail_markdown: true,
+          multiple: true,
         };
         this.emit({
           type: "tool_execution_start",
@@ -2868,6 +2869,7 @@ describe("Pi connector tool dispatch", () => {
         text: "Which option?",
         detail: "**Choose** a plan.",
         detailMarkdown: true,
+        multiple: true,
       }),
     );
 

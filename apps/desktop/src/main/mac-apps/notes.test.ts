@@ -13,46 +13,33 @@ const note = {
   modifiedAt: "2026-12-01T12:00:00.000Z",
 };
 
-function setup(answers: Record<string, MacHelperAnswer> = {}, confirmed = true) {
+function setup(answers: Record<string, MacHelperAnswer> = {}) {
   const run = vi.fn(
     async ({ action }: { action: string }): Promise<MacHelperAnswer> =>
       answers[action] ?? { ok: true, data: action === "summary" ? note : destination },
   );
-  const context = {
-    helper: vi.fn(),
-    confirm: vi.fn(async () => confirmed),
-  } satisfies MacAppContext;
+  const context = { helper: vi.fn() } satisfies MacAppContext;
   return { run, context, handler: createNotesHandler(run) };
 }
 
 const create = { action: "create_note", input: { title: "Groceries", text: "Milk" } };
 
 describe("notes handler", () => {
-  it("reports a refused Automation permission before asking the person", async () => {
+  it("reports a refused Automation permission", async () => {
     const { handler, context } = setup({ destination: { ok: false, error: "denied" } });
     expect(await handler.prepare(create, context)).toEqual({ status: "denied" });
-    expect(context.confirm).not.toHaveBeenCalled();
   });
 
-  it("keeps the Notes search in one row without changing the query", async () => {
+  it("passes the search query unchanged", async () => {
     const query = "Team\u2028Folder\u2066X";
     const { handler, context, run } = setup({ search_notes: { ok: true, data: { notes: [] } } });
     const prepared = await handler.prepare({ action: "search_notes", input: { query } }, context);
-    expect(context.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: "Team ↵ Folder\\u{2066}X" }),
-    );
     if (!("perform" in prepared)) throw new Error("expected a search");
     await prepared.perform();
     expect(run).toHaveBeenCalledWith({
       action: "search_notes",
       input: expect.objectContaining({ query }),
     });
-  });
-
-  it("writes nothing when the person cancels", async () => {
-    const { handler, context, run } = setup({}, false);
-    expect(await handler.prepare(create, context)).toEqual({ status: "cancelled" });
-    expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: "create_note" }));
   });
 
   it("treats a failed write as uncertain, since Notes saves before it reads back", async () => {
@@ -101,7 +88,7 @@ describe("notes handler", () => {
     expect(plaintext).toHaveBeenCalledTimes(timing === "before" ? 0 : 1);
   });
 
-  it("names the note in the read confirmation and returns its text", async () => {
+  it("reads the note and returns its text", async () => {
     const { handler, context } = setup({
       summary: {
         ok: true,
@@ -119,10 +106,7 @@ describe("notes handler", () => {
       { action: "read_note", input: { noteId: note.id } },
       context,
     );
-    expect(context.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: "Work Notes\nPersonal\nGroceries List" }),
-    );
-    if (!("perform" in prepared)) throw new Error("expected a confirmed read");
+    if (!("perform" in prepared)) throw new Error("expected a prepared read");
     expect(await prepared.perform()).toEqual({ status: "ok", data: { ...note, text: "Milk" } });
   });
 });
