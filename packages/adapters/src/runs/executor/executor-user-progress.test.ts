@@ -3146,6 +3146,27 @@ describe("completion pushes", () => {
     expect(completionPushes()).toHaveLength(1);
   });
 
+  it("sends one for the first message_user of a turn a teammate's update started", async () => {
+    const pushes = async (intent: "fyi" | "request", repliesToRequest = false) => {
+      vi.mocked(notifyRun).mockClear();
+      await runTurn("", true, undefined, [], intent, {
+        trigger: "bot_message",
+        repliesToRequest,
+        runtime: async function* (request) {
+          for (const [index, message] of ["The site is down.", "It is back up."].entries())
+            await request.executeTool!("message_user", { message }, `call-${index}`);
+          yield { type: "text", text: "Told the user." };
+          yield { type: "done", text: "" };
+        },
+      });
+      return completionPushes().map(([, , message]) => message.body);
+    };
+    expect(await pushes("fyi")).toEqual(["The site is down."]);
+    // The answer to the bot's own request notifies when the turn ends, and only then.
+    expect(await pushes("fyi", true)).toEqual(["Told the user."]);
+    expect(await pushes("request")).toEqual([]);
+  });
+
   it("sends one for a reply to the user", async () => {
     vi.mocked(notifyRun).mockClear();
     await runTurn("Done.", false, "I will check.", [], "fyi", { trigger: "user" });

@@ -164,7 +164,7 @@ function nextProgressNonce(ctx: RunContext) {
 export async function publishInterimMessage(ctx: RunContext, text: string, markUnread?: boolean) {
   const { deps, run } = ctx;
   const { reply } = ctx.state;
-  await publishMessage(
+  const message = await publishMessage(
     deps,
     run,
     "bot",
@@ -183,6 +183,7 @@ export async function publishInterimMessage(ctx: RunContext, text: string, markU
       delivery.reportFailure("messaging progress delivery error", error);
     });
   }
+  return message;
 }
 
 /** Whether text written before a step may be posted as an interim message at all. */
