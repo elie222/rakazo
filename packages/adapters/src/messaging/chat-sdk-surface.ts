@@ -736,7 +736,7 @@ async function enrichGroupMetadata(
         ...(next.participants.length === 0 && info.participants?.length
           ? {
               participants: info.participants,
-              ...(info.rosterAt && !next.rosterAt ? { rosterAt: info.rosterAt } : {}),
+              ...(info.rosterAt ? { rosterAt: info.rosterAt } : {}),
             }
           : {}),
       };

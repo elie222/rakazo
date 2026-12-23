@@ -455,6 +455,9 @@ describe("Linq texting webhook intake", () => {
       channelName: "Weekend Crew",
       participants: ["+15551234567", "+15559998888"],
     });
+    expect(events[1]?.type === "message" ? events[1].rosterAt?.getTime() : 0).toBeGreaterThan(
+      new Date("2026-11-05T09:59:58.000Z").getTime(),
+    );
     expect(events[2]).toMatchObject({
       isDirect: false,
       threadId: "linq:chat-group-lookup",
