@@ -1,6 +1,7 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
 import { chatSnoozed, followStream, retry, signalSpaceAvailabilityChange } from "@rakazo/core";
+import { notificationResumeCursor } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -14,6 +15,7 @@ import {
 import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { macAppsSignalled } from "../../lib/platform/desktop-mac-apps";
+import { queryClient } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import {
   isReadChangeKind,
@@ -240,7 +242,7 @@ export function useBrowserNotifications(
       (signal) =>
         rpc.notifications.subscribe(
           {
-            cursor,
+            cursor: notificationResumeCursor(queryClient, cursor),
             ...(desktop?.push &&
             !desktop.pointAsk &&
             typeof Notification !== "undefined" &&

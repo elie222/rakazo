@@ -7,11 +7,12 @@ import {
   retryDelayMs,
   signalSpaceAvailabilityChange,
 } from "@rakazo/core";
+import { notificationResumeCursor } from "@rakazo/core/query";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
-import { refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
+import { queryClient, refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
 import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
 import { subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
@@ -51,6 +52,7 @@ async function follow(signal: AbortSignal) {
       abort();
     });
     try {
+      resume.cursor = notificationResumeCursor(queryClient, resume.cursor);
       await subscribeRosterSignals(
         (chatOnly) => {
           if (connection.signal.aborted) return;
