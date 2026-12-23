@@ -237,6 +237,7 @@ export function openBundles<At>(
     let result = await prepare();
     const diskFull = !result.timedOut && /No space left on device/i.test(result.stderr);
     if ((result.exitCode === USE_MEMORY || diskFull) && !result.timedOut && !memory) {
+      if (diskFull) await run(`rm -f -- ${shellQuote(bundlePath(archive, false))}`, false);
       memory = true;
       result = await prepare();
     }

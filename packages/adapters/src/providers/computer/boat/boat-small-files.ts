@@ -87,10 +87,21 @@ def add_large(grown):
     if not grown:
         return
     with open(large, 'r+b') as out:
-        out.seek(-4, os.SEEK_END)
-        for name in grown:
-            out.write(json.dumps([base64.b64encode(name[2:]).decode(), big]).encode() + b'\n')
-        out.write(b'END\n')
+        out.seek(0, os.SEEK_END)
+        end = out.tell()
+        payload = b''.join(
+            json.dumps([base64.b64encode(name[2:]).decode(), big]).encode() + b'\n'
+            for name in grown
+        ) + b'END\n'
+        try:
+            out.seek(end - 4)
+            out.write(payload)
+            out.flush()
+        except OSError:
+            out.truncate(end)
+            out.seek(end - 4)
+            out.write(b'END\n')
+            raise
 def attempt():
     global start
     known = known_parts(known_path)
