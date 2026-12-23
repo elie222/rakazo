@@ -505,6 +505,15 @@ instead of moving with each one, so the cached prefix holds. An explicit executo
 Callers without usable history-retrieval tools keep fitting original history
 under the model's context budget instead of replacing it with snapshots.
 
+When a connection omits `retentionMs`, the runtime can still try to reuse a
+verified prefix after the endpoint reports cache activity. It estimates 60 minutes
+for direct DeepSeek and 10 minutes for standard OpenAI. On OpenRouter and
+Concentrate, recognized DeepSeek routes get 30 minutes and GPT routes get 10.
+Other automatic routes fall back to five minutes. After five minutes the runtime
+limits extra history in case the provider has evicted the prefix. Protocols with
+explicit cache controls use their own timing. These estimates do not request
+longer cache writes or change the provider's prices.
+
 Cache warmth is advisory. Changing instructions or tools, context pressure,
 worker eviction, or a process restart can require fresh prompt processing.
 These settings do not create backend KV snapshots or keep a model loaded;
