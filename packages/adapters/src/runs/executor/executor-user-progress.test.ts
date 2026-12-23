@@ -107,6 +107,8 @@ async function runTurn(
     repliesToRequest?: boolean;
     /** Whether a request match is confirmed rather than an inconclusive receipt lookup. */
     confirmedRequestReply?: boolean;
+    /** Whether the worker already posted a user-visible message in its own chat. */
+    senderMessagedUser?: boolean;
     /** The run is in the bot's own chat, where a delegated request's answer can stay quiet. */
     ownThread?: boolean;
     /**
@@ -126,6 +128,7 @@ async function runTurn(
     repliesToRequest: options.repliesToRequest ?? false,
     repliesToOwnRequest: options.repliesToRequest ?? false,
     confirmedRequestReply: options.confirmedRequestReply ?? options.repliesToRequest ?? false,
+    ...(options.senderMessagedUser ? { senderMessagedUser: true as const } : {}),
     repliesToOwnUpdate: false,
   });
   const run = {
@@ -767,7 +770,7 @@ describe("quiet teammate updates", () => {
     },
   );
 
-  it("keeps the visible fallback on NO_RESPONSE when a chat-mode bot receives a result for its own request", async () => {
+  it("keeps the visible fallback on NO_RESPONSE when a chat-mode bot receives an unseen result for its own request", async () => {
     const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
       trigger: "bot_message",
       ownThread: true,
@@ -778,6 +781,18 @@ describe("quiet teammate updates", () => {
       { kind: "text", text: "Update from Caller: Look again" },
     ]);
     expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+  });
+
+  it("lets a chat-mode bot end silently on NO_RESPONSE when the worker already messaged the user", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      replyMode: "chat",
+      repliesToRequest: true,
+      senderMessagedUser: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
   });
 
   it("keeps the visible fallback when a result for the bot's own request finishes empty instead of NO_RESPONSE", async () => {
@@ -1348,11 +1363,15 @@ describe("notes that can't be posted as messages", () => {
     const headsUp = ["This will take a few minutes."];
     expect(await sent("user", "computer_observe")).toEqual(headsUp);
     expect(await sent("messaging", "browser_snapshot")).toEqual(headsUp);
-    // Other steps, tools this computer lacks, reactions and bot messages keep the fresh-turn rule.
+    // Other steps, tools this computer lacks, and reactions keep the fresh-turn rule.
     expect(await sent("user", "shell")).toEqual([]);
     expect(await sent("user", "browser_snapshot", false)).toEqual([]);
-    for (const trigger of ["reaction", "bot_message"])
-      expect(await sent(trigger, "browser_snapshot")).toEqual([]);
+    expect(await sent("reaction", "browser_snapshot")).toEqual([]);
+    // Delegated bot_message turns can post messages to the user directly.
+    expect(await sent("bot_message", "browser_snapshot")).toEqual([
+      "This will take a few minutes.",
+      "Still going.",
+    ]);
   });
 });
 

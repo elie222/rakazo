@@ -6,12 +6,8 @@ import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { replayExistingSend } from "./send-receipt.js";
-import {
-  cancelSupersededQueuedRuns,
-  latestWaitingRun,
-  sendThreadMessage,
-} from "./thread-dispatch.js";
+import { cancelSupersededQueuedRuns, replayExistingSend } from "./send-receipt.js";
+import { latestWaitingRun, sendThreadMessage } from "./thread-dispatch.js";
 import { reactToThreadMessage } from "./thread-reactions.js";
 import { threadSnapshot } from "./thread-snapshot.js";
 import type { ThreadTarget } from "./thread-target.js";

@@ -821,6 +821,47 @@ describe("append-only run transcript boundaries", () => {
     },
   );
 
+  it("only extends observed automatic caching until the replay window ends", () => {
+    const target = {
+      ...model,
+      provider: "openrouter",
+      id: "deepseek/deepseek-v4.1-flash",
+      api: "openai-completions",
+    } as Model<Api>;
+    const input = request({ contextStrategy: "retrieval" }, 0);
+    const run = driver(input, target);
+    run.send();
+    function follow(age: number, retentionMs?: number) {
+      const next = driver(
+        {
+          ...input,
+          model: {
+            ...input.model,
+            cacheCapabilities: { scope: "connection", retentionMs },
+          },
+        },
+        target,
+      );
+      const reply = {
+        role: "assistant",
+        content: [{ type: "text", text: "Done" }],
+        timestamp: 4,
+        [turnCache]: { ...run.policy.turnCache()!, startedAt: Date.now() - age },
+      } as unknown as Message;
+      next.send([...run.messages, reply, ...next.messages]);
+      return next.policy.getDecision()?.turnReuse?.reason;
+    }
+    expect(follow(600_000)).toBe("matched");
+    expect(follow(600_000, 300_000)).toBe("expired");
+    expect(follow(1_800_000)).toBe("expired");
+
+    for (const id of ["a", "b", "c", "d", "e", "f"]) run.act(run.send(), id, id.repeat(24000));
+    run.send();
+    expect(follow(40_000)).toBe("retained");
+    expect(follow(600_000)).toBe("stale");
+    expect(follow(600_000, 3_600_000)).toBe("retained");
+  });
+
   it("replays history edits after a checkpoint moves the run to another worker", () => {
     const run = driver(request({ contextStrategy: "retrieval" }, 0));
     run.act(run.send(), "a", "original".repeat(900));

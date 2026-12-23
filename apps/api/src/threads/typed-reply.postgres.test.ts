@@ -1011,6 +1011,73 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     ]);
   });
 
+  it("validates the full selection before resuming with the offered labels in card order", async () => {
+    const { run, task, message } = await waitingCard({ ...question, multiple: true });
+    const submit = (choiceIds: string[]) =>
+      runAsTenant(actor, () =>
+        answerRunInput(prisma, {
+          spaceId: actor.spaceId,
+          threadId,
+          runId: run.id,
+          messageId: message.id,
+          answeredByUserId: actor.userId,
+          answer: "",
+          choiceIds,
+        }),
+      );
+    for (const invalid of [[], ["choice-1", "choice-1"], ["choice-1", "unknown"]]) {
+      await expect(submit(invalid)).rejects.toThrow("Select one or more");
+    }
+    expect(await submit(["choice-2", "choice-1"])).toBe(true);
+    expect(await submit(["choice-1"])).toBe(false);
+    expect(await system.message.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({
+      blocks: [
+        expect.objectContaining({
+          status: "answered",
+          answer: "Berlin, Paris",
+          selectedIds: ["choice-1", "choice-2"],
+        }),
+      ],
+    });
+    expect(await system.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+      prompt: "Selected choice choice-1: Berlin\nSelected choice choice-2: Paris",
+    });
+  });
+
+  it.each([[], ["choice-2"]].map((choiceIds) => ({ choiceIds })))(
+    "keeps a custom answer with $choiceIds",
+    async ({ choiceIds }) => {
+      const { run, task, message } = await waitingCard({ ...question, multiple: true });
+      expect(
+        await runAsTenant(actor, () =>
+          answerRunInput(prisma, {
+            spaceId: actor.spaceId,
+            threadId,
+            runId: run.id,
+            messageId: message.id,
+            answeredByUserId: actor.userId,
+            answer: " Lisbon ",
+            choiceIds,
+          }),
+        ),
+      ).toBe(true);
+      expect(await system.message.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({
+        blocks: [
+          expect.objectContaining({
+            selectedIds: choiceIds,
+            otherAnswer: "Lisbon",
+            answer: choiceIds.length ? "Paris, Lisbon" : "Lisbon",
+          }),
+        ],
+      });
+      expect(await system.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+        prompt: choiceIds.length
+          ? "Selected choice choice-2: Paris\nOther: Lisbon"
+          : "Other: Lisbon",
+      });
+    },
+  );
+
   it("still resumes the same run when an option is tapped", async () => {
     const fixture = await waitingCard();
     expect(

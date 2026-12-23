@@ -943,7 +943,9 @@ describe("bot settings device voice menu", () => {
       {
         request: {
           identifier: "direct-chat",
-          content: { data: { botId: "bot-fixture", threadId: "thread-fixture" } },
+          content: {
+            data: { botId: "bot-fixture", threadId: "thread-fixture", kind: "completion" },
+          },
         },
       },
       {
@@ -1002,13 +1004,25 @@ describe("bot settings device voice menu", () => {
       {
         request: {
           identifier: "direct-chat",
-          content: { data: { "rakazo.botId": "bot-fixture", "rakazo.threadId": "thread-fixture" } },
+          content: {
+            data: {
+              "rakazo.botId": "bot-fixture",
+              "rakazo.threadId": "thread-fixture",
+              kind: "completion",
+            },
+          },
         },
       },
       {
         request: {
           identifier: "group-chat",
-          content: { data: { "rakazo.botId": "bot-fixture", "rakazo.threadId": "group-thread" } },
+          content: {
+            data: {
+              "rakazo.botId": "bot-fixture",
+              "rakazo.threadId": "group-thread",
+              "rakazo.groupId": "group-fixture",
+            },
+          },
         },
       },
     ] as never);

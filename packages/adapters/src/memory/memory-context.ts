@@ -82,12 +82,15 @@ async function readStoredMemory(
   context: AdapterContext,
   memberUserId?: string,
 ): Promise<StoredMemory> {
-  const [member, bot, user] = await Promise.all([
+  const [member, { bot, user }] = await Promise.all([
     memberUserId
       ? memory.read({ scope: "member", botId, memberUserId }, context)
       : { documents: [] },
-    memory.read({ scope: "bot", botId }, context),
-    memory.read({ scope: "user" }, context),
+    memory.readSharedContext?.(botId, context) ??
+      Promise.all([
+        memory.read({ scope: "bot", botId }, context),
+        memory.read({ scope: "user" }, context),
+      ]).then(([bot, user]) => ({ bot, user })),
   ]);
   return { member: member.documents, bot: bot.documents, user: user.documents };
 }
