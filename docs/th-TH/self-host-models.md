@@ -125,8 +125,8 @@ CLI รันในโฟลเดอร์ทำงานส่วนตัว�
 ใส่ค่าทั้งสามด้านบนใน `.env` แล้วสร้าง container ของ API และ worker ใหม่ ถ้าต้องการดูรายการโมเดล หรือ sign-in สำหรับแผนหรือ provider ให้รัน CLI ใน container ของ API:
 
 ```bash
-docker compose --env-file .env -f docker-compose.images.yml exec api opencode models
-docker compose --env-file .env -f docker-compose.images.yml exec api opencode auth login
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode models --standalone
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode auth login --standalone
 ```
 
 API และ worker ใช้การ sign-in เดียวกัน ซึ่งเก็บอยู่บน volume `/data` และยังอยู่เมื่อสร้าง container ใหม่ ข้อมูลสำรองของ volume นี้มีการ sign-in รวมอยู่ด้วย จึงต้องเก็บเป็นส่วนตัว OpenCode รันใน container ด้วยผู้ใช้เดียวกับ Rakazo สภาพแวดล้อมที่อนุญาตเฉพาะบางค่าจึงไม่ได้แยกมันออกจากไฟล์และ process ของ Rakazo ในนั้น

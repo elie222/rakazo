@@ -4,16 +4,16 @@ FROM node:24.24.0-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb3
 # The baseline amd64 build also runs on CPUs without AVX2.
 FROM base AS opencode
 ARG TARGETARCH
-ARG OPENCODE_VERSION=1.19.6
+ARG OPENCODE_VERSION=2.6.7
 RUN set -eux; \
   case "$TARGETARCH" in \
-    amd64) package=opencode-linux-x64-baseline; \
-      sha256=99493c1b96d102faa5e3807c5f2e20f7f1dfc2e5915f0c03c37663adc308a5be ;; \
-    arm64) package=opencode-linux-arm64; \
-      sha256=a5931cbf47a2ddd72b966e2e46b7752902026f54d088736337a524ee198232e3 ;; \
+    amd64) package=cli-linux-x64-baseline; \
+      sha256=c25f16a0ccd911d9f84ebb672b6dfb6504479d0458e3238c27840624c17af2a8 ;; \
+    arm64) package=cli-linux-arm64; \
+      sha256=844e642c5e194f58e0fa30d975edf222ba16549f449a51b726377f034640d5c7 ;; \
     *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
   esac; \
-  curl -fsSL -o /tmp/opencode.tgz "https://registry.npmjs.org/${package}/-/${package}-${OPENCODE_VERSION}.tgz"; \
+  curl -fsSL -o /tmp/opencode.tgz "https://registry.npmjs.org/@opencode/${package}/-/${package}-${OPENCODE_VERSION}.tgz"; \
   echo "$sha256  /tmp/opencode.tgz" | sha256sum -c -; \
   tar -xzf /tmp/opencode.tgz --no-same-owner --strip-components=2 -C /usr/local/bin package/bin/opencode
 

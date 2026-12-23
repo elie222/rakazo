@@ -322,8 +322,8 @@ Put the three settings above in `.env` and recreate the API and worker. To list 
 in for a plan or provider, run the CLI in the API container:
 
 ```bash
-docker compose --env-file .env -f docker-compose.images.yml exec api opencode models
-docker compose --env-file .env -f docker-compose.images.yml exec api opencode auth login
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode models --standalone
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode auth login --standalone
 ```
 
 The API and worker share the sign-in, which stays on the `/data` volume when containers are

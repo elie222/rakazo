@@ -122,8 +122,8 @@ CLI 在私有工作目录中运行，环境变量采用允许列表：API 密钥
 将上面的三项设置写入 `.env`，然后重新创建 API 和 worker 容器。要列出模型，或为套餐或提供商登录，请在 API 容器中运行 CLI：
 
 ```bash
-docker compose --env-file .env -f docker-compose.images.yml exec api opencode models
-docker compose --env-file .env -f docker-compose.images.yml exec api opencode auth login
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode models --standalone
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode auth login --standalone
 ```
 
 API 和 worker 共用这一登录，它保存在 `/data` 卷上，重新创建容器后仍然有效。该卷的备份会包含此登录，请妥善保密。OpenCode 在容器中与 Rakazo 使用同一个用户运行，因此环境变量允许列表并不能将它与容器内 Rakazo 自己的文件和进程隔离。
