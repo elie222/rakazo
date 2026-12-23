@@ -4,6 +4,7 @@ import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { shortenToolResultText } from "../../context/context-selection.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/replayed-tool-results.js";
+import { shortenJsonLists } from "../../context/shorten-lists.js";
 import {
   clipToolResultContent,
   clipToolResultText,
@@ -31,14 +32,22 @@ export function serializeToolResult(
     const shortening = text.length > TOOL_RESULT_TEXT_LIMIT;
     const recoveryNotice = handling?.(text, shortening);
     if (!shortening) return text;
-    return (strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" && !recoveryNotice
-      ? clipToolResultText(text)
-      : shortenToolResultText(
-          text,
-          TOOL_RESULT_TEXT_LIMIT,
-          { name, arguments: args },
-          { recoveryNotice },
-        );
+    if ((strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" && !recoveryNotice)
+      return clipToolResultText(text);
+    const shortened = shortenToolResultText(
+      text,
+      TOOL_RESULT_TEXT_LIMIT,
+      { name, arguments: args },
+      { recoveryNotice },
+    );
+    if (shortened.length <= TOOL_RESULT_TEXT_LIMIT) return shortened;
+    // Ids and other short fields are never cut, so a long list of them is still over the limit.
+    const lead = recoveryNotice ? `${recoveryNotice}\n` : "";
+    const lists = shortenJsonLists(
+      shortened.slice(lead.length),
+      TOOL_RESULT_TEXT_LIMIT - lead.length,
+    );
+    return lists === undefined ? shortened : lead + lists;
   } catch (error) {
     if (handling === "script") throw error;
     return "ok";
