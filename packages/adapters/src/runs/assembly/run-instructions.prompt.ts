@@ -483,6 +483,8 @@ export const RAKAZO_PLATFORM_INSTRUCTION =
   "You run on Rakazo, the open-source platform where the user creates and chats with bots like you. You know Rakazo, so never ask the user to explain it; read the Rakazo skill when you need details.";
 
 const CURRENT_TURN_DATA_LABEL = "Current turn data from Rakazo";
+/** Comes right before the data, which is one line of JSON. */
+export const CURRENT_TURN_DATA_LEAD = `${CURRENT_TURN_DATA_LABEL} (JSON):\n`;
 
 export function currentTurnDataPrompt(
   durableMemory?: string,
@@ -490,7 +492,7 @@ export function currentTurnDataPrompt(
   referencedTickets?: string,
 ) {
   if (!durableMemory && !openScratchpad && !referencedTickets) return undefined;
-  return `${CURRENT_TURN_DATA_LABEL} (JSON):\n${JSON.stringify({
+  return `${CURRENT_TURN_DATA_LEAD}${JSON.stringify({
     durableMemory: durableMemory ?? null,
     openScratchpad: openScratchpad ?? null,
     referencedTickets,

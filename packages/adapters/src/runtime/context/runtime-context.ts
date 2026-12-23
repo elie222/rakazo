@@ -58,6 +58,7 @@ import {
   UNCACHED_REBUILD_MIN_SAVED_TOKENS,
   warmHistory,
 } from "./turn-cache.js";
+import { createTurnDataSharing } from "./turn-data.js";
 
 const openingUser = { role: "user" as const, content: CONVERSATION_START, timestamp: 0 };
 const openingTokens = estimateContextTokens(openingUser);
@@ -261,6 +262,7 @@ export function createRuntimeContextPolicy(
     return reserve;
   }
   let sent: SentTranscript | undefined;
+  const turnData = createTurnDataSharing({ measure, rebuild, windowOf });
   let sizes = new WeakMap<Message[], Size>();
   let lastRequest: { model: Model<Api>; startedAt: number; inputTokens?: number } | undefined;
 
@@ -764,12 +766,8 @@ export function createRuntimeContextPolicy(
   ): Prepared | undefined {
     const window = windowOf(model);
     try {
-      return rebuild(
-        ctx,
-        model,
-        reserve,
-        reserve + Math.floor((window - reserve) * (1 - REBUILD_HEADROOM)),
-      );
+      const held = reserve + Math.floor((window - reserve) * (1 - REBUILD_HEADROOM));
+      return turnData.apply(ctx, model, reserve, rebuild(ctx, model, reserve, held));
     } catch (error) {
       if (error instanceof ContextBudgetError) return undefined;
       throw error;
@@ -791,15 +789,16 @@ export function createRuntimeContextPolicy(
      * that fixes a limit the appended transcript breaks (the model's window or image limit) or
      * when rebuildPaysOff; thinking from the first rewritten message on is then dropped.
      */
-    prepareContext(ctx: Context, model: Model<Api>, maxOutputTokens?: number): Context {
+    prepareContext(original: Context, model: Model<Api>, maxOutputTokens?: number): Context {
       // Sizes hold for one call's instructions and tools; the caller may grow its array later.
       sizes = new WeakMap();
       const reserve = maxOutputTokens ?? outputReserve(model);
+      const source = original.messages.map(hash);
+      const ctx = turnData.restore(original, source);
       let built = rebuild(ctx, model, reserve);
       const head = createHash("sha256")
         .update(JSON.stringify([ctx.systemPrompt ?? "", ctx.tools ?? []]))
         .digest("hex");
-      const source = ctx.messages.map(hash);
       const previous = sent;
       if (!previous) {
         const candidate = warmHistory(request, ctx, model, built, {
@@ -814,6 +813,7 @@ export function createRuntimeContextPolicy(
         if ("reason" in candidate) built.decision.turnReuse = candidate;
         else built = candidate;
       }
+      built = turnData.apply(ctx, model, reserve, built);
       const appended =
         previous?.head === head &&
         previous.source.length <= source.length &&
@@ -910,6 +910,7 @@ export function createRuntimeContextPolicy(
           shortenedResults.set(hash(original), message);
         }
       }
+      turnData.record(messages, original, source);
       sent = {
         head,
         systemPrompt: ctx.systemPrompt,
