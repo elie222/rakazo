@@ -127,18 +127,22 @@ it("rejects a truncated second transfer even after the first one succeeded", asy
   await expect(response.arrayBuffer()).rejects.toThrow("Could not transfer");
 });
 
-it("uses memory with little disk space and groups more files than the part limit", async () => {
+it("stays on disk while a batch fits, and uses memory only when disk is nearly full", async () => {
   const { archive } = await workspace();
-  const df = 'df() { if [ "$3" = /tmp ]; then echo 600000000; else echo 536870912; fi; }';
-  const probe = spawnSync("bash", [
-    "-c",
-    [
-      df,
-      ...archiveSpace(false).map((line) => line.replace("[ -w /dev/shm ]", "[ -w /tmp ]")),
-      "exit 1",
-    ].join("\n"),
-  ]);
-  expect(probe.status).toBe(USE_MEMORY);
+  const probe = (tmpFree: number, shmFree: number) =>
+    spawnSync("bash", [
+      "-c",
+      [
+        `df() { if [ "$3" = /tmp ]; then echo ${tmpFree}; else echo ${shmFree}; fi; }`,
+        ...archiveSpace(false).map((line) => line.replace("[ -w /dev/shm ]", "[ -w /tmp ]")),
+        "exit 1",
+      ].join("\n"),
+    ]);
+  expect(probe(600_000_000, 536_870_912).status).toBe(1);
+  expect(probe(16 * 1024 ** 2, 536_870_912).status).toBe(1);
+  expect(probe(10 * 1024 ** 2, 536_870_912).status).toBe(USE_MEMORY);
+  expect(probe(10 * 1024 ** 2, 4 * 1024 ** 2).status).toBe(1);
+  const df = 'df() { if [ "$3" = /tmp ]; then echo 10485760; else echo 536870912; fi; }';
   const size = 1024 ** 2;
   const entries = Array.from({ length: 5000 }, (_, index) => `./file-${index}\0`);
   await writeFile(archive + ".list", entries.join(""));
@@ -849,4 +853,125 @@ it("clears leftovers before the first command that needs disk space", async () =
   expect(cleanup).toBeGreaterThanOrEqual(0);
   expect(cleanup).toBeLessThan(requests.findIndex((request) => request.detached));
   expect(requests[cleanup]?.detached).toBeUndefined();
+});
+
+it("transfers in-memory archive slices without detached command logs", async () => {
+  const api = new FakeBoatApi();
+  const baseCommand = FakeBoatApi.prototype.command;
+  const sliceRequests: { detached?: boolean }[] = [];
+  vi.spyOn(api, "command").mockImplementation(async function (this: FakeBoatApi, request) {
+    const cmd = request.commandRequest.command;
+    if (cmd.includes("exit 88") && !cmd.includes("/dev/shm/")) {
+      return {
+        ok: true,
+        type: "command.finished",
+        success: false,
+        exitCode: USE_MEMORY,
+        stdout: "",
+        stderr: "",
+        timedOut: false,
+      };
+    }
+    if (cmd.includes("dd if=") && cmd.includes("/dev/shm/")) {
+      sliceRequests.push({ detached: request.commandRequest.detached });
+      const data =
+        [...this.files(request.sandboxId).entries()].find(([filePath]) =>
+          filePath.startsWith("/dev/shm/"),
+        )?.[1].content ?? Buffer.alloc(0);
+      return {
+        ok: true,
+        type: "command.finished",
+        success: true,
+        exitCode: 0,
+        stdout: `${data.byteLength}\n${data.toString("base64")}`,
+        stderr: "",
+        timedOut: false,
+      };
+    }
+    return baseCommand.call(this, request);
+  });
+  const provider = fakeBoatProvider(api);
+  const context = {
+    operationId: "test",
+    traceId: "trace",
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    signal: new AbortController().signal,
+  };
+  const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, context);
+  api
+    .files(computer.id)
+    .set("/home/user/rakazo-home/note.txt", { content: Buffer.from("kept"), executable: false });
+  const exported: string[] = [];
+  for await (const file of provider.exportWorkspace(computer, context, {
+    maxFiles: 10,
+    maxBytes: 1024,
+  })) {
+    exported.push(file.path);
+  }
+  expect(exported).toEqual(["note.txt"]);
+  expect(sliceRequests).toEqual([{ detached: undefined }]);
+});
+
+it("falls back to shared memory when writing the inventory fills /tmp", async () => {
+  const api = new FakeBoatApi();
+  const baseCommand = FakeBoatApi.prototype.command;
+  const archiveAttempts: string[] = [];
+  vi.spyOn(api, "command").mockImplementation(async function (this: FakeBoatApi, request) {
+    const cmd = request.commandRequest.command;
+    if (cmd.includes("exit 88") && !cmd.includes("/dev/shm/")) {
+      archiveAttempts.push("disk");
+      return {
+        ok: true,
+        type: "command.finished",
+        success: false,
+        exitCode: 1,
+        stdout: "",
+        stderr: "OSError: [Errno 28] No space left on device",
+        timedOut: false,
+      };
+    }
+    if (cmd.includes("archive=") && cmd.includes("/dev/shm/")) {
+      archiveAttempts.push("memory");
+    }
+    if (cmd.includes("dd if=") && cmd.includes("/dev/shm/")) {
+      const data =
+        [...this.files(request.sandboxId).entries()].find(([filePath]) =>
+          filePath.startsWith("/dev/shm/"),
+        )?.[1].content ?? Buffer.alloc(0);
+      return {
+        ok: true,
+        type: "command.finished",
+        success: true,
+        exitCode: 0,
+        stdout: `${data.byteLength}\n${data.toString("base64")}`,
+        stderr: "",
+        timedOut: false,
+      };
+    }
+    return baseCommand.call(this, request);
+  });
+  const provider = fakeBoatProvider(api);
+  const context = {
+    operationId: "test",
+    traceId: "trace",
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    signal: new AbortController().signal,
+  };
+  const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, context);
+  api
+    .files(computer.id)
+    .set("/home/user/rakazo-home/note.txt", { content: Buffer.from("kept"), executable: false });
+  const exported: string[] = [];
+  for await (const file of provider.exportWorkspace(computer, context, {
+    maxFiles: 10,
+    maxBytes: 1024,
+  })) {
+    exported.push(file.path);
+  }
+  expect(exported).toEqual(["note.txt"]);
+  expect(archiveAttempts).toEqual(["disk", "memory"]);
 });
