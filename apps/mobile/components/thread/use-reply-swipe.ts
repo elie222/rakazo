@@ -1,6 +1,6 @@
 import { REPLY_OFFSET } from "@rakazo/chat-ui/reply-swipe";
 import { useEffect, useMemo } from "react";
-import { Platform } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import { Gesture } from "react-native-gesture-handler";
 import {
   cancelAnimation,
@@ -15,6 +15,8 @@ import { hapticSelection } from "../../lib/native/haptics";
 export const CHAT_BUBBLE_NATIVE_ID = "rakazo-chat-bubble";
 
 const REPLY_TRIGGER_DISTANCE = 56;
+const MIN_REPLY_TRIGGER_DISTANCE = 24;
+const RIGHT_EDGE_MARGIN = 8;
 const MAX_OVERSHOOT = 12;
 const ANDROID_EDGE_MARGIN = 32;
 const SWIPE_SPRING = { damping: 26, stiffness: 340, mass: 0.8 };
@@ -33,11 +35,13 @@ export function useReplySwipe({
   onReply: () => void;
 }) {
   const enabled = canReply || canPeekTime;
+  const { width: windowWidth } = useWindowDimensions();
   const offset = useSharedValue(0);
   const armed = useSharedValue(false);
   // 1 = swiping right to reply, -1 = swiping left to peek timestamp, 0 = none.
   const direction = useSharedValue(0);
   const edgeBlocked = useSharedValue(false);
+  const replyDistance = useSharedValue(REPLY_TRIGGER_DISTANCE);
   const isIOS = Platform.OS === "ios";
 
   useEffect(() => {
@@ -65,6 +69,11 @@ export function useReplySwipe({
         // On iOS the native bubble back-guard keeps stack back-swipe off bubbles.
         // Android still reserves the left edge for system back navigation.
         edgeBlocked.value = !isIOS && event.absoluteX <= ANDROID_EDGE_MARGIN;
+        // Short sent bubbles sit near the right edge; shorten the required drag to fit.
+        replyDistance.value = Math.max(
+          MIN_REPLY_TRIGGER_DISTANCE,
+          Math.min(REPLY_TRIGGER_DISTANCE, windowWidth - event.absoluteX - RIGHT_EDGE_MARGIN),
+        );
       })
       .onStart((event) => {
         cancelAnimation(offset);
@@ -80,11 +89,12 @@ export function useReplySwipe({
       .onUpdate((event) => {
         if (direction.value === 1) {
           const dx = Math.max(0, event.translationX);
-          const clamped = Math.min(dx / REPLY_TRIGGER_DISTANCE, 1) * REPLY_OFFSET;
-          const extra = Math.max(0, dx - REPLY_TRIGGER_DISTANCE);
+          const triggerDistance = replyDistance.value;
+          const clamped = Math.min(dx / triggerDistance, 1) * REPLY_OFFSET;
+          const extra = Math.max(0, dx - triggerDistance);
           const overshoot = (MAX_OVERSHOOT * extra) / (extra + MAX_OVERSHOOT * 4);
           offset.value = clamped + overshoot;
-          const ready = dx >= REPLY_TRIGGER_DISTANCE;
+          const ready = dx >= triggerDistance;
           if (ready !== armed.value) {
             armed.value = ready;
             if (ready) scheduleOnRN(hapticSelection);
@@ -115,10 +125,12 @@ export function useReplySwipe({
     reducedMotion,
     onReply,
     isIOS,
+    windowWidth,
     offset,
     armed,
     direction,
     edgeBlocked,
+    replyDistance,
   ]);
 
   const style = useAnimatedStyle(() => ({

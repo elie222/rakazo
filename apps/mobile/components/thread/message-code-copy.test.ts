@@ -17,6 +17,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios", select: (options: { ios?: unknown }) => options.ios },
   Text: "span",
   View: "div",
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
 vi.mock("react-native-gesture-handler", () => {
   const pan = () => {
