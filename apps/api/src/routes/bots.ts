@@ -44,9 +44,9 @@ import {
   BotSecretAuth,
   botInboundPath,
   botInboundUrl,
-  disabledBuiltinToolSet,
   noneSkipped,
   resolveBotAvatarSet,
+  storedDisabledBuiltinTools,
   VaultPolicy,
   vaultImportLogin,
   vaultImportOrigin,
@@ -418,7 +418,7 @@ export function botsRoutes(ctx: RouterContext) {
         const modeChange = await botUpdateAccess(deps.prisma, context.actor, existing, input);
         const expectedTools = input.expectedDisabledBuiltinTools;
         if (expectedTools) {
-          const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
+          const current = new Set(storedDisabledBuiltinTools(existing.disabledBuiltinTools));
           if (
             expectedTools.length !== current.size ||
             expectedTools.some((tool) => !current.has(tool))
