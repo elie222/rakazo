@@ -15,6 +15,8 @@ import { AccessGate, AppAccess, useAppAccess } from "./access-gate";
 const mocks = vi.hoisted(() => ({
   selectedSpace: "space-1",
   focused: true,
+  session: { generation: 1, ready: 1 },
+  sessionChanged: new Set<() => void>(),
   locale: "en-US",
   rpc: vi.fn(),
   push: vi.fn(),
@@ -60,8 +62,12 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../api/session", () => ({
-  currentSessionGeneration: () => 1,
-  subscribeSessionGeneration: () => () => {},
+  currentReadySessionGeneration: () => mocks.session.ready,
+  currentSessionGeneration: () => mocks.session.generation,
+  subscribeSessionGeneration: (listener: () => void) => {
+    mocks.sessionChanged.add(listener);
+    return () => mocks.sessionChanged.delete(listener);
+  },
   settledSessionSnapshot: mocks.snapshot,
 }));
 vi.mock("../auth/returning-user", () => ({ hasSignedInBefore: mocks.returning }));
@@ -129,6 +135,7 @@ beforeEach(() => {
   queryClient.clear();
   mocks.selectedSpace = "space-1";
   mocks.focused = true;
+  mocks.session = { generation: 1, ready: 1 };
   mocks.locale = "en-US";
   mocks.platform.OS = "ios";
   mocks.storefront = null;
@@ -380,6 +387,24 @@ it("opens self-hosted chats without requesting billing", async () => {
   await act(async () => root.render(<ProtectedRoute />));
   expect(container.textContent).toBe("chat");
   expect(sent("billing/status")).toHaveLength(0);
+});
+
+it("opens chats after sign-in even when access was checked before the token was saved", async () => {
+  const change = (session: typeof mocks.session, token: string) =>
+    act(async () => {
+      mocks.session = session;
+      mocks.snapshot.mockResolvedValue({ ok: true, value: token });
+      for (const listener of mocks.sessionChanged) listener();
+    });
+  mocks.rpc.mockResolvedValue({ billingEnabled: false });
+  mocks.returning.mockResolvedValue(true);
+  mocks.snapshot.mockResolvedValue({ ok: true, value: "" });
+  await act(async () => root.render(<ProtectedRoute route="sign-in" />));
+  // Signing in changes the session first, and it reads as signed out until its token is saved.
+  await change({ generation: 2, ready: 1 }, "");
+  await change({ generation: 2, ready: 2 }, "test");
+  await act(async () => root.render(<ProtectedRoute route="thread" />));
+  expect(mocks.replace).not.toHaveBeenCalled();
 });
 
 it.each([true, false])(
