@@ -109,8 +109,6 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   "create_space",
   "set_child_bot_model",
 ]);
-// Speaks as the owner to someone else, so no mode or rule sends it without them.
-const ASKS_IN_EVERY_MODE_BUILTIN_TOOLS = new Set(["send_mac_message"]);
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
@@ -119,7 +117,6 @@ const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   "respond_agent_connection",
   "set_child_instructions",
   "suggest_approval_rule",
-  ...ASKS_IN_EVERY_MODE_BUILTIN_TOOLS,
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
@@ -260,11 +257,6 @@ function innerToolSlugs(args: unknown): string[] {
 /** Security-boundary changes cannot be auto-reviewed or permanently allowed. */
 export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
-}
-
-/** Asks even in Never ask: the call speaks as the owner (see toolRequiresExplicitApproval). */
-export function toolAsksInEveryMode(toolName: string): boolean {
-  return ASKS_IN_EVERY_MODE_BUILTIN_TOOLS.has(toolName);
 }
 
 const MCP_CONTINUATION_RULE_NAME =
@@ -901,8 +893,6 @@ export function planActionGate(input: {
   mandatory?: boolean;
   /** Never ask refuses it: the owner did not start this run, or outside content entered it. */
   steerable?: boolean;
-  /** Asks in Never ask too (see toolAsksInEveryMode). */
-  everyMode?: boolean;
   consequential: boolean;
   /**
    * A call outside content may have steered (a connector read, a memory or skill save, a routine
@@ -917,7 +907,6 @@ export function planActionGate(input: {
   purchase?: boolean;
 }): "ask" | "allow" | "judge" | "deny" {
   if (input.resolved.decision === "deny") return "deny";
-  if (input.everyMode) return "ask";
   if (input.mode === "never")
     return input.steerable || input.resolved.source === "stale_connection" ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";
