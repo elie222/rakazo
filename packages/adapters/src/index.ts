@@ -68,6 +68,7 @@ export type {
 } from "./computers/computer-provider-descriptor.js";
 export * from "./computers/computer-provider-registry.js";
 export { needsOriginalDisk } from "./computers/computer-recovery.js";
+export * from "./computers/computer-shutdown.js";
 export * from "./computers/computer-update.js";
 export * from "./computers/computer-wake.js";
 export * from "./computers/computer-workspace.js";
@@ -410,6 +411,7 @@ export * from "./server/release-freshness.js";
 export * from "./server/server-foundation.js";
 export * from "./storage/artifact-store-factory.js";
 export * from "./storage/artifacts.js";
+export { backupKeys, backupObjects, restoreObjects } from "./storage/backup-objects.js";
 export * from "./storage/create-home-store.js";
 export { createObjectStorage } from "./storage/create-object-storage.js";
 export * from "./storage/home.js";

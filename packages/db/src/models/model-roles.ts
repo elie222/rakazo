@@ -45,7 +45,7 @@ type RoleOwner = { userId: string; spaceId?: string };
 /** The columns both copies share; the Space's rows are also keyed by its id. */
 type RoleRows = {
   findMany(args: {
-    where: RoleOwner & { role?: string };
+    where: RoleOwner & { role?: string | { in: string[] } };
     orderBy: Array<{ role: "asc" } | { position: "asc" }>;
     select: Record<keyof StoredChoice, true>;
   }): Promise<StoredChoice[]>;
@@ -112,15 +112,35 @@ export async function appliedModelRole(
   return visibleModelRole(prisma, target, role);
 }
 
+function visibleChoices(target: ModelRoleTarget) {
+  // Keep account settings intact for other organizations. Managed choices have no personal key.
+  return { OR: [{ credentialId: null }, { credential: personalModelIn(target) }] };
+}
+
 function visibleModelRole(prisma: RoleClient, target: ModelRoleTarget, role: StoredRole) {
   const { table, owner } = roleRows(prisma, target);
-  // Keep account settings intact for other organizations. Managed choices have no personal key.
+  return readModelRole(table, { ...owner, role, ...visibleChoices(target) });
+}
+
+/** Read the three possible media sources together, with the same visibility as appliedModelRole. */
+export async function mediaModelPrimaries(
+  prisma: RoleClient & Pick<PrismaClient, "spaceSettingOverride">,
+  scope: Scope,
+) {
+  const target = await modelRoleTarget(prisma, scope);
+  const { table, owner } = roleRows(prisma, target);
   const where = {
     ...owner,
-    role,
-    OR: [{ credentialId: null }, { credential: personalModelIn(target) }],
+    ...visibleChoices(target),
+    position: 0,
+    role: { in: ["main", "image", "video"] },
   };
-  return readModelRole(table, where);
+  const rows = await table.findMany({ where, orderBy: [{ role: "asc" }], select: storedChoice });
+  const primary = (role: string) => {
+    const row = rows.find((choice) => choice.role === role);
+    return row ? roleChoice(row) : null;
+  };
+  return { main: primary("main"), image: primary("image"), video: primary("video") };
 }
 
 /** The member's own ordered models for a purpose; empty when the deployment's defaults apply. */

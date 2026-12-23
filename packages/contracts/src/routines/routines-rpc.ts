@@ -17,6 +17,7 @@ import {
   RoutineEventFiltersSchema,
   RoutineSchema,
 } from "./routine.js";
+import { RoutineSubscriptionsSchema } from "./routine-subscriptions.js";
 import { McpRoutineEventTypeSchema, RoutineWatchSchema } from "./routine-watch.js";
 
 export const routinesRpc = {
@@ -76,6 +77,8 @@ export const routinesRpc = {
             emailSenders: RoutineEmailSendersSchema.nullable().optional(),
             /** Replaces every trigger's condition; `{}` lets every event start it again. */
             eventFilters: RoutineEventFiltersSchema.optional(),
+            /** Replaces all event subscriptions; `[]` clears event triggers. */
+            subscriptions: RoutineSubscriptionsSchema.optional(),
             /** Null clears the routine's own model and runs it on the bot's. */
             modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
             modelId: z.string().trim().min(1).max(200).nullable().optional(),
@@ -87,14 +90,18 @@ export const routinesRpc = {
             endsAt: IsoDate.nullable().optional(),
           })
           .superRefine((value, ctx) => {
-            if (
-              value.crons &&
-              value.crons.length === 0 &&
+            const clearingLegacyEvents =
               value.webhookEnabled === false &&
               value.githubEnabled === false &&
               value.messageProvider === null &&
-              value.emailSenders === null &&
-              value.watch === null
+              value.emailSenders === null;
+            const clearingSubscriptions =
+              value.subscriptions !== undefined && value.subscriptions.length === 0;
+            if (
+              value.crons &&
+              value.crons.length === 0 &&
+              value.watch === null &&
+              (clearingSubscriptions || (value.subscriptions === undefined && clearingLegacyEvents))
             ) {
               ctx.addIssue({
                 code: "custom",

@@ -13,17 +13,18 @@ import {
   messagingChannelId,
 } from "@rakazo/core";
 import {
-  connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
   isPrivateBot,
   loadRunHistoryMessages,
   loadRunTurnState,
   ModelLockedError,
+  measureContentRead,
   organizationPolicyForSpace,
   privateMemberOfRun,
   readMessageBlocks,
   readSpacePolicy,
+  settingsTarget,
   teamChatRunFromOwner,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -44,7 +45,7 @@ import {
   selectRunConnections,
 } from "../../integrations/connection-context.js";
 import { loadBotMessageContext } from "../../messaging/bot-messages.js";
-import { resolveMemberMainModel } from "../../models/model-roles.js";
+import { resolveMainModelSettings } from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
   runModelChoice,
@@ -70,7 +71,7 @@ import {
   loadRunCodeRedactions,
   loadRunLoginRedactions,
 } from "../../secrets/bot-secrets.js";
-import { listAgentSkillRecords } from "../../tools/skill-tools.js";
+import { loadRunCatalog } from "../../tools/skill-tools.js";
 import { mayContainSkillBody } from "../lifecycle/routine-skills.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { bindRunShutdown } from "../lifecycle/run-attempt.js";
@@ -81,7 +82,21 @@ import {
   RunOriginUnauthorizedError,
 } from "../lifecycle/run-origin.js";
 import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
+import type { AssemblyTiming } from "./assembly-timing.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
+
+// A user run cannot have recorded turn state before its first fenced lease.
+// Treat incomplete snapshots conservatively and keep the full resume path.
+export function isFreshChat({ run, fence }: RunHold) {
+  return (
+    run.trigger === "user" &&
+    run.status === "queued" &&
+    run.leaseFence === 0 &&
+    fence === 1 &&
+    run.startedAt === null &&
+    run.checkpoint === null
+  );
+}
 
 export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold) {
   const { resolveConnectedModel } = services;
@@ -90,7 +105,7 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
   let saved: Awaited<ReturnType<typeof loadRunTurnState>> | undefined;
   let checkpointLoadError: Error | undefined;
   try {
-    saved = await loadRunTurnState(deps.prisma, run);
+    if (!isFreshChat(hold)) saved = await loadRunTurnState(deps.prisma, run);
   } catch (error) {
     checkpointLoadError = error instanceof Error ? error : new Error("Unsupported turn checkpoint");
   }
@@ -196,7 +211,7 @@ export function tracksRoutineItemsIn(
 export async function loadRunRecords(
   services: RunExecutorServices,
   hold: RunHold,
-  parts: { saved: SavedTurn },
+  parts: { saved: SavedTurn; timing: AssemblyTiming },
 ) {
   const { contextStrategy, credentialProxy } = services;
   const { deps, run, secrets: runSecrets } = hold;
@@ -231,25 +246,32 @@ export async function loadRunRecords(
     fromUser: true,
     nonOwnerChat: (isDelegatedRun(run.trigger) && !origin) || messagingChannelRun,
   });
+  const vaultScope = settingsTarget(deps.prisma, run, "credentials").then((vault) => ({
+    userId: run.userId,
+    spaceId: run.spaceId,
+    botId: run.botId,
+    vault,
+  }));
   const [
+    policy,
     sourceMessage,
-    { bot, ownerLabs },
+    { bot, owner },
     thread,
     messages,
     peerMessage,
     task,
-    storedConnections,
-    main,
+    { storedConnections, agentSkills },
+    { main, mainRole },
     settings,
     configuredMemory,
     savedSkills,
-    agentSkills,
     { env: initialBotCommandEnvironment, redactions: commandRedactions },
     savedLoginPasswordRedactions,
     purchaseRedactions,
     runLoginRedactions,
     runCodeRedactions,
   ] = await Promise.all([
+    readSpacePolicy(deps.prisma, run.spaceId),
     loadRunSourceMessage(hold),
     deps.prisma.bot
       .findUniqueOrThrow({
@@ -258,65 +280,53 @@ export async function loadRunRecords(
       })
       .then(async (bot) => ({
         bot,
-        ownerLabs: (
-          await deps.prisma.user.findUnique({
-            where: { id: bot.userId },
-            select: { labs: true },
-          })
-        )?.labs,
+        owner: await deps.prisma.user.findUnique({
+          where: { id: bot.userId },
+          select: { labs: true, timezone: bot.userId === run.userId },
+        }),
       })),
     deps.prisma.thread.findUniqueOrThrow({
       where: { id: run.threadId },
       // Two members are enough to tell a shared Space from a personal one.
       include: { space: { select: { memberships: { select: { id: true }, take: 2 } } } },
     }),
-    loadRunHistoryMessages(
-      deps.prisma,
-      run,
-      ownerComputerRoutine
-        ? 0
-        : historyReach === "recent"
-          ? ROUTINE_RECENT_MESSAGES
-          : LEGACY_HISTORY_WINDOW_SIZE,
-      run.trigger === BACKGROUND_HELPER_TRIGGER
-        ? undefined
-        : channelId
-          ? { channelId }
-          : unknownChannelSourceId
-            ? { sourceMessageId: unknownChannelSourceId }
+    parts.timing.measure("history_load", () =>
+      measureContentRead(parts.timing.historyRead, () =>
+        loadRunHistoryMessages(
+          deps.prisma,
+          run,
+          ownerComputerRoutine
+            ? 0
+            : historyReach === "recent"
+              ? ROUTINE_RECENT_MESSAGES
+              : LEGACY_HISTORY_WINDOW_SIZE,
+          run.trigger === BACKGROUND_HELPER_TRIGGER
+            ? undefined
+            : channelId
+              ? { channelId }
+              : unknownChannelSourceId
+                ? { sourceMessageId: unknownChannelSourceId }
+                : undefined,
+          run.trigger === "routine" && run.routineId
+            ? {
+                routineId: run.routineId,
+                // Keep recent owner decisions visible even when scheduled reports fill the window.
+                ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
+                earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
+              }
             : undefined,
-      run.trigger === "routine" && run.routineId
-        ? {
-            routineId: run.routineId,
-            // Keep recent owner decisions visible even when scheduled reports fill the window.
-            ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
-            earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
-          }
-        : undefined,
-      { includeToolHistory: mayReplayToolHistory },
+          { includeToolHistory: mayReplayToolHistory },
+        ),
+      ),
     ),
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
       : Promise.resolve(undefined),
     deps.prisma.task.findUniqueOrThrow({ where: { id: run.taskId } }),
-    connectionListIn(deps.prisma, run).then((where) =>
-      deps.prisma.connection.findMany({
-        where,
-        // This order feeds the system prompt and must survive updates to the same rows.
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: {
-          id: true,
-          organizationId: true,
-          connectorId: true,
-          provider: true,
-          providerRef: true,
-          displayName: true,
-          status: true,
-          updatedAt: true,
-        },
-      }),
-    ),
-    pinnedTurnModels ? Promise.resolve(null) : resolveMemberMainModel(deps, run),
+    loadRunCatalog(deps.prisma, run),
+    pinnedTurnModels
+      ? Promise.resolve({ main: null, mainRole: undefined })
+      : resolveMainModelSettings(deps, run),
     deps.prisma.deploymentSettings.findUnique({
       where: { id: "default" },
     }),
@@ -324,16 +334,13 @@ export async function loadRunRecords(
     deps.prisma.taughtSkill.findMany({
       where: { botId: run.botId, spaceId: run.spaceId, status: "saved" },
     }),
-    listAgentSkillRecords(deps.prisma, {
-      spaceId: run.spaceId,
-      userId: run.userId,
-    }),
-    loadCommandVariables(deps.prisma, deps.secretStore, run),
-    loadLoginPasswordRedactions(deps.prisma, deps.secretStore, run),
+    vaultScope.then((scope) => loadCommandVariables(deps.prisma, deps.secretStore, scope)),
+    vaultScope.then((scope) => loadLoginPasswordRedactions(deps.prisma, deps.secretStore, scope)),
     deps.paymentWallet ? loadPurchaseRedactions(deps, run) : [],
-    loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
-    loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
+    isFreshChat(hold) ? [] : loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
+    isFreshChat(hold) ? [] : loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
+  parts.timing.historyRows(messages.length);
   // Timer ticks and manual snapshots never append watch data, even when they quote its marker.
   const routineInstructions =
     run.trigger !== "routine"
@@ -392,7 +399,7 @@ export async function loadRunRecords(
     fromUser: messages.find((message) => message.id === run.sourceMessageId)?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
   });
-  const effectiveLabs = resolveLabs(ownerLabs, deps.deploymentLabs);
+  const effectiveLabs = resolveLabs(owner?.labs, deps.deploymentLabs);
   const ticketBoardEnabled = hasLab(effectiveLabs, "board");
   const calendarEnabled = hasLab(effectiveLabs, "calendar");
   const collectionsEnabled = hasLab(effectiveLabs, "collections");
@@ -428,7 +435,6 @@ export async function loadRunRecords(
     initialBotCommandEnvironment[commandVariableName(credentialProxy.credentialName)]
       ? credentialProxyInstruction(credentialProxy.displayName)
       : undefined;
-  const policy = await readSpacePolicy(deps.prisma, run.spaceId);
   // modelPinned distinguishes the captured choice from an attempt's recorded model. A model the
   // Space locks wins over both, keeping the bot's thinking level unless it was for another model.
   const ownChoice = runModelChoice(run, bot);
@@ -486,6 +492,8 @@ export async function loadRunRecords(
       spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
     ),
     main,
+    mainRole,
+    ownerTimeZone: owner?.timezone,
     settings,
     configuredMemory,
     // A member's private skills reach only their own private chat.
@@ -494,6 +502,7 @@ export async function loadRunRecords(
     ),
     agentSkills,
     nonOwnerChatRun,
+    storedTurnCheckpoint: parts.saved.storedTurnCheckpoint,
     replaysToolHistory,
     ticketBoardEnabled,
     calendarEnabled,
@@ -502,6 +511,7 @@ export async function loadRunRecords(
     agentEnvironmentInstruction,
     shellProxyInstruction,
     modelChoice,
+    policy,
     modelLocked: Boolean(policy.model),
     // A saved turn can't switch models midway, so a lock set since it started ends it.
     lockedTurnError:
@@ -520,7 +530,7 @@ export type RunRecords = Awaited<ReturnType<typeof loadRunRecords>>;
 export async function connectRun(
   services: RunExecutorServices,
   hold: RunHold,
-  parts: { records: RunRecords },
+  parts: { records: RunRecords; timing: AssemblyTiming },
 ) {
   const { executorDeps } = services;
   const { deps, run, runId, fence, computerLease, lease } = hold;
@@ -533,7 +543,9 @@ export async function connectRun(
   const composioRows = personalComposioConnections(storedConnections);
   let liveSlugs: string[] = [];
   if (needsLivePluginSync(composioRows)) {
-    const listing = await loadLivePlugins(deps.listConnectedPlugins, run.userId);
+    const listing = await parts.timing.measure("live_plugins", () =>
+      loadLivePlugins(deps.listConnectedPlugins, run.userId),
+    );
     if (listing.ok) {
       liveSlugs = listing.slugs;
       await bestEffort(
@@ -583,24 +595,43 @@ export async function connectRun(
   });
 
   // A question a tool asked in an earlier attempt lost its call with that attempt's process.
-  await bestEffort(
-    "tool questions",
-    expireRunToolQuestions(deps.prisma, { id: runId, spaceId: run.spaceId }, (threadId, seq) =>
-      deps.events.notify(threadId, seq),
-    ),
-  );
+  if (hold.fence !== 1 || hold.current.startedAt != null)
+    await bestEffort(
+      "tool questions",
+      expireRunToolQuestions(deps.prisma, { id: runId, spaceId: run.spaceId }, (threadId, seq) =>
+        deps.events.notify(threadId, seq),
+      ),
+    );
 
-  const discoveredPromise = deps.connector
-    ? deps.connector.discoverTools(context)
+  // Neither turn exposes connectors to the model.
+  const connector =
+    run.trigger === "created" || parts.records.ownerComputerRoutine ? undefined : deps.connector;
+  const discoveredPromise = connector
+    ? parts.timing.measure("connector_discovery", () =>
+        connector.discoverTools({
+          ...context,
+          // Routine scripts and pinned watches can depend on direct tool names.
+          mcpDiscovery:
+            run.trigger === "user" || run.trigger === "follow_up" || run.trigger === "messaging"
+              ? parts.records.storedTurnCheckpoint
+                ? "resume"
+                : "deferred"
+              : undefined,
+        }),
+      )
     : Promise.resolve([]);
   // Awaited steps later: if one before it throws, a rejection here would stop the process.
   void bestEffort("tool discovery", discoveredPromise);
   // A connection that cannot be read now leaves the cloud-agent tools out of this turn only.
-  const cloudAgentPromise = cloudAgentsForActor(executorDeps, {
-    spaceId: run.spaceId,
-    userId: run.userId,
-    botIds: [bot.id],
-  }).catch(() => []);
+  const cloudAgentPromise = parts.timing
+    .measure("cloud_agents", () =>
+      cloudAgentsForActor(executorDeps, {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        botIds: [bot.id],
+      }),
+    )
+    .catch(() => []);
   return {
     runAbortController,
     toolAbortController,

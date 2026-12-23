@@ -10,6 +10,7 @@ import {
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
 } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import { installSecurityEventStore } from "../account/security-events.js";
 import { commitBotUpdate } from "../bots/bot-update.js";
@@ -5718,6 +5719,26 @@ describe("sendUserMessage", () => {
 });
 
 describe("claimSteering", () => {
+  it("avoids the locking transaction when no steering could be claimed", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const prisma = { steeringMessage: { findFirst }, $transaction: vi.fn() };
+    await expect(
+      claimSteering(prisma as unknown as PrismaClient, {
+        threadId: "thread",
+        botId: "bot",
+        runId: "run",
+        leaseOwner: "worker",
+        leaseFence: 1,
+        seenIds: ["seen"],
+      }),
+    ).resolves.toEqual([]);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { botId: "bot", OR: [{ runId: null }, { runId: "run" }], id: { notIn: ["seen"] } },
+      select: { id: true },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   const group = (fromAddress: string) => ({
     kind: "channel_message",
     provider: "telegram",
@@ -6270,6 +6291,33 @@ describe("appendEvent", () => {
       appendEvent(prisma, { ...input, payload: {} }, undefined, analytics),
     ).resolves.toEqual(expect.objectContaining({ type: "run.failed", seq: 4 }));
     expect(analytics.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns the durable start event before realtime delivery completes", async () => {
+    const fanout = new TestFanout();
+    const gate = deferred();
+    const publish = vi.spyOn(fanout, "publish").mockReturnValue(gate.promise);
+    const prisma = {
+      $queryRaw: vi.fn().mockResolvedValue([inserted(7)]),
+    } as unknown as PrismaClient;
+    try {
+      const started = await appendEvent(
+        prisma,
+        {
+          spaceId: "workspace-1",
+          threadId: "thread-1",
+          botId: "bot-1",
+          runId: "run-1",
+          type: "run.started",
+          payload: {},
+        },
+        fanout,
+      );
+      expect(started.seq).toBe(7);
+      expect(publish).toHaveBeenCalledOnce();
+    } finally {
+      gate.resolve();
+    }
   });
 
   it("publishes the committed seq and returns the plaintext payload", async () => {

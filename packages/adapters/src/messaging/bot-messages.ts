@@ -356,7 +356,7 @@ export async function messageBot(
             spaceId: run.spaceId,
             archivedAt: null,
           },
-          select: { id: true, conversationMode: true, replyMode: true, access: true },
+          select: { id: true, conversationMode: true, access: true },
         });
         if (!stillAddressable || stillAddressable.access === "selected")
           return { ok: false as const, error: `${target.name} is no longer available` };
@@ -465,6 +465,12 @@ export async function messageBot(
         const markUnread =
           options?.forceUnread === true ||
           (openRequest === "unknown" && (stopUpdateLoop || returningFyi));
+        const inReplyTo =
+          repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
+        const senderMessagedUser =
+          inReplyTo === "request" &&
+          (intent === "result" || intent === "status" || intent === "fyi") &&
+          (await runMessagedUser(tx, run));
         const inboundBlock: MessageBlock = {
           kind: "bot_message_received",
           fromBotId: sender.id,
@@ -475,6 +481,7 @@ export async function messageBot(
           returnToMessageId: outbound.id,
           ...(input.hasSharedFiles ? { hasSharedFiles: true } : {}),
           ...(markUnread ? { markUnread: true } : {}),
+          ...(senderMessagedUser ? { senderMessagedUser: true } : {}),
         };
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
@@ -486,15 +493,13 @@ export async function messageBot(
         });
         let nextRunId: string | undefined;
         if (!stopUpdateLoop && !queuedStatus) {
-          const inReplyTo =
-            repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
           const prompt = buildBotMessageWakePrompt({
             from: sender,
             text: message,
             intent,
             inReplyTo,
             alwaysShown: openRequest === "unknown",
-            allowSilentRequestReply: stillAddressable.replyMode === "messages",
+            senderMessagedUser,
           });
           const recipient = {
             spaceId: run.spaceId,
@@ -665,32 +670,62 @@ async function runTurnedToUser(
       !intact ||
       blocks.some((block) =>
         block.kind === "bot_message_sent"
-          ? quietReply !== undefined &&
-            block.toBotId === quietReply.requesterId &&
-            block.intent === "result" &&
-            !(message.clientNonce === quietReplyNonce(run.id) && block.text === quietReply.text)
-          : !isToolActivityBlock(block),
+          ? false
+          : // What the bot chose to tell the user stands beside the answer it returns.
+            !isToolActivityBlock(block) && !(quietReply && block.kind === "text"),
       )
     );
   });
+}
+
+async function runMessagedUser(
+  prisma: Pick<PrismaClient, "message">,
+  run: Pick<DelegatedRun, "id" | "threadId">,
+): Promise<boolean> {
+  const posted = await prisma.message.findMany({
+    where: { threadId: run.threadId, runId: run.id, role: "bot" },
+    select: { id: true, blocks: true },
+  });
+  return posted.some((message) =>
+    storedMessageBlocks(message).some(
+      (block) => block.kind === "text" && block.peerInline !== true && block.text.trim().length > 0,
+    ),
+  );
 }
 
 /**
  * Whether a teammate's request or question can be answered quietly: it does not reply to a
  * request or question of this bot, and the run did not turn to the user.
  */
-async function answersQuietly(
+async function quietAnswerState(
   prisma: PrismaClient,
   run: DelegatedRun,
   text: string,
-): Promise<boolean> {
+): Promise<"send" | "already_sent" | "skip"> {
   const source = await loadBotMessageContext(prisma, run.sourceMessageId);
   // Connected agents in another Space use a different delivery path and have no return link.
   if (!source?.returnToMessageId || !isQuietPeerRequest(source.intent, source.repliesToOwnRequest))
-    return false;
-  return !(await runTurnedToUser(prisma, run, {
-    quietReply: { requesterId: source.fromBotId, text },
-  }));
+    return "skip";
+  if (
+    await runTurnedToUser(prisma, run, {
+      quietReply: { requesterId: source.fromBotId, text },
+    })
+  )
+    return "skip";
+  const sent = await prisma.message.findMany({
+    where: { threadId: run.threadId, runId: run.id, role: "bot" },
+    select: { id: true, blocks: true, clientNonce: true },
+  });
+  const alreadyReturned = sent.some((message) =>
+    storedMessageBlocks(message).some(
+      (block) =>
+        block.kind === "bot_message_sent" &&
+        block.toBotId === source.fromBotId &&
+        block.intent === "result" &&
+        !(message.clientNonce === quietReplyNonce(run.id) && block.text === text),
+    ),
+  );
+  return alreadyReturned ? "already_sent" : "send";
 }
 
 /**
@@ -722,7 +757,9 @@ export async function returnDelegatedReplyQuietly(
 ): Promise<"sent" | "skipped" | "undelivered"> {
   const message = text.trim();
   if (!message) return "skipped";
-  if (!(await answersQuietly(deps.prisma, run, message))) return "skipped";
+  const state = await quietAnswerState(deps.prisma, run, message);
+  if (state === "skip") return "skipped";
+  if (state === "already_sent") return "sent";
   if (message.length > BOT_MESSAGE_MAX_LENGTH) return "undelivered";
   const requesterId = await requesterBotId(deps.prisma, run);
   if (!requesterId) return "undelivered";

@@ -5,6 +5,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { describe, expect, it, vi } from "vitest";
 import {
   markBeforePrompt,
+  observedCacheWindowMs,
   requestedPiCacheWriteRetention,
   resolvePiCacheRetention,
   turnRetentionMs,
@@ -251,6 +252,25 @@ describe("installed Pi cache protocol controls", () => {
     expect(
       turnRetentionMs(explicit, { scope: "connection", retentionMode: "none", retentionMs: 9000 }),
     ).toBe(0);
+  });
+
+  it.each([
+    ["deepseek", "deepseek-flash", 60],
+    ["openai", "gpt-6-luna", 10],
+    ["openrouter", "openai/gpt-6-luna", 10],
+    ["openrouter", "deepseek/deepseek-v4.1-flash", 30],
+    ["openrouter", "anthropic/claude-haiku-5.5", 5],
+    ["openrouter", "other/deepseek-copy", 5],
+    ["openai-compatible", "relace/deepseek-v4-1-flash", 30],
+    ["openai-compatible", "deepseek-v4-1-flash", 30],
+    ["openai-compatible", "gpt-6-luna", 10],
+    ["openai-compatible", "unknown", 5],
+  ] as const)("estimates observed reuse on %s for %s", (provider, id, minutes) => {
+    const route = { ...model, provider, id, baseUrl: "https://api.concentrate.ai/v1" };
+    expect(observedCacheWindowMs(route)).toBe(minutes * 60_000);
+    expect(turnRetentionMs(route)).toBeUndefined();
+    if (provider === "openai-compatible")
+      expect(observedCacheWindowMs({ ...route, baseUrl: model.baseUrl })).toBe(300_000);
   });
 
   it("omits Anthropic cache markers for none and requests one hour for long", async () => {

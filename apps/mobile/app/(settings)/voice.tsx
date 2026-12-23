@@ -30,6 +30,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { VoiceModelConnectionActions } from "../../components/models/voice-model-connection-actions";
+import { VoiceSpeechModelField } from "../../components/models/voice-speech-model-field";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
@@ -160,7 +161,7 @@ export default function VoiceSettings() {
   // Only the first visit waits; a revisit paints what it saw last and refreshes behind it.
   const [loading, setLoading] = useState(!cached);
   const [pending, setPending] = useState<
-    "connect" | "disconnect" | "voice" | "speech" | "test" | "device-voice" | null
+    "connect" | "disconnect" | "voice" | "model" | "test" | "device-voice" | null
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -512,38 +513,55 @@ export default function VoiceSettings() {
     }
   }
 
-  async function saveSpeechModel(value = speechModel) {
+  async function saveSpeechModel(value: string) {
     if (!credential || !selected?.speechModel || pending !== null) return;
     const next = value.trim();
-    if (next === (credential.speechModel ?? "")) return;
-    if (speechModelSave.current === next) return;
+    if (next === (credential.speechModel ?? "") || next === speechModelSave.current) return;
     speechModelSave.current = next;
-    setPending("speech");
+    const saved = await saveModel(
+      { speechModel: next },
+      t`Could not save that speech model`,
+      !selected.speechModels,
+    );
+    if (saved) {
+      edited.current.delete("speechModel");
+      setSpeechModel(saved.speechModel ?? "");
+    }
+    speechModelSave.current = null;
+  }
+
+  async function saveModel(
+    choice: { speechModel: string } | { realtimeModel: string },
+    failed: string,
+    reuse = false,
+  ): Promise<VoiceCredential | undefined> {
+    if (!selected || pending !== null) return;
+    setPending("model");
     setError(null);
     if (status) setLoadError(null);
     try {
-      const saved = await rpc("voice/setSpeechModel", {
-        provider: selected.id,
-        scope,
-        speechModel: next,
-      });
+      const saved = await rpc(
+        "speechModel" in choice ? "voice/setSpeechModel" : "voice/setRealtimeModel",
+        { provider: selected.id, scope, ...choice },
+      );
       const merge = (current: VoiceCredential[] = []) =>
-        current.map((entry) => (entry.id === saved.id ? { ...entry, ...saved } : entry));
+        current.map((entry) => (entry.id === saved.id ? saved : entry));
       // A read still out started before this save, so it must not land; read again after it.
       loadRevision.current++;
-      edited.current.delete("speechModel");
-      setSpeechModel(saved.speechModel ?? "");
       // The server moved the voice to one the new model has.
       if (!edited.current.has("voiceId")) setVoiceId(saved.voiceId ?? "");
       setCredentials(merge);
       await writeSaved(queryClient, voiceReads(target).credentials.queryKey, merge);
-      void load(selected.id, { keepForm: true, reuse: !selected.speechModels }).catch(
-        () => undefined,
-      );
+      if (!reuse) await writeSaved(queryClient, voicesRead(target, selected.id).queryKey, () => []);
+      await load(selected.id, { keepForm: true, reuse }).catch((err: unknown) => {
+        if (!reuse) setVoices([]);
+        if (!isCancelledError(err)) setError(errorText(err, t`Could not load voice settings`));
+      });
+      return saved;
     } catch (err) {
-      setError(errorText(err, t`Could not save that speech model`));
+      setError(errorText(err, failed));
+      return undefined;
     } finally {
-      speechModelSave.current = null;
       setPending(null);
     }
   }
@@ -837,54 +855,27 @@ export default function VoiceSettings() {
             />
           ) : null}
           {credential && selected.speechModel ? (
-            <>
-              <Text style={styles.fieldLabel}>{t`Speech model`}</Text>
-              {listsSpeechModels && speechModelChoices.length ? (
-                <View style={styles.group}>
-                  <MenuPicker
-                    label={t`Speech model`}
-                    disabled={pending !== null}
-                    choices={[
-                      {
-                        key: "",
-                        label: defaultSpeechModelLabel
-                          ? t`Default (${defaultSpeechModelLabel})`
-                          : t`Default`,
-                      },
-                      ...(speechModel &&
-                      !speechModelChoices.some((model) => model.id === speechModel)
-                        ? [{ key: speechModel, label: speechModel }]
-                        : []),
-                      ...speechModelChoices.map((model) => ({
-                        key: model.id,
-                        label: model.label,
-                      })),
-                    ]}
-                    value={speechModel}
-                    onChange={(key) => {
-                      edit("speechModel", setSpeechModel)(key);
-                      void saveSpeechModel(key);
-                    }}
-                  />
-                </View>
-              ) : (
-                <TextInput
-                  accessibilityLabel={t`Speech model`}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={pending === null}
-                  value={speechModel}
-                  onChangeText={edit("speechModel", setSpeechModel)}
-                  onBlur={() => void saveSpeechModel()}
-                  onSubmitEditing={() => void saveSpeechModel()}
-                  placeholder={
-                    defaultSpeechModelLabel ? t`Default (${defaultSpeechModelLabel})` : t`Optional`
-                  }
-                  placeholderTextColor={native.tertiaryLabel}
-                  style={styles.input}
-                />
-              )}
-            </>
+            <VoiceSpeechModelField
+              models={listsSpeechModels ? speechModelChoices : []}
+              value={speechModel}
+              defaultLabel={defaultSpeechModelLabel}
+              disabled={pending !== null}
+              onChange={edit("speechModel", setSpeechModel)}
+              onSave={(model) => void saveSpeechModel(model)}
+            />
+          ) : null}
+          {credential && selected.realtimeModels?.length ? (
+            <View style={styles.group}>
+              <MenuPicker
+                label={t`Call model`}
+                disabled={pending !== null}
+                choices={selected.realtimeModels.map(({ id, label }) => ({ key: id, label }))}
+                value={credential.realtimeModel ?? selected.realtimeModels[0]!.id}
+                onChange={(realtimeModel) =>
+                  void saveModel({ realtimeModel }, t`Could not save that call model`)
+                }
+              />
+            </View>
           ) : null}
           {voices.length || (voiceChoices.length && !selected.freeformVoice) ? (
             <View style={styles.group}>

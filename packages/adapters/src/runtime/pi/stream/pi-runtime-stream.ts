@@ -212,6 +212,7 @@ function modelRequestFetch(
   fetchImpl: ModelsSimpleStreamOptions["fetch"],
   idleTimeoutMs: number,
   streamSignal: AbortSignal,
+  onFetch?: () => void,
 ): NonNullable<ModelsSimpleStreamOptions["fetch"]> {
   return async (input, init) => {
     // Compatible providers attach a package undici Agent after this wrapper is installed.
@@ -227,6 +228,7 @@ function modelRequestFetch(
         ? fetchPairedWithDispatcher(fetchImpl)
         : (fetchImpl ?? globalThis.fetch);
     try {
+      onFetch?.();
       return boundRetryableErrorBody(await transport(input, request), idleTimeoutMs);
     } catch (error) {
       if (
@@ -285,10 +287,16 @@ export function reliableModelStream(
   accessToken?: string | (() => string | undefined),
   runStream?: (options: ModelsSimpleStreamOptions) => AssistantMessageEventStream,
   cacheRetention?: ModelsSimpleStreamOptions["cacheRetention"],
+  onFetch?: () => void,
 ): AssistantMessageEventStream {
   const watchdog = modelStreamIdleWatchdog(options?.signal);
   try {
-    const request = modelRequestFetch(options?.fetch, modelStreamIdleTimeoutMs(), watchdog.signal);
+    const request = modelRequestFetch(
+      options?.fetch,
+      modelStreamIdleTimeoutMs(),
+      watchdog.signal,
+      onFetch,
+    );
     const preparedOptions = reliableStreamOptions(
       model,
       {

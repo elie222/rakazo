@@ -113,11 +113,11 @@ const options = bot([
     kind: "ask",
     text: "Hi there! I'm Chief. What do you want me to help with?",
     status: "pending",
+    multiple: true,
     actions: [
       { id: "lead", label: "Lead and coordinate my team's work" },
       { id: "research", label: "Research and summarize information" },
       { id: "plan", label: "Plan and track projects" },
-      { id: "other", label: "Something else (I'll type it)" },
     ],
   },
 ]);

@@ -3,7 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import type { AdapterContext, ComputerRef, JobPublisher, PortableFile } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerRef,
+  JobPublisher,
+  PortableFile,
+  SandboxStopOptions,
+} from "@rakazo/adapter-kit";
 import {
   SandboxDamagedError,
   SandboxRateLimitError,
@@ -56,7 +62,7 @@ class FailingSandbox extends FakeSandboxProvider {
   override async stop(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxStopOptions,
   ): Promise<void> {
     this.stopped(options);
     if (this.stopError) throw this.stopError;
@@ -360,7 +366,7 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await stop()).toBe(outcome.status);
 
     expect(sandbox.exported).not.toHaveBeenCalled();
-    expect(sandbox.stopped).toHaveBeenCalledOnce();
+    expect(sandbox.stopped).toHaveBeenCalledExactlyOnceWith({ keepUnsaved: true });
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: outcome.state,
     });

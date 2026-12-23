@@ -5,6 +5,7 @@ import {
   inboundRoutineBlock,
   inboundRoutinePrompts,
   jsonEventField,
+  routinesMatchingSubscription,
   routinesStartedBy,
 } from "./inbound-routine.js";
 
@@ -140,5 +141,28 @@ describe("jsonEventField", () => {
     expect(jsonEventField(body, "none")).toBeUndefined();
     expect(jsonEventField(body, "data.object.currency")).toBeUndefined();
     expect(jsonEventField(body, "data.object.status.length")).toBeUndefined();
+  });
+});
+
+describe("routinesMatchingSubscription", () => {
+  it("matches by kind while preserving whole-value matching for source fields", () => {
+    const routines = [
+      {
+        id: "whole",
+        subscriptions: [{ kind: "chat" as const, provider: "slack", where: { from: ["bob"] } }],
+      },
+      {
+        id: "match",
+        subscriptions: [{ kind: "chat" as const, provider: "slack", where: { from: ["bobby"] } }],
+      },
+      { id: "other", subscriptions: [{ kind: "webhook" as const }] },
+    ];
+    const matched = routinesMatchingSubscription(
+      routines,
+      "chat",
+      { text: "hello", field: (name) => (name === "from" ? "bobby" : undefined) },
+      5,
+    );
+    expect(matched.map((r) => r.id)).toEqual(["match"]);
   });
 });

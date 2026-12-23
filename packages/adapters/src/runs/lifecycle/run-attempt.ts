@@ -10,8 +10,8 @@ import {
   createPendingSteeringRun,
   databaseOutage,
   RunHistoryWriteError,
-  readRunTimingFields,
   retryWhileDatabaseUnavailable,
+  runTimingFields,
   settleReleasedTakeoverCards,
   spacePaused,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -42,6 +42,7 @@ import type { resolveConnectedRunModel } from "../turn/run-model.js";
 import type { TakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { takeoverContinuePlan } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
+import { passCancelledChatTurn } from "./chat-wait.js";
 import { claimRun, finishRunAttempt, renewRunLease, requeueComputerRun } from "./run-lifecycle.js";
 
 const RUN_HEARTBEAT_MS = 60_000;
@@ -69,6 +70,7 @@ export async function findContinuableRun(
   const run = await deps.prisma.run.findUnique({
     where: { id: runId },
     include: {
+      sourceMessage: { select: { createdAt: true } },
       routine: {
         select: { name: true, inChat: true, rememberItems: true, computerPromptHash: true },
       },
@@ -90,18 +92,50 @@ export async function findContinuableRun(
     // worker's run-scoped state for it may end now; until a next touch, the
     // connector's own idle bound holds it.
     endRunConnectorState(runId);
+    if (run.status === "cancelled") await passCancelledChatTurn(deps, run);
     return;
   }
+  // Prove all three admission conditions in one tenant-scoped statement.
+  // A miss still needs the individual checks and the cancellation locks below.
+  if (run.trigger === "user" && run.status === "queued" && run.leaseFence === 0) {
+    const eligible = await deps.prisma.spaceMember.findUnique({
+      where: {
+        spaceId_userId: { spaceId: run.spaceId, userId: run.userId },
+        space: { pausedAt: null },
+        member: { user: { deactivatedAt: null } },
+      },
+      select: { id: true },
+    });
+    if (eligible) return run;
+  }
+  const membership = () =>
+    deps.prisma.spaceMember.findUnique({
+      where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
+      select: { id: true },
+    });
+  const [deactivated, paused, member] = await Promise.all([
+    accountDeactivated(deps.prisma, run.userId),
+    spacePaused(deps.prisma, run.spaceId),
+    membership(),
+  ]);
   // Every way work reaches a bot ends here, so a deactivated account's run stops before it starts.
-  if (await accountDeactivated(deps.prisma, run.userId)) {
+  if (deactivated) {
     // Nothing cancelled: the owner is back (or the run already ended), so carry on.
-    if (await cancelDeactivatedAccountRuns(deps.prisma, deps.events, run.userId, runId)) return;
+    if (await cancelDeactivatedAccountRuns(deps.prisma, deps.events, run.userId, runId)) {
+      await passCancelledChatTurn(deps, run);
+      return;
+    }
   }
   // A run that slipped in as its Space was paused stops instead of starting.
-  if (await spacePaused(deps.prisma, run.spaceId)) {
+  if (deactivated ? await spacePaused(deps.prisma, run.spaceId) : paused) {
     if (await cancelPausedSpaceRuns(deps.prisma, deps.events, run.spaceId, runId)) return;
   }
-  if (await cancelRunOfFormerMember(deps, run)) return;
+  // Recheck after racing a reactivation or unpause.
+  if (!(deactivated || paused ? await membership() : member)) {
+    await cancelRunOfFormerMember(deps, run);
+    await passCancelledChatTurn(deps, run);
+    return;
+  }
   return run;
 }
 
@@ -167,10 +201,19 @@ async function startClaimedAttempt(
   { run, runId, workerId, fence, current, takeover }: ClaimedRun,
 ) {
   const { resumeCheckpoint, heldForTakeover, takeoverResume } = takeover;
-  await deps.events.publishSpaceChange?.(run.spaceId, "runs");
-  const leaseTarget = await runComputerTarget(deps.prisma, run);
   // Only takeover resumes need the computer before model work starts.
   const needsComputerNow = heldForTakeover || Boolean(takeoverResume);
+  const [leaseTarget] = await Promise.all([
+    needsComputerNow
+      ? runComputerTarget(deps.prisma, run)
+      : deps.prisma.bot
+          .findUniqueOrThrow({
+            where: { id: run.botId },
+            select: { computerSwitching: true },
+          })
+          .then(({ computerSwitching }) => ({ computerSwitching, computerId: null, scope: null })),
+    deps.events.publishSpaceChange?.(run.spaceId, "runs"),
+  ]);
   if (!leaseTarget.computerId && needsComputerNow) throw new Error("Bot has no computer");
   if (leaseTarget.computerSwitching) {
     await requeueComputerRun(deps, runId, workerId, fence, resumeCheckpoint, heldForTakeover);
@@ -274,7 +317,7 @@ async function startClaimedAttempt(
       return;
     }
     getLogger().info("run.execution_started", {
-      ...(await readRunTimingFields(deps.prisma, runId)),
+      ...(run.createdAt ? runTimingFields({ ...run, startedAt: executionStartedAt }) : {}),
     });
     attempt = await deps.prisma.attempt.create({
       data: { runId, fence, status: "running" },
@@ -486,12 +529,7 @@ async function cancelRunOfFormerMember(
     threadId: string;
     botId: string;
   },
-): Promise<boolean> {
-  const member = await deps.prisma.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
-    select: { id: true },
-  });
-  if (member) return false;
+): Promise<void> {
   const cancelled = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
     const current = await tx.run.findUnique({
@@ -519,8 +557,7 @@ async function cancelRunOfFormerMember(
     const continuationId = await createPendingSteeringRun(tx, run);
     return { seq: event.seq, continuationId };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (!cancelled) return true;
+  if (!cancelled) return;
   await deps.events.notify(run.threadId, cancelled.seq);
   if (cancelled.continuationId) await wakeRun(deps.jobs, cancelled.continuationId);
-  return true;
 }
