@@ -201,13 +201,13 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(FakeNotification.shown[0]?.options.silent).toBe(true);
   });
 
-  it("plays only desktop attention alerts after the preference changes", async () => {
+  it("plays desktop alerts for all kinds when notification sounds are enabled", async () => {
     vi.stubGlobal("rakazoDesktop", {});
     await open({ botId: "bot-a" });
     await open({ botId: "bot-a", notificationSounds: true });
     await send({ kind: "completion" });
     await send({ kind: "takeover" });
-    expect(FakeNotification.shown.map(({ options }) => options.silent)).toEqual([true, false]);
+    expect(FakeNotification.shown.map(({ options }) => options.silent)).toEqual([false, false]);
     expect(streams).toHaveLength(1);
   });
 
