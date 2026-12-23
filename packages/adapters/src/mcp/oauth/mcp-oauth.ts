@@ -49,6 +49,7 @@ import {
   inspectOAuthRequirements,
   oauthFetch,
   startRemoteAuthorization,
+  tokenRequestHeaders,
   withoutRequestCredentials,
 } from "./mcp-oauth-network.js";
 import type { ProviderOptions } from "./mcp-oauth-provider.js";
@@ -547,9 +548,11 @@ export class McpOAuthBroker {
     const networkFetch = oauthFetch(
       pending.endpoint,
       this.network,
-      // Only for redacting errors: the exchange sends the client secret, but none of
-      // the server's static headers.
-      { oauth: { clientInformation: pending.provider.clientInformation() } },
+      // Static headers only reach the server's own origin.
+      {
+        ...(current.endpoint ? { headers: tokenRequestHeaders(stored.material.headers) } : {}),
+        oauth: { clientInformation: pending.provider.clientInformation() },
+      },
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
     );
@@ -712,6 +715,7 @@ export class McpOAuthBroker {
                     context,
                     held,
                     options.onPersisted,
+                    endpoint ? tokenRequestHeaders(loaded.material.headers) : undefined,
                   ),
                 ),
             }
@@ -737,13 +741,14 @@ export class McpOAuthBroker {
     context: ActorRef,
     held: string,
     onPersisted?: ProviderOptions["onPersisted"],
+    headers?: Record<string, string>,
   ): Promise<TokenGrant> {
     // Resolve the network and the defaults before taking a connection for the lock.
     const defaultClients = await this.defaultClients.load();
     const network = oauthFetch(
       target,
       this.network,
-      {},
+      { headers },
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
     );

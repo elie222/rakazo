@@ -245,6 +245,19 @@ export async function startRemoteAuthorization(
 }
 
 /** A stdio server's static env is never sent anywhere; only its secrets matter for redaction. */
+/**
+ * A server's static headers for its token endpoint, which an access proxy in front of the server
+ * checks too. Authorization stays out: the token request carries the client's own.
+ */
+export function tokenRequestHeaders(
+  headers: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (!headers) return undefined;
+  return Object.fromEntries(
+    Object.entries(headers).filter(([name]) => name.toLowerCase() !== "authorization"),
+  );
+}
+
 export function withoutRequestCredentials(material: OAuthMaterial): OAuthMaterial {
   const { secret: _secret, headers: _headers, ...rest } = material;
   return rest;
