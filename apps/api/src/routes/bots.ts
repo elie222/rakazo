@@ -47,6 +47,7 @@ import {
   disabledBuiltinToolSet,
   noneSkipped,
   resolveBotAvatarSet,
+  storedDisabledBuiltinTools,
   VaultPolicy,
   vaultImportLogin,
   vaultImportOrigin,
@@ -471,6 +472,17 @@ export function botsRoutes(ctx: RouterContext) {
           thinkingLevel: thinkingLevel as UpdateBotInput["thinkingLevel"],
           conversationMode: modeChange ? input.conversationMode : undefined,
         });
+        if (data.disabledBuiltinTools !== undefined && expectedTools) {
+          const preserved = existing.disabledBuiltinTools.filter(
+            (tool) => !disabledBuiltinToolSet([tool]).size && !expectedTools.includes(tool),
+          );
+          if (preserved.length) {
+            data.disabledBuiltinTools = storedDisabledBuiltinTools([
+              ...data.disabledBuiltinTools,
+              ...preserved,
+            ]);
+          }
+        }
         const expectedModel = expectedModelFor(
           existing,
           Boolean(modelPatch) || thinkingLevel !== undefined,
