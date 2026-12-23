@@ -251,7 +251,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const runtimeEnv: RunRuntimeEnv = { ...env, inboundEmailDomain: env.inboundEmail?.domain };
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
-  const { store, billingProvider } = billingProviders(env, billingOverride);
+  const { stores, billingProvider } = billingProviders(env, billingOverride);
   // Graphile holds one LISTEN connection for the lifetime of the billing worker.
   const seatUrl = env.realtimeDatabaseUrl === env.databaseUrl ? undefined : env.realtimeDatabaseUrl;
   const seatListener = billingProvider && !seatUrl ? 1 : 0;
@@ -363,7 +363,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         prisma,
         provider: billingProvider,
         experiments,
-        ...(store && { store }),
+        stores,
         seatBackups: Boolean(seatPool),
         sandbox,
         mediaGeneration,
@@ -661,7 +661,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       providerId: meetingProvider.describe().id,
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
-  const pluginMarketplace = createPluginMarketplace(pluginMarketplaceRead);
+  const pluginMarketplace = createPluginMarketplace(
+    pluginMarketplaceRead,
+    env.pluginRegistriesEnabled === false ? [] : undefined,
+  );
   const routerDeps: RouterDeps = {
     realtime,
     phoneCalls: phoneCalls.service,
@@ -878,7 +881,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     mountBillingRoutes(app, {
       billing,
       provider: billingProvider,
-      ...(store && { store: { provider: store, sync: billing.syncStorePurchase } }),
+      stores,
       webOrigin: env.webOrigin,
       authenticate: sessionActor,
     });
