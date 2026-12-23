@@ -108,6 +108,18 @@ describe("desktop deep-link events", () => {
     expect(win.webContents.loadURL).not.toHaveBeenCalled();
   });
 
+  it("reopens a closed window on checkout return without racing startup or an existing open", () => {
+    const events = listen();
+    events.openUrl("rakazo://billing");
+    expect(events.reopen).not.toHaveBeenCalled();
+    events.finishStartup();
+    events.openUrl("rakazo://billing");
+    expect(events.reopen).toHaveBeenCalledOnce();
+    events.isOpening.mockReturnValue(true);
+    events.openUrl("rakazo://billing/");
+    expect(events.reopen).toHaveBeenCalledOnce();
+  });
+
   it("opens a page only in the server window it belongs to", () => {
     const events = listen();
     events.finishStartup();
