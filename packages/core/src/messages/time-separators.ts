@@ -14,6 +14,18 @@ export function needsTimeSeparator(current: string | Date, previous?: string | D
   );
 }
 
+/** Formats the viewer's local clock time (e.g. "2:20 PM" or "14:20") for a message timestamp. */
+export function formatMessageTime(createdAt: string | Date, locale: string): string {
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) return "";
+  const fallback = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  try {
+    return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(date);
+  } catch {
+    return fallback;
+  }
+}
+
 export function formatTimeSeparator(
   createdAt: string | Date,
   locale: string,
@@ -32,7 +44,7 @@ export function formatTimeSeparator(
       return fallback;
     }
   };
-  const time = format({ hour: "numeric", minute: "2-digit" }, timeFallback);
+  const time = formatMessageTime(date, locale);
   if (daysAgo === 0 || daysAgo === 1) {
     return `${daysAgo === 0 ? labels.today : labels.yesterday} ${time}`;
   }

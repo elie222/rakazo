@@ -16,7 +16,7 @@ import {
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
 import { memo, useMemo, useState } from "react";
-import type { PressableProps, TextProps } from "react-native";
+import type { TextProps } from "react-native";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
@@ -256,7 +256,6 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   peerExchange,
   onOpenPeerChat,
   actionProps,
-  attachmentSwipe,
   surfaceGestures = false,
   userBubble,
   quoteLines,
@@ -292,7 +291,6 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   peerExchange?: PeerExchange;
   onOpenPeerChat: (peer: { peerBotId: string; peerBotName: string }) => void;
   actionProps: MessageActionProps;
-  attachmentSwipe?: Pick<PressableProps, "onPressIn" | "onMoveShouldSetResponderCapture">;
   surfaceGestures?: boolean;
   userBubble?: UserBubble;
   quoteLines?: ReactNode;
@@ -661,7 +659,6 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         (block) => block.kind === "text" || block.kind === "point_source",
       ),
     });
-    const attachmentActions = { ...actionProps, onPressIn: attachmentSwipe?.onPressIn };
     const hasInlineImages = attachments.some(
       (group) => group.kind === "pictures" || isInlineImageBlock(group.attachment),
     );
@@ -674,10 +671,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       gap: 8,
     } as const;
     return (
-      <View
-        onMoveShouldSetResponderCapture={attachmentSwipe?.onMoveShouldSetResponderCapture}
-        style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
-      >
+      <View style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}>
         {speakerLabel || caption || quoteLines ? (
           <View style={hasInlineImages ? bubbleStyle : undefined}>
             {speakerLabel}
@@ -701,7 +695,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
               threadTarget={artifactTarget}
               images={group.pictures}
               onOpen={onPreviewImage}
-              actionProps={attachmentActions}
+              actionProps={actionProps}
               maxWidth={imageStackMaxWidth}
             />
           ) : (
@@ -719,7 +713,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     name={group.attachment.name ?? t`Image`}
                     mimeType={group.attachment.mimeType ?? "image/png"}
                     labelColor={outgoing ? tokens.chatUserForeground : tokens.foreground}
-                    pressableProps={attachmentActions}
+                    pressableProps={actionProps}
                     onOpen={() =>
                       onPreviewImage({
                         artifactId: group.attachment.artifactId!,
@@ -730,7 +724,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   />
                 ) : (
                   <Pressable
-                    {...attachmentActions}
+                    {...actionProps}
                     onPress={() =>
                       group.attachment.artifactId
                         ? void openMobileArtifact(
@@ -765,7 +759,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
               ) : group.attachment.artifactId &&
                 isAttachmentAudioMimeType(group.attachment.mimeType ?? "") ? (
                 <AudioAttachment
-                  pressableProps={attachmentActions}
+                  pressableProps={actionProps}
                   target={artifactTarget}
                   artifactId={group.attachment.artifactId}
                   name={group.attachment.name ?? t`File`}
@@ -778,7 +772,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   target={artifactTarget}
                   color={outgoing ? tokens.chatUserForeground : tokens.foreground}
                   secondaryColor={outgoing ? tokens.chatUserForeground : tokens.mutedForeground}
-                  pressableProps={attachmentActions}
+                  pressableProps={actionProps}
                   onPreviewFile={onPreviewFile}
                 />
               )}

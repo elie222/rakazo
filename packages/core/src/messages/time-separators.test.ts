@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatTimeSeparator, needsTimeSeparator, timeSeparatorIds } from "./time-separators.js";
+import {
+  formatMessageTime,
+  formatTimeSeparator,
+  needsTimeSeparator,
+  timeSeparatorIds,
+} from "./time-separators.js";
 
 const labels = { today: "Today", yesterday: "Yesterday" };
 afterEach(() => {
@@ -67,5 +72,10 @@ describe("time separators in the viewer's local calendar", () => {
     expect([...timeSeparatorIds(messages)]).toEqual(["0", "2", "3"]);
     expect(needsTimeSeparator("invalid")).toBe(false);
     expect(formatTimeSeparator("invalid", "en-US", labels)).toBe("");
+  });
+  it("formats standalone message clock times with invalid and locale fallbacks", () => {
+    expect(formatMessageTime(at(8, 14, 20), "en-US")).toBe("2:20 PM");
+    expect(formatMessageTime(at(8, 9, 5), "invalid_locale")).toBe("09:05");
+    expect(formatMessageTime("invalid", "en-US")).toBe("");
   });
 });
