@@ -721,7 +721,7 @@ export async function selectRunTools(
           orderBy: { createdAt: "asc" },
           take: BOT_DIRECTORY_LIMIT,
         }),
-    // Another group the bot belongs to, which post_to_group can post into.
+    // Another group the bot belongs to, which message_group can post into.
     deps.prisma.chatGroup.findMany({
       where: {
         spaceId: run.spaceId,
@@ -781,7 +781,7 @@ export async function selectRunTools(
       voiceCall,
       // Every member already got a message that names nobody, so a handoff only repeats it.
       disabledBuiltinTools: groupReplyOptional
-        ? [...(bot.disabledBuiltinTools ?? []), "handoff_to_bot"]
+        ? [...(bot.disabledBuiltinTools ?? []), "message_group"]
         : bot.disabledBuiltinTools,
       fleetManagement: bot.fleetManagement,
       createBotsAllowed,
@@ -877,7 +877,7 @@ export async function selectRunTools(
     run.trigger === "created"
       ? strategicBuiltins
       : [...strategicBuiltins, ...strategicConnectorTools];
-  // Reasons come from the bot's own settings, not the handoff_to_bot entry added above.
+  // Reasons come from the bot's own settings, not the message_group entry added above.
   const unavailableToolReasons = unavailableBuiltinToolReasons(
     {
       groupId: conversationThread.groupId,

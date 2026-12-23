@@ -439,53 +439,37 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
-    name: "handoff_to_bot",
+    name: "message_group",
     description:
-      "Transfer a genuinely distinct next stage to another current group member, or return a completed stage to the member that handed it to you when that member is coordinating the work. In a group, stay in that group. Outside a group, supply group_id from your groups list to coordinate there. Appends a visible handoff and starts that bot asynchronously. Never hand back unfinished work; otherwise post results in the shared thread.",
+      "Post a message in a group. Omit bot_id to post without waking anyone; pass bot_id (or confirm_name) to hand off a distinct next stage and wake that member asynchronously. In a group, omit group_id to stay in it; outside a group, pass group_id or group_name. Never hand back unfinished work.",
     inputSchema: {
       type: "object",
       properties: {
         group_id: {
           type: "string",
           description:
-            "Explicit destination from your groups list; required outside a group, omitted in a group.",
+            "Group id from your groups list; omit inside the current group, required outside unless group_name is given.",
         },
-        bot_id: { type: "string", description: "Target member bot id." },
+        group_name: { type: "string", description: "Exact group name, if no group_id." },
+        bot_id: {
+          type: "string",
+          description: "Optional member bot id to hand off to and wake asynchronously.",
+        },
         confirm_name: {
           type: "string",
-          description: "Exact name of the target member when bot_id is omitted.",
+          description: "Optional exact name of the member to hand off to when bot_id is omitted.",
         },
         message: {
           type: "string",
           description:
-            "What the receiving bot should do next. Send code, logs or other long content as files instead.",
+            "Message or next stage instructions. Send code, logs or other long content as files instead.",
         },
         files: {
           type: "array",
           items: { type: "string" },
           maxItems: ATTACHMENT_MAX_COUNT,
           description:
-            "Paths of files or folders on your computer to send with it. A bot on your computer reads them in place; one with its own computer gets copies, so zip a folder for it. Never paste file contents into message.",
-        },
-      },
-      required: ["message"],
-    },
-  },
-  {
-    name: "post_to_group",
-    description:
-      "Post a message as yourself in one of your groups. Wakes no member; use handoff_to_bot for that.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        group_id: { type: "string", description: "Group id from your groups list." },
-        group_name: { type: "string", description: "Exact group name, if no group_id." },
-        message: { type: "string", description: "Send code, logs and long content as files." },
-        files: {
-          type: "array",
-          items: { type: "string" },
-          maxItems: ATTACHMENT_MAX_COUNT,
-          description: "Paths on your computer to attach, never their contents. Zip folders.",
+            "Paths on your computer to attach, never their contents. A bot on your computer reads them in place; one with its own computer gets copies, so zip folders.",
         },
       },
       required: ["message"],

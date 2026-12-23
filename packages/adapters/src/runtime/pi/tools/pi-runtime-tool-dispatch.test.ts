@@ -1317,7 +1317,7 @@ describe("Pi connector tool dispatch", () => {
     };
 
     const reason =
-      "message_bot is not available in group threads. Use handoff_to_bot with the group_id and the member's bot_id instead.";
+      "message_bot is not available in group threads. Use message_group with the member's bot_id instead.";
     const withReason = runWithUnavailable({ message_bot: reason });
     await expect(withReason.run()).rejects.toThrow(reason);
     expect(withReason.executeTool).not.toHaveBeenCalled();
