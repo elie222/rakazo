@@ -1,8 +1,8 @@
 import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
-import { deadlineSignal, withAbort } from "@rakazo/core";
+import { deadlineSignal, pollUntil, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { sleepComputerIfIdle } from "./computer-idle.js";
+import { ABANDONED_SUSPEND_CLAIM_MS, sleepComputerIfIdle } from "./computer-idle.js";
 import { sandboxKindsWhere } from "./sandbox/sandbox-kind-capabilities.js";
 
 /**
@@ -28,7 +28,7 @@ export async function stopRunningComputers(
 ): Promise<void> {
   const computers = await deps.prisma.computer.findMany({
     where: {
-      // A suspend claim abandoned by an earlier process may still have its computer up.
+      // An idle save already under way, or one an earlier process left with its computer up.
       state: { in: ["running", "suspending"] },
       providerRef: { not: null },
       maintenanceId: null,
@@ -37,8 +37,24 @@ export async function stopRunningComputers(
     select: { id: true },
   });
   const deadline = deadlineSignal(timeoutMs);
+  const saveAndStop = async (id: string) => {
+    // A second save must not start beside one under way, which stops the computer itself.
+    await pollUntil(
+      async () =>
+        !(await deps.prisma.computer.findFirst({
+          where: {
+            id,
+            state: "suspending",
+            updatedAt: { gt: new Date(Date.now() - ABANDONED_SUSPEND_CLAIM_MS) },
+          },
+          select: { id: true },
+        })),
+      { intervalMs: 250, timeoutMs, signal: deadline, waitingFor: "the save under way" },
+    );
+    await sleepComputerIfIdle(deps, id, "shutdown");
+  };
   const stops = computers.map(({ id }) =>
-    bestEffort(`save and stop computer ${id}`, sleepComputerIfIdle(deps, id, "shutdown")),
+    bestEffort(`save and stop computer ${id}`, saveAndStop(id)),
   );
   await bestEffort("stop running computers", withAbort(Promise.all(stops), deadline), deadline);
   if (deadline.aborted) getLogger().warn("computer.shutdown_timed_out", { timeoutMs });

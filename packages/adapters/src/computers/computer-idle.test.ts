@@ -1236,6 +1236,35 @@ describe("sandbox idle", () => {
     expect(harness.sandbox.stop).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["stops the computer", "suspended", 0],
+    ["gives the computer back", "running", 1],
+  ] as const)(
+    "on shutdown waits for a save already under way that %s",
+    async (_outcome, state, stops) => {
+      const harness = idleHarness();
+      harness.computer.state = "suspending";
+      const looks = [{ id: harness.computer.id }, { id: harness.computer.id }];
+      const findFirst = harness.prisma.computer.findFirst.getMockImplementation()!;
+      harness.prisma.computer.findFirst.mockImplementation(async (args?: unknown) => {
+        const where = (args as { where: { state?: string } }).where;
+        if (where.state !== "suspending") return findFirst();
+        expect(harness.home.commit).not.toHaveBeenCalled();
+        const saving = looks.pop();
+        if (!saving) harness.computer.state = state;
+        return saving as never;
+      });
+      Object.assign(harness.prisma.computer, {
+        findMany: vi.fn(async () => [{ id: harness.computer.id }]),
+      });
+
+      await stopRunningComputers(harness.deps, 5_000);
+
+      expect(harness.sandbox.stop).toHaveBeenCalledTimes(stops);
+      expect(harness.computer.state).toBe("suspended");
+    },
+  );
+
   it("leaves a computer running when its save fails during shutdown", async () => {
     const harness = idleHarness({
       exportError: new WorkspaceSaveFailedError("disk_error"),
