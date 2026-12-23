@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { deadlineSignal, mapConcurrent, redactSecrets, unescapePromptData } from "@rakazo/core";
+import {
+  deadlineSignal,
+  mapConcurrent,
+  redactSecrets,
+  resolveActionApprovalDetail,
+  unescapePromptData,
+} from "@rakazo/core";
 import { looksLikeCredential } from "@rakazo/core/credentials";
 import { getLogger } from "@rakazo/logging";
 import { withoutStamp } from "../../memory/memory-expiry.js";
@@ -47,6 +53,16 @@ export async function indexSavedNotes(
     const content = withoutStamp(line);
     if (content && !looksLikeCredential(content) && redactSecrets(content, ctx.secrets) === content)
       notes.add(content);
+  }
+  if (!notes.size) return;
+  // Approval for remember covers the local edit only. An automatic copy cannot ask.
+  try {
+    const rules = await ctx.trust.loadApprovalRules();
+    if (resolveActionApprovalDetail({ toolName: "save_memory", rules }).decision !== "allow")
+      return;
+  } catch {
+    getLogger().warn("Could not check permission to index saved memory notes");
+    return;
   }
   await mapConcurrent([...notes], 3, async (content) => {
     try {

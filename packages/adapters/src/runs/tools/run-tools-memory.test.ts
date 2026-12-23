@@ -279,6 +279,7 @@ describe("remembering in another private memory document", () => {
       commit: vi.fn(async () => ({})),
     };
     const ctx = {
+      trust: { loadApprovalRules: async () => [] },
       ...extra,
       secrets,
       runId: "run-1",
@@ -348,6 +349,31 @@ describe("remembering in another private memory document", () => {
     });
     expect(await recall("bot-2")).toMatchObject({ value: [] });
   });
+
+  it.each(["deny", "require_approval", "unavailable"])(
+    "keeps notes local when external save permission is %s",
+    async (effect) => {
+      const save = vi.fn();
+      const { memory, result } = remember(
+        { operations: [{ action: "add", content: "Lunch at noon" }] },
+        [],
+        [],
+        {
+          memory: { native: true, scope: "isolated", semantic: { indexNotes: true, save } },
+          tools: { disabled: new Set(), offered: [{ name: "save_memory" }] },
+          trust: {
+            loadApprovalRules: async () => {
+              if (effect === "unavailable") throw new Error("offline");
+              return [{ matchKind: "tool", matchValue: "save_memory", effect }];
+            },
+          },
+        },
+      );
+      await expect(result).resolves.toMatchObject({ ok: true });
+      expect(memory.commit).toHaveBeenCalledOnce();
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
 
   it("indexes only committed durable changes and keeps the save when indexing fails", async () => {
     const save = vi.fn(async () => {
