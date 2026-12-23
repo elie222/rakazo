@@ -1,6 +1,7 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { wakeRun } from "@rakazo/adapters";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import { clearEndedRunState } from "@rakazo/db";
 
 const RUNS_NEEDING_CONTINUE = new Set(["queued", "waiting_takeover"]);
 
@@ -109,4 +110,36 @@ export function sendResult(message: { seq: number }, runs: Array<{ id: string; t
     seq: message.seq,
     runIds: runs.map((run) => run.id),
   };
+}
+
+export async function cancelSupersededQueuedRuns(
+  tx: Prisma.TransactionClient,
+  input: { threadId: string; botIds: string[]; keepRunIds: string[] },
+) {
+  const superseded = await tx.run.findMany({
+    where: {
+      threadId: input.threadId,
+      botId: { in: input.botIds },
+      status: "queued",
+      OR: [{ trigger: "user", sourceMessage: { role: "user" } }, { trigger: "reaction" }],
+      id: { notIn: input.keepRunIds },
+    },
+    select: { id: true },
+  });
+  if (superseded.length === 0) return;
+  // A worker may have claimed one since the read: that run keeps going.
+  const cancelled = await tx.run.updateManyAndReturn({
+    where: { id: { in: superseded.map((run) => run.id) }, status: "queued" },
+    data: { status: "cancelled", completedAt: new Date() },
+    select: { id: true, taskId: true },
+  });
+  if (cancelled.length === 0) return;
+  await clearEndedRunState(
+    tx,
+    cancelled.map((run) => run.id),
+  );
+  await tx.task.updateMany({
+    where: { id: { in: cancelled.map((run) => run.taskId) } },
+    data: { status: "cancelled" },
+  });
 }

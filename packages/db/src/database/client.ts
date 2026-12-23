@@ -15,6 +15,7 @@ import {
   PgSpaceKeyStore,
 } from "../encryption/content-keys.js";
 import { PrismaClient } from "../generated/prisma/client.js";
+import { beginDriverCall } from "./query-timing.js";
 import {
   currentDbContext,
   installDbContext,
@@ -182,9 +183,7 @@ export function createDb(
     new PgSpaceKeyStore(keyPool),
     { encryptWrites },
   );
-  const adapter = options.onQuerySuccess
-    ? withAdapterQuerySuccess(new PrismaPg(pool), options.onQuerySuccess)
-    : new PrismaPg(pool);
+  const adapter = withAdapterQuerySuccess(new PrismaPg(pool), options.onQuerySuccess);
   // A transaction waits for a connection as long as any other query does. Prisma's 2s
   // default failed runs whenever a busy pool took a few seconds to free a connection.
   const client = new PrismaClient({
@@ -211,22 +210,32 @@ type AdapterQueryable = Pick<Awaited<ReturnType<PrismaPg["connect"]>>, "queryRaw
  */
 export function withAdapterQuerySuccess<T extends Pick<PrismaPg, "connect">>(
   factory: T,
-  onQuerySuccess: () => void,
+  onQuerySuccess?: () => void,
 ): T {
   const wrapQueryable = <Q extends AdapterQueryable>(queryable: Q): Q => {
     const queryRaw = queryable.queryRaw.bind(queryable);
     const executeRaw = queryable.executeRaw.bind(queryable);
     queryable.queryRaw = async (query) => {
-      const scoped = currentDbContext() !== undefined;
-      const result = await queryRaw(query);
-      if (scoped) onQuerySuccess();
-      return result;
+      const scoped = onQuerySuccess && currentDbContext() !== undefined;
+      const done = beginDriverCall();
+      try {
+        const result = await queryRaw(query);
+        if (scoped) onQuerySuccess();
+        return result;
+      } finally {
+        done?.();
+      }
     };
     queryable.executeRaw = async (query) => {
-      const scoped = currentDbContext() !== undefined;
-      const result = await executeRaw(query);
-      if (scoped) onQuerySuccess();
-      return result;
+      const scoped = onQuerySuccess && currentDbContext() !== undefined;
+      const done = beginDriverCall();
+      try {
+        const result = await executeRaw(query);
+        if (scoped) onQuerySuccess();
+        return result;
+      } finally {
+        done?.();
+      }
     };
     return queryable;
   };
@@ -234,8 +243,14 @@ export function withAdapterQuerySuccess<T extends Pick<PrismaPg, "connect">>(
   factory.connect = async () => {
     const adapter = wrapQueryable(await connect());
     const startTransaction = adapter.startTransaction.bind(adapter);
-    adapter.startTransaction = async (isolationLevel) =>
-      wrapQueryable(await startTransaction(isolationLevel));
+    adapter.startTransaction = async (isolationLevel) => {
+      const done = beginDriverCall();
+      try {
+        return wrapQueryable(await startTransaction(isolationLevel));
+      } finally {
+        done?.();
+      }
+    };
     return adapter;
   };
   return factory;

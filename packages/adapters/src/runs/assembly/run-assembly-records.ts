@@ -234,6 +234,7 @@ export async function loadRunRecords(
     nonOwnerChat: (isDelegatedRun(run.trigger) && !origin) || messagingChannelRun,
   });
   const [
+    policy,
     sourceMessage,
     { bot, ownerLabs },
     thread,
@@ -252,6 +253,7 @@ export async function loadRunRecords(
     runLoginRedactions,
     runCodeRedactions,
   ] = await Promise.all([
+    readSpacePolicy(deps.prisma, run.spaceId),
     loadRunSourceMessage(hold),
     deps.prisma.bot
       .findUniqueOrThrow({
@@ -435,7 +437,6 @@ export async function loadRunRecords(
     initialBotCommandEnvironment[commandVariableName(credentialProxy.credentialName)]
       ? credentialProxyInstruction(credentialProxy.displayName)
       : undefined;
-  const policy = await readSpacePolicy(deps.prisma, run.spaceId);
   // modelPinned distinguishes the captured choice from an attempt's recorded model. A model the
   // Space locks wins over both, keeping the bot's thinking level unless it was for another model.
   const ownChoice = runModelChoice(run, bot);
@@ -593,12 +594,13 @@ export async function connectRun(
   });
 
   // A question a tool asked in an earlier attempt lost its call with that attempt's process.
-  await bestEffort(
-    "tool questions",
-    expireRunToolQuestions(deps.prisma, { id: runId, spaceId: run.spaceId }, (threadId, seq) =>
-      deps.events.notify(threadId, seq),
-    ),
-  );
+  if (hold.fence !== 1 || hold.current.startedAt != null)
+    await bestEffort(
+      "tool questions",
+      expireRunToolQuestions(deps.prisma, { id: runId, spaceId: run.spaceId }, (threadId, seq) =>
+        deps.events.notify(threadId, seq),
+      ),
+    );
 
   // Neither turn exposes connectors to the model.
   const connector =

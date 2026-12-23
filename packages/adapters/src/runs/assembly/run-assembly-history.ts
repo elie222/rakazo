@@ -365,23 +365,6 @@ export async function loadTurnContext(
     run.sourceMessageId,
   );
   const turnBlocks = currentTurnMessage?.blocks;
-  // A run owns its source message and steering bound to it, including waiting-input
-  // replies. message.runId alone is display linkage: a send during background work
-  // points at that run but waits for its continuation. Read independently of history.
-  const currentRunImageMessages = await loadCurrentRunImageMessages(deps.prisma, {
-    id: runId,
-    threadId: thread.id,
-    botId: run.botId,
-    trigger: run.trigger,
-    sourceMessageId: run.sourceMessageId,
-  });
-  // The content extension decrypts imageHandling after filtering on plain kind.
-  const confirmedRunImages = currentRunImageMessages.flatMap((message) =>
-    storedMessageBlocks(message).filter(
-      (block) => isModelImageBlock(block) && block.imageHandling === "confirm",
-    ),
-  );
-  const currentRunRequiresImageInput = confirmedRunImages.length > 0;
   // The send decided whether the message named this member; one it named nobody for
   // reached every member, and each may end its turn without a reply.
   const groupReplyOptional =
@@ -433,43 +416,70 @@ export async function loadTurnContext(
           ),
         )
       : Promise.resolve(null);
-  const [discovered, currentTurnImages, memoryResult, scratchpadContext, ticketContext, recalled] =
-    await Promise.all([
-      discoveredPromise,
-      parts.timing.measure("images", () => loadCurrentTurnImages(deps, turnBlocks, context)),
-      savedContextHidden
-        ? Promise.resolve({ documents: [] })
-        : parts.timing.measure("memory", () =>
-            loadAgentMemory(deps.memory, bot.id, context, {
-              today: latestEndedDate(deps.now?.() ?? new Date()),
-              memberUserId: parts.records.privateMemberUserId,
-            }),
-          ),
-      savedContextHidden
-        ? Promise.resolve("")
-        : parts.timing.measure("scratchpad", () =>
-            loadAgentScratchpadContext(deps, {
-              userTurnAt:
-                run.trigger === "user" ||
-                (run.trigger === "follow_up" && parts.records.sourceMessage?.role === "user")
-                  ? run.createdAt
-                  : undefined,
-              spaceId: run.spaceId,
-              botId: bot.id,
-              memberUserId: parts.records.privateMemberUserId,
-            }),
-          ),
-      savedContextHidden || !ticketBoardEnabled
-        ? Promise.resolve(undefined)
-        : parts.timing.measure("tickets", () =>
-            loadAgentTicketContext(deps, {
-              spaceId: run.spaceId,
-              text: routinePrompt ?? task.prompt,
-            }),
-          ),
-      recallPromise,
-    ]);
+  const [
+    discovered,
+    currentTurnImages,
+    memoryResult,
+    scratchpadContext,
+    ticketContext,
+    recalled,
+    currentRunImageMessages,
+  ] = await Promise.all([
+    discoveredPromise,
+    parts.timing.measure("images", () => loadCurrentTurnImages(deps, turnBlocks, context)),
+    savedContextHidden
+      ? Promise.resolve({ documents: [] })
+      : parts.timing.measure("memory", () =>
+          loadAgentMemory(deps.memory, bot.id, context, {
+            today: latestEndedDate(deps.now?.() ?? new Date()),
+            memberUserId: parts.records.privateMemberUserId,
+          }),
+        ),
+    savedContextHidden
+      ? Promise.resolve("")
+      : parts.timing.measure("scratchpad", () =>
+          loadAgentScratchpadContext(deps, {
+            userTurnAt:
+              run.trigger === "user" ||
+              (run.trigger === "follow_up" && parts.records.sourceMessage?.role === "user")
+                ? run.createdAt
+                : undefined,
+            spaceId: run.spaceId,
+            botId: bot.id,
+            memberUserId: parts.records.privateMemberUserId,
+          }),
+        ),
+    savedContextHidden || !ticketBoardEnabled
+      ? Promise.resolve(undefined)
+      : parts.timing.measure("tickets", () =>
+          loadAgentTicketContext(deps, {
+            spaceId: run.spaceId,
+            text: routinePrompt ?? task.prompt,
+          }),
+        ),
+    recallPromise,
+    // A run owns its source message and steering bound to it, including waiting-input
+    // replies. message.runId alone is display linkage: a send during background work
+    // points at that run but waits for its continuation. Read independently of history.
+    parts.timing.measure("image_messages", () =>
+      loadCurrentRunImageMessages(deps.prisma, {
+        id: runId,
+        threadId: thread.id,
+        botId: run.botId,
+        trigger: run.trigger,
+        sourceMessageId: run.sourceMessageId,
+      }),
+    ),
+  ]);
   parts.timing.contextJoined();
+  // The content extension decrypts imageHandling after filtering on plain kind.
+  const confirmedRunImages = currentRunImageMessages.flatMap((message) =>
+    storedMessageBlocks(message).filter(
+      (block) => isModelImageBlock(block) && block.imageHandling === "confirm",
+    ),
+  );
+  const currentRunRequiresImageInput = confirmedRunImages.length > 0;
+
   const semanticMemoryEnabled = Boolean(semanticMemory) && !savedContextHidden;
   let recalledMemories: SemanticMemoryResult[] = [];
   let recallSucceeded = false;

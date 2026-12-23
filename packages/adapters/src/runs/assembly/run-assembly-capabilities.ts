@@ -98,11 +98,7 @@ import {
   USER_COMPUTER_SHELL_TOOL,
   userComputerOwner,
 } from "../tools/run-tools-user-computer.js";
-import {
-  modelCreditBillingEnabled,
-  resolvedModelRunFields,
-  runtimeFallbackModel,
-} from "../turn/run-model.js";
+import { resolvedModelRunFields, runtimeFallbackModel } from "../turn/run-model.js";
 import { runModelBackups, startRunModel } from "../turn/run-model-start.js";
 import { RECENT_TURN_IMAGE_TURNS } from "../turn/run-turn-images.js";
 import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
@@ -130,7 +126,7 @@ export async function startTurnModel(
   const { bot, main, modelChoice, modelLocked, lockedTurnError, overrideCredential, settings } =
     parts.records;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
-  const billingEnabled = await modelCreditBillingEnabled(deps);
+  const billingEnabled = deps.billingEnabled ?? settings?.modelCreditsEnabled === true;
   const defaults = {
     settings,
     deployment: runDeployment,
@@ -216,7 +212,7 @@ export async function startTurnModel(
       selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
   );
   const started = await startRunModel(
-    deps,
+    { ...deps, billingEnabled },
     run,
     {
       provider: selectedProvider,

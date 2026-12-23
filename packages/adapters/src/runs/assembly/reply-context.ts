@@ -138,13 +138,22 @@ function parsedToolHistory(stored: string | null | undefined): ToolHistory | und
   }
 }
 
-/** Fetch the explicit target even when it has fallen outside the history window. */
+/** Reuse the history projection when it includes this source and its target. */
 export async function loadReplyContext(
   prisma: PrismaClient,
   threadId: string,
   sourceMessageId: string | null | undefined,
+  history?: readonly ReplyMessage[],
 ): Promise<{ note: string; quotes: ReplyQuote[] } | undefined> {
   if (!sourceMessageId) return undefined;
+  const loaded = history?.find((row) => row.id === sourceMessageId && row.threadId === threadId);
+  if (
+    loaded &&
+    loaded.replyTo !== undefined &&
+    loaded.replyQuotes !== undefined &&
+    loaded.replyQuote !== undefined
+  )
+    return replyContext(loaded, threadId);
   const selection = { id: true, threadId: true, role: true, botId: true, blocks: true } as const;
   const source = await prisma.message.findFirst({
     where: { id: sourceMessageId, threadId },
