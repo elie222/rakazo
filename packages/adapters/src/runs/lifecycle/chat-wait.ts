@@ -109,6 +109,8 @@ function busyRunWhere(
         status: "waiting_input",
         OR: [
           { sourceMessageId: requestId },
+          // A previous stage points to the handoff message, not the original request.
+          { clientNonce: { startsWith: `${GROUP_HANDOFF_NONCE_PREFIX}${requestId}:` } },
           { steeringMessages: { some: { messageId: requestId } } },
         ],
       },

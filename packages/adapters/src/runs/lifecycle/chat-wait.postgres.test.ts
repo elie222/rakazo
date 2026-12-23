@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@rakazo/adapter-kit";
-import { APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX } from "@rakazo/core";
+import { APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX, GROUP_HANDOFF_NONCE_PREFIX } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -440,6 +440,21 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     expect(await claimRun(deps, revision, "worker-3")).toBeDefined();
     expect(await system.run.count({ where })).toBe(1);
     expect(await system.message.count({ where: { threadId, role: "bot" } })).toBe(2);
+  });
+
+  it("waits for a question from an earlier handoff of this request only", async () => {
+    const stage = (request: string, hop: number, status: string) =>
+      createRun({
+        trigger: "follow_up",
+        status,
+        clientNonce: `${GROUP_HANDOFF_NONCE_PREFIX}${request}:${identity.botId}:${hop}`,
+      });
+    await stage("request-other", 1, "waiting_input");
+    const question = await stage("request", 1, "waiting_input");
+    const later = await stage("request", 3, "queued");
+    expect(await claimRun(deps, later, "worker-2")).toBeUndefined();
+    await system.run.update({ where: { id: question.id }, data: { status: "completed" } });
+    expect(await claimRun(deps, later, "worker-2")).toBeDefined();
   });
 
   it.each(["routine", "bot_message", "follow_up"])(
