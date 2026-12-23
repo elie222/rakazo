@@ -543,6 +543,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     hasSharedFiles: z.literal(true).optional(),
     /** True when delivery explicitly left the recipient's chat unread. */
     markUnread: z.literal(true).optional(),
+    /** True when the sender already posted a user-visible message in its own chat during this run. */
+    senderMessagedUser: z.literal(true).optional(),
   }),
 ]);
 export type MessageBlock = z.infer<typeof MessageBlock>;
