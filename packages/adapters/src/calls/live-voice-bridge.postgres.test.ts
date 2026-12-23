@@ -122,7 +122,10 @@ postgres("live voice bridge (PostgreSQL)", () => {
     const { threadId, botId, userId, spaceId } = seeded;
     await fixture(async () => {
       await prisma.run.update({ where: { id: seeded.id }, data: { status: "completed" } });
-      await prisma.user.update({ where: { id: userId }, data: { timezone: "Europe/Warsaw" } });
+      await prisma.user.update({
+        where: { id: userId },
+        data: { timezone: "Europe/Warsaw", name: "Alex" },
+      });
       // A result turn starts only for a person who is still in the space.
       const { organizationId } = await prisma.space.findUniqueOrThrow({ where: { id: spaceId } });
       const owner = { userId, organizationId, role: "owner", createdAt: new Date() };
@@ -449,6 +452,16 @@ postgres("live voice bridge (PostgreSQL)", () => {
     expect(context).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC\+0[12]:00\), in Europe\/Warsaw/);
     expect(context).toContain("pl-PL");
     expect(instructions).not.toContain("Warsaw");
+  });
+
+  it("greets the caller once when playback is ready on a new voice chat", async () => {
+    const { session, client } = await connect({ delegates: true, resume: true });
+    expect(session.instructions).toEqual([]);
+    client.send(JSON.stringify({ type: "playback_ready" }));
+    client.send(JSON.stringify({ type: "playback_ready" }));
+    await vi.waitFor(() => expect(session.instructions).toHaveLength(1));
+    expect(session.instructions[0]).toContain("Alex");
+    expect(session.instructions[0]).toContain("Speak first");
   });
 
   const terrace: BotCall = {
