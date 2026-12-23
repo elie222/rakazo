@@ -20,3 +20,14 @@ it("keeps mentions and links inert inside code, including fenced examples", () =
     { type: "text", code: true, value: "**example** https://example.test" },
   ]);
 });
+
+it("keeps explicit links, email and page chips in formatted prose without linking bare domains", () => {
+  const parts = userMarkdown(
+    "**Read** [Plan](page:p1) (https://example.test/a_(b)) team@example.test www.example.test",
+  );
+  expect(parts?.filter((part) => part.type !== "text")).toEqual([
+    { type: "page", value: "Plan", pageId: "p1" },
+    { type: "link", value: "https://example.test/a_(b)", href: "https://example.test/a_(b)" },
+    { type: "link", value: "team@example.test", href: "mailto:team@example.test" },
+  ]);
+});

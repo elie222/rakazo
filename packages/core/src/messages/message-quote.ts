@@ -8,7 +8,7 @@ import {
 import { toText } from "hast-util-to-text";
 import { toHast } from "mdast-util-to-hast";
 import { isQuestionAskBlock } from "../asks/ask-kind.js";
-import { chatParser, plainTextLinkParts, userMarkdown } from "../user-markdown/user-markdown.js";
+import { chatParser, userMarkdown } from "../user-markdown/user-markdown.js";
 import { blocksToAgentHistoryText } from "./attachments.js";
 import {
   compactReplyExcerpt,
@@ -68,9 +68,11 @@ export function visibleTextFromMarkdown(markdown: string, shortLinks = false): s
 
 // A human message can be selected from the formatted bubble or from Show original.
 export function visibleUserText(source: string): string {
-  return (userMarkdown(source) ?? plainTextLinkParts(source))
-    .map((part) => (part.type === "link" ? linkLabel(part.value, part.href) : part.value))
-    .join("");
+  return (
+    userMarkdown(source, true)
+      ?.map((part) => (part.type === "link" ? linkLabel(part.value, part.href) : part.value))
+      .join("") ?? source
+  );
 }
 
 function normalizeWithOffsets(value: string): NormalizedText {
