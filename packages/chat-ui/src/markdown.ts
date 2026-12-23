@@ -123,9 +123,9 @@ export function linkBotTags(
   text: string,
   tag: (prose: string, link: typeof mentionMarkdown) => string,
 ): string {
-  let tree: ReturnType<typeof mentionParser.parse>;
+  let tree: ReturnType<typeof chatParser.parse>;
   try {
-    tree = mentionParser.parse(text);
+    tree = chatParser.parse(text);
   } catch {
     return text;
   }
