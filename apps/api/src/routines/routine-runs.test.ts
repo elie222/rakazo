@@ -17,10 +17,12 @@ function fixture() {
   const routine = vi.fn().mockResolvedValue({ botId: "bot-1" });
   const runs = vi.fn().mockResolvedValue([]);
   const messages = vi.fn().mockResolvedValue([]);
+  const usage = vi.fn().mockResolvedValue([]);
   const prisma = {
     routine: { findFirst: routine },
     run: { findMany: runs },
     $queryRaw: messages,
+    usageRecord: { groupBy: usage },
   } as unknown as PrismaClient;
   return { prisma, routine, runs, messages };
 }

@@ -12,11 +12,12 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 
 const routines = vi.hoisted(() => ({ history: vi.fn() }));
+const models = vi.hoisted(() => ({ list: vi.fn(), credentials: vi.fn(), media: vi.fn() }));
 const threads = vi.hoisted(() => ({ get: () => new Promise(() => {}) }));
 vi.mock("../../lib/query/rpc", () => ({
-  rpc: { routines, threads },
-  rpcForSpace: () => ({ routines, threads }),
-  createSpaceRpc: () => ({ routines, threads }),
+  rpc: { models, routines, threads },
+  rpcForSpace: () => ({ models, routines, threads }),
+  createSpaceRpc: () => ({ models, routines, threads }),
   selectedSpaceId: () => null,
 }));
 vi.mock("@rakazo/core", async (original) => ({
@@ -338,6 +339,40 @@ it("shows a silent failed run summary with diagnostics behind Details", async ()
     expect(details?.querySelector("summary")?.textContent).toBe("Details");
     expect(details?.querySelector("pre")?.textContent).toBe(error);
     expect(view.container.querySelector("a")).toBeNull();
+  } finally {
+    await view.close();
+  }
+});
+
+it("names each model behind Details with the tokens a completed run used", async () => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
+  models.list.mockResolvedValue([
+    { provider: "openai", id: "gpt-test", label: "GPT Test", providerName: "OpenAI" },
+  ]);
+  models.media.mockResolvedValue({ image: { options: [] }, video: { options: [] } });
+  const usage: RoutineRun["usage"] = [
+    {
+      provider: "openai",
+      model: "gpt-test",
+      inputTokens: 12_345,
+      outputTokens: 678,
+      cachedTokens: null,
+      partial: ["outputTokens"],
+    },
+  ];
+  routines.history.mockResolvedValue(
+    page([
+      { ...run, usage },
+      { ...run, id: "run-2" },
+    ]),
+  );
+  const view = await mounted();
+  try {
+    await view.settled(() => expect(view.container.textContent).toContain("GPT Test"));
+    expect(view.container.querySelectorAll("details")).toHaveLength(1);
+    expect(
+      [...view.container.querySelectorAll("tbody td")].map((cell) => cell.textContent),
+    ).toEqual(["GPT Test", "12,345", "—", "678+"]);
   } finally {
     await view.close();
   }

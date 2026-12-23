@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { UsageBreakdownModelSchema } from "../billing/usage.js";
 import { Id, IsoDate, RunStatus } from "../ids.js";
 
 /** The computer provider refused a request at its own rate limit; the run tells the user to wait. */
@@ -127,6 +128,19 @@ export const RoutineRunSchema = z.object({
   lateSince: IsoDate.nullable(),
   completedAt: IsoDate.nullable(),
   messageId: Id.nullable(),
+  /** Tokens by model, subagents included, for a run the reader's own account paid for. */
+  usage: z
+    .array(
+      UsageBreakdownModelSchema.pick({
+        provider: true,
+        model: true,
+        inputTokens: true,
+        outputTokens: true,
+        cachedTokens: true,
+        partial: true,
+      }),
+    )
+    .optional(),
 });
 export type RoutineRun = z.infer<typeof RoutineRunSchema>;
 

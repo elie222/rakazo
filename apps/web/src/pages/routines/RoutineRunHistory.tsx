@@ -7,12 +7,22 @@ import {
   routineHistoryPage,
   routineRunAt,
 } from "@rakazo/core";
+import { usageFormatters, usageModelKey } from "@rakazo/core/usage-model-labels";
 import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
 import { translateRunError } from "@rakazo/i18n/run-error";
 import { Button, Disclosure, SectionHeading, Spinner } from "@rakazo/ui-web";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@rakazo/ui-web/components/ui/table";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useUsageModelLabels } from "../../lib/billing/use-usage-model-labels";
 import { useSpaceQueries } from "../../lib/query/query";
 import { statusTone } from "../space/ActivityList";
 
@@ -109,6 +119,8 @@ function RunRow({ run }: { run: RoutineRun }) {
       ) : null}
     </>
   );
+  const error = run.status === "failed" ? run.error : null;
+  const usage = run.usage?.length ? run.usage : null;
   const lineClass = "-mx-2 flex items-center gap-3 rounded-md px-2 py-2";
   return (
     <li data-testid="routine-run-row" className="text-body-sm">
@@ -119,14 +131,55 @@ function RunRow({ run }: { run: RoutineRun }) {
       ) : (
         <div className={lineClass}>{line}</div>
       )}
-      {run.status === "failed" && run.error ? (
-        <div className="-mt-1 pb-2 text-destructive">
-          <p>{normalizeRunError(run.error, translateRunError, locale).summary}</p>
-          <Disclosure key={run.error} className="mt-1" summary={t`Details`}>
-            <pre className="mt-2 whitespace-pre-wrap break-words text-label">{run.error}</pre>
+      {error || usage ? (
+        <div className={`-mt-1 pb-2 ${error ? "text-destructive" : ""}`}>
+          {error ? <p>{normalizeRunError(error, translateRunError, locale).summary}</p> : null}
+          <Disclosure key={error} className={error ? "mt-1" : ""} summary={t`Details`}>
+            {error ? (
+              <pre className="mt-2 whitespace-pre-wrap break-words text-label">{error}</pre>
+            ) : null}
+            {usage ? <RunUsage usage={usage} /> : null}
           </Disclosure>
         </div>
       ) : null}
     </li>
+  );
+}
+
+function RunUsage({ usage }: { usage: NonNullable<RoutineRun["usage"]> }) {
+  const { i18n } = useLingui();
+  const { byKey } = useUsageModelLabels(usage);
+  const { figure } = usageFormatters(i18n.locale, "day");
+  return (
+    <Table className="mt-1 text-label text-muted-foreground">
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
+          <TableHead className="text-muted-foreground">
+            <Trans>Model</Trans>
+          </TableHead>
+          <TableHead className="text-right text-muted-foreground">
+            <Trans>Input</Trans>
+          </TableHead>
+          <TableHead className="text-right text-muted-foreground">
+            <Trans>Cached</Trans>
+          </TableHead>
+          <TableHead className="text-right text-muted-foreground">
+            <Trans>Output</Trans>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {usage.map((row) => (
+          <TableRow key={usageModelKey(row)} className="hover:bg-transparent">
+            <TableCell className="whitespace-normal text-foreground">
+              {byKey.get(usageModelKey(row))?.label}
+            </TableCell>
+            <TableCell className="text-right tabular-nums">{figure(row, "inputTokens")}</TableCell>
+            <TableCell className="text-right tabular-nums">{figure(row, "cachedTokens")}</TableCell>
+            <TableCell className="text-right tabular-nums">{figure(row, "outputTokens")}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
