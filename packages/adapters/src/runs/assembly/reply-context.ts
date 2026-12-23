@@ -1,5 +1,6 @@
 import type { MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
 import { ToolHistorySchema, truncateReplyQuote } from "@rakazo/contracts";
+import type { AgentHistorySegment } from "@rakazo/core";
 import {
   blocksToAgentHistorySegments,
   blocksToAgentHistoryText,
@@ -104,7 +105,11 @@ export function messageToAgentHistoryText(message: ReplyMessage): string {
 }
 
 /** Derive all replay fields from the same quote lookup and validated tool history. */
-export function messageReplay(message: ReplyMessage & { toolHistory?: string | null }) {
+export function messageReplay(message: ReplyMessage & { toolHistory?: string | null }): {
+  text: string;
+  transcript: string | undefined;
+  segments: AgentHistorySegment[] | undefined;
+} {
   const context = replyContext(message, message.threadId);
   const blocks = ownBlocks(message, context?.quotes);
   const history = parsedToolHistory(message.toolHistory);
