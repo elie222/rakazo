@@ -1224,7 +1224,7 @@ msgstr "مساحة واحدة"
 msgid "1 unread"
 msgstr "1 غير مقروءة"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 msgid "2. Get a sign-in code"
 msgstr "2. احصل على رمز تسجيل الدخول"
 
@@ -2889,6 +2889,10 @@ msgstr "العودة إلى القائمة"
 msgid "Back to meetings"
 msgstr "العودة إلى الاجتماعات"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Back to plans"
+msgstr "العودة إلى الخطط"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
@@ -3901,6 +3905,18 @@ msgstr "جارٍ التحقق…"
 #: apps/web/src/pages/shell/chat/chat-cart-sheet.tsx
 msgid "Checkout"
 msgstr "إتمام الشراء"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout canceled"
+msgstr "أُلغيت عملية الدفع"
+
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
+msgid "Checkout complete"
+msgstr "اكتملت عملية الدفع"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Checkout link"
+msgstr "رابط الدفع"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Choose"
@@ -4952,6 +4968,7 @@ msgstr "تُرسَل المحادثات والأسماء والذكريات وع
 #: apps/web/src/components/spaces/InviteDialog.tsx
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/auth/Paywall.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
@@ -5002,6 +5019,10 @@ msgstr "نسخ {label}"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Copy {name}"
 msgstr "نسخ {name}"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Copy checkout link"
+msgstr "نسخ رابط الدفع"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
@@ -5686,6 +5707,7 @@ msgid "Could not load"
 msgstr "تعذّر التحميل"
 
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 msgid "Could not load access"
 msgstr "تعذّر تحميل صلاحيات الوصول"
 
@@ -6099,6 +6121,7 @@ msgstr "تعذّر الوصول إلى ذلك الخادم"
 
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/lib/api/user-error.ts
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -6942,6 +6965,10 @@ msgstr "تعذّر فتح {app}. أرسل الرمز يدويًا."
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Couldn’t open System Settings."
 msgstr "تعذّر فتح إعدادات النظام."
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Couldn’t open your browser"
+msgstr "تعذّر فتح المتصفح"
 
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
@@ -7973,6 +8000,7 @@ msgstr "جارٍ قطع الاتصال…"
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/thread-error-notice.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
@@ -7989,6 +8017,10 @@ msgstr "تجاهل"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Dismiss error"
 msgstr "تجاهل الخطأ"
+
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Dismiss notice"
+msgstr "إغلاق الإشعار"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
@@ -8415,10 +8447,25 @@ msgstr "ينتهي في {date}"
 msgid "Ends {day}"
 msgstr "ينتهي في {day}"
 
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends in {days} days"
+msgstr "ينتهي خلال {days} أيام"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Ends in {reset}"
 msgstr "ينتهي خلال {reset}"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends today"
+msgstr "ينتهي اليوم"
+
+#: apps/mobile/components/models/model-providers.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+msgid "Ends tomorrow"
+msgstr "ينتهي غدًا"
 
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 msgid "Enjoying Rakazo?"
@@ -8934,6 +8981,10 @@ msgstr "البحث في المحادثة"
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Finding…"
 msgstr "جارٍ البحث…"
+
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Finish checkout in your browser"
+msgstr "أكمل الدفع في متصفحك"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
@@ -10619,6 +10670,7 @@ msgstr "جارٍ تحميل مزوّدي الصوت…"
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/sign-in.tsx
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
 #: apps/mobile/lib/billing/access-gate.tsx
@@ -11926,6 +11978,10 @@ msgstr "لا توجد بوتات مطابقة"
 msgid "No chat app connected"
 msgstr "لا يوجد تطبيق محادثة متصل"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "No chats"
+msgstr "لا توجد محادثات"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
 msgstr "لا توجد تعليقات بعد."
@@ -12190,6 +12246,10 @@ msgstr "لم يُرصد أي كلام. تم حفظ الصوت."
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "No submissions"
 msgstr "لا توجد طلبات مقدَّمة"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "لم يتم العثور على اشتراك"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
@@ -12715,6 +12775,10 @@ msgstr "فتح المكالمة"
 msgid "Open chat with {0}"
 msgstr "فتح المحادثة مع {0}"
 
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "Open checkout"
+msgstr "فتح صفحة الدفع"
+
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 msgid "Open computer"
@@ -12787,6 +12851,7 @@ msgstr "فتح الصورة {0} من {1}"
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
 #: apps/web/src/pages/auth/Redeem.tsx
+#: apps/web/src/pages/integrations/IntegrationCallback.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "فتح Rakazo"
@@ -14892,6 +14957,10 @@ msgstr "استعادة آخر حفظ"
 msgid "Restore last save?"
 msgstr "استعادة آخر حفظ؟"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "استعادة المشتريات"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -16280,6 +16349,10 @@ msgstr "إظهار {label}"
 msgid "Show all"
 msgstr "إظهار الكل"
 
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Show all accounts in inbox"
+msgstr "إظهار كل الحسابات في البريد الوارد"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Show all tasks"
@@ -16292,6 +16365,11 @@ msgstr "إظهار البوتات"
 #: apps/mobile/components/thread/header/chat-route-header.tsx
 msgid "Show chats"
 msgstr "إظهار المحادثات"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show formatted"
+msgstr "عرض النص المنسّق"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the menu bar"
@@ -16338,6 +16416,11 @@ msgstr "إظهار المزيد"
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Show notifications"
 msgstr "إظهار الإشعارات"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Show original"
+msgstr "عرض النص الأصلي"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -16406,12 +16489,12 @@ msgstr "دردشة جانبية"
 msgid "Sidebar density"
 msgstr "كثافة الشريط الجانبي"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/lib/models/localized-provider-hint.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -16423,9 +16506,10 @@ msgstr "كثافة الشريط الجانبي"
 msgid "Sign in"
 msgstr "تسجيل الدخول"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
 #: apps/mobile/lib/cards/run-error-presentation.ts
@@ -16739,6 +16823,7 @@ msgstr "حدث خطأ ما. حاول مرة أخرى."
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "حدث خطأ ما. حاول مرة أخرى."
 
@@ -16977,7 +17062,7 @@ msgstr "جارٍ البدء"
 msgid "Starting microphone…"
 msgstr "جارٍ تشغيل الميكروفون…"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-sign-in-action.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/lib/chat/roster-status.ts
@@ -17142,6 +17227,10 @@ msgstr "اشترك مقابل {price} / شهر"
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "الاشتراك مع تضمين الذكاء الاصطناعي"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "الاشتراك عبر App Store"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -17442,6 +17531,10 @@ msgstr "ينقص عنوان URL هذا اسم المضيف"
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "هذا الصوت غير متوفر على هذا الخادم، لذا استُخدم {served} بدلًا منه."
 
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "تعذّر على النموذج الاحتياطي الرد. تحقق من رصيده أو بدّل النموذج."
+
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
@@ -17515,6 +17608,10 @@ msgstr "ستُحذف المجموعات {names} أيضًا، بما في ذلك 
 #: packages/i18n/src/meeting.ts
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "الميكروفون قيد الاستخدام. أنهِ المكالمة أو الإملاء أولًا."
+
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "تعذّر على النموذج الرد. تحقق من رصيد النموذج أو بدّل النموذج."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -18484,6 +18581,7 @@ msgstr "حاول مرة أخرى"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -18574,6 +18672,10 @@ msgstr "اكتب إجابتك"
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Unassigned"
 msgstr "غير معيّن"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Unavailable"
+msgstr "غير متاح"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -19786,6 +19888,21 @@ msgstr "لقد سجّلت الدخول مرة أخرى."
 
 #: apps/mobile/lib/models/model-sign-in.ts
 #: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends in {days} days."
+msgstr "ينتهي تسجيل دخولك إلى {name} خلال {days} أيام."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends today."
+msgstr "ينتهي تسجيل دخولك إلى {name} اليوم."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in ends tomorrow."
+msgstr "ينتهي تسجيل دخولك إلى {name} غدًا."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Your {name} sign-in expired."
 msgstr "انتهت صلاحية تسجيل دخولك إلى {name}."
 
@@ -19814,6 +19931,12 @@ msgstr "إجابتك"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Anthropic الخاص بك"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "سيستمر تحصيل رسوم اشتراكك في App Store إلى أن تلغيه من App Store."
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"
@@ -19966,6 +20089,21 @@ msgstr "تُرسل تسجيلاتك للتفريغ النصي، ويُرسل ا�
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Your session expired"
 msgstr "انتهت صلاحية جلستك"
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends in {days} days."
+msgstr "ينتهي تسجيل دخولك خلال {days} أيام."
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends today."
+msgstr "ينتهي تسجيل دخولك اليوم."
+
+#: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Your sign-in ends tomorrow."
+msgstr "ينتهي تسجيل دخولك غدًا."
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx

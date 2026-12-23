@@ -9,6 +9,7 @@ import {
   isApprovalAskBlock,
   isQuestionAskBlock,
   messagingProviderLabel,
+  personColors,
   productOffset,
   userMentionTargets,
 } from "@rakazo/core";
@@ -63,6 +64,7 @@ import { InlineImageAttachment } from "../media/inline-image-attachment";
 import { MessageMentions } from "../messages/bot-mention";
 import { MessageCaption } from "../messages/message-caption";
 import { MessageTextCard } from "../messages/message-text-card";
+import { SpeakerLabel } from "../messages/speaker-label";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskBlock } from "./ask-block";
 import { McpAppCard } from "./mcp-app-card";
@@ -300,7 +302,29 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   const { t } = useLingui();
   const [peerExpanded, setPeerExpanded] = useState(false);
   const outgoing = message.role === "user" && !authorName;
+  const tint =
+    authorName && message.author ? personColors(message.author.id, tokens).bubble : undefined;
+  const speaker =
+    message.role === "bot" ? (botDisplayName(members, bots, message.botId) ?? botName) : authorName;
   const showSpeaker = !hideSenderLabel && (showBotSenderName || Boolean(authorName));
+  const speakerBot =
+    message.role === "bot"
+      ? (bots.find((bot) => bot.id === message.botId) ??
+        members?.find((member) => member.botId === message.botId))
+      : undefined;
+  const botMeta =
+    message.role === "bot"
+      ? {
+          id: message.botId,
+          color: speakerBot?.color,
+          nameColor: speakerColorFor(bots, members, message.botId),
+          avatarSet: speakerBot?.avatarSet,
+        }
+      : undefined;
+  const speakerLabel =
+    showSpeaker && speaker ? (
+      <SpeakerLabel name={speaker} author={authorName ? message.author : undefined} bot={botMeta} />
+    ) : null;
   const artifactTarget: MobileArtifactTarget = groupId ? { groupId } : { botId };
   const cardBotId = message.botId ?? botId;
   const computerBotId = message.botId ?? (groupId ? undefined : botId);
@@ -637,12 +661,6 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         (block) => block.kind === "text" || block.kind === "point_source",
       ),
     });
-    const speaker =
-      message.role === "bot"
-        ? (botDisplayName(members, bots, message.botId) ?? botName)
-        : authorName;
-    const speakerColor =
-      message.role === "bot" ? speakerColorFor(bots, members, message.botId) : undefined;
     const attachmentActions = { ...actionProps, onPressIn: attachmentSwipe?.onPressIn };
     const hasInlineImages = attachments.some(
       (group) => group.kind === "pictures" || isInlineImageBlock(group.attachment),
@@ -650,7 +668,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     const bubbleStyle = {
       maxWidth: "100%",
       borderRadius: 20,
-      backgroundColor: outgoing ? tokens.chatUser : tokens.muted,
+      backgroundColor: outgoing ? tokens.chatUser : (tint ?? tokens.muted),
       paddingHorizontal: 14,
       paddingVertical: 12,
       gap: 8,
@@ -660,15 +678,9 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         onMoveShouldSetResponderCapture={attachmentSwipe?.onMoveShouldSetResponderCapture}
         style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
       >
-        {(showSpeaker && speaker) || caption || quoteLines ? (
+        {speakerLabel || caption || quoteLines ? (
           <View style={hasInlineImages ? bubbleStyle : undefined}>
-            {showSpeaker && speaker ? (
-              <Text
-                style={{ color: speakerColor ?? tokens.mutedForeground, ...typeScale.footnote }}
-              >
-                {speaker}
-              </Text>
-            ) : null}
+            {speakerLabel}
             {quoteLines}
             {caption ? (
               <MessageCaption
@@ -800,10 +812,6 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   }
   const segments = messagePresentationSegments(message.blocks);
   if (quoteLines && !segments.length) segments.push({ kind: "content", blocks: [] });
-  const speaker =
-    message.role === "bot" ? (botDisplayName(members, bots, message.botId) ?? botName) : authorName;
-  const speakerColor =
-    message.role === "bot" ? speakerColorFor(bots, members, message.botId) : undefined;
   const firstContent = segments.findIndex((segment) => segment.kind === "content");
   const choiceBlocks = message.blocks.filter(
     (block): block is Extract<MessageBlock, { kind: "choice" }> => block.kind === "choice",
@@ -823,8 +831,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           quoteLines={index === firstContent ? quoteLines : undefined}
           message={{ ...message, blocks: segment.blocks }}
           outgoing={outgoing}
-          speaker={showSpeaker && index === firstContent ? speaker : undefined}
-          speakerColor={showSpeaker && index === firstContent ? speakerColor : undefined}
+          speaker={index === firstContent ? speakerLabel : undefined}
+          tint={tint}
           actionProps={actionProps}
           surfaceGestures={surfaceGestures}
           userBubble={userBubble}

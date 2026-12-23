@@ -3,9 +3,10 @@ import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
 import { botsForMailboxClaim, formatMailTimestamp, selectedMailbox } from "@rakazo/core";
 import { Stack, useIsFocused, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  BackHandler,
   FlatList,
   Pressable,
   RefreshControl,
@@ -24,6 +25,7 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { afterReplySent } from "../../lib/mail/reply";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
@@ -43,6 +45,7 @@ export default function MailScreen() {
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
+  const call = useContext(CallKeyboardContext);
 
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(null);
   const [folder, setFolder] = useState<MailFolderView>("inbox");
@@ -147,6 +150,16 @@ export default function MailScreen() {
     setDraft({ text: "" });
   }, []);
 
+  // Back leaves the open conversation for the list instead of leaving Mail.
+  useEffect(() => {
+    if (!selectedThread || !focused) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      closeThread();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [selectedThread, focused, closeThread]);
+
   const detail = selectedThread ? threadDetailQuery.data : undefined;
   const latest = detail?.messages.at(-1);
   const isArchived = detail ? detail.messages.every((m) => m.archivedAt !== null) : false;
@@ -216,6 +229,7 @@ export default function MailScreen() {
     <Stack.Screen
       options={{
         headerBackVisible: false,
+        gestureEnabled: false,
         ...(iosAtLeast(26)
           ? {
               unstable_headerLeftItems: () => [
@@ -243,6 +257,7 @@ export default function MailScreen() {
     <Stack.Screen
       options={{
         headerBackVisible: true,
+        gestureEnabled: true,
         headerLeft: undefined,
         ...(iosAtLeast(26) ? { unstable_headerLeftItems: undefined } : {}),
       }}
@@ -346,7 +361,7 @@ export default function MailScreen() {
     const replyTo = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
 
     return (
-      <KeyboardAvoidingView behavior="padding" style={[styles.screen, sideInsets]}>
+      <KeyboardAvoidingView behavior="padding" enabled={!call} style={[styles.screen, sideInsets]}>
         {readerHeaderBack}
         {threadDetailQuery.isPending && !detail ? (
           <View style={styles.center}>

@@ -77,6 +77,7 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
   z.object({
     ...base,
     method: z.literal("screenSession"),
+    botName: hostScreenMethods.screenObserve.botName,
     liveGrant: z.string().min(1).max(64),
     switchTo: screenDestination.optional(),
   }),

@@ -15,6 +15,8 @@ import { AccessGate, AppAccess, useAppAccess } from "./access-gate";
 const mocks = vi.hoisted(() => ({
   selectedSpace: "space-1",
   focused: true,
+  session: { generation: 1, ready: 1 },
+  sessionChanged: new Set<() => void>(),
   locale: "en-US",
   rpc: vi.fn(),
   push: vi.fn(),
@@ -25,10 +27,19 @@ const mocks = vi.hoisted(() => ({
   openAuthSessionAsync: vi.fn(async () => ({ type: "dismiss" })),
   platform: { OS: "ios" },
   openURL: vi.fn(),
+  /** Null in a build made before in-app purchases. */
+  storefront: null as string | null,
 }));
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../i18n/i18n", () => ({ useDateLocale: () => mocks.locale }));
+vi.mock("./store-purchase", () => ({
+  storeLibrary: async () =>
+    mocks.storefront && {
+      initConnection: async () => true,
+      getStorefront: async () => mocks.storefront,
+    },
+}));
 vi.mock("./referral", () => ({ rememberReferral: vi.fn(), forgetReferrals: vi.fn() }));
 vi.mock("../settings/settings-sheet", () => ({ openFromSettingsSheet: vi.fn() }));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: mocks.openAuthSessionAsync }));
@@ -51,8 +62,12 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../api/session", () => ({
-  currentSessionGeneration: () => 1,
-  subscribeSessionGeneration: () => () => {},
+  currentReadySessionGeneration: () => mocks.session.ready,
+  currentSessionGeneration: () => mocks.session.generation,
+  subscribeSessionGeneration: (listener: () => void) => {
+    mocks.sessionChanged.add(listener);
+    return () => mocks.sessionChanged.delete(listener);
+  },
   settledSessionSnapshot: mocks.snapshot,
 }));
 vi.mock("../auth/returning-user", () => ({ hasSignedInBefore: mocks.returning }));
@@ -120,8 +135,10 @@ beforeEach(() => {
   queryClient.clear();
   mocks.selectedSpace = "space-1";
   mocks.focused = true;
+  mocks.session = { generation: 1, ready: 1 };
   mocks.locale = "en-US";
   mocks.platform.OS = "ios";
+  mocks.storefront = null;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -259,6 +276,23 @@ it("lets Android owners choose a Play plan without offering web billing or top-u
   expect(mocks.openAuthSessionAsync).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["USA", true],
+  ["DEU", false],
+] as const)("offers web purchases on the %s App Store storefront: %s", async (storefront, web) => {
+  mocks.storefront = storefront;
+  mocks.rpc.mockImplementation(async (method: string) => {
+    if (method === "billing/status") return status;
+    throw new Error(`Unexpected ${method}`);
+  });
+  await render();
+  await vi.waitFor(() => expect(queryClient.getQueryData(["web-checkout"])).toBe(web));
+  await act(async () => {});
+  expect(container.textContent?.includes("Change plan")).toBe(web);
+  // An existing web subscriber can still cancel or fix a card anywhere.
+  expect(container.textContent).toContain("Manage billing");
+});
+
 vi.mock("../../components/ui/loading-indicator", () => ({ LoadingIndicator: () => null }));
 vi.mock("../../components/ui/load-failure", () => ({
   LoadFailure: ({ onRetry }: { onRetry: () => void }) => (
@@ -353,6 +387,24 @@ it("opens self-hosted chats without requesting billing", async () => {
   await act(async () => root.render(<ProtectedRoute />));
   expect(container.textContent).toBe("chat");
   expect(sent("billing/status")).toHaveLength(0);
+});
+
+it("opens chats after sign-in even when access was checked before the token was saved", async () => {
+  const change = (session: typeof mocks.session, token: string) =>
+    act(async () => {
+      mocks.session = session;
+      mocks.snapshot.mockResolvedValue({ ok: true, value: token });
+      for (const listener of mocks.sessionChanged) listener();
+    });
+  mocks.rpc.mockResolvedValue({ billingEnabled: false });
+  mocks.returning.mockResolvedValue(true);
+  mocks.snapshot.mockResolvedValue({ ok: true, value: "" });
+  await act(async () => root.render(<ProtectedRoute route="sign-in" />));
+  // Signing in changes the session first, and it reads as signed out until its token is saved.
+  await change({ generation: 2, ready: 1 }, "");
+  await change({ generation: 2, ready: 2 }, "test");
+  await act(async () => root.render(<ProtectedRoute route="thread" />));
+  expect(mocks.replace).not.toHaveBeenCalled();
 });
 
 it.each([true, false])(

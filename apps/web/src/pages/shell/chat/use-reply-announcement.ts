@@ -34,7 +34,7 @@ export function useReplyAnnouncement(
       // Jumping to older history can temporarily hide the latest page.
       lastSeq: finished.reduce(
         (last, message) => Math.max(last, message.seq),
-        previous?.lastSeq ?? 0,
+        previous?.lastSeq ?? -1,
       ),
     };
     if (!previous) return;

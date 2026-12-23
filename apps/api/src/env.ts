@@ -184,6 +184,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   inboundEmail?: { domain: string; secret: string };
   /** Billing turns on only when all three are set; self-hosted installs leave them unset. */
   storeBillingConfig?: string;
+  appStoreBillingConfig?: string;
   stripeSecretKey: string | undefined;
   stripeWebhookSecret: string | undefined;
   stripePriceId: string | undefined;
@@ -497,6 +498,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     emailReplyTo: optional(source.EMAIL_REPLY_TO),
     inboundEmail: inboundEmailFromEnv(source),
     storeBillingConfig: optional(source.STORE_BILLING_CONFIG),
+    appStoreBillingConfig: optional(source.APP_STORE_BILLING_CONFIG),
     stripeSecretKey: optional(source.STRIPE_SECRET_KEY),
     stripeWebhookSecret: optional(source.STRIPE_WEBHOOK_SECRET),
     stripePriceId: optional(source.STRIPE_PRICE_ID),

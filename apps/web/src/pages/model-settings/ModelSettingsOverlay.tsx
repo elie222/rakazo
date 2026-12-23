@@ -230,10 +230,16 @@ export function ModelSettingsOverlay({
     if (credentialByProvider.has(initialProvider)) {
       if (!refreshed) return;
       appliedInitialProvider.current = initialProvider;
-      const expired = credentials.find(
-        (entry) => entry.provider === initialProvider && entry.reconnectRequired,
-      );
-      if (expired) openProviderRef.current(expired.id);
+      const matching = credentials.filter((entry) => entry.provider === initialProvider);
+      const attention =
+        matching.find((entry) => entry.reconnectRequired) ??
+        matching
+          .filter(
+            (entry): entry is typeof entry & { signInExpiresAt: string } =>
+              typeof entry.signInExpiresAt === "string",
+          )
+          .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0];
+      if (attention) openProviderRef.current(attention.id);
       onClearInitialProvider?.();
       return;
     }

@@ -3,7 +3,14 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useExpiredModelSignIn, useNow, useTimeout, useVoiceChatDuration } from "./hooks";
+import {
+  useDraft,
+  useExpiredModelSignIn,
+  useLatestGate,
+  useNow,
+  useTimeout,
+  useVoiceChatDuration,
+} from "./hooks";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -181,4 +188,45 @@ it("offers the expired sign-in, then a retry only once that connection is renewe
   expect(state).toEqual({ expired: undefined, renewed: false });
   show([expired, { id: "chatgpt", reconnectRequired: true }], "run-2");
   expect(state).toEqual({ expired: undefined, renewed: false });
+});
+
+it("useLatestGate invalidates in-flight attempts on scope change and unmount", () => {
+  let gate!: ReturnType<typeof useLatestGate>;
+  function Probe({ scope }: { scope: string }) {
+    gate = useLatestGate(scope);
+    return null;
+  }
+  act(() => root.render(<Probe scope="a" />));
+  const first = gate.begin();
+  expect(first()).toBe(true);
+
+  act(() => root.render(<Probe scope="b" />));
+  expect(first()).toBe(false);
+
+  const second = gate.begin();
+  expect(second()).toBe(true);
+
+  act(() => root.render(null));
+  expect(second()).toBe(false);
+});
+
+it("useDraft tracks edits during a save and resets when switching items", () => {
+  let draft!: ReturnType<typeof useDraft<string>>;
+  function Form({ itemId, initial }: { itemId: string; initial: string }) {
+    draft = useDraft(initial, itemId);
+    return null;
+  }
+  act(() => root.render(<Form itemId="a" initial="hello" />));
+  expect(draft.value).toBe("hello");
+
+  const unchanged = draft.beginSave();
+  expect(unchanged()).toBe(true);
+  act(() => draft.set("hello world"));
+  expect(draft.value).toBe("hello world");
+  expect(unchanged()).toBe(false);
+
+  const beforeSwitch = draft.beginSave();
+  act(() => root.render(<Form itemId="b" initial="next" />));
+  expect(draft.value).toBe("next");
+  expect(beforeSwitch()).toBe(false);
 });
