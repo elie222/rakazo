@@ -2,15 +2,11 @@ import type {
   AdapterContext,
   MemoryCommitRequest,
   MemoryEditContext,
-  MemoryExportRequest,
   MemoryReadRequest,
   MemoryRemoveRequest,
   MemoryRevision,
-  MemorySearchRequest,
-  MemorySearchResult,
   MemorySnapshot,
   MemoryStore,
-  PortableFile,
 } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
@@ -28,7 +24,7 @@ export class MarkdownMemoryStore implements MemoryStore {
       id: "markdown",
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { search: true, revisions: true, markdownPortable: true },
+      capabilities: { revisions: true },
     };
   }
 
@@ -53,27 +49,6 @@ export class MarkdownMemoryStore implements MemoryStore {
       orderBy: [{ updatedAt: "desc" }, { path: "asc" }],
     });
     return { documents: documents.map(snapshotDocument) };
-  }
-
-  async search(
-    request: MemorySearchRequest,
-    context: AdapterContext,
-  ): Promise<MemorySearchResult[]> {
-    const documents = await this.prisma.memoryDocument.findMany({
-      where: {
-        spaceId: context.spaceId,
-        ...(request.scope === "all" ? {} : { scope: request.scope }),
-        ...(request.botId ? { botId: request.botId } : {}),
-      },
-    });
-    const q = request.query.toLowerCase();
-    return documents
-      .filter((doc) => doc.content.toLowerCase().includes(q) || doc.path.toLowerCase().includes(q))
-      .map((doc) => ({
-        path: doc.path,
-        snippet: snippet(doc.content, q),
-        score: 1,
-      }));
   }
 
   async commit(request: MemoryCommitRequest, context: MemoryEditContext): Promise<MemoryRevision> {
@@ -202,38 +177,6 @@ export class MarkdownMemoryStore implements MemoryStore {
         : await remove(this.prisma);
     return { removed: count > 0 };
   }
-
-  async *exportMarkdown(
-    request: MemoryExportRequest,
-    context: AdapterContext,
-  ): AsyncIterable<PortableFile> {
-    const snapshot = await this.read(
-      { scope: request.scope === "all" ? "user" : request.scope, botId: request.botId },
-      context,
-    );
-    for (const doc of snapshot.documents) {
-      yield { path: doc.path, content: new TextEncoder().encode(doc.content) };
-    }
-  }
-
-  async importMarkdown(
-    files: AsyncIterable<PortableFile>,
-    context: AdapterContext,
-  ): Promise<MemoryRevision> {
-    let last: MemoryRevision | undefined;
-    for await (const file of files) {
-      last = await this.commit(
-        {
-          scope: "user",
-          path: file.path,
-          content: new TextDecoder().decode(file.content),
-        },
-        context,
-      );
-    }
-    if (!last) throw new Error("No memory files to import");
-    return last;
-  }
 }
 
 function snapshotDocument(doc: {
@@ -262,10 +205,4 @@ function memberKey(
     botId: request.botId,
     memberUserId: request.memberUserId ?? context.userId,
   };
-}
-
-function snippet(content: string, q: string): string {
-  const idx = content.toLowerCase().indexOf(q);
-  if (idx < 0) return content.slice(0, 140);
-  return content.slice(Math.max(0, idx - 40), idx + q.length + 80);
 }

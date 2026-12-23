@@ -21,18 +21,6 @@ export interface MemorySnapshot {
   }>;
 }
 
-export interface MemorySearchRequest {
-  query: string;
-  scope: "bot" | "user" | "all";
-  botId?: string;
-}
-
-export interface MemorySearchResult {
-  path: string;
-  snippet: string;
-  score: number;
-}
-
 export const MEMORY_REVISION_CONFLICT_ERROR =
   "Shared memory changed since it was read. Read the latest version and save again.";
 
@@ -77,15 +65,8 @@ export interface MemoryRevision {
   content: string;
 }
 
-export interface MemoryExportRequest {
-  scope: "bot" | "user" | "all";
-  botId?: string;
-}
-
 export interface MemoryCapabilities {
-  search: boolean;
   revisions: boolean;
-  markdownPortable: boolean;
 }
 
 export type DurableMemoryScope = "isolated" | "shared";
