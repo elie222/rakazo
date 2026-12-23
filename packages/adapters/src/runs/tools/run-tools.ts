@@ -1,5 +1,6 @@
 import type { AgentToolExecutionObserver } from "@rakazo/adapter-kit";
-import { BACKGROUND_HELPER_TRIGGER, toolResultTaintsRun } from "@rakazo/core";
+import { BoardSuggestionDraft, hasLab, isBoardSuggestionRun, resolveLabs } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER, redactSecrets, toolResultTaintsRun } from "@rakazo/core";
 import { finishQueryTiming, withQueryTiming } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -37,6 +38,15 @@ import {
 } from "../../routines/items/routine-items.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
+import {
+  BOARD_SUGGEST_READ_TOOLS,
+  BOARD_SUGGEST_TOOL,
+} from "../../tasks/board-suggestion.tool-definition.js";
+import {
+  activeSuggestionPlan,
+  saveBoardSuggestion,
+  suggestionConnectorAllowed,
+} from "../../tasks/board-suggestions.js";
 import { macAppTools } from "../../tools/builtin.tool-definition.js";
 import { EMAIL_ADDRESS_SETUP } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -348,6 +358,69 @@ async function dispatchTimedTool(
     return refused;
   };
   const refuse = logRefusal;
+  const suggestionsOnly = isBoardSuggestionRun(ctx.run);
+  if (name === BOARD_SUGGEST_TOOL.name && !suggestionsOnly)
+    return refuse(
+      refusal(
+        "tool_not_offered",
+        "Suggestion creation is only available in an opted-in Board check.",
+      ),
+    );
+  if (suggestionsOnly) {
+    const scope = { spaceId: ctx.run.spaceId, userId: ctx.run.userId, botId: ctx.bot.id };
+    const plan = await activeSuggestionPlan(ctx.deps.prisma, scope, ctx.run.clientNonce);
+    const user = await ctx.deps.prisma.user.findUnique({
+      where: { id: scope.userId },
+      select: { labs: true },
+    });
+    if (
+      !ctx.deps.boardSuggestionsEnabled ||
+      !plan ||
+      ctx.privateMemberUserId !== scope.userId ||
+      !hasLab(resolveLabs(user?.labs, ctx.deps.deploymentLabs), "board")
+    )
+      return refuse(
+        refusal(
+          "board_suggestions_unavailable",
+          "The Board suggestion check was disabled or changed.",
+        ),
+      );
+    if (name === BOARD_SUGGEST_TOOL.name) {
+      if (ctx.tools.disabled.has(name) || !ctx.tools.offered.some((tool) => tool.name === name))
+        return refuse(refusal("tool_not_offered", "Suggestion creation is not available."));
+      const parsed = BoardSuggestionDraft.safeParse(args);
+      if (!parsed.success) return { error: "Provide a valid source-linked suggestion." };
+      const draft = Object.fromEntries(
+        Object.entries(parsed.data).map(([key, value]) => [
+          key,
+          typeof value === "string" ? redactSecrets(value, ctx.secrets) : value,
+        ]),
+      );
+      return saveBoardSuggestion(ctx.deps, scope, draft, ctx.run.clientNonce);
+    }
+    if (!BOARD_SUGGEST_READ_TOOLS.has(name) && !ctx.tools.connector.has(name))
+      return refuse(
+        refusal(
+          "board_suggestions_read_only",
+          "Board checks can only read the selected sources and save private suggestions.",
+        ),
+      );
+    // A revoked or reconnected account must not stay authorized from an old run snapshot.
+    const live = await ctx.deps.prisma.connection.findMany({
+      where: {
+        id: { in: plan.connectionIds },
+        spaceId: scope.spaceId,
+        userId: scope.userId,
+        organizationId: null,
+        status: "connected",
+      },
+      select: { id: true, providerRef: true },
+    });
+    const byId = new Map(live.map((c) => [c.id, c.providerRef ?? undefined]));
+    ctx.context.connectedConnections = ctx.context.connectedConnections?.filter(
+      (c) => byId.has(c.id) && byId.get(c.id) === c.providerRef,
+    );
+  }
   if (!strategicInitiativeToolAllowed(name, ctx.run)) {
     return refuse(
       refusal(
@@ -425,6 +498,25 @@ async function dispatchTimedTool(
   if (blocked) return refuse(blocked);
   const request = await resolveToolRequest(ctx, name, args, executionId);
   if ("error" in request) return refuse(request);
+  if (suggestionsOnly && !BOARD_SUGGEST_READ_TOOLS.has(name)) {
+    const resolved = request.resolvedTool ?? ctx.tools.connector.get(name);
+    if (
+      !resolved ||
+      toolHandler(request.name) !== connectorTool ||
+      !(await suggestionConnectorAllowed(
+        resolved,
+        request.connectorCall,
+        ctx.context,
+        ctx.deps.connector,
+      ))
+    )
+      return refuse(
+        refusal(
+          "board_suggestions_read_only",
+          "Only verified read actions on selected accounts can run in a Board check.",
+        ),
+      );
+  }
   // A catalog call resolves to a connector tool after the checks above; one named like a local
   // tool (message_agent, cloud_agent_*, ...) would otherwise run that local handler instead.
   if (request.catalogRemapped && toolHandler(request.name) !== connectorTool) {

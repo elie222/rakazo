@@ -4,6 +4,7 @@ import {
   memoryRetainTurnJob,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
+import { isBoardSuggestionRun } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   containsSecret,
@@ -330,7 +331,9 @@ async function quietPeerUpdateBlocks(
 /** A scripted runtime's turns carry the files and memory it writes. */
 async function applyScriptedTurns(ctx: RunContext) {
   const { deps, run, runId, bot, thread, context } = ctx;
-  for (const turn of isStrategicInitiativeRun(run) ? [] : (ctx.script ?? [])) {
+  for (const turn of isStrategicInitiativeRun(run) || isBoardSuggestionRun(run)
+    ? []
+    : (ctx.script ?? [])) {
     for (const file of ctx.computer.available ? (turn.files ?? []) : []) {
       ctx.computer.checkpoint.markDirty();
       await deps.sandbox.writeFile(
@@ -368,6 +371,8 @@ async function applyScriptedTurns(ctx: RunContext) {
 
 /** The reply the run finalizes with, after silence, fallbacks and redaction. */
 async function finalReply(ctx: RunContext) {
+  if (isBoardSuggestionRun(ctx.run))
+    return { blocks: [], text: "", silentEnd: true, explicitSilence: true };
   const { run } = ctx;
   const { reply } = ctx.state;
   // Preserve the last held-back preview as a normal final reply when the

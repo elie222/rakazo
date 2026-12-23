@@ -1,4 +1,5 @@
 import type { ConnectorApp } from "@rakazo/adapter-kit";
+import { isBoardSuggestionRun } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
 import { getLogger } from "@rakazo/logging";
@@ -50,7 +51,8 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
   if (deps.connector) {
     let result: unknown = { error: `unknown tool ${name}` };
     // Background work posts no cards, so it does not fetch the app either.
-    const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
+    const withApp =
+      Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger) && !isBoardSuggestionRun(run);
     // An app the Space's owner stopped allowing since the run started is gone for this call.
     const allowedContext = await withAllowedConnections(deps.prisma, context);
     for await (const event of deps.connector.execute(
@@ -63,8 +65,8 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       },
       {
         ...allowedContext,
-        askPerson: toolAskFor(ctx),
-        readComputerFile: connectorFileReader(ctx, call),
+        askPerson: isBoardSuggestionRun(run) ? undefined : toolAskFor(ctx),
+        readComputerFile: isBoardSuggestionRun(run) ? undefined : connectorFileReader(ctx, call),
       },
     )) {
       if (event.type === "app") {

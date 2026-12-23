@@ -2,6 +2,7 @@ import type { AgentRunModel, SemanticMemoryProvider } from "@rakazo/adapter-kit"
 import {
   commandVariableName,
   hasLab,
+  isBoardSuggestionRun,
   resolveLabs,
   spaceToolAllowed,
   spaceToolKey,
@@ -71,6 +72,7 @@ import {
   loadRunCodeRedactions,
   loadRunLoginRedactions,
 } from "../../secrets/bot-secrets.js";
+import { activeSuggestionPlan } from "../../tasks/board-suggestions.js";
 import { loadRunCatalog } from "../../tools/skill-tools.js";
 import { mayContainSkillBody } from "../lifecycle/routine-skills.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
@@ -540,7 +542,31 @@ export async function connectRun(
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
   bindRunShutdown(hold, deps.shutdownSignal);
-  const composioRows = personalComposioConnections(storedConnections);
+  const suggestionsOnly = isBoardSuggestionRun(run);
+  const suggestionPlan = suggestionsOnly
+    ? await activeSuggestionPlan(
+        deps.prisma,
+        { spaceId: run.spaceId, userId: run.userId, botId: bot.id },
+        run.clientNonce,
+      )
+    : null;
+  if (
+    suggestionsOnly &&
+    (!suggestionPlan ||
+      !deps.boardSuggestionsEnabled ||
+      privateMemberUserId !== run.userId ||
+      !parts.records.ticketBoardEnabled)
+  )
+    throw new RunOriginUnauthorizedError();
+  const scopedConnections = suggestionsOnly
+    ? storedConnections.filter(
+        (row) =>
+          row.status === "connected" &&
+          !row.organizationId &&
+          suggestionPlan?.connectionIds.includes(row.id),
+      )
+    : storedConnections;
+  const composioRows = personalComposioConnections(scopedConnections);
   let liveSlugs: string[] = [];
   if (needsLivePluginSync(composioRows)) {
     const listing = await parts.timing.measure("live_plugins", () =>
@@ -556,7 +582,7 @@ export async function connectRun(
   }
   const connectedComposio = mergeConnectedPlugins(composioRows, liveSlugs);
   const connectedPlugins = selectRunConnections(
-    storedConnections,
+    scopedConnections,
     connectedComposio.map((connection) => connection.provider),
   );
   const context = {

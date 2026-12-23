@@ -34,6 +34,7 @@ interface TableSpec {
     | "meetingSession"
     | "phoneCall"
     | "nativeCalendarRequest"
+    | "boardSuggestion"
     | "routineItem"
     | "pageReaderState"
     | "collectionRecord"
@@ -70,6 +71,18 @@ const TABLES: TableSpec[] = [
       FROM messaging_outbound WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) => Prisma.sql`
       UPDATE messaging_outbound SET body = ${row.body as string} WHERE id = ${id}`,
+  },
+  {
+    model: "BoardSuggestion",
+    delegate: "boardSuggestion",
+    columns: ["proposal"],
+    json: true,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array(proposal) AS values, "spaceId", "userId" AS owner
+      FROM board_suggestions WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE board_suggestions SET proposal = ${JSON.stringify(row.proposal)}::jsonb WHERE id = ${id}`,
   },
   {
     model: "RoutineItem",

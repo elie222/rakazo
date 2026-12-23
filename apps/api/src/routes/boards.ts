@@ -1,5 +1,13 @@
 import { ORPCError } from "@orpc/server";
-import { commentTicket, createTicket, updateTicket } from "@rakazo/adapters";
+import {
+  commentTicket,
+  configureBoardSuggestions,
+  createTicket,
+  listBoardSuggestions,
+  resolveBoardSuggestion,
+  suggestionConfig,
+  updateTicket,
+} from "@rakazo/adapters";
 import { parseTicketRef, TICKET_COMPLETED_STATUSES } from "@rakazo/contracts";
 import { escapeSearchWildcards } from "@rakazo/core";
 import type { Board as BoardRow, Prisma, PrismaClient } from "@rakazo/db";
@@ -31,6 +39,43 @@ export function boardsRoutes(ctx: RouterContext) {
   const { deps, repos, boardEnabled, ticketDeps } = ctx;
   return {
     boards: {
+      suggestions: boardEnabled.boards.suggestions.handler(({ context }) =>
+        listBoardSuggestions(deps.prisma, {
+          spaceId: context.actor.spaceId,
+          userId: context.actor.userId,
+        }),
+      ),
+      suggestionConfig: boardEnabled.boards.suggestionConfig.handler(async ({ context }) =>
+        suggestionConfig(
+          await deps.prisma.boardSuggestionPlan.findUnique({
+            where: {
+              spaceId_userId: { spaceId: context.actor.spaceId, userId: context.actor.userId },
+            },
+          }),
+        ),
+      ),
+      configureSuggestions: boardEnabled.boards.configureSuggestions.handler(
+        async ({ context, input }) => {
+          if (input.enabled && !deps.env?.boardSuggestionsEnabled)
+            throw new ORPCError("FORBIDDEN", {
+              message: "The server operator must enable Board suggestions first.",
+            });
+          const config = await configureBoardSuggestions(
+            deps.prisma,
+            { spaceId: context.actor.spaceId, userId: context.actor.userId },
+            input,
+          );
+          await deps.boardEvents.notify(context.actor.spaceId);
+          return config;
+        },
+      ),
+      resolveSuggestion: boardEnabled.boards.resolveSuggestion.handler(({ context, input }) =>
+        resolveBoardSuggestion(
+          { ...ticketDeps, jobs: deps.jobs, deploymentLabs: deps.env?.deploymentLabs },
+          { spaceId: context.actor.spaceId, userId: context.actor.userId },
+          input,
+        ),
+      ),
       list: boardEnabled.boards.list.handler(async ({ context }) => {
         await ensureBoard(deps.prisma, context.actor.spaceId);
         const rows = await listBoards(deps.prisma, context.actor.spaceId);

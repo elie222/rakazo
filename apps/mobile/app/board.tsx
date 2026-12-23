@@ -17,6 +17,7 @@ import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { boardSections } from "../lib/board/board";
 import { BoardList } from "../lib/board/board-list";
+import { BoardSuggestions } from "../lib/board/board-suggestions";
 import { NewTicketSheet } from "../lib/board/new-ticket-sheet";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useThemedStyles } from "../lib/native/native";
@@ -32,6 +33,7 @@ export default function BoardScreen() {
   const sideInsets = useSideInsets();
   const [refreshingEmpty, setRefreshingEmpty] = useState(false);
   const [scope, setScope] = useState<TicketListScope>("board");
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [creating, setCreating] = useState(false);
   const listRead = rpcQuery("tickets/list", scope === "board" ? {} : { scope });
   const list = useScreenQuery(listRead);
@@ -77,7 +79,7 @@ export default function BoardScreen() {
     archived: t`Archived`,
   };
   useScreenHeader({
-    title: scope === "board" ? t`Tasks` : labels[scope],
+    title: showSuggestions ? t`Suggestions` : scope === "board" ? t`Tasks` : labels[scope],
     actions: [
       {
         kind: "menu",
@@ -86,12 +88,16 @@ export default function BoardScreen() {
           scope === "board"
             ? "line.3.horizontal.decrease.circle"
             : "line.3.horizontal.decrease.circle.fill",
-        items: TICKET_LIST_SCOPES.map((value) => ({
-          id: value,
-          label: labels[value],
-          selected: scope === value,
-        })),
+        items: [
+          ...TICKET_LIST_SCOPES.map((value) => ({
+            id: value,
+            label: labels[value],
+            selected: !showSuggestions && scope === value,
+          })),
+          { id: "suggestions", label: t`Suggestions`, selected: showSuggestions },
+        ],
         onSelect: (id) => {
+          setShowSuggestions(id === "suggestions");
           const next = TICKET_LIST_SCOPES.find((value) => value === id);
           if (next) setScope(next);
         },
@@ -167,7 +173,7 @@ export default function BoardScreen() {
 
   return (
     <>
-      {content}
+      {showSuggestions ? <BoardSuggestions /> : content}
       <NewTicketSheet
         visible={creating}
         onClose={() => setCreating(false)}

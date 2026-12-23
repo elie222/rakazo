@@ -89,6 +89,7 @@ export interface ExecutorDeps {
   onTicketChange?: TicketChangeNotifier;
   /** Labs features this deployment turns on for every account. */
   deploymentLabs?: readonly LabFeature[];
+  boardSuggestionsEnabled?: boolean;
   phoneCallsEnabled?: boolean;
   browserSyncEnabled?: boolean;
   /** Calls a bot places to phone numbers; absent where telephony is not configured. */

@@ -14,6 +14,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
   bots: { list: vi.fn() },
+  boards: {
+    suggestions: vi.fn(),
+    suggestionConfig: vi.fn(),
+    configureSuggestions: vi.fn(),
+    resolveSuggestion: vi.fn(),
+  },
+  connections: { list: vi.fn() },
   tickets: {
     list: vi.fn(),
     update: vi.fn(),
@@ -977,5 +984,57 @@ it("keeps a comment typed while the last one posts, then clears an unchanged box
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();
+  }
+});
+
+it("reviews private suggestions separately and resolves them through the Board action", async () => {
+  api.bots.list.mockResolvedValue([
+    { ...bot("private-1", "Planner"), conversationMode: "private" },
+  ]);
+  api.tickets.list.mockResolvedValue({ tickets: [] });
+  api.boards.suggestionConfig.mockResolvedValue({
+    botId: "private-1",
+    enabled: true,
+    connectionIds: [],
+  });
+  api.connections.list.mockResolvedValue([]);
+  api.boards.suggestions.mockResolvedValue([
+    {
+      id: "suggestion-1",
+      botId: "private-1",
+      title: "Review unanswered message",
+      description: "Prepare a draft",
+      reason: "The customer is waiting",
+      sourceLabel: "Mail",
+      priority: "normal",
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 100000).toISOString(),
+    },
+  ]);
+  api.boards.resolveSuggestion.mockImplementation(async () => {
+    api.boards.suggestions.mockResolvedValue([]);
+    return { ticket: ticket("Review unanswered message", "accepted") };
+  });
+  const { container, cleanup } = await renderBoard(
+    undefined,
+    undefined,
+    "/app/board?view=suggestions",
+  );
+  try {
+    expect(container.textContent).toContain("Review unanswered message");
+    expect(container.textContent).toContain("The customer is waiting");
+    expect(container.textContent).not.toContain("No tasks yet");
+    const accept = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Accept",
+    )!;
+    await act(async () => accept.click());
+    await settle();
+    expect(api.boards.resolveSuggestion).toHaveBeenCalledWith({
+      id: "suggestion-1",
+      action: "accept",
+    });
+    expect(api.tickets.create).not.toHaveBeenCalled();
+  } finally {
+    await cleanup();
   }
 });

@@ -7,6 +7,7 @@ import {
   SandboxRateLimitError,
   TransientModelError,
 } from "@rakazo/adapter-kit";
+import { isBoardSuggestionRun } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   containsSecret,
@@ -288,7 +289,7 @@ export async function failRun(
   // Nobody asked for a check-in, so its failure is not news to the user.
   if (
     runSendsFinishNotification(run.trigger) &&
-    !isStrategicInitiativeRun(run) &&
+    !(isStrategicInitiativeRun(run) || isBoardSuggestionRun(run)) &&
     !failed.continuationRunId &&
     !retrying
   ) {

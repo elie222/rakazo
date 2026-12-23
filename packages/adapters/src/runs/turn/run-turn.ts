@@ -1,4 +1,5 @@
 import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import { isBoardSuggestionRun } from "@rakazo/contracts";
 import {
   createStreamingRedactor,
   isBackgroundRunTrigger,
@@ -127,7 +128,7 @@ export async function consumeRunEvents(
       if (!ctx.state.lease.valid) return true;
 
       if (
-        isStrategicInitiativeRun(run) &&
+        (isStrategicInitiativeRun(run) || isBoardSuggestionRun(run)) &&
         (event.type === "takeover" || event.type === "subagent")
       ) {
         throw new Error("Daily check-ins cannot start a computer or helper.");

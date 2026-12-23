@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { createDb, runAsSystem } from "@rakazo/db";
 import {
   captureScreenshot,
   completeOnboarding,
   createNamedBot,
   openUserSettings,
+  rpc,
   signup,
 } from "../helpers/helpers";
 
@@ -197,4 +199,90 @@ test("board hides finished work and can archive and restore a ticket", async ({
   await page.getByRole("option", { name: "All tasks", exact: true }).click();
   await expect(done.locator("[data-testid^='board-card-']")).toContainText(title);
   await expect(card).toContainText(ref);
+});
+
+test("private suggestions can be edited and accepted, snoozed or dismissed", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signup(page, `suggestions-${Date.now()}@rakazo.test`, "password12", "Suggestions QA");
+  await completeOnboarding(page);
+  const settings = await openUserSettings(page, "labs");
+  const lab = settings.getByTestId("lab-board-toggle");
+  await lab.click();
+  await expect(lab).toBeEnabled();
+  await settings.getByRole("button", { name: "Close user settings" }).click();
+  await page.getByTestId("app-rail").getByRole("link", { name: "Tasks" }).click();
+  const scope = await rpc<{ userId: string; spaceId: string }>(page, "me", {});
+  const bots = await rpc<Array<{ id: string }>>(page, "bots/list", {});
+  const botId = bots[0]!.id;
+  const { prisma, pool } = createDb(process.env.DATABASE_URL!);
+  try {
+    await runAsSystem("suggestion UI fixture", async () => {
+      await prisma.bot.update({ where: { id: botId }, data: { conversationMode: "private" } });
+      await prisma.boardSuggestionPlan.create({
+        data: {
+          userId: scope.userId,
+          spaceId: scope.spaceId,
+          botId,
+          enabled: true,
+          connectionIds: [],
+          nextScanAt: new Date("2030-01-01T00:00:00Z"),
+        },
+      });
+      for (const [index, title] of [
+        "Review quote",
+        "Prepare meeting",
+        "Check inventory",
+      ].entries()) {
+        await prisma.boardSuggestion.create({
+          data: {
+            userId: scope.userId,
+            spaceId: scope.spaceId,
+            botId,
+            fingerprint: `fixture-${index}`,
+            proposal: {
+              title,
+              description: "Check the linked record.",
+              reason: "Needs review",
+              kind: "unfinished",
+              priority: "normal",
+              sourceKey: `fixture:${index}`,
+              sourceLabel: "Example source",
+              sourceUrl: "https://example.test/source",
+            },
+            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          },
+        });
+      }
+    });
+    await page.getByRole("button", { name: "Suggestions", exact: true }).click();
+    const review = page.getByRole("article").filter({ hasText: "Review quote" });
+    await expect(review).toBeVisible();
+    await captureScreenshot(page, testInfo, "board-private-suggestions");
+    await review.getByRole("button", { name: "Edit & accept" }).click();
+    const edit = page.getByRole("dialog", { name: "Edit suggestion" });
+    await edit.getByLabel("Title").fill("Review edited quote");
+    await edit.getByRole("button", { name: "Accept task" }).click();
+    await expect(review).toBeHidden();
+    await page
+      .getByRole("article")
+      .filter({ hasText: "Prepare meeting" })
+      .getByRole("button", { name: "Snooze 1 day" })
+      .click();
+    await expect(page.getByRole("article").filter({ hasText: "Prepare meeting" })).toBeHidden();
+    await page
+      .getByRole("article")
+      .filter({ hasText: "Check inventory" })
+      .getByRole("button", { name: "Dismiss" })
+      .click();
+    await expect(page.getByText("No suggestions yet")).toBeVisible();
+    await page.getByRole("button", { name: "Suggestions", exact: true }).click();
+    await expect(page.getByTestId("board-columns").getByText("Review edited quote")).toBeVisible();
+    await expect(page.getByTestId("board-columns").getByText("Prepare meeting")).toHaveCount(0);
+    await expect(page.getByTestId("board-columns").getByText("Check inventory")).toHaveCount(0);
+  } finally {
+    await prisma.$disconnect();
+    await pool.end();
+  }
 });
