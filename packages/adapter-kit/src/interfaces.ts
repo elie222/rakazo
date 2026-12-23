@@ -400,6 +400,11 @@ export interface ManagedConnectorProvider
 }
 
 export interface MemoryStore {
+  /** Read the two shared prompt scopes together. Private member documents stay separate. */
+  readSharedContext?(
+    botId: string,
+    context: AdapterContext,
+  ): Promise<{ bot: MemorySnapshot; user: MemorySnapshot }>;
   describe(): AdapterDescriptor<MemoryCapabilities>;
   read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot>;
   search(request: MemorySearchRequest, context: AdapterContext): Promise<MemorySearchResult[]>;

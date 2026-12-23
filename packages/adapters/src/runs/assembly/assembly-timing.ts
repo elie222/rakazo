@@ -3,6 +3,8 @@ import { queryTimingSnapshot } from "@rakazo/db";
 type ContextTask = "image_messages" | "recall" | "images" | "memory" | "scratchpad" | "tickets";
 type ParallelTask =
   | ContextTask
+  | "connect"
+  | "history"
   | "capability_resolution"
   | "prompt_build"
   | "fallbacks"
