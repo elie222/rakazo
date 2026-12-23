@@ -17,7 +17,7 @@ import {
 } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_INITIAL_PAGE_SIZE } from "../routes/shared.js";
-import { loadMessagePage } from "./thread-message-pages.js";
+import { loadMessagePage, loadOpenRequests } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
 
@@ -153,11 +153,13 @@ export async function threadSnapshot(
           loadLiveEvents(tx, target.threadId, liveRuns),
           loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
         ]);
+        const runs = [...activeRuns, ...helperQuestionRuns];
         return {
           messagePage,
           last,
           run: currentRun ? await mapRunWithRetryEligibility(tx, currentRun, viewerId) : null,
-          activeRuns: [...activeRuns, ...helperQuestionRuns],
+          activeRuns: runs,
+          openRequests: await loadOpenRequests(tx, target.threadId, runs, viewerId),
           liveEvents,
           shared,
           computer,
@@ -174,6 +176,7 @@ export async function threadSnapshot(
       olderCursor: core.messagePage.olderCursor,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
+      openRequests: core.openRequests,
       computer: toComputerStatus(target.botId, core.computer, core.work, core.shared, viewerId),
     };
   }
@@ -235,6 +238,12 @@ export async function threadSnapshot(
         last,
         activeRuns,
         helperQuestionRuns,
+        openRequests: await loadOpenRequests(
+          tx,
+          target.threadId,
+          [...activeRuns, ...helperQuestionRuns],
+          viewerId,
+        ),
         latestTerminal: terminalRun && {
           id: terminalRun.id,
           createdAt: terminalRun.createdAt.toISOString(),
@@ -271,6 +280,7 @@ export async function threadSnapshot(
     run: groupRunHeadline(primaryActiveRuns, core.failedRun),
     latestTerminal: core.latestTerminal,
     activeRuns,
+    openRequests: core.openRequests,
   };
 }
 

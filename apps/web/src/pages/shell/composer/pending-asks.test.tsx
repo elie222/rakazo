@@ -109,17 +109,36 @@ it("offers only the current exchange's requests in Point and Ask", () => {
   expect(pill()).toBe("Which size?");
 });
 
+const ask = (id: string, runId: string, callId?: string, seq = 1): ThreadMessage => ({
+  id,
+  threadId: "thread",
+  seq,
+  role: "bot",
+  runId,
+  callId,
+  createdAt: "2026-01-01T10:00:00.000Z",
+  blocks: [{ kind: "ask", text: id, status: "pending" }],
+});
+
+it("offers a request older than the loaded messages", () => {
+  const loaded = [ask("recent", "second", undefined, 90)];
+  const run = { botId: "bot", status: "waiting_input", userId: "me" };
+  const snapshot = {
+    messages: loaded,
+    openRequests: [ask("older", "first", undefined, 3), ...loaded],
+    activeRuns: [
+      { ...run, id: "first" },
+      { ...run, id: "second" },
+    ],
+  } as unknown as Parameters<typeof shownAskRequests>[0];
+
+  expect(shownAskRequests(snapshot, loaded, "me").map(({ messageId }) => messageId)).toEqual([
+    "older",
+    "recent",
+  ]);
+});
+
 it("leaves out a request that a voice call's row absorbed", () => {
-  const ask = (id: string, runId: string, callId?: string): ThreadMessage => ({
-    id,
-    threadId: "thread",
-    seq: 1,
-    role: "bot",
-    runId,
-    callId,
-    createdAt: "2026-01-01T10:00:00.000Z",
-    blocks: [{ kind: "ask", text: id, status: "pending" }],
-  });
   const messages = [ask("in-chat", "typed"), ask("in-call", "spoken", "call-1")];
   const run = { botId: "bot", status: "waiting_input", userId: "me" };
   const snapshot = {

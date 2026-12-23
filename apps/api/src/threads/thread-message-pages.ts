@@ -8,6 +8,7 @@ import {
   isPeerReceiptBlocks,
   isPeerReplyBlock,
   peerReceiptHasFiles,
+  pendingAskRequests,
   visibleTranscriptBlock,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
@@ -136,6 +137,34 @@ export async function loadMessagePage(
     carriedReceipts.push(...pageMessages.reverse());
     cursor = pageRows[0]?.seq;
   }
+}
+
+/** The requests the viewer can still answer, oldest first, wherever they sit in the thread. */
+export async function loadOpenRequests(
+  prisma: MessageDb,
+  threadId: string,
+  activeRuns: readonly { id: string; status: string; userId: string }[],
+  viewerId: string | undefined,
+): Promise<ThreadMessage[]> {
+  if (!viewerId) return [];
+  const runIds = activeRuns.filter((run) => run.userId === viewerId).map((run) => run.id);
+  if (runIds.length === 0) return [];
+  const rows = await prisma.message.findMany({
+    where: {
+      threadId,
+      role: "bot",
+      runId: { in: runIds },
+      OR: ["ask", "tool_question", "computer"].map((kind) => ({
+        blocks: { array_contains: [{ kind }] },
+      })),
+    },
+    orderBy: { seq: "asc" },
+  });
+  const messages = await toThreadMessages(prisma, await withoutPeerRunMessages(prisma, rows));
+  const open = new Set(
+    pendingAskRequests({ messages, activeRuns }, viewerId).map((request) => request.messageId),
+  );
+  return messages.filter((message) => open.has(message.id));
 }
 
 /** The thread's messages with a card a waiting run still needs answered, oldest first. */

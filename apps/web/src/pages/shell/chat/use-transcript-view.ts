@@ -24,19 +24,26 @@ export function shownAskRequests(
   messages: ThreadMessage[],
   meId: string | undefined,
 ) {
-  const requests = pendingAskRequests(snapshot, meId);
-  if (requests.length === 0) return [];
+  if (!snapshot) return [];
+  // The server also sends requests outside the loaded messages; a jump loads their page.
+  const loaded = new Set(snapshot.messages.map((message) => message.id));
+  const unloaded = (snapshot.openRequests ?? []).filter((message) => !loaded.has(message.id));
   // From the snapshot: the transcript folds a peer's messages away, and a jump unfolds them.
-  const seqs = new Map(snapshot?.messages.map((message) => [message.id, message.seq]));
+  const all = [...unloaded, ...snapshot.messages];
+  const requests = pendingAskRequests({ ...snapshot, messages: all }, meId);
+  if (requests.length === 0) return [];
+  const seqs = new Map(all.map((message) => [message.id, message.seq]));
   const inCall = new Set(
-    groupVoiceChats(messages).flatMap((item) =>
+    groupVoiceChats([...unloaded, ...messages]).flatMap((item) =>
       item.kind === "voiceChat" ? item.messages.map((message) => message.id) : [],
     ),
   );
-  return requests.flatMap((request) => {
-    const seq = seqs.get(request.messageId);
-    return seq === undefined || inCall.has(request.messageId) ? [] : [{ ...request, seq }];
-  });
+  return requests
+    .flatMap((request) => {
+      const seq = seqs.get(request.messageId);
+      return seq === undefined || inCall.has(request.messageId) ? [] : [{ ...request, seq }];
+    })
+    .sort((a, b) => a.seq - b.seq);
 }
 
 /** What the open chat's transcript shows: its snapshot, the runs working in it, and who is who. */
