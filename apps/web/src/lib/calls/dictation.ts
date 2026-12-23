@@ -15,6 +15,7 @@ import { selectedSpaceId } from "../query/rpc.js";
 import { errorText } from "../query/user-error.js";
 import { DesktopSpeechRecognition } from "./desktop-speech.js";
 import { claimVoiceMicrophone } from "./meeting-microphone.js";
+import { providerDictation } from "./provider-dictation-preference.js";
 import { defaultLocalTranscriptionEngine, localTranscriptionModel } from "./tinyasr-preference.js";
 import { TinyAsrSpeechRecognition } from "./tinyasr-speech.js";
 import { ensureVoiceConsent } from "./voice-consent.js";
@@ -326,7 +327,13 @@ export class Dictation {
     // Desktop system speech is a fallback for an unconfigured transcription provider.
     // An unknown capability is not a refusal: a device whose browser cannot hold the
     // microphone open goes to the server even before the voice status has loaded.
-    if (opts.autoLanguage || usesServerDictation(opts.transcribe)) {
+    // The member's own choice covers hold-to-talk only: a call listens through the browser while
+    // the bot speaks, which a recording cannot do.
+    if (
+      opts.autoLanguage ||
+      usesServerDictation(opts.transcribe) ||
+      (opts.mode === "hold" && transcribe && providerDictation.get())
+    ) {
       await this.listenRecorder(
         mine,
         opts.mode,
