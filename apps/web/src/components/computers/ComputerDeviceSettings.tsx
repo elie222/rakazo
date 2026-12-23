@@ -4,6 +4,7 @@ import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import { Button, toast } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
+import { useEffect } from "react";
 import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId, useSave } from "../../lib/query/query";
@@ -54,6 +55,31 @@ export function thisComputerQuery(userId: string | null) {
   });
 }
 
+/** MCP servers approved on this computer. They stay on it, so only its own desktop app lists them. */
+function localMcpServersQuery(userId: string | null) {
+  const device = desktopBridge()?.device;
+  return queryOptions({
+    queryKey: [`user:${userId ?? ""}`, "localMcpServers"],
+    queryFn: async () => (await device?.localMcpServers?.()) ?? [],
+    enabled: Boolean(device?.localMcpServers),
+  });
+}
+
+/** Read again when the desktop app says one was approved or removed, as when a bot connects one. */
+function useLocalMcpServers() {
+  const userId = useQueryUserId();
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      desktopBridge()?.device?.onLocalMcpChange?.(
+        () =>
+          void queryClient.invalidateQueries({ queryKey: localMcpServersQuery(userId).queryKey }),
+      ),
+    [queryClient, userId],
+  );
+  return useQuery(localMcpServersQuery(userId)).data ?? [];
+}
+
 /**
  * The switch that lets bots use this computer, or null where this window cannot offer it. A failed
  * read keeps the last known switch rather than hiding it.
@@ -82,7 +108,7 @@ export function useDeviceChange() {
     save: async ({ action }: { action: () => Promise<unknown>; failure: string }) => {
       await action();
     },
-    stale: [devicesQuery.queryKey, thisComputerKey],
+    stale: [devicesQuery.queryKey, thisComputerKey, localMcpServersQuery(userId).queryKey],
     // A failed removal or pairing may still have changed something, so both are read again.
     onFailed: (error, { failure }) => {
       toast.error(errorText(error, failure));
@@ -129,6 +155,7 @@ export function ComputerDeviceSettings() {
   const access = useDeviceChange();
   const { thisComputer, thisComputerPending, plainHttp, devicesQuery, change } = access;
   const devicesRead = useQuery(devicesQuery);
+  const localMcpServers = useLocalMcpServers();
   const devices = devicesRead.data?.devices ?? [];
   const phones = devicesRead.data?.phones ?? [];
   const devicesFailed = !devicesRead.data && devicesRead.isError;
@@ -138,6 +165,35 @@ export function ComputerDeviceSettings() {
   return (
     <SettingsGroup title={<Trans>Your devices</Trans>} data-testid="computer-devices">
       <ComputerAccessRow access={access} />
+      {localMcpServers.map((server) => (
+        <SettingsRow
+          key={server.id}
+          label={
+            <p className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate">{server.name}</span>
+              <span className="shrink-0 text-body-sm text-muted-foreground">
+                <Trans>MCP server on this computer</Trans>
+              </span>
+            </p>
+          }
+          control={
+            <Button
+              variant="destructive-ghost"
+              size="icon"
+              aria-label={t`Remove ${server.name}`}
+              disabled={pending}
+              onClick={() =>
+                change.run({
+                  action: async () => desktopBridge()?.device?.removeLocalMcpServer?.(server.id),
+                  failure: t`Could not remove`,
+                })
+              }
+            >
+              <Trash2 />
+            </Button>
+          }
+        />
+      ))}
       {devicesFailed ? (
         <div className="px-4 py-3">
           <Notice tone="error">

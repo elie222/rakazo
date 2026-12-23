@@ -363,6 +363,29 @@ describe("user device gateway in the holding process", () => {
     expect(socket.sent.some((message) => message.type === "cancel")).toBe(false);
   });
 
+  it("refuses a local tool server request a desktop release cannot answer", async () => {
+    const { hub, devices } = setup();
+    const request = {
+      method: "localMcp" as const,
+      botId: "bot-1",
+      scope: { spaceId: "space-1", threadId: "thread-1" },
+      operation: { kind: "list" as const },
+    };
+    const send = () => collect(devices.request("user-1", request, AbortSignal.timeout(5_000)));
+    const older = new FakeSocket();
+    await hub.attach(device, older);
+    await expect(send()).rejects.toThrow("Update the Rakazo desktop app");
+    expect(older.sent).toEqual([]);
+
+    const current = new FakeSocket();
+    await hub.attach(device, current, { localMcp: true });
+    const result = send();
+    const { id } = await current.nextRequest();
+    current.reply(id, { value: { servers: [] } });
+    current.reply(id, { done: true });
+    await expect(result).resolves.toEqual([{ servers: [] }]);
+  });
+
   it("routes explicit ids without changing the default computer", async () => {
     const { hub, devices, deviceRows } = setup();
     const first = new FakeSocket();

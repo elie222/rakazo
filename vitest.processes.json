@@ -16,6 +16,8 @@
   "packages/adapters/src/credential-providers/example-gateway.test.ts",
   "packages/adapters/src/credential-providers/vaultwarden-gateway.test.ts",
   "packages/adapters/src/credential-proxy/credential-proxy-shell.test.ts",
+  "packages/adapters/src/mcp/local/local-mcp-connector.test.ts",
+  "packages/adapters/src/mcp/local/local-mcp-host.test.ts",
   "packages/adapters/src/mcp/mcp-connector-launch.test.ts",
   "packages/adapters/src/mcp/mcp-package-installer.test.ts",
   "packages/adapters/src/providers/billing/app-store/app-store-notification.test.ts",

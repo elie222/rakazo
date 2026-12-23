@@ -127,7 +127,14 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "requestAccess",
     "revokeAccess",
   ]);
-  expect(renderer.deviceKeys).toEqual(["setAllowed", "setBrowserEgress", "state"]);
+  expect(renderer.deviceKeys).toEqual([
+    "localMcpServers",
+    "onLocalMcpChange",
+    "removeLocalMcpServer",
+    "setAllowed",
+    "setBrowserEgress",
+    "state",
+  ]);
   expect(renderer.windowKeys).toEqual(["close", "minimize", "state", "toggleMaximize"]);
   expect(renderer.updateKeys).toEqual(["check", "download", "install", "onChange", "state"]);
   expect(renderer.badgeKeys).toEqual(["set"]);

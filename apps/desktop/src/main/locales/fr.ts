@@ -98,6 +98,15 @@ export const FR_MESSAGES: Record<string, string> = {
   "Start live control": "Démarrer le contrôle en direct",
   "Allow local computer access?": "Autoriser l’accès à l’ordinateur local ?",
   "Allow bots to use this computer?": "Autoriser les bots à utiliser cet ordinateur ?",
+  "Connect an MCP server from this computer?": "Connecter un serveur MCP depuis cet ordinateur ?",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "Un bot sur {host} l’a demandé. Choisissez la configuration qui contient le serveur. Vous approuvez chaque commande avant son exécution.",
+  "Choose…": "Choisir…",
+  "Let bots run {name} on this computer?":
+    "Autoriser les bots à exécuter {name} sur cet ordinateur ?",
+  "Bots on {host} will use it with your account’s permissions.":
+    "Les bots sur {host} l’utiliseront avec les autorisations de votre compte.",
+  Skip: "Ignorer",
   "Let a bot browse through this computer?":
     "Autoriser un bot à naviguer sur le Web via cet ordinateur ?",
   "Approved sites": "Sites autorisés",

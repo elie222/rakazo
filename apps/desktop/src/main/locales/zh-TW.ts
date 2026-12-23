@@ -91,6 +91,14 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Start live control": "開始即時控制",
   "Allow local computer access?": "要允許存取本機電腦嗎？",
   "Allow bots to use this computer?": "要允許機器人使用這台電腦嗎？",
+  "Connect an MCP server from this computer?": "要連接這台電腦上的 MCP 伺服器嗎？",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "{host} 上的機器人提出了要求。請選擇列有該伺服器的設定檔。每個指令執行前都需要你核准。",
+  "Choose…": "選擇…",
+  "Let bots run {name} on this computer?": "允許機器人在這台電腦上執行 {name} 嗎？",
+  "Bots on {host} will use it with your account’s permissions.":
+    "{host} 上的機器人會以你帳號的權限使用它。",
+  Skip: "略過",
   "Let a bot browse through this computer?": "允許機器人透過這台電腦瀏覽網頁嗎？",
   "Approved sites": "已核准的網站",
   Cancel: "取消",

@@ -23,6 +23,7 @@ import {
   MAX_MESSAGE_BYTES,
   UserDeviceOfflineError,
 } from "../../devices/transport/desktop-forwarding.js";
+import { LOCAL_MCP_HEADER } from "../../mcp/local/local-mcp-protocol.js";
 import type { HostComputerFrame, HostComputerRequest } from "./host-computer-protocol.js";
 import { HOST_COMPUTER_MAX_BYTES, hostComputerDeadlineMs } from "./host-computer-protocol.js";
 import type {
@@ -45,6 +46,7 @@ export {
   validUserDeviceForwardSecret,
 } from "../../devices/transport/desktop-forwarding.js";
 
+const LOCAL_MCP_UNSUPPORTED = "Update the Rakazo desktop app to use tool servers on this computer.";
 const REVOKED_MESSAGE = "This computer was disconnected from Rakazo.";
 export const USER_DEVICE_LIMIT = 10;
 const PING_INTERVAL_MS = 25_000;
@@ -89,6 +91,8 @@ interface LiveDevice {
   socket: UserDeviceSocket;
   pending: Map<string, FrameQueue>;
   alive: boolean;
+  /** An older desktop ignores requests it does not know, so nothing would answer. */
+  localMcp: boolean;
   /** Settles once this connection's initial DB upsert finishes or is skipped. */
   recorded?: Promise<void>;
 }
@@ -186,7 +190,8 @@ export class UserDeviceHub {
         if (!device) return reject(401, "Unauthorized", reason);
         socket.off("error", onError);
         this.wss.handleUpgrade(request, socket, head, (ws) => {
-          void this.attach(device, ws).catch((error) => {
+          const localMcp = request.headers[LOCAL_MCP_HEADER] === "1";
+          void this.attach(device, ws, { localMcp }).catch((error) => {
             getLogger().error("user device attach failed", error);
             ws.close(1011, "Unavailable");
           });
@@ -199,9 +204,20 @@ export class UserDeviceHub {
   };
 
   /** Registers a connected device socket; a newer socket for the same device replaces the older. */
-  async attach(device: AuthenticatedDevice, socket: UserDeviceSocket): Promise<string> {
+  async attach(
+    device: AuthenticatedDevice,
+    socket: UserDeviceSocket,
+    { localMcp = false }: { localMcp?: boolean } = {},
+  ): Promise<string> {
     const connectionId = randomUUID();
-    const entry: LiveDevice = { device, connectionId, socket, pending: new Map(), alive: true };
+    const entry: LiveDevice = {
+      device,
+      connectionId,
+      socket,
+      pending: new Map(),
+      alive: true,
+      localMcp,
+    };
     const previous = this.live.get(device.id);
     this.live.set(device.id, entry);
     if (previous) this.drop(previous, DISCONNECTED_MESSAGE, [4000, "Replaced"]);
@@ -256,6 +272,7 @@ export class UserDeviceHub {
     const entry = this.live.get(route.deviceId);
     if (!entry || !this.holds(route)) throw new UserDeviceOfflineError();
     signal.throwIfAborted();
+    if (request.method === "localMcp" && !entry.localMcp) throw new Error(LOCAL_MCP_UNSUPPORTED);
     const id = randomUUID();
     const queue = new FrameQueue();
     entry.pending.set(id, queue);

@@ -101,6 +101,14 @@ export const ID_MESSAGES: Record<string, string> = {
   "Start live control": "Mulai kontrol langsung",
   "Allow local computer access?": "Izinkan akses komputer lokal?",
   "Allow bots to use this computer?": "Izinkan bot menggunakan komputer ini?",
+  "Connect an MCP server from this computer?": "Hubungkan server MCP dari komputer ini?",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "Bot di {host} memintanya. Pilih konfigurasi yang memuat server tersebut. Anda menyetujui setiap perintah sebelum dijalankan.",
+  "Choose…": "Pilih…",
+  "Let bots run {name} on this computer?": "Izinkan bot menjalankan {name} di komputer ini?",
+  "Bots on {host} will use it with your account’s permissions.":
+    "Bot di {host} akan menggunakannya dengan izin akun Anda.",
+  Skip: "Lewati",
   "Let a bot browse through this computer?": "Izinkan bot menjelajah web melalui komputer ini?",
   "Approved sites": "Situs yang disetujui",
   Cancel: "Batal",

@@ -98,6 +98,14 @@ export const AR_MESSAGES: Record<string, string> = {
   "Start live control": "بدء التحكم المباشر",
   "Allow local computer access?": "هل تسمح بالوصول إلى الحاسوب المحلي؟",
   "Allow bots to use this computer?": "هل تسمح للبوتات باستخدام هذا الحاسوب؟",
+  "Connect an MCP server from this computer?": "هل تريد ربط خادم MCP من هذا الكمبيوتر؟",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "طلب ذلك روبوت على {host}. اختر ملف الإعداد الذي يسرد الخادم. ستوافق على كل أمر قبل تشغيله.",
+  "Choose…": "اختيار…",
+  "Let bots run {name} on this computer?": "هل تسمح للروبوتات بتشغيل {name} على هذا الكمبيوتر؟",
+  "Bots on {host} will use it with your account’s permissions.":
+    "ستستخدمه الروبوتات على {host} بأذونات حسابك.",
+  Skip: "تخطٍ",
   "Let a bot browse through this computer?": "هل تسمح لبوت بتصفح الويب عبر هذا الكمبيوتر؟",
   "Approved sites": "المواقع المسموح بها",
   Cancel: "إلغاء",

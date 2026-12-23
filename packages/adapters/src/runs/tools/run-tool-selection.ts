@@ -22,6 +22,7 @@ import {
   connectCredentialProxyTool,
 } from "../../credential-proxy/credential-proxy.tool-definition.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { IMPORT_LOCAL_MCP_TOOL } from "../../mcp/local/local-mcp.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
 import {
@@ -201,6 +202,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "call_user",
   "end_call",
   "request_takeover",
+  IMPORT_LOCAL_MCP_TOOL,
   "update_bot",
   "update_preferences",
   "suggest_approval_rule",
@@ -309,6 +311,8 @@ export function selectBuiltinToolsForRun(options: {
   /** One of their paired phones lets bots read its app usage. */
   macApps?: boolean;
   phoneAppUsage?: boolean;
+  /** The person who started this run has a paired computer that can run its own tool servers. */
+  localMcpImport?: boolean;
   /** The bot has an email address and this run is its owner's own, outside any group or channel. */
   emailInbox?: boolean;
   /** This server receives email and the bot has no address yet. */
@@ -423,6 +427,8 @@ export function selectBuiltinToolsForRun(options: {
         !options.voiceCall) ||
         !MAC_APP_NAMES.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
+      ((options.localMcpImport && ownChatRun && PERSON_TRIGGERS.has(options.trigger)) ||
+        tool.name !== IMPORT_LOCAL_MCP_TOOL) &&
       (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||
         tool.name !== "call_user") &&

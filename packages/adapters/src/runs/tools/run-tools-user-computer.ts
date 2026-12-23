@@ -75,6 +75,38 @@ export function userComputerOwner(input: {
 }
 
 /**
+ * What the owner's paired computers offer a run. Offered by what is paired, never by what is
+ * connected now: a desktop connecting or disconnecting would otherwise change the tools and system
+ * prompt, the provider's whole cached prefix. Each call checks the connection again, and the turn
+ * says whether it is up.
+ */
+export async function pairedComputerTools(
+  devices: UserDeviceGateway | undefined,
+  owner: string | undefined,
+  disabled: ReadonlySet<string>,
+) {
+  const offered: {
+    userComputer?: UserComputerState;
+    userComputerShell: boolean;
+    userComputerScreen: boolean;
+    userComputerConnected?: boolean;
+    localMcpImport: boolean;
+  } = { userComputerShell: false, userComputerScreen: false, localMcpImport: false };
+  if (!owner || !devices) return offered;
+  const computers = await bestEffort("list the user's paired computers", devices.list(owner));
+  offered.localMcpImport = computers?.some((computer) => !computer.screenOnly) === true;
+  if (!computers || disabled.has(USER_COMPUTER_SHELL_TOOL)) return offered;
+  if (!computers.length) return { ...offered, userComputer: "unpaired" as const };
+  offered.userComputerShell = offered.localMcpImport;
+  offered.userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
+  if (offered.userComputerShell || offered.userComputerScreen) {
+    offered.userComputer = "paired";
+    offered.userComputerConnected = computers.some((computer) => computer.connected);
+  }
+  return offered;
+}
+
+/**
  * The user's own computer asks a person first in Ask and Auto, whatever the rules allow, until they
  * choose "Allow in this space"; Never ask runs it, since pairing was consent, and a block refuses it. These tools run
  * only in the user's own runs (see userComputerOwner), so any effect of them past "intended" in
@@ -202,7 +234,7 @@ export async function lastDeviceValue<T>(values: AsyncIterable<T>): Promise<T> {
 }
 
 /** Checked again at execution: the desktop can disconnect or be revoked after the offer. */
-async function connectedUserComputer(ctx: RunContext, computerId?: string) {
+export async function connectedUserComputer(ctx: RunContext, computerId?: string) {
   const owner = ctx.source.userComputerOwner;
   const devices = ctx.deps.userDevices;
   if (!owner || !devices) return undefined;
@@ -265,7 +297,10 @@ const SCREEN_ONLY =
 const NO_SCREEN_CONTROL =
   "That computer has no screen control. Use user_computer_list and pass the computerId of a Mac or Windows computer.";
 
-function requestedComputer(args: Record<string, unknown>): { computerId?: string; error?: string } {
+export function requestedComputer(args: Record<string, unknown>): {
+  computerId?: string;
+  error?: string;
+} {
   const { computerId } = args;
   if (computerId === undefined) return {};
   if (

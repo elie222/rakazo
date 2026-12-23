@@ -28,6 +28,8 @@ import {
   userDeviceServerMessage,
 } from "../../computers/host/user-device-protocol.js";
 import type { HostScreen } from "../../computers/screens/host-screen.js";
+import type { LocalMcpHost } from "../../mcp/local/local-mcp-host.js";
+import { LOCAL_MCP_HEADER } from "../../mcp/local/local-mcp-protocol.js";
 import { bridgeBrowserEgressStreams, openBrowserEgressSocket } from "./browser-egress-relay.js";
 
 /** One frame or request plus its small envelope, in either direction. */
@@ -61,6 +63,11 @@ export interface UserDeviceClientOptions {
       }
     | undefined
   >;
+  /** Tool servers approved on this computer. Dedicated to this client and closed with it. */
+  localMcp?: Pick<LocalMcpHost, "handle" | "endSessions" | "close"> & {
+    /** Asked before every request; each server also has its own native approval. */
+    authorize: () => boolean;
+  };
   retryMs?: { min: number; max: number };
 }
 
@@ -107,6 +114,13 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
         tcp.destroy();
       }
     },
+    localMcp:
+      options.localMcp &&
+      ((request, signal) =>
+        options.localMcp!.handle({ ...request.scope, botId: request.botId }, request.operation, {
+          runId: request.runId,
+          signal,
+        })),
   });
   runner.setEnabled(true);
   let stopped = false;
@@ -121,6 +135,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     clearTimeout(reconnectTimer);
     runner.close();
     socket?.terminate();
+    void bestEffort("stop local tool servers", options.localMcp?.close());
     if (options.screen) void bestEffort("close the device screen driver", options.screen.close());
   }
 
@@ -129,6 +144,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     refuseWaiting?.();
     runner.setEnabled(false);
     runner.setEnabled(true);
+    void bestEffort("stop local tool servers", options.localMcp?.endSessions());
   }
 
   function revoked(reason?: UserDeviceRevokeReason) {
@@ -149,7 +165,11 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
   function connect() {
     if (stopped) return;
     const ws = new WebSocket(url, {
-      headers: { ...options.serverHeaders?.(url.href), authorization: `Bearer ${options.token}` },
+      headers: {
+        ...options.serverHeaders?.(url.href),
+        ...(options.localMcp ? { [LOCAL_MCP_HEADER]: "1" } : {}),
+        authorization: `Bearer ${options.token}`,
+      },
       maxPayload: USER_DEVICE_MAX_MESSAGE_BYTES,
       handshakeTimeout: 15_000,
       followRedirects: false,
@@ -202,6 +222,8 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       // A lost response is never retried, so in-flight work stops with the connection.
       for (const { call } of calls.values()) call.abort();
       calls.clear();
+      if (openedAt && !stopped)
+        void bestEffort("stop local tool servers", options.localMcp?.endSessions());
       if (socket === ws) {
         socket = undefined;
         refuseWaiting = undefined;
@@ -258,10 +280,11 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     async function handle(id: string, request: HostComputerRequest) {
       authorizing.add(id);
       const pool = hostComputerRequestPool(request);
-      const allowed =
-        pool === "command"
-          ? await options.authorize(isHostComputerLifecycle(request)).catch(() => false)
-          : options.browserEgress !== undefined;
+      let allowed: boolean;
+      if (pool === "command")
+        allowed = await options.authorize(isHostComputerLifecycle(request)).catch(() => false);
+      else if (pool === "localMcp") allowed = options.localMcp?.authorize() === true;
+      else allowed = options.browserEgress !== undefined;
       if (!authorizing.delete(id) || socket !== ws) return;
       if (!allowed) {
         await send(id, { error: NOT_ALLOWED_MESSAGE }).catch(() => undefined);

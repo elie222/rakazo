@@ -93,6 +93,14 @@ export const HE_MESSAGES: Record<string, string> = {
   "Start live control": "התחלת שליטה בזמן אמת",
   "Allow local computer access?": "לאפשר גישה למחשב המקומי?",
   "Allow bots to use this computer?": "לאפשר לבוטים להשתמש במחשב הזה?",
+  "Connect an MCP server from this computer?": "לחבר שרת MCP מהמחשב הזה?",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "בוט ב-{host} ביקש זאת. בחרו את קובץ ההגדרות שבו מופיע השרת. תאשרו כל פקודה לפני שהיא רצה.",
+  "Choose…": "בחירה…",
+  "Let bots run {name} on this computer?": "לאפשר לבוטים להפעיל את {name} במחשב הזה?",
+  "Bots on {host} will use it with your account’s permissions.":
+    "הבוטים ב-{host} ישתמשו בו עם ההרשאות של החשבון שלכם.",
+  Skip: "דילוג",
   "Let a bot browse through this computer?": "לאפשר לבוט לגלוש באינטרנט דרך המחשב הזה?",
   "Approved sites": "אתרים מורשים",
   Cancel: "ביטול",

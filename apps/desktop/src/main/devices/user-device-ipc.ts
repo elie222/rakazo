@@ -43,6 +43,15 @@ export function registerUserDeviceIpc() {
     await desktop.userDevices?.setAllowed(origin, allowed);
     return deviceState(deviceOrigin(event));
   });
+  handleIpc("desktop.device.localMcpServers", async (event) => {
+    const origin = deviceOrigin(event);
+    return origin === null ? [] : ((await desktop.userDevices?.localMcpServers(origin)) ?? []);
+  });
+  handleIpc("desktop.device.removeLocalMcpServer", async (event, id) => {
+    const origin = deviceOrigin(event);
+    if (origin !== null && typeof id === "string")
+      await desktop.userDevices?.removeLocalMcpServer(origin, id);
+  });
   handleIpc("desktop.device.setBrowserEgress", async (event, botId, hosts) => {
     const origin = deviceOrigin(event);
     const id = Id.safeParse(botId);

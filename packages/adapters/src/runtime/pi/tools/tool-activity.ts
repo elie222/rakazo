@@ -65,6 +65,7 @@ export function describeToolActivity(
     return record.list === true ? "Checking your pages" : "Writing the page code";
   }
   if (toolName === "add_mcp_server") return `Connecting MCP server: ${detail(record.name)}`;
+  if (toolName === "import_local_mcp") return "Waiting for you in the desktop app";
   if (toolName === "remove_mcp_server") return `Removing MCP server: ${detail(record.name)}`;
   if (toolName === "computer_observe") return "Looking at the screen";
   if (toolName === "browser_navigate") return pageActivity("Opening page", record.url);

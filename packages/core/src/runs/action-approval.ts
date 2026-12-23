@@ -14,6 +14,8 @@ import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 import { HTTP_LINK, productLinks } from "./show-products-links.js";
 
 const APPROVAL_EXEMPT_TOOLS = new Set([
+  // The desktop app shows each exact command and only a click there approves it.
+  "import_local_mcp",
   "computer_observe",
   "computer_act",
   "browser_navigate",
@@ -268,7 +270,7 @@ export function toolAsksInEveryMode(toolName: string): boolean {
 }
 
 const MCP_CONTINUATION_RULE_NAME =
-  /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
+  /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.|local-mcp\.)?(?:local)?mcp__[^.]+__resume(?:\.\d+)?)$/;
 
 /** Standing rules store only names, including legacy names from approval cards. */
 export function toolAllowsStandingApproval(toolName: string): boolean {

@@ -98,6 +98,14 @@ export const RU_MESSAGES: Record<string, string> = {
   "Start live control": "Начать управление в реальном времени",
   "Allow local computer access?": "Разрешить доступ к локальному компьютеру?",
   "Allow bots to use this computer?": "Разрешить ботам использовать этот компьютер?",
+  "Connect an MCP server from this computer?": "Подключить MCP-сервер с этого компьютера?",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "Об этом попросил бот на {host}. Выберите конфигурацию, в которой указан сервер. Вы одобряете каждую команду перед запуском.",
+  "Choose…": "Выбрать…",
+  "Let bots run {name} on this computer?": "Разрешить ботам запускать {name} на этом компьютере?",
+  "Bots on {host} will use it with your account’s permissions.":
+    "Боты на {host} будут использовать его с правами вашей учётной записи.",
+  Skip: "Пропустить",
   "Let a bot browse through this computer?":
     "Разрешить боту работать в интернете через этот компьютер?",
   "Approved sites": "Разрешённые сайты",

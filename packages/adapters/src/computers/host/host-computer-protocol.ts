@@ -5,6 +5,7 @@ import {
 } from "@rakazo/contracts";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { z } from "zod";
+import { localMcpRequestFields } from "../../mcp/local/local-mcp-protocol.js";
 import { hostScreenMethods, hostWireActions, screenDestination } from "../screens/host-screen.js";
 
 export const HOST_COMPUTER_MAX_BYTES = 12 * 1024 * 1024;
@@ -109,6 +110,7 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
     approvedHosts: BrowserEgressHosts,
     consent: BrowserEgressConsentProof,
   }),
+  z.object({ ...base, ...localMcpRequestFields }),
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;
 
@@ -120,6 +122,7 @@ export function hostComputerRequestPool(request: HostComputerRequest) {
   switch (request.method) {
     case "browserEgress":
     case "browserEgressStatus":
+    case "localMcp":
       return request.method;
     default:
       return "command";
@@ -152,6 +155,7 @@ export function hostComputerFileTooLargeLimit(message: string): number | undefin
 /** Leave time for the command timeout event and final response to cross the bridge. */
 export function hostComputerDeadlineMs(request: HostComputerRequest) {
   if (request.method === "screenWatch") return 10_000;
+  if (request.method === "localMcp" && request.operation.kind === "list") return 10_000;
   if (request.method === "execute")
     return boundedSandboxCommandTimeoutMs(request.command.timeoutMs) + 30_000;
   return request.method.startsWith("screen") ? 2 * 60_000 : 10 * 60_000;

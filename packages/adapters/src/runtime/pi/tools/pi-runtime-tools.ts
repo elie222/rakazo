@@ -115,7 +115,7 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
   );
   // A connector's held-back tools run through its catalog, as find_tool found them.
   const catalogRunners = new Map(
-    named.flatMap(({ tool, name }) =>
+    [...named, ...deferred.map((tool) => ({ tool, name: tool.name }))].flatMap(({ tool, name }) =>
       tool.route && !tool.route.resourceId && tool.route.toolName === CATALOG_EXECUTE
         ? [[tool.route.connectorId, toAgentTool(tool, host, name, { viaUseTool: true })] as const]
         : [],

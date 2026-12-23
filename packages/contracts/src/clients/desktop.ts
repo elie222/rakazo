@@ -221,6 +221,11 @@ export interface RakazoDesktop {
     setAllowed: (allowed: boolean) => Promise<RakazoDesktopDevice | null>;
     /** The native app confirms approved sites before granting the bot a browser route. */
     setBrowserEgress?: (botId: string, hosts: string[]) => Promise<string | null>;
+    /** MCP servers this account approved on this computer, by name. Absent on older releases. */
+    localMcpServers?: () => Promise<Array<{ id: string; name: string }>>;
+    onLocalMcpChange?: (listener: () => void) => () => void;
+    /** Stops the server and forgets its approval. Only the native prompt can approve one. */
+    removeLocalMcpServer?: (id: string) => Promise<void>;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {

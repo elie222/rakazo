@@ -96,6 +96,14 @@ export const UK_MESSAGES: Record<string, string> = {
   "Start live control": "Почати керування в реальному часі",
   "Allow local computer access?": "Дозволити доступ до локального комп'ютера?",
   "Allow bots to use this computer?": "Дозволити ботам використовувати цей комп'ютер?",
+  "Connect an MCP server from this computer?": "Під’єднати MCP-сервер із цього комп’ютера?",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "Про це попросив бот на {host}. Виберіть конфігурацію, у якій указано сервер. Ви схвалюєте кожну команду перед запуском.",
+  "Choose…": "Вибрати…",
+  "Let bots run {name} on this computer?": "Дозволити ботам запускати {name} на цьому комп’ютері?",
+  "Bots on {host} will use it with your account’s permissions.":
+    "Боти на {host} використовуватимуть його з дозволами вашого облікового запису.",
+  Skip: "Пропустити",
   "Let a bot browse through this computer?":
     "Дозволити боту переглядати вебсайти через цей комп’ютер?",
   "Approved sites": "Дозволені сайти",
