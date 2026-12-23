@@ -3215,6 +3215,10 @@ msgstr "Label otak"
 msgid "branch"
 msgstr "cabang"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "Gunakan AI Anda sendiri"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
 msgstr "Gunakan akun Linq Anda sendiri"
@@ -11914,7 +11918,6 @@ msgstr "Tidak ada layanan AI yang dikonfigurasi."
 msgid "No answer"
 msgstr "Tidak ada jawaban"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "Tidak perlu kunci API. Penggunaan AI sudah termasuk."
@@ -12126,10 +12129,6 @@ msgstr "Tidak ada komputer yang dipasangkan"
 msgid "No password"
 msgstr "Tidak ada kata sandi"
 
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "Belum ada paket"
-
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12197,6 +12196,10 @@ msgstr "Tidak ada skrip yang tersedia."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Tidak ada kolom pilihan untuk tampilan papan"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No separate AI plan needed."
+msgstr "Tidak perlu paket AI terpisah."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
@@ -13565,10 +13568,6 @@ msgstr "Paket"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "Direncanakan"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "Paket tidak dapat dibeli di aplikasi ini."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16991,6 +16990,10 @@ msgstr "Mulai uji coba gratis {trialDays} hari"
 msgid "Start free trial"
 msgstr "Mulai uji coba gratis"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "Mulai uji coba gratis di web"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -17218,13 +17221,13 @@ msgstr "Berlangganan seharga {annualPrice} / tahun"
 msgid "Subscribe for {price} / month"
 msgstr "Berlangganan seharga {price} / bulan"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "Berlangganan di web"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "Berlangganan AI termasuk"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "Berlangganan melalui App Store"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -19015,6 +19018,10 @@ msgstr "Gunakan pengaturan akun untuk {label}"
 msgid "Use an account with the same email address"
 msgstr "Gunakan akun dengan alamat email yang sama"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "Gunakan langganan AI atau kunci API."
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "Gunakan kata sandi aplikasi yang dibuat untuk Rakazo. Rakazo membaca rapat mendatang Anda, dan Anda yang memilih rapat mana yang diikuti bot Anda."
@@ -19752,7 +19759,6 @@ msgstr "Berfungsi selama ponsel ini terhubung ke jaringan Wi-Fi yang sama dengan
 msgid "Works with"
 msgstr "Berfungsi dengan"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "Berfungsi dengan paket ChatGPT atau Claude Anda."

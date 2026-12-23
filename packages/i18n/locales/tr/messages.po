@@ -3221,6 +3221,10 @@ msgstr "Beyin etiketi"
 msgid "branch"
 msgstr "dal"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "Kendi yapay zekânı getir"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
 msgstr "Kendi Linq hesabını kullan"
@@ -11920,7 +11924,6 @@ msgstr "Yapılandırılmış yapay zekâ hizmeti yok."
 msgid "No answer"
 msgstr "Yanıt yok"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "API anahtarı gerekmez. Yapay zekâ kullanımı dahil."
@@ -12132,10 +12135,6 @@ msgstr "Eşleştirilmiş bilgisayar yok"
 msgid "No password"
 msgstr "Parola yok"
 
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "Henüz plan yok"
-
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12203,6 +12202,10 @@ msgstr "Kullanılabilir betik yok."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Pano görünümü için seçim alanı yok"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No separate AI plan needed."
+msgstr "Ayrı bir yapay zekâ planına gerek yok."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
@@ -13571,10 +13574,6 @@ msgstr "Plan"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "Planlandı"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "Planlar bu uygulamadan satın alınamaz."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16997,6 +16996,10 @@ msgstr "{trialDays} günlük ücretsiz denemeyi başlat"
 msgid "Start free trial"
 msgstr "Ücretsiz denemeyi başlat"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "Ücretsiz denemeyi web'de başlat"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -17224,13 +17227,13 @@ msgstr "Yıllık {annualPrice} ile abone ol"
 msgid "Subscribe for {price} / month"
 msgstr "Aylık {price} ile abone ol"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "Web'de abone ol"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "Yapay zekâ dahil planına abone ol"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "App Store ile abone ol"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -19021,6 +19024,10 @@ msgstr "{label} için hesap ayarlarını kullan"
 msgid "Use an account with the same email address"
 msgstr "Aynı e-posta adresine sahip bir hesap kullan"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "Bir yapay zekâ aboneliği veya API anahtarı kullan."
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "Rakazo için oluşturulmuş bir uygulama şifresi kullan. Rakazo yaklaşan toplantılarını okur, botunun hangilerine katılacağını sen seçersin."
@@ -19758,7 +19765,6 @@ msgstr "Bu telefon bilgisayarınızla aynı Wi-Fi ağına bağlıyken çalışı
 msgid "Works with"
 msgstr "Uyumlu uygulamalar"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "ChatGPT veya Claude aboneliğinle çalışır."

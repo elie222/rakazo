@@ -3222,6 +3222,10 @@ msgstr "大腦標籤"
 msgid "branch"
 msgstr "分支"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "自備 AI"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
 msgstr "使用你自己的 Linq 帳號"
@@ -11921,7 +11925,6 @@ msgstr "未設定 AI 服務。"
 msgid "No answer"
 msgstr "無人接聽"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "不需要 API 金鑰，已含 AI 用量。"
@@ -12133,10 +12136,6 @@ msgstr "沒有已配對的電腦"
 msgid "No password"
 msgstr "沒有密碼"
 
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "尚無方案"
-
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12204,6 +12203,10 @@ msgstr "沒有可用的指令碼。"
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "看板檢視缺少選擇欄位"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No separate AI plan needed."
+msgstr "無需另外購買 AI 方案。"
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
@@ -13572,10 +13575,6 @@ msgstr "方案"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "已排定"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "無法在此應用程式中購買方案。"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16998,6 +16997,10 @@ msgstr "開始 {trialDays} 天免費試用"
 msgid "Start free trial"
 msgstr "開始免費試用"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "前往網頁版開始免費試用"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -17225,13 +17228,13 @@ msgstr "以每年 {annualPrice} 訂閱"
 msgid "Subscribe for {price} / month"
 msgstr "以每月 {price} 訂閱"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "前往網頁版訂閱"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "訂閱含 AI 方案"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "透過 App Store 訂閱"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -19022,6 +19025,10 @@ msgstr "對 {label} 使用帳號設定"
 msgid "Use an account with the same email address"
 msgstr "請使用相同電子郵件地址的帳號"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "使用 AI 訂閱或 API 金鑰。"
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "使用為 Rakazo 建立的應用程式密碼。Rakazo 會讀取你即將舉行的會議，由你選擇機器人加入哪些會議。"
@@ -19759,7 +19766,6 @@ msgstr "手機和電腦連上同一個 Wi-Fi 網路時即可使用。"
 msgid "Works with"
 msgstr "搭配使用的應用程式"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "可使用你的 ChatGPT 或 Claude 方案。"
