@@ -43,6 +43,7 @@ import { signOut } from "../lib/auth/api-auth";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
 import type { Plan } from "../lib/billing/billing";
 import {
+  checkoutRoute,
   currentPlan,
   openBillingPage,
   ownKeyOffer,
@@ -314,7 +315,7 @@ export default function Paywall() {
     </View>
   );
 
-  if (!status) {
+  if (!status || (sellsInStore && offers.isPending)) {
     return (
       <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
         {topBar}
@@ -437,16 +438,22 @@ export default function Paywall() {
     );
   }
 
-  const offer = ownKeyOffer(status);
-  const trialDays = status.trialDays;
+  const route = checkoutRoute(plan, Boolean(storeOffer));
+  const offer = storeOffer
+    ? storeOffer[interval].trial
+      ? "trial"
+      : "subscribe"
+    : ownKeyOffer(status);
+  const trialDays = storeOffer ? STORE_TRIAL_DAYS : status.trialDays;
   // From Billing, the plan already paid for is marked and cannot be bought again.
   const subscribed = dismissible ? subscribedPlan(status) : null;
   const annualCents = status.byokPriceCents ? status.byokAnnualPriceCents : null;
   const yearly = interval === "year" && annualCents;
   const usd = (cents: number) => formatBillingAmount(cents, "usd", dateLocale);
-  const monthlyPrice = status.byokPriceCents ? usd(status.byokPriceCents) : null;
+  const monthlyPrice =
+    storeOffer?.month.price ?? (status.byokPriceCents ? usd(status.byokPriceCents) : null);
   // What the chosen plan bills each period, as the terms and trial timeline state it.
-  const ownKeyPrice = yearly ? usd(yearly) : monthlyPrice;
+  const ownKeyPrice = storeOffer?.[interval].price ?? (yearly ? usd(yearly) : monthlyPrice);
   const creditPrice = usd(amount);
   const features: { label: string; ios: string; android: SymbolName; color: string }[] = [
     {
@@ -468,12 +475,11 @@ export default function Paywall() {
       color: botColors[0],
     },
   ];
+  const storeLabel = offer === "trial" ? t`Start free trial` : t`Subscribe`;
+  const webLabel =
+    plan === "byok" && offer === "trial" ? t`Start free trial on the web` : t`Subscribe on the web`;
   const cta =
-    plan === "credits" || offer === "subscribe"
-      ? t`Subscribe on the web`
-      : offer === "trial"
-        ? t`Start free trial on the web`
-        : t`Continue`;
+    plan === "byok" && offer === "free" ? t`Continue` : route === "store" ? storeLabel : webLabel;
   const ownKeyTerms = (price: string, freeDays: number | null) =>
     freeDays
       ? yearly
@@ -488,10 +494,6 @@ export default function Paywall() {
       : ownKeyPrice
         ? ownKeyTerms(ownKeyPrice, offer === "trial" ? trialDays : null)
         : null;
-  // Apple sets its own price, and may refuse a trial this Apple Account already used.
-  const secondOffer = plan === "byok" ? storeOffer?.[interval] : undefined;
-  const secondTerms =
-    secondOffer && ownKeyTerms(secondOffer.price, secondOffer.trial ? STORE_TRIAL_DAYS : null);
 
   return (
     <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
@@ -564,7 +566,7 @@ export default function Paywall() {
             title={t`Bring your own AI`}
             price={
               yearly
-                ? t`${ph({ price: usd(yearly) })} / year`
+                ? t`${ph({ price: storeOffer?.year.price ?? usd(yearly) })} / year`
                 : monthlyPrice
                   ? t`${ph({ price: monthlyPrice })} / month`
                   : t`Free`
@@ -582,7 +584,9 @@ export default function Paywall() {
                     { value: "month", label: t`Monthly` },
                     {
                       value: "year",
-                      label: t`Yearly −${ph({ percent: Math.round((1 - annualCents / (status.byokPriceCents * 12)) * 100) })}%`,
+                      label: storeOffer
+                        ? t`Yearly`
+                        : t`Yearly −${ph({ percent: Math.round((1 - annualCents / (status.byokPriceCents * 12)) * 100) })}%`,
                     },
                   ]}
                 />
@@ -707,24 +711,8 @@ export default function Paywall() {
                 label={cta}
                 busy={pending}
                 disabled={plan === subscribed}
-                onPress={() => choose("web")}
+                onPress={() => choose(route)}
               />
-              {secondTerms && secondTerms !== terms ? (
-                <Text style={[styles.terms, { color: tokens.mutedForeground }]}>{secondTerms}</Text>
-              ) : null}
-              {secondOffer ? (
-                <NativeActionButton
-                  label={
-                    Platform.OS === "ios"
-                      ? t`Subscribe with the App Store`
-                      : t`Subscribe with Google Play`
-                  }
-                  prominence="plain"
-                  fill
-                  disabled={pending}
-                  onPress={() => choose("store")}
-                />
-              ) : null}
             </>
           ) : (
             <Text style={[styles.terms, { color: tokens.mutedForeground }]}>

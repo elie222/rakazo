@@ -10,6 +10,10 @@ import type { SaveSend } from "../query/query";
 
 export type Plan = "byok" | "credits";
 
+export function checkoutRoute(plan: Plan, hasStoreOffer: boolean): "store" | "web" {
+  return plan === "byok" && hasStoreOffer ? "store" : "web";
+}
+
 /** What the own-key plan's button does: a first trial, a paid checkout, or no payment at all. */
 export function ownKeyOffer(status: BillingStatus): "trial" | "subscribe" | "free" {
   if (!status.byokPriceCents) return "free";
