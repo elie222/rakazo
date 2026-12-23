@@ -39,13 +39,15 @@ async function recipientPolicy(tx: Prisma.TransactionClient, send: EmailSend) {
       where: { botId: send.botId },
       select: { allowedRecipients: true, bot: { select: { spaceId: true, userId: true } } },
     });
-    if (mailbox?.bot?.userId !== send.userId) return "disabled" as const;
-    if (
-      mailbox.allowedRecipients.length &&
-      (await organizationPolicyForSpace(tx, mailbox.bot.spaceId)).allowPermanentApprovals
-    )
-      addresses.push(...mailbox.allowedRecipients);
-    if (send.approvedRecipients) addresses.push(...send.approvedRecipients);
+    if (mailbox) {
+      if (!mailbox.bot || mailbox.bot.userId !== send.userId) return "disabled" as const;
+      if (
+        mailbox.allowedRecipients.length &&
+        (await organizationPolicyForSpace(tx, mailbox.bot.spaceId)).allowPermanentApprovals
+      )
+        addresses.push(...mailbox.allowedRecipients);
+      if (send.approvedRecipients) addresses.push(...send.approvedRecipients);
+    }
   }
   const allowed = new Set(
     addresses.flatMap((address) => {
@@ -78,7 +80,12 @@ export function reserveBotEmailSend(
   send: EmailSend,
   now = new Date(),
 ): Promise<
-  { id: string } | "limit" | "disabled" | "unverified" | { blocked: string[] } | "too_many"
+  | { id: string }
+  | "limit"
+  | "disabled"
+  | "unverified"
+  | { blocked: string[]; ownerApprovals: boolean }
+  | "too_many"
 > {
   if (!send.recipients.length || send.recipients.length > 10)
     throw new Error("Reserve between one and ten recipients");
@@ -93,7 +100,7 @@ export function reserveBotEmailSend(
       const policy = await recipientPolicy(tx, send);
       if (typeof policy === "string") return policy;
       const { owner, blocked } = policy;
-      if (blocked.length) return { blocked };
+      if (blocked.length) return { blocked, ownerApprovals: owner.botEmailOwnerApprovals };
       if (send.recipients.length > owner.botEmailDailyLimit) return "too_many";
       await tx.botEmailSend.deleteMany({ where: { userId: send.userId, sentAt: { lt: since } } });
       const total = await tx.botEmailSend.aggregate({
