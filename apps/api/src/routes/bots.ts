@@ -44,9 +44,9 @@ import {
   BotSecretAuth,
   botInboundPath,
   botInboundUrl,
+  disabledBuiltinToolSet,
   noneSkipped,
   resolveBotAvatarSet,
-  storedDisabledBuiltinTools,
   VaultPolicy,
   vaultImportLogin,
   vaultImportOrigin,
@@ -418,11 +418,9 @@ export function botsRoutes(ctx: RouterContext) {
         const modeChange = await botUpdateAccess(deps.prisma, context.actor, existing, input);
         const expectedTools = input.expectedDisabledBuiltinTools;
         if (expectedTools) {
-          const current = new Set(storedDisabledBuiltinTools(existing.disabledBuiltinTools));
-          if (
-            expectedTools.length !== current.size ||
-            expectedTools.some((tool) => !current.has(tool))
-          ) {
+          const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
+          const expected = disabledBuiltinToolSet(expectedTools);
+          if (expected.size !== current.size || [...expected].some((tool) => !current.has(tool))) {
             throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
           }
         }
