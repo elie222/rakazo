@@ -207,7 +207,7 @@ export function openBundles(
   archive: string,
   workspace: string,
   sentParts: boolean,
-  run: (command: string) => Promise<BoatCommandResult>,
+  run: (command: string, background?: boolean) => Promise<BoatCommandResult>,
   download: (bundle: string) => Promise<AsyncIterable<Uint8Array>>,
 ) {
   let memory = false;
@@ -220,7 +220,9 @@ export function openBundles(
     }
     if (result.exitCode !== 0 || result.timedOut) throw exportFailure(result);
     const bundle = bundlePath(archive, memory);
-    return memory ? (await memoryArchive(bundle, run)).body! : download(bundle);
+    return memory
+      ? (await memoryArchive(bundle, (command) => run(command, false))).body!
+      : download(bundle);
   };
 }
 

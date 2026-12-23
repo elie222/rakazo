@@ -167,7 +167,7 @@ export class BoatFiles {
       return Math.floor(started + budget - EXPORT_MARGIN_MS - performance.now());
     };
     try {
-      const run = async (command: string) => {
+      const run = async (command: string, background = true) => {
         const start = performance.now();
         try {
           const remaining = remainingMs();
@@ -176,9 +176,9 @@ export class BoatFiles {
             sandbox,
             command,
             undefined,
-            remaining,
+            background ? remaining : Math.min(remaining, 60_000),
             context.signal,
-            true,
+            background,
           );
         } finally {
           archiveMs += performance.now() - start;
@@ -264,7 +264,7 @@ export class BoatFiles {
         const meta = direct && part ? directMetadata(result.stdout, part.digest) : undefined;
         const source = meta ? path.posix.join(BOAT_WORKSPACE, meta.guestPath) : archive;
         const response = source.startsWith("/dev/shm/")
-          ? await memoryArchive(source, run)
+          ? await memoryArchive(source, (command) => run(command, false))
           : await this.signedDownload(sandbox, source, context.signal, transferMs);
         if (!response.body) throw new Error("Boat returned an empty workspace archive");
         const length = response.headers.get("content-length");
