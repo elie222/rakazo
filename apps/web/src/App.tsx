@@ -631,6 +631,8 @@ function DefaultAuthRedirect({
  */
 function SessionUnavailable({ refetch }: { refetch: () => Promise<void> }) {
   const { t } = useLingui();
+  const [prolonged, setProlonged] = useState(false);
+  useTimeout(() => setProlonged(true), 45_000);
   // Each retry is a new object, so a lookup that answers after Retry now cannot advance it.
   const [retry, setRetry] = useState({ attempt: 0, delay: sessionRetryDelayMs(0) });
   useTimeout(
@@ -652,9 +654,11 @@ function SessionUnavailable({ refetch }: { refetch: () => Promise<void> }) {
     <div className="grid h-full place-items-center bg-background px-6 text-center">
       <div className="flex flex-col items-center">
         <LoadingState label={t`Reconnecting`} />
-        <p className="mt-3 text-body text-muted-foreground/80">
-          <Trans>Can&apos;t reach the server.</Trans>
-        </p>
+        {prolonged && (
+          <p className="mt-3 text-body text-muted-foreground/80">
+            <Trans>Can&apos;t reach the server.</Trans>
+          </p>
+        )}
         <div className="mt-4">
           <Button variant="secondary" onClick={() => setRetry({ attempt: 0, delay: 0 })}>
             <Trans>Retry now</Trans>

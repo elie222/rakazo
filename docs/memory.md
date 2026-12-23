@@ -82,6 +82,11 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   in parallel and combines the available answers, so it can make two synthesis requests.
   Summaries of long chats stay in Rakazo: Hindsight learns from the conversation itself, not from
   summaries of it.
+- **Caura**: enter the server base URL (without `/api/v1`) and a tenant API key that can
+  act for multiple agents. Use a dedicated tenant. Each bot has a private Caura identity.
+  Shared bots also read from and write new facts to one identity for the Space. Caura
+  attributes shared writes to that identity. Chat history and summaries stay in Rakazo.
+  Remove saved facts in Caura. Disconnecting leaves them there.
 - **Mnemoverse**: its cloud service only; enter an API key. Rakazo saves explicit facts in a
   domain per bot. With the Shared scope a fact is saved to one domain for the Space instead, which
   bots recall together with their own; Isolated bots never see it. Bots can forget a memory by id,
