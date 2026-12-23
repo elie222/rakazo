@@ -16752,6 +16752,7 @@ msgstr "เกิดข้อผิดพลาด ลองอีกครั�
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "เกิดข้อผิดพลาด ลองอีกครั้ง"
 
@@ -17459,6 +17460,10 @@ msgstr "URL นี้ไม่มีโฮสต์"
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "เซิร์ฟเวอร์นี้ไม่มีเสียงนี้ให้ใช้ จึงใช้ {served} แทน"
 
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "โมเดลสำรองตอบไม่ได้ ตรวจสอบเครดิตของโมเดลหรือเปลี่ยนโมเดล"
+
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
@@ -17532,6 +17537,10 @@ msgstr "กลุ่ม {names} จะถูกลบไปด้วย รว�
 #: packages/i18n/src/meeting.ts
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "ไมโครโฟนกำลังถูกใช้งาน วางสายหรือหยุดพิมพ์ด้วยเสียงก่อน"
+
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "โมเดลตอบไม่ได้ ตรวจสอบเครดิตโมเดลของคุณหรือเปลี่ยนโมเดล"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

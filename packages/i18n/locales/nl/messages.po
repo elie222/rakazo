@@ -16758,6 +16758,7 @@ msgstr "Er is iets misgegaan. Probeer het opnieuw."
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "Er is iets misgegaan. Probeer het opnieuw."
 
@@ -17465,6 +17466,10 @@ msgstr "Die URL mist een host"
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "Deze server biedt die stem niet aan, dus is in plaats daarvan {served} gebruikt."
 
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "Het reservemodel kon niet antwoorden. Controleer de tegoed ervan of schakel over naar een ander model."
+
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
@@ -17538,6 +17543,10 @@ msgstr "De groepen {names} worden ook verwijderd, inclusief hun berichten, besta
 #: packages/i18n/src/meeting.ts
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "De microfoon is in gebruik. Beëindig eerst het gesprek of het dicteren."
+
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "Het model kon niet antwoorden. Controleer je modeltegoed of schakel over naar een ander model."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

@@ -16758,6 +16758,7 @@ msgstr "कुछ गलत हो गया। फिर से कोशिश
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "कुछ गलत हो गया। फिर से कोशिश करें।"
 
@@ -17465,6 +17466,10 @@ msgstr "उस URL में होस्ट नहीं है"
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "यह आवाज़ इस सर्वर पर उपलब्ध नहीं है, इसलिए इसकी जगह {served} का उपयोग किया गया।"
 
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "बैकअप मॉडल जवाब नहीं दे सका। उसके क्रेडिट जाँचें या मॉडल बदलें।"
+
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
@@ -17538,6 +17543,10 @@ msgstr "समूह {names} भी अपने संदेशों, फ़�
 #: packages/i18n/src/meeting.ts
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "माइक्रोफ़ोन उपयोग में है। पहले कॉल या डिक्टेशन खत्म करें।"
+
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "मॉडल जवाब नहीं दे सका। अपने मॉडल के क्रेडिट जाँचें या मॉडल बदलें।"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

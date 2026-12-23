@@ -16758,6 +16758,7 @@ msgstr "حدث خطأ ما. حاول مرة أخرى."
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "حدث خطأ ما. حاول مرة أخرى."
 
@@ -17465,6 +17466,10 @@ msgstr "ينقص عنوان URL هذا اسم المضيف"
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "هذا الصوت غير متوفر على هذا الخادم، لذا استُخدم {served} بدلًا منه."
 
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "تعذّر على النموذج الاحتياطي الرد. تحقق من رصيده أو بدّل النموذج."
+
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
@@ -17538,6 +17543,10 @@ msgstr "ستُحذف المجموعات {names} أيضًا، بما في ذلك 
 #: packages/i18n/src/meeting.ts
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "الميكروفون قيد الاستخدام. أنهِ المكالمة أو الإملاء أولًا."
+
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "تعذّر على النموذج الرد. تحقق من رصيد النموذج أو بدّل النموذج."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

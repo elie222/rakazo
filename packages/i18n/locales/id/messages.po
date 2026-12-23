@@ -16752,6 +16752,7 @@ msgstr "Terjadi kesalahan. Coba lagi."
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
+#: packages/i18n/src/voice.ts
 msgid "Something went wrong. Try again."
 msgstr "Terjadi kesalahan. Coba lagi."
 
@@ -17459,6 +17460,10 @@ msgstr "URL tersebut tidak memiliki host"
 msgid "That voice isn't offered by this server, so it used {served} instead."
 msgstr "Suara tersebut tidak disediakan oleh server ini, sehingga {served} digunakan sebagai gantinya."
 
+#: packages/i18n/src/voice.ts
+msgid "The backup model couldn't answer. Check its credits or switch models."
+msgstr "Model cadangan tidak dapat menjawab. Periksa kreditnya atau ganti model."
+
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
@@ -17532,6 +17537,10 @@ msgstr "Grup {names} juga akan dihapus, termasuk pesan, file, dan halamannya."
 #: packages/i18n/src/meeting.ts
 msgid "The microphone is in use. End the call or dictation first."
 msgstr "Mikrofon sedang digunakan. Akhiri panggilan atau dikte terlebih dahulu."
+
+#: packages/i18n/src/voice.ts
+msgid "The model couldn't answer. Check your model credits or switch models."
+msgstr "Model tidak dapat menjawab. Periksa kredit model Anda atau ganti model."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
