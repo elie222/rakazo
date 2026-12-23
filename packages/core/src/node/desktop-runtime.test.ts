@@ -2126,6 +2126,28 @@ describe("shared Linux desktop lifecycle", () => {
     60_000,
   );
 
+  it.skipIf(process.platform !== "linux")(
+    "leaves the screen's locks free once its session bus is running",
+    async () => {
+      const { runtime, screenEnv, run, relocate, alive, extraDisplay, cleanup } =
+        await portalScreenFixture();
+      try {
+        const locks = ["lifecycle-lock", "registry-lock"].map((name) => path.join(runtime, name));
+        const locked = `exec 8>"${locks[0]}" 9>"${locks[1]}"; flock -n 8; flock -n 9`;
+        const extra = relocate(ensureScreenCommand(1, "extra", "viewtok", screenEnv));
+        const started = run(`${locked}\n${extra}`, true);
+        expect(started.status, started.stderr).toBe(0);
+        const bus = readFileSync(path.join(runtime, `dbus-pid-${extraDisplay}`), "utf8");
+        expect(alive(recordedPid(bus))).toBe(true);
+        for (const lock of locks)
+          expect(spawnSync("flock", ["-n", lock, "true"]).status, lock).toBe(0);
+      } finally {
+        cleanup();
+      }
+    },
+    60_000,
+  );
+
   it("screen bus activation uses that screen's display", async () => {
     const script = ensureScreenCommand(1, "extra", "viewtok");
     const launchAt = script.indexOf("DISPLAY=:2 dbus-launch --sh-syntax");
