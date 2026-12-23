@@ -13,6 +13,8 @@ const MAX_PARTS = 4096;
 export const USE_MEMORY = 88;
 // Plan batches against guest memory independently of the per-command output cap.
 const memoryLimit = 32 * 1024 ** 2;
+// Boat keeps command output on disk, so stay on /tmp while it can fit a batch.
+const minDiskSpace = 16 * 1024 ** 2;
 const chunkBytes = 640 * 1024;
 const free = (dir: string) => `$(df -B1 --output=avail ${dir} 2>/dev/null | tail -1 | tr -d " ")`;
 
@@ -27,9 +29,9 @@ export function archiveSpace(memory: boolean, diskOnly = false) {
     ];
   return [
     `available=${free("/tmp")}`,
-    `if [ "$available" -lt ${1024 ** 3} ] && [ -w /dev/shm ]; then`,
-    `  shared=${free("/dev/shm")}`,
-    `  if [ "$shared" -ge ${memoryLimit} ] || [ "$shared" -gt "$available" ]; then exit ${USE_MEMORY}; fi`,
+    `if [ "$available" -lt ${minDiskSpace} ] && [ -w /dev/shm ]; then`,
+    `  shared=${remainingMemory}`,
+    `  if [ "$shared" -gt "$available" ]; then exit ${USE_MEMORY}; fi`,
     "fi",
   ];
 }
