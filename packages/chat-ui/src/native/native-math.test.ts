@@ -62,6 +62,12 @@ it("formats math in indented list continuation paragraphs while keeping indented
   expect(formatNativeMathMarkdown("1. ~~~\n\n    $x^2$\n   ~~~")).toBe(
     "1. ~~~\n\n    $x^2$\n   ~~~",
   );
+  expect(formatNativeMathMarkdown("- ~~~\n  literal\n\n~~~\n$x^2$\n~~~")).toBe(
+    "- ~~~\n  literal\n\n~~~\n$x^2$\n~~~",
+  );
+  expect(formatNativeMathMarkdown("> ```\n> literal\n\n```\n$x^2$\n```")).toBe(
+    "> ```\n> literal\n\n```\n$x^2$\n```",
+  );
   expect(formatNativeMathMarkdown("- Item\n\nParagraph\n\n    $x^2$")).toBe(
     "- Item\n\nParagraph\n\n    $x^2$",
   );
