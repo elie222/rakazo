@@ -29,6 +29,8 @@ import {
   ContextBudgetError,
   ContextCacheTracker,
   estimateContextTokens,
+  estimateMessageTokens,
+  oncePerMessage,
   providerContextPrefix,
   selectContext,
 } from "./context-selection.js";
@@ -259,19 +261,16 @@ export function createRuntimeContextPolicy(
     return reserve;
   }
   let sent: SentTranscript | undefined;
+  let sizes = new WeakMap<Message[], Size>();
   let lastRequest: { model: Model<Api>; startedAt: number; inputTokens?: number } | undefined;
 
   // Only remember shortening actually sent, never speculative rebuild candidates.
   const shortenedResults = new Map<string, Message>();
-  const hashes = new WeakMap<Message, string>();
-  function hash(message: Message): string {
-    let value = hashes.get(message);
-    if (value === undefined) {
-      value = messageHash(message);
-      hashes.set(message, value);
-    }
-    return value;
-  }
+  const hash = oncePerMessage(messageHash);
+  // An estimate scans every character, so a long run must not repeat it for each model call.
+  const messageTokens = oncePerMessage((message: ContextMessage) =>
+    estimateMessageTokens(message, options.imageTokens),
+  );
   const historyById = new Map(
     request.history.filter((message) => message.id).map((message) => [message.id!, message]),
   );
@@ -474,6 +473,7 @@ export function createRuntimeContextPolicy(
       tools: ctx.tools ?? [],
       imageTokens: options.imageTokens,
       ...(reserveOpening ? { extraContext: openingUser } : {}),
+      fixedTokens: fixed,
     };
     const useSnapshots =
       !restoredNavigation &&
@@ -589,10 +589,7 @@ export function createRuntimeContextPolicy(
       message.role === "toolResult" ? [index] : [],
     );
     for (const index of resultIndexes.reverse()) {
-      const tokens = estimateContextTokens(
-        providerContextPrefix("", [], [messages[index]!]).messages[0],
-        options.imageTokens,
-      );
+      const tokens = messageTokens(messages[index]!);
       if (
         recentToolResults.size >= RECENT_TOOL_RESULTS_TO_KEEP &&
         wholeResultTokens + tokens > wholeResultAllowance
@@ -616,6 +613,7 @@ export function createRuntimeContextPolicy(
       });
     const selectionOptions = {
       budget,
+      messageTokens,
       strategy,
       protectedIndexes,
       leadingUserTokens: reserveOpening ? 0 : openingTokens,
@@ -731,7 +729,7 @@ export function createRuntimeContextPolicy(
     const prefixTokens =
       context === built.context
         ? built.decision.estimatedInputTokens
-        : estimateContextTokens(prefix, options.imageTokens) + openingCost(context.messages);
+        : measure(context, context.messages).tokens;
     pending = { ...built.cacheRequest, prefix, prefixTokens };
     lastRequest = undefined;
     pendingProjection = { scope: projectionScope(model), entries: projection, model };
@@ -745,7 +743,9 @@ export function createRuntimeContextPolicy(
     return context;
   }
   function measure(ctx: Context, messages: Message[]): Size {
-    return {
+    const known = sizes.get(messages);
+    if (known) return known;
+    const size = {
       tokens:
         estimateContextTokens(
           providerContextPrefix(ctx.systemPrompt ?? "", ctx.tools ?? [], messages),
@@ -753,6 +753,8 @@ export function createRuntimeContextPolicy(
         ) + openingCost(messages),
       images: messages.reduce((count, message) => count + imagePartCount(message), 0),
     };
+    sizes.set(messages, size);
+    return size;
   }
   /** A rebuild that leaves part of the window free, or none when the run needs all of it. */
   function rebuildWithHeadroom(
@@ -790,6 +792,8 @@ export function createRuntimeContextPolicy(
      * when rebuildPaysOff; thinking from the first rewritten message on is then dropped.
      */
     prepareContext(ctx: Context, model: Model<Api>, maxOutputTokens?: number): Context {
+      // Sizes hold for one call's instructions and tools; the caller may grow its array later.
+      sizes = new WeakMap();
       const reserve = maxOutputTokens ?? outputReserve(model);
       let built = rebuild(ctx, model, reserve);
       const head = createHash("sha256")
@@ -830,6 +834,7 @@ export function createRuntimeContextPolicy(
         const overImages = (size: Size) => imageLimit !== undefined && size.images > imageLimit;
         const kept = measure(ctx, appended);
         const fresh = measure(ctx, built.context.messages);
+        const unchanged = firstChange(appended, built.context.messages);
         // Each limit is enforced on its own: a rebuild that fixes the image count is still
         // taken when the text stays too large for the window, and the other way round.
         if (overTokens(kept) && !overTokens(fresh)) {
@@ -848,11 +853,10 @@ export function createRuntimeContextPolicy(
             !rebuildPaysOff(
               kept,
               fresh,
-              fresh.tokens -
-                measure(
-                  ctx,
-                  built.context.messages.slice(0, firstChange(appended, built.context.messages)),
-                ).tokens,
+              // Weighed only against at least this much stale content.
+              kept.tokens - fresh.tokens < REBUILD_MIN_SAVED_TOKENS
+                ? 0
+                : fresh.tokens - measure(ctx, built.context.messages.slice(0, unchanged)).tokens,
               previous.rebuiltTokens,
               previous.appends,
               retention === 0 || expired,

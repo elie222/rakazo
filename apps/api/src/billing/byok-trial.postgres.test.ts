@@ -55,8 +55,8 @@ dbTests.each(["desktop", "mobile"] as const)("own-key trial on %s", (client) => 
         : "https://example.test/api/v1/billing/return?client=mobile";
     expect(provider.byokCheckouts.get(customer)).toMatchObject({
       trialDays: TRIAL_DAYS,
-      successUrl: callback,
-      cancelUrl: callback,
+      successUrl: client === "desktop" ? `${callback}?checkout=success` : callback,
+      cancelUrl: client === "desktop" ? `${callback}?checkout=cancel` : callback,
     });
     provider.completeByokCheckout(customer);
     await Promise.all([service.syncForActor(actor), service.sync(customer)]);

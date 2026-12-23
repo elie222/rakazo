@@ -2,6 +2,7 @@ import type { Message, PostableMarkdown } from "chat";
 import { z } from "zod";
 import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
 import type { DeploymentMessagingProviderCodec } from "../../../messaging/deployment-messaging-settings.js";
+import { isPermanentHttpSendError } from "../../../messaging/http-send-error.js";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
 import {
@@ -11,8 +12,6 @@ import {
 } from "../../../messaging/messaging-platform-descriptor.js";
 import {
   clampLinqIdempotencyKey,
-  extractRetryAfterSeconds,
-  isPermanentLinqSendError,
   linqEventOwnerPhone,
   linqEventSenderPhone,
   linqOutbound,
@@ -244,30 +243,17 @@ export function createLinqPlatform(
       if (!loadedAdapter) {
         throw new Error("Linq adapter is not initialized");
       }
-      try {
-        const sent = await loadedAdapter.postMessage(threadId, message, {
-          idempotencyKey: clampLinqIdempotencyKey(idempotencyKey),
-        });
-        const transport = linqTransport(sent.raw);
-        return { id: sent.id, ...(transport ? { transport } : {}) };
-      } catch (error) {
-        attachRetryAfter(error);
-        throw error;
-      }
+      const sent = await loadedAdapter.postMessage(threadId, message, {
+        idempotencyKey: clampLinqIdempotencyKey(idempotencyKey),
+      });
+      const transport = linqTransport(sent.raw);
+      return { id: sent.id, ...(transport ? { transport } : {}) };
     },
     peekStatuses: (payload) => parseLinqStatuses(payload, lineNumber),
-    isPermanentSendError: isPermanentLinqSendError,
+    isPermanentSendError: isPermanentHttpSendError,
     transport: linqTransport,
     sentAt: linqSentAt,
   };
-}
-
-function attachRetryAfter(error: unknown): void {
-  if (!error || typeof error !== "object") return;
-  const seconds = extractRetryAfterSeconds(error);
-  if (seconds !== undefined && !("retryAfter" in error)) {
-    (error as { retryAfter?: number }).retryAfter = seconds;
-  }
 }
 
 function encodeLinqThreadId(platformData: {

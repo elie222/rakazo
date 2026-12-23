@@ -100,11 +100,9 @@ export function registerDeepLinkHandlers(
       applyPending();
       return;
     }
-    const revealed = revealWindow();
-    if (link === null) return;
-    pending = link;
-    if (!revealed && startupReady && !isOpening()) reopen();
-    applyPending();
+    if (link !== null) pending = link;
+    if (!revealWindow() && startupReady && !isOpening()) reopen();
+    if (link !== null) applyPending();
   }
 
   function activatePointAsk() {
@@ -123,6 +121,11 @@ export function registerDeepLinkHandlers(
     }
   });
   app.on("open-url", (event, url) => {
+    if (url === "rakazo://billing" || url === "rakazo://billing/") {
+      event.preventDefault();
+      receive(null);
+      return;
+    }
     const sso = parseSsoLink(url);
     if (sso !== null) {
       event.preventDefault();
