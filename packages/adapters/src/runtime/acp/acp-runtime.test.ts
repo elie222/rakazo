@@ -692,24 +692,39 @@ describe("acpAgentRuntime", () => {
     expect(resumed.text).toBe('Done: {"sent":true}');
   });
 
-  it("stops a turn in which the agent uses a tool of its own", async () => {
+  it("asks the model again after it tries a tool of its own, and keeps the session", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
 
-    const { error } = await collect(runtime, request({ threadId, prompt: "go native" }));
+    const { text, error } = await collect(runtime, request({ threadId, prompt: "go native" }));
     await collect(runtime, request({ threadId, prompt: "after" }));
 
-    expect(error?.message).toContain("tried to use its own tools (bash)");
-    // The session that ran its own tool is not continued.
-    expect(requests("session/resume")).toHaveLength(0);
+    expect(error).toBeUndefined();
+    expect(text).toBe("ok");
+    const prompts = requests("session/prompt").map(
+      (entry) => (entry.params as { prompt: Array<{ text?: string }> }).prompt[0]?.text ?? "",
+    );
+    const correction = prompts.find((text) => text.includes("was refused"));
+    expect(correction).toContain("tried to use its own tools (bash)");
+    expect(correction).toContain("Use only the tools Rakazo provides");
+    expect(requests("session/resume").length).toBeGreaterThan(0);
   });
 
-  it("refuses the agent's permission requests and stops the turn", async () => {
+  it("stops the turn when the model tries a tool of its own again after the refusal", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
 
-    const { error } = await collect(runtime, request({ prompt: "ask permission" }));
+    const { error } = await collect(runtime, request({ prompt: "native-twice" }));
 
     expect(error?.message).toContain("tried to use its own tools (bash)");
+  });
+
+  it("denies the agent's permission requests for its own tools and lets the turn go on", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+
+    const { text, error } = await collect(runtime, request({ prompt: "ask permission" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({ outcome: { outcome: "cancelled" } });
   });
 
   it("approves permission requests for Rakazo's own MCP tools", async () => {

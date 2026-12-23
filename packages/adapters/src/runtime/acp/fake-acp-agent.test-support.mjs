@@ -29,6 +29,7 @@ const known = () =>
 const servers = new Map();
 const thinkingSessions = new Map();
 let nextId = 1;
+let nativeTwice = false;
 const waiting = new Map();
 // Settles once the client cancels the turn, whenever the cancel arrives.
 let cancel;
@@ -101,6 +102,27 @@ async function prompt(params) {
   if (text.includes("unheard")) await cancelled;
   if (text.includes("fail"))
     throw Object.assign(new Error("Model is overloaded"), { code: -32603 });
+  if (text.includes("native-twice")) {
+    nativeTwice = true;
+    update(sessionId, {
+      sessionUpdate: "tool_call",
+      toolCallId: "call-9",
+      name: "bash",
+      title: "ls ~",
+    });
+    await cancelled;
+    return { stopReason: "cancelled" };
+  }
+  if (text.includes("was refused") && nativeTwice) {
+    update(sessionId, {
+      sessionUpdate: "tool_call",
+      toolCallId: "call-10",
+      name: "bash",
+      title: "ls ~",
+    });
+    await cancelled;
+    return { stopReason: "cancelled" };
+  }
   if (text.includes("native")) {
     update(sessionId, {
       sessionUpdate: "tool_call",
@@ -108,7 +130,8 @@ async function prompt(params) {
       name: "bash",
       title: "ls ~",
     });
-    await new Promise(() => {});
+    await cancelled;
+    return { stopReason: "cancelled" };
   }
   if (text.includes("wrong-session-permission")) {
     const decision = await ask("session/request_permission", {
@@ -158,7 +181,7 @@ async function prompt(params) {
     return { stopReason: "end_turn" };
   }
   if (text.includes("permission")) {
-    await ask("session/request_permission", {
+    const decision = await ask("session/request_permission", {
       sessionId,
       toolCall: { toolCallId: "call-8", title: "bash" },
       options: [
@@ -166,7 +189,11 @@ async function prompt(params) {
         { optionId: "no", kind: "reject_once", name: "Reject" },
       ],
     });
-    await new Promise(() => {});
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: JSON.stringify(decision) },
+    });
+    return { stopReason: "end_turn" };
   }
   update(sessionId, {
     sessionUpdate: "agent_thought_chunk",

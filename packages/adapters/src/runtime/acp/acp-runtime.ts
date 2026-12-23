@@ -317,11 +317,9 @@ async function runAcpTurn(
 
     const refuse = (reason: string) => {
       violation ??= new OwnToolUseError(
-        `${descriptor.label} tried to use its own tools (${reason}), which Rakazo keeps off. The turn was stopped.`,
+        `${descriptor.label} tried to use its own tools (${reason}), which Rakazo keeps off.`,
       );
       cancelTurn();
-      // After any answer the agent is owed has gone out.
-      setImmediate(() => connection?.stop());
     };
 
     const onUpdate = (update: Update) => {
@@ -444,7 +442,8 @@ async function runAcpTurn(
                 return { outcome: { outcome: "selected", optionId: allow.optionId } };
               }
             }
-            refuse(String(toolCall.name ?? toolCall.title ?? "a permission request"));
+            // A permission request for a tool of the CLI's own is denied, and the agent gets the
+            // refusal as the tool result so it can pick one of Rakazo's tools instead of failing.
             return { outcome: { outcome: "cancelled" } };
           }
           throw new AcpRequestError(method, -32601, "Method not found");
@@ -599,7 +598,24 @@ async function runAcpTurn(
         if (turnState.inFlight === prompting) turnState.inFlight = undefined;
       }
     };
-    let response = await send(turn.blocks);
+    // A refused own-tool call gets one corrective prompt; a second attempt stops the turn.
+    const askWithCorrection = async (blocks: Update[], mayCorrect: boolean): Promise<Update> => {
+      let answered: Update | undefined;
+      try {
+        answered = await send(blocks);
+      } catch (error) {
+        if (!violation || signal.aborted) throw error;
+      }
+      if (!violation) return answered!;
+      if (!(violation instanceof OwnToolUseError) || !mayCorrect || signal.aborted) {
+        throw violation;
+      }
+      const refusal = violation.message;
+      const text = `${refusal} The call was refused and did not run. Use only the tools Rakazo provides over MCP, and do not call ${refusal.match(/\(([^)]+)\)/)?.[1] ?? "that tool"} again. Continue with the available tools, or tell the person what you could not do.`;
+      [violation, cancelled, thinking] = [undefined, false, false];
+      return askWithCorrection([{ type: "text", text }], false);
+    };
+    let response = await askWithCorrection(turn.blocks, true);
     // Shell commands still running when the CLI ended its turn report back, as between steps.
     while (!violation && !cancelled && host.pendingShells.length) {
       let finished: string | undefined;
