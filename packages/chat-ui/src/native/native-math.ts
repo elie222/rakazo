@@ -14,6 +14,7 @@ import {
 } from "./native-math-symbols";
 
 const MAX_EQUATION_LENGTH = 4096;
+const MAX_RECURSION_DEPTH = 32;
 
 type Segment = { type: "code" | "prose"; value: string };
 
@@ -36,7 +37,11 @@ function leadingIndent(rawLine: string): { col: number; index: number } {
   return { col, index };
 }
 
-function listItemContentCol(rawLine: string, col: number, index: number): number | null {
+function parseListMarker(
+  rawLine: string,
+  col: number,
+  index: number,
+): { contentCol: number; afterCol: number; afterIndex: number } | null {
   const ch = rawLine[index];
   if (!ch) return null;
   let markerEnd = index;
@@ -69,7 +74,9 @@ function listItemContentCol(rawLine: string, col: number, index: number): number
     return null;
   }
   const markerEndCol = col + (markerEnd - index);
-  if (markerEnd === rawLine.length) return markerEndCol + 1;
+  if (markerEnd === rawLine.length) {
+    return { contentCol: markerEndCol + 1, afterCol: markerEndCol + 1, afterIndex: markerEnd };
+  }
   if (rawLine[markerEnd] !== " " && rawLine[markerEnd] !== "\t") return null;
 
   let afterCol = markerEndCol;
@@ -81,8 +88,8 @@ function listItemContentCol(rawLine: string, col: number, index: number): number
     j++;
   }
   const spaceCols = afterCol - markerEndCol;
-  if (j === rawLine.length || spaceCols >= 5) return markerEndCol + 1;
-  return afterCol;
+  const contentCol = j === rawLine.length || spaceCols >= 5 ? markerEndCol + 1 : afterCol;
+  return { contentCol, afterCol, afterIndex: j };
 }
 
 function matchFenceLine(
@@ -199,9 +206,34 @@ function splitCodeAndProse(text: string): Segment[] {
       continue;
     }
 
-    if (col - baseCol <= 3) {
-      const nextContentCol = listItemContentCol(rawLine, col, index);
-      if (nextContentCol !== null) listStack.push(nextContentCol);
+    let curCol = col;
+    let curIdx = index;
+    let curBase = baseCol;
+    let startedList = false;
+    while (curCol - curBase <= 3) {
+      const item = parseListMarker(rawLine, curCol, curIdx);
+      if (!item) break;
+      listStack.push(item.contentCol);
+      curBase = item.contentCol;
+      curCol = item.afterCol;
+      curIdx = item.afterIndex;
+      startedList = true;
+    }
+    if (startedList) {
+      if (curIdx < rawLine.length && curCol >= curBase + 4) {
+        flushProse();
+        inIndentedCode = true;
+        indentedCodeMinCol = curBase + 4;
+        codeBuf = line;
+        continue;
+      }
+      const itemFence = matchFenceLine(rawLine.slice(curIdx), 0);
+      if (itemFence && !(itemFence.marker === "`" && itemFence.info.includes("`"))) {
+        flushProse();
+        openFence = { marker: itemFence.marker, len: itemFence.len, baseCol: curBase };
+        codeBuf = line;
+        continue;
+      }
     }
 
     proseBuf += line;
@@ -377,7 +409,7 @@ function cleanMathSpacing(str: string): string {
     .join("\n");
 }
 
-function convertCasesEnv(body: string): string {
+function convertCasesEnv(body: string, depth: number): string {
   const rows = body
     .split(/\\\\(?:\[[^\]]*\])?/)
     .map((r) => r.trim())
@@ -385,7 +417,7 @@ function convertCasesEnv(body: string): string {
     .map((r) =>
       r
         .split("&")
-        .map((c) => texToUnicode(c).trim())
+        .map((c) => texToUnicode(c, depth + 1).trim())
         .filter(Boolean)
         .join("  "),
     );
@@ -396,7 +428,7 @@ function convertCasesEnv(body: string): string {
     .join("\n");
 }
 
-function convertAlignedEnv(body: string): string {
+function convertAlignedEnv(body: string, depth: number): string {
   return body
     .split(/\\\\(?:\[[^\]]*\])?/)
     .map((r) => r.trim())
@@ -405,7 +437,7 @@ function convertAlignedEnv(body: string): string {
       cleanMathSpacing(
         r
           .split("&")
-          .map((c) => texToUnicode(c).trim())
+          .map((c) => texToUnicode(c, depth + 1).trim())
           .filter(Boolean)
           .join(" "),
       ),
@@ -413,7 +445,7 @@ function convertAlignedEnv(body: string): string {
     .join("\n");
 }
 
-function convertMatrixEnv(body: string, envName: string): string {
+function convertMatrixEnv(body: string, envName: string, depth: number): string {
   const [lDelim, rDelim] =
     envName === "pmatrix"
       ? ["(", ")"]
@@ -431,7 +463,7 @@ function convertMatrixEnv(body: string, envName: string): string {
     .map((r) =>
       r
         .split("&")
-        .map((c) => texToUnicode(c).trim())
+        .map((c) => texToUnicode(c, depth + 1).trim())
         .join(", "),
     );
   return rows.length <= 1
@@ -439,7 +471,10 @@ function convertMatrixEnv(body: string, envName: string): string {
     : `${lDelim}${rows.join(" ; ")}${rDelim}`;
 }
 
-function texToUnicode(tex: string): string {
+function texToUnicode(tex: string, depth = 0): string {
+  if (depth >= MAX_RECURSION_DEPTH) {
+    return tex.replace(/\*/g, "∗").replace(/\|/g, "∣");
+  }
   const src = tex.replace(/\r\n?/g, "\n");
   let out = "";
   let i = 0;
@@ -455,7 +490,7 @@ function texToUnicode(tex: string): string {
 
     if (ch === "{") {
       const grp = readGroupOrToken(src, i);
-      out += texToUnicode(grp.content);
+      out += texToUnicode(grp.content, depth + 1);
       i = grp.next;
       continue;
     }
@@ -466,7 +501,7 @@ function texToUnicode(tex: string): string {
 
     if (ch === "^" || ch === "_") {
       const arg = readGroupOrToken(src, i + 1);
-      const renderedArg = texToUnicode(arg.content);
+      const renderedArg = texToUnicode(arg.content, depth + 1);
       out = out.replace(/[ \t]+$/, "") + formatScript(ch, renderedArg);
       i = arg.next;
       continue;
@@ -519,7 +554,7 @@ function texToUnicode(tex: string): string {
           const body = src.slice(envArg.next, closePos);
           i = closePos + `\\end{${envName}}`.length;
           if (envName === "cases" || envName === "dcases") {
-            const rendered = convertCasesEnv(body);
+            const rendered = convertCasesEnv(body, depth);
             out = out.replace(/[ \t]+$/, "");
             out += (out && !out.endsWith("\n") ? "\n" : "") + rendered;
           } else if (
@@ -528,11 +563,11 @@ function texToUnicode(tex: string): string {
             )
           ) {
             const cleanBody = envName === "array" ? body.replace(/^\s*\{[^}]*\}/, "") : body;
-            out += convertAlignedEnv(cleanBody);
+            out += convertAlignedEnv(cleanBody, depth);
           } else if (/^[pbBvV]?matrix$/.test(envName)) {
-            out += convertMatrixEnv(body, envName);
+            out += convertMatrixEnv(body, envName, depth);
           } else {
-            out += texToUnicode(body);
+            out += texToUnicode(body, depth + 1);
           }
           continue;
         }
@@ -542,7 +577,7 @@ function texToUnicode(tex: string): string {
         const target = readGroupOrToken(src, i);
         i = target.next;
         const tc = target.content.trim();
-        out += NEGATED_MAP[tc] ?? `¬${texToUnicode(tc)}`;
+        out += NEGATED_MAP[tc] ?? `¬${texToUnicode(tc, depth + 1)}`;
         continue;
       }
 
@@ -550,8 +585,8 @@ function texToUnicode(tex: string): string {
         const numArg = readGroupOrToken(src, i);
         const denArg = readGroupOrToken(src, numArg.next);
         i = denArg.next;
-        const num = cleanMathSpacing(texToUnicode(numArg.content));
-        const den = cleanMathSpacing(texToUnicode(denArg.content));
+        const num = cleanMathSpacing(texToUnicode(numArg.content, depth + 1));
+        const den = cleanMathSpacing(texToUnicode(denArg.content, depth + 1));
         const numStr = isSimpleFractionPart(num) ? num : `(${num})`;
         const denStr = isSimpleFractionPart(den) ? den : `(${den})`;
         const afterFrac = src.slice(i);
@@ -572,13 +607,13 @@ function texToUnicode(tex: string): string {
         if (src[k] === "[") {
           const closeB = src.indexOf("]", k + 1);
           if (closeB !== -1) {
-            rootIdx = texToUnicode(src.slice(k + 1, closeB));
+            rootIdx = texToUnicode(src.slice(k + 1, closeB), depth + 1);
             i = closeB + 1;
           }
         }
         const arg = readGroupOrToken(src, i);
         i = arg.next;
-        const inner = cleanMathSpacing(texToUnicode(arg.content));
+        const inner = cleanMathSpacing(texToUnicode(arg.content, depth + 1));
         const prefix =
           rootIdx === "3"
             ? "∛"
@@ -597,13 +632,13 @@ function texToUnicode(tex: string): string {
       if (cmd === "underbrace" || cmd === "overbrace") {
         const mainArg = readGroupOrToken(src, i);
         i = mainArg.next;
-        const mainText = cleanMathSpacing(texToUnicode(mainArg.content));
+        const mainText = cleanMathSpacing(texToUnicode(mainArg.content, depth + 1));
         let noteText = "";
         let k = i;
         while (k < src.length && (src[k] === " " || src[k] === "\t" || src[k] === "\n")) k++;
         if ((cmd === "underbrace" && src[k] === "_") || (cmd === "overbrace" && src[k] === "^")) {
           const noteArg = readGroupOrToken(src, k + 1);
-          noteText = cleanMathSpacing(texToUnicode(noteArg.content));
+          noteText = cleanMathSpacing(texToUnicode(noteArg.content, depth + 1));
           i = noteArg.next;
         }
         out += noteText ? `[${mainText}] (${noteText})` : mainText;
@@ -624,7 +659,7 @@ function texToUnicode(tex: string): string {
       if (combining) {
         const arg = readGroupOrToken(src, i);
         i = arg.next;
-        out += applyCombiningAccent(texToUnicode(arg.content), combining);
+        out += applyCombiningAccent(texToUnicode(arg.content, depth + 1), combining);
         continue;
       }
 
@@ -634,7 +669,7 @@ function texToUnicode(tex: string): string {
         if (cmd === "phantom") continue;
         out += LITERAL_TEXT_WRAPPERS.has(cmd)
           ? arg.content.replace(/\s+/g, " ")
-          : texToUnicode(arg.content);
+          : texToUnicode(arg.content, depth + 1);
         continue;
       }
 
@@ -647,7 +682,7 @@ function texToUnicode(tex: string): string {
         const cArg = readGroupOrToken(src, i);
         const tArg = readGroupOrToken(src, cArg.next);
         i = tArg.next;
-        out += texToUnicode(tArg.content);
+        out += texToUnicode(tArg.content, depth + 1);
         continue;
       }
 

@@ -59,7 +59,18 @@ it("formats math in indented list continuation paragraphs while keeping indented
   expect(formatNativeMathMarkdown("- Item\n\n    $x^2$")).toBe("- Item\n\n    x²");
   expect(formatNativeMathMarkdown("1. Item\n\n    $x^2$")).toBe("1. Item\n\n    x²");
   expect(formatNativeMathMarkdown("- Item\n\n      $x^2$")).toBe("- Item\n\n      $x^2$");
+  expect(formatNativeMathMarkdown("1. ~~~\n\n    $x^2$\n   ~~~")).toBe(
+    "1. ~~~\n\n    $x^2$\n   ~~~",
+  );
   expect(formatNativeMathMarkdown("- Item\n\nParagraph\n\n    $x^2$")).toBe(
     "- Item\n\nParagraph\n\n    $x^2$",
   );
+});
+
+it("bounds recursion depth for deeply nested math groups without throwing", () => {
+  const deepBraces = `\\[${"{".repeat(1500)}x^2${"}".repeat(1500)}\\]`;
+  expect(formatNativeMathMarkdown(deepBraces)).toContain("x^2");
+
+  const deepFrac = `\\[${"\\frac{1}{".repeat(300)}x${"}".repeat(300)}\\]`;
+  expect(() => formatNativeMathMarkdown(deepFrac)).not.toThrow();
 });
