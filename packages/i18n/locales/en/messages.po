@@ -5686,6 +5686,7 @@ msgid "Could not load"
 msgstr "Could not load"
 
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 msgid "Could not load access"
 msgstr "Could not load access"
 
@@ -6099,6 +6100,7 @@ msgstr "Could not reach that server"
 
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/lib/api/user-error.ts
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -12191,6 +12193,10 @@ msgstr "No speech detected. Audio saved."
 msgid "No submissions"
 msgstr "No submissions"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "No subscription found"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "No tasks yet"
@@ -14892,6 +14898,10 @@ msgstr "Restore last save"
 msgid "Restore last save?"
 msgstr "Restore last save?"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "Restore purchases"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17143,6 +17153,10 @@ msgstr "Subscribe for {price} / month"
 msgid "Subscribe to AI included"
 msgstr "Subscribe to AI included"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "Subscribe with the App Store"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "Subscribe with your own AI"
@@ -18484,6 +18498,7 @@ msgstr "Try again"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19814,6 +19829,12 @@ msgstr "Your answer"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Your Anthropic"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "Your App Store subscription keeps billing until you cancel it in the App Store."
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"

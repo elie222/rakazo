@@ -49,6 +49,18 @@ class FakeChild extends EventEmitter {
 }
 
 describe("native helper line protocol", () => {
+  it("signals takeover even after the last control reply was delivered", async () => {
+    const child = new FakeChild(() => ({ status: "ok" }));
+    const stopped = vi.fn();
+    const helper = createLineHelper(
+      () => child as unknown as ChildProcessWithoutNullStreams,
+      stopped,
+    );
+    await helper.request({ op: "control", step: "commit" }, new AbortController().signal);
+    child.stdout.write('{"id":0,"status":"takeover"}\n');
+    expect(stopped).toHaveBeenCalledOnce();
+    expect(child.killed).toBe(true);
+  });
   it("ignores a stopped helper's late exit while its replacement is working", async () => {
     const { helper, started } = fakeHelper(() => null);
     const signal = new AbortController().signal;

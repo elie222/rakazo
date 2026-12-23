@@ -60,6 +60,7 @@ import {
   useLinkFavicon,
 } from "./markdown";
 import { useMarkdownCopy } from "./markdown-copy";
+import { InReplyAnchor } from "./markdown-in-reply-link.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
 import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
 import { MarkdownMath } from "./markdown-math.web";
@@ -645,6 +646,8 @@ function MarkdownAnchor({
       <WebsiteLink {...props} href={href}>
         {plainLinkLabel(node, href) ?? props.children}
       </WebsiteLink>
+    ) : href.startsWith("#") ? (
+      <InReplyAnchor {...props} href={href} />
     ) : opens ? (
       <ConfirmableAnchor {...props} />
     ) : (

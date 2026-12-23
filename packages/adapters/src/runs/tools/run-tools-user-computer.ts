@@ -452,7 +452,7 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
     const value = await lastDeviceValue(
       devices.request<HostScreenObservation | HostScreenActResult>(
         owner,
-        { ...request, botId: ctx.bot.id, runId: ctx.runId },
+        { ...request, botId: ctx.bot.id, botName: ctx.bot.name, runId: ctx.runId },
         signal,
         deviceId,
       ),

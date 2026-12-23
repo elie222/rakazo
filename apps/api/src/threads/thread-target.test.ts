@@ -3096,12 +3096,14 @@ describe("sendThreadMessage", () => {
         trigger: string;
       }> = [],
       replyTo?: { role: string; botId: string | null },
+      botTarget?: ThreadTarget,
     ) {
       let messageSeq = 0;
       let eventSeq = 0;
       let nextRun = 0;
       const tx = {
         spaceMember: {
+          count: async () => 1,
           findMany: async () =>
             ["Bea", "Alex", "Sam"].map((name) => ({
               userId: `user-${name}`,
@@ -3185,14 +3187,15 @@ describe("sendThreadMessage", () => {
           sandbox: {} as never,
         },
         { spaceId: "workspace-1", userId: "user-1" } as Actor,
-        {
-          kind: "group",
-          groupId: "group-1",
-          groupName: "Group",
-          threadId: "thread-1",
-          members: [],
-          memberBotIds: ["bot-a", "bot-b"],
-        } satisfies ThreadTarget,
+        botTarget ??
+          ({
+            kind: "group",
+            groupId: "group-1",
+            groupName: "Group",
+            threadId: "thread-1",
+            members: [],
+            memberBotIds: ["bot-a", "bot-b"],
+          } satisfies ThreadTarget),
         {
           text,
           mentions,
@@ -3202,6 +3205,21 @@ describe("sendThreadMessage", () => {
       );
       return { tx, receipt, created: tx.run.create.mock.calls.map(([args]) => args.data) };
     }
+
+    it("targets a teammate in a shared bot chat without starting a run", async () => {
+      const target = {
+        kind: "bot",
+        botId: "bot-a",
+        threadId: "thread-1",
+        bot: { thread: { memberUserId: null } },
+      } as ThreadTarget;
+      const mentions = [{ kind: "person" as const, id: "user-Bea" }];
+      const { tx, receipt } = await sendToGroup("@Bea hello", mentions, [], undefined, target);
+      expect(receipt).toEqual({ seq: 1, runIds: [] });
+      expect(tx.event.create.mock.calls[0]![0].data.payload.alertUserIds).toEqual(["user-Bea"]);
+      expect(sendTargetBotIds(target, { mentions })).toEqual([]);
+      expect(sendTargetBotIds(target, { mentions: [...mentions, "bot-a"] })).toEqual(["bot-a"]);
+    });
 
     it("saves a message for people without waking a bot, even in reply to one", async () => {
       const { created, tx, receipt } = await sendToGroup("Hey @Bea and @Sam", undefined, [], {
