@@ -2,7 +2,6 @@ import { humanizeToolName, isBackgroundRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
-import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { connectorStepNames } from "../../runtime/pi/tools/tool-activity.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage, redactBlocks } from "../assembly/run-messages.js";
@@ -10,6 +9,7 @@ import {
   conversationRetentionMessages,
   enqueueConversationRetention,
 } from "../lifecycle/run-complete.js";
+import { finishFailedRun } from "../lifecycle/run-fail.js";
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import {
   flushPendingTools,
@@ -211,8 +211,14 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
     attemptId: ctx.attempt.id,
     leaseOwner: workerId,
     leaseFence: fence,
-    outcome: "completed",
-    blocks: isBackgroundRunTrigger(run.trigger) ? [] : [{ kind: "text", text: stuckText }],
+    ...(run.trigger === "routine"
+      ? { outcome: "failed" as const, error: stuckText }
+      : {
+          outcome: "completed" as const,
+          blocks: isBackgroundRunTrigger(run.trigger)
+            ? []
+            : [{ kind: "text" as const, text: stuckText }],
+        }),
   });
   if (!stopped) return;
   await enqueueConversationRetention(ctx, answeredMessageIds);
@@ -240,8 +246,8 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
     ctx.secrets,
   );
   ctx.stopHeartbeatAfterCompletion();
-  if (run.trigger === "routine" && run.routineId) {
-    await clearRoutineBackoff(deps, { routineId: run.routineId, userId: run.userId });
+  if (run.trigger === "routine" && !stopped.continuationRunId) {
+    await finishFailedRun(ctx, stuckText);
   }
   await enqueueSteeringContinuation(deps, stopped.continuationRunId);
   if (run.trigger === "bot_message") {
