@@ -210,3 +210,41 @@ it("labToggle updates one feature while preserving other and unknown stored lab 
     data: { labs: ["future_mail", "brief_updates"] },
   });
 });
+
+it("publishes a Board change only after suggestion settings are persisted", async () => {
+  const input = { botId: "bot-1", connectionIds: ["account-1"], enabled: true };
+  let saved: typeof input | null = null;
+  const observed: Array<typeof input | null> = [];
+  const notify = vi.fn(async () => {
+    observed.push(saved && { ...saved });
+  });
+  const prisma = {
+    space: unpausedSpace,
+    boardSuggestionPlan: {
+      findUnique: async () => saved && { id: "plan-1", ...saved },
+      upsert: async () => {
+        saved = { ...input };
+        return saved;
+      },
+      update: async () => {
+        saved = { ...input, enabled: false };
+        return saved;
+      },
+    },
+    bot: { findFirst: async () => ({ id: "bot-1" }) },
+    connection: { count: async () => 1 },
+  };
+  const client = createRouterClient(
+    createRouter({
+      prisma,
+      boardEvents: { notify },
+      env: { deploymentLabs: ["board"], boardSuggestionsEnabled: true },
+    } as unknown as RouterDeps),
+    { context: { actor } },
+  );
+  await client.boards.configureSuggestions(input);
+  await client.boards.configureSuggestions({ ...input, enabled: false });
+  expect(observed).toEqual([input, { ...input, enabled: false }]);
+  expect(notify).toHaveBeenCalledTimes(2);
+  expect(notify).toHaveBeenCalledWith(actor.spaceId);
+});

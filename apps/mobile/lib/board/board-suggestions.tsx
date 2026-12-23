@@ -52,7 +52,14 @@ export function BoardSuggestions() {
     onFailed: (cause) =>
       Alert.alert(t`Could not update suggestion`, errorText(cause, t`Try again.`)),
   });
-  useSpaceChanges("board", () => refreshRpcQueries("boards/suggestions"), useIsFocused());
+  useSpaceChanges(
+    "board",
+    () => {
+      void refreshRpcQueries("boards/suggestions");
+      void refreshRpcQueries("boards/suggestionConfig");
+    },
+    useIsFocused(),
+  );
   const failure = config.error ?? list.error ?? bots.error ?? connections.error;
   if (failure)
     return (

@@ -85,7 +85,9 @@ describePostgres("private Board suggestions (PostgreSQL)", () => {
   });
 
   it("queues one private scan, deduplicates, isolates, snoozes, dismisses and atomically accepts", async () => {
-    const deps = { prisma: db.prisma, onTicketChange: vi.fn(async () => {}) };
+    const enqueue = vi.fn(async () => {});
+    const jobs = { enqueue } as unknown as JobPublisher;
+    const deps = { prisma: db.prisma, jobs, onTicketChange: vi.fn(async () => {}) };
     await expect(
       runAsTenant(bob, () =>
         configureBoardSuggestions(db.prisma, bob, {
@@ -102,8 +104,6 @@ describePostgres("private Board suggestions (PostgreSQL)", () => {
         connectionIds: [accountId],
       }),
     );
-    const enqueue = vi.fn(async () => {});
-    const jobs = { enqueue } as unknown as JobPublisher;
     const now = new Date(Date.now() + 1000);
     await sweepBoardSuggestions({ prisma: system, jobs, billingEnabled: false }, now);
     await sweepBoardSuggestions({ prisma: system, jobs, billingEnabled: false }, now);
@@ -192,6 +192,53 @@ describePostgres("private Board suggestions (PostgreSQL)", () => {
         kind: "deadline",
       }),
     ).toMatchObject({ saved: false });
+    // A bot with no usable shared thread cannot leave an assigned task behind.
+    const sharedBotId = `suggestion-shared-${id}`;
+    await system.bot.create({
+      data: {
+        id: sharedBotId,
+        ...alice,
+        name: "Shared worker",
+        color: "blue",
+        conversationMode: "shared",
+      },
+    });
+    expect(await save({ ...draft, title: "Follow up", sourceKey: "mail:44" })).toEqual({
+      saved: true,
+    });
+    const [assigned] = await runAsTenant(alice, () => listBoardSuggestions(db.prisma, alice, now));
+    const acceptAssigned = () =>
+      runAsTenant(alice, () =>
+        resolveBoardSuggestion(
+          deps,
+          alice,
+          { id: assigned!.id, action: "accept", assigneeBotId: sharedBotId },
+          now,
+        ),
+      );
+    await expect(acceptAssigned()).rejects.toThrow("The selected bot cannot start this task.");
+    expect(await system.ticket.count({ where: { spaceId } })).toBe(1);
+    expect(await system.boardSuggestion.findUnique({ where: { id: assigned!.id } })).toMatchObject({
+      status: "pending",
+      ticketId: null,
+    });
+    const thread = await system.thread.create({
+      data: { ...alice, botId: sharedBotId },
+    });
+    // Losing the after-commit job nudge still leaves a recoverable queued run.
+    enqueue.mockRejectedValueOnce(new Error("queue unavailable"));
+    const [first, second] = await Promise.all([acceptAssigned(), acceptAssigned()]);
+    expect(first.ticket?.id).toBe(second.ticket?.id);
+    expect(first.ticket?.assigneeBotId).toBe(sharedBotId);
+    const assignedRuns = await system.run.findMany({
+      where: { spaceId, botId: sharedBotId, trigger: "tickets" },
+    });
+    expect(assignedRuns).toHaveLength(1);
+    expect(assignedRuns[0]).toMatchObject({ status: "queued", threadId: thread.id });
+    expect(await system.ticket.count({ where: { spaceId } })).toBe(2);
+    expect(deps.onTicketChange).toHaveBeenCalledWith(
+      expect.objectContaining({ ticketId: first.ticket?.id, wakeAssignee: false }),
+    );
     await runAsTenant(alice, () =>
       configureBoardSuggestions(db.prisma, alice, {
         botId,

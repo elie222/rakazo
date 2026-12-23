@@ -55,21 +55,23 @@ export function boardsRoutes(ctx: RouterContext) {
         ),
       ),
       configureSuggestions: boardEnabled.boards.configureSuggestions.handler(
-        ({ context, input }) => {
+        async ({ context, input }) => {
           if (input.enabled && !deps.env?.boardSuggestionsEnabled)
             throw new ORPCError("FORBIDDEN", {
               message: "The server operator must enable Board suggestions first.",
             });
-          return configureBoardSuggestions(
+          const config = await configureBoardSuggestions(
             deps.prisma,
             { spaceId: context.actor.spaceId, userId: context.actor.userId },
             input,
           );
+          await deps.boardEvents.notify(context.actor.spaceId);
+          return config;
         },
       ),
       resolveSuggestion: boardEnabled.boards.resolveSuggestion.handler(({ context, input }) =>
         resolveBoardSuggestion(
-          ticketDeps,
+          { ...ticketDeps, jobs: deps.jobs, deploymentLabs: deps.env?.deploymentLabs },
           { spaceId: context.actor.spaceId, userId: context.actor.userId },
           input,
         ),

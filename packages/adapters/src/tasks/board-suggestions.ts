@@ -4,8 +4,9 @@ import type {
   ConnectorCall,
   ConnectorProvider,
   ConnectorTool,
+  JobPublisher,
 } from "@rakazo/adapter-kit";
-import type { BoardSuggestionConfig, BoardSuggestionResolve } from "@rakazo/contracts";
+import type { BoardSuggestionConfig, BoardSuggestionResolve, LabFeature } from "@rakazo/contracts";
 import {
   BOARD_SUGGESTION_INTERVAL_MS,
   BOARD_SUGGESTION_NONCE,
@@ -17,7 +18,9 @@ import {
 import { batchActions, ClientError, connectorKindFromToolName } from "@rakazo/core";
 import type { BoardSuggestion, BoardSuggestionPlan, PrismaClient } from "@rakazo/db";
 import { allocateTicketNumber, ensureBoard, toTicketDto } from "@rakazo/db";
+import { wakeRun } from "../runs/wakeups/wake-run.js";
 import type { TicketChangeNotifier } from "./ticket-changes.js";
+import { queueTicketAssignment } from "./ticket-wake.js";
 
 type Scope = { spaceId: string; userId: string };
 type Deps = { prisma: PrismaClient; onTicketChange?: TicketChangeNotifier };
@@ -302,7 +305,7 @@ export async function saveBoardSuggestion(
 
 /** Acceptance creates exactly one ordinary Board task, even if two devices accept at once. */
 export async function resolveBoardSuggestion(
-  deps: Deps,
+  deps: Deps & { jobs: JobPublisher; deploymentLabs?: readonly LabFeature[] },
   scope: Scope,
   input: BoardSuggestionResolve,
   now = new Date(),
@@ -318,7 +321,7 @@ export async function resolveBoardSuggestion(
       const ticket = await tx.ticket.findFirst({
         where: { id: row.ticketId, spaceId: scope.spaceId },
       });
-      if (ticket) return { ticket: toTicketDto(ticket, board.ticketPrefix), created: false };
+      if (ticket) return { ticket: toTicketDto(ticket, board.ticketPrefix), runId: null };
     }
     if (
       row.status !== "pending" ||
@@ -334,7 +337,7 @@ export async function resolveBoardSuggestion(
             ? { status: "dismissed" }
             : { snoozedUntil: new Date(now.getTime() + input.hours * 60 * 60 * 1000) },
       });
-      return { ticket: null, created: false };
+      return { ticket: null, runId: null };
     }
     const assignee = input.assigneeBotId
       ? await tx.bot.findFirst({
@@ -369,18 +372,31 @@ export async function resolveBoardSuggestion(
         createdByUserId: scope.userId,
       },
     });
+    // The ticket, acceptance and runnable assignment must commit together. A retry
+    // of an accepted suggestion cannot create another run, and the run reconciler
+    // can recover the original run even if the post-commit nudge is lost.
+    const run = assignee
+      ? await queueTicketAssignment(
+          tx,
+          { spaceId: scope.spaceId, ticketId: ticket.id, botId: assignee.id },
+          deps.deploymentLabs,
+        )
+      : null;
+    if (assignee && !run)
+      throw new ClientError("BAD_REQUEST", "The selected bot cannot start this task.");
     await tx.boardSuggestion.update({
       where: { id: row.id },
       data: { status: "accepted", ticketId: ticket.id },
     });
-    return { ticket: toTicketDto(ticket, board.ticketPrefix), created: true };
+    return { ticket: toTicketDto(ticket, board.ticketPrefix), runId: run?.id ?? null };
   });
+  if (result.runId) await wakeRun(deps.jobs, result.runId);
   await deps.onTicketChange?.({
     spaceId: scope.spaceId,
     boardId: board.id,
     ticketId: result.ticket?.id ?? "",
     assigneeBotId: result.ticket?.assigneeBotId ?? null,
-    wakeAssignee: result.created,
+    wakeAssignee: false,
   });
   return { ticket: result.ticket };
 }
