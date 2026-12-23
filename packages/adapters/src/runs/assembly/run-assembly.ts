@@ -20,6 +20,7 @@ import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
 import type { ConnectedRun } from "./run-assembly-records.js";
 import { connectRun, loadRunRecords, loadSavedTurn } from "./run-assembly-records.js";
 import { loadComputerInstructions } from "./run-computer-instructions.js";
+import { loadDeviceAccess } from "./run-device-access.js";
 import { loadModelFallbacks } from "./run-model-fallbacks.js";
 
 /** Undefined when setup ended the run or handed it back, so there is no turn to run. */
@@ -74,6 +75,8 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   const connected = await timing.measure("connect", () =>
     connectRun(services, hold, { records, timing }),
   );
+  const deviceAccess = loadDeviceAccess(hold, records, connected);
+  void bestEffort("prepare device access", deviceAccess);
   const thread = await history;
   timing.stage("turn_context");
   const turnContext = await loadTurnContext(hold, { records, connected, thread, timing });
@@ -88,7 +91,7 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
       resolveRunCapabilities(services, hold, {
         saved,
         records,
-        connected,
+        deviceAccess,
         thread,
         model,
         computer,
