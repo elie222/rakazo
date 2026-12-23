@@ -210,6 +210,7 @@ export async function startTurnModel(
     modelLocked ||
       selected.fixedPersonalConnection ||
       selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
+    parts.records.mainRole,
   );
   const started = await startRunModel(
     { ...deps, billingEnabled },

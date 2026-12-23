@@ -13,7 +13,6 @@ import {
   messagingChannelId,
 } from "@rakazo/core";
 import {
-  connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
   isPrivateBot,
@@ -25,6 +24,7 @@ import {
   privateMemberOfRun,
   readMessageBlocks,
   readSpacePolicy,
+  settingsTarget,
   teamChatRunFromOwner,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -45,7 +45,7 @@ import {
   selectRunConnections,
 } from "../../integrations/connection-context.js";
 import { loadBotMessageContext } from "../../messaging/bot-messages.js";
-import { resolveMemberMainModel } from "../../models/model-roles.js";
+import { resolveMainModelSettings } from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
   runModelChoice,
@@ -71,7 +71,7 @@ import {
   loadRunCodeRedactions,
   loadRunLoginRedactions,
 } from "../../secrets/bot-secrets.js";
-import { listAgentSkillRecords } from "../../tools/skill-tools.js";
+import { loadRunCatalog } from "../../tools/skill-tools.js";
 import { mayContainSkillBody } from "../lifecycle/routine-skills.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { bindRunShutdown } from "../lifecycle/run-attempt.js";
@@ -233,6 +233,12 @@ export async function loadRunRecords(
     fromUser: true,
     nonOwnerChat: (isDelegatedRun(run.trigger) && !origin) || messagingChannelRun,
   });
+  const vaultScope = settingsTarget(deps.prisma, run, "credentials").then((vault) => ({
+    userId: run.userId,
+    spaceId: run.spaceId,
+    botId: run.botId,
+    vault,
+  }));
   const [
     policy,
     sourceMessage,
@@ -241,12 +247,11 @@ export async function loadRunRecords(
     messages,
     peerMessage,
     task,
-    storedConnections,
-    main,
+    { storedConnections, agentSkills },
+    { main, mainRole },
     settings,
     configuredMemory,
     savedSkills,
-    agentSkills,
     { env: initialBotCommandEnvironment, redactions: commandRedactions },
     savedLoginPasswordRedactions,
     purchaseRedactions,
@@ -307,24 +312,10 @@ export async function loadRunRecords(
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
       : Promise.resolve(undefined),
     deps.prisma.task.findUniqueOrThrow({ where: { id: run.taskId } }),
-    connectionListIn(deps.prisma, run).then((where) =>
-      deps.prisma.connection.findMany({
-        where,
-        // This order feeds the system prompt and must survive updates to the same rows.
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: {
-          id: true,
-          organizationId: true,
-          connectorId: true,
-          provider: true,
-          providerRef: true,
-          displayName: true,
-          status: true,
-          updatedAt: true,
-        },
-      }),
-    ),
-    pinnedTurnModels ? Promise.resolve(null) : resolveMemberMainModel(deps, run),
+    loadRunCatalog(deps.prisma, run),
+    pinnedTurnModels
+      ? Promise.resolve({ main: null, mainRole: undefined })
+      : resolveMainModelSettings(deps, run),
     deps.prisma.deploymentSettings.findUnique({
       where: { id: "default" },
     }),
@@ -332,12 +323,8 @@ export async function loadRunRecords(
     deps.prisma.taughtSkill.findMany({
       where: { botId: run.botId, spaceId: run.spaceId, status: "saved" },
     }),
-    listAgentSkillRecords(deps.prisma, {
-      spaceId: run.spaceId,
-      userId: run.userId,
-    }),
-    loadCommandVariables(deps.prisma, deps.secretStore, run),
-    loadLoginPasswordRedactions(deps.prisma, deps.secretStore, run),
+    vaultScope.then((scope) => loadCommandVariables(deps.prisma, deps.secretStore, scope)),
+    vaultScope.then((scope) => loadLoginPasswordRedactions(deps.prisma, deps.secretStore, scope)),
     deps.paymentWallet ? loadPurchaseRedactions(deps, run) : [],
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
@@ -494,6 +481,7 @@ export async function loadRunRecords(
       spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
     ),
     main,
+    mainRole,
     settings,
     configuredMemory,
     // A member's private skills reach only their own private chat.
