@@ -40,43 +40,55 @@ it("refreshes stale notes across a handback and drops them when the user redirec
   list.recordAction("send_receipt");
   list.update({ items: [pending("Archive")] }, [], 5);
   expect(list.reminder(24)).toBeUndefined();
-  expect(list.reminder(25)).toContain("Archive");
+  expect(list.reminder(25)).not.toContain("Archive");
   const resumed = new RunChecklist(list.state);
   expect(resumed.reminder(26)).toBeUndefined();
-  expect(resumed.continue()).toContain("send_receipt");
+  expect(resumed.continue()).not.toContain("Archive");
+  expect(resumed.update({}, [])).toEqual({
+    previousItemsThisRun: [pending("Archive")],
+    attemptedTools: ["send_receipt"],
+  });
+  expect(resumed.update({ items: [pending("Inbox")] }, [])).toMatchObject({
+    previousItemsThisRun: [pending("Archive")],
+    attemptedTools: ["send_receipt"],
+  });
   resumed.clear();
   expect(resumed.reminder(50)).toBeUndefined();
   expect(resumed.continue()).toBeUndefined();
 });
 
-it("withholds the early answer and stops after one follow-up without progress", async () => {
+it("preserves tool drafts, withholds the early answer and stops after one follow-up without progress", async () => {
   let calls = 0;
   const runtime = new PiAgentRuntime({
     modelFetch: async () => {
       const first = ++calls === 1;
-      if (calls > 3) throw new Error("Unexpected extra pass");
-      const delta = first
+      const toolTurn = calls <= 2;
+      if (calls > 4) throw new Error("Unexpected extra pass");
+      const delta = toolTurn
         ? {
+            content: first ? "Checking" : "Draft for review",
             tool_calls: [
               {
                 index: 0,
-                id: "plan",
+                id: `plan${calls}`,
                 type: "function",
                 function: {
                   name: "update_checklist",
-                  arguments: JSON.stringify({ items: [pending("Read the archive")] }),
+                  arguments: first
+                    ? JSON.stringify({ items: [pending("Read the archive")] })
+                    : "{}",
                 },
               },
             ],
           }
-        : { content: calls === 2 ? "All done" : "Archive inaccessible" };
+        : { content: calls === 3 ? "All done" : "Archive inaccessible" };
       const chunk = {
         id: "fixture",
         choices: [
           {
             index: 0,
             delta: { role: "assistant", ...delta },
-            finish_reason: first ? "tool_calls" : "stop",
+            finish_reason: toolTurn ? "tool_calls" : "stop",
           },
         ],
       };
@@ -107,12 +119,15 @@ it("withholds the early answer and stops after one follow-up without progress", 
     { signal: AbortSignal.timeout(10000) },
   ))
     events.push(event);
-  expect(calls).toBe(3);
+  expect(calls).toBe(4);
   expect(
     events
       .filter((event) => event.type === "text")
       .map((event) => event.text)
       .join(""),
-  ).toBe("Archive inaccessible");
-  expect(events.at(-1)).toEqual({ type: "done", text: "Archive inaccessible" });
+  ).toBe("CheckingDraft for reviewArchive inaccessible");
+  expect(events.at(-1)).toEqual({
+    type: "done",
+    text: "CheckingDraft for reviewArchive inaccessible",
+  });
 });

@@ -11,7 +11,7 @@ export function offersChecklist(trigger: string, tools: readonly ConnectorTool[]
 }
 
 export interface ChecklistState {
-  items: z.infer<typeof checklistArgs>["items"];
+  items: NonNullable<z.infer<typeof checklistArgs>["items"]>;
   passes: number;
   previousCount?: number;
   lastUpdate?: number;
@@ -26,15 +26,20 @@ export class RunChecklist {
     const parsed = checklistArgs.safeParse(args);
     if (!parsed.success || containsSecret(parsed.data, [...secrets]))
       return { error: "Invalid checklist" };
+    const prior = {
+      previousItemsThisRun: this.state.items,
+      attemptedTools: this.state.actions ?? [],
+    };
+    if (!parsed.data.items) return prior;
     this.state = { ...this.state, items: parsed.data.items, lastUpdate: count };
-    return { remaining: this.remaining };
+    return { remaining: this.remaining, ...prior };
   }
 
   /** Refresh the model's working notes in an ongoing tool loop without starting a new turn. */
   reminder(count: number) {
     if (!this.remaining || count - (this.state.lastUpdate ?? 0) < 20) return;
     this.state = { ...this.state, lastUpdate: count };
-    return checklistReminder(this.state);
+    return checklistReminder;
   }
 
   // Keep only tool names. A call can be refused or time out after an external change.
@@ -61,6 +66,6 @@ export class RunChecklist {
   continue() {
     if (!this.canContinue) return;
     this.state = { ...this.state, passes: this.state.passes + 1, previousCount: this.remaining };
-    return checklistPrompt(this.state);
+    return checklistPrompt;
   }
 }

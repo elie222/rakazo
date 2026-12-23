@@ -99,6 +99,7 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
     streamed += text;
     queue.push({ type: "text", text });
   };
+  let heldDraft = "";
   let checklistFollowUp = false;
   const canContinueChecklist = () =>
     host.checklist?.canContinue &&
@@ -192,6 +193,7 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
         queue.push({ type: "progress", text: step, activity: true });
       }
       if (event.type === "message_start" && event.message.role === "assistant") {
+        heldDraft = "";
         host.modelResponses = (host.modelResponses ?? 0) + 1;
         currentMessageStreamed = "";
         // A later assistant turn supersedes a terminating result's carried reply,
@@ -221,7 +223,10 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
             queue.push({ type: "progress", text: "", activity: true });
           }
           // Hold a possible early answer until we know whether the checklist needs another pass.
-          if (!joinCutReply && canContinueChecklist()) return;
+          if (!joinCutReply && canContinueChecklist()) {
+            heldDraft += delta;
+            return;
+          }
           currentMessageStreamed += delta;
           if (joinCutReply) {
             if (appendContinuation(joinCutReply, delta)) releaseJoin();
@@ -293,6 +298,12 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
           }
         }
 
+        if (heldDraft && messageHasToolCall(event.message)) {
+          const draft = text || heldDraft;
+          streamed += draft;
+          currentMessageStreamed = draft;
+          queue.push({ type: "text", text: draft });
+        }
         // The completed text can hold more of a continuation than arrived as deltas, so its
         // repeat of the cut reply is judged on all of it.
         if (
