@@ -669,7 +669,7 @@ export async function selectRunTools(
     privateMemberUserId,
   } = parts.records;
   const { connectedPlugins, semanticMemory } = parts.connected;
-  const { discovered, groupReplyOptional, history, semanticMemoryEnabled } = parts.turnContext;
+  const { discovered, history, semanticMemoryEnabled } = parts.turnContext;
   const {
     cloudAgentEnabled,
     cloudAgentCleanupEnabled,
@@ -780,10 +780,7 @@ export async function selectRunTools(
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
       voiceCall,
-      // Every member already got a message that names nobody, so a handoff only repeats it.
-      disabledBuiltinTools: groupReplyOptional
-        ? [...disabledBuiltinTools, "handoff_to_bot"]
-        : [...disabledBuiltinTools],
+      disabledBuiltinTools: [...disabledBuiltinTools],
       fleetManagement: bot.fleetManagement,
       createBotsAllowed,
       hasTeammates: teammates.length > 0,
@@ -877,7 +874,6 @@ export async function selectRunTools(
     run.trigger === "created"
       ? strategicBuiltins
       : [...strategicBuiltins, ...strategicConnectorTools];
-  // Reasons come from the bot's own settings, not the handoff_to_bot entry added above.
   const unavailableToolReasons = unavailableBuiltinToolReasons(
     {
       groupId: conversationThread.groupId,

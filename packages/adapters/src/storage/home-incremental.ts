@@ -56,7 +56,7 @@ export async function planBlocks(
     previous =
       (await bestEffort(
         "read previous workspace index",
-        index(source).then(async (all) => {
+        readBlockIndex(source).then(async (all) => {
           // Upload a lost or truncated part again, since a later save would not read it back.
           const missing = await missingParts(storage, stored, owners, all);
           return all.filter((part) => !missing.has(partKey(stored, owners, part)));
@@ -162,7 +162,7 @@ export async function readJson(source: AsyncIterable<Uint8Array>): Promise<unkno
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-async function index(source: AsyncIterable<Uint8Array>) {
+export async function readBlockIndex(source: AsyncIterable<Uint8Array>) {
   return manifest.parse(await readJson(source));
 }
 
@@ -212,7 +212,7 @@ export async function blocksPresent(
   owners: Owners,
   source: AsyncIterable<Uint8Array>,
 ) {
-  const parts = await index(source);
+  const parts = await readBlockIndex(source);
   return parts.length > 0 && !(await missingParts(storage, stored, owners, parts)).size;
 }
 
@@ -228,7 +228,7 @@ export async function matchesBlocks(
   previous: AsyncIterable<Uint8Array>,
   signal?: AbortSignal,
 ) {
-  const parts = await index(previous);
+  const parts = await readBlockIndex(previous);
   let position = 0;
   let bytes = 0;
   for await (const chunks of homePartGroups(source)) {
@@ -325,7 +325,7 @@ export async function checkWrittenBlocks(
   source: AsyncIterable<Uint8Array>,
   signal?: AbortSignal,
 ) {
-  if (JSON.stringify(await index(source)) !== JSON.stringify(manifest.parse(entries)))
+  if (JSON.stringify(await readBlockIndex(source)) !== JSON.stringify(manifest.parse(entries)))
     throw new HomeArchiveError("Incorrect backup index");
   const owners = blockOwners(revision)!;
   await mapConcurrent(written, READ_CONCURRENCY, async (part) => {
@@ -345,7 +345,7 @@ export async function* readBlocks(
   const read = (part: Part) => readPart(storage, stored, owners, part, signal);
   // Bound decoded data to three 8 MiB parts, even if the first read stalls.
   // Finish all requests before returning an error or starting the next batch.
-  const parts = await index(source);
+  const parts = await readBlockIndex(source);
   for (let i = 0; i < parts.length; ) {
     // A shared payload can occur on both sides of a file header. Only share
     // reads of the same object with the same expected digest within this batch.

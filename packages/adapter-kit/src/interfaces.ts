@@ -711,6 +711,9 @@ export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
   subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
+  /** Ordered, content-free change signals since a known checkpoint. Missing history requires a full refresh. */
+  changeCursor?(): string | undefined;
+  changesSince?(cursor: string): { topic: string; payload: string }[] | undefined;
   watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
