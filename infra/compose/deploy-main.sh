@@ -482,6 +482,9 @@ fi
 app_image="$(compose_app_image)"
 [[ -n "${app_image}" ]] || { echo "Could not find the api image in ${COMPOSE_FILE}." >&2; false; }
 use_revision_image "${target_revision}" "${BUILD_TIMEOUT}"
+# Probe the actual unpacked image before migrations or replacing any containers.
+timeout 30s sudo docker run --rm --network none --ulimit core=0 --entrypoint node "${app_image}" \
+  -e "require('./apps/api/node_modules/sharp')"
 # A worker still draining from a deploy that stopped early runs code older than the previous
 # release, which these migrations need not support.
 finish_draining
