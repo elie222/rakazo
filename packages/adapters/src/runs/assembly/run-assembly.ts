@@ -24,6 +24,7 @@ import { loadModelFallbacks } from "./run-model-fallbacks.js";
 
 /** Undefined when setup ended the run or handed it back, so there is no turn to run. */
 export async function assembleRunTurn(services: RunExecutorServices, hold: RunHold) {
+  const startedAt = Date.now();
   const timing = assemblyTiming();
   let outcome = "failed";
   try {
@@ -35,6 +36,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
       "run.id": hold.runId,
       "run.attempt_id": hold.attempt.id,
       "run.assembly_outcome": outcome,
+      "run.assembly_start_unix_ms": startedAt,
       ...timing.finish(),
     });
   }
@@ -55,18 +57,19 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   if (!model) return;
   timing.stage("computer");
   const computer = await prepareRunComputer(hold, { records, connected, turnContext, model });
-  timing.stage("capabilities");
-  const capabilities = await resolveRunCapabilities(services, hold, {
-    saved,
-    records,
-    connected,
-    thread,
-    model,
-    computer,
-  });
-  timing.stage("meetings_media");
-  const meetingChat = isMeetingChat(hold.run, records.thread, capabilities.sourceMessage);
-  const [meetings, media] = await Promise.all([
+  timing.stage("capabilities_media");
+  const meetingChat = isMeetingChat(hold.run, records.thread, records.sourceMessage);
+  const [capabilities, meetings, media] = await Promise.all([
+    timing.measure("capability_resolution", () =>
+      resolveRunCapabilities(services, hold, {
+        saved,
+        records,
+        connected,
+        thread,
+        model,
+        computer,
+      }),
+    ),
     meetingChat
       ? timing.measure("meetings", () =>
           bestEffort(
@@ -116,27 +119,31 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
     meetingChat,
     media,
   });
-  timing.stage("prompt");
-  const prompt = await buildTurnPrompt(hold, {
-    saved,
-    records,
-    connected,
-    thread,
-    turnContext,
-    model,
-    computer,
-    capabilities,
-    tools,
-    ctx,
-    meetingContext: recentMeetingContext(
-      meetings,
-      tools.tools.some(({ name }) => name === READ_MEETING_TRANSCRIPT),
+  timing.stage("prompt_fallbacks");
+  const [prompt, fallbacks] = await Promise.all([
+    timing.measure("prompt_build", () =>
+      buildTurnPrompt(hold, {
+        timing,
+        saved,
+        records,
+        connected,
+        thread,
+        turnContext,
+        model,
+        computer,
+        capabilities,
+        tools,
+        ctx,
+        meetingContext: recentMeetingContext(
+          meetings,
+          tools.tools.some(({ name }) => name === READ_MEETING_TRANSCRIPT),
+        ),
+      }),
     ),
-  });
+    timing.measure("fallbacks", () => loadModelFallbacks(hold, { records, model, capabilities })),
+  ]);
   timing.stage("lease_check");
   if (!(await turnMayStillStart(hold, { connected }))) return;
-  timing.stage("fallbacks");
-  const fallbacks = await loadModelFallbacks(hold, { records, model, capabilities });
   return {
     saved,
     records,

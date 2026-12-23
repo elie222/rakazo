@@ -45,6 +45,9 @@ describe("createThreadMessageInTransaction", () => {
     });
     const [, ...values] = authorRead(tx) ?? [];
     expect(values).toEqual([22, "thread-1", "user-a"]);
+    expect(unreadFanOut(tx)).toBeDefined();
+    // Read, enter and restore the transaction scope once for both statements.
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
 
     const bot = transaction();
     await createThreadMessageInTransaction(bot as unknown as Prisma.TransactionClient, {

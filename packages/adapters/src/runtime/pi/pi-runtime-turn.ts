@@ -59,7 +59,9 @@ export async function preparePiTurn(
     [...toolsByAgentName.keys()].filter((name) => !offeredToolNames.has(name)),
   );
   const seenSteeringIds: string[] = [];
+  request.onResponseStage?.("steering_start");
   const initialSteering = request.claimSteering ? await request.claimSteering([]) : [];
+  request.onResponseStage?.("steering_done");
   let hasCurrentImages = Boolean(
     request.currentRunRequiresImageInput ||
       (request.currentTurnImages?.length && !request.currentTurnImageFileFallback) ||

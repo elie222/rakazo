@@ -18,6 +18,7 @@ describe("connecting a run", () => {
         run: { spaceId: "space-1", userId: "user-1", trigger: "user", routineId: null },
         runId: "run-1",
         fence: 1,
+        current: { startedAt: null },
         computerLease: null,
         lease: { valid: true },
         abort: { controller: null },

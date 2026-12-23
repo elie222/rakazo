@@ -1,5 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withModelRoles } from "../../models/model-roles.test-support.js";
@@ -67,10 +68,12 @@ async function runTurn({
   primaryConnected,
   backupConnected = true,
   creditPrimary = false,
+  delayVersion = false,
 }: {
   primaryConnected: boolean;
   backupConnected?: boolean;
   creditPrimary?: boolean;
+  delayVersion?: boolean;
 }) {
   if (creditPrimary)
     vi.stubEnv(
@@ -147,10 +150,12 @@ async function runTurn({
       update: vi.fn(async () => null),
     },
   };
+  const gate = deferred();
   let request: AgentRunRequest | undefined;
   const runtimeRun = vi.fn(async function* (next: AgentRunRequest) {
     request = next;
     next.onResponseStage?.("model_request");
+    gate.resolve();
     yield { type: "done" as const, text: "Done" };
   });
   const prisma = withModelRoles(
@@ -177,6 +182,7 @@ async function runTurn({
           thread: { groupId: null },
         })),
         updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          if (delayVersion && data.promptVersion) await gate.promise;
           Object.assign(run, data);
           return { count: 1 };
         }),
@@ -342,6 +348,12 @@ describe("a main model that cannot start runs on the member's backup", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it("starts inference before the optional version write finishes", async () => {
+    const { run, request } = await runTurn({ primaryConnected: false, delayVersion: true });
+    expect(request).toBeDefined();
+    expect(run).toMatchObject({ promptVersion: promptVersion() });
   });
 
   it("correlates setup and the initial model request on the same attempt", async () => {

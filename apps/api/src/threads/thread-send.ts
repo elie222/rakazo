@@ -4,6 +4,8 @@ import { isStopMessage, nativeCalendarDeviceDigest } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError, MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { finishQueryTiming, withQueryTiming } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
 import { botsRunOwnModels, modelSetup } from "../routes/shared.js";
@@ -35,62 +37,80 @@ export async function sendAsUser(
   startRoutines?: Parameters<typeof sendThreadMessage>[5],
   nativeSessionId?: string,
 ) {
-  const setup = await modelSetup(deps, actor);
-  const target = await resolveThreadTarget(deps.prisma, actor, input);
-  assertShownThread(target, input.expectedThreadId);
-  // A bot with its own runnable model needs no main model, and stopping work needs none.
-  let noModel = false;
-  if (setup.needsModel) {
-    const [replied, people] =
-      target.kind === "group"
-        ? await Promise.all([
-            replyParentBotId(deps.prisma, target, input),
-            groupMentionPeople(deps.prisma, actor, input),
-          ])
-        : [undefined, []];
-    const botIds = sendTargetBotIds(target, input, replied, people);
-    noModel = botIds.length > 0 && !(await botsRunOwnModels(deps, actor, botIds));
-  }
-  if (noModel && !isStopMessage(input)) {
-    throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
-  }
-  if (target.kind === "bot") {
-    await assertTeachingSendAllowed(deps.prisma, actor, target.botId);
-  }
-  const confirmingImages = input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
-  // Reuse the funding modelSetup resolved; a send never asks billing twice.
-  const deployment = setup.hasDeployment
-    ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
-    : null;
-  const deviceKey = nativeSessionId && target.kind === "bot" && input.nativeCalendarDeviceKey;
-  return sendThreadMessage(
-    {
-      ...deps,
-      maxAttachmentsPerMessage: deps.env.maxAttachmentsPerMessage,
-      imageAdmission: confirmingImages
-        ? {
-            secrets: deps.secrets,
-            deployment,
-            hostedProvider: setup.creditsAvailable ? deployment?.provider : undefined,
-            codexCatalog: deps.codexCatalog,
-          }
-        : undefined,
-    },
-    actor,
-    target,
-    {
-      ...input,
-      noModel,
-      nativeCalendarSessionId: deviceKey ? nativeSessionId : undefined,
-      nativeCalendarDeviceDigest: deviceKey ? nativeCalendarDeviceDigest(deviceKey) : undefined,
-    },
-    takeoverReleaser(deps, actor, target),
-    startRoutines,
-  ).catch((error: unknown) => {
-    if (error instanceof AttachmentValidationError) {
-      throw new ClientError("BAD_REQUEST", error.message);
+  return withQueryTiming(async () => {
+    const receivedAt = Date.now();
+    const started = performance.now();
+    const [setup, target] = await Promise.all([
+      modelSetup(deps, actor),
+      resolveThreadTarget(deps.prisma, actor, input),
+    ]);
+    const resolved = performance.now();
+    assertShownThread(target, input.expectedThreadId);
+    // A bot with its own runnable model needs no main model, and stopping work needs none.
+    let noModel = false;
+    if (setup.needsModel) {
+      const [replied, people] =
+        target.kind === "group"
+          ? await Promise.all([
+              replyParentBotId(deps.prisma, target, input),
+              groupMentionPeople(deps.prisma, actor, input),
+            ])
+          : [undefined, []];
+      const botIds = sendTargetBotIds(target, input, replied, people);
+      noModel = botIds.length > 0 && !(await botsRunOwnModels(deps, actor, botIds));
     }
-    throw error;
+    if (noModel && !isStopMessage(input)) {
+      throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
+    }
+    if (target.kind === "bot") {
+      await assertTeachingSendAllowed(deps.prisma, actor, target.botId);
+    }
+    const confirmingImages =
+      input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
+    // Reuse the funding modelSetup resolved; a send never asks billing twice.
+    const deployment = setup.hasDeployment
+      ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
+      : null;
+    const deviceKey = nativeSessionId && target.kind === "bot" && input.nativeCalendarDeviceKey;
+    const dispatch = performance.now();
+    const result = await sendThreadMessage(
+      {
+        ...deps,
+        maxAttachmentsPerMessage: deps.env.maxAttachmentsPerMessage,
+        imageAdmission: confirmingImages
+          ? {
+              secrets: deps.secrets,
+              deployment,
+              hostedProvider: setup.creditsAvailable ? deployment?.provider : undefined,
+              codexCatalog: deps.codexCatalog,
+            }
+          : undefined,
+      },
+      actor,
+      target,
+      {
+        ...input,
+        noModel,
+        nativeCalendarSessionId: deviceKey ? nativeSessionId : undefined,
+        nativeCalendarDeviceDigest: deviceKey ? nativeCalendarDeviceDigest(deviceKey) : undefined,
+      },
+      takeoverReleaser(deps, actor, target),
+      startRoutines,
+    ).catch((error: unknown) => {
+      if (error instanceof AttachmentValidationError) {
+        throw new ClientError("BAD_REQUEST", error.message);
+      }
+      throw error;
+    });
+    getLogger().info("run.send_timing", {
+      "run.id": result.runId,
+      "run.received_unix_ms": receivedAt,
+      "run.send_resolve_ms": Math.round(resolved - started),
+      "run.send_admission_ms": Math.round(dispatch - resolved),
+      "run.send_dispatch_ms": Math.round(performance.now() - dispatch),
+      ...finishQueryTiming(),
+    });
+    return result;
   });
 }
 
