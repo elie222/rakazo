@@ -3,7 +3,7 @@ import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
 import { botsForMailboxClaim, formatMailTimestamp, selectedMailbox } from "@rakazo/core";
 import { Stack, useIsFocused, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   FlatList,
@@ -24,6 +24,7 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { afterReplySent } from "../../lib/mail/reply";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
@@ -43,6 +44,7 @@ export default function MailScreen() {
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
+  const call = useContext(CallKeyboardContext);
 
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(null);
   const [folder, setFolder] = useState<MailFolderView>("inbox");
@@ -346,7 +348,7 @@ export default function MailScreen() {
     const replyTo = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
 
     return (
-      <KeyboardAvoidingView behavior="padding" style={[styles.screen, sideInsets]}>
+      <KeyboardAvoidingView behavior="padding" enabled={!call} style={[styles.screen, sideInsets]}>
         {readerHeaderBack}
         {threadDetailQuery.isPending && !detail ? (
           <View style={styles.center}>
