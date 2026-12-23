@@ -10,7 +10,7 @@ import {
   toggleAskChoice,
 } from "@rakazo/core";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
-import { typeScale } from "@rakazo/ui-tokens";
+import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import type { ViewProps } from "react-native";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -220,7 +220,7 @@ export function AskActions({
         ) : choosing ? (
           <>
             <AskOptionRow
-              label={t`Other`}
+              label={t`Something else`}
               selected={customOpen}
               disabled={submitting}
               accessibilityState={{ checked: customOpen, disabled: submitting }}
@@ -235,9 +235,18 @@ export function AskActions({
                 value={customDraft}
                 onChangeText={setCustomDraft}
                 editable={!submitting}
+                returnKeyType="send"
+                onSubmitEditing={() => {
+                  if (selection) void submit(selection);
+                }}
                 style={[
                   typeScale.body,
-                  { color: tokens.foreground, backgroundColor: native.fill, padding: 12 },
+                  {
+                    borderRadius: mobileRadius.input,
+                    color: tokens.foreground,
+                    backgroundColor: native.fill,
+                    padding: 12,
+                  },
                 ]}
               />
             ) : null}
@@ -251,7 +260,11 @@ export function AskActions({
             />
           </>
         ) : customAnswer ? (
-          <AskOptionRow letter={customLetter} label={customAnswer} selected />
+          <AskOptionRow
+            letter={multiple ? undefined : customLetter}
+            label={customAnswer}
+            selected
+          />
         ) : optionQuestion && !disabled && selectedAnswer === undefined ? (
           customOpen ? (
             <AskOptionRow

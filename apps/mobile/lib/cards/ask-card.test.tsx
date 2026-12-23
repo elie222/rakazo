@@ -806,6 +806,24 @@ it("lets people toggle several answers before sending once", async () => {
   await act(async () => buttons[2]!.click());
   await act(async () => buttons[3]!.click());
   expect(onAnswer.mock.calls).toEqual([[{ selectedIds: ["a", "b"] }]]);
+
+  // A plain-string answer on a multi-select card renders without a letter badge.
+  await act(async () =>
+    root.render(
+      <AskActions
+        approval={false}
+        multiple
+        actions={[
+          { id: "a", label: "First" },
+          { id: "b", label: "Second" },
+        ]}
+        selectedAnswer="Custom reply"
+        disabled
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  expect(container.textContent).toBe("Custom reply");
 });
 
 it("only marks question options selected after an answer exists, and keeps just the chosen one", async () => {

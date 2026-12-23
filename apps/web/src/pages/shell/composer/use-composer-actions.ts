@@ -386,8 +386,9 @@ export function useComposerActions({
 
   useEffect(() => () => cancelFocusPrompt(), []);
 
-  // Keep attachments scoped to each chat, including when a bot switches
-  // between shared and private chats.
+  // Switching chats keeps other chats' pending attachments with their previews;
+  // only the open chat's files are shown and sent (activePendingAttachments). A bot moving
+  // this person between its shared and private chats switches chats too.
   useEffect(() => {
     clearReply();
     setAttachmentNotice(null);

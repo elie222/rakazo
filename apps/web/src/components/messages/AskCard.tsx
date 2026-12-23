@@ -229,11 +229,12 @@ function PromptAskCard({
   const otherAnswer = typeof result === "object" ? result.otherAnswer : undefined;
   const displayedAnswer = typeof result === "string" ? result : undefined;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
-  // The import option opens the importer instead of answering, so it has no place once answered.
+  // The import option opens the importer instead of answering, so it has no place once answered
+  // or inside a multi-select checkbox card.
   const askActions = block.actions?.filter(
     (action) =>
       action.id !== AGENT_IMPORT_ASK_ACTION_ID ||
-      (onOpenAgentImport && block.status !== "answered"),
+      (!block.multiple && onOpenAgentImport && block.status !== "answered"),
   );
   const displayActions = block.instructionUpdate
     ? askActions?.flatMap((action) =>
@@ -619,7 +620,7 @@ function PromptAskCard({
       ) : optionQuestion ? (
         <div className="mt-2.5 space-y-0.5">
           {shownOptions?.map((action) =>
-            multiple && action.id !== AGENT_IMPORT_ASK_ACTION_ID ? (
+            multiple ? (
               <AskCheckbox
                 key={action.id}
                 label={action.label}
@@ -661,7 +662,7 @@ function PromptAskCard({
           ) : multiple && !optionsClosed ? (
             <>
               <AskCheckbox
-                label={t`Other`}
+                label={t`Something else`}
                 checked={customOpen}
                 disabled={submitting}
                 onChange={setCustomOpen}
@@ -674,6 +675,15 @@ function PromptAskCard({
                   disabled={submitting}
                   value={customDraft}
                   onChange={(event) => setCustomDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && selection && !submitting) {
+                      event.preventDefault();
+                      void submitAnswer(selection);
+                    } else if (event.key === "Escape") {
+                      setCustomOpen(false);
+                      setCustomDraft("");
+                    }
+                  }}
                 />
               ) : null}
               <Button
@@ -681,16 +691,20 @@ function PromptAskCard({
                 disabled={submitting || !selection}
                 onClick={() => selection && void submitAnswer(selection)}
               >
-                <Trans>Send</Trans>
+                {submitting ? <Trans>Sending…</Trans> : <Trans>Send</Trans>}
               </Button>
             </>
           ) : customAnswer ? (
-            <OptionRow letter={customLetter} selected disabled onClick={() => undefined}>
-              {customAnswer}
-              <span className="sr-only">
-                <Trans>Your answer</Trans>
-              </span>
-            </OptionRow>
+            multiple ? (
+              <AskCheckbox checked disabled label={customAnswer} />
+            ) : (
+              <OptionRow letter={customLetter} selected disabled onClick={() => undefined}>
+                {customAnswer}
+                <span className="sr-only">
+                  <Trans>Your answer</Trans>
+                </span>
+              </OptionRow>
+            )
           ) : !optionsClosed ? (
             customOpen ? (
               <form
