@@ -46,6 +46,8 @@ function fixture(
 ) {
   const run = {
     id: "run-1",
+    createdAt: new Date(),
+    trigger: "user",
     botId: "bot-1",
     status: "queued",
     leaseFence: 0,
@@ -112,6 +114,15 @@ describe("execution start timing", () => {
     expect(leases.acquire).not.toHaveBeenCalled();
     expect(leases.dedicated).not.toHaveBeenCalled();
     expect(prisma.attempt.create).toHaveBeenCalledTimes(2);
+    expect(prisma.run.updateMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: expect.objectContaining({ status: "queued", leaseFence: 0, checkpoint: null }),
+        data: expect.objectContaining({ status: "running", leaseOwner: "worker-1", leaseFence: 1 }),
+      }),
+    );
+    expect(prisma.run.findUnique).toHaveBeenCalledOnce();
+    expect(prisma.run.findUniqueOrThrow).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
     expect(sink.events.some((event) => event.message === "run.execution_started")).toBe(true);
   });

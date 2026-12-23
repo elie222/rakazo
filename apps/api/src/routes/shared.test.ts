@@ -4,7 +4,14 @@ import { IDLE_TIMEOUT_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HEARTBEAT, HEARTBEAT_MS, mergeStreams, withHeartbeats } from "./shared.js";
+import type { RouterDeps } from "../router.js";
+import {
+  HEARTBEAT,
+  HEARTBEAT_MS,
+  mergeStreams,
+  sendModelAccess,
+  withHeartbeats,
+} from "./shared.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -345,5 +352,54 @@ describe("mergeStreams", () => {
     expect((await stream.next()).value).toBe("second");
     await expect(stream.next()).rejects.toThrow("read failed");
     expect(closed).toHaveBeenCalledOnce();
+  });
+});
+
+it("checks deployment funding for image confirmation even with an organization main model", async () => {
+  const modelFundingAccess = vi.fn(async () => ({
+    creditsAvailable: true,
+    creditPurchasesEnabled: true,
+  }));
+  const deps = {
+    env: { agentRuntime: "pi", deploymentModelConfigured: true },
+    billing: { modelFundingAccess },
+    prisma: {
+      spaceMember: {
+        findUnique: async () => ({
+          organizationModelConnectionId: "org",
+          organizationModelProvider: "openrouter",
+          organizationModelId: "test",
+        }),
+      },
+      deploymentSettings: { findUnique: async () => null },
+    },
+  } as unknown as RouterDeps;
+  const actor = {
+    spaceId: "space",
+    userId: "user",
+    email: "member@example.com",
+    isDeploymentOwner: false,
+  };
+  await expect(sendModelAccess(deps, actor, false)).resolves.toMatchObject({ needsModel: false });
+  expect(modelFundingAccess).not.toHaveBeenCalled();
+  await expect(sendModelAccess(deps, actor, true)).resolves.toMatchObject({
+    needsModel: false,
+    hasDeployment: true,
+    creditsAvailable: true,
+  });
+  expect(modelFundingAccess).toHaveBeenCalledOnce();
+});
+
+it("admits ordinary text without credential reads for a configured, unmetered deployment", async () => {
+  const deps = { env: { agentRuntime: "pi", deploymentModelConfigured: true } } as RouterDeps;
+  const actor = {
+    spaceId: "space",
+    userId: "user",
+    email: "member@example.com",
+    isDeploymentOwner: false,
+  };
+  expect(await sendModelAccess(deps, actor, false)).toMatchObject({
+    needsModel: false,
+    hasDeployment: true,
   });
 });

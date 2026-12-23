@@ -14,6 +14,7 @@ import type {
   ProcessEvent,
   SandboxDestroyOptions,
   SandboxProvider,
+  SandboxStopOptions,
   ScreenRequest,
   SecretStore,
   TerminalRequest,
@@ -21,6 +22,7 @@ import type {
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
+import { SandboxProviderAccountError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../../secrets/credential-digest.js";
@@ -477,7 +479,13 @@ export class ConfiguredSandbox implements SandboxProvider {
       request.providerKind === expectedKind && (created ?? Boolean(own)) === Boolean(own)
         ? request.providerRef
         : undefined;
-    const ref = await target.provision({ ...request, providerRef }, context);
+    const ref = await target
+      .provision({ ...request, providerRef }, context)
+      .catch((error: unknown) => {
+        if (own && error instanceof SandboxProviderAccountError)
+          throw new SandboxProviderAccountError({ cause: error.cause, ownAccount: true });
+        throw error;
+      });
     this.rememberOwnConnection(`${request.botId}:${ref.kind}:${ref.providerRef}`, Boolean(own));
     return own ? { ...ref, ownConnection: true } : ref;
   }
@@ -662,11 +670,7 @@ export class ConfiguredSandbox implements SandboxProvider {
     await (await this.route(computer)).releaseScreen?.(computer, context);
   }
 
-  async stop(
-    computer: ComputerRef,
-    context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
-  ) {
+  async stop(computer: ComputerRef, context: AdapterContext, options?: SandboxStopOptions) {
     return (await this.route(computer)).stop(computer, context, options);
   }
 

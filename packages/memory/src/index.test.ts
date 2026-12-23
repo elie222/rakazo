@@ -12,6 +12,32 @@ const context: AdapterContext = {
 };
 
 describe("memory store contract shape", () => {
+  it("loads the bot and shared documents in one scoped read", async () => {
+    const findMany = vi.fn().mockResolvedValue(
+      ["user", "bot"].map((scope) => ({
+        scope,
+        id: scope,
+        path: "facts.md",
+        content: scope,
+        revision: 1,
+        updatedAt: new Date(),
+      })),
+    );
+    const store = new MarkdownMemoryStore({ memoryDocument: { findMany } } as never);
+    const result = await store.readSharedContext("bot-1", context);
+    expect(result.bot.documents.map((d) => d.id)).toEqual(["bot"]);
+    expect(result.user.documents.map((d) => d.id)).toEqual(["user"]);
+    expect(findMany).toHaveBeenCalledOnce();
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          spaceId: context.spaceId,
+          OR: [{ scope: "bot", botId: "bot-1" }, { scope: "user" }],
+        },
+      }),
+    );
+  });
+
   it("reads the most recently updated documents first", async () => {
     const updatedAt = new Date("2026-08-16T10:00:00.000Z");
     const findMany = vi

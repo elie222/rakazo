@@ -215,6 +215,22 @@ it("stops playback and revokes the old URL on artifact change", async () => {
   expect(mocks.fetch).toHaveBeenCalledTimes(1);
 });
 
+it("releases unplayable audio and lets the listener retry", async () => {
+  await act(async () => renderClip());
+  const play = () => container.querySelector<HTMLButtonElement>('button[aria-label="Play clip"]')!;
+  await act(async () => play().click());
+  const audio = container.querySelector("audio")!;
+  await act(async () => {
+    audio.dispatchEvent(new Event("error"));
+  });
+  expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  mocks.create.mockReturnValueOnce("blob:retry");
+  await act(async () => play().click());
+  expect(container.querySelector("audio")?.getAttribute("src")).toBe("blob:retry");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
 it("keeps controls when automatic playback is rejected", async () => {
   vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(new Error("blocked"));
   await act(async () => renderClip());

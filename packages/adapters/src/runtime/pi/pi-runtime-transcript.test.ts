@@ -1,15 +1,23 @@
+import type { Message } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
+import { internalAgentToolResult } from "../../approvals/approval-effect.js";
+import {
+  connectedPluginsInstruction,
+  runIdentityInstruction,
+} from "../../runs/assembly/run-instructions.prompt.js";
 import {
   historyReplaysOutsideContent,
-  historyToolResults,
   keptTurnTranscript,
+  newestHistoryResults,
 } from "../../runs/turn/tool-step-calls.js";
 import type { TurnDiagnostic } from "../context/turn-cache.js";
 import { turnCacheMiss } from "../context/turn-cache.js";
+import { AnthropicCache } from "./anthropic-cache.test-support.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
-import { toHistory } from "./pi-runtime-history.js";
+import { HISTORY_ASSISTANT, NO_USAGE, toHistory } from "./pi-runtime-history.js";
+import { captureTurnTranscript, readTurnTranscript } from "./pi-runtime-transcript.js";
 
 type Block = { type: string; cache_control?: unknown } & Record<string, unknown>;
 type Body = {
@@ -100,6 +108,7 @@ async function conversation(
     speaker?: string;
     queuedBefore?: number;
     receipt?: string;
+    picture?: "available" | "removed" | "tool";
     secrets?: string[];
     update?: "progress" | "approval";
   }>,
@@ -132,6 +141,17 @@ async function conversation(
     const receipt = turns[turn]?.receipt;
     if (receipt)
       history.splice(-1, 0, { id: `receipt-${turn}`, role: "assistant", content: receipt });
+    const picture = turns[turn]?.picture;
+    const images =
+      picture && picture !== "tool"
+        ? [
+            {
+              name: "test.png",
+              mimeType: "image/png" as const,
+              data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+            },
+          ]
+        : undefined;
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
       onContextDecision: ({ turnReuse }) => {
@@ -156,6 +176,7 @@ async function conversation(
         instructionDigests: turns[turn]?.instructionDigests,
         instructions: instructions ?? "Save notes when asked.",
         history: [...history],
+        currentTurnImages: images,
         tools: [
           ...(withBridge
             ? [
@@ -176,10 +197,20 @@ async function conversation(
             },
           },
         ],
-        executeTool: async (_name, args) => ({
-          ok: true,
-          saved: String(args.file).repeat(resultSize),
-        }),
+        executeTool: async (_name, args) =>
+          picture === "tool"
+            ? internalAgentToolResult({
+                kind: "agent_tool_result",
+                content: [
+                  { type: "text", text: "Private screenshot text" },
+                  { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+                ],
+                details: { ok: true },
+              })
+            : {
+                ok: true,
+                saved: String(args.file).repeat(resultSize),
+              },
         onTranscript: (value) => {
           transcript = keptTurnTranscript(value, secrets ?? []);
         },
@@ -204,6 +235,7 @@ async function conversation(
     }
     expect(sent).toHaveLength(steps.length);
     bodies.push(sent);
+    if (picture === "available") history[position]!.images = images;
     if (update)
       history.push({
         id: `update-${turn}`,
@@ -265,7 +297,7 @@ describe("Pi turn transcript", () => {
           (count, message) => count + (Array.isArray(message.content) ? message.content.length : 1),
           0,
         );
-      expect(added).toBeLessThanOrEqual(20);
+      expect(added).toBeLessThan(20);
     }
   });
 
@@ -292,6 +324,28 @@ describe("Pi turn transcript", () => {
         if (i > 0) expect(queued.diagnostics[i]?.reason).toMatch(/^(matched|retained)$/);
         expect(calls, `provider requests for turn ${i}`).toEqual(sequential.bodies[i]);
       }
+    },
+  );
+
+  it.each(["available", "removed", "tool"] as const)(
+    "keeps a queued %s image turn after the reply it saw",
+    async (picture) => {
+      const turns = [
+        { ask: "First", steps: ["Ready."] },
+        {
+          ask: "Inspect",
+          picture,
+          steps: picture === "tool" ? [[{ id: "toolu_image", file: "x" }], "Blue."] : ["Blue."],
+        },
+        { ask: "Next", steps: ["Done."] },
+        { ask: "Follow up", steps: ["Ready."] },
+      ];
+      const sequential = await conversation(turns);
+      const queued = await conversation(
+        turns.map((turn, i) => (i === 1 || i === 2 ? { ...turn, queuedBefore: 0 } : turn)),
+      );
+      expect(queued.diagnostics[2]).toMatchObject({ historyPrefix: true, reason: "matched" });
+      expect(queued.bodies.slice(2)).toEqual(sequential.bodies.slice(2));
     },
   );
 
@@ -348,6 +402,155 @@ describe("Pi turn transcript", () => {
     expect(content(sent)).toContain("saved");
     expect(content(bodies[1]![0]!.messages.slice(0, sent.length))).toBe(content(sent));
     expect(diagnostics[1]?.reason).toBe("matched");
+  });
+
+  it.each(["available", "removed", "tool"] as const)(
+    "reads through the reply before an image (%s) and lowers total input cost",
+    async (picture) => {
+      const { bodies } = await conversation(
+        [
+          {
+            ask: "Summarize.",
+            steps: [[{ id: "toolu_first", file: "a" }], "Summary. ".repeat(1200)],
+          },
+          {
+            ask: "Check this.",
+            queuedBefore: 0,
+            picture,
+            steps: picture === "tool" ? [[{ id: "toolu_shot", file: "x" }], "Blue."] : ["Blue."],
+          },
+          { ask: "Continue.", steps: ["Done."] },
+        ],
+        8000,
+      );
+      // Control uses the SDK's final marker alone. Both runs send exactly the same media.
+      function replay(control: boolean) {
+        const cache = new AnthropicCache({
+          minimum: 1024,
+          tokens: (blocks) => Math.ceil(Buffer.byteLength(JSON.stringify(blocks)) / 4),
+          rates: { input: 3, read: 0.3, write: 3.75, longWrite: 6 },
+        });
+        return bodies.flatMap((calls, i) =>
+          calls.map((body) => {
+            const wire = structuredClone(body);
+            if (control) {
+              for (const m of wire.messages) {
+                if (m.role !== "assistant" || !Array.isArray(m.content)) continue;
+                for (const b of m.content) delete b.cache_control;
+              }
+            }
+            return cache.request(wire, i * 60000, "test");
+          }),
+        );
+      }
+      const baseline = replay(true);
+      const actual = replay(false);
+      const follow = actual.at(-1)!;
+      expect(follow.read).toBeGreaterThan(baseline.at(-1)!.read + 2000);
+      expect(follow.write).toBeLessThan(256);
+      expect(follow.uncached).toBe(0);
+      const cost = (calls: typeof actual) => calls.reduce((sum, row) => sum + row.cost, 0);
+      expect(cost(actual)).toBeLessThan(cost(baseline));
+    },
+  );
+  it.each(["available", "removed"] as const)(
+    "verifies history before an image while replaying only available media (%s)",
+    async (picture) => {
+      const { bodies, history, diagnostics } = await conversation([
+        { ask: "Remember this.", steps: [[{ id: "toolu_first", file: "a" }], "Saved."] },
+        { ask: "Inspect the picture.", picture, steps: ["Blue."] },
+        { ask: "What color?", steps: ["Blue."] },
+      ]);
+      const original = bodies[1]![0]!.messages;
+      const follow = bodies[2]![0]!.messages;
+      expect(content(original)).toContain("iVBORw0KGgo=");
+      const record = history[3]!.transcript;
+      expect(record).toBeDefined();
+      expect(record).not.toMatch(/iVBOR|Inspect the picture|Blue/);
+      expect(diagnostics.at(-1)).toMatchObject({ historyPrefix: true, reason: "matched" });
+      expect(content(follow.slice(0, original.length - 1))).toBe(content(original.slice(0, -1)));
+      expect(content(follow).includes("iVBORw0KGgo=")).toBe(picture === "available");
+      for (const part of ["Inspect the picture.", "Blue.", "What color?"])
+        expect(content(follow)).toContain(part);
+    },
+  );
+
+  it("keeps tool screenshots out of storage and respects a changed system prompt", async () => {
+    const { bodies, history, diagnostics } = await conversation([
+      { ask: "Start", steps: ["Ready."] },
+      { ask: "Look", picture: "tool", steps: [[{ id: "toolu_shot", file: "x" }], "Finished."] },
+      { ask: "Next", instructions: "Use updated settings.", steps: ["Done."] },
+    ]);
+    expect(content(bodies[1]!.at(-1)!.messages)).toContain("iVBORw0KGgo=");
+    const record = history[3]!.transcript;
+    expect(record).toBeDefined();
+    expect(record).not.toMatch(/iVBOR|Private screenshot text|toolu_shot/);
+    expect(content(bodies[2]![0]!.messages)).not.toMatch(/iVBOR|Private screenshot text/);
+    expect(diagnostics.at(-1)).toMatchObject({
+      reason: "digest",
+      historyPrefix: true,
+      systemChanged: true,
+    });
+    const segments = [
+      {
+        steps: [
+          { label: "Save", count: 1, tool: "save_note", calls: [{ result: "Authorized summary" }] },
+        ],
+      },
+    ];
+    const fallback = [{ ...history[3]!, segments }];
+    expect([...newestHistoryResults(fallback)]).toEqual(["Authorized summary"]);
+    expect(historyReplaysOutsideContent(fallback)).toBe(true);
+  });
+
+  it("preserves a long prefix renewed by an image after the older request expires", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const notes = Array.from({ length: 8 }, (_, i) => ({
+        ask: `Note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+      }));
+      const { bodies, diagnostics } = await conversation(
+        [
+          ...notes,
+          { ask: "Inspect.", picture: "removed", steps: ["Blue."], delay: 240_000 },
+          { ask: "Next", steps: ["Done."], delay: 90_000 },
+        ],
+        9500,
+      );
+      const prefix = bodies.at(-2)![0]!.messages.slice(0, -1);
+      const follow = bodies.at(-1)![0]!.messages;
+      expect(diagnostics.at(-1)).toMatchObject({
+        historyPrefix: true,
+        reason: "retained",
+        ageMs: 90_000,
+      });
+      expect(content(follow.slice(0, prefix.length)) === content(prefix)).toBe(true);
+      expect(content(follow)).not.toContain("iVBOR");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps equivalent profiles and plugin lists stable and uses actual changes immediately", async () => {
+    const mail = { displayName: "Mail", connectorId: "mail", provider: "example" };
+    const tasks = { displayName: "Tasks", connectorId: "tasks", provider: "example" };
+    const instructions = (name: string, plugins: (typeof mail)[]) =>
+      [
+        runIdentityInstruction({ name, instructions: "Keep drafts." }, "user"),
+        connectedPluginsInstruction(plugins),
+      ].join("\n\n");
+    const { bodies, diagnostics } = await conversation([
+      { ask: "One", steps: ["Done."], instructions: instructions("Ada", [mail, tasks]) },
+      { ask: "Two", steps: ["Done."], instructions: instructions(" Ada ", [tasks, mail]) },
+      { ask: "Three", steps: ["Done."], instructions: instructions("Bea", [tasks, mail]) },
+      { ask: "Four", steps: ["Done."], instructions: instructions("Bea", [tasks]) },
+    ]);
+    expect(bodies[0]![0]!.system).toEqual(bodies[1]![0]!.system);
+    expect(JSON.stringify(bodies[2]![0]!.system)).toContain("Bea");
+    expect(JSON.stringify(bodies[3]![0]!.system)).not.toContain("Mail");
+    for (const decision of diagnostics.slice(-2))
+      expect(decision).toMatchObject({ reason: "digest", systemChanged: true });
   });
 
   it("distinguishes a replayed transcript without a hint from a rejected transcript", async () => {
@@ -706,7 +909,7 @@ describe("stored turn safety", () => {
         transcript: turn("fetch_page", "Page text"),
       },
     ];
-    expect(historyToolResults(history)).toEqual(["Page text"]);
+    expect([...newestHistoryResults(history)]).toEqual(["Page text"]);
     expect(historyReplaysOutsideContent(history)).toBe(true);
   });
 
@@ -858,5 +1061,88 @@ describe("stored turn safety", () => {
         JSON.stringify(toHistory(unavailable, "", undefined, new Set(["use_tool", String(name)]))),
       ).not.toContain("Page text");
     }
+  });
+});
+
+it("falls back to compact history instead of retaining generated or requested scripts", () => {
+  const reply = {
+    ...HISTORY_ASSISTANT,
+    role: "assistant" as const,
+    usage: NO_USAGE,
+    stopReason: "stop" as const,
+    timestamp: 2,
+    content: [{ type: "text" as const, text: "Done" }],
+  };
+  const prompt = { role: "user" as const, content: "Check", timestamp: 1 };
+  expect(captureTurnTranscript([prompt], reply, [])).toBeDefined();
+  for (const name of ["code_mode", "read_history"]) {
+    const args: Record<string, string | number> =
+      name === "code_mode" ? { code: "return 1" } : { scriptIndex: 0 };
+    const call = {
+      ...reply,
+      content: [
+        {
+          type: "toolCall" as const,
+          id: "call",
+          name,
+          arguments: args,
+        },
+      ],
+    };
+    expect(captureTurnTranscript([prompt, call], reply, [])).toBeUndefined();
+    const previous = { ...prompt, rakazoMessageId: "previous" };
+    const digest = "1".repeat(64);
+    const prefix = "2".repeat(64);
+    const record = captureTurnTranscript([previous, prompt, call], reply, ["current"], "current", {
+      startedAt: 1,
+      count: 3,
+      digest,
+      shortened: [2],
+      diagnostics: {
+        route: digest,
+        system: digest,
+        tools: digest,
+        history: digest,
+        latest: { count: 2, digest, prefix },
+      },
+    });
+    expect(JSON.parse(record!)).toEqual({
+      version: 2,
+      promptId: "current",
+      cache: { startedAt: 1, count: 1, digest: prefix, shortened: [] },
+    });
+  }
+});
+
+it("keeps a turn readable when a tool became available partway through it", () => {
+  const assistant = { ...HISTORY_ASSISTANT, role: "assistant" as const, usage: NO_USAGE };
+  const sent: Message[] = [
+    { role: "user", content: "Check", timestamp: 1 },
+    {
+      ...assistant,
+      stopReason: "toolUse",
+      timestamp: 2,
+      content: [{ type: "toolCall", id: "call", name: "find_tool", arguments: {} }],
+    },
+    { role: "system", content: "", timestamp: 3 },
+    {
+      role: "toolResult",
+      toolCallId: "call",
+      toolName: "find_tool",
+      content: [{ type: "text", text: "Found" }],
+      isError: false,
+      timestamp: 4,
+    },
+  ];
+  const reply = {
+    ...assistant,
+    stopReason: "stop" as const,
+    timestamp: 5,
+    content: [{ type: "text" as const, text: "Done" }],
+  };
+  const stored = readTurnTranscript(captureTurnTranscript(sent, reply, ["ask"], "ask"));
+  expect(stored).toMatchObject({
+    prompt: { at: 0, id: "ask" },
+    messages: [{ role: "user" }, { role: "assistant" }, { role: "toolResult" }, reply],
   });
 });

@@ -4,6 +4,7 @@ import { getLogger } from "@rakazo/logging";
 import type { Pool, PoolClient } from "pg";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { Prisma } from "../generated/prisma/client.js";
+import { checkoutTimer } from "./query-timing.js";
 import { withTransactionRetry } from "./transaction-retry.js";
 
 /**
@@ -111,6 +112,8 @@ function within<T>(context: DbContext, fn: () => T | PromiseLike<T>): Promise<T>
 }
 
 export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
+  "BrowserSyncConnection",
+  "BrowserSyncSite",
   "BillingAuditEvent",
   "ComputerAllowanceGrant",
   "MediaCharge",
@@ -315,14 +318,23 @@ export function installDbContext(
   function connect(callback: ConnectCallback): void;
   function connect(callback?: ConnectCallback): Promise<PoolClient> | undefined {
     const settings = settingsFor(storage.getStore(), bypassKey);
-    const startedAt = onCheckout ? performance.now() : 0;
+    const timer = onCheckout ? undefined : checkoutTimer();
+    const report: typeof onCheckout =
+      onCheckout ??
+      (timer
+        ? (start, result) => {
+            if ("acquireError" in result) timer(start, undefined, true);
+            else timer(start, result.acquiredAt, result.sessionFailed);
+          }
+        : undefined);
+    const startedAt = report ? performance.now() : 0;
     const applyContext = (client: PoolClient) => {
-      if (!onCheckout) return applySettings(client, settings);
+      if (!report) return applySettings(client, settings);
       const acquiredAt = performance.now();
       return applySettings(client, settings).then(
-        () => onCheckout(startedAt, { acquiredAt, client, sessionFailed: false }),
+        () => report(startedAt, { acquiredAt, client, sessionFailed: false }),
         (error: unknown) => {
-          onCheckout(startedAt, { acquiredAt, client, sessionFailed: true });
+          report(startedAt, { acquiredAt, client, sessionFailed: true });
           throw error;
         },
       );
@@ -339,14 +351,14 @@ export function installDbContext(
           }
         },
         (error: unknown) => {
-          onCheckout?.(startedAt, { acquireError: error });
+          report?.(startedAt, { acquireError: error });
           throw error;
         },
       );
     }
     originalConnect((err, client, done) => {
       if (err || !client) {
-        onCheckout?.(startedAt, { acquireError: err });
+        report?.(startedAt, { acquireError: err });
         return callback(err, client, done);
       }
       applyContext(client).then(

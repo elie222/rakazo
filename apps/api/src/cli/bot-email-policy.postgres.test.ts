@@ -35,6 +35,7 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
       expect((await command("limit", email.toUpperCase(), "20")).stdout).toContain(
         "Daily recipient allowance: 20",
       );
+      expect((await command("approvals", email, "off")).stdout).toContain("Owner approvals: off");
       expect((await command("replies", email, "on")).stdout).toContain("External replies: on");
       expect((await command("replies", email, "off")).stdout).toContain("External replies: off");
       expect((await command("limit", email, "0")).stdout).toContain("Daily recipient allowance: 0");
@@ -57,7 +58,8 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
       const events = await prisma.securityEvent.findMany({
         where: { userId, type: "bot_email.policy.changed" },
       });
-      expect(events).toHaveLength(7);
+      expect(user.botEmailOwnerApprovals).toBe(false);
+      expect(events).toHaveLength(8);
       const recipientEvents = events
         .map((event) => event.metadata as Record<string, unknown>)
         .filter((metadata) => metadata.recipient !== undefined);

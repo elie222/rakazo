@@ -8,6 +8,7 @@ import {
   redactSecrets,
 } from "@rakazo/core";
 import {
+  codeModeRecorder,
   isDatabaseUnavailable,
   loadRunTurnCheckpoint,
   recordUsage,
@@ -18,6 +19,7 @@ import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
+import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
 import { turnMediaLoader } from "../../storage/thread-artifacts.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
@@ -48,6 +50,7 @@ import {
   offeredFleetTools,
 } from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
+import { responseTiming } from "./response-timing.js";
 import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
@@ -58,6 +61,7 @@ export async function runModelTurn(
   services: RunExecutorServices,
   hold: RunHold,
   turn: AssembledTurn,
+  dispatch: { dispatchedAt: number; lookupDone: number; claimedAt: number },
 ) {
   const { deps, runId, workerId, fence } = hold;
   const { checkpointLoadError } = turn.saved;
@@ -77,9 +81,25 @@ export async function runModelTurn(
       bindRunShutdown(hold, deps.checkpointShutdownSignal);
     }
   };
+  // The pre-claim run snapshot can still have a null startedAt on the first attempt.
+  const source = turn.turnContext.currentTurnMessage;
+  const timing = responseTiming(hold.executionStartedAt, {
+    ...dispatch,
+    sentAt:
+      (source && source.id === hold.run.sourceMessageId
+        ? source.createdAt?.getTime()
+        : undefined) ?? hold.run.createdAt?.getTime(),
+  });
+  const identity = {
+    "run.id": runId,
+    "run.attempt_id": hold.attempt.id,
+    "run.resumed": hold.current.startedAt != null,
+    "run.dispatch_unix_ms": dispatch.dispatchedAt,
+    ...activeModel,
+  };
   const finish = () => {
     allowFinalSave();
-    return completeRun(ctx);
+    return completeRun(ctx, timing.mark);
   };
   // Shutdown must not finalize the attempt. The finally block queues the run
   // when this worker still owns it.
@@ -93,25 +113,32 @@ export async function runModelTurn(
       await bestEffort("run.save_interrupted_workspace", saveInterruptedWorkspace(ctx));
     return true;
   };
+  let versionWrite: Promise<unknown> | undefined;
   try {
     if (checkpointLoadError) throw checkpointLoadError;
     // Recorded only once setup is done, so a setup failure is not charged to the prompt.
     // A label for comparing releases: failing to record it never fails the run.
-    await Promise.resolve()
+    versionWrite = Promise.resolve()
       .then(() =>
         deps.prisma.run.updateMany({
           where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
           data: { promptVersion: promptVersion() },
         }),
       )
-      .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }));
+      .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }))
+      .finally(() => timing.mark("prompt_version_ready"));
     const request = modelTurnRequest(services, hold, turn);
     request.routineScript = await prepareRoutineScript(ctx, request, turn.prompt.basePrompt);
+    request.recordCodeMode = codeModeRecorder(deps.prisma, ctx.run, workerId, fence);
+    request.onResponseStage = timing.mark;
+    timing.mark("context_ready");
     const runtimeEvents = deps.runtime.run(request, {
       ...context,
       signal: AbortSignal.any([context.signal, ctx.runtimeAbortController.signal]),
     });
-    if (await consumeRunEvents(ctx, runtimeEvents)) return;
+    const consumed = await consumeRunEvents(ctx, runtimeEvents);
+    timing.mark("runtime_done");
+    if (consumed) return;
     if (await interruptedByShutdown()) return;
     await finish();
   } catch (turnError) {
@@ -138,6 +165,14 @@ export async function runModelTurn(
     await failRun(ctx, caughtError, {
       ownCredential: resolved.ownCredential,
       active: activeModel,
+    });
+  } finally {
+    await versionWrite;
+    getLogger().info("run.response_timing", {
+      ...identity,
+      ...timing.finish((fields) =>
+        getLogger().info("run.late_checkpoint_timing", { ...identity, ...fields }),
+      ),
     });
   }
 }
@@ -234,6 +269,7 @@ function modelTurnRequest(
     threadId: thread.id,
     runId,
     userTriggered: run.trigger === "user",
+    checklist: offersChecklist(run.trigger, tools),
     ...(run.trigger === "user" &&
     !turnCheckpoint &&
     !currentTurnImages?.length &&
@@ -453,6 +489,8 @@ function modelTurnRequest(
       return audited;
     },
     claimSteering: async (seenIds) => {
+      // A handed-off turn suppresses its reply. Leave new messages for a continuation.
+      if (state.handedOff) return [];
       const messages = await claimRunSteering(
         deps,
         {

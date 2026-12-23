@@ -20,7 +20,6 @@ import {
   SITE_SENDING_TOOLS,
   savedContextWriteNeedsReview,
   textEditsGiven,
-  toolAsksInEveryMode,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
   writesRoutinePrompt,
@@ -91,6 +90,7 @@ import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
 import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
+import { emailApprovalPreview } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
@@ -157,9 +157,7 @@ export async function gateToolCall(
   const { replayEffectToolName } = request;
   let { args, effectRequest } = request;
   const viaConnector = !BUILTIN_AGENT_TOOL_NAMES.has(name);
-  // Declared effect of the operation this call dispatches (installed API method and
-  // flag). Install config is immutable per route resource, so it cannot drift before
-  // execute; a catalog call uses the tool it was just resolved to.
+  // Install config is immutable per route. Catalog calls use the resolved tool’s effect.
   const connectorTool = viaConnector ? (resolvedTool ?? ctx.tools.connector.get(name)) : undefined;
   // A batch tool names the actions it runs in its arguments, so rules and the read/write
   // check look at each action, never the batch tool. An entry naming no action asks.
@@ -454,7 +452,6 @@ export async function gateToolCall(
         // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
         mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
-        everyMode: toolAsksInEveryMode(name),
         steerable:
           mode === "never" &&
           (outsideScreenshot ||
@@ -594,6 +591,7 @@ export async function gateToolCall(
                   : action,
               )
             : []),
+        ctx.state.effects.freshChat,
       );
 
   if (
@@ -693,7 +691,12 @@ export async function gateToolCall(
     passedByReview = judged.decision === "allow";
   };
 
-  if (applied && plan === "judge") {
+  const emailPreview =
+    name === "send_email" && applied?.effect.status === "intended"
+      ? await emailApprovalPreview(ctx, args)
+      : undefined;
+  if (emailPreview) gateDecision = "ask";
+  else if (applied && plan === "judge") {
     if (!applied.duplicate) {
       await runAutoReview();
     } else {
@@ -730,6 +733,7 @@ export async function gateToolCall(
     spend: spends,
   });
   const card = {
+    ...(emailPreview ? { emailPreview } : {}),
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
@@ -974,9 +978,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
       ),
     ],
   });
-  // pauseRunForInput returning false after a successful renew means the run row no
-  // longer matches this worker. Exiting via pauseForApproval() would leave the run
-  // stuck in "running" with no ask card — fail instead so the user can retry.
+  // Lost the lease. Pausing without a card would strand the run.
   if (!paused) {
     throw new Error("Could not pause this run for approval; try sending again.");
   }

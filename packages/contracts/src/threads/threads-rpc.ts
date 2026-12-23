@@ -12,6 +12,7 @@ import { NativeCalendarRequest } from "../native-device/native-device.js";
 import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
+import { CodeModeActivity } from "./code-mode.js";
 import { ProductEventSchema } from "./events.js";
 import {
   ExternalConversationAsksSchema,
@@ -36,7 +37,10 @@ const answerFields = {
   approvalEffectId: Id.optional(),
   runId: Id,
   messageId: Id,
-  answer: z.string(),
+  answer: z.union([
+    z.string(),
+    z.object({ selectedIds: z.array(Id).max(4), otherAnswer: z.string().trim().min(1).optional() }),
+  ]),
   /** Carries the call id for an answer spoken during a call. */
   clientNonce: z.string().min(1).max(200).optional(),
   /** A login card's answer, one per requested field; `answer` is then empty. */
@@ -62,7 +66,9 @@ const answersOrDismisses = (input: CardAnswer) =>
     ? input.answer === "" && !input.username && !input.fields && !input.clientNonce
     : input.fields
       ? input.answer === "" && !input.username
-      : input.answer.length > 0;
+      : typeof input.answer === "string"
+        ? input.answer.length > 0
+        : input.answer.selectedIds.length > 0 || Boolean(input.answer.otherAnswer);
 const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });
@@ -98,6 +104,9 @@ export const threadsRpc = {
         }),
       )
       .output(ThreadMessagePageSchema),
+    codeModeActivity: oc
+      .input(z.object({ threadId: Id, messageId: Id }))
+      .output(z.array(CodeModeActivity)),
     /** The whole chat as a Markdown file, for anyone who can read it. */
     exportMarkdown: oc
       .input(threadTarget)
@@ -134,6 +143,9 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ accepted: z.boolean() })),
+    diagnose: oc
+      .input(chatTarget.safeExtend({ messageId: Id.optional(), expectedThreadId: Id.optional() }))
+      .output(z.string().nullable()),
     pins: oc.input(chatTarget).output(z.array(PinnedMessageSchema)),
     createReplyPage: oc
       .input(chatTarget.safeExtend({ messageId: Id }))
@@ -295,6 +307,10 @@ export const threadsRpc = {
     snooze: oc
       .input(threadTarget.and(z.object({ until: z.iso.datetime({ offset: true }).nullable() })))
       .output(z.object({ ok: z.literal(true) })),
+    /** Mutes the chat for the caller: no pushes or alerts for its news. */
+    mute: oc
+      .input(threadTarget.and(z.object({ muted: z.boolean() })))
+      .output(z.object({ ok: z.literal(true) })),
   },
   notifications: {
     /**
@@ -302,24 +318,36 @@ export const threadsRpc = {
      * says `spaces.list` may have changed, `computerUpdates` that `computer.updates` may have,
      * `runs` that `runs.list` and `routines.history` may have, `routines` that `routines.list`
      * may have, and `organizations` that `organizations.list` and `organizations.members.list`
-     * may have; each is sent once when the stream opens.
+     * may have; each is sent on open unless a cursor covers it.
      */
-    subscribe: oc.input(z.object({ desktopAlerts: z.literal(true).optional() }).optional()).output(
-      eventIterator(
-        z.object({
-          type: z.enum([
-            "alert",
-            "roster",
-            ...SpaceChangeKind.options,
-            "organizations",
-            "heartbeat",
-          ]),
-          alert: ChatAlertSchema.optional(),
-          /** Only chat events contributed to this roster signal. */
-          chatOnly: z.literal(true).optional(),
-        }),
+    subscribe: oc
+      .input(
+        z
+          .object({
+            desktopAlerts: z.literal(true).optional(),
+            cursor: z.string().max(128).optional(),
+          })
+          .optional(),
+      )
+      .output(
+        eventIterator(
+          z.object({
+            type: z.enum([
+              "alert",
+              "roster",
+              ...SpaceChangeKind.options,
+              "organizations",
+              "heartbeat",
+            ]),
+            cursor: z.string().optional(),
+            /** On a roster signal: the member's own state may have changed, not just shared data. */
+            own: z.boolean().optional(),
+            alert: ChatAlertSchema.optional(),
+            /** Only chat events contributed to this roster signal. */
+            chatOnly: z.literal(true).optional(),
+          }),
+        ),
       ),
-    ),
     subscribeCalls: oc.output(
       eventIterator(
         z.object({

@@ -1,3 +1,4 @@
+import { cauraMemory } from "../providers/memory/caura/caura-memory.js";
 import { hindsightMemory } from "../providers/memory/hindsight/hindsight-memory.js";
 import { honchoMemory } from "../providers/memory/honcho/honcho-memory.js";
 import { mnemosyneMemory } from "../providers/memory/mnemosyne/mnemosyne-memory.js";
@@ -5,6 +6,7 @@ import { mnemoverseMemory } from "../providers/memory/mnemoverse/mnemoverse-memo
 import { serenityMemory } from "../providers/memory/serenity/serenity-memory.js";
 import { supermemoryMemory } from "../providers/memory/supermemory/supermemory-memory.js";
 import type { MemoryProviderDefinition } from "./memory-provider-descriptor.js";
+import { withNoteIndex } from "./memory-provider-descriptor.js";
 
 /**
  * Every memory provider this build has, by id. The factory, Settings and the conformance
@@ -13,9 +15,10 @@ import type { MemoryProviderDefinition } from "./memory-provider-descriptor.js";
 export const memoryProviders = {
   supermemory: supermemoryMemory,
   serenity: serenityMemory,
-  honcho: honchoMemory,
+  honcho: withNoteIndex(honchoMemory),
   hindsight: hindsightMemory,
   mnemoverse: mnemoverseMemory,
+  caura: withNoteIndex(cauraMemory),
   mnemosyne: mnemosyneMemory,
 } satisfies Record<string, MemoryProviderDefinition>;
 

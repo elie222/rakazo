@@ -1,7 +1,7 @@
 import type { AgentRunRequest, AgentToolCompletion } from "@rakazo/adapter-kit";
 import type { ToolStepCall } from "@rakazo/contracts";
 import { storedImageMimeType } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { isRecord, redactSecrets } from "@rakazo/core";
 import { isForeignKeyViolation } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { redactToolArgsForReview } from "../../approvals/auto-review.js";
@@ -98,6 +98,13 @@ export function keptToolResult(
   max = TOOL_CALL_TEXT_MAX_CHARS,
 ): string | undefined {
   if (resultNeverKept(completion)) return undefined;
+  if (
+    completion.name === "read_history" &&
+    isRecord(completion.result) &&
+    isRecord(completion.result.details) &&
+    completion.result.details.codeModeInspection === true
+  )
+    return undefined;
   let text: string;
   if (completion.error !== undefined) text = sanitizeConnectorError(completion.error, secrets);
   else {
@@ -133,6 +140,7 @@ export function runReplaysToolHistory(
   if (source.nonOwnerChat) return false;
   switch (trigger) {
     case "user":
+    // compat-shim(after v0.40.0): "call_end".
     case "call_end":
       return true;
     case "follow_up":
@@ -250,23 +258,24 @@ export function historyReplaysOutsideContent(history: AgentRunRequest["history"]
   );
 }
 
-/** The kept results replayed history hands the model, oldest first. */
-export function historyToolResults(history: AgentRunRequest["history"]): unknown[] {
-  return history.flatMap(
-    (entry) =>
-      // A stored turn replays its results whole, so those are what the model reads. One that
-      // cannot be read replays from the reply's kept results.
-      turnTranscriptResults(entry.transcript) ??
-      (entry.segments ?? []).flatMap((segment) =>
-        "steps" in segment
-          ? segment.steps.flatMap((step) =>
-              (step.calls ?? []).flatMap((call) =>
-                call.result === undefined || call.result === RESULT_NOT_KEPT ? [] : [call.result],
-              ),
-            )
-          : [],
-      ),
-  );
+/** Stop parsing older transcripts once the caller has its full review window. */
+export function* newestHistoryResults(history: AgentRunRequest["history"]) {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const entry = history[i]!;
+    const results = turnTranscriptResults(entry.transcript);
+    if (results) {
+      yield* results.reverse();
+      continue;
+    }
+    for (const segment of entry.segments?.toReversed() ?? []) {
+      if (!("steps" in segment)) continue;
+      for (const step of segment.steps.toReversed()) {
+        for (const call of step.calls?.toReversed() ?? []) {
+          if (call.result !== undefined && call.result !== RESULT_NOT_KEPT) yield call.result;
+        }
+      }
+    }
+  }
 }
 
 /** The image a call returned (a screenshot), when it is one this product stores. */

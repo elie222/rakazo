@@ -97,7 +97,7 @@ export default function ShareRoute() {
 
   const open = (bot: Pick<MobileBot, "id" | "name">) => {
     if (leaving.current) return;
-    const releaseChoice = chooseIncomingShareThread(bot.id);
+    const releaseChoice = chooseIncomingShareThread(bot.id, share);
     if (!releaseChoice) return;
     leave({
       action: "select",

@@ -7,11 +7,12 @@ import {
   retryDelayMs,
   signalSpaceAvailabilityChange,
 } from "@rakazo/core";
+import { notificationResumeCursor } from "@rakazo/core/query";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
-import { refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
+import { queryClient, refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
 import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
 import { subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
@@ -39,14 +40,19 @@ function followIdentity(listener: () => void): () => void {
 
 async function follow(signal: AbortSignal) {
   let retry = 1_000;
+  const resume = { cursor: "" };
   while (!signal.aborted) {
     let failure: unknown;
     let opened = false;
     const connection = new AbortController();
     const abort = () => connection.abort();
     signal.addEventListener("abort", abort);
-    const unfollowIdentity = followIdentity(abort);
+    const unfollowIdentity = followIdentity(() => {
+      resume.cursor = "";
+      abort();
+    });
     try {
+      resume.cursor = notificationResumeCursor(queryClient, resume.cursor);
       await subscribeRosterSignals(
         (chatOnly) => {
           if (connection.signal.aborted) return;
@@ -116,6 +122,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("pins/list");
           }
           if (kind === "mail") {
+            void refreshRpcQueries("bots/emailAddress");
             void refreshRpcQueries("mail/mailboxes");
             void refreshRpcQueries("mail/threads");
             void refreshRpcQueries("mail/thread");
@@ -135,6 +142,7 @@ async function follow(signal: AbortSignal) {
           void refreshRpcQueriesAfterInFlight("spaces/members/list");
           refreshCapabilities();
         },
+        resume,
       );
     } catch (error) {
       failure = error;

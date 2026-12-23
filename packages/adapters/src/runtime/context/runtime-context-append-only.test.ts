@@ -452,7 +452,7 @@ function driver(input: AgentRunRequest, callModel: Model<Api> = model) {
       return context;
     },
     /** The model answers `context` with signed thinking and a tool call, and the tool replies. */
-    act(context: Context, id: string, text: string) {
+    act(context: Context, id: string, text: string, toolName = "shell") {
       messages.push(
         {
           role: "assistant",
@@ -462,14 +462,14 @@ function driver(input: AgentRunRequest, callModel: Model<Api> = model) {
               thinking: `Plan ${id}`,
               thinkingSignature: prefixSignature(context, context.messages.length),
             },
-            { type: "toolCall", id, name: "shell", arguments: {} },
+            { type: "toolCall", id, name: toolName, arguments: {} },
           ],
           timestamp: 2,
         } as unknown as Message,
         {
           role: "toolResult",
           toolCallId: id,
-          toolName: "shell",
+          toolName,
           content: [{ type: "text", text }],
           isError: false,
           timestamp: 3,
@@ -759,7 +759,107 @@ describe("append-only run transcript boundaries", () => {
     expect(changed.policy.getDecision()?.turnReuse).toMatchObject({
       reason: "digest",
       historyChanged: true,
+      firstChangedMessage: 4,
     });
+  });
+
+  it.each(["shell", "browser_snapshot", "computer_observe"])(
+    "checks a resumed prefix and keeps fresh %s output",
+    (toolName) => {
+      const run = driver(request({ contextStrategy: "retrieval" }, 0));
+      const screenshots = toolName === "computer_observe";
+      function step(context: Context, id: string, text: string) {
+        run.act(context, id, text, toolName);
+        const result = run.messages.at(-1);
+        if (screenshots && result?.role === "toolResult")
+          result.content.push({ type: "image", mimeType: "image/png", data: `frame-${id}` });
+      }
+      for (const id of ["a", "b", "c"]) step(run.send(), id, screenshots ? id : id.repeat(24000));
+      const sent = run.send();
+      const proof = run.policy.checkpointProof()!;
+      step(sent, "resume", "latest tool result".repeat(150));
+      function resume(cacheProof?: typeof proof) {
+        const turnCheckpoint = serializeTurnCheckpoint({
+          version: 1,
+          provider: model.provider,
+          model: model.id,
+          systemPrompt: run.state.systemPrompt,
+          pendingToolCallId: "resume",
+          messages: [...sent.messages, ...run.messages.slice(-2)],
+          cacheProof,
+        });
+        const restored = restoreTurnCheckpoint(turnCheckpoint, model);
+        const input = request({ contextStrategy: "retrieval", turnCheckpoint }, 0);
+        const policy = createRuntimeContextPolicy(input, undefined, {
+          checkpointProof: restored.cacheProof,
+        });
+        const next = policy.prepareContext({ ...run.state, messages: restored.messages }, model);
+        expect(JSON.stringify(next)).toContain("latest tool result");
+        if (screenshots) {
+          expect(imageCount(next)).toBe(2);
+          expect(JSON.stringify(next)).toContain("frame-resume");
+          expect(JSON.stringify(next)).not.toContain("frame-a");
+        }
+        if (toolName === "browser_snapshot")
+          expect(JSON.stringify(next)).not.toContain("a".repeat(1000));
+        expect(extendsPrevious(sent, next)).toBe(cacheProof === proof && toolName === "shell");
+        return policy.getDecision()?.turnReuse;
+      }
+      expect(resume()).toMatchObject({ reason: "checkpoint" });
+      expect(resume(proof)).toMatchObject({
+        reason: toolName === "shell" ? "retained" : "superseded-context",
+        resumed: true,
+      });
+      expect(resume({ ...proof, digest: "0".repeat(64) })).toMatchObject({
+        reason: "digest",
+        resumed: true,
+      });
+      expect(resume({ ...proof, startedAt: 0 })).toMatchObject({
+        reason: "expired",
+        resumed: true,
+      });
+    },
+  );
+
+  it("only extends observed automatic caching until the replay window ends", () => {
+    const target = {
+      ...model,
+      provider: "openrouter",
+      id: "deepseek/deepseek-v4.1-flash",
+      api: "openai-completions",
+    } as Model<Api>;
+    const input = request({ contextStrategy: "retrieval" }, 0);
+    const run = driver(input, target);
+    run.send();
+    function follow(age: number, retentionMs?: number) {
+      const next = driver(
+        {
+          ...input,
+          model: {
+            ...input.model,
+            cacheCapabilities: { scope: "connection", retentionMs },
+          },
+        },
+        target,
+      );
+      const reply = {
+        role: "assistant",
+        content: [{ type: "text", text: "Done" }],
+        timestamp: 4,
+        [turnCache]: { ...run.policy.turnCache()!, startedAt: Date.now() - age },
+      } as unknown as Message;
+      next.send([...run.messages, reply, ...next.messages]);
+      return next.policy.getDecision()?.turnReuse?.reason;
+    }
+    expect(follow(600_000)).toBe("matched");
+    expect(follow(600_000, 300_000)).toBe("expired");
+    expect(follow(1_800_000)).toBe("expired");
+
+    for (const id of ["a", "b", "c", "d", "e", "f"]) run.act(run.send(), id, id.repeat(24000));
+    run.send();
+    expect(follow(40_000)).toBe("retained");
+    expect(follow(600_000)).toBe("stale");
+    expect(follow(600_000, 3_600_000)).toBe("retained");
   });
 
   it("replays history edits after a checkpoint moves the run to another worker", () => {

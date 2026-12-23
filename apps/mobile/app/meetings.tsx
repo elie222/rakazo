@@ -1,7 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MeetingBot } from "@rakazo/chat-ui/in-person-meeting";
 import { canLeaveMeeting } from "@rakazo/contracts";
-import { meetingDestination, showCalendarStatusRetry } from "@rakazo/core";
+import {
+  meetingDestination,
+  refreshQueriesAfterInFlight,
+  showCalendarStatusRetry,
+} from "@rakazo/core";
 import {
   meetingLinkNotice,
   meetingPlatformLabel,
@@ -30,7 +34,7 @@ import { useRecordingAccount } from "../lib/meetings/recording-device";
 import { native, useThemedStyles } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { openExternalUrl } from "../lib/platform/open-url";
-import { rpcQuery, useSave } from "../lib/query/query";
+import { queryClient, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 export default function MeetingsScreen() {
@@ -88,7 +92,7 @@ function AccountMeetings() {
   const focused = useIsFocused();
   useSpaceChanges(
     "meetings",
-    () => list.refetch({ cancelRefetch: false }),
+    () => refreshQueriesAfterInFlight(queryClient, { queryKey: read.queryKey }),
     focused && Boolean(botId),
   );
 

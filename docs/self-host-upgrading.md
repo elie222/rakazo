@@ -10,7 +10,8 @@ English | [简体中文](./zh-CN/self-host-upgrading.md)
 When the server was built from an official commit (`GIT_SHA` is set, as in published images), the
 `/admin` page shows how many days that build is behind the newest stable release. The API looks
 this up from the public GitHub API at most once every six hours, only when an admin opens the page.
-Without network access the lookup fails quietly and no notice appears.
+Without network access the lookup fails quietly and no notice appears. Set
+`RELEASE_CHECK_ENABLED=false` on the API to turn the lookup off.
 
 ## Upgrade
 

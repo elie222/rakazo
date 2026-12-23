@@ -13,6 +13,7 @@ import {
   keepToolStepResult,
   keptToolArguments,
   keptToolResult,
+  newestHistoryResults,
   RESULT_NOT_KEPT,
   runReplaysToolHistory,
   saveLatestStepScreenshot,
@@ -23,6 +24,40 @@ import {
 const base = { name: "shell", executionId: "call-1", durationMs: 5 };
 
 describe("tool step outcomes", () => {
+  it("marks each connector batch step without retaining replay data", () => {
+    const reply = {
+      messageSegments: appendToolCallSegment(appendToolCallSegment([], "lookup"), "send"),
+      toolCalls: ["Lookup", "Send"].map((label) => ({
+        label,
+        executionId: "batch",
+        viaCodeMode: true,
+      })),
+      toolOutcomes: new Map(),
+      toolStepCalls: new Map(),
+    } as unknown as ReplyState;
+    expect(withReplyToolOutcomes(reply)).toEqual([
+      {
+        kind: "steps",
+        steps: ["Lookup", "Send"].map((label) => ({ label, count: 1, viaCodeMode: true })),
+      },
+    ]);
+  });
+
+  it("does not replay an explicit script inspection", () => {
+    expect(
+      keptToolResult(
+        {
+          ...base,
+          name: "read_history",
+          result: {
+            content: [{ type: "text", text: "source" }],
+            details: { codeModeInspection: true },
+          },
+        },
+        [],
+      ),
+    ).toBeUndefined();
+  });
   it("reads success, a thrown or reported error, and a pause from a completion", () => {
     expect(toolCompletionOutcome({ ...base, result: { content: [] } })).toBe("succeeded");
     expect(toolCompletionOutcome({ ...base, error: new Error("boom") })).toBe("failed");
@@ -120,6 +155,23 @@ describe("tool step outcomes", () => {
     expect(
       block?.kind === "steps" ? (block.steps[0] as HistoryToolStep).calls : "not steps",
     ).toBeUndefined();
+  });
+
+  it("keeps the saved login a browser step names, so a later turn can fill it again", () => {
+    const kept = (args: Record<string, unknown>) =>
+      JSON.parse(keptToolArguments(args, ["run-secret"])!);
+    const actions = [
+      { kind: "fill_secret", ref: "e1", secret: "site-login", field: "Password" },
+      { kind: "fill_code", ref: "e2", secret: "site-login" },
+    ];
+    expect(kept({ actions })).toEqual({ actions });
+    expect(kept({ name: "browser_act", arguments: { actions } }).arguments).toEqual({ actions });
+    // A known value is still hidden there, and so is any other field called secret.
+    expect(
+      kept({ actions: [{ kind: "fill_secret", secret: "run-secret" }, { secret: "unknown" }] }),
+    ).toEqual({
+      actions: [{ kind: "fill_secret", secret: "[redacted]" }, { secret: "[redacted]" }],
+    });
   });
 
   it("keeps what a call really was and returned, redacted, bounded to its start and end", () => {
@@ -361,6 +413,22 @@ describe("tool step outcomes", () => {
       [],
     );
     expect(reply.toolStepCalls.get("call-1")).toEqual({ arguments: "{}", result: IMAGE_NOT_KEPT });
+  });
+
+  it("reads the newest kept calls first across turns and steps without changing replay order", () => {
+    const step = (results: string[]) => ({
+      label: "Read",
+      count: results.length,
+      tool: "web_fetch",
+      calls: results.map((result) => ({ arguments: "{}", result })),
+    });
+    const history = ["first", "second"].map((turn) => ({
+      role: "assistant" as const,
+      content: "Done.",
+      segments: [{ steps: [step([turn, RESULT_NOT_KEPT]), step(["a", "b"])] }],
+    }));
+    expect([...newestHistoryResults(history)]).toEqual(["b", "a", "second", "b", "a", "first"]);
+    expect(history[0]?.segments[0]?.steps[1]?.calls[0]?.result).toBe("a");
   });
 
   it("starts a run as having read outside content when history replays a kept outside result", () => {

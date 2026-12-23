@@ -456,3 +456,26 @@ it.each([
   expect(loaded()).toEqual([]);
   expect(stored()).toEqual([]);
 });
+
+it("keeps committed sends when an interrupted swap leaves room for an orphan", async () => {
+  const committed = saved("first", "second");
+  const index = files.get("document/outbox/sends-v4.json")!;
+  files.set(
+    "document/outbox/first/0",
+    "x".repeat(OUTBOX_MAX_BYTES - Buffer.byteLength(index) - 32),
+  );
+  disk.failAt = ["move:sends-v4.json"];
+  expect(() => outboxDisk.save(committed)).toThrow();
+  const orphan = attempt("third");
+  orphan.payload.attachments[0]!.contentBase64 = "YWJj".repeat(32);
+  expect(outboxDisk.admit(orphan)).toBe(true);
+  disk.failAt = ["write:sends-v4.json.tmp"];
+  expect(() => outboxDisk.save([...committed, orphan])).toThrow();
+
+  const restored = outboxDisk.load(2, scope);
+  expect(restored.map((a) => a.clientNonce)).toEqual(["first", "second"]);
+  expect(files.has("document/outbox/third/0")).toBe(false);
+  restored[1]!.artifactIds.clear();
+  await outboxDisk.hydrate(restored[1]!);
+  expect(restored[1]!.payload.attachments[0]!.contentBase64).toBe("aGVsbG8=");
+});

@@ -586,6 +586,31 @@ describe("bot profile notifications", () => {
   const notificationsSwitch = () =>
     container.querySelector<HTMLInputElement>('input[aria-label="Notifications"]');
 
+  it("keeps the confirmed switch when a stale read lands during device sync and refresh fails", async () => {
+    const stale = deferred<typeof fixtureBot>();
+    const sync = deferred<undefined>();
+    afterChatNotifyChange.mockImplementationOnce(() => sync.promise);
+    const bot = vi
+      .fn()
+      .mockResolvedValueOnce(fixtureBot)
+      .mockReturnValueOnce(stale.promise)
+      .mockRejectedValueOnce(new Error("offline"));
+    profileRpc(async () => [], {
+      bot,
+      update: async () => ({ ...fixtureBot, notifyOnFinish: false }),
+    });
+    await render(createElement(BotProfile));
+    await act(async () => {
+      for (const effect of focus) effect();
+    });
+    await act(async () => notificationsSwitch()!.click());
+    expect(afterChatNotifyChange).toHaveBeenCalledTimes(1);
+    await act(async () => stale.resolve(fixtureBot));
+    await act(async () => sync.resolve(undefined));
+    expect(bot).toHaveBeenCalledTimes(3);
+    expect(notificationsSwitch()!.checked).toBe(false);
+  });
+
   it("shows no switch until the bot has loaded", async () => {
     let load!: Deferred<unknown>;
     profileRpc(async () => [], {
@@ -1033,9 +1058,11 @@ describe("routines screen", () => {
     await act(async () => reads[1]!([digest()]));
     expect(switchFor("Morning digest")!.checked).toBe(false);
 
-    // The next read that started after the save shows the server again.
+    // The save restarts the interrupted read. A later signal supersedes that retry.
+    expect(reads).toHaveLength(3);
     await routinesChanged();
-    await act(async () => reads[2]!([{ ...digest(), active: true }]));
+    await act(async () => reads[3]!([{ ...digest(), active: true }]));
+    await act(async () => reads[2]!([{ ...digest(), active: false }]));
     expect(switchFor("Morning digest")!.checked).toBe(true);
   });
 
@@ -1930,4 +1957,43 @@ describe("artifacts opened for one bot", () => {
       expect(container.textContent).toContain("second.md");
     });
   }
+
+  it.each(["live", "filter"])(
+    "allows a new pull once the superseding %s read finishes",
+    async (source) => {
+      const pull = deferred<never>();
+      await render(createElement(ArtifactsScreen));
+      listSpaceArtifacts.mockReturnValueOnce(pull.promise);
+      act(() => button("Refresh files").click());
+      await act(async () => {
+        if (source === "filter") button("Other").click();
+        else {
+          for (const listener of spaceChangeListeners.get("artifacts") ?? []) await listener();
+        }
+      });
+      const reads = listSpaceArtifacts.mock.calls.length;
+      await act(async () => button("Refresh files").click());
+      await act(async () => pull.reject(new Error("Superseded")));
+      expect(listSpaceArtifacts).toHaveBeenCalledTimes(reads + 1);
+    },
+  );
+
+  it("keeps reporting pull failures across consecutive live reads", async () => {
+    const pull = deferred<never>();
+    const firstLive = deferred<never>();
+    await render(createElement(ArtifactsScreen));
+    listSpaceArtifacts.mockReturnValueOnce(pull.promise);
+    listSpaceArtifacts.mockReturnValueOnce(firstLive.promise);
+    listSpaceArtifacts.mockRejectedValueOnce(new Error("Could not load artifacts."));
+    act(() => button("Refresh files").click());
+    act(() => {
+      for (const listener of spaceChangeListeners.get("artifacts") ?? []) void listener();
+    });
+    await act(async () => pull.reject(new Error("Superseded")));
+    await act(async () => {
+      for (const listener of spaceChangeListeners.get("artifacts") ?? []) await listener();
+    });
+    await act(async () => firstLive.reject(new Error("Superseded")));
+    expect(container.textContent).toContain("Could not load artifacts.");
+  });
 });

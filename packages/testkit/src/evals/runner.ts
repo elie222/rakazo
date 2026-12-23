@@ -35,7 +35,14 @@ import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
 import type { EvalCase, Evidence, SettingsSnapshot } from "./cases.js";
 import { EMPTY_SETTINGS, EVAL_BOT_EMAIL_NAME, EVAL_INBOUND_EMAIL, wakesRoutines } from "./cases.js";
-import { EvalFailure, judgeOutcome, observe, settle, withinDeadline } from "./grading.js";
+import {
+  EvalFailure,
+  isUnknownModelNotice,
+  judgeOutcome,
+  observe,
+  settle,
+  withinDeadline,
+} from "./grading.js";
 import type { HistoryMessage } from "./history-fixtures.js";
 import type { DiagnosticToolObservation, HistoryDiagnostic } from "./history-observer.js";
 import type { EvalJudge } from "./judge.js";
@@ -100,6 +107,8 @@ export type TrialOptions = {
 
 /** How much of a page's latest source a trial keeps for judges. */
 const PAGE_SOURCE_CHARS = 20_000;
+/** How long stopped work may take to settle before the remaining trials are unsafe to start. */
+const CLEANUP_DRAIN_MS = 15_000;
 const WAITING_STATUSES = ["waiting_input", "waiting_approval", "waiting_takeover", "paused"];
 
 /** No coaching retries: scenario setup turns are intentional steps, never repair prompts. */
@@ -721,6 +730,7 @@ export async function runTrial(
           instructions: true,
           color: true,
           notifyOnFinish: true,
+          conversationMode: true,
           autoSpeak: true,
           voiceId: true,
           modelProvider: true,
@@ -729,7 +739,20 @@ export async function runTrial(
           memoryScope: true,
         },
       });
-      const { userId, ...botSettings } = bot;
+      const { userId, notifyOnFinish, conversationMode, ...botSettings } = bot;
+      // A mute is each member's own, so the bot's shared switch only decides until they choose.
+      // A private bot keeps the member's choice on their own chat, not the shared one.
+      const botChat =
+        conversationMode === "private"
+          ? await prisma.thread.findUnique({
+              where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: userId } },
+              select: { reads: { where: { userId }, select: { muted: true } } },
+            })
+          : await prisma.thread.findUnique({
+              where: { botId },
+              select: { reads: { where: { userId }, select: { muted: true } } },
+            });
+      const memberMute = botChat?.reads[0]?.muted;
       const user = await prisma.user.findUniqueOrThrow({
         where: { id: userId },
         select: {
@@ -742,7 +765,11 @@ export async function runTrial(
       });
       const { marketingEmailOptOutAt, ...userSettings } = user;
       return {
-        bot: botSettings,
+        bot: {
+          ...botSettings,
+          notifyOnFinish:
+            memberMute === null || memberMute === undefined ? notifyOnFinish : !memberMute,
+        },
         user: { ...userSettings, marketingEmailOptOut: marketingEmailOptOutAt !== null },
       };
     };
@@ -1220,10 +1247,9 @@ export async function runTrial(
       }
       if (/Eval spend cap|stopped scheduling inference|no configured pricing/i.test(lastText))
         throw new EvalFailure("incomplete", lastText);
-      // Provider failures end the run as failed (classified above); a reply can only carry
-      // the product's own fixed notices, never a bare status code from an explanation.
-      if (/unknown model|invalid api.?key|authentication.*(?:failed|error)/i.test(lastText))
-        throw new EvalFailure("provider", lastText);
+      // Provider failures end the run as failed (classified above). Only the runtime's own notice
+      // arrives as a reply; a bot may use the same words to explain an error.
+      if (isUnknownModelNotice(lastText)) throw new EvalFailure("provider", lastText);
     }
     let delegation: Evidence["delegation"];
     if (scenario.delegation) {
@@ -1510,13 +1536,18 @@ export async function runTrial(
       } catch {
         result.cleanupFailed = true;
       }
+      // Lets background work finish while trial time is left; whatever still runs is stopped below.
+      if (handles.awaitIdle)
+        await withinDeadline(handles.awaitIdle(), deadline).catch(() => undefined);
       try {
-        if (handles.awaitIdle) await withinDeadline(handles.awaitIdle(), deadline);
+        await cleanupActors(handles, actors);
       } catch {
         result.cleanupFailed = true;
       }
       try {
-        await cleanupActors(handles, actors);
+        // The trial's deadline may have passed, so stopped work settles in time of its own.
+        if (handles.awaitIdle)
+          await withinDeadline(handles.awaitIdle(), Date.now() + CLEANUP_DRAIN_MS);
       } catch {
         result.cleanupFailed = true;
       }

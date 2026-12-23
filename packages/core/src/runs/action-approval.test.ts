@@ -630,11 +630,6 @@ describe("planActionGate", () => {
     expect(gate("never", { mandatory: true, steerable: true })).toBe("deny");
   });
 
-  it("asks in Never ask for a call that speaks as the owner, and still refuses a block", () => {
-    expect(gate("never", { mandatory: true, everyMode: true, steerable: false })).toBe("ask");
-    expect(gate("never", { mandatory: true, everyMode: true, resolved: blocked })).toBe("deny");
-  });
-
   it("only lets the approval model check a read outside content may have chosen", () => {
     const read = { consequential: false, reviewOnly: true };
     expect(gate("auto", read)).toBe("judge");
@@ -1186,7 +1181,7 @@ describe("savedContextWriteNeedsReview", () => {
   const readOutside = async () => true;
   const readNothing = async () => false;
 
-  it.each(["remember", "save_memory", "suggest_team_learning", "skill_create", "skill_update"])(
+  it.each(["remember", "save_memory", "suggest_team_learning", "skill_manage"])(
     "reviews %s only once outside content entered the run",
     async (name) => {
       await expect(savedContextWriteNeedsReview(name, readOutside)).resolves.toBe(true);
@@ -1361,9 +1356,8 @@ describe("toolResultTaintsRun", () => {
       "ask_user",
       "remember",
       "recall_memory",
-      "skill_create",
+      "skill_manage",
       "skill_read",
-      "skill_update",
       "skill_delete",
       "write_file",
       "show_products",

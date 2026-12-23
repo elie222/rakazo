@@ -5,7 +5,7 @@ import { withoutSavedToolEvidence } from "../../runs/turn/turn-checkpoint.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { RECALLED_MEMORY_LEAD } from "../context/runtime-context.prompt.js";
 import type { TurnCache } from "../context/turn-cache.js";
-import { lastHistoryIndex, TurnCacheSchema } from "../context/turn-cache.js";
+import { containsImage, lastHistoryIndex, TurnCacheSchema } from "../context/turn-cache.js";
 
 /**
  * A finished turn as its last request sent it, and the reply, stored with that reply. The bot's
@@ -71,8 +71,8 @@ function sentForm(message: Message): Message {
 
 /**
  * The turn from its first message after the stored history (recalled memory, then the prompt) to
- * the reply. None when the turn did not end in a plain reply, or holds images, which are stored
- * apart from messages and replayed from there.
+ * a plain reply. For image turns keep only a hint for the preceding history, so media
+ * always comes from the currently authorized sources.
  */
 export function captureTurnTranscript(
   sent: readonly Message[] | undefined,
@@ -81,9 +81,15 @@ export function captureTurnTranscript(
   promptId?: string,
   cache?: TurnCache,
 ): string | undefined {
-  if (!sent || reply?.role !== "assistant" || reply.stopReason !== "stop") return undefined;
-  if (reply.content.some((part) => part.type === "toolCall")) return undefined;
-  if (!reply.content.some((part) => part.type === "text" && part.text.trim())) return undefined;
+  function skipped(reason: string) {
+    getLogger().info("model.turn_transcript_skipped", { reason });
+    return undefined;
+  }
+  if (!sent || reply?.role !== "assistant" || reply.stopReason !== "stop")
+    return skipped("incomplete");
+  if (reply.content.some((part) => part.type === "toolCall")) return skipped("pending-tool");
+  if (!reply.content.some((part) => part.type === "text" && part.text.trim()))
+    return skipped("empty");
   const tagged = sent as readonly Tagged[];
   const lastHistory = lastHistoryIndex(tagged);
   // The instructions lead every request on their own; the turn starts after them.
@@ -91,20 +97,63 @@ export function captureTurnTranscript(
     (message, index) =>
       index > lastHistory && !message.rakazoHistory && (message.role as string) !== "system",
   );
-  if (start < 0 || tagged[start]?.role !== "user") return undefined;
+  if (start < 0 || tagged[start]?.role !== "user") return skipped("prompt-boundary");
   const promptAt = start;
   const previous = tagged[lastHistory];
   const afterReply = previous?.role === "assistant" ? previous.rakazoMessageId : undefined;
   if (start > 0 && isRecall(tagged[start - 1]!)) start -= 1;
-  const messages = [...sent.slice(start), reply].map(sentForm);
-  const hasImage = messages.some(
-    (message) =>
-      typeof message.content !== "string" && message.content.some((part) => part.type === "image"),
-  );
-  if (hasImage) {
-    getLogger().info("model.turn_transcript_skipped", { reason: "image" });
-    return undefined;
+  // A tool found mid-turn is announced in a system message. The next run declares its own tools,
+  // so that notice is not part of what a later turn replays.
+  const messages = [
+    ...sent.slice(start).filter((message) => (message.role as string) !== "system"),
+    reply,
+  ].map(sentForm);
+  // Store only the preceding verified history boundary, never omitted tool or media data.
+  function prefix(reason: string) {
+    getLogger().info("model.turn_transcript_skipped", { reason });
+    if (!promptId || lastHistory < 0 || !cache) return;
+    const latest = cache.diagnostics?.latest;
+    const count = lastHistory + 1;
+    const digest =
+      cache.count === count
+        ? cache.digest
+        : latest && cache.count - latest.count === count
+          ? latest.prefix
+          : undefined;
+    if (!digest) return;
+    const record = JSON.stringify({
+      version: 2,
+      promptId,
+      afterReply,
+      cache:
+        cache.count === count
+          ? cache
+          : {
+              startedAt: cache.startedAt,
+              count,
+              digest,
+              shortened: cache.shortened.filter((i) => i < count),
+              stripped: cache.stripped?.filter((i) => i < count),
+            },
+    });
+    if (record.length <= MAX_TRANSCRIPT_CHARS) return record;
   }
+  // Full turn replay would bypass the compact activity marker and re-send source.
+  if (
+    messages.some(
+      (m) =>
+        m.role === "assistant" &&
+        m.content.some(
+          (p) =>
+            p.type === "toolCall" &&
+            (p.name === "code_mode" ||
+              p.arguments?.scriptIndex !== undefined ||
+              (p.name === USE_TOOL && p.arguments?.name === "read_history")),
+        ),
+    )
+  )
+    return prefix("compact-activity");
+  if (messages.some(containsImage)) return prefix("image");
   const transcript: TurnTranscript = {
     version: 1,
     cache,
@@ -113,10 +162,13 @@ export function captureTurnTranscript(
     ...(promptId ? { prompt: { at: promptAt - start, id: promptId, afterReply } } : {}),
   };
   let serialized = JSON.stringify(transcript);
-  if (cache?.diagnostics?.sections && serialized.length > MAX_TRANSCRIPT_CHARS)
+  if (cache?.diagnostics && serialized.length > MAX_TRANSCRIPT_CHARS)
     serialized = JSON.stringify({
       ...transcript,
-      cache: { ...cache, diagnostics: { ...cache.diagnostics, sections: undefined } },
+      cache: {
+        ...cache,
+        diagnostics: { ...cache.diagnostics, sections: undefined, messageDigests: undefined },
+      },
     });
   if (cache?.diagnostics && serialized.length > MAX_TRANSCRIPT_CHARS)
     serialized = JSON.stringify({ ...transcript, cache: { ...cache, diagnostics: undefined } });
@@ -124,8 +176,7 @@ export function captureTurnTranscript(
   if (cache && serialized.length > MAX_TRANSCRIPT_CHARS)
     serialized = JSON.stringify({ ...transcript, cache: undefined });
   if (serialized.length > MAX_TRANSCRIPT_CHARS) {
-    getLogger().info("model.turn_transcript_skipped", { reason: "size" });
-    return undefined;
+    return prefix("size");
   }
   return serialized;
 }
@@ -179,28 +230,39 @@ const StoredTurnSchema = z.object({
     .optional(),
 });
 
-type StoredTurn = Pick<TurnTranscript, "represents" | "messages" | "prompt" | "cache">;
+const HistoryPrefix = z.object({
+  version: z.literal(2),
+  promptId: z.string(),
+  afterReply: z.string().optional(),
+  cache: TurnCacheSchema,
+});
+const RecordSchema = z.discriminatedUnion("version", [StoredTurnSchema, HistoryPrefix]);
+
+export type StoredTurn = Pick<TurnTranscript, "represents" | "messages" | "prompt" | "cache">;
 
 /** A stored turn's messages and the history it stands for, or none when it cannot be read. */
-export function readTurnTranscript(serialized: string | undefined): StoredTurn | undefined {
+export function readTurnTranscript(
+  serialized: string | undefined,
+): StoredTurn | z.infer<typeof HistoryPrefix> | undefined {
   if (!serialized) return undefined;
-  let parsed: ReturnType<typeof StoredTurnSchema.safeParse> | undefined;
+  let parsed: ReturnType<typeof RecordSchema.safeParse> | undefined;
   try {
-    parsed = StoredTurnSchema.safeParse(JSON.parse(serialized));
+    parsed = RecordSchema.safeParse(JSON.parse(serialized));
   } catch {
     parsed = undefined;
   }
-  const turn = parsed?.success
-    ? {
-        represents: parsed.data.represents,
-        cache: parsed.data.cache,
-        messages: parsed.data.messages as unknown as Message[],
-        ...(parsed.data.prompt ? { prompt: parsed.data.prompt } : {}),
-      }
-    : undefined;
-  // The turn is rebuilt from its reply instead, as before records were kept.
-  if (!turn) getLogger().warn("Stored turn transcript could not be read; replaying from the reply");
-  return turn;
+  if (!parsed?.success) {
+    getLogger().warn("Stored turn transcript could not be read; replaying from the reply");
+    return undefined;
+  }
+  const turn = parsed.data;
+  if (turn.version === 2) return turn;
+  return {
+    represents: turn.represents,
+    cache: turn.cache,
+    messages: turn.messages as unknown as Message[],
+    ...(turn.prompt ? { prompt: turn.prompt } : {}),
+  };
 }
 
 /** Where a text sits in a stored turn, so each can be treated as its kind is elsewhere. */
@@ -218,6 +280,7 @@ export function mapTurnTranscript(
 ): string | undefined {
   const turn = readTurnTranscript(serialized);
   if (!turn) return undefined;
+  if ("promptId" in turn) return JSON.stringify(turn);
   if (turnToolNames(turn.messages, { reached: true }).some((name) => !keep(name))) return undefined;
   const deep = (value: unknown): unknown =>
     typeof value === "string"
@@ -277,7 +340,9 @@ export function turnToolNames(
  * cannot be read (the turn then replays from its reply).
  */
 export function turnTranscriptResults(serialized: string | undefined): string[] | undefined {
-  return readTurnTranscript(serialized)?.messages.flatMap((message) =>
+  const turn = readTurnTranscript(serialized);
+  if (!turn || "promptId" in turn) return undefined;
+  return turn.messages.flatMap((message) =>
     message.role === "toolResult"
       ? message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
       : [],

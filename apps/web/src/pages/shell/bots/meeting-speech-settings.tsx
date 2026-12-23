@@ -13,6 +13,8 @@ export function MeetingSpeechSettings({ botId, canEdit }: { botId: string; canEd
   const saveSpeech = useSave({
     save: (patch: { speakInInternalMeetings?: boolean; speakInExternalMeetings?: boolean }, rpc) =>
       rpc.bots.update({ botId, ...patch }),
+    write: (_saved, patch, set) =>
+      set(details.queryKey, (current) => (current ? { ...current, ...patch } : current)),
     stale: [details.queryKey],
     failed: t`Could not save meeting settings`,
   });

@@ -17,6 +17,7 @@ type Frame = {
   type: "alert" | "roster" | "organizations" | "heartbeat";
   alert?: ChatAlert;
   chatOnly?: boolean;
+  cursor?: string;
 };
 
 class FakeNotification {
@@ -91,9 +92,17 @@ const rpc = {
 
 const noBots: Bot[] = [];
 const photo = "/api/v1/bot-avatars/space-1/bot-b/0123456789abcdef0123456789abcdef";
-const scout = { id: "bot-b", name: "Scout", color: photo, notifyOnFinish: true } as Bot;
+const scout = {
+  id: "bot-b",
+  name: "Scout",
+  color: photo,
+  threadId: "thread-b",
+  notifyOnFinish: true,
+} as Bot;
 const bots = [scout];
-const groups: Array<{ id: string; snoozedUntil?: string | null }> = [{ id: "group-g" }];
+const groups: Array<{ id: string; snoozedUntil?: string | null; muted?: boolean }> = [
+  { id: "group-g" },
+];
 const roster = { changed: vi.fn() };
 
 type HarnessProps = { botId?: string; groupId?: string; notificationSounds?: boolean };
@@ -192,13 +201,13 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(FakeNotification.shown[0]?.options.silent).toBe(true);
   });
 
-  it("plays only desktop attention alerts after the preference changes", async () => {
+  it("plays desktop alerts for all kinds when notification sounds are enabled", async () => {
     vi.stubGlobal("rakazoDesktop", {});
     await open({ botId: "bot-a" });
     await open({ botId: "bot-a", notificationSounds: true });
     await send({ kind: "completion" });
     await send({ kind: "takeover" });
-    expect(FakeNotification.shown.map(({ options }) => options.silent)).toEqual([true, false]);
+    expect(FakeNotification.shown.map(({ options }) => options.silent)).toEqual([false, false]);
     expect(streams).toHaveLength(1);
   });
 
@@ -254,6 +263,15 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown()).toEqual([]);
   });
 
+  it("treats a connected conversation's alert as another chat", async () => {
+    await open({ botId: "bot-b" });
+    // The open bot chat follows thread-b; the conversation's reply is its own thread.
+    await send({ kind: "completion", threadId: "thread-connected" });
+    expect(shown()).toHaveLength(1);
+    await send({ kind: "completion" });
+    expect(shown()).toHaveLength(1);
+  });
+
   it("treats a bot's alert from a group as another chat", async () => {
     await open({ botId: "bot-b" });
     await send({ groupId: "group-g", threadId: "thread-g" });
@@ -282,6 +300,15 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown()).toHaveLength(1);
   });
 
+  it("alerts for a queued-run reminder in the open chat only when the window is in the background", async () => {
+    await open({ botId: "bot-b" });
+    await send({ kind: "help", attention: false });
+    expect(shown()).toEqual([]);
+    visible = false;
+    await send({ kind: "help", attention: false });
+    expect(shown()).toHaveLength(1);
+  });
+
   it("stays silent until notifications are allowed", async () => {
     FakeNotification.permission = "default";
     await open({ botId: "bot-a" });
@@ -292,10 +319,12 @@ describe("useBrowserNotifications chat alerts", () => {
   it("reconnects after the stream drops", async () => {
     vi.useFakeTimers();
     await open({ botId: "bot-a" });
+    streams[0]!.push({ type: "heartbeat", cursor: "checkpoint" });
     streams[0]!.fail(new Error("network"));
     await flush();
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(streams).toHaveLength(2);
+    expect(subscribe).toHaveBeenLastCalledWith({ cursor: "checkpoint" }, expect.anything());
     await send({});
     expect(shown()).toHaveLength(1);
   });
@@ -391,8 +420,12 @@ describe("useBrowserNotifications chat alerts", () => {
       payload: {},
     } as const;
     act(() => hook.notifyBrowserForEvent(event, "thread-b", 4, true, "Scout", true, undefined));
+    const notification = FakeNotification.shown[0]!;
+    const click = Promise.resolve().then(() => notification.onclick?.());
     act(() => root.unmount());
-    expect(FakeNotification.shown[0]!.closed).toBe(true);
+    await click;
+    expect(notification.closed).toBe(true);
+    expect(openChat).not.toHaveBeenCalled();
     root = createRoot(document.createElement("div"));
   });
 
@@ -410,6 +443,25 @@ describe("useBrowserNotifications chat alerts", () => {
     FakeNotification.permission = "granted";
     act(() => hook.flushPendingBrowserNotifications());
     expect(shown().map((notification) => notification[2])).toEqual(["thread-b:ask", "thread-b"]);
+  });
+
+  it("keeps a queued-run reminder from replacing a held question", async () => {
+    FakeNotification.permission = "default";
+    visible = false;
+    await open({ groupId: "group-g" });
+    await send({ kind: "help", title: "Scout asks", body: "Which repo?", attention: true });
+    await send({
+      kind: "help",
+      title: "Still waiting",
+      body: "The work is queued.",
+      attention: false,
+    });
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown().map((notification) => notification[1])).toEqual([
+      "Which repo?",
+      "The work is queued.",
+    ]);
   });
 
   it("drops a notification held for permission when the shell unmounts first", async () => {
@@ -501,6 +553,137 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown().map((row) => row[1])).toContain("Awake again.");
   });
 
+  it("shows a muted open chat's attention alert from the server, not a completion", async () => {
+    visible = false;
+    bots[0] = {
+      id: "bot-b",
+      name: "Scout",
+      threadId: "thread-b",
+      notifyOnFinish: false,
+      muted: true,
+    } as Bot;
+    await open({ botId: "bot-b" });
+    await send({ kind: "completion" });
+    expect(shown()).toEqual([]);
+    await send({ kind: "help" });
+    expect(shown()).toHaveLength(1);
+  });
+
+  it("holds a muted open chat's alert until permission is granted", async () => {
+    FakeNotification.permission = "default";
+    visible = false;
+    bots[0] = {
+      id: "bot-b",
+      name: "Scout",
+      threadId: "thread-b",
+      notifyOnFinish: false,
+      muted: true,
+    } as Bot;
+    await open({ botId: "bot-b" });
+    await send({ kind: "help" });
+    expect(shown()).toEqual([]);
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toHaveLength(1);
+  });
+
+  it("drops a held alert when the chat is muted before permission arrives", async () => {
+    FakeNotification.permission = "default";
+    visible = false;
+    await open({ botId: "bot-b" });
+    await send({ kind: "completion", threadId: "thread-connected" });
+    bots[0] = {
+      id: "bot-b",
+      name: "Scout",
+      threadId: "thread-b",
+      notifyOnFinish: false,
+      muted: true,
+    } as Bot;
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toEqual([]);
+  });
+
+  it("drops a live alert for a muted chat that is not on screen", async () => {
+    visible = false;
+    bots[0] = {
+      id: "bot-b",
+      name: "Scout",
+      threadId: "thread-b",
+      notifyOnFinish: false,
+      muted: true,
+    } as Bot;
+    await open({ botId: "bot-b" });
+    await send({ kind: "completion", threadId: "thread-connected" });
+    expect(shown()).toEqual([]);
+  });
+
+  it("keeps a held connected reply when the bot's own chat is snoozed", async () => {
+    const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    FakeNotification.permission = "default";
+    visible = false;
+    await open({ botId: "bot-b" });
+    await send({ kind: "completion", threadId: "thread-connected" });
+    bots[0] = {
+      id: "bot-b",
+      name: "Scout",
+      threadId: "thread-b",
+      notifyOnFinish: true,
+      snoozedUntil: later,
+    } as Bot;
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toHaveLength(1);
+  });
+
+  it("keeps held alerts when the permission answer is still default", async () => {
+    FakeNotification.permission = "default";
+    visible = false;
+    await open({ botId: "bot-b" });
+    await send({ kind: "help", threadId: "thread-connected" });
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toEqual([]);
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toHaveLength(1);
+  });
+
+  it("stays quiet for a muted open chat while it is on screen", async () => {
+    visible = true;
+    bots[0] = {
+      id: "bot-b",
+      name: "Scout",
+      threadId: "thread-b",
+      notifyOnFinish: false,
+      muted: true,
+    } as Bot;
+    await open({ botId: "bot-b" });
+    await send({ kind: "help" });
+    expect(shown()).toEqual([]);
+  });
+
+  it("drops a group alert queued for permission when the group is muted meanwhile", async () => {
+    FakeNotification.permission = "default";
+    visible = false;
+    groups[0] = { id: "group-g", muted: false };
+    await open({ botId: "bot-b" });
+    act(() =>
+      hook.notifyBrowserForEvent(
+        reply("held-group", [{ kind: "text", text: "Ready." }], "thread-g"),
+        "thread-g",
+        4,
+        true,
+        "Scout",
+        true,
+        "group-g",
+      ),
+    );
+    groups[0] = { id: "group-g", muted: true };
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toEqual([]);
+  });
+
   it("drops a reply queued for permission when the chat is snoozed before permission arrives", async () => {
     const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     FakeNotification.permission = "default";
@@ -541,7 +724,10 @@ describe("useBrowserNotifications desktop push", () => {
       },
     });
     await open({ botId: "bot-a" });
-    expect(subscribe).toHaveBeenLastCalledWith({ desktopAlerts: true }, expect.anything());
+    expect(subscribe).toHaveBeenLastCalledWith(
+      { desktopAlerts: true, cursor: "" },
+      expect.anything(),
+    );
     expect(registerDesktopPush).toHaveBeenCalledWith({ token: "d".repeat(64) });
     // The Space travels with it: the shell switches Space when it is not its own.
     expect(openChat).toHaveBeenCalledWith({

@@ -5,7 +5,7 @@ import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
-import { OPENAI_LIVE_MODEL, openOpenAILiveSession } from "./openai-live.js";
+import { openAILiveModel, openOpenAILiveSession } from "./openai-live.js";
 
 const context = { signal: new AbortController().signal } as AdapterContext;
 
@@ -61,9 +61,13 @@ function server(event: Record<string, unknown>) {
   provider!.send(JSON.stringify(event));
 }
 
-function open(overrides: { voiceId?: string; delegation?: undefined } = {}) {
+function open(
+  overrides: { voiceId?: string; initialHistory?: string; delegation?: undefined } = {},
+  choice = "gpt-live",
+) {
   const heardEvents = events;
   return openOpenAILiveSession(
+    openAILiveModel(choice)!,
     {
       apiKey: "sk-test",
       instructions: "Use your tools.",
@@ -113,7 +117,7 @@ it("starts a session that hands work over instead of calling tools", async () =>
   expect(received[0]).toEqual({
     type: "session.start",
     session: {
-      model: OPENAI_LIVE_MODEL,
+      model: "gpt-live-1.2",
       instructions: "Hand work over.",
       input: [
         {
@@ -131,9 +135,33 @@ it("starts a session that hands work over instead of calling tools", async () =>
   expect(events).toEqual([{ type: "closed" }]);
 });
 
+it("gives the earlier chat silently, once, when the caller first speaks", async () => {
+  const history = "Earlier chat about a jacket. ".repeat(30);
+  const session = await open({ initialHistory: history });
+  const given = () => sent("session.thinking.append");
+  await deliver(said("Hello."), heard("[noise]"));
+  expect(JSON.stringify(received)).not.toContain("jacket");
+  await deliver(heard("Hi"), heard(" there."));
+  await session.close();
+  const pieces = given().map(({ content }) => content);
+  expect(pieces.join("")).toBe(history);
+  for (const { delegation_id, content } of given()) {
+    expect(delegation_id).toBeNull();
+    // The service takes at most 500 tokens at a time.
+    expect(Buffer.byteLength(content as string)).toBeLessThanOrEqual(500);
+  }
+});
+
 it("speaks with the default voice when the chosen one belongs to another model", async () => {
   await open({ voiceId: "onyx" });
   expect(received[0]).toMatchObject({ session: { audio: { output: { voice: "marin" } } } });
+});
+
+it("calls GPT Live 1.1 when chosen, without the voices that came with 1.2", async () => {
+  await open({ voiceId: "tanyang" }, "gpt-live-1.1");
+  expect(received[0]).toMatchObject({
+    session: { model: "gpt-live-1.1", audio: { output: { voice: "marin" } } },
+  });
 });
 
 it("refuses a call that cannot take delegations", async () => {
@@ -147,7 +175,7 @@ it.each(["invalid_model", "model_not_found"])(
     startReply = { type: "error", error: { type: "invalid_request_error", code } };
     const refusal = open();
     await expect(refusal).rejects.toBeInstanceOf(VoiceAccountError);
-    await expect(refusal).rejects.toThrow("no access to GPT Live");
+    await expect(refusal).rejects.toThrow("no access to GPT Live 1.2");
     expect(events).toEqual([]);
   },
 );
@@ -200,10 +228,29 @@ it("plays speech with its soft start and inner pauses, but not the silence aroun
   await open();
   const [quiet, soft, loud, pause] = [pcm(0), pcm(90), pcm(4_000), pcm(1)];
   const audio = (delta: string) => ({ type: "session.output_audio.delta", delta });
+  const silence = (chunks: number) => Array.from({ length: chunks }, () => audio(quiet));
+  const played = () =>
+    events.splice(0).map((event) => {
+      if (event.type !== "audio") return event;
+      const { payload, pauseMs } = event;
+      const name = { [quiet]: "quiet", [soft]: "soft", [loud]: "loud", [pause]: "pause" }[payload];
+      return pauseMs === undefined ? name : `${name} after ${pauseMs} ms`;
+    });
   await deliver(audio(quiet), audio(soft), audio(loud), audio(pause), audio(loud));
-  vi.advanceTimersByTime(500);
-  await deliver(audio(quiet), audio(quiet));
-  expect(events).toEqual([soft, loud, pause, loud].map((payload) => ({ type: "audio", payload })));
+  expect(played()).toEqual(["soft after 1000 ms", "loud", "pause", "loud"]);
+
+  // A chunk is 10 ms, and the first 400 ms of silence are played.
+  await deliver(...silence(70), audio(loud));
+  expect(played().slice(40)).toEqual(["quiet after 290 ms", "loud"]);
+  await deliver(...silence(41), audio(loud));
+  expect(played().slice(40)).toEqual(["quiet after 0 ms", "loud"]);
+  await deliver(...silence(500), audio(loud));
+  expect(played().slice(40)).toEqual(["quiet after 1000 ms", "loud"]);
+
+  // Speech that stalled and goes on with a quiet chunk was late, and says no pause of itself.
+  vi.advanceTimersByTime(1_000);
+  await deliver(audio(quiet), audio(loud));
+  expect(played()).toEqual(["quiet", "loud"]);
 });
 
 it("reports the caller's words before the delegation they caused, late ones included", async () => {

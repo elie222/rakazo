@@ -15,9 +15,6 @@ use BotMemory from "../knowledge/memory.contract"
 
 fn versionTime(at: number, offset: number): string = `${formatDate(at, offset, "medium")} ${formatTime(at, offset, "short")}`
 
-shape BriefUpdatesLab
-  enabled: bool
-
 shape BotVoices
   voices: Voice[]
   ready: bool
@@ -30,7 +27,6 @@ component BotSettings
     // Moves when the bot's settings changed here, so its model reads again.
     revision: number
     rosterRevision: number
-    preferencesRevision: number
     done: action
     generateAvatar: action
     // The bot changed, so the chat list reads again.
@@ -57,7 +53,6 @@ component BotSettings
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   resource bot = botSettings(botId) with rosterRevision as shape BotDetails else empty()
-  resource briefUpdatesLab = briefUpdatesLab() with preferencesRevision as shape BriefUpdatesLab else empty()
   resource botVoiceChoices = botVoices(botId) as shape BotVoices else empty()
   resource email = botEmail(botId, bot.name) as shape BotEmail else empty()
   mutation saved as shape Reply refreshes bot then afterSave
@@ -247,10 +242,9 @@ component BotSettings
               enabled=(not switchBusy), native=shares, toggle=flip("notify"), testId="bot-notify")
             SwitchRow(label="Own computer", first=false, checked=(switching == "ownComputer" ? switchingTo : bot.ownComputer),
               enabled=(not switchBusy), native=shares, toggle=flip("ownComputer"), testId="bot-own-computer")
-            if bot.offers.includes("briefUpdates") or briefUpdatesLab.enabled
-              SwitchRow(label="Reply in short texts", first=false,
-                checked=(switching == "briefUpdates" ? switchingTo : bot.briefUpdates),
-                enabled=(not switchBusy), native=shares, toggle=flip("briefUpdates"), testId="bot-brief-updates")
+            SwitchRow(label="Reply in short texts", first=false,
+              checked=(switching == "briefUpdates" ? switchingTo : bot.briefUpdates),
+              enabled=(not switchBusy), native=shares, toggle=flip("briefUpdates"), testId="bot-brief-updates")
             if bot.offers.includes("readAloud") or autoReadAvailable
               SwitchRow(label="Read replies aloud", first=false,
                 checked=(switching == "readAloud" ? switchingTo : bot.readAloud),

@@ -20,6 +20,7 @@ export async function readModelCredential(
     | "voice"
     | "credits",
 ): Promise<string> {
+  const start = performance.now();
   let success = false;
   try {
     const value = await store.load(ciphertext, recordId);
@@ -30,6 +31,7 @@ export async function readModelCredential(
       "model.record_id": recordId,
       "model.read_purpose": purpose,
       "model.read_success": success,
+      "model.read_ms": Math.round(performance.now() - start),
     });
   }
 }

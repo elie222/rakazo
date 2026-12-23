@@ -80,6 +80,7 @@ import {
   holdsComputerControl,
   holdsExpectedComputerControl,
   keepComputerAwake,
+  lostMachine,
   otherActiveRunOnComputer,
   recordUnavailableSandbox,
   releaseComputerControl,
@@ -92,6 +93,7 @@ import {
 } from "../computers/computer-control.js";
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
+import { hydrateComputerBrowserSync } from "./browser-sync.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
@@ -228,6 +230,12 @@ export function computerRoutes(ctx: RouterContext) {
           screenLeaseId: screenLeaseIdForRun(lease, manualRunId),
         }),
       );
+      const freshComputer = (await getComputerBot(deps, actor, bot.id)).computer;
+      if (freshComputer?.providerRef) {
+        const ref = await wakeableComputerRef(deps.prisma, freshComputer);
+        const bootCtx = { ...ctx, screenLeaseId: screenLeaseIdForRun(lease, manualRunId) };
+        await hydrateComputerBrowserSync(deps, ref, bootCtx, bot.id);
+      }
       scheduleComputerSleep(deps.jobs, bot.computer.id);
     } catch (error) {
       // The bot was deleted or moved to another computer while this boot waited.
@@ -258,6 +266,7 @@ export function computerRoutes(ctx: RouterContext) {
             if (mode === "dedicated" && (await checkPause(ref, ctx)))
               throw new SandboxPausedError("The provider paused this computer");
             await ensureComputerWorkspaceLayout(deps.sandbox, ref, mode, bot.id, ctx);
+            await hydrateComputerBrowserSync(deps, ref, ctx, bot.id);
             scheduleComputerSleep(deps.jobs, bot.computer.id);
             return computerStatus(deps, context.actor, input.botId);
           } catch (error) {
@@ -300,11 +309,7 @@ export function computerRoutes(ctx: RouterContext) {
           },
           data: { state: "suspending" },
         });
-        if (claimed.count !== 1) {
-          throw new ORPCError("CONFLICT", {
-            message: "Computer is busy",
-          });
-        }
+        if (claimed.count !== 1) throw new ORPCError("CONFLICT", { message: "Computer is busy" });
         const otherRun = await otherActiveRunOnComputer(deps.prisma, bot.computer.id, bot.id);
         if (otherRun) {
           await deps.prisma.computer.updateMany({
@@ -328,10 +333,10 @@ export function computerRoutes(ctx: RouterContext) {
             const ref = toComputerRef(bot.computer);
             try {
               if (paused) {
-                // It was saved when it went down and its provider keeps the disk, so a save would
-                // only wake it.
+                // It was saved when it went down or its provider kept the disk, so a save would only
+                // wake it.
                 stopping = true;
-                await deps.sandbox.stop(ref, ctx);
+                await deps.sandbox.stop(ref, ctx, { keepUnsaved: true });
               } else {
                 paused =
                   (await checkpointAndStopComputer(deps, bot.computer, ref, ctx, () => {
@@ -357,7 +362,10 @@ export function computerRoutes(ctx: RouterContext) {
                     ...stoppedComputer({ machine: "kept", control: "keep" }),
                     ...controlAfterPause(controlLeaseId),
                   }
-                : stoppedComputer({ machine: gone ? "gone" : "kept", control: "release" }),
+                : stoppedComputer({
+                    machine: gone ? await lostMachine(deps.prisma, bot.computer) : "kept",
+                    control: "release",
+                  }),
           });
           if (stopped.count !== 1) return computerStatus(deps, context.actor, input.botId);
           await recordComputerRunEnd(
@@ -800,20 +808,23 @@ export function computerRoutes(ctx: RouterContext) {
         if (!holdsComputerControl(computer, bot.id, context.actor) || !computer.controlLeaseId) {
           throw new ORPCError("FORBIDDEN", { message: "Take control first." });
         }
+        const ref = await wakeableComputerRef(deps.prisma, computer);
+        const termCtx = await computerScreenContext(
+          deps.prisma,
+          context.actor,
+          computer.id,
+          bot.id,
+          "terminal",
+        );
+        await hydrateComputerBrowserSync(deps, ref, termCtx, bot.id);
         const session = await deps.sandbox
           .connectTerminal(
-            await wakeableComputerRef(deps.prisma, computer),
+            ref,
             {
               controlToken: computer.controlLeaseId,
               cwd: resolveBotWorkspaceCwd(parseComputerMode(computer.scope), bot.id, undefined),
             },
-            await computerScreenContext(
-              deps.prisma,
-              context.actor,
-              computer.id,
-              bot.id,
-              "terminal",
-            ),
+            termCtx,
           )
           .catch(async (error: unknown) => {
             await recordFailure(context.actor, bot.id, computer, error);
@@ -859,9 +870,12 @@ export function computerRoutes(ctx: RouterContext) {
           input.controlLeaseId,
         );
         const interactive = holder && !input.viewOnly;
+        const screenRef = await wakeableComputerRef(deps.prisma, computer);
+        const screenCtx = computerContext(context.actor, bot.id, "screen");
+        await hydrateComputerBrowserSync(deps, screenRef, screenCtx, bot.id);
         const session = await deps.sandbox
           .connectScreen(
-            await wakeableComputerRef(deps.prisma, computer),
+            screenRef,
             {
               view: "stream",
               interactive,

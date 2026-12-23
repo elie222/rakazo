@@ -6,10 +6,18 @@ export {
 export { usePageRoutineConfirmation } from "./page-routine-action.js";
 
 import type { AnalyticsSurface, StarterCreditRecoveryInput } from "@rakazo/contracts";
-import type { ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
-import { listSearch, voiceChatDuration } from "@rakazo/core";
+import type { LatestGate, ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
+import { createLatestGate, listSearch, nextChatWake, voiceChatDuration } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 /** Mount with the recovery button. A quick tap can precede the impression response. */
 export function useStarterCreditRecovery(
@@ -29,6 +37,58 @@ export function useStarterCreditRecovery(
       ),
     );
   };
+}
+
+/**
+ * Tracks the latest async attempt in a component, invalidating any in-flight attempt on unmount
+ * or whenever `scopeKey` changes.
+ */
+export function useLatestGate(scopeKey?: unknown): LatestGate {
+  const gate = useRef<LatestGate | null>(null);
+  if (gate.current === null) gate.current = createLatestGate();
+  const prevScope = useRef(scopeKey);
+  if (!Object.is(prevScope.current, scopeKey)) {
+    prevScope.current = scopeKey;
+    gate.current.invalidate();
+  }
+  useEffect(() => {
+    const current = gate.current!;
+    return () => current.invalidate();
+  }, []);
+  return gate.current;
+}
+
+function resolveDraft<T>(initial: T | (() => T)): T {
+  return typeof initial === "function" ? (initial as () => T)() : initial;
+}
+
+/**
+ * Holds a form draft that resets whenever `resetKey` changes and tracks edits made while a save
+ * is in flight. Call `beginSave()` before saving so a late completion never discards newer edits.
+ */
+export function useDraft<T>(initial: T | (() => T), resetKey?: unknown) {
+  const [value, setValue] = useState<T>(() => resolveDraft(initial));
+  const edits = useLatestGate(resetKey);
+  const prevKey = useRef(resetKey);
+  if (!Object.is(prevKey.current, resetKey)) {
+    prevKey.current = resetKey;
+    setValue(resolveDraft(initial));
+  }
+  const set = useCallback(
+    (next: T | ((current: T) => T)) => {
+      edits.invalidate();
+      setValue(next);
+    },
+    [edits],
+  );
+  const reset = useCallback(
+    (next?: T) => {
+      edits.invalidate();
+      setValue(next !== undefined ? next : resolveDraft(initial));
+    },
+    [edits, initial],
+  );
+  return { value, set, reset, beginSave: edits.begin };
 }
 
 /**
@@ -80,4 +140,71 @@ export function useSecondsSince(key: unknown, running: boolean): number {
 export function useListSearch<T>(items: readonly T[], options: ListSearchOptions<T>) {
   const [query, setQuery] = useState("");
   return { query, setQuery, ...listSearch(items, query, options) };
+}
+
+// Longer waits re-check, since suspended apps can miss timers.
+const MAX_WAIT_MS = 60 * 60 * 1000;
+
+/** The time the roster reads snoozes against, moved forward when one of these chats wakes. */
+export function useChatWakeTimer(chats: Iterable<{ snoozedUntil?: string | null }>) {
+  const [now, setNow] = useState(Date.now);
+  // Against the clock the roster reads, so a wake that passed since it last moved ticks at once.
+  const next = nextChatWake(chats, now);
+  const wait = useMemo(
+    () => (next === null ? null : Math.min(Math.max(next - Date.now(), 0), MAX_WAIT_MS)),
+    [next, now],
+  );
+  const tick = useCallback(() => setNow(Date.now()), []);
+  useTimeout(tick, wait, now);
+  return { now, tick };
+}
+
+/**
+ * The one connection to sign in to again after a run failed on an expired sign-in, and whether
+ * it was renewed while this failure was showing. Several expired connections name none.
+ */
+export function useExpiredModelSignIn<T extends { id: string; reconnectRequired?: boolean }>(
+  credentials: { data?: readonly T[]; refetch: () => Promise<unknown> },
+  failedRunId: string | null,
+): { expired: T | undefined; renewed: boolean } {
+  const { data, refetch } = credentials;
+  // A list read before the failure does not know the sign-in expired.
+  useEffect(() => {
+    if (failedRunId) void refetch();
+  }, [failedRunId, refetch]);
+  const required = failedRunId ? (data?.filter((entry) => entry.reconnectRequired) ?? []) : [];
+  const expired = required.length === 1 ? required[0] : undefined;
+  const [seen, setSeen] = useState<{ runId: string; id: string } | null>(null);
+  if (failedRunId && expired && (seen?.runId !== failedRunId || seen.id !== expired.id)) {
+    setSeen({ runId: failedRunId, id: expired.id });
+  }
+  const renewed =
+    seen !== null &&
+    seen.runId === failedRunId &&
+    data?.some((entry) => entry.id === seen.id && !entry.reconnectRequired) === true;
+  return { expired, renewed };
+}
+
+/**
+ * The earliest-expiring active subscription sign-in, with a per-expiry dismiss
+ * action so the user is warned calmly without nagging after dismissing it.
+ */
+export function useExpiringModelSignIn<
+  T extends { id: string; reconnectRequired?: boolean; signInExpiresAt?: string },
+>(credentials?: readonly T[]): { expiring: T | undefined; dismiss: () => void } {
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const candidate = credentials
+    ?.filter(
+      (entry): entry is T & { signInExpiresAt: string } =>
+        !entry.reconnectRequired && typeof entry.signInExpiresAt === "string",
+    )
+    .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0];
+  const key = candidate ? `${candidate.id}:${candidate.signInExpiresAt}` : null;
+  const expiring = key && key !== dismissedKey ? candidate : undefined;
+  return {
+    expiring,
+    dismiss: () => {
+      if (key) setDismissedKey(key);
+    },
+  };
 }

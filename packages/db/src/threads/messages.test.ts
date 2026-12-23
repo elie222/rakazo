@@ -21,16 +21,12 @@ function transaction() {
 
 /** The statement that marked the chat unread for the Space's members, if any. */
 function unreadFanOut(tx: ReturnType<typeof transaction>) {
-  return tx.$executeRaw.mock.calls.find(([sql]) =>
-    (sql as TemplateStringsArray).join("?").includes("INSERT INTO thread_reads"),
-  );
+  return tx.$executeRaw.mock.calls.find(([sql]) => sql.text.includes("INSERT INTO thread_reads"));
 }
 
 /** The statement that moved the writer's own read position, if any. */
 function authorRead(tx: ReturnType<typeof transaction>) {
-  return tx.$executeRaw.mock.calls.find(([sql]) =>
-    (sql as TemplateStringsArray).join("?").includes("UPDATE thread_reads"),
-  );
+  return tx.$executeRaw.mock.calls.find(([sql]) => sql.text.includes("UPDATE thread_reads"));
 }
 
 describe("createThreadMessageInTransaction", () => {
@@ -43,8 +39,11 @@ describe("createThreadMessageInTransaction", () => {
       blocks: [{ kind: "text", text: "Thanks, that works" }],
       authorUserId: "user-a",
     });
-    const [, ...values] = authorRead(tx) ?? [];
+    const values = authorRead(tx)?.[0].values.slice(0, 3);
     expect(values).toEqual([22, "thread-1", "user-a"]);
+    expect(unreadFanOut(tx)).toBe(authorRead(tx));
+    // Read, enter and restore the transaction scope once for both writes.
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
 
     const bot = transaction();
     await createThreadMessageInTransaction(bot as unknown as Prisma.TransactionClient, {
@@ -90,7 +89,7 @@ describe("createThreadMessageInTransaction", () => {
       blocks: [{ kind: "text", text: "Saturday works" }],
       authorUserId: "user-a",
     });
-    const [, ...values] = unreadFanOut(tx) ?? [];
+    const values = unreadFanOut(tx)?.[0].values.slice(-5);
     expect(values).toEqual(["thread-1", -1, "thread-1", "space-1", "user-a"]);
 
     const anonymous = transaction();

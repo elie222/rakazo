@@ -199,3 +199,31 @@ Set `STORE_BILLING_CONFIG` on the API to the service account JSON with two addit
 `packageName` (the Android application ID) and `pushAudience` (the exact audience above).
 Store it as a secret. Omit it to leave store billing disabled. Use an internal track and a
 Play license tester to verify activation, renewal and cancellation before rollout.
+
+## iPhone subscriptions
+
+To offer the Standard own-key plan through the App Store, create one subscription group in App
+Store Connect with four auto-renewing subscriptions at the same level:
+
+| Product ID             | Period  | Introductory offer |
+| ---------------------- | ------- | ------------------ |
+| `own_key_monthly`      | 1 month | 1 week free        |
+| `own_key_yearly`       | 1 year  | 1 week free        |
+| `own_key_monthly_paid` | 1 month | none               |
+| `own_key_yearly_paid`  | 1 year  | none               |
+
+The app sells the last two to owners who already had a trial. It displays the price Apple returns.
+
+Create an In-App Purchase key under **Users and Access**, **Integrations**. Set
+`APP_STORE_BILLING_CONFIG` on the API to JSON with `issuerId`, `keyId`, `privateKey` (the contents of
+the `.p8` file) and `bundleId`. Store it as a secret. Omit it to leave App Store billing disabled.
+
+Set both the production and sandbox server notification URLs to
+`https://app.example.com/api/v1/billing/store/app-store/webhook` on your own domain, version 2.
+
+Standard uses the App Store or Google Play when a native offer is available and falls back to
+web checkout otherwise. Monthly AI credit plans always use web checkout on every storefront.
+Check each store’s external
+payment rules before distributing a build. Apple does not let a server cancel a
+subscription, so deleting an account tells the subscriber to cancel it in the App Store.
+TestFlight and App Review purchases use Apple's sandbox and are accepted without counting as paid.
