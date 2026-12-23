@@ -7,6 +7,7 @@ import { Button, Input } from "@rakazo/ui-web";
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AccountMenu } from "../../components/account/AccountMenu";
+import type { BillingTarget } from "../../components/billing/CreditChoice";
 import { CreditChoice } from "../../components/billing/CreditChoice";
 import { useSignOut } from "../../lib/auth/sign-out";
 import { useCopyText } from "../../lib/copy-text";
@@ -30,13 +31,13 @@ export function PaywallPage({
   dismissible?: boolean;
   initialTier?: ByokTier;
   initialInterval?: ByokInterval;
-  onDesktopCheckout?: () => void;
+  onDesktopCheckout?: (monthlyAmountCents?: number) => void;
 }) {
   const [checkout, setCheckout] = useState<string>();
-  function openBilling(url: string, portal = false) {
+  function openBilling(url: string, target: BillingTarget) {
     if (desktopBridge()) {
-      onDesktopCheckout?.();
-      if (!portal) {
+      onDesktopCheckout?.(typeof target === "object" ? target.monthlyAmountCents : undefined);
+      if (target !== "portal") {
         setCheckout(url);
         return;
       }
@@ -153,7 +154,7 @@ function LegacyPaywallPage({
 }: {
   status: BillingStatus;
   client: RpcClient;
-  openBilling: (url: string, portal?: boolean) => void;
+  openBilling: (url: string, target: BillingTarget) => void;
 }) {
   const { t, i18n } = useLingui();
   const [pending, setPending] = useState(false);
@@ -172,7 +173,7 @@ function LegacyPaywallPage({
       const { url } = await client.billing[target](
         desktopBridge() ? { client: "desktop" } : undefined,
       );
-      openBilling(url, target === "portal");
+      openBilling(url, target);
     } catch {
       setError(t`Could not open billing`);
     } finally {
