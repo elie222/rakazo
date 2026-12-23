@@ -56,33 +56,37 @@ export function minimapFitsViewport(
   );
 }
 
-/** Picks the turn currently anchored near the top of the transcript viewport (or the last turn at bottom). */
-export function activeMinimapItemId(
+/**
+ * Picks the turn currently anchored near the top of the transcript viewport using O(log n)
+ * binary search over mounted rows in chronological order (or the last turn at the bottom).
+ */
+export function activeMinimapItemId<T extends { id: string }>(
   scroller: Pick<
     HTMLElement,
     "scrollTop" | "scrollHeight" | "clientHeight" | "getBoundingClientRect"
   >,
-  items: readonly MinimapItem[],
-  measureRowTop: (id: string) => number | null,
+  mounted: readonly T[],
+  measureTop: (entry: T) => number,
+  fallbackId: string | null = null,
 ): string | null {
-  if (items.length === 0) return null;
+  if (mounted.length === 0) return fallbackId;
   if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 4) {
-    return items.at(-1)!.id;
+    return fallbackId ?? mounted.at(-1)!.id;
   }
   const threshold = scroller.getBoundingClientRect().top + MINIMAP_ANCHOR_OFFSET;
-  let firstMounted: string | null = null;
-  let active: string | null = null;
-  for (const item of items) {
-    const top = measureRowTop(item.id);
-    if (top === null) continue;
-    if (firstMounted === null) firstMounted = item.id;
-    if (top <= threshold) {
-      active = item.id;
+  let lo = 0;
+  let hi = mounted.length - 1;
+  let best = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (measureTop(mounted[mid]!) <= threshold) {
+      best = mid;
+      lo = mid + 1;
     } else {
-      break;
+      hi = mid - 1;
     }
   }
-  return active ?? firstMounted ?? items.at(-1)!.id;
+  return mounted[Math.max(best, 0)]!.id;
 }
 
 /** Maps a scroll position from a source list onto a proportionally sized target list. */

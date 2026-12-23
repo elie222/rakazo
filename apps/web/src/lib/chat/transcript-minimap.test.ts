@@ -69,37 +69,59 @@ it("checks width and vertical overflow before showing the minimap", () => {
   );
 });
 
-it("tracks the anchored visible turn and snaps to the last turn at the bottom", () => {
-  const items = [
-    { id: "m1", label: "One" },
-    { id: "m2", label: "Two" },
-    { id: "m3", label: "Three" },
+it("tracks the anchored visible turn via binary search and snaps to the last turn at bottom", () => {
+  const mounted = [
+    { id: "m1", top: -200 },
+    { id: "m2", top: 180 },
+    { id: "m3", top: 640 },
   ];
   const rect = () => ({ top: 100 }) as DOMRect;
 
   expect(
     activeMinimapItemId(
       { scrollTop: 300, scrollHeight: 2000, clientHeight: 600, getBoundingClientRect: rect },
-      items,
-      (id) => ({ m1: -200, m2: 180, m3: 640 })[id] ?? null,
+      mounted,
+      (entry) => entry.top,
+      "m3",
     ),
   ).toBe("m2");
 
   expect(
     activeMinimapItemId(
       { scrollTop: 1400, scrollHeight: 2000, clientHeight: 600, getBoundingClientRect: rect },
-      items,
-      (id) => ({ m1: -900, m2: 120, m3: 480 })[id] ?? null,
+      mounted,
+      (entry) => entry.top,
+      "m3",
     ),
   ).toBe("m3");
 
   expect(
     activeMinimapItemId(
       { scrollTop: 0, scrollHeight: 2000, clientHeight: 600, getBoundingClientRect: rect },
-      items,
-      (id) => ({ m1: 300, m2: 700, m3: 1100 })[id] ?? null,
+      [
+        { id: "m1", top: 300 },
+        { id: "m2", top: 700 },
+        { id: "m3", top: 1100 },
+      ],
+      (entry) => entry.top,
+      "m3",
     ),
   ).toBe("m1");
+
+  // Large threads measure only O(log n) rows instead of scanning every earlier turn.
+  const many = Array.from({ length: 500 }, (_, i) => ({ id: `m${i}`, top: i * 120 - 45_000 }));
+  let reads = 0;
+  const active = activeMinimapItemId(
+    { scrollTop: 45_000, scrollHeight: 60_000, clientHeight: 600, getBoundingClientRect: rect },
+    many,
+    (entry) => {
+      reads += 1;
+      return entry.top;
+    },
+    "m499",
+  );
+  expect(active).toBe("m376");
+  expect(reads).toBeLessThanOrEqual(10);
 });
 
 it("maps list scroll progress proportionally onto the tick strip", () => {

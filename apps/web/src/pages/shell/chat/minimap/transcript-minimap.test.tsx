@@ -200,3 +200,105 @@ it("falls back to onJumpFallback when the target row is not mounted", () => {
   act(() => first!.click());
   expect(onJumpFallback).toHaveBeenCalledWith("u1");
 });
+
+it("keeps the outline open when the pointer leaves while keyboard focus remains inside", () => {
+  vi.useFakeTimers();
+  try {
+    const scrollRef: RefObject<HTMLDivElement | null> = { current: scroller };
+    setMetrics(scroller, {
+      clientWidth: 1024,
+      clientHeight: 600,
+      scrollHeight: 1800,
+      scrollTop: 300,
+    });
+    addRow("u1", -120);
+    addRow("u2", 80);
+    addRow("u3", 520);
+
+    act(() =>
+      root.render(
+        <TranscriptMinimap
+          scrollRef={scrollRef}
+          messages={conversation}
+          preview={previewMessageText}
+          useTimer={useTimeout}
+          onBeforeJump={vi.fn()}
+          onJumpFallback={vi.fn()}
+        />,
+      ),
+    );
+
+    const nav = host.querySelector<HTMLElement>('[data-testid="transcript-minimap"]')!;
+    const first = nav.querySelector<HTMLButtonElement>('[data-minimap-item="u1"]')!;
+    act(() => first.focus());
+    expect(nav.dataset.open).toBe("true");
+
+    act(() => {
+      nav.dispatchEvent(
+        new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }),
+      );
+    });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(nav.dataset.open).toBe("true");
+
+    act(() => first.blur());
+    expect(nav.dataset.open).toBe("false");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("reveals the outline when an existing child expands and makes the transcript overflow", () => {
+  const callbacks: ResizeObserverCallback[] = [];
+  const observed = new Set<Element>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(cb: ResizeObserverCallback) {
+        callbacks.push(cb);
+      }
+      observe(el: Element) {
+        observed.add(el);
+      }
+      unobserve(el: Element) {
+        observed.delete(el);
+      }
+      disconnect() {
+        observed.clear();
+      }
+    },
+  );
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    cb(0);
+    return 1;
+  });
+
+  const scrollRef: RefObject<HTMLDivElement | null> = { current: scroller };
+  setMetrics(scroller, { clientWidth: 1024, clientHeight: 600, scrollHeight: 620 });
+  const card = addRow("u1", 40);
+  addRow("u2", 200);
+  addRow("u3", 360);
+
+  act(() =>
+    root.render(
+      <TranscriptMinimap
+        scrollRef={scrollRef}
+        messages={conversation}
+        preview={previewMessageText}
+        useTimer={useTimeout}
+        onBeforeJump={vi.fn()}
+        onJumpFallback={vi.fn()}
+      />,
+    ),
+  );
+  expect(host.querySelector('[data-testid="transcript-minimap"]')).toBeNull();
+  expect(observed.has(card)).toBe(true);
+
+  setMetrics(scroller, { clientWidth: 1024, clientHeight: 600, scrollHeight: 1400 });
+  act(() => {
+    for (const cb of callbacks) cb([], {} as ResizeObserver);
+  });
+  expect(host.querySelector('[data-testid="transcript-minimap"]')).not.toBeNull();
+});

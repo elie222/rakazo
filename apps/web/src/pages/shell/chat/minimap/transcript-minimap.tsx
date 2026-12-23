@@ -42,6 +42,10 @@ export const TranscriptMinimap = memo(function TranscriptMinimap({
   const [expanded, setExpanded] = useState(false);
   const [closeTimer, setCloseTimer] = useState<{ nonce: number } | null>(null);
 
+  const navRef = useRef<HTMLElement>(null);
+  const pointerInsideRef = useRef(false);
+  const rowMapRef = useRef<Map<string, HTMLElement>>(new Map());
+  const mountedRowsRef = useRef<Array<{ id: string; row: HTMLElement }>>([]);
   const listRef = useRef<HTMLDivElement>(null);
   const ticksRef = useRef<HTMLDivElement>(null);
   const spyRaf = useRef<number | null>(null);
@@ -52,13 +56,33 @@ export const TranscriptMinimap = memo(function TranscriptMinimap({
 
   useTimer(
     () => {
+      setCloseTimer(null);
+      if (pointerInsideRef.current || navRef.current?.contains(document.activeElement)) return;
       setExpanded(false);
       setHoveredId(null);
-      setCloseTimer(null);
     },
     closeTimer ? HOVER_CLOSE_DELAY_MS : null,
     closeTimer,
   );
+
+  const refreshRowCache = useCallback(() => {
+    const scroller = scrollRef.current;
+    const rowMap = new Map<string, HTMLElement>();
+    const mounted: Array<{ id: string; row: HTMLElement }> = [];
+    if (scroller && items.length > 0) {
+      const wanted = new Set(items.map((item) => item.id));
+      for (const row of scroller.querySelectorAll<HTMLElement>("[data-message-id]")) {
+        const id = row.dataset.messageId;
+        if (id && wanted.has(id)) rowMap.set(id, row);
+      }
+      for (const item of items) {
+        const row = rowMap.get(item.id);
+        if (row) mounted.push({ id: item.id, row });
+      }
+    }
+    rowMapRef.current = rowMap;
+    mountedRowsRef.current = mounted;
+  }, [scrollRef, items]);
 
   const syncScrollSpy = useCallback(() => {
     const scroller = scrollRef.current;
@@ -69,12 +93,28 @@ export const TranscriptMinimap = memo(function TranscriptMinimap({
     const nextFits = minimapFitsViewport(scroller);
     setFits((prev) => (prev === nextFits ? prev : nextFits));
     if (!nextFits) return;
-    const nextActive = activeMinimapItemId(scroller, items, (id) => {
-      const row = scroller.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
-      return row ? row.getBoundingClientRect().top : null;
-    });
+    if (mountedRowsRef.current.length === 0) refreshRowCache();
+    let stale = false;
+    let nextActive = activeMinimapItemId(
+      scroller,
+      mountedRowsRef.current,
+      (entry) => {
+        if (!entry.row.isConnected) stale = true;
+        return entry.row.getBoundingClientRect().top;
+      },
+      items.at(-1)?.id ?? null,
+    );
+    if (stale) {
+      refreshRowCache();
+      nextActive = activeMinimapItemId(
+        scroller,
+        mountedRowsRef.current,
+        (entry) => entry.row.getBoundingClientRect().top,
+        items.at(-1)?.id ?? null,
+      );
+    }
     setActiveId((prev) => (prev === nextActive ? prev : nextActive));
-  }, [scrollRef, items]);
+  }, [scrollRef, items, refreshRowCache]);
 
   const scheduleSpy = useCallback(() => {
     if (spyRaf.current !== null) return;
@@ -91,15 +131,51 @@ export const TranscriptMinimap = memo(function TranscriptMinimap({
   }, []);
 
   useLayoutEffect(() => {
+    refreshRowCache();
     syncScrollSpy();
-  }, [syncScrollSpy]);
+  }, [refreshRowCache, syncScrollSpy]);
 
   useEffect(() => {
-    if (!scrollEl || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(scheduleSpy);
-    observer.observe(scrollEl);
-    return () => observer.disconnect();
-  }, [scrollEl, scheduleSpy]);
+    if (!scrollEl) return;
+    const observed = new Set<Element>();
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleSpy) : null;
+
+    const syncObservedChildren = () => {
+      if (!resizeObserver) return;
+      const current = new Set<Element>(Array.from(scrollEl.children));
+      for (const el of observed) {
+        if (!current.has(el)) {
+          resizeObserver.unobserve(el);
+          observed.delete(el);
+        }
+      }
+      for (const el of current) {
+        if (!observed.has(el)) {
+          resizeObserver.observe(el);
+          observed.add(el);
+        }
+      }
+    };
+
+    resizeObserver?.observe(scrollEl);
+    syncObservedChildren();
+
+    const mutationObserver =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => {
+            syncObservedChildren();
+            refreshRowCache();
+            scheduleSpy();
+          })
+        : null;
+    mutationObserver?.observe(scrollEl, { childList: true });
+
+    return () => {
+      mutationObserver?.disconnect();
+      resizeObserver?.disconnect();
+    };
+  }, [scrollEl, refreshRowCache, scheduleSpy]);
 
   useEventListener(scrollEl, "scroll", scheduleSpy, { passive: true });
 
@@ -149,10 +225,20 @@ export const TranscriptMinimap = memo(function TranscriptMinimap({
   }, []);
 
   const handleSelect = useCallback(
-    (id: string) => {
+    (id: string, viaPointer: boolean) => {
       setActiveId(id);
+      if (
+        viaPointer &&
+        document.activeElement instanceof HTMLElement &&
+        navRef.current?.contains(document.activeElement)
+      ) {
+        document.activeElement.blur();
+      }
       const scroller = scrollRef.current;
-      const row = scroller?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
+      const cached = rowMapRef.current.get(id);
+      const row = cached?.isConnected
+        ? cached
+        : (scroller?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`) ?? null);
       if (scroller && row) {
         onBeforeJump(scroller.scrollTop);
         const reducedMotion =
@@ -190,14 +276,24 @@ export const TranscriptMinimap = memo(function TranscriptMinimap({
 
   return (
     <nav
+      ref={navRef}
       aria-label={t`Conversation outline`}
       data-testid="transcript-minimap"
       data-open={expanded ? "true" : "false"}
-      onMouseEnter={openPanel}
-      onMouseLeave={scheduleClosePanel}
+      onMouseEnter={() => {
+        pointerInsideRef.current = true;
+        openPanel();
+      }}
+      onMouseLeave={() => {
+        pointerInsideRef.current = false;
+        scheduleClosePanel();
+      }}
       onFocus={openPanel}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        if (
+          !event.currentTarget.contains(event.relatedTarget as Node | null) &&
+          !pointerInsideRef.current
+        ) {
           closePanelNow();
         }
       }}
@@ -245,9 +341,10 @@ export const TranscriptMinimap = memo(function TranscriptMinimap({
                 data-minimap-item={item.id}
                 aria-current={isActive ? "location" : undefined}
                 title={item.label}
+                onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setHoveredId(item.id)}
                 onMouseLeave={() => setHoveredId((prev) => (prev === item.id ? null : prev))}
-                onClick={() => handleSelect(item.id)}
+                onClick={(event) => handleSelect(item.id, event.detail > 0)}
                 className={cn(
                   "w-full shrink-0 truncate rounded-lg px-2.5 py-1.5 text-start text-body-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none",
                   isActive
@@ -278,9 +375,10 @@ export const TranscriptMinimap = memo(function TranscriptMinimap({
                 tabIndex={-1}
                 data-minimap-tick={item.id}
                 data-active={isActive ? "true" : undefined}
+                onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setHoveredId(item.id)}
                 onMouseLeave={() => setHoveredId((prev) => (prev === item.id ? null : prev))}
-                onClick={() => handleSelect(item.id)}
+                onClick={() => handleSelect(item.id, true)}
                 className="flex h-3 w-5 shrink-0 items-center justify-end"
               >
                 <span
