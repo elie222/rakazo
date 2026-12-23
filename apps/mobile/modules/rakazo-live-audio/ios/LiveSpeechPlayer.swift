@@ -58,9 +58,19 @@ final class LiveSpeechPlayer {
       })
   }
 
-  func enqueue(_ pcm16: Data) {
+  /// `pause` is the silence the server left out before this chunk, when it says so. Waiting for
+  /// the chunk was then no gap: the speaker paused, and the pause is played as long as it was,
+  /// except by speech that is behind, which catches up in it.
+  func enqueue(_ pcm16: Data, afterPause pause: TimeInterval? = nil) {
     guard let buffer = decode(pcm16) else { return }
     let now = device.now()
+    let first = unheard.isEmpty
+    if let pause, playing || ranDryAt != nil {
+      ranDryAt = nil
+      let resumesAt = min(playsUntil + pause, now + lead)
+      playsUntil = max(playsUntil, now)
+      if let silence = silence(lasting: resumesAt - playsUntil) { append(silence) }
+    }
     if let dry = ranDryAt {
       ranDryAt = nil
       if now - dry < Self.gapLimit { widenLead() }
@@ -71,7 +81,6 @@ final class LiveSpeechPlayer {
       playsUntil = now
       if let pause = silence(lasting: lead - duration(of: buffer)) { append(pause) }
     }
-    let first = unheard.isEmpty
     append(buffer)
     if engineRunning, !playing { startOnceBuffered(first: first) }
   }

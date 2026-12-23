@@ -71,6 +71,51 @@ describe("mobile live voice client", () => {
     );
   });
 
+  it.each([
+    { supportsPauses: true, played: [["AAEC", 300], ["AAEC", 0], ["AAEC"]] },
+    // A module of an older app refuses an argument it does not know.
+    { supportsPauses: undefined, played: [["AAEC"], ["AAEC"], ["AAEC"]] },
+  ])("tells the player of a pause if it can take it: $supportsPauses", async (row) => {
+    const { native } = createFakeNative();
+    native.supportsPauses = row.supportsPauses;
+    const { socket } = createFakeSocket();
+    const client = startMobileLiveVoiceSession(
+      {
+        botId: "bot-1",
+        callId: "call-1",
+        requestContext: {
+          apiBase: "https://api.rakazo.test",
+          sessionGeneration: 0,
+          headers: {},
+        },
+        isActive: () => true,
+        isMuted: () => false,
+        onUpdate: vi.fn(),
+        onStarted: vi.fn(),
+        onConsentBlocked: vi.fn(),
+        onFallback: vi.fn(),
+        onEnd: vi.fn(),
+      },
+      {
+        loadNative: async () => native,
+        ensureConsent: async () => undefined,
+        requestMicPermission: async () => ({ granted: true }),
+        callSoundsEnabled: async () => false,
+        createWebSocket: () => socket as never,
+      },
+    );
+    await flush();
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "ready", callId: "call-1", provider: "p" }),
+    });
+    await flush();
+    for (const pauseMs of [300, 0, undefined]) {
+      socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "AAEC", pauseMs }) });
+    }
+    expect(vi.mocked(native.play).mock.calls).toEqual(row.played);
+    client.close();
+  });
+
   it("streams native PCM audio, handles playback and barge-in, and tears down cleanly", async () => {
     const reportTiming = vi.fn();
     const fakeAudio = createFakeNative();
