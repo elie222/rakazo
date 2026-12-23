@@ -235,7 +235,10 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
           deps.prisma,
           { spaceId: input.spaceId, userId: input.userId },
           bot,
-          { ignorePrivateMode: true },
+          {
+            ignorePrivateMode: true,
+            ownChat: !input.target && input.memberUserId === input.userId,
+          },
         );
       } catch (error) {
         if (error instanceof ClientError || error instanceof IsolationError) {
