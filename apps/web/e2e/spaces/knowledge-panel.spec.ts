@@ -99,9 +99,10 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   // Export must fetch fresh content and exclude the bot's private document.
   const sharedDocument = sharedDocuments.find((doc) => doc.path === "MEMORY.md")!;
   const latestMarker = `Latest shared memory ${stamp}`;
+  // Dirty the editor before the concurrent write so a live list refresh does not fast-forward it.
+  await docEditor.fill("Unsaved draft");
   await rpc(page, "memory/update", { documentId: sharedDocument.id, content: latestMarker });
   // A concurrent writer must not be overwritten by this open editor.
-  await docEditor.fill("Unsaved draft");
   await spaceDocs.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
     spaceDocs.getByText("Document changed. Reopen to edit the latest version.", { exact: true }),

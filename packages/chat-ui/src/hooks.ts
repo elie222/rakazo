@@ -6,8 +6,8 @@ export {
 export { usePageRoutineConfirmation } from "./page-routine-action.js";
 
 import type { AnalyticsSurface, StarterCreditRecoveryInput } from "@rakazo/contracts";
-import type { ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
-import { listSearch, nextChatWake, voiceChatDuration } from "@rakazo/core";
+import type { LatestGate, ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
+import { createLatestGate, listSearch, nextChatWake, voiceChatDuration } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   useCallback,
@@ -37,6 +37,25 @@ export function useStarterCreditRecovery(
       ),
     );
   };
+}
+
+/**
+ * Tracks the latest async attempt in a component, invalidating any in-flight attempt on unmount
+ * or whenever `scopeKey` changes.
+ */
+export function useLatestGate(scopeKey?: unknown): LatestGate {
+  const gate = useRef<LatestGate | null>(null);
+  if (gate.current === null) gate.current = createLatestGate();
+  const prevScope = useRef(scopeKey);
+  if (!Object.is(prevScope.current, scopeKey)) {
+    prevScope.current = scopeKey;
+    gate.current.invalidate();
+  }
+  useEffect(() => {
+    const current = gate.current!;
+    return () => current.invalidate();
+  }, []);
+  return gate.current;
 }
 
 /**

@@ -3,6 +3,8 @@ import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { useScopedSave } from "@rakazo/chat-ui/scoped-save";
 import type { AppBootstrap } from "@rakazo/contracts";
 import { isRetryableError, retryDelayMs } from "@rakazo/core";
+import type { SaveCacheWriter } from "@rakazo/core/query";
+import { applySaveWrites } from "@rakazo/core/query";
 import { toast } from "@rakazo/ui-web";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { QueryClient, useQueryClient } from "@tanstack/react-query";
@@ -151,6 +153,11 @@ export function useSave<Input = void, Saved = unknown>(options: {
   /** Keep credentials out of the pending and settled state exposed to the screen. */
   sensitive?: boolean;
   save: (input: Input, rpc: RpcClient) => Promise<Saved>;
+  /**
+   * Writes the saved result into cached reads before any `stale` invalidation runs, canceling
+   * older in-flight reads of each updated key first and running even after unmount or scope switch.
+   */
+  write?: (saved: Saved, input: Input, set: SaveCacheWriter) => unknown;
   /** The reads the save makes out of date, which may depend on what was saved. */
   stale?: readonly QueryKey[] | ((input: Input) => readonly QueryKey[]);
   onSaved?: (saved: Saved, input: Input) => unknown;
@@ -169,12 +176,13 @@ export function useSave<Input = void, Saved = unknown>(options: {
     const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
     return { spaceId, key: scopePath(userId, spaceId).join("\n") };
   };
-  const { save, stale = [], failed } = options;
+  const { save, write, stale = [], failed } = options;
   return useScopedSave<Input, Saved, ReturnType<typeof scopeNow>>({
     ...options,
     scopeNow,
     async save(input, { spaceId }) {
       const saved = await save(input, spaceId ? rpcForSpace(spaceId) : createSpaceRpc(null));
+      if (write) await applySaveWrites(queryClient, write, saved, input);
       const reads = typeof stale === "function" ? stale(input) : stale;
       await Promise.allSettled(
         reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),

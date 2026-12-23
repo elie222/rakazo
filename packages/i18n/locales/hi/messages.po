@@ -5686,6 +5686,7 @@ msgid "Could not load"
 msgstr "लोड नहीं हो सका"
 
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 msgid "Could not load access"
 msgstr "एक्सेस लोड नहीं हो सका"
 
@@ -6099,6 +6100,7 @@ msgstr "उस सर्वर तक नहीं पहुँचा जा स
 
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/lib/api/user-error.ts
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -12191,6 +12193,10 @@ msgstr "कोई बोली पहचानी नहीं गई। ऑड�
 msgid "No submissions"
 msgstr "कोई सबमिशन नहीं"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "कोई सब्सक्रिप्शन नहीं मिला"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "अभी कोई टास्क नहीं"
@@ -14892,6 +14898,10 @@ msgstr "आखिरी सेव बहाल करें"
 msgid "Restore last save?"
 msgstr "आखिरी सेव बहाल करें?"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "खरीदारी रीस्टोर करें"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17143,6 +17153,10 @@ msgstr "{price} / माह पर सदस्यता लें"
 msgid "Subscribe to AI included"
 msgstr "AI शामिल की सदस्यता लें"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "App Store से सब्सक्राइब करें"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "अपने AI के साथ सदस्यता लें"
@@ -18484,6 +18498,7 @@ msgstr "फिर से कोशिश करें"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19814,6 +19829,12 @@ msgstr "आपका उत्तर"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "आपका Anthropic"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "आपके App Store सब्सक्रिप्शन का बिल तब तक बनता रहेगा, जब तक आप उसे App Store में रद्द नहीं करते।"
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"

@@ -238,6 +238,8 @@ export {
   PhoneCallService,
 } from "./phone-calls/phone-call-service.js";
 export { configuredPhoneCalls } from "./phone-calls/telephony-provider.js";
+export { AppStoreBillingProvider } from "./providers/billing/app-store/app-store-billing.js";
+export { AppStoreEmulator } from "./providers/billing/app-store/app-store-emulator.js";
 export { configuredBillingProviders } from "./providers/billing/configured.js";
 export { GooglePlayBillingProvider } from "./providers/billing/google-play/google-play-billing.js";
 export { GooglePlayEmulator } from "./providers/billing/google-play/google-play-emulator.js";
