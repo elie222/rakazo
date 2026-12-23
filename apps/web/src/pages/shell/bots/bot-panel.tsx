@@ -24,7 +24,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
-import { BotEmailAddressField, BotEmailRecipients } from "../../../components/BotEmailAddressField";
+import { BotEmailSettings } from "../../../components/BotEmailAddressField";
 import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
@@ -549,6 +549,7 @@ export function BotSettings({
   }, [advancedSnapshot]);
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
+  const [unlinking, setUnlinking] = useState<string | null>(null);
   const canGenerateAvatar = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
   const askForPictures = () => {
     offerComposerText(
@@ -596,6 +597,11 @@ export function BotSettings({
               <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
+              {email?.address ? (
+                <DropdownMenuItem onClick={() => setUnlinking(email.address)}>
+                  <Trans>Unlink email address</Trans>
+                </DropdownMenuItem>
+              ) : null}
               {email && !email.address && !claimingEmail ? (
                 <DropdownMenuItem onClick={() => setClaimingEmail(true)}>
                   <Trans>Get an email address</Trans>
@@ -661,20 +667,15 @@ export function BotSettings({
             }}
           />
           {email && (email.address || claimingEmail) ? (
-            <div data-testid="bot-email" className="mt-2 w-full max-w-sm text-left">
-              <BotEmailAddressField
-                bot={{ id: bot.id, name }}
-                domain={email.domain}
-                address={email.address}
-              />
-              {email.address && email.allowedRecipients ? (
-                <BotEmailRecipients
-                  key={bot.id}
-                  botId={bot.id}
-                  addresses={email.allowedRecipients}
-                />
-              ) : null}
-            </div>
+            <BotEmailSettings
+              bot={{ id: bot.id, name }}
+              email={email}
+              unlinking={unlinking}
+              onClose={() => {
+                setUnlinking(null);
+                setClaimingEmail(false);
+              }}
+            />
           ) : null}
         </div>
         <div className="space-y-6">

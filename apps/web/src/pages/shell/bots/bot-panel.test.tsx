@@ -19,6 +19,7 @@ vi.mock("../../../lib/query/rpc", () => {
       status: vi.fn(async () => ({ state: "stopped" })),
       homeVersions: vi.fn(async () => []),
     },
+    mail: { mailboxes: vi.fn() },
     bots: {
       get: vi.fn(),
       update: vi.fn(),
@@ -28,7 +29,9 @@ vi.mock("../../../lib/query/rpc", () => {
       // Saved instructions mark the roster stale; nothing here reads it.
       list: vi.fn(async () => []),
       // This server receives no email, so the panel offers no address.
+      emailAddresses: vi.fn(),
       emailAddress: vi.fn(async () => null),
+      unlinkEmailAddress: vi.fn(async () => ({ ok: true })),
       claimEmailAddress: vi.fn(async () => ({ address: "ada@bots.test" })),
     },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
@@ -404,6 +407,24 @@ it("asks once before switching who sees the bot's chats", async () => {
 });
 
 describe("BotSettings model choices", () => {
+  it("requires confirmation to unlink the displayed address", async () => {
+    const address = "scout@bots.test";
+    vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({ domain: "bots.test", address });
+    await render();
+    const click = async (label: string) =>
+      act(async () => {
+        [...document.querySelectorAll("button")]
+          .find((button) => button.textContent === label)!
+          .click();
+      });
+    await click("Unlink email address");
+    await click("Cancel");
+    expect(rpc.bots.unlinkEmailAddress).not.toHaveBeenCalled();
+    await click("Unlink email address");
+    await click("Unlink");
+    expect(rpc.bots.unlinkEmailAddress).toHaveBeenCalledWith({ botId: "bot-1", address });
+  });
+
   it("offers an email address under the name until the bot has one", async () => {
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({
       domain: "bots.test",

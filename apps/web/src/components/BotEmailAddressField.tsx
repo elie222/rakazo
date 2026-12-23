@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { BotEmailAddress } from "@rakazo/contracts";
 import { parseBotEmailName, suggestedEmailName } from "@rakazo/contracts";
 import { Button, Input } from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import { useCopyText } from "../lib/copy-text";
 import { useSave, useSpaceQueries } from "../lib/query/query";
 import { useSpaceRpc } from "../lib/query/space-rpc";
 import { errorText } from "../lib/query/user-error";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 /** A bot's email address with a copy button, or the form that claims it for good. */
 export function BotEmailAddressField(props: {
@@ -121,7 +123,7 @@ function AddressField({
   );
 }
 
-export function BotEmailRecipients({ botId, addresses }: { botId: string; addresses: string[] }) {
+function BotEmailRecipients({ botId, addresses }: { botId: string; addresses: string[] }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const [draft, setDraft] = useState("");
@@ -176,6 +178,50 @@ export function BotEmailRecipients({ botId, addresses }: { botId: string; addres
           <Trans>Allow</Trans>
         </Button>
       </form>
+    </div>
+  );
+}
+
+export function BotEmailSettings({
+  bot,
+  email,
+  unlinking,
+  onClose,
+}: {
+  bot: { id: string; name: string };
+  email: NonNullable<BotEmailAddress>;
+  unlinking: string | null;
+  onClose: () => void;
+}) {
+  const botId = bot.id;
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const unlink = useSave({
+    failed: t`Could not unlink email address`,
+    save: (address: string, client) => client.bots.unlinkEmailAddress({ botId, address }),
+    stale: [
+      queries.bots.emailAddress.queryKey({ input: { botId } }),
+      queries.bots.emailAddresses.queryKey(),
+      queries.mail.mailboxes.queryKey(),
+    ],
+    onSaved: onClose,
+  });
+  return (
+    <div data-testid="bot-email" className="mt-2 w-full max-w-sm text-left">
+      <BotEmailAddressField bot={bot} domain={email.domain} address={email.address} />
+      {email.address && email.allowedRecipients ? (
+        <BotEmailRecipients key={email.address} botId={botId} addresses={email.allowedRecipients} />
+      ) : null}
+      {unlinking && unlinking === email.address ? (
+        <ConfirmDialog
+          title={t`Unlink ${unlinking}?`}
+          description={t`This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept.`}
+          confirmLabel={t`Unlink`}
+          busy={unlink.pending}
+          onCancel={onClose}
+          onConfirm={() => unlink.run(unlinking)}
+        />
+      ) : null}
     </div>
   );
 }
