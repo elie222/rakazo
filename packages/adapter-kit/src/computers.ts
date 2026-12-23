@@ -84,6 +84,16 @@ export interface WorkspaceExportLimits {
 /** Validated memory and CPU sizing for a computer provider that declares `localResources`. */
 export type LocalComputerSizing = Pick<LocalComputerResources, "memoryGb" | "cpus">;
 
+/**
+ * The owner's IANA time zone (`Europe/Warsaw`) and app language (`pl`, `pt-BR`), for the
+ * computer's clock and browser. Absent when unknown: the provider keeps its defaults.
+ * Values are not validated here; a provider ignores one it cannot use.
+ */
+export interface ComputerLocale {
+  timezone?: string;
+  language?: string;
+}
+
 /** Optional local VM sizing and the hooks to run before a VM takes memory. */
 export interface LocalVmProvisionOptions {
   localResources?: LocalComputerSizing;

@@ -34,6 +34,7 @@ final class WatchCallAudio {
   var onDrained: (() -> Void)?
   /// Something else took the sound; `onCapture` goes on once it is back.
   var onInterrupted: (() -> Void)?
+  var onGap: ((_ ms: Int, _ lateMs: Int) -> Void)?
   var onFailed: (() -> Void)?
 
   /// Speech is playing or about to.
@@ -63,6 +64,11 @@ final class WatchCallAudio {
       MainActor.assumeIsolated {
         self?.playing = false
         self?.onDrained?()
+      }
+    }
+    player.onGap = { [weak self] length, late in
+      MainActor.assumeIsolated {
+        self?.onGap?(Int((length * 1000).rounded()), Int((late * 1000).rounded()))
       }
     }
   }

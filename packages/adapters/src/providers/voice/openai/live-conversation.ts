@@ -1,12 +1,11 @@
 import type { RealtimeVoiceSessionRequest } from "@rakazo/adapter-kit";
+import { LIVE_VOICE_LONGEST_PAUSE_MS } from "@rakazo/contracts/voice-live";
 import { pcmMs } from "../../../voice/pcm-duration.js";
 import { isLoud } from "../../../voice/pcm-loudness.js";
 import { hasWords, LiveTranscript } from "./live-transcript.js";
 
 /** Keeps the pauses inside a sentence. */
 const HANGOVER_MS = 400;
-/** After a longer pause a player starts anew. */
-const MAX_PAUSE_MS = 1_000;
 /** The caller's last words can be transcribed just after the delegation they caused. */
 const LATE_WORDS_MS = 250;
 const MISSING_WORDS_MS = 1_000;
@@ -52,7 +51,8 @@ export class LiveConversation {
   /** Quiet since the last loud chunk, by its own length: a chunk that is late is no silence. */
   private quietMs = Number.POSITIVE_INFINITY;
   private heldQuiet: Buffer | undefined;
-  private leftOutMs = 0;
+  /** Before the first words of a session, nobody here knows how long the caller heard nothing. */
+  private leftOutMs = Number.POSITIVE_INFINITY;
   /** Delegations waiting for the words that caused them to finish arriving. */
   private waiting: { callId: string; timer: ReturnType<typeof setTimeout> }[] = [];
   private lastWordAt = Number.NEGATIVE_INFINITY;
@@ -90,7 +90,8 @@ export class LiveConversation {
     if (isLoud(pcm)) {
       // The chunk before the first loud one holds the soft start of the word.
       if (this.heldQuiet) {
-        this.emitAudio(this.heldQuiet, Math.min(Math.round(this.leftOutMs), MAX_PAUSE_MS));
+        const pauseMs = Math.min(Math.round(this.leftOutMs), LIVE_VOICE_LONGEST_PAUSE_MS);
+        this.emitAudio(this.heldQuiet, pauseMs);
       }
       this.leftOutMs = 0;
       this.quietMs = 0;

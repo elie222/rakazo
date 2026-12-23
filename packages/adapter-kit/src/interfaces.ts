@@ -30,6 +30,7 @@ import type {
   ComputerActionResult,
   ComputerFileEntry,
   ComputerInput,
+  ComputerLocale,
   ComputerObservation,
   ComputerRef,
   ConfigureBrowserEgress,
@@ -182,14 +183,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        */
       size?: ComputerSize;
       trial?: boolean;
-      /**
-       * The owner's IANA time zone (`Europe/Warsaw`) and app language (`pl`, `pt-BR`), for the
-       * computer's clock and browser. Absent when unknown: the provider keeps its defaults.
-       * Values are not validated here; a provider ignores one it cannot use.
-       */
-      timezone?: string;
-      language?: string;
-    } & LocalVmProvisionOptions,
+    } & ComputerLocale &
+      LocalVmProvisionOptions,
     context: AdapterContext,
   ): Promise<ComputerRef>;
   /**
@@ -714,6 +709,9 @@ export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
   subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
+  /** Ordered, content-free change signals since a known checkpoint. Missing history requires a full refresh. */
+  changeCursor?(): string | undefined;
+  changesSince?(cursor: string): { topic: string; payload: string }[] | undefined;
   watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }

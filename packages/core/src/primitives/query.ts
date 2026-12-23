@@ -2,6 +2,23 @@ import type { DataTag, QueryClient, QueryFunction, QueryKey } from "@tanstack/qu
 import { hashKey, isCancelledError } from "@tanstack/query-core";
 
 /**
+ * A checkpoint covers delivered signals, not the reads they started. Request the opening
+ * signals again if an open screen still needs recovery, including manually loaded queries.
+ */
+export function notificationResumeCursor(client: QueryClient, cursor: string): string {
+  if (!cursor) return "";
+  const needsRefresh = client
+    .getQueryCache()
+    .getAll()
+    .some(
+      (query) =>
+        query.getObserversCount() > 0 &&
+        (query.state.status === "error" || query.state.fetchStatus !== "idle"),
+    );
+  return needsRefresh ? "" : cursor;
+}
+
+/**
  * Writes what a save confirmed. An older read still in flight is cancelled first, or it could
  * land afterwards and put the value from before the save back on screen. Return undefined from
  * the updater to leave the cache alone.
