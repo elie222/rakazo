@@ -271,9 +271,11 @@ export class LazyPhotonAdapter implements Adapter {
   } | null> {
     if (this.isDM(threadId)) return null;
     const adapter = await this.load();
-    const resolveSpace = "resolveSpace" in adapter ? adapter.resolveSpace : undefined;
+    const resolveSpace: unknown = Reflect.get(adapter, "resolveSpace");
     if (typeof resolveSpace !== "function") return null;
-    const space = (await resolveSpace.call(adapter, threadId)) as PhotonGroupSpace | undefined;
+    const space = (await (
+      resolveSpace as (id: string) => Promise<PhotonGroupSpace | undefined>
+    ).call(adapter, threadId)) as PhotonGroupSpace | undefined;
     if (!space?.getMembers) return null;
     const [members, displayName] = await Promise.all([
       space.getMembers(),
