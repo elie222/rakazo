@@ -105,7 +105,7 @@ CLI 在一个空的私有临时目录中运行，环境变量采用允许列表�
 - 从源码检出运行时，该用户的 `PATH` 中有 OpenCode。其免费模型无需登录；使用套餐或提供商时，以该用户身份在终端中用 `opencode auth login` 登录一次，使用 Docker 时则[在容器中](#在-docker-中使用-opencode)登录。
 - 服务器上只有一个账号。CLI 的登录和套餐属于一个人，而且 CLI 以此人对计算机的访问权限运行，因此当服务器有多个账号（只通过聊天应用给机器人发消息的人不计）或对模型使用计费时，Rakazo 会拒绝 OpenCode 运行。
 
-打开 **Settings → Models**，选择 **Add provider → OpenCode CLI**，从 CLI 提供的列表中选择模型，然后选择 **Connect**。那里的 **OpenCode** 和 **OpenCode Go** 提供商是另外的连接：它们使用 API 密钥和 Rakazo 自己的运行时。OpenCode CLI 的模型只能用作主模型，不能用作备用、审批或计算机模型。“自动”（Auto）审批也不会使用它：如果没有[审批模型](#审批)，`.env` 中也没有默认模型，Auto 会在每次更改前询问。请连接使用 API 密钥的模型，例如 **OpenCode Go** 上的决策模型。
+打开 **Settings → Models**，选择 **Add provider → OpenCode CLI**，从 CLI 提供的列表中选择模型，然后选择 **Connect**。那里的 **OpenCode** 和 **OpenCode Go** 提供商是另外的连接：它们使用 API 密钥和 Rakazo 自己的运行时。OpenCode CLI 的模型只能用作主模型，不能用作备用、审批或计算机模型。“自动”（Auto）审批也不会使用它：如果没有[审批模型](#审批)，`.env` 中也没有默认模型，Auto 会在每次更改前询问。请连接使用 API 密钥的模型，例如 **OpenCode Go** 上的决策模型。如果要让机器人使用其计算机屏幕，请选择能识别图片的主模型：当主模型运行在 OpenCode CLI 上时，单独设置的计算机模型不起作用。
 
 如果要把 OpenCode 设为服务器的默认模型，请在 `.env` 中设置。桌面应用的 **This computer** 服务器没有这项设置，请在其 **Settings → Models** 中连接。
 

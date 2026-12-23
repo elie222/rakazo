@@ -299,7 +299,9 @@ CLI offers, and choose **Connect**. The **OpenCode** and **OpenCode Go** provide
 separate: they use an API key and Rakazo's own runtime. An OpenCode CLI model can only be the main
 model, not a backup, approval or computer model. Auto approvals do not use it either: without an
 [approval model](#approvals) or a default model in `.env`, Auto asks before each change. Connect
-one that uses an API key, such as a decision model on **OpenCode Go**.
+one that uses an API key, such as a decision model on **OpenCode Go**. To let bots use their
+computer's screen, pick a main model that sees images: a separate computer-use model has no effect
+while the main model runs on the OpenCode CLI.
 
 To make OpenCode the server's default model instead, set it in `.env`. The desktop app's
 **This computer** server has no such setting, so connect it in **Settings → Models** there.
