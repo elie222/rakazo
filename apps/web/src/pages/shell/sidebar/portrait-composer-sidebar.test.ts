@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { hidesSidebarForPortraitComposer, isComposerField } from "./portrait-composer-sidebar";
+import { hidesSidebarForPortraitComposer, isComposerField } from "./use-portrait-composer-sidebar";
 
 describe("portrait composer sidebar", () => {
   it("hides the persistent sidebar only while the composer is focused in portrait", () => {

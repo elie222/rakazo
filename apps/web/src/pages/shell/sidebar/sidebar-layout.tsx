@@ -26,7 +26,6 @@ export function BotsSidebarLayout({
   onCollapsedChange: (collapsed: boolean) => void;
   onPreviewCollapsedChange: (collapsed: boolean) => void;
   computerOpen: boolean;
-  /** Fully hide the sidebar, as when a portrait tablet composer needs the width. */
   hidden?: boolean;
 }) {
   const { t } = useLingui();
