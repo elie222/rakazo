@@ -89,7 +89,7 @@ export const fleetTools: ConnectorTool[] = [
         },
         file_content: { type: "string", description: "Full text of the file (write_file)." },
       },
-      required: ["action", "name"],
+      required: ["action"],
     },
   },
   {
