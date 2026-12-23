@@ -384,6 +384,7 @@ export function missingPictures(thread: OpenThread): string[] {
 function emptyThread(): Thread {
   return {
     loaded: false,
+    refreshRevision: 0,
     rows: [],
     working: false,
     error: "",
@@ -620,6 +621,7 @@ export function threadView(
   const failed = !working && snapshot.run?.status === "failed" ? snapshot.run : null;
   return {
     loaded: true,
+    refreshRevision: thread.seq,
     rows,
     working,
     error: failed ? normalizeRunError(failed.error ?? "", undefined, "en-US", at).summary : "",
