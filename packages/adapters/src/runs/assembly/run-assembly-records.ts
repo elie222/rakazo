@@ -81,6 +81,7 @@ import {
   RunOriginUnauthorizedError,
 } from "../lifecycle/run-origin.js";
 import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
+import type { AssemblyTiming } from "./assembly-timing.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
 
 export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold) {
@@ -520,7 +521,7 @@ export type RunRecords = Awaited<ReturnType<typeof loadRunRecords>>;
 export async function connectRun(
   services: RunExecutorServices,
   hold: RunHold,
-  parts: { records: RunRecords },
+  parts: { records: RunRecords; timing: AssemblyTiming },
 ) {
   const { executorDeps } = services;
   const { deps, run, runId, fence, computerLease, lease } = hold;
@@ -533,7 +534,9 @@ export async function connectRun(
   const composioRows = personalComposioConnections(storedConnections);
   let liveSlugs: string[] = [];
   if (needsLivePluginSync(composioRows)) {
-    const listing = await loadLivePlugins(deps.listConnectedPlugins, run.userId);
+    const listing = await parts.timing.measure("live_plugins", () =>
+      loadLivePlugins(deps.listConnectedPlugins, run.userId),
+    );
     if (listing.ok) {
       liveSlugs = listing.slugs;
       await bestEffort(
@@ -590,17 +593,22 @@ export async function connectRun(
     ),
   );
 
-  const discoveredPromise = deps.connector
-    ? deps.connector.discoverTools(context)
+  const connector = deps.connector;
+  const discoveredPromise = connector
+    ? parts.timing.measure("connector_discovery", () => connector.discoverTools(context))
     : Promise.resolve([]);
   // Awaited steps later: if one before it throws, a rejection here would stop the process.
   void bestEffort("tool discovery", discoveredPromise);
   // A connection that cannot be read now leaves the cloud-agent tools out of this turn only.
-  const cloudAgentPromise = cloudAgentsForActor(executorDeps, {
-    spaceId: run.spaceId,
-    userId: run.userId,
-    botIds: [bot.id],
-  }).catch(() => []);
+  const cloudAgentPromise = parts.timing
+    .measure("cloud_agents", () =>
+      cloudAgentsForActor(executorDeps, {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        botIds: [bot.id],
+      }),
+    )
+    .catch(() => []);
   return {
     runAbortController,
     toolAbortController,

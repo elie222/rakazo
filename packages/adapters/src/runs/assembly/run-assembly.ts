@@ -1,4 +1,4 @@
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveRunMediaSources } from "../../media/media-sources.js";
 import { hostedMediaWithinAllowance } from "../../media/media-usage.js";
 import { isMeetingChat, recentChatMeetings } from "../../meetings/meeting-chat.js";
@@ -7,6 +7,8 @@ import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-defini
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { mayOpenModelStream, requeueComputerRun } from "../lifecycle/run-lifecycle.js";
 import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
+import type { AssemblyTiming } from "./assembly-timing.js";
+import { assemblyTiming } from "./assembly-timing.js";
 import {
   prepareRunComputer,
   resolveRunCapabilities,
@@ -22,14 +24,38 @@ import { loadModelFallbacks } from "./run-model-fallbacks.js";
 
 /** Undefined when setup ended the run or handed it back, so there is no turn to run. */
 export async function assembleRunTurn(services: RunExecutorServices, hold: RunHold) {
+  const timing = assemblyTiming();
+  let outcome = "failed";
+  try {
+    const result = await assemble(services, hold, timing);
+    outcome = result ? "ready" : "stopped";
+    return result;
+  } finally {
+    getLogger().info("run.assembly_timing", {
+      "run.id": hold.runId,
+      "run.attempt_id": hold.attempt.id,
+      "run.assembly_outcome": outcome,
+      ...timing.finish(),
+    });
+  }
+}
+
+async function assemble(services: RunExecutorServices, hold: RunHold, timing: AssemblyTiming) {
   const saved = await loadSavedTurn(services, hold);
+  timing.stage("records");
   const records = await loadRunRecords(services, hold, { saved });
-  const connected = await connectRun(services, hold, { records });
+  timing.stage("connect");
+  const connected = await connectRun(services, hold, { records, timing });
+  timing.stage("history");
   const thread = await readThreadHistory(hold, { records });
-  const turnContext = await loadTurnContext(hold, { records, connected, thread });
+  timing.stage("turn_context");
+  const turnContext = await loadTurnContext(hold, { records, connected, thread, timing });
+  timing.stage("model");
   const model = await startTurnModel(hold, { saved, records });
   if (!model) return;
+  timing.stage("computer");
   const computer = await prepareRunComputer(hold, { records, connected, turnContext, model });
+  timing.stage("capabilities");
   const capabilities = await resolveRunCapabilities(services, hold, {
     saved,
     records,
@@ -38,20 +64,27 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     model,
     computer,
   });
+  timing.stage("meetings_media");
   const meetingChat = isMeetingChat(hold.run, records.thread, capabilities.sourceMessage);
   const [meetings, media] = await Promise.all([
     meetingChat
-      ? bestEffort(
-          "load recent meetings for direct chat",
-          recentChatMeetings(hold.deps.prisma, hold.run),
-        ).then((rows) => rows ?? [])
+      ? timing.measure("meetings", () =>
+          bestEffort(
+            "load recent meetings for direct chat",
+            recentChatMeetings(hold.deps.prisma, hold.run),
+          ).then((rows) => rows ?? []),
+        )
       : Promise.resolve([]),
     hold.deps.artifacts
-      ? hostedMediaWithinAllowance(hold.deps.prisma, services.mediaGeneration).then(
-          (mediaGeneration) => resolveRunMediaSources({ ...hold.deps, mediaGeneration }, hold.run),
+      ? timing.measure("media", () =>
+          hostedMediaWithinAllowance(hold.deps.prisma, services.mediaGeneration).then(
+            (mediaGeneration) =>
+              resolveRunMediaSources({ ...hold.deps, mediaGeneration }, hold.run),
+          ),
         )
       : Promise.resolve({}),
   ]);
+  timing.stage("tools");
   const tools = await selectRunTools(services, hold, {
     media,
     saved,
@@ -61,6 +94,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     capabilities,
     meetingTranscriptsAvailable: meetings.some(({ status }) => status === "ready"),
   });
+  timing.stage("computer_instructions");
   const computerInstructions = await loadComputerInstructions(hold, {
     records,
     connected,
@@ -68,6 +102,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     capabilities,
     tools,
   });
+  timing.stage("context");
   const ctx = await createRunContext(services, hold, {
     saved,
     records,
@@ -81,6 +116,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     meetingChat,
     media,
   });
+  timing.stage("prompt");
   const prompt = await buildTurnPrompt(hold, {
     saved,
     records,
@@ -97,7 +133,9 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
       tools.tools.some(({ name }) => name === READ_MEETING_TRANSCRIPT),
     ),
   });
+  timing.stage("lease_check");
   if (!(await turnMayStillStart(hold, { connected }))) return;
+  timing.stage("fallbacks");
   const fallbacks = await loadModelFallbacks(hold, { records, model, capabilities });
   return {
     saved,
