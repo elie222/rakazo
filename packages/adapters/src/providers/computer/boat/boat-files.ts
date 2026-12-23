@@ -81,7 +81,6 @@ import {
 import { BOAT_ARCHIVE_PREFIX } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
-
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 
 export const BOAT_HOME = "/home/user";
@@ -188,7 +187,7 @@ export class BoatFiles {
       await this.commands.removeLeftoverArchives(id, diskArchive);
       const proofs = stored?.proofs;
       // Without them the computer copies everything, so a full disk must not stop the save.
-      const sentParts =
+      let sentParts =
         !!proofs?.length &&
         !!(await bestEffort(
           "send known backup parts",
@@ -197,10 +196,12 @@ export class BoatFiles {
       context.signal.throwIfAborted();
       const inventory = { limits, largeFiles: stored && diskArchive };
       let result = await run(archiveBoatWorkspaceCommand(archive, inventory));
-
       const diskFull = !result.timedOut && /No space left on device/i.test(result.stderr);
       if ((result.exitCode === USE_MEMORY || diskFull) && !result.timedOut && limits) {
-        if (diskFull) await this.commands.removeArchive(id, diskArchive);
+        if (diskFull) {
+          await this.commands.removeArchive(id, diskArchive);
+          sentParts = false;
+        }
         archive = path.posix.join("/dev/shm", path.basename(archive));
         result = await run(archiveBoatWorkspaceCommand(archive, inventory));
         // The inventory and its per-part copies can fill shared memory before any transfer.
@@ -258,7 +259,6 @@ export class BoatFiles {
           large = list.paths;
           if (selectedBytes !== undefined) selectedBytes += list.bytes;
         }
-
         if (index === 0 && plan && reuseReport !== undefined)
           yield* plan.recover(reuseReport, context.signal);
         const transferMs = remainingMs();
