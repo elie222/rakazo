@@ -40,6 +40,7 @@ import {
   attachFileWithScreenshot,
   shellDescription,
 } from "../../tools/builtin-computer.tool-definition.js";
+import { messageUserFromDelegatedTurn } from "../../tools/builtin-conversation.tool-definition.js";
 import {
   EMAIL_ADDRESS_SETUP,
   searchHistoryThisChat,
@@ -337,12 +338,10 @@ export function selectBuiltinToolsForRun(options: {
     options.trigger !== BACKGROUND_HELPER_TRIGGER &&
     !isBackgroundRunTrigger(options.trigger);
   const builtins = builtinAgentTools.map((tool) => {
-    if (
-      (tool.name === "message_bot" || tool.name === "message_user") &&
-      options.onlyRequester &&
-      (options.peerIntent === "request" || options.peerIntent === "question")
-    )
-      return { ...tool, deferred: true };
+    if (options.peerIntent === "request" || options.peerIntent === "question") {
+      if (tool.name === "message_bot" && options.onlyRequester) return { ...tool, deferred: true };
+      if (tool.name === "message_user") return messageUserFromDelegatedTurn;
+    }
     if (tool.name === "send_email" && emailClaimOffered)
       return { ...tool, description: `${EMAIL_ADDRESS_SETUP} ${tool.description}` };
     if (tool.name === "search_history" && !options.historyMyChats) return searchHistoryThisChat;

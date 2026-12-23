@@ -288,11 +288,6 @@ msgstr "{0} शेष"
 msgid "{0} MB"
 msgstr "{0} MB"
 
-#. placeholder {0}: recurrence.count
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "{0} occurrences"
-msgstr "{0} बार"
-
 #. placeholder {0}: usd(media.leftCents / 100)
 #. placeholder {1}: usd(media.limitCents / 100)
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -874,6 +869,10 @@ msgstr "{price} / वर्ष शुरू होगा"
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / वर्ष। कभी भी रद्द करें।"
+
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "हर महीने {price} के AI क्रेडिट"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
@@ -1468,7 +1467,6 @@ msgstr "कर्ता"
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -1617,10 +1615,6 @@ msgstr "एक और {name} जोड़ें"
 msgid "Add another account"
 msgstr "दूसरा खाता जोड़ें"
 
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Add calendar event?"
-msgstr "कैलेंडर इवेंट जोड़ें?"
-
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Add client"
 msgstr "क्लाइंट जोड़ें"
@@ -1716,10 +1710,6 @@ msgstr "प्रोवाइडर जोड़ें"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Add records to the \"{0}\" list: "
 msgstr "\"{0}\" सूची में रिकॉर्ड जोड़ें: "
-
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Add reminder?"
-msgstr "रिमाइंडर जोड़ें?"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/approvals.tsx
@@ -1922,7 +1912,6 @@ msgstr "सभी बॉट"
 
 #: apps/mobile/app/calendar/index.tsx
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "All day"
 msgstr "पूरे दिन"
@@ -1977,7 +1966,6 @@ msgstr "अब तक"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
@@ -3221,6 +3209,10 @@ msgstr "ब्रेन लेबल"
 msgid "branch"
 msgstr "ब्रांच"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "अपना खुद का AI इस्तेमाल करें"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
 msgstr "अपना Linq खाता इस्तेमाल करें"
@@ -3346,6 +3338,7 @@ msgstr "कॉल विफल"
 msgid "Call greeting"
 msgstr "कॉल अभिवादन"
 
+#: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/voice-call-model-row.tsx
 msgid "Call model"
 msgstr "कॉल मॉडल"
@@ -3512,7 +3505,6 @@ msgstr "तस्वीरें नहीं पढ़ सकता"
 #: apps/mobile/lib/models/model-disconnect.ts
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -3666,7 +3658,7 @@ msgstr "कार्ट ({count})"
 msgid "Category"
 msgstr "श्रेणी"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc"
@@ -4426,14 +4418,9 @@ msgid "Compact"
 msgstr "कॉम्पैक्ट"
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Complete"
 msgstr "पूर्ण"
-
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Complete reminder?"
-msgstr "रिमाइंडर पूरा करें?"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
@@ -6421,6 +6408,7 @@ msgstr "स्किल सहेजी नहीं जा सकी"
 msgid "Could not save spending limit"
 msgstr "खर्च सीमा सहेजी नहीं जा सकी"
 
+#: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Could not save that call model"
 msgstr "वह कॉल मॉडल सेव नहीं किया जा सका"
@@ -7441,9 +7429,9 @@ msgstr "अस्वीकार करें"
 msgid "Declined"
 msgstr "अस्वीकार किया गया"
 
-#: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/bots/bot-look-picker.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
@@ -7459,13 +7447,10 @@ msgstr "डिफ़ॉल्ट"
 msgid "Default ({0})"
 msgstr "डिफ़ॉल्ट ({0})"
 
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 msgid "Default ({defaultLabel})"
 msgstr "डिफ़ॉल्ट ({defaultLabel})"
-
-#: apps/mobile/app/(settings)/voice.tsx
-msgid "Default ({defaultSpeechModelLabel})"
-msgstr "डिफ़ॉल्ट ({defaultSpeechModelLabel})"
 
 #: packages/i18n/src/import-need.ts
 msgid "Default from Hermes"
@@ -11667,7 +11652,7 @@ msgstr "कभी न पूछें"
 msgid "Never used"
 msgstr "कभी उपयोग नहीं हुई"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/mobile/components/thread/unread-divider.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -11920,7 +11905,6 @@ msgstr "कोई AI सेवा कॉन्फ़िगर नहीं ह�
 msgid "No answer"
 msgstr "कोई जवाब नहीं"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "API कुंजी की ज़रूरत नहीं। AI उपयोग शामिल है।"
@@ -12131,10 +12115,6 @@ msgstr "कोई पेयर किया गया कंप्यूटर �
 #: packages/i18n/src/vault.ts
 msgid "No password"
 msgstr "कोई पासवर्ड नहीं"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "अभी तक कोई प्लान नहीं"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
@@ -12927,6 +12907,7 @@ msgstr "आपके ब्राउज़र का प्रिंट डा�
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
@@ -13572,10 +13553,6 @@ msgstr "प्लान"
 msgid "Planned"
 msgstr "योजना में"
 
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "इस ऐप में प्लान नहीं खरीदे जा सकते।"
-
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
 msgid "Play"
@@ -14006,18 +13983,10 @@ msgstr "प्रतिक्रियाएँ"
 msgid "Read aloud"
 msgstr "पढ़कर सुनाएँ"
 
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Read calendar events?"
-msgstr "कैलेंडर इवेंट पढ़ें?"
-
 #: apps/mobile/components/cards/ask-receipt.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Read from the page, not checked"
 msgstr "पेज से पढ़ा गया, जाँचा नहीं गया"
-
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Read reminders?"
-msgstr "रिमाइंडर पढ़ें?"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -14667,16 +14636,6 @@ msgstr "क्रम बदलें"
 #: packages/i18n/src/vault.ts
 msgid "Repeated in the file"
 msgstr "फ़ाइल में दोहराया गया"
-
-#. placeholder {0}: recurrence.interval
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Repeats every {0} day(s)"
-msgstr "हर {0} दिन में दोहराता है"
-
-#. placeholder {0}: recurrence.interval
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Repeats every {0} week(s)"
-msgstr "हर {0} सप्ताह में दोहराता है"
 
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 msgid "Replace"
@@ -16387,7 +16346,7 @@ msgstr "कुंजी दिखाएँ"
 msgid "Show keyboard"
 msgstr "कीबोर्ड दिखाएँ"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Show less"
 msgstr "कम दिखाएँ"
@@ -16402,7 +16361,7 @@ msgstr "सूची दिखाएँ"
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PagesList.tsx
@@ -16932,6 +16891,7 @@ msgid "Specific sender"
 msgstr "विशिष्ट प्रेषक"
 
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
@@ -16996,6 +16956,10 @@ msgstr "{trialDays} दिन का मुफ़्त ट्रायल श�
 #: apps/mobile/app/paywall.tsx
 msgid "Start free trial"
 msgstr "मुफ़्त ट्रायल शुरू करें"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "वेब पर मुफ़्त ट्रायल शुरू करें"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -17224,13 +17188,13 @@ msgstr "{annualPrice} / वर्ष में सब्सक्राइब �
 msgid "Subscribe for {price} / month"
 msgstr "{price} / माह पर सदस्यता लें"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "वेब पर सब्सक्राइब करें"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "AI शामिल की सदस्यता लें"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "App Store से सब्सक्राइब करें"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -18295,7 +18259,7 @@ msgid "Title"
 msgstr "शीर्षक"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
@@ -19020,6 +18984,10 @@ msgstr "{label} के लिए खाते की सेटिंग्स �
 #: packages/i18n/src/user-error.ts
 msgid "Use an account with the same email address"
 msgstr "उसी ईमेल पते वाला खाता इस्तेमाल करें"
+
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "AI सब्सक्रिप्शन या API कुंजी इस्तेमाल करें।"
 
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
@@ -19758,7 +19726,6 @@ msgstr "यह तब तक काम करता है जब तक यह 
 msgid "Works with"
 msgstr "इनके साथ काम करता है"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "आपके ChatGPT या Claude प्लान के साथ काम करता है।"
@@ -19923,6 +19890,7 @@ msgstr "आपके खाते की आवाज़ सहेज ली ग
 msgid "Your account was created."
 msgstr "आपका खाता बन गया।"
 
+#: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Your answer"
 msgstr "आपका उत्तर"

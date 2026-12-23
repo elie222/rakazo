@@ -175,6 +175,11 @@ export interface AgentRunRequest {
     stage:
       | "context_ready"
       | "model_request"
+      | "prompt_version_ready"
+      | "steering_start"
+      | "steering_done"
+      | "pi_prepared"
+      | "model_fetch"
       | "first_delta"
       | "first_text"
       | "runtime_done"
@@ -460,6 +465,7 @@ export type AgentRuntimeEvent =
       text: string;
       detail?: string;
       detailMarkdown?: true;
+      multiple?: true;
       actions?: Array<{ id: string; label: string }>;
     }
   | { type: "takeover"; reason: string; executionId?: string }

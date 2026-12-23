@@ -175,24 +175,37 @@ test("organic avatars hold still while idle and stop working motion while offscr
   expect(Math.min(drift, handoff.duration - drift)).toBeLessThan(100);
   expect(handoff.fading).toBe(true);
   await expect(avatar).toHaveAttribute("data-working", "true");
-  expect(await motion()).toEqual({
-    clockPaused: false,
-    morphing: ["working"],
-    idle: [],
-    working: ["running"],
-  });
-
-  const stopped = {
+  // The browser runs none of the working loops itself; one timer steps them, 30 times a second.
+  const held = {
     clockPaused: true,
     morphing: ["working"],
     idle: [],
     working: ["paused"],
   };
+  expect(await motion()).toEqual(held);
+  const steps = () =>
+    avatar.evaluate(async (svg: SVGSVGElement) => {
+      const loop = svg
+        .querySelector(".rakazo-mascot-avatar-body-working")!
+        .getAnimations()
+        .find((track) => track instanceof CSSAnimation)!;
+      const seen = new Set<string>();
+      const end = performance.now() + 1000;
+      while (performance.now() < end) {
+        seen.add(`${loop.currentTime} ${svg.getCurrentTime()}`);
+        await new Promise(requestAnimationFrame);
+      }
+      return seen.size - 1;
+    });
+  const working = await steps();
+  expect(working).toBeGreaterThan(5);
+  expect(working).toBeLessThanOrEqual(32);
   await avatar.evaluate((svg) => {
     svg.closest<HTMLElement>(".avatar-example")!.style.marginTop = "2200px";
   });
   await expect(avatar).toHaveAttribute("data-paused", "true");
-  expect(await motion()).toEqual(stopped);
+  expect(await motion()).toEqual(held);
+  expect(await steps()).toBe(0);
   await avatar.evaluate((svg) => {
     svg.closest<HTMLElement>(".avatar-example")!.style.marginTop = "0";
   });
@@ -205,8 +218,8 @@ test("organic avatars hold still while idle and stop working motion while offscr
     }, hidden);
   await setHidden(true);
   await expect(avatar).toHaveAttribute("data-paused", "true");
-  expect(await motion()).toEqual(stopped);
+  expect(await steps()).toBe(0);
   await setHidden(false);
   await expect(avatar).toHaveAttribute("data-paused", "false");
-  expect((await motion()).clockPaused).toBe(false);
+  expect(await steps()).toBeGreaterThan(5);
 });

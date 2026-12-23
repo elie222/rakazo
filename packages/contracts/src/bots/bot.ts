@@ -104,7 +104,13 @@ export const BotSchema = z.object({
   avatarSet: BotAvatarSetSchema.optional(),
   avatarSetPinned: z.boolean().optional(),
   defaultAvatarSet: BotAvatarSetSchema.optional(),
+  /**
+   * The viewer's own setting, the inverse of `muted`; installed apps still read it.
+   * compat-shim(after v0.41.0)
+   */
   notifyOnFinish: z.boolean(),
+  /** The viewer muted this bot's chat: no pushes or alerts for its news. */
+  muted: z.boolean().optional(),
   pinned: z.boolean(),
   sectionId: Id.nullable(),
   archivedAt: z.string().nullable(),
@@ -215,6 +221,7 @@ export const CreateBotInput = z.object({
   name: z.string().trim().min(1).max(BOT_NAME_MAX_LENGTH),
   description: z.string().max(BOT_DESCRIPTION_MAX_LENGTH).default(""),
   instructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH).default(""),
+  /** Whether the Space's members hear from the bot until each mutes or unmutes it. */
   notifyOnFinish: z.boolean().default(true),
   dailyCheckIns: z.boolean().optional(),
   fleetManagement: z.boolean().optional(),
