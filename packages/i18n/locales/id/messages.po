@@ -12187,6 +12187,10 @@ msgstr "Tidak ada ucapan terdeteksi. Audio tersimpan."
 msgid "No submissions"
 msgstr "Tidak ada kiriman"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "Langganan tidak ditemukan"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "Belum ada tugas"
@@ -14888,6 +14892,10 @@ msgstr "Pulihkan simpanan terakhir"
 msgid "Restore last save?"
 msgstr "Pulihkan simpanan terakhir?"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "Pulihkan pembelian"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17139,6 +17147,10 @@ msgstr "Berlangganan seharga {price} / bulan"
 msgid "Subscribe to AI included"
 msgstr "Berlangganan AI termasuk"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "Berlangganan melalui App Store"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "Berlangganan dengan AI Anda sendiri"
@@ -18480,6 +18492,7 @@ msgstr "Coba lagi"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19810,6 +19823,12 @@ msgstr "Jawaban Anda"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Anthropic Anda"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "Langganan App Store Anda akan terus ditagih sampai Anda membatalkannya di App Store."
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"

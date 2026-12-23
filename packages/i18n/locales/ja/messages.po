@@ -12193,6 +12193,10 @@ msgstr "発話が検出されませんでした。音声は保存されました
 msgid "No submissions"
 msgstr "申請はありません"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "サブスクリプションが見つかりません"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "タスクはまだありません"
@@ -14894,6 +14898,10 @@ msgstr "前回の保存を復元"
 msgid "Restore last save?"
 msgstr "前回の保存を復元しますか？"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "購入を復元"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17145,6 +17153,10 @@ msgstr "月額 {price} で登録"
 msgid "Subscribe to AI included"
 msgstr "AI込みに申し込む"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "App Storeで登録"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "自分の AI で申し込む"
@@ -18486,6 +18498,7 @@ msgstr "再試行"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19816,6 +19829,12 @@ msgstr "あなたの回答"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "お使いのAnthropic"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "App Storeのサブスクリプションは、App Storeで解約するまで課金が続きます。"
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"
