@@ -79,18 +79,32 @@ const MIN_WINDOW_SIDE = 100;
 /** Untitled windows under this share of the app's largest visible window are popups. */
 const MIN_WINDOW_AREA_SHARE = 0.25;
 
+function windowSize(window: CuaWindow): { width: number; height: number } | undefined {
+  const width = window.bounds?.width;
+  const height = window.bounds?.height;
+  if (
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height)
+  ) {
+    return undefined;
+  }
+  return { width: Math.max(0, width), height: Math.max(0, height) };
+}
+
 function windowArea(window: CuaWindow) {
-  const { width = 0, height = 0 } = window.bounds ?? {};
-  return width * height;
+  const size = windowSize(window);
+  return size ? size.width * size.height : 0;
 }
 
 function isAuxiliaryWindow(window: CuaWindow, largestArea: number) {
-  if (!window.bounds) return false;
-  const { width = 0, height = 0 } = window.bounds;
-  if (Math.min(width, height) < MIN_WINDOW_SIDE) return true;
+  const size = windowSize(window);
+  if (!size) return false;
+  if (Math.min(size.width, size.height) < MIN_WINDOW_SIDE) return true;
   // A titled window is a document or dialog the user brought forward, whatever its size.
   if (window.title?.trim()) return false;
-  return windowArea(window) < largestArea * MIN_WINDOW_AREA_SHARE;
+  return size.width * size.height < largestArea * MIN_WINDOW_AREA_SHARE;
 }
 
 type Target = MacTarget;
@@ -240,7 +254,10 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       );
     // Browsers keep toolbar strips and suggestion popups on layer 0 above the
     // main window. Prefer a reasonably sized visible window, else keep the old order.
-    const largest = Math.max(0, ...candidates.filter((w) => w.is_on_screen).map(windowArea));
+    const largest = candidates.reduce(
+      (max, window) => (window.is_on_screen ? Math.max(max, windowArea(window)) : max),
+      0,
+    );
     return (
       candidates.find((w) => w.is_on_screen && !isAuxiliaryWindow(w, largest)) ?? candidates[0]
     );
