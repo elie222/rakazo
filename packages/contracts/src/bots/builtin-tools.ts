@@ -194,6 +194,24 @@ export function disabledBuiltinToolSet(names: readonly string[] | undefined): Se
   return disabled;
 }
 
+/**
+ * Preserves unknown slugs currently stored when a client saves a replacement list whose
+ * `expected` baseline did not include them (such as Exact or an older rolling-deploy client).
+ */
+export function mergeDisabledBuiltinTools(
+  next: readonly string[],
+  existing: readonly string[] | undefined,
+  expected: readonly string[] | undefined,
+): string[] {
+  if (!expected || !existing?.length) return storedDisabledBuiltinTools(next);
+  const seen = new Set(storedDisabledBuiltinTools(expected));
+  const preserved = existing.filter(
+    (tool) =>
+      !disabledBuiltinToolSet([tool]).size && !seen.has(canonicalBuiltinToolName(tool.trim())),
+  );
+  return storedDisabledBuiltinTools([...next, ...preserved]);
+}
+
 export const DisabledBuiltinToolsSchema = z
   .array(z.string().trim().min(1).max(64).regex(TOOL_SLUG_PATTERN, "Invalid built-in tool name"))
   .max(BUILTIN_TOOL_NAMES.length + 32)
