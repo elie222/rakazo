@@ -49,6 +49,15 @@ if [[ -e "$SRC/homes.tgz" || -L "$SRC/homes.tgz" ]]; then
     }
   fi
 fi
+header="$(head -n 1 "$SRC/rakazo.sql")"
+if [[ "$header" == "-- rakazo-objects "* || -e "$SRC/objects" || -L "$SRC/objects" ]]; then
+  [[ "$header" =~ ^--[[:space:]]rakazo-objects[[:space:]][a-f0-9]{64}$ && -d "$SRC/objects" && ! -L "$SRC/objects" ]] || {
+    echo "Invalid or missing object backup" >&2
+    exit 1
+  }
+  "${compose[@]}" run --rm --no-deps -T --user "$(id -u):$(id -g)" \
+    -v "$(cd "$SRC" && pwd -P)/objects:/snapshot:ro" api node dist/cli/backup-objects.js restore "${header##* }"
+fi
 STOP_ON_FAILURE=1
 "${compose[@]}" stop api worker supervisor
 wait_for_postgres() {
