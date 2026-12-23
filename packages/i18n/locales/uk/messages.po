@@ -283,11 +283,6 @@ msgstr "залишилось {0}"
 msgid "{0} MB"
 msgstr "{0} МБ"
 
-#. placeholder {0}: recurrence.count
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "{0} occurrences"
-msgstr "{0} збігів"
-
 #. placeholder {0}: usd(media.leftCents / 100)
 #. placeholder {1}: usd(media.limitCents / 100)
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -1467,7 +1462,6 @@ msgstr "Виконавець"
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -1616,10 +1610,6 @@ msgstr "Додати ще {name}"
 msgid "Add another account"
 msgstr "Додати ще один обліковий запис"
 
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Add calendar event?"
-msgstr "Додати подію в календар?"
-
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Add client"
 msgstr "Додати клієнт"
@@ -1715,10 +1705,6 @@ msgstr "Додати постачальника"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Add records to the \"{0}\" list: "
 msgstr "Додайте записи до списку «{0}»: "
-
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Add reminder?"
-msgstr "Додати нагадування?"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/approvals.tsx
@@ -1921,7 +1907,6 @@ msgstr "Усі боти"
 
 #: apps/mobile/app/calendar/index.tsx
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "All day"
 msgstr "Увесь день"
@@ -1976,7 +1961,6 @@ msgstr "За весь час"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
@@ -3349,6 +3333,7 @@ msgstr "Не вдалося здійснити виклик"
 msgid "Call greeting"
 msgstr "Привітання у виклику"
 
+#: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/voice-call-model-row.tsx
 msgid "Call model"
 msgstr "Модель для викликів"
@@ -3515,7 +3500,6 @@ msgstr "Не читає зображення"
 #: apps/mobile/lib/models/model-disconnect.ts
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -3669,7 +3653,7 @@ msgstr "Кошик ({count})"
 msgid "Category"
 msgstr "Категорія"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc"
@@ -4429,14 +4413,9 @@ msgid "Compact"
 msgstr "Компактно"
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Complete"
 msgstr "Завершити"
-
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Complete reminder?"
-msgstr "Завершити нагадування?"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
@@ -6424,6 +6403,7 @@ msgstr "Не вдалося зберегти навичку"
 msgid "Could not save spending limit"
 msgstr "Не вдалося зберегти ліміт витрат"
 
+#: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Could not save that call model"
 msgstr "Не вдалося зберегти цю модель для викликів"
@@ -7444,9 +7424,9 @@ msgstr "Відхилити"
 msgid "Declined"
 msgstr "Відхилено"
 
-#: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/bots/bot-look-picker.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
@@ -7462,13 +7442,10 @@ msgstr "Типове"
 msgid "Default ({0})"
 msgstr "Типове ({0})"
 
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 msgid "Default ({defaultLabel})"
 msgstr "За замовчуванням ({defaultLabel})"
-
-#: apps/mobile/app/(settings)/voice.tsx
-msgid "Default ({defaultSpeechModelLabel})"
-msgstr "За замовчуванням ({defaultSpeechModelLabel})"
 
 #: packages/i18n/src/import-need.ts
 msgid "Default from Hermes"
@@ -11670,7 +11647,7 @@ msgstr "Ніколи не питати"
 msgid "Never used"
 msgstr "Не використовувалося"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/mobile/components/thread/unread-divider.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -12925,6 +12902,7 @@ msgstr "Відкриває діалог друку вашого браузера
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
@@ -14000,18 +13978,10 @@ msgstr "Реакції"
 msgid "Read aloud"
 msgstr "Читати вголос"
 
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Read calendar events?"
-msgstr "Читати події календаря?"
-
 #: apps/mobile/components/cards/ask-receipt.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Read from the page, not checked"
 msgstr "Прочитано зі сторінки, не перевірено"
-
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Read reminders?"
-msgstr "Читати нагадування?"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -14661,16 +14631,6 @@ msgstr "Змінити порядок"
 #: packages/i18n/src/vault.ts
 msgid "Repeated in the file"
 msgstr "Повторюється у файлі"
-
-#. placeholder {0}: recurrence.interval
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Repeats every {0} day(s)"
-msgstr "Повторюється кожні {0} день (днів)"
-
-#. placeholder {0}: recurrence.interval
-#: apps/mobile/lib/personal-calendar/device-calendar.ts
-msgid "Repeats every {0} week(s)"
-msgstr "Повторюється кожні {0} тиждень (тижнів)"
 
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 msgid "Replace"
@@ -16381,7 +16341,7 @@ msgstr "Показати ключ"
 msgid "Show keyboard"
 msgstr "Показати клавіатуру"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Show less"
 msgstr "Показати менше"
@@ -16396,7 +16356,7 @@ msgstr "Показати список"
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PagesList.tsx
@@ -16926,6 +16886,7 @@ msgid "Specific sender"
 msgstr "Конкретний відправник"
 
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
@@ -18293,7 +18254,7 @@ msgid "Title"
 msgstr "Заголовок"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
@@ -19924,6 +19885,7 @@ msgstr "Голос облікового запису збережено. Цей 
 msgid "Your account was created."
 msgstr "Ваш обліковий запис створено."
 
+#: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Your answer"
 msgstr "Ваша відповідь"

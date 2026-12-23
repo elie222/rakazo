@@ -1839,7 +1839,8 @@ describe("computer provisioning", () => {
       ).rejects.toThrow("provider preparation failed");
       expect(prepare).toHaveBeenCalledWith(ref, context);
       expect(releaseScreen).toHaveBeenCalledWith(ref, rollbackContext);
-      expect(cleanup === "destroy" ? destroy : stop).toHaveBeenCalledWith(ref, rollbackContext);
+      if (cleanup === "destroy") expect(destroy).toHaveBeenCalledWith(ref, rollbackContext);
+      else expect(stop).toHaveBeenCalledWith(ref, rollbackContext, { keepUnsaved: true });
       expect(cleanup === "destroy" ? stop : destroy).not.toHaveBeenCalled();
     } finally {
       await rm(dataDir, { recursive: true, force: true });
@@ -1967,7 +1968,7 @@ describe("computer provisioning", () => {
       ).rejects.toThrow("Computer is busy");
       expect(sandbox.execute).toHaveBeenCalled();
       expect(releaseScreen).toHaveBeenCalledWith(ref, rollbackContext);
-      expect(stop).toHaveBeenCalledWith(ref, rollbackContext);
+      expect(stop).toHaveBeenCalledWith(ref, rollbackContext, { keepUnsaved: true });
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
@@ -2677,7 +2678,9 @@ describe("Team Computer wake", () => {
     await expect(boot(harness)).rejects.toMatchObject({
       cause: expect.objectContaining({ message: expect.stringContaining("timeout") }),
     });
-    expect(stop).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledExactlyOnceWith(harness.ref, expect.anything(), {
+      keepUnsaved: true,
+    });
     expect(vi.mocked(harness.prisma.computer.updateMany).mock.calls.at(-1)?.[0].data.state).toBe(
       "error",
     );

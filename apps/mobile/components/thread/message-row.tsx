@@ -4,6 +4,7 @@ import { canSwipeToReply } from "@rakazo/chat-ui/reply-swipe";
 import { UserMarkdownContext, useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import type {
   BotAvatarSet,
+  CardAnswer,
   LoginFieldInput,
   MessageBlock,
   MessageReaction,
@@ -80,7 +81,7 @@ export type MessageRowActions = {
   setPin: (input: { messageId: string; pinned: boolean }) => void;
   answer: (
     message: MobileMessage,
-    answer: string,
+    answer: CardAnswer["answer"],
     fields?: readonly LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,

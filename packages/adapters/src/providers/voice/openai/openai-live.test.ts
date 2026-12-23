@@ -5,7 +5,7 @@ import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
-import { OPENAI_LIVE_MODEL, openOpenAILiveSession } from "./openai-live.js";
+import { openAILiveModel, openOpenAILiveSession } from "./openai-live.js";
 
 const context = { signal: new AbortController().signal } as AdapterContext;
 
@@ -63,9 +63,11 @@ function server(event: Record<string, unknown>) {
 
 function open(
   overrides: { voiceId?: string; initialHistory?: string; delegation?: undefined } = {},
+  choice = "gpt-live",
 ) {
   const heardEvents = events;
   return openOpenAILiveSession(
+    openAILiveModel(choice)!,
     {
       apiKey: "sk-test",
       instructions: "Use your tools.",
@@ -115,7 +117,7 @@ it("starts a session that hands work over instead of calling tools", async () =>
   expect(received[0]).toEqual({
     type: "session.start",
     session: {
-      model: OPENAI_LIVE_MODEL,
+      model: "gpt-live-1.2",
       instructions: "Hand work over.",
       input: [
         {
@@ -155,6 +157,13 @@ it("speaks with the default voice when the chosen one belongs to another model",
   expect(received[0]).toMatchObject({ session: { audio: { output: { voice: "marin" } } } });
 });
 
+it("calls GPT Live 1.1 when chosen, without the voices that came with 1.2", async () => {
+  await open({ voiceId: "tanyang" }, "gpt-live-1.1");
+  expect(received[0]).toMatchObject({
+    session: { model: "gpt-live-1.1", audio: { output: { voice: "marin" } } },
+  });
+});
+
 it("refuses a call that cannot take delegations", async () => {
   await expect(open({ delegation: undefined })).rejects.toThrow("only available for calls");
   expect(provider).toBeUndefined();
@@ -166,7 +175,7 @@ it.each(["invalid_model", "model_not_found"])(
     startReply = { type: "error", error: { type: "invalid_request_error", code } };
     const refusal = open();
     await expect(refusal).rejects.toBeInstanceOf(VoiceAccountError);
-    await expect(refusal).rejects.toThrow("no access to GPT Live");
+    await expect(refusal).rejects.toThrow("no access to GPT Live 1.2");
     expect(events).toEqual([]);
   },
 );

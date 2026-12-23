@@ -136,9 +136,24 @@ describe("archive_bot", () => {
 });
 
 describe("update_bot", () => {
-  function update(options: { userId: string; role: string; conversationMode: string }) {
+  function update(options: {
+    userId: string;
+    role: string;
+    conversationMode: string;
+    args?: Record<string, unknown>;
+  }) {
     const ctx = {
-      deps: { prisma: { spaceMember: { findUnique: async () => ({ role: options.role }) } } },
+      deps: {
+        billingEnabled: false,
+        prisma: {
+          spaceMember: { findUnique: async () => ({ role: options.role }) },
+          bot: {
+            findUniqueOrThrow: async () => {
+              throw new Error("reached the update");
+            },
+          },
+        },
+      },
       run: { id: "run-1", userId: options.userId, spaceId: "space-1", botId: "bot-1" },
       bot: {
         id: "bot-1",
@@ -156,7 +171,7 @@ describe("update_bot", () => {
       ctx as never,
       {
         name: "update_bot",
-        args: { bot_id: "peer-1", instructions: "Be brief." },
+        args: options.args ?? { bot_id: "peer-1", instructions: "Be brief." },
         executionId: "call-1",
         finish: async (value: unknown) => value,
       } as never,
@@ -169,6 +184,17 @@ describe("update_bot", () => {
     ).resolves.toEqual({
       error: "Only this bot's creator or a Space owner can change this bot's settings.",
     });
+  });
+
+  it("lets a member who cannot edit the private bot change their own mute", async () => {
+    await expect(
+      update({
+        userId: "member-1",
+        role: "member",
+        conversationMode: "private",
+        args: { notifyOnFinish: false },
+      }),
+    ).rejects.toThrow("reached the update");
   });
 
   it.each([

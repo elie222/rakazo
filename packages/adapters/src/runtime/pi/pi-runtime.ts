@@ -64,8 +64,8 @@ import type { ToolCallBudget, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
   createQueue,
   maxToolCallsPerTurn,
+  prepareAgentTools,
   releaseToolCallBudget,
-  toAgentTools,
   toolCallBudgetFor,
 } from "./tools/pi-runtime-tools.js";
 import { turnBudget } from "./tools/turn-budget.js";
@@ -286,8 +286,8 @@ export class PiAgentRuntime implements AgentRuntime {
         resumeHost = host;
         const output = createTurnOutput(host, saved?.quotaContinuation);
         host.hasNarrated = output.hasNarrated;
-        const allTools = toAgentTools(toolDefs, host);
-        const prepared = await preparePiTurn(host, allTools, this.sessionRecorder);
+        const { tools: allTools, definitions } = prepareAgentTools(toolDefs, host);
+        const prepared = await preparePiTurn(host, allTools, this.sessionRecorder, definitions);
         request.onResponseStage?.("pi_prepared");
         const {
           toolsByAgentName,
