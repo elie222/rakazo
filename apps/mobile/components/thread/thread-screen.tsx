@@ -303,7 +303,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
-  const transcript = useThreadTranscript(snap?.messages, inGroup, pinnedNewerCursor);
+  const transcript = useThreadTranscript(snap?.messages, inGroup, pinnedNewerCursor, userId);
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
   const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
@@ -529,8 +529,15 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     activeBotId,
   });
 
-  const { runError, normalizedRunError, runErrorAction, retry, detailsOpen, setDetailsOpen } =
-    useThreadRunError(snap?.run, { botId, sideThreadId, groupId, userId, isCurrentTarget });
+  const {
+    runError,
+    normalizedRunError,
+    runErrorAction,
+    expiringSignIn,
+    retry,
+    detailsOpen,
+    setDetailsOpen,
+  } = useThreadRunError(snap?.run, { botId, sideThreadId, groupId, userId, isCurrentTarget });
 
   // Event actions read the latest committed screen state without invalidating settled rows.
   const jump = useCallback(
@@ -744,16 +751,25 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // Fetch failures stay visible at either paging edge; provider recovery belongs to the live end.
   const visibleRunError = liveEndRunError(normalizedRunError, scroll.pinnedNewerCursor);
   const visibleRetry = visibleRunError && !readOnly ? retry : null;
-  const errorNotice = (
+  const visibleExpiringSignIn =
+    !visibleRunError && !scroll.pinnedNewerCursor && !readOnly ? expiringSignIn : null;
+  const errorNotice = visibleRunError ? (
     <ThreadErrorNotice
       error={null}
-      summary={visibleRunError?.summary ?? null}
-      resetAt={visibleRunError?.resetAt}
+      summary={visibleRunError.summary}
+      resetAt={visibleRunError.resetAt}
       onDetails={() => setDetailsOpen(true)}
-      action={visibleRunError ? runErrorAction : null}
+      action={runErrorAction}
       retry={visibleRetry}
     />
-  );
+  ) : visibleExpiringSignIn ? (
+    <ThreadErrorNotice
+      error={null}
+      summary={visibleExpiringSignIn.summary}
+      action={{ label: t`Sign in again`, onPress: visibleExpiringSignIn.open }}
+      onDismiss={visibleExpiringSignIn.dismiss}
+    />
+  ) : null;
 
   return (
     <ThreadCartContext value={cart.context}>

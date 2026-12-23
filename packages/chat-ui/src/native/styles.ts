@@ -5,7 +5,7 @@ import { Platform, StyleSheet } from "react-native";
 const BLOCK_GAP = 8;
 const BODY_FONT_SIZE = typeScale.body.fontSize;
 // "ui-monospace" is iOS's own monospaced system font, SF Mono.
-const MONO_FONT = Platform.select({ ios: "ui-monospace", default: "monospace" });
+export const MONO_FONT = Platform.select({ ios: "ui-monospace", default: "monospace" });
 const BULLET_SIZE = 5;
 // List markers sit in an 18 pt column, 8 pt before the item text.
 export const MARKER_COLUMN = 18;

@@ -269,5 +269,27 @@ it("labels each consecutive sender once and starts over after a time separator",
 
   expect(
     ["first", "follow-up", "other-bot", "back", "later", "member", "member-follow-up"].map(header),
-  ).toEqual(["G1", null, "G2", "G1", "G1", "A member", null]);
+  ).toEqual(["G1", null, "G2", "G1", "G1", "AA member", null]);
+});
+
+it("puts only your own messages on the sending side and names the bot in a shared direct chat", () => {
+  const text = [{ kind: "text", text: "A message" }] as const;
+  renderTranscript(
+    [
+      message("mine", undefined, [...text], {
+        role: "user",
+        author: { id: "viewer", name: "Viewer" },
+      }),
+      message("theirs", undefined, [...text], {
+        role: "user",
+        author: { id: "member", name: "Member" },
+      }),
+      message("bot", G1, [...text]),
+    ],
+    { members: undefined, bots: [{ id: G1, name: "Atlas" }], archivedBots: [] },
+  );
+  const side = (id: string) =>
+    container.querySelector(`[data-message-id="${id}"] > .justify-end`) ? "end" : "start";
+  expect(["mine", "theirs", "bot"].map(side)).toEqual(["end", "start", "start"]);
+  expect(header("bot")).toBe("Atlas");
 });

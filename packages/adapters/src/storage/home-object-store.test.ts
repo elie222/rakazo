@@ -2705,7 +2705,7 @@ describe("the local cache of object-backed homes", () => {
         );
       const unfinished = () =>
         [...storage.objects.keys()].filter((key) => key.includes("/partial-"));
-      return { storage, rows, files, save, restored, groups, unfinished, open };
+      return { storage, rows, files, kept, save, restored, groups, unfinished, open };
     }
 
     afterEach(() => {
@@ -2776,7 +2776,16 @@ describe("the local cache of object-backed homes", () => {
       const home = await interruptible(["a", "b", "c"]);
       const put = home.storage.put.bind(home.storage);
       let dead = false;
+      let uploads = 0;
       vi.spyOn(home.storage, "put").mockImplementation(async (key, body) => {
+        if (key.includes("/blocks/")) {
+          // Parts upload together and only finished ones are recorded, so finish them in order.
+          const earlier = uploads++;
+          await vi.waitFor(
+            () => expect(dead || home.kept.mock.calls.length === earlier).toBe(true),
+            5_000,
+          );
+        }
         if (dead) throw new Error("The worker is gone");
         await put(key, body);
         if (key.includes("/blocks/")) vi.setSystemTime(Date.now() + 31_000);
@@ -2785,7 +2794,8 @@ describe("the local cache of object-backed homes", () => {
       await home.save("c:1");
       expect(home.unfinished()).toHaveLength(1);
       vi.mocked(home.storage.put).mockRestore();
-      expect(await home.save()).not.toContain("a:0");
+      // It died right after its first record, which holds only what had finished by then.
+      expect(await home.save()).toEqual(["small", "a:1", "b:0", "b:1", "c:0", "c:1"]);
       await home.restored();
     });
 

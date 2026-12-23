@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useDraft } from "@rakazo/chat-ui/hooks";
 import type { ConversationMode, ScratchpadItem } from "@rakazo/contracts";
 import { shownOpenWork } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
@@ -14,7 +15,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Plus, Undo2, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { openWorkFoldedPreference } from "../../lib/preferences/open-work-folded-pref";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
@@ -42,8 +43,7 @@ export function ScratchpadSection({
   const [adding, setAdding] = useState(false);
   // Long open work pushes Settings down the page, so it can be folded; the choice is kept on this device.
   const folded = openWorkFoldedPreference.use();
-  const draftRevision = useRef(0);
-  const [draft, setDraft] = useState("");
+  const draft = useDraft("", botId);
 
   function setItems(update: (current: ScratchpadItem[]) => ScratchpadItem[]) {
     return writeSaved(queryClient, list.queryKey, (current) => update(current ?? []));
@@ -53,14 +53,14 @@ export function ScratchpadSection({
     stale: [list.queryKey],
     save: async (input: Change, rpc) => {
       if ("title" in input) {
-        const revision = draftRevision.current;
+        const unchanged = draft.beginSave();
         const created = await rpc.scratchpad.create({
           botId,
           title: input.title,
           conversationMode,
         });
-        if (draftRevision.current === revision) {
-          setDraft("");
+        if (unchanged()) {
+          draft.reset("");
           setAdding(false);
         }
         await setItems((current) => [created, ...current.filter((item) => item.id !== created.id)]);
@@ -99,12 +99,12 @@ export function ScratchpadSection({
   }
 
   function addItem() {
-    const title = draft.trim();
+    const title = draft.value.trim();
     if (!title) return;
     run({ title });
   }
 
-  if (!items.length && !error && !adding && !draft.trim()) return null;
+  if (!items.length && !error && !adding && !draft.value.trim()) return null;
 
   return (
     <Collapsible
@@ -230,17 +230,14 @@ export function ScratchpadSection({
             >
               <Input
                 autoFocus
-                value={draft}
-                onChange={(event) => {
-                  draftRevision.current++;
-                  setDraft(event.target.value);
-                }}
+                value={draft.value}
+                onChange={(event) => draft.set(event.target.value)}
                 placeholder={t`Add item`}
                 aria-label={t`New open-work item`}
                 maxLength={200}
                 className="min-w-0 flex-1"
               />
-              <Button variant="secondary" disabled={busy || !draft.trim()} onClick={addItem}>
+              <Button variant="secondary" disabled={busy || !draft.value.trim()} onClick={addItem}>
                 <Trans>Add</Trans>
               </Button>
             </form>

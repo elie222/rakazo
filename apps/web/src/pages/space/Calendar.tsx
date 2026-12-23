@@ -1,3 +1,4 @@
+import type { I18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
 import {
@@ -88,14 +89,12 @@ function parseEndInputToIso(value: string, allDay: boolean): string | null {
   return iso && allDay ? addDaysLocal(new Date(iso), 1).toISOString() : iso;
 }
 
-function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
+function formatEntryTime(entry: CalendarEntry, allDayLabel: string, i18n: I18n): string {
   if (entry.allDay) return allDayLabel;
-  const start = new Date(entry.startsAt);
-  const startLabel = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = { hour: "numeric", minute: "2-digit" } as const;
+  const startLabel = i18n.date(entry.startsAt, time);
   if (!entry.endsAt) return startLabel;
-  const end = new Date(entry.endsAt);
-  const endLabel = end.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return `${startLabel} - ${endLabel}`;
+  return `${startLabel} - ${i18n.date(entry.endsAt, time)}`;
 }
 
 function entryPillClasses(entry: CalendarEntry): string {
@@ -194,8 +193,8 @@ export function CalendarPage() {
   const todayKey = localDateKey(new Date());
   const headerRangeLabel =
     mode === "month"
-      ? anchor.toLocaleDateString(undefined, { month: "long", year: "numeric" })
-      : `${anchor.toLocaleDateString(undefined, { month: "short", day: "numeric" })} - ${addDaysLocal(anchor, 13).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+      ? i18n.date(anchor, { month: "long", year: "numeric" })
+      : `${i18n.date(anchor, { month: "short", day: "numeric" })} - ${i18n.date(addDaysLocal(anchor, 13), { month: "short", day: "numeric" })}`;
 
   function stepRange(delta: number) {
     if (mode === "month") {
@@ -386,7 +385,7 @@ export function CalendarPage() {
               return (
                 <section key={key} className="flex flex-col gap-2">
                   <div className="text-label font-medium text-muted-foreground">
-                    {day.toLocaleDateString(undefined, {
+                    {i18n.date(day, {
                       weekday: "long",
                       month: "short",
                       day: "numeric",
@@ -425,7 +424,7 @@ export function CalendarPage() {
                                 : t`Entry`}
                           </Badge>
                           <span className="text-body-sm tabular-nums text-muted-foreground">
-                            {formatEntryTime(entry, t`All day`)}
+                            {formatEntryTime(entry, t`All day`, i18n)}
                           </span>
                         </div>
                       </button>
@@ -616,7 +615,7 @@ function CalendarEntryDetailDialog({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const statusLabels: Record<CalendarEntryStatus, string> = {
     planned: t`Planned`,
     done: t`Done`,
@@ -697,14 +696,14 @@ function CalendarEntryDetailDialog({
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2 text-body-sm text-muted-foreground">
                 <span>
-                  {new Date(entry.startsAt).toLocaleDateString(undefined, {
+                  {i18n.date(entry.startsAt, {
                     weekday: "short",
                     month: "short",
                     day: "numeric",
                     year: "numeric",
                   })}
                 </span>
-                <span>{formatEntryTime(entry, t`All day`)}</span>
+                <span>{formatEntryTime(entry, t`All day`, i18n)}</span>
                 {entry.status ? (
                   <Badge variant="secondary">{statusLabels[entry.status]}</Badge>
                 ) : null}

@@ -150,6 +150,29 @@ export async function mapConcurrent<T, R>(
   return results;
 }
 
+export interface LatestGate {
+  /** Starts a new attempt and returns a predicate that is true only while it stays the latest. */
+  begin(): () => boolean;
+  /** Marks any in-flight attempt stale so late results are ignored. */
+  invalidate(): void;
+}
+
+/**
+ * Tracks the latest async attempt so stale results are ignored without hand-written counters.
+ */
+export function createLatestGate(): LatestGate {
+  let version = 0;
+  return {
+    begin() {
+      const token = ++version;
+      return () => version === token;
+    },
+    invalidate() {
+      version += 1;
+    },
+  };
+}
+
 export function settleWithTimeout(
   task: Promise<unknown> | undefined,
   timeoutMs: number,

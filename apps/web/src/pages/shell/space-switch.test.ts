@@ -55,6 +55,16 @@ describe("switching spaces in place", () => {
     expect(classes.has("rk-space-switching")).toBe(false);
   });
 
+  it("replaces the screen at once when the new shell can draw it all", async () => {
+    const { transitions, classes } = stubTransitions();
+    const { remountShellForSpace } = await import("./space-switch");
+    const commit = vi.fn(() => true);
+    remountShellForSpace(commit, true);
+    expect(commit).toHaveBeenCalledOnce();
+    expect(transitions).toHaveLength(0);
+    expect(classes.has("rk-space-switching")).toBe(false);
+  });
+
   it("does not remount when the switch is abandoned", async () => {
     const { transitions } = stubTransitions();
     const { remountShellForSpace } = await import("./space-switch");

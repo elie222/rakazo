@@ -23,6 +23,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
+import { retryAfterSeconds } from "./http-send-error.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
 export function messagingAddresses(
@@ -937,10 +938,9 @@ function permanentSendError(message: string): MessagingSendError {
 }
 
 function sendError(platform: MessagingPlatform, error: unknown): MessagingSendError {
-  // Chat SDK AdapterRateLimitError and Slack's rate-limited error both carry seconds. A value
-  // that is not a finite positive number is ignored (the normal retry delay applies), and a
-  // large one is capped like any other Retry-After, so the backup job is never scheduled years out.
-  const seconds = (error as { retryAfter?: unknown } | null)?.retryAfter;
+  // A value that is not a finite positive number is ignored (the normal retry delay applies), and
+  // a large one is capped like any other Retry-After, so the backup job is never scheduled years out.
+  const seconds = retryAfterSeconds(error);
   return new MessagingSendError(error, {
     permanent: platform.isPermanentSendError?.(error) ?? false,
     retryAfterMs:
