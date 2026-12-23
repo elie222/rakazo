@@ -6,14 +6,15 @@ export function ChatBubble({
   children,
   className,
   quoteMessageId,
-  otherAuthor,
+  tint,
   ...bubbleActions
 }: {
   speaker: "user" | "bot";
   children: ReactNode;
   className?: string;
   quoteMessageId?: string;
-  otherAuthor?: boolean;
+  /** The bubble color of someone else in a shared chat. */
+  tint?: string;
   onContextMenu?: MouseEventHandler<HTMLDivElement>;
 }) {
   return (
@@ -25,13 +26,12 @@ export function ChatBubble({
       className={cn(
         "max-w-full rounded-2xl px-4 py-2.5 text-body-lg",
         speaker === "user" && "whitespace-pre-wrap wrap-anywhere",
-        speaker === "bot"
+        speaker === "bot" || tint
           ? "bg-muted text-foreground"
-          : otherAuthor
-            ? "bg-muted text-foreground/90"
-            : "bg-chat-user text-chat-user-foreground",
+          : "bg-chat-user text-chat-user-foreground",
         className,
       )}
+      style={tint ? { backgroundColor: tint } : undefined}
     >
       {children}
     </div>

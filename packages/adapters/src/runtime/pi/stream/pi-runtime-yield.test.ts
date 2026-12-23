@@ -118,6 +118,26 @@ beforeEach(() => {
 });
 
 describe("a turn whose process starts stopping", () => {
+  it("verifies the resumed main request when a computer model is available", async () => {
+    const input = request(new AbortController(), "a");
+    input.model.cacheCapabilities = { scope: "account", retentionMs: 300_000, minimumTokens: 1 };
+    input.contextStrategy = "retrieval";
+    input.computerModel = { provider: "test", id: "computer", apiKey: "fake-key" };
+    script(["a", undefined]);
+    const yielded = (await run(input)).find((event) => event.type === "yielded");
+    const decisions: unknown[] = [];
+    const runtime = new PiAgentRuntime({
+      onContextDecision: (decision) => decisions.push(decision.turnReuse),
+    });
+    for await (const event of runtime.run(
+      { ...input, yieldSignal: undefined, turnCheckpoint: yielded?.checkpoint },
+      {},
+    )) {
+      expect(event.type).not.toBe("error");
+    }
+    expect(decisions[0]).toMatchObject({ resumed: true, reason: "matched" });
+  });
+
   it("hands back after the step in flight, and resumes with the next model call", async () => {
     const stopping = new AbortController();
     const input = request(stopping, "a");

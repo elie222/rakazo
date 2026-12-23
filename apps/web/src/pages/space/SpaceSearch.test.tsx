@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ChatMenuTarget } from "../shell/chat/chat-context-menu";
+import { useMobileSidebar } from "../shell/sidebar/use-mobile-sidebar";
 import { useSidebarSearch } from "../shell/sidebar/use-sidebar-search";
 import { SpaceSearchResults } from "./SpaceSearch";
 
@@ -174,6 +175,7 @@ it("says the search failed instead of no results, ignoring superseded and cleare
     const search = useSidebarSearch({
       rpc: { search: { query } } as unknown as Parameters<typeof useSidebarSearch>[0]["rpc"],
       navigate: vi.fn(),
+      setMobileSidebarOpen: vi.fn(),
     });
     setQuery = search.setQuery;
     return (
@@ -244,4 +246,41 @@ it("announces a running search and an empty result through one polite status reg
   // The same region changes its text, so screen readers announce the update.
   expect(container.querySelector('[role="status"]')).toBe(status);
   expect(status?.textContent).toBe("No results");
+});
+
+it("closes the phone drawer when a result jumps within the current chat", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
+  const navigate = vi.fn();
+  const query = async () => ({ hits: [file("chart")] });
+  let drawer!: ReturnType<typeof useMobileSidebar>;
+  let search!: ReturnType<typeof useSidebarSearch>;
+  function Harness() {
+    drawer = useMobileSidebar();
+    search = useSidebarSearch({
+      rpc: { search: { query } } as unknown as Parameters<typeof useSidebarSearch>[0]["rpc"],
+      navigate,
+      setMobileSidebarOpen: drawer.setMobileSidebarOpen,
+    });
+    return search.showSpaceSearch ? (
+      <SpaceSearchResults
+        hits={search.searchHits}
+        loading={search.searchLoading}
+        error={search.searchError}
+        onRetry={search.retrySearch}
+        onSelect={search.jumpToSearchHit}
+      />
+    ) : null;
+  }
+  await act(async () => root.render(<Harness />));
+  await act(async () => {
+    drawer.setMobileSidebarOpen(true);
+    search.setSearchOpen(true);
+    search.setQuery("chart");
+  });
+  await act(async () => vi.advanceTimersByTime(200));
+  expect(drawer.mobileSidebarOpen).toBe(true);
+  await act(async () => container.querySelector("button")!.click());
+  expect(navigate).toHaveBeenCalledWith({ pathname: "/app/bot-1", search: "?m=message-1" });
+  expect(drawer.mobileSidebarOpen).toBe(false);
 });

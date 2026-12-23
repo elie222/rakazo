@@ -87,6 +87,7 @@ describe("built-in tool bridge", () => {
     expect(Buffer.byteLength(JSON.stringify(definitions))).toBeLessThanOrEqual(28_000);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
+        "diagnose",
         "render_plot",
         "show_products",
         "create_space",

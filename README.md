@@ -359,6 +359,7 @@ Chinese guides cover [self-hosting](./docs/zh-CN/self-host.md), [models](./docs/
 [backups](./docs/zh-CN/self-host-backups.md), [upgrading](./docs/zh-CN/self-host-upgrading.md), and
 [restricted networks](./docs/zh-CN/self-host-restricted-network.md).
 
+- [Architecture overview](./docs/architecture.md)
 - [Self-hosting](./docs/self-host.md)
 - [Self-host configuration](./docs/self-host-configuration.md)
 - [Self-host secrets](./docs/self-host-secrets.md)

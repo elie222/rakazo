@@ -217,19 +217,38 @@ export async function adoptDeletedSpaceFallback(id: string): Promise<boolean> {
   setSelectedSpace(id);
   // Same ownership as selectSpace: a newer selection during the token read wins.
   const claimGeneration = currentSpaceSelectionGeneration();
+  const account = currentSessionAccountGeneration();
+  const ownsClaim = () =>
+    account === currentSessionAccountGeneration() &&
+    claimGeneration === currentSpaceSelectionGeneration();
+  // An outstanding storage operation can land after a newer choice is already durable.
+  async function saveFallbackRollback() {
+    const saved = await saveSpaceRollback(id);
+    if (saved && !ownsClaim() && account === currentSessionAccountGeneration()) {
+      await clearStoredValue(SPACE_ROLLBACK_KEY);
+    }
+    return saved;
+  }
   // Neutralize any same-endpoint rollback before writing SPACE_KEY. Writing the
   // selection first can leave it beside a stale record that recoverSpaceRollback
   // would prefer on restart if later cleanup fails.
   const rollbackNeutralized =
-    (await clearStoredValue(SPACE_ROLLBACK_KEY)) || (await saveSpaceRollback(id));
+    (await clearStoredValue(SPACE_ROLLBACK_KEY)) || (ownsClaim() && (await saveFallbackRollback()));
+  if (!ownsClaim()) return false;
+  const written = rollbackNeutralized && (await writeStoredValue(SPACE_KEY, id));
+  if (!ownsClaim()) {
+    if (written && account === currentSessionAccountGeneration()) await reconcileSpaceWrite(id);
+    return false;
+  }
   // Playback belongs to the conversation being left; the fallback too is a
   // confirmed switch once it durably adopts another Space. A failed attempt
   // already claimed the replacement in memory, so the Space remembered before
   // the first attempt, not the claim, decides whether one was left behind.
-  if (rollbackNeutralized && (await writeStoredValue(SPACE_KEY, id))) {
+  if (written) {
     // SPACE_KEY is authoritative; drop a rollback we may have written only to
     // overwrite a stale record (best-effort).
     await clearStoredValue(SPACE_ROLLBACK_KEY);
+    if (!ownsClaim()) return false;
     if ((pendingFallbackSwitchFrom ?? previousSpaceId) !== id) noteConfirmedSpaceSwitch();
     pendingFallbackSwitchFrom = null;
     await resumeSelectedSpaceNotifications(id, claimGeneration);
@@ -238,12 +257,20 @@ export async function adoptDeletedSpaceFallback(id: string): Promise<boolean> {
   // Clear before saving recovery: an empty selection lets startup resolve the
   // server default even when the recovery record cannot be written.
   const staleSelectionCleared = await clearStoredValue(SPACE_KEY);
-  const recoverySaved = await saveSpaceRollback(id);
+  if (!ownsClaim()) {
+    if (staleSelectionCleared && account === currentSessionAccountGeneration())
+      await reconcileSpaceWrite("");
+    return false;
+  }
+  const recoverySaved = await saveFallbackRollback();
+  if (!ownsClaim()) return false;
   await resumeSelectedSpaceNotifications(id, claimGeneration);
+  if (!ownsClaim()) return false;
   // Only treat a cleared selection as durable success when no same-endpoint
   // rollback remains to override it after restart.
   const durable =
     recoverySaved || (staleSelectionCleared && (await clearStoredValue(SPACE_ROLLBACK_KEY)));
+  if (!ownsClaim()) return false;
   if (durable && (pendingFallbackSwitchFrom ?? previousSpaceId) !== id) {
     noteConfirmedSpaceSwitch();
   }

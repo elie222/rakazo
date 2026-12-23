@@ -9,15 +9,27 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { createPageSession, PagesProvider } from "../../lib/pages/pages";
 import { PageNotice } from "./PageNotice";
+import PageReviewHost from "./PageReviewHost";
 import { PageViewHost } from "./PageViewHost";
 
 vi.mock("../../lib/query/query", () => ({
   useSave: () => ({ pending: false, error: null, run: vi.fn() }),
   useSpaceQueries: () => ({
+    notifications: { subscribe: { call: () => new Promise(() => {}) } },
     pins: {
       list: { key: () => ["pins"] },
     },
     pageReviews: {
+      list: {
+        infiniteOptions: (options: object) => ({
+          ...options,
+          queryKey: ["shared-pages"],
+          queryFn: async ({ pageParam }: { pageParam: string | null }) => ({
+            items: [{ id: pageParam ?? "p1", title: pageParam ? "Older" : "Updated" }],
+            nextCursor: pageParam ? null : "older",
+          }),
+        }),
+      },
       grants: { key: () => ["grants"] },
       get: {
         queryOptions: ({ input }: { input: { pageId: string } }) => ({
@@ -154,4 +166,44 @@ it("announces why a page is not showing", async () => {
     "This page couldn't load",
   );
   root.unmount();
+});
+
+it("keeps the shared page refresh when Show more is clicked as it starts", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const client = new QueryClient();
+  const queryKey = ["shared-pages"];
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={["/review"]}>
+            <PageReviewHost />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      ),
+    );
+    await act(flush);
+    await act(async () => {
+      client.setQueryData(queryKey, {
+        pages: [{ items: [{ id: "p1", title: "Previous" }], nextCursor: "older" }],
+        pageParams: [null],
+      });
+    });
+    await act(flush);
+    const more = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent === "Show more",
+    );
+    if (!more) throw new Error("Missing Show more button");
+    await act(async () => {
+      const refresh = client.invalidateQueries({ queryKey });
+      more.click();
+      await refresh;
+      await flush();
+    });
+    expect(document.body.textContent).toContain("Updated");
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
 });

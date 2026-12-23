@@ -23,11 +23,11 @@ import { isMemoryOnlySend } from "../../lib/thread/send/thread-feedback";
 import { NativeSymbol } from "../native/native-symbol";
 
 function bubbleState(attempt: SendAttempt, reachable: boolean) {
-  if (attempt.acceptedSeq !== undefined) return "accepted";
   switch (attempt.state) {
     case "pending":
       if (!reachable) return "queued";
       return attempt.retry ? "retrying" : "optimistic";
+    case "accepted":
     case "queued":
     case "failed":
     case "refused":
@@ -52,7 +52,7 @@ export function FailedSendBubble({
   const { t } = useLingui();
   const tokens = withUserBubble(useMobileTokens(), userBubble);
   const { payload, state } = attempt;
-  const sending = state === "pending";
+  const sending = state === "pending" || state === "accepted";
   const retryable = !!onRetry && (state === "failed" || state === "queued");
   // Once a model is connected, the saved missing-model error is stale and retrying can work.
   const modelRequired = isModelRequiredSendError(attempt.error) && needsModel !== false;

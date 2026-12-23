@@ -138,6 +138,9 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ accepted: z.boolean() })),
+    diagnose: oc
+      .input(chatTarget.safeExtend({ messageId: Id.optional(), expectedThreadId: Id.optional() }))
+      .output(z.string().nullable()),
     pins: oc.input(chatTarget).output(z.array(PinnedMessageSchema)),
     createReplyPage: oc
       .input(chatTarget.safeExtend({ messageId: Id }))

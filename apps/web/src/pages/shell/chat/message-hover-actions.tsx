@@ -25,6 +25,7 @@ import {
 } from "@rakazo/ui-web";
 import {
   Check,
+  Code,
   Copy,
   FilePlus2,
   Hash,
@@ -48,6 +49,7 @@ import { useMessagePins } from "./message-pins";
 
 type MessageHoverActionsProps = {
   contextMenu?: { getBoundingClientRect: () => DOMRect; close: () => void } | null;
+  markdown?: { original: boolean; toggle: () => void };
   message: ThreadMessage;
   side: "start" | "end";
   /** Names whose message this is, when the chat names speakers. */
@@ -135,6 +137,7 @@ function ReplyPageDialog({
 
 function MessageActions({
   contextMenu,
+  markdown,
   pageTarget,
   message,
   side,
@@ -294,6 +297,12 @@ function MessageActions({
                   <DropdownMenuItem onClick={() => setSharing(true)}>
                     <FilePlus2 size={14} strokeWidth={1.7} />
                     <Trans>Share as page</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+                {markdown ? (
+                  <DropdownMenuItem onClick={markdown.toggle}>
+                    <Code size={14} strokeWidth={1.7} />
+                    {markdown.original ? t`Show formatted` : t`Show original`}
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuItem onClick={copyMessage}>

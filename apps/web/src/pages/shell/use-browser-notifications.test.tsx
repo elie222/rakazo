@@ -391,8 +391,12 @@ describe("useBrowserNotifications chat alerts", () => {
       payload: {},
     } as const;
     act(() => hook.notifyBrowserForEvent(event, "thread-b", 4, true, "Scout", true, undefined));
+    const notification = FakeNotification.shown[0]!;
+    const click = Promise.resolve().then(() => notification.onclick?.());
     act(() => root.unmount());
-    expect(FakeNotification.shown[0]!.closed).toBe(true);
+    await click;
+    expect(notification.closed).toBe(true);
+    expect(openChat).not.toHaveBeenCalled();
     root = createRoot(document.createElement("div"));
   });
 

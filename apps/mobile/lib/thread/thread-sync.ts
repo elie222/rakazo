@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { isRetryableError, reconcileRefreshedThread } from "@rakazo/core";
+import { errorCode, isRetryableError, reconcileRefreshedThread } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect } from "expo-router";
 import type { Dispatch, RefObject, SetStateAction } from "react";
@@ -19,6 +19,7 @@ import {
   savedChatTarget,
   writeSavedThread,
 } from "../inbox/saved-chats";
+import { restoredChatMissing } from "../navigation/restored-chat";
 import { onNotificationThreadOpened } from "../notifications/notification-open";
 import { onConversationCleared } from "./conversation-cleared";
 import { threadRefreshDelayMs } from "./refresh";
@@ -172,7 +173,11 @@ export function useThreadSync({
       "threads/get",
       targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId!, sideThreadId },
       { requestContext: await threadContext() },
-    );
+    ).catch((error: unknown) => {
+      const chatId = sideThreadId ?? targetGroupId ?? targetBotId;
+      if (chatId && errorCode(error) === "NOT_FOUND") restoredChatMissing(chatId);
+      throw error;
+    });
     if (
       origin.sessionGeneration !== currentSessionGeneration() ||
       origin.selectionId !== selectedSpaceId()
@@ -327,7 +332,13 @@ export function useThreadSync({
     });
   }, [botId, groupId]);
 
-  useEffect(() => () => pendingSave.current?.(), [botId, groupId]);
+  function flushPendingSave() {
+    const write = pendingSave.current;
+    pendingSave.current = null;
+    write?.();
+  }
+
+  useEffect(() => flushPendingSave, [botId, groupId]);
 
   // A save still waiting when the chat is cleared would write the old messages back.
   useEffect(() => {
@@ -358,10 +369,7 @@ export function useThreadSync({
     // Use a longer debounce while a reply is actively streaming so synchronous disk writes
     // do not stutter the JS thread on every pause, while still checkpointing durable messages.
     const delayMs = latest.run?.status === "running" ? 2_500 : 600;
-    const timer = setTimeout(() => {
-      pendingSave.current?.();
-      pendingSave.current = null;
-    }, delayMs);
+    const timer = setTimeout(flushPendingSave, delayMs);
     return () => clearTimeout(timer);
   }, [snap, showingSaved, botId, groupId]);
 

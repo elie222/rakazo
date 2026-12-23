@@ -8,12 +8,10 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
-  activeThreadRuns,
   appendNewerThreadPage,
   createRefreshCoalescer,
   forwardProbeAfterPage,
   isRunTerminalEvent,
-  isRunWorking,
   isThreadSnapshotEvent,
   leaveThreadWindow,
   needsThreadSnapshotAfterEvent,
@@ -31,6 +29,7 @@ import {
   openLogoAvatarActivityFeed,
   webLogoAvatarActivity,
 } from "../../../lib/bots/logo-avatar-activity.js";
+import { firstFrameThread } from "../../../lib/chat/first-frame";
 import { noteThreadCached, takeInflightThread } from "../../../lib/chat/preload-chats";
 import {
   firstVisibleTranscriptRow,
@@ -229,6 +228,18 @@ export function useThreadSync({
       }
     });
     pendingSnaps.current.add(frame);
+  }
+
+  /** The first load brings everything the chat shows but these, which say if a skill is being recorded. */
+  function loadTaughtSkills(id: string) {
+    void bestEffort(
+      "load bot skills",
+      fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })),
+    ).then((skills) => {
+      if (!skills || activeBotId.current !== id) return;
+      setTaughtSkills(skills);
+      setTaughtSkillsBotId(id);
+    });
   }
 
   function loadBotSideData(
@@ -488,20 +499,9 @@ export function useThreadSync({
     expandedHistoryThread.current = null;
     historyEpoch.current += 1;
     const threadKey = cachedThreadKey({ botId: active.id });
-    const cachedThread = pendingJump
-      ? undefined
-      : (queryClient.getQueryData(threadKey) ??
-        (seed?.thread?.botId === active.id ? seed.thread : undefined));
+    const cachedThread = pendingJump ? undefined : firstFrameThread(queries, seed, active);
     let paintedCached: ThreadSnapshot | undefined;
-    if (
-      cachedThread &&
-      // A bot switched between shared and private chats opens the viewer's other chat.
-      cachedThread.threadId === active.threadId &&
-      snapshotRef.current?.botId !== active.id &&
-      (active.threadStatus === undefined ||
-        activeThreadRuns(cachedThread).some((run) => isRunWorking(run.status)) ===
-          isRunWorking(active.threadStatus))
-    ) {
+    if (cachedThread && snapshotRef.current?.botId !== active.id) {
       paintedCached = cachedThread;
       commitSnapshot(cachedThread);
     }
@@ -514,7 +514,10 @@ export function useThreadSync({
       loadInitial: async () => {
         const primed = bootstrappedThread.current;
         bootstrappedThread.current = null;
-        if (primed?.botId === active.id) return primed;
+        if (primed?.botId === active.id) {
+          loadTaughtSkills(active.id);
+          return primed;
+        }
         // Pending search jumps load the around-page separately; avoid replacing it with latest.
         if (pendingJump) return rpc.threads.get({ botId: active.id }, { signal: abort.signal });
         if (paintedCached && typeof rpc.threads.head === "function") {

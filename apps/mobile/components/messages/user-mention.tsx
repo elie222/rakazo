@@ -1,6 +1,6 @@
+import type { UserMentionTarget } from "@rakazo/core";
 import { fontWeight, MAX_FONT_SCALE } from "@rakazo/ui-tokens";
 import { Text, useWindowDimensions, View } from "react-native";
-import type { UserMentionTarget } from "../../lib/messages/message-mentions";
 import { BotAvatar } from "../bots/bot-avatar";
 import { NativeSymbol } from "../native/native-symbol";
 
@@ -17,11 +17,13 @@ export function UserMention({
   target,
   label,
   color,
+  backgroundColor,
   onOpenBot,
 }: {
   target: UserMentionTarget;
   label: string;
   color: string;
+  backgroundColor: string;
   onOpenBot: (botId: string, name: string) => void;
 }) {
   const { fontScale } = useWindowDimensions();
@@ -33,7 +35,7 @@ export function UserMention({
     <Text
       accessibilityRole={bot ? "link" : undefined}
       onPress={bot ? () => onOpenBot(bot.id, bot.name) : undefined}
-      style={{ fontWeight: fontWeight.medium }}
+      style={{ fontWeight: fontWeight.medium, backgroundColor }}
     >
       <View
         style={{

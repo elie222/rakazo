@@ -816,6 +816,28 @@ describe("bot settings device voice menu", () => {
     expect(container.querySelector('[aria-label="Name"]')).toBeNull();
   });
 
+  it.each([
+    ["whitespace-only edit", "Original", "Original "],
+    ["untouched padded description", " Original ", null],
+  ])("follows a new description with %s", async (_, original, edit) => {
+    mocks.description = original;
+    await render();
+    const input = container.querySelector<HTMLTextAreaElement>(
+      '[aria-label="How other bots see it"]',
+    )!;
+    if (edit !== null) {
+      await act(async () => {
+        input.value = edit;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    expect(headerButton("Save")).toBeFalsy();
+    mocks.description = "Updated";
+    await act(async () => queryClient.refetchQueries({ type: "active" }));
+    expect(input.value).toBe("Updated");
+    expect(headerButton("Save")).toBeFalsy();
+  });
+
   it("sizes multiline editors from an unconstrained copy of their loaded content", async () => {
     mocks.instructions = "First line\nSecond line\nThird line\nFourth line\nFifth line";
     mocks.description = mocks.instructions;
@@ -1407,6 +1429,14 @@ describe("bot settings device voice menu", () => {
       expect(row.querySelector('i[data-ios="chevron.up.chevron.down"]')).toBeNull();
     },
   );
+
+  it("offers the only voice when the bot has none assigned", async () => {
+    mocks.deviceVoices.mockResolvedValue(offered.slice(0, 1));
+    mocks.voiceForBot.mockResolvedValue(undefined);
+    await render();
+    await act(async () => menu()!.querySelector("button")!.click());
+    expect(mocks.setVoiceForBot).toHaveBeenCalledWith("bot-fixture", "voice-a");
+  });
 
   it("keeps a destructive retry row after failure and replaces it with a menu on success", async () => {
     mocks.deviceVoices.mockRejectedValueOnce(new Error("Load failed"));

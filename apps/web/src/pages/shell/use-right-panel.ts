@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
 import type { Panel, RightPanelState } from "./right-panel-state";
 import {
+  panelClosesOnEscape,
   readRightPanelState,
   rightPanelStorageKey,
   writeRightPanelState,
@@ -18,6 +19,8 @@ export function useRightPanel({
 }) {
   const [modelFocusRequest, setModelFocusRequest] = useState(0);
   const [panel, setPanelState] = useState<Panel>(null);
+  const [panelCoversChat, setPanelCoversChat] = useState(false);
+  const [panelOverlays, setPanelOverlays] = useState(false);
   const [restoredPanelKey, setRestoredPanelKey] = useState<string | null>(null);
   const panelStorageKeyRef = useRef<string | null>(null);
   const observedPanelKey = useRef<string | null>(null);
@@ -51,10 +54,25 @@ export function useRightPanel({
     setRestoredPanelKey(destKey);
   }
 
+  const dismissPanel = useCallback(
+    (computerOpen: boolean, hasHelper: boolean) => {
+      if ((panel === "helper" && !hasHelper) || !panelClosesOnEscape(panel, computerOpen))
+        return false;
+      setPanel(null);
+      return true;
+    },
+    [panel, setPanel],
+  );
+
   return {
     panel,
     setPanel,
     setPanelState,
+    panelCoversChat,
+    setPanelCoversChat,
+    panelOverlays,
+    setPanelOverlays,
+    dismissPanel,
     openPanelInChat,
     modelFocusRequest,
     setModelFocusRequest,
@@ -123,7 +141,7 @@ export function useRightPanelRestore({
 
   useEffect(() => {
     if (!panelStorageKey) return;
-    if (observedPanelKey.current !== panelStorageKey) {
+    if (observedPanelKey.current !== panelStorageKey || pendingExplicitPanel.current) {
       observedPanelKey.current = panelStorageKey;
       if (pendingExplicitPanel.current || explicitPanelTarget.current === panelStorageKey) {
         pendingExplicitPanel.current = false;
@@ -143,7 +161,10 @@ export function useRightPanelRestore({
       pendingPanelRestore.current = null;
       return;
     }
-    if (saved.panel === "routine" && saved.routineId && routinesBotId !== activeId) return;
+    if (saved.panel === "routine" && saved.routineId && routinesBotId !== activeId) {
+      setPanelState(null);
+      return;
+    }
     let next = saved.panel;
     if (next === "routine") {
       const routine = saved.routineId

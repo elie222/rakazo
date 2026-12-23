@@ -75,6 +75,8 @@ import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput, sendAttachmentBlocks } from "./thread-image-admission.js";
 import type { ThreadTarget } from "./thread-target.js";
 import {
+  assertBotChatRecipients,
+  botChatRecipients,
   groupMentionPeople,
   groupSendTargets,
   lockAndLoadGroupMembers,
@@ -403,6 +405,8 @@ export async function sendThreadMessage(
 
       if (target.kind === "bot") {
         const mentionTargets = splitMentionTargets(input.mentions);
+        const { alertUserIds, wakeBot } = botChatRecipients(target.botId, mentionTargets);
+        if (alertUserIds) await assertBotChatRecipients(tx, actor, target, alertUserIds);
         const { blocks: attachmentBlocks, artifacts } = await resolveSendAttachments(
           { prisma: tx, maxAttachmentsPerMessage: deps.maxAttachmentsPerMessage },
           actor,
@@ -449,7 +453,7 @@ export async function sendThreadMessage(
             routine: { select: { inChat: true } },
           },
         });
-        if (input.imageHandling === "confirm") {
+        if (wakeBot && input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
             runs: activeRuns,
@@ -476,6 +480,29 @@ export async function sendThreadMessage(
           nativeCalendarSessionId: input.nativeCalendarSessionId,
           nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
         });
+        const messagePayload = {
+          messageId: message.id,
+          seq: message.seq,
+          role: "user",
+          blocks,
+          author,
+          callId,
+          alertUserIds,
+          replyToMessageId,
+          replyQuote,
+          replyQuotes,
+          replyPreview,
+        };
+        if (!wakeBot) {
+          const event = await appendEventInTransaction(tx, {
+            spaceId: actor.spaceId,
+            threadId: target.threadId,
+            botId: target.botId,
+            type: "thread.message.created",
+            payload: { ...messagePayload, runIds: [] },
+          });
+          return { message, alertUserIds, runs: [], routineRuns, eventSeq: event.seq };
+        }
         // A bare "stop" from the owner while work is active is the Stop button, not a reply.
         const stopping =
           activeRuns.length > 0 &&
@@ -533,21 +560,9 @@ export async function sendThreadMessage(
             botId: target.botId,
             type: "thread.message.created",
             runId: primary.id,
-            payload: {
-              messageId: message.id,
-              seq: message.seq,
-              role: "user",
-              blocks,
-              author,
-              callId,
-              runIds: answered.map((run) => run.id),
-              replyToMessageId,
-              replyQuote,
-              replyQuotes,
-              replyPreview,
-            },
+            payload: { ...messagePayload, runIds: answered.map((run) => run.id) },
           });
-          return { message, runs: answered, routineRuns, eventSeq: event.seq };
+          return { message, alertUserIds, runs: answered, routineRuns, eventSeq: event.seq };
         }
         const holdingRuns = stopping
           ? activeRuns
@@ -582,24 +597,20 @@ export async function sendThreadMessage(
             botId: target.botId,
             type: "thread.message.created",
             runId: ownRunId ?? undefined,
-            payload: {
-              messageId: message.id,
-              seq: message.seq,
-              role: "user",
-              blocks,
-              author,
-              callId,
-              replyToMessageId,
-              replyQuote,
-              replyQuotes,
-              replyPreview,
-            },
+            payload: messagePayload,
           });
           if (stopping) {
             const stop = await cancelThreadRuns(actor, target, { botId: target.botId })(tx);
-            return { message, runs: [active], routineRuns, eventSeq: event.seq, stop };
+            return {
+              message,
+              alertUserIds,
+              runs: [active],
+              routineRuns,
+              eventSeq: event.seq,
+              stop,
+            };
           }
-          return { message, runs: [active], routineRuns, eventSeq: event.seq };
+          return { message, alertUserIds, runs: [active], routineRuns, eventSeq: event.seq };
         }
         const task = await tx.task.create({
           data: {
@@ -642,21 +653,9 @@ export async function sendThreadMessage(
           botId: target.botId,
           type: "thread.message.created",
           runId: run.id,
-          payload: {
-            messageId: message.id,
-            seq: message.seq,
-            role: "user",
-            blocks,
-            author,
-            callId,
-            runIds: [run.id],
-            replyToMessageId,
-            replyQuote,
-            replyQuotes,
-            replyPreview,
-          },
+          payload: { ...messagePayload, runIds: [run.id] },
         });
-        return { message, runs: [run], routineRuns, eventSeq: event.seq };
+        return { message, alertUserIds, runs: [run], routineRuns, eventSeq: event.seq };
       }
 
       const members = await lockAndLoadGroupMembers(tx, actor, target);

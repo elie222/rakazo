@@ -25,6 +25,8 @@ import {
   SENSITIVE_WINDOW_MESSAGE,
   screenSnapshot,
 } from "./host-screen.js";
+import type { MacTarget } from "./mac-control.js";
+import { macControl } from "./mac-control.js";
 
 /** What the driver returns for one tool call: MCP content blocks and structured output. */
 export interface CuaToolResult {
@@ -39,6 +41,7 @@ export interface CuaToolClient {
 }
 
 export interface CuaHostScreenOptions {
+  control?: Parameters<typeof macControl>[0];
   watch?: (
     pid: number,
     windowId: number,
@@ -70,13 +73,7 @@ interface CuaWindow {
   z_index?: number | null;
 }
 
-interface Target {
-  bundleId?: string;
-  name: string;
-  pid: number;
-  windowId: number;
-  title?: string;
-}
+type Target = MacTarget;
 
 const LAUNCH_WAIT_MS = 4_000;
 
@@ -116,6 +113,7 @@ export function cuaDriverConnector(options: {
 }
 
 export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
+  const control = options.control && macControl(options.control);
   let client: Promise<CuaToolClient> | undefined;
   let idle: NodeJS.Timeout | undefined;
   let active = 0;
@@ -126,6 +124,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
   function release() {
     const current = client;
     client = undefined;
+    control?.close();
     snapshots.clear();
     watched.clear();
     void current?.then((c) => c.close()).catch(() => undefined);
@@ -149,7 +148,9 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       }
       let result: CuaToolResult;
       try {
-        result = await (await client).call(name, args, signal);
+        const connected = await client;
+        signal.throwIfAborted();
+        result = await connected.call(name, args, signal);
       } catch (error) {
         if (signal.aborted || error instanceof HostScreenError) throw error;
         // A driver that crashed or hung starts fresh on the next call.
@@ -265,11 +266,14 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     query: string,
     scope: HostScreenScope,
     signal = scope.signal,
+    reading = true,
   ): Promise<Target> {
     const selectedPid = scope.pid;
     const app = await resolveApp(query, scope, signal);
     if (app.running && app.pid === options.selfPid)
       throw new HostScreenError("Rakazo can't use its own window.");
+    if (control && !app.running && !reading)
+      throw new HostScreenError("Window changed. Observe again.");
     const pid = app.running ? app.pid : await launch(app, signal);
     if (!pid) throw new HostScreenError(`${app.name} did not open.`);
     // An app started in the background may open no window; launching it again asks it to
@@ -279,6 +283,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         ? await frontWindow(pid, signal, app.bundle_id)
         : await windowWithin(pid, app.running ? 0 : LAUNCH_WAIT_MS, signal)) ??
       (!selectedPid &&
+        (!control || reading) &&
         (await launch(app, signal)) &&
         (await windowWithin(pid, LAUNCH_WAIT_MS, signal)));
     if (!window)
@@ -300,7 +305,9 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     signal: AbortSignal,
     query?: string,
     live = false,
+    owner?: HostScreenScope,
   ): Promise<HostScreenObservation> {
+    const lease = owner && (await control?.observe(found, owner, signal));
     const result = await call(
       "get_window_state",
       {
@@ -326,6 +333,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         ? structured.window_title
         : found.title;
     if (live) checkLiveWindow(found.name, title);
+    lease?.bind(tree, snapshot);
     const image = result.content?.find((block) => block.type === "image" && block.data);
     const size = imageSize(structured);
     return {
@@ -338,6 +346,13 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         ? {
             treeComplete: treeComplete && !query,
             canPressKey: true,
+            ...(lease
+              ? {
+                  backgroundPressElements: Array.from(lease.controls).flatMap(([id, value]) =>
+                    value && value !== "foreground" ? [id] : [],
+                  ),
+                }
+              : {}),
             guideWindow: String(found.windowId),
             snapshot: screenSnapshot(found.windowId, snapshot),
           }
@@ -471,42 +486,73 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         scope.signal,
         observeOptions?.query,
         scope.live,
+        scope,
       );
       if (observation.canWatch) watched.set(found.windowId, { app, pid: found.pid });
       return observation;
     },
     act(scope, app, actions) {
+      const requireOriginal = control?.capture();
+      let failed = false;
       // Find the front window again each time: the last action may have closed the one it
       // acted on or opened another, like File > New replacing an Open panel.
       return actThenObserve(
         scope.signal,
         actions,
         async (action) => {
-          const found = await target(app, scope);
+          failed = true;
+          if (control && actions.length !== 1)
+            throw new HostScreenError("Observe and perform one Mac action at a time.");
+          const found = await target(app, scope, scope.signal, false);
+          if (action.kind !== "wait") requireOriginal?.(found.windowId);
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
-          if (action.kind === "fill") {
-            if (
-              actions.length !== 1 ||
-              !scope.snapshot ||
-              !scope.liveGrant ||
-              !scope.pid ||
-              !scope.fill ||
-              !(await scope.fill(
-                found.pid,
-                found.windowId,
-                action.label,
-                action.value,
-                scope.signal,
-              ))
-            )
-              throw new HostScreenError("The field is no longer empty or available.");
-            return;
+          const dispatch = async (signal: AbortSignal) => {
+            if (action.kind === "fill") {
+              if (
+                actions.length !== 1 ||
+                !scope.snapshot ||
+                !scope.liveGrant ||
+                !scope.pid ||
+                !scope.fill ||
+                !(await scope.fill(found.pid, found.windowId, action.label, action.value, signal))
+              )
+                throw new HostScreenError("The field is no longer empty or available.");
+              return;
+            }
+            await perform(found, action, signal);
+          };
+          if (!control || action.kind === "wait") await dispatch(scope.signal);
+          else {
+            const snapshot = snapshots.get(found.windowId);
+            await control.execute(
+              found,
+              scope,
+              snapshot,
+              action,
+              async (signal) => {
+                const current = await frontWindow(found.pid, signal, found.bundleId);
+                if (
+                  current?.window_id !== found.windowId ||
+                  current.title !== found.title ||
+                  snapshots.get(found.windowId) !== snapshot
+                )
+                  throw new HostScreenError("Window changed. Observe again.");
+              },
+              dispatch,
+            );
           }
-          await perform(found, action, scope.signal);
+          failed = false;
         },
         async (signal) => {
-          const found = await target(app, scope, signal);
-          const result = await observeTarget(found, signal, undefined, Boolean(scope.snapshot));
+          if (control && failed) throw new HostScreenError("Observe again.");
+          const found = await target(app, scope, signal, false);
+          const result = await observeTarget(
+            found,
+            signal,
+            undefined,
+            Boolean(scope.snapshot),
+            scope,
+          );
           if (result.canWatch) watched.set(found.windowId, { app, pid: found.pid });
           return result;
         },

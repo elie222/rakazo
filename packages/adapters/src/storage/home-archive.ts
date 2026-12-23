@@ -40,6 +40,38 @@ const END = 0;
 const DIRECTORY = 1;
 const FILE = 2;
 export const READ_CHUNK = 1024 * 1024;
+/** The most file bytes one incremental backup part holds. */
+export const MAX_PART_BYTES = 8 * 1024 ** 2;
+/** Files this large get parts of their own, so a computer can tell from a file alone if it changed. */
+export const OWN_PARTS_FILE_BYTES = 2 * 1024 ** 2;
+/** Placed before and after a file with its own parts. It has no bytes, so the archive is the same. */
+export const PART_BOUNDARY = Buffer.alloc(0);
+
+/** A stretch of a file that an earlier incremental save already stored as one part. */
+export class StoredPart {
+  constructor(
+    readonly hash: string,
+    readonly length: number,
+  ) {}
+}
+
+export type ArchiveChunk = Buffer | StoredPart;
+
+/** A large file, with stored parts named instead of sent. Read as a file, it downloads them. */
+export class PartedBody implements AsyncIterable<Uint8Array> {
+  constructor(
+    readonly chunks: AsyncIterable<ArchiveChunk>,
+    private readonly read: (part: StoredPart) => Promise<Uint8Array[]>,
+  ) {}
+
+  async *[Symbol.asyncIterator]() {
+    for await (const chunk of this.chunks) {
+      if (chunk instanceof StoredPart) yield* await this.read(chunk);
+      else yield chunk;
+    }
+  }
+}
+
 const MAX_PATH_BYTES = 4096;
 const MAX_SEGMENT_BYTES = 255;
 
@@ -134,7 +166,11 @@ export async function* packWorkspace(
       onEntry(name, size);
       yield entryHeader(FILE, name);
       yield fileMeta(file.executable ? 0o700 : 0o600, size);
-      if ("body" in file) {
+      const ownParts = size >= OWN_PARTS_FILE_BYTES;
+      if (ownParts) yield PART_BOUNDARY;
+      if ("body" in file && file.body instanceof PartedBody) {
+        yield* file.body.chunks;
+      } else if ("body" in file) {
         const reader = new ByteReader(file.body);
         try {
           for (let left = size; left > 0; left -= READ_CHUNK)
@@ -148,6 +184,7 @@ export async function* packWorkspace(
         for (let i = 0; i < size; i += READ_CHUNK)
           yield Buffer.from(file.content.subarray(i, i + READ_CHUNK));
       }
+      if (ownParts) yield PART_BOUNDARY;
     }
     yield Buffer.from([END]);
   }
@@ -161,13 +198,13 @@ function fileMeta(mode: number, size: number) {
   return meta;
 }
 
-async function* batchEntries(parts: AsyncIterable<Buffer>) {
+async function* batchEntries<T extends ArchiveChunk>(parts: AsyncIterable<T | Buffer>) {
   // Entry headers are tiny; batching keeps a home of many small files to few, large writes.
   let held: Buffer[] = [];
   let length = 0;
   for await (const part of parts) {
     // Keep a full file block independent of preceding headers and small edits.
-    if (part.length === READ_CHUNK) {
+    if (part instanceof StoredPart || part === PART_BOUNDARY || part.length === READ_CHUNK) {
       if (length) yield Buffer.concat(held);
       held = [];
       length = 0;
@@ -523,14 +560,15 @@ export class ByteReader {
   }
 }
 
-export async function* hashHomeArchive<T extends Uint8Array>(
+/** Stored parts are left out, so the digest of an archive that has any describes nothing. */
+export async function* hashHomeArchive<T extends Uint8Array | StoredPart>(
   source: AsyncIterable<T>,
   hash: Hash,
   signal?: AbortSignal,
 ): AsyncGenerator<T> {
   for await (const chunk of source) {
     signal?.throwIfAborted();
-    hash.update(chunk);
+    if (!(chunk instanceof StoredPart)) hash.update(chunk);
     yield chunk;
   }
 }

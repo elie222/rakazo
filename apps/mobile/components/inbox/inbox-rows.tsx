@@ -1,7 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
-import { chatSnoozed, chatWoke, isRunWorking } from "@rakazo/core";
+import { chatSnoozed, chatWoke, isRunWorking, logoAvatarStatusActivity } from "@rakazo/core";
 import { botColors } from "@rakazo/ui-tokens";
 import type { ReactElement, ReactNode } from "react";
 import { createContext, memo, useContext, useEffect, useSyncExternalStore } from "react";
@@ -39,9 +39,12 @@ import { InboxSwipeRow } from "./inbox-swipe-row";
 export const FALLBACK_COLOR = botColors[3];
 
 /** A bot waiting on you. Its question already marked the chat unread, so reading it clears the dot. */
-function useWaitingOnYou(bot: MobileBot | SpaceBot | undefined): boolean {
+function useWaitingOnYou(
+  bot: MobileBot | SpaceBot,
+  activity?: ReturnType<typeof logoAvatarStatusActivity>,
+): boolean {
   return useSyncExternalStore(mobileLogoAvatarActivity.subscribe, () =>
-    bot ? botNeedsAttention(bot) : false,
+    botNeedsAttention(bot, activity),
   );
 }
 export const CompactRowsContext = createContext(false);
@@ -472,6 +475,7 @@ export function ChatSwipe({
 }
 
 export const BotRow = memo(function BotRow({
+  parkedRowKey,
   origin,
   bot,
   day,
@@ -485,6 +489,7 @@ export const BotRow = memo(function BotRow({
   onSnooze,
   onReorder,
 }: {
+  parkedRowKey?: string;
   origin?: string;
   bot: MobileBot | SpaceBot;
   day: number;
@@ -493,12 +498,14 @@ export const BotRow = memo(function BotRow({
   onPress: (bot: MobileBot | SpaceBot) => void;
   onLongPress?: (bot: MobileBot | SpaceBot) => void;
   onAction?: (action: InboxRowAction, bot: MobileBot | SpaceBot) => void;
-} & RowMenuProps) {
+} & Partial<RowMenuProps>) {
   const { t } = useLingui();
   const preview = previewSnippet(bot.preview, 40) || t`No messages yet`;
   const time = useChatTime(bot, day, now, t`Woke`);
   const working = isRunWorking(bot.status);
-  const waiting = useWaitingOnYou(bot);
+  // Live activity belongs to the active account, which can have a bot with this same id.
+  const activity = parkedRowKey ? logoAvatarStatusActivity(bot.status) : undefined;
+  const waiting = useWaitingOnYou(bot, activity);
   // Spelled out because an explicit label replaces the one built from the row's children.
   const label = [
     bot.name,
@@ -530,11 +537,12 @@ export const BotRow = memo(function BotRow({
       actions={onAction ? inboxRowActionList(bot) : undefined}
       onAction={runAction}
       avatar={
-        <AvatarRow id={bot.id}>
+        <AvatarRow id={parkedRowKey ?? bot.id}>
           <BotAvatar
             color={bot.color || FALLBACK_COLOR}
             avatarSet={bot.avatarSet}
             identity={bot.id}
+            activity={activity}
             size={INBOX_ROW.avatarSize}
             status={bot.status}
             muted={bot.notifyOnFinish === false}
@@ -544,7 +552,7 @@ export const BotRow = memo(function BotRow({
       }
     />
   );
-  return onAction ? (
+  return onAction && sections && onOrganize && onEditSection ? (
     <ChatSwipe
       target={{ kind: "bot", chat: bot }}
       onAction={runAction}
@@ -583,7 +591,7 @@ export const GroupRow = memo(function GroupRow({
   onPress: (group: MobileGroup | SpaceGroup) => void;
   onLongPress?: (group: MobileGroup | SpaceGroup) => void;
   onAction?: (action: InboxRowAction, group: MobileGroup | SpaceGroup) => void;
-} & RowMenuProps) {
+} & Partial<RowMenuProps>) {
   const { t } = useLingui();
   const preview =
     previewSnippet(group.preview, 40) || group.members.map((member) => member.name).join(", ");
@@ -610,7 +618,7 @@ export const GroupRow = memo(function GroupRow({
       avatar={<GroupAvatar members={group.members} size={INBOX_ROW.avatarSize} />}
     />
   );
-  return onAction ? (
+  return onAction && sections && onOrganize && onEditSection ? (
     <ChatSwipe
       target={{ kind: "group", chat: group }}
       onAction={runAction}

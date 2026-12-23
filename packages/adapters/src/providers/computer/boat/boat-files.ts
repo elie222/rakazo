@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { FileUrlResponse } from "@boatdev/sdk";
 import type {
   AdapterContext,
   ComputerFileEntry,
@@ -16,7 +15,7 @@ import {
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import { parseRetryAfter, retry } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   RestoreFiles,
   writePortableFilesInBatches,
@@ -33,6 +32,7 @@ import {
   workspacePath,
   workspaceRelativePath,
 } from "../../../computers/screens/computer-support.js";
+import { StoredFileExport } from "../../../computers/stored-file-export.js";
 import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
 import { TLS_CERTIFICATE_CODES } from "../../../mcp/remote-mcp.js";
 import {
@@ -50,7 +50,7 @@ import {
   BOAT_LISTING_UNREADABLE,
   commandFailure,
   commandStatus,
-  diskFailure,
+  exportFailure,
 } from "./boat-command-result.js";
 import type { BoatCommands } from "./boat-commands.js";
 import { directFileCommand, directMetadata, verifiedFile } from "./boat-direct-export.js";
@@ -68,6 +68,17 @@ import {
   reportLimit,
   USE_MEMORY,
 } from "./boat-export-parts.js";
+import { signedFileUrl } from "./boat-file-url.js";
+import {
+  knownPartsPath,
+  largeListPath,
+  MAX_LARGE_LIST_BYTES,
+  openBundles,
+  parseLargeList,
+  readLargeFiles,
+  separateLargeFiles,
+} from "./boat-large-files.js";
+import { BOAT_ARCHIVE_PREFIX } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
 
@@ -75,8 +86,6 @@ import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.
 
 export const BOAT_HOME = "/home/user";
 export const BOAT_WORKSPACE = `${BOAT_HOME}/rakazo-home`;
-/** Keep the archive outside the workspace so it cannot include itself. */
-const BOAT_ARCHIVE_PREFIX = "/tmp/rakazo-workspace-archive-";
 /** Archiving runs detached: Node's fetch drops a response with no headers after 300 seconds. */
 const BOAT_ARCHIVE_TIMEOUT_MS = 9 * 60_000;
 const EXPORT_MARGIN_MS = 60_000;
@@ -138,13 +147,16 @@ export class BoatFiles {
   ): AsyncIterable<PortableFile | StreamedPortableFile> {
     const { id } = sandbox;
     // Prefer one archive. Boat rate limits API calls by IP.
-    let archive = `${BOAT_ARCHIVE_PREFIX}${randomUUID()}.tar.gz`;
+    const diskArchive = `${BOAT_ARCHIVE_PREFIX}${randomUUID()}.tar.gz`;
+    let archive = diskArchive;
     const plan = limits && WorkspaceExport.plans.get(limits);
+    const stored = limits && StoredFileExport.plans.get(limits);
     await plan?.prepare(context.signal);
     const started = performance.now();
     let archiveMs = 0;
     let parts: ReturnType<typeof parseParts>["parts"] | undefined;
 
+    let large: string[] = [];
     let completed = false;
     let archiveBytes: number | undefined;
     let guestAvailableBytes: number | undefined;
@@ -172,17 +184,30 @@ export class BoatFiles {
           archiveMs += performance.now() - start;
         }
       };
-      const diskArchive = archive;
-      let result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
+      // Before anything needs room: a full disk refuses uploads and detached commands.
+      await this.commands.removeLeftoverArchives(id, diskArchive);
+      const proofs = stored?.proofs;
+      // Without them the computer copies everything, so a full disk must not stop the save.
+      const sentParts =
+        !!proofs?.length &&
+        !!(await bestEffort(
+          "send known backup parts",
+          this.uploadBytes(sandbox, knownPartsPath(diskArchive), proofs, context).then(() => true),
+        ));
+      context.signal.throwIfAborted();
+      const inventory = { limits, largeFiles: stored && diskArchive };
+      let result = await run(archiveBoatWorkspaceCommand(archive, inventory));
 
       if (result.exitCode === USE_MEMORY && !result.timedOut && limits) {
         archive = path.posix.join("/dev/shm", path.basename(archive));
-        result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
+        result = await run(archiveBoatWorkspaceCommand(archive, inventory));
         // The inventory and its per-part copies can fill shared memory before any transfer.
         if (!result.timedOut && [1, 2, 86].includes(result.exitCode)) {
           await this.commands.removeArchive(id, archive);
           archive = diskArchive;
-          result = await run(archiveBoatWorkspaceCommand(archive, { limits, diskOnly: true }));
+          result = await run(
+            archiveBoatWorkspaceCommand(archive, { ...inventory, diskOnly: true }),
+          );
         }
       }
       const output = archiveOutput(result, limits, !!plan?.candidates.size);
@@ -217,13 +242,19 @@ export class BoatFiles {
             guestAvailableBytes = Number(space[1]);
             selectedBytes = Number(space[2]);
           }
-          const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
-          const reason = result.timedOut
-            ? "timed_out"
-            : result.exitCode === BOAT_LISTING_UNREADABLE || result.stdoutTruncated
-              ? "unreadable"
-              : diskFailure(result.stderr);
-          throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
+          throw exportFailure(result);
+        }
+        if (index === 0 && stored) {
+          const list = parseLargeList(
+            await this.readRemoteFile(
+              sandbox,
+              largeListPath(diskArchive),
+              context.signal,
+              MAX_LARGE_LIST_BYTES,
+            ),
+          );
+          large = list.paths;
+          if (selectedBytes !== undefined) selectedBytes += list.bytes;
         }
 
         if (index === 0 && plan && reuseReport !== undefined)
@@ -262,6 +293,20 @@ export class BoatFiles {
           if (!shouldSkipPortableWorkspaceFile(file.path)) yield plan ? plan.observe(file) : file;
         }
       }
+      if (stored && large.length)
+        yield* readLargeFiles(
+          large,
+          stored,
+          openBundles(diskArchive, BOAT_WORKSPACE, sentParts, run, async (bundle) => {
+            const transferMs = remainingMs();
+            if (transferMs <= 0) throw new WorkspaceSaveFailedError("timed_out");
+            const download = (signal: AbortSignal) =>
+              this.signedDownload(sandbox, bundle, signal, transferMs);
+            const { body } = await download(context.signal);
+            if (!body) throw new Error("Boat returned an empty bundle");
+            return archiveDownload(body, context.signal, download);
+          }),
+        );
       completed = true;
     } finally {
       const finished = performance.now();
@@ -272,12 +317,12 @@ export class BoatFiles {
         archiveBytes,
         guestAvailableBytes,
         selectedBytes,
-        reusedBytes: plan?.reusedBytes,
+        reusedBytes: plan?.reusedBytes ?? stored?.reusedBytes,
         archiveParts: parts?.length ?? 1,
         archiveMs: Math.round(archiveMs),
         downloadAndStageMs: Math.round(finished - started - archiveMs),
       });
-      await this.commands.removeArchive(id, archive);
+      await this.commands.removeArchive(id, diskArchive);
     }
   }
 
@@ -883,7 +928,13 @@ const BOAT_ARCHIVE_TOO_MANY_BYTES = 5;
  */
 export function archiveBoatWorkspaceCommand(
   archive: string,
-  options: { limits?: WorkspaceExportLimits; workspace?: string; diskOnly?: boolean } = {},
+  options: {
+    limits?: WorkspaceExportLimits;
+    workspace?: string;
+    diskOnly?: boolean;
+    /** The archive path, always on disk, whose list receives the files to send part by part. */
+    largeFiles?: string;
+  } = {},
 ): string {
   const { limits, workspace = BOAT_WORKSPACE } = options;
   const plan = limits && WorkspaceExport.plans.get(limits);
@@ -892,8 +943,6 @@ export function archiveBoatWorkspaceCommand(
     'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.sizes.delta" "$archive.errors"';
   return [
     `archive=${shellQuote(archive)}`,
-    // Archives an interrupted export left behind.
-    `find ${memory ? "/dev/shm" : "/tmp"} -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +240 -delete 2>/dev/null`,
     ...(limits && !memory ? archiveSpace(false, options.diskOnly) : []),
     `cd ${shellQuote(workspace)} || exit 2`,
     'exec 3> "$archive.list" || exit 2',
@@ -916,6 +965,7 @@ export function archiveBoatWorkspaceCommand(
         ]
       : []),
     ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
+    ...(options.largeFiles ? separateLargeFiles(options.largeFiles, cleanup) : []),
     ...(limits ? planArchiveParts(memory, cleanup) : []),
     ...archiveListing(),
     cleanup,
@@ -936,38 +986,6 @@ function parseBoatFileEntries(listing: Uint8Array, directory: string): ComputerF
       };
     })
     .sort((a, b) => a.path.localeCompare(b.path));
-}
-
-/**
- * Boat's file capability URLs are secrets. Confine them to Boat's sandbox hosts; callers never
- * forward API credentials, follow redirects, or expose transport errors containing them.
- */
-function signedFileUrl(
-  signed: FileUrlResponse,
-  direction: "upload" | "download",
-  filePath: string,
-): URL {
-  const invalid = () => new Error(`Boat returned an invalid file ${direction} URL`);
-  let url: URL;
-  try {
-    url = new URL(signed.url);
-  } catch {
-    throw invalid();
-  }
-  if (
-    !signed.ok ||
-    signed.type !== `file.${direction}_url` ||
-    signed.method !== (direction === "upload" ? "PUT" : "GET") ||
-    signed.path !== filePath ||
-    url.protocol !== "https:" ||
-    !url.hostname.endsWith(".on.boat.dev") ||
-    url.username ||
-    url.password ||
-    (url.port && url.port !== "443") ||
-    url.hash
-  )
-    throw invalid();
-  return url;
 }
 
 /** The artifact route refuses files over its size cap with this error. */
