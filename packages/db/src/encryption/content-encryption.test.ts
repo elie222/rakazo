@@ -236,7 +236,7 @@ describe("withContentEncryption for bot inbox mail", () => {
     for (const field of ["fromAddress", "fromName", "subject", "text"])
       expect(stored[field]).toMatch(/^rkz1:/);
     expect(stored.to).toEqual(mail.to);
-    const tokens = new Set(stored.searchTokens as number[]);
+    const tokens = new Set((stored.searchTokens as { set: number[] }).set);
     const encryption = contentEncryptionOf(sealed)!;
     for (const query of ["harbor", "grace", "pelic", "friday"]) {
       const [queryTokens] = await encryption.messageSearchTokens("s", query, "prefix");
