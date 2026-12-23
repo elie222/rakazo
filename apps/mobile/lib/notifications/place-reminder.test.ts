@@ -14,8 +14,10 @@ const device = vi.hoisted(() => ({
   alert: vi.fn((_title: string, _message?: string, buttons?: AlertButton[]) => {
     buttons?.[device.choice]?.onPress?.();
   }),
-  permissions: vi.fn(async () => ({ granted: true, canAskAgain: false })),
-  request: vi.fn(async () => ({ granted: false })),
+  permissions: vi.fn(async () => ({ granted: true })),
+  request: vi.fn(async (): Promise<{ granted: boolean; ios?: { allowsAlert: boolean } }> => ({
+    granted: true,
+  })),
 }));
 
 vi.mock("expo-notifications", () => ({
@@ -32,7 +34,7 @@ vi.mock("../artifacts/artifact-cache-session", () => ({
 }));
 
 import type { PlaceReminders, ReminderTarget } from "./place-reminder-flow";
-import { managePlaceReminder } from "./place-reminder-flow";
+import { canOfferPlaceReminder, managePlaceReminder } from "./place-reminder-flow";
 
 const showPlaceReminder = (target: ReminderTarget) =>
   managePlaceReminder(native, device.alert, target);
@@ -63,7 +65,7 @@ it.each([false, true])(
         ...(enter ? { groupId: "group-1" } : { botId: "bot-1" }),
       },
     );
-    expect(device.request).not.toHaveBeenCalled();
+    expect(device.permissions).not.toHaveBeenCalled();
   },
 );
 
@@ -77,16 +79,18 @@ it("does not ask for permissions on cancel or overwrite an existing reminder", a
   device.choice = 1;
   await showPlaceReminder(message);
   expect(native.cancelPlaceReminder).toHaveBeenCalledOnce();
-  expect(device.permissions).not.toHaveBeenCalled();
+  expect(device.request).not.toHaveBeenCalled();
   expect(native.schedulePlaceReminder).not.toHaveBeenCalled();
 });
 
-it.each([true, false])(
-  "stops before location if notifications are denied (can ask: %s)",
-  async (canAskAgain) => {
-    device.permissions.mockResolvedValueOnce({ granted: false, canAskAgain });
+it.each([{ granted: false }, { granted: true, ios: { allowsAlert: false } }])(
+  "stops before location if notifications are off: %o",
+  async (answer) => {
+    device.request.mockResolvedValueOnce(answer);
     await showPlaceReminder(message);
-    expect(device.request).toHaveBeenCalledTimes(canAskAgain ? 1 : 0);
+    // getPermissionsAsync can stall Expo's native queue on iOS, so only the request is used.
+    expect(device.permissions).not.toHaveBeenCalled();
+    expect(device.request).toHaveBeenCalledOnce();
     expect(native.schedulePlaceReminder).not.toHaveBeenCalled();
   },
 );
@@ -110,3 +114,12 @@ it.each(["denied", "unavailable"] as const)(
     expect(device.alert.mock.calls.at(-1)?.[0]).toMatch(/precise location|Couldn’t set reminder/);
   },
 );
+
+it("is offered in a bot or group chat but not in a side chat or read-only view", () => {
+  expect(canOfferPlaceReminder({ readOnly: false, botId: "bot-1" })).toBe(true);
+  expect(canOfferPlaceReminder({ readOnly: false, groupId: "group-1" })).toBe(true);
+  // Notifications open a chat by bot or group, so a side chat's message would not be found.
+  expect(canOfferPlaceReminder({ readOnly: false, sideChat: true, botId: "bot-1" })).toBe(false);
+  expect(canOfferPlaceReminder({ readOnly: true, botId: "bot-1" })).toBe(false);
+  expect(canOfferPlaceReminder({ readOnly: false })).toBe(false);
+});

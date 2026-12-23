@@ -681,6 +681,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     botId,
     groupId,
     inGroup,
+    sideChat: Boolean(sideThreadId),
     readOnly,
     onCall,
     displayName,

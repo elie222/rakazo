@@ -16,6 +16,16 @@ export type PlaceReminders = {
 };
 
 export type ReminderTarget = { botId?: string; groupId?: string; messageId: string };
+
+/** A reminder reopens a chat by bot or group, which would miss a side chat's messages. */
+export function canOfferPlaceReminder(chat: {
+  readOnly: boolean;
+  sideChat?: boolean;
+  botId?: string;
+  groupId?: string;
+}) {
+  return !chat.readOnly && !chat.sideChat && Boolean(chat.groupId || chat.botId);
+}
 let busy = false;
 
 export async function managePlaceReminder(
@@ -61,12 +71,9 @@ export async function managePlaceReminder(
       );
     });
     if (!choice || !current()) return;
-    const settings = await Notifications.getPermissionsAsync();
-    if (!current()) return;
-    const permission =
-      !settings.granted && settings.canAskAgain
-        ? await Notifications.requestPermissionsAsync()
-        : settings;
+    // getPermissionsAsync can hold Expo's shared native queue for minutes on iOS (see push.ts);
+    // the request returns the saved answer and only prompts while the user hasn't chosen yet.
+    const permission = await Notifications.requestPermissionsAsync();
     if (!current()) return;
     if (!permission.granted || permission.ios?.allowsAlert === false) {
       alert(t`Turn on notifications for Rakazo in Settings to get reminders.`);
