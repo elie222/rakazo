@@ -415,9 +415,13 @@ function sortKey(cell: TableCell, usesDecimalComma: boolean): number | string {
     // Keep a lone three-digit group such as "1,234" as thousands; only flip clear decimals.
     const decimalComma =
       usesDecimalComma && /^-?(?:\d+,\d{1,2}|\d{1,3}(?:\.\d{3})+,\d+)$/.test(literal);
-    const normalized = decimalComma
-      ? literal.replaceAll(".", "").replace(",", ".")
-      : literal.replaceAll(",", "");
+    // Dot-grouped whole numbers such as "1.234" are thousands there too; "0.125" and "1.125k" are not.
+    const dotGrouped =
+      usesDecimalComma && /\d$/.test(raw) && /^-?[1-9]\d{0,2}(?:\.\d{3})+$/.test(literal);
+    const normalized =
+      decimalComma || dotGrouped
+        ? literal.replaceAll(".", "").replace(",", ".")
+        : literal.replaceAll(",", "");
     const number = Number.parseFloat(normalized);
     if (Number.isFinite(number)) return number * scale;
   }
