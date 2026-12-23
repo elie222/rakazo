@@ -11,10 +11,10 @@ import type {
 import {
   canonicalPiProviderId,
   DEFAULT_NEW_BOT_AVATAR_SET,
-  disabledBuiltinToolSet,
   InstructionVersionSchema,
   initialBotMemory,
   resolveBotAvatarSet,
+  storedDisabledBuiltinTools,
 } from "@rakazo/contracts";
 import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
@@ -177,8 +177,8 @@ function mapBot(
     dailyCheckIns: bot.dailyCheckIns ?? true,
     fleetManagement: bot.fleetManagement ?? true,
     replyMode: bot.replyMode === "messages" ? "messages" : "chat",
-    // Stored lists may name a tool that no longer exists; settings resend what they read.
-    disabledBuiltinTools: [...disabledBuiltinToolSet(bot.disabledBuiltinTools)],
+    // Preserve unknown slugs written by newer releases so rolling deploys never wipe settings.
+    disabledBuiltinTools: storedDisabledBuiltinTools(bot.disabledBuiltinTools),
     webhookConfigured: Boolean(bot.webhookSecretId),
     spawnKey: bot.spawnKey ?? null,
     conversationMode: conversationModeOf(bot),

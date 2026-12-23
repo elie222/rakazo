@@ -150,37 +150,69 @@ export const BuiltinToolNameSchema = z.enum(BUILTIN_TOOL_NAMES);
 export type BuiltinToolName = z.infer<typeof BuiltinToolNameSchema>;
 
 const builtinToolNameSet: ReadonlySet<string> = new Set(BUILTIN_TOOL_NAMES);
-const retiredTools = new Set(["service_search", "scratchpad_complete", "read_memory_archive"]);
+const TOOL_SLUG_PATTERN = /^[a-z0-9_]+$/;
+
+/**
+ * Retired built-in tool names that map onto a replacement tool. Kept in code so renaming or
+ * merging a tool needs no database migration or rolling-deploy write-back shim.
+ */
+const RETIRED_TOOL_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["service_search", "service_call"],
+]);
+
+/** Canonical current name for a retired tool name; current or unknown names pass through. */
+export function canonicalBuiltinToolName(name: string): string {
+  return RETIRED_TOOL_ALIASES.get(name) ?? name;
+}
 
 export function isBuiltinToolName(name: string): name is BuiltinToolName {
   return builtinToolNameSet.has(name);
+}
+
+/**
+ * Normalizes a persisted disabled-tool list: trims, maps known retired aliases, deduplicates, and
+ * preserves unknown valid slugs so rolling deploys never wipe settings written by a newer release.
+ */
+export function storedDisabledBuiltinTools(names: readonly string[] | undefined): string[] {
+  if (!names) return [];
+  const stored = new Set<string>();
+  for (const raw of names) {
+    const name = canonicalBuiltinToolName(raw.trim());
+    if (name) stored.add(name);
+  }
+  return [...stored];
 }
 
 export function disabledBuiltinToolSet(names: readonly string[] | undefined): Set<string> {
   const disabled = new Set<string>();
   if (!names) return disabled;
   for (const raw of names) {
-    const name = raw.trim();
-    // Keep the old paid discovery opt-out through the remaining paid tool's setting.
-    if (name === "service_search") disabled.add("service_call");
+    const name = canonicalBuiltinToolName(raw.trim());
     // The archive opt-out still guards past notes without disabling current recall.
-    else if (name === "read_memory_archive" || isBuiltinToolName(name)) disabled.add(name);
+    if (name === "read_memory_archive" || isBuiltinToolName(name)) disabled.add(name);
   }
   return disabled;
 }
 
+/**
+ * Preserves unknown slugs currently stored when a client saves a replacement list whose
+ * `expected` baseline did not include them (such as Exact or an older rolling-deploy client).
+ */
+export function mergeDisabledBuiltinTools(
+  next: readonly string[],
+  existing: readonly string[] | undefined,
+  expected: readonly string[] | undefined,
+): string[] {
+  if (!expected || !existing?.length) return storedDisabledBuiltinTools(next);
+  const seen = new Set(storedDisabledBuiltinTools(expected));
+  const preserved = existing.filter(
+    (tool) =>
+      !disabledBuiltinToolSet([tool]).size && !seen.has(canonicalBuiltinToolName(tool.trim())),
+  );
+  return storedDisabledBuiltinTools([...next, ...preserved]);
+}
+
 export const DisabledBuiltinToolsSchema = z
-  .array(z.string().trim().min(1).max(64))
-  .max(BUILTIN_TOOL_NAMES.length + retiredTools.size)
-  .superRefine((names, ctx) => {
-    names.forEach((name, index) => {
-      if (!retiredTools.has(name) && !isBuiltinToolName(name)) {
-        ctx.addIssue({
-          code: "custom",
-          message: `Unknown built-in tool: ${name}`,
-          path: [index],
-        });
-      }
-    });
-  })
-  .transform((names) => [...disabledBuiltinToolSet(names)]);
+  .array(z.string().trim().min(1).max(64).regex(TOOL_SLUG_PATTERN, "Invalid built-in tool name"))
+  .max(BUILTIN_TOOL_NAMES.length + 32)
+  .transform((names) => storedDisabledBuiltinTools(names));

@@ -249,10 +249,14 @@ function redactNestedReviewValue(value: unknown, secrets: string[]): unknown {
   }
   if (typeof value === "number") return redactNumber(value, secrets);
   if (value == null || typeof value !== "object") return value;
+  // These browser_act steps name a saved login in `secret`. Later turns replay the kept arguments,
+  // so hiding the name would teach the model to ask for a login called "[redacted]".
+  const namesLogin =
+    "kind" in value && (value.kind === "fill_secret" || value.kind === "fill_code");
   return Object.fromEntries(
     Object.entries(value).map(([key, nestedValue]) => [
       redactSecrets(key, secrets),
-      SENSITIVE_REVIEW_ARG_KEY.test(key)
+      SENSITIVE_REVIEW_ARG_KEY.test(key) && !(namesLogin && key === "secret")
         ? "[redacted]"
         : redactNestedReviewValue(nestedValue, secrets),
     ]),
