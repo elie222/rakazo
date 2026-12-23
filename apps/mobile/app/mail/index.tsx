@@ -6,6 +6,7 @@ import { Stack, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  BackHandler,
   FlatList,
   Pressable,
   RefreshControl,
@@ -149,6 +150,16 @@ export default function MailScreen() {
     setDraft({ text: "" });
   }, []);
 
+  // Back leaves the open conversation for the list instead of leaving Mail.
+  useEffect(() => {
+    if (!selectedThread || !focused) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      closeThread();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [selectedThread, focused, closeThread]);
+
   const detail = selectedThread ? threadDetailQuery.data : undefined;
   const latest = detail?.messages.at(-1);
   const isArchived = detail ? detail.messages.every((m) => m.archivedAt !== null) : false;
@@ -218,6 +229,7 @@ export default function MailScreen() {
     <Stack.Screen
       options={{
         headerBackVisible: false,
+        gestureEnabled: false,
         ...(iosAtLeast(26)
           ? {
               unstable_headerLeftItems: () => [
@@ -245,6 +257,7 @@ export default function MailScreen() {
     <Stack.Screen
       options={{
         headerBackVisible: true,
+        gestureEnabled: true,
         headerLeft: undefined,
         ...(iosAtLeast(26) ? { unstable_headerLeftItems: undefined } : {}),
       }}
