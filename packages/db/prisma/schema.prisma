@@ -80,7 +80,7 @@ model User {
   streamReplies                Boolean?
   shortReplies                 Boolean                      @default(true)
   unifiedInbox                 Boolean                       @default(true)
-  notificationSounds           Boolean                       @default(false)
+  notificationSounds           Boolean                       @default(true)
   /// Chat links leave the app without the external-link prompt.
   openLinksWithoutPrompt       Boolean                       @default(true)
   /// IANA timezone such as "Pacific/Auckland". Null until set; bots then get UTC only.
