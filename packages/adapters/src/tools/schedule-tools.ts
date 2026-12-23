@@ -512,7 +512,7 @@ async function createWatchFromTool(
         sendToMessagingApp: input.sendToMessagingApp,
         active: true,
         watch: { ...parsed.data, ...binding } as Prisma.InputJsonValue,
-        ...input.events,
+        ...routineSubscriptionWriteData(input.events),
         eventFilters: {
           ...input.events.eventFilters,
           ...(parsed.filter ? { watch: parsed.filter } : {}),

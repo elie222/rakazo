@@ -94,7 +94,6 @@ export const NO_ROUTINE_EVENTS: RoutineEvents = {
   messageProvider: null,
   emailSenders: null,
   eventFilters: {},
-  eventSubscriptions: [],
 };
 
 type StoredRoutineEvents = Omit<
@@ -677,6 +676,15 @@ export async function resolveRoutineEvents(
   if (on.email) {
     const error = await emailTriggerError(deps.prisma, deps.inboundEmailDomain, bot.id);
     if (error) return { error };
+  }
+  const combined = RoutineSubscriptionsSchema.safeParse([
+    ...subscriptionsFromLegacyRoutine(events),
+    ...spaceEvents,
+  ]);
+  if (!combined.success) {
+    return {
+      error: combined.error.issues[0]?.message ?? "Too many event subscriptions.",
+    };
   }
   return { ok: true, events };
 }

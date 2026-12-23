@@ -118,9 +118,12 @@ export function routineDraftEventTriggered(
   draft: MobileRoutineDraft,
   source: Routine | null,
 ): boolean {
+  const web = draftWebTriggers(source, draft);
   return (
     routineEventTriggered({
-      ...draftWebTriggers(source, draft),
+      webhookEnabled: web.webhookEnabled,
+      githubEnabled: web.githubEnabled,
+      messageProvider: web.messageProvider,
       emailSenders: draft.emailSenders,
     }) || effectiveSpaceEvents(draft, source).length > 0
   );
