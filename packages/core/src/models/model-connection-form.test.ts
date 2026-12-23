@@ -80,6 +80,21 @@ describe("connectionFormModelId", () => {
     ).toBe("sonnet");
   });
 
+  it("edits the saved connection model without enabling a display-only Space pin", () => {
+    expect(
+      connectionFormModelId({
+        catalog,
+        provider: COMPATIBLE,
+        credential: credential({
+          provider: COMPATIBLE,
+          modelId: "space",
+          displayOnlyModelId: "space",
+          preferenceModelId: "saved",
+        }),
+      }),
+    ).toBe("saved");
+  });
+
   it("opens a new OpenAI-compatible connection empty instead of on another server's model", () => {
     const defaults = { defaultProvider: COMPATIBLE, defaultModel: "local-model" };
     expect(connectionFormModelId({ catalog, provider: COMPATIBLE, defaults })).toBe("");

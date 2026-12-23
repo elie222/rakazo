@@ -53,4 +53,6 @@ export interface StartCallOptions {
   };
   /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
   threadId?: string;
+  /** The Space of that chat; unset takes the one selected now. Another tab's switch never moves it. */
+  spaceId?: string | null;
 }

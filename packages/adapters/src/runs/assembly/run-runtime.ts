@@ -124,6 +124,7 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
   mcpOAuthDefaultClients: McpOAuthDefaultClients;
   deploymentLabs: LabFeature[];
   phoneCallsEnabled: boolean;
+  browserSyncEnabled?: boolean;
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
@@ -168,6 +169,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     digitaloceanActionGatewayToken: digitalOceanActionGatewayTokenFromEnv(source),
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),
+    browserSyncEnabled: source.BROWSER_SYNC_ENABLED === "true",
     maxUploadSizeBytes: uploadSizeFromEnv(source),
     maxAttachmentsPerMessage: attachmentCountFromEnv(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
@@ -299,6 +301,7 @@ type SetByRunRuntime =
   | "dataDir"
   | "deploymentLabs"
   | "phoneCallsEnabled"
+  | "browserSyncEnabled"
   | "phoneCallRingSeconds"
   | "phoneCallCooldownMinutes"
   | "inboundEmailDomain"
@@ -415,6 +418,7 @@ export function createRunRuntime(
     dataDir: env.dataDir,
     deploymentLabs: env.deploymentLabs,
     phoneCallsEnabled: env.phoneCallsEnabled,
+    browserSyncEnabled: env.browserSyncEnabled,
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     phoneCallCooldownMinutes: env.phoneCallCooldownMinutes,
     inboundEmailDomain: env.inboundEmailDomain,
@@ -481,6 +485,7 @@ type JobReconcilerDeps = Parameters<typeof createJobReconciler>[0];
 export function createRunReconciler(
   deps: Pick<
     ExecutorDeps,
+    | "analytics"
     | "phoneCalls"
     | "prisma"
     | "jobs"
@@ -524,6 +529,7 @@ export function createRunReconciler(
           }
         : undefined,
     reconcileModelCredits: createModelCreditReconciler({
+      analytics: deps.analytics,
       prisma,
       lookup: deploymentModelUsageLookup(),
       lookupForOffering: (offering) => modelCreditUsageLookup(prisma, deps.secretStore, offering),
@@ -543,12 +549,9 @@ export function createRunReconciler(
       securityEventRetentionDays(),
     ),
     reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
-    reconcileChatHistoryRetention:
-      chatHistoryDays === null
-        ? undefined
-        : createChatHistoryPruner(prisma, chatHistoryDays, {
-            onChange: (spaceId, kind) => deps.events.publishSpaceChange?.(spaceId, kind),
-          }),
+    reconcileChatHistoryRetention: createChatHistoryPruner(prisma, chatHistoryDays, {
+      onChange: (spaceId, kind) => deps.events.publishSpaceChange?.(spaceId, kind),
+    }),
     reconcileNativeCalendarRetention: createRetentionPruner(
       "native_calendar_requests",
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),

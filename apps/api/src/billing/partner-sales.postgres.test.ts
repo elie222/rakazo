@@ -291,6 +291,30 @@ dbTests("partner program sales", () => {
     expect(program.trackSale).not.toHaveBeenCalled();
   });
 
+  it("withdraws a sale recorded while the refund event loads payments", async () => {
+    const organizationId = await organization("refund-lookup", "click_lookup");
+    const program = fakeProgram();
+    const payment = paid("in_lookup");
+    const reporting = createPartnerSales({
+      prisma,
+      program,
+      provider: { listPlanPayments: async () => [payment] },
+    });
+    const refunding = createPartnerSales({
+      prisma,
+      program,
+      provider: {
+        listPlanPayments: async () => {
+          await reporting.report("cus_lookup", organizationId);
+          return [{ ...payment, reversed: true }];
+        },
+      },
+    });
+    await refunding.report("cus_lookup", organizationId);
+    expect(program.trackSale).toHaveBeenCalledTimes(1);
+    expect(program.refundSale).toHaveBeenCalledWith(payment.invoiceId);
+  });
+
   it("withdraws a sale refunded while it was being sent", async () => {
     const organizationId = await organization("refund-first", "click_17");
     const program = fakeProgram();

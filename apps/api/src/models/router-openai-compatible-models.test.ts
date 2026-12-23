@@ -111,6 +111,18 @@ describe("OpenAI-compatible model probes", () => {
       { prefix: "/rpc", context: { actor } as never },
     );
 
+  it("returns display names beside the original ids in a single discovery request", async () => {
+    const { client, fetch } = fixture();
+    fetch.mockResolvedValue(
+      Response.json({ data: [{ id: "model-a", name: "Fast Chat" }, { id: "model-b" }] }),
+    );
+    await expect(client.models.probeOpenAiCompatible({ baseUrl })).resolves.toEqual({
+      models: ["model-a", "model-b"],
+      modelLabels: { "model-a": "Fast Chat" },
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses to contact a personal server or read its key in a restricted organization", async () => {
     const { deps, fetch, load } = fixture();
     Object.assign(deps.prisma.space, {
@@ -721,6 +733,7 @@ describe("openai-compatible enabled models", () => {
     const pins = pinStores(options);
     const bot = botRow(options.botModelId ?? options.defaultModel);
     const prisma = {
+      run: { updateManyAndReturn: vi.fn(async () => []) },
       spacePolicy: { findUnique: async () => null },
       ...pins,
       $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>

@@ -190,3 +190,36 @@ test "Two windows with the same period show their own allowance"
   clock settle
   expect text "allowance-week-1-percent" == "15% used"
   expect text "allowance-week-2-percent" == "40% used"
+
+test "Usage shows the current custom name and keeps the original filter key"
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"east","provider":"openai-compatible","label":"East","hasKey":true,"isDefault":true,"modelId":"custom-id","modelLabels":{"custom-id":"East Chat"}}]}
+  answer fetch "https://rakazo.test/rpc/usage/breakdown" with 200 {"json":{"range":"30d","totals":{"runs":1,"totalTokens":0,"costUsd":1},"bots":[],"modelOptions":[{"provider":"openai-compatible","model":"custom-id"}],"models":[{"provider":"openai-compatible","model":"custom-id","modelCalls":1,"inputTokens":0,"cachedTokens":0,"outputTokens":0,"costUsd":1}],"routines":[],"overTimeUnit":"day","overTime":[]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  expect text "usage-model-row-label" == "East Chat"
+  expect tree has "usage-custom-note"
+  tap "usage-filters"
+  type "usage-model" "[\"openai-compatible\",\"custom-id\"]"
+  clock data
+  clock settle
+  expect tree has "usage-clear"
+
+test "Usage stays visible when custom names fail to load"
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 500 {"json":{"message":"Unavailable"}}
+  answer fetch "https://rakazo.test/rpc/usage/breakdown" with 200 {"json":{"range":"30d","totals":{"runs":1,"totalTokens":0,"costUsd":1},"bots":[],"modelOptions":[{"provider":"openai-compatible","model":"custom-id"}],"models":[{"provider":"openai-compatible","model":"custom-id","modelCalls":1,"inputTokens":0,"cachedTokens":0,"outputTokens":0,"costUsd":1}],"routines":[],"overTimeUnit":"day","overTime":[]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  expect text "usage-model-row-label" == "Unlisted model"
+  expect tree missing "usage-custom-note"

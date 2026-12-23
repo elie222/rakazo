@@ -292,7 +292,9 @@ beforeEach(() => {
         ? catalog.promise
         : proc === "capabilities/catalogSearch"
           ? Promise.resolve({ enabled: true, results: [] })
-          : Promise.resolve(proc === "connections/list" ? [account] : []),
+          : proc === "mcp/servers/spaceAccess"
+            ? Promise.resolve({ servers: [], spaces: [] })
+            : Promise.resolve(proc === "connections/list" ? [account] : []),
     );
   container = document.createElement("div");
   document.body.append(container);
@@ -1676,6 +1678,17 @@ it("closes an open app for good when another Space is selected", async () => {
   cached([item], [account]);
   await render();
   expect(button("Back")).toBeUndefined();
+});
+
+it("restores connected apps when search text is cleared before the next render", async () => {
+  cached([item], [account]);
+  await render();
+  const search = state.search!;
+  await act(async () => {
+    search.onChangeText({ nativeEvent: { text: "example" } });
+    search.onChangeText({ nativeEvent: { text: "" } });
+  });
+  expect(container.querySelector('[data-testid="connected-apps"]')).not.toBeNull();
 });
 
 it("keeps the search over an open app and returns to the results on a new search", async () => {

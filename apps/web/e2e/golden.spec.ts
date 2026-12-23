@@ -422,6 +422,10 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) => {
   const browserErrors: string[] = [];
   const failedRequests: string[] = [];
+  const abortedLookups = new Set<string>();
+  page.on("response", (response) => {
+    if (response.ok()) abortedLookups.delete(new URL(response.url()).pathname);
+  });
   page.on("pageerror", (error) => browserErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") browserErrors.push(message.text());
@@ -430,11 +434,21 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
     // Refetching can replace in-flight account and skill reads.
     const pathname = new URL(request.url()).pathname;
+    // A replacement read of the same endpoint must succeed after navigation cancels a lookup.
+    if (
+      (pathname === "/rpc/messaging/installations/list" ||
+        pathname === "/rpc/models/credentials") &&
+      request.failure()?.errorText === "net::ERR_ABORTED"
+    ) {
+      abortedLookups.add(pathname);
+      return;
+    }
     if (
       (pathname === "/rpc/notifications/subscribe" ||
         pathname === "/rpc/notifications/subscribeCalls" ||
         pathname === "/rpc/me" ||
         pathname === "/rpc/agentSkills/list" ||
+        pathname === "/rpc/skills/list" ||
         pathname === "/rpc/voice/status") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
@@ -503,6 +517,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(browserErrors).toEqual([]);
   expect(failedRequests).toEqual([]);
+  expect([...abortedLookups], "The shell did not recover cancelled lookups").toEqual([]);
   let releaseStopRequest: () => void = () => undefined;
   let markStopRequestStarted: () => void = () => undefined;
   const stopRequestStarted = new Promise<void>((resolve) => {

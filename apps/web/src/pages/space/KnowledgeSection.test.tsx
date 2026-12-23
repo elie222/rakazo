@@ -708,3 +708,46 @@ it("lets a member edit their private memory but only read a private bot's memory
     vi.unstubAllGlobals();
   }
 });
+
+it("refreshes an untouched memory editor and retires confirmation for the old revision", async () => {
+  const memory = await openMemory();
+  try {
+    await act(async () => memory.button("Cancel").click());
+    await act(async () => memory.button("notes/plan").click());
+    await act(async () => memory.button("Delete").click());
+    const latest = { ...memory.doc, content: "New plan", revision: 2 };
+    memoryApi.list.mockResolvedValue([latest] as never);
+    const download = memory.host.querySelector<HTMLButtonElement>('[aria-label="Download"]')!;
+    await act(async () => download.click());
+    await settle();
+    expect(memory.host.querySelector("textarea")?.value).toBe(latest.content);
+    expect(memory.button("Save").disabled).toBe(true);
+    await act(async () => memory.button("Delete").click());
+    expect(memoryApi.remove).not.toHaveBeenCalled();
+  } finally {
+    await memory.cleanup();
+  }
+});
+
+it("keeps a memory draft but blocks deletion when a refresh reveals a newer revision", async () => {
+  const memory = await openMemory();
+  try {
+    await act(async () => memory.button("Delete").click());
+    memoryApi.list.mockResolvedValue([
+      { ...memory.doc, content: "New plan", revision: 2 },
+    ] as never);
+    const download = memory.host.querySelector<HTMLButtonElement>('[aria-label="Download"]')!;
+    await act(async () => download.click());
+    await settle();
+    expect(memory.host.querySelector("textarea")?.value).toBe("Edited");
+    expect(memory.host.textContent).not.toContain("Confirm delete");
+    expect(memory.button("Delete").disabled).toBe(true);
+    expect(memory.button("Save").disabled).toBe(true);
+    await act(async () => memory.button("Cancel").click());
+    await act(async () => memory.button("notes/plan").click());
+    expect(memory.host.querySelector("textarea")?.value).toBe("New plan");
+    expect(memory.button("Delete").disabled).toBe(false);
+  } finally {
+    await memory.cleanup();
+  }
+});

@@ -158,6 +158,9 @@ it("stops when the server says that the call is over", () => {
   newest().break();
   newest().open();
   newest().receive({ type: "closed", error: "gone" });
+  const sent = newest().sent.length;
+  link.playbackReady();
+  expect(newest().sent).toHaveLength(sent);
   newest().break();
   vi.advanceTimersByTime(5_000);
   expect(events).toEqual(["away", "closed"]);

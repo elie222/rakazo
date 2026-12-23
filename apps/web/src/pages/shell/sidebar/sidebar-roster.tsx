@@ -286,7 +286,9 @@ export function SidebarRoster({
             ) : null}
             <CollapsibleContent
               className={
-                tiles ? "grid grid-cols-3 gap-x-1 gap-y-2 pt-1 pb-2" : "flex flex-col gap-0.5"
+                tiles
+                  ? "flex flex-wrap justify-center gap-x-1 gap-y-2 pt-1 pb-2"
+                  : "flex flex-col gap-0.5"
               }
             >
               {group.bots.map((item) => {
@@ -621,7 +623,7 @@ export function SidebarRoster({
                 return (
                   <div
                     key={`${item.kind}:${item.chat.id}`}
-                    className="group/row relative"
+                    className={`group/row relative ${tiles ? "min-w-0 max-w-24 flex-[1_1_4rem]" : ""}`}
                     style={{
                       opacity: item.kind === "bot" && draggedBotId === item.chat.id ? 0.55 : 1,
                     }}

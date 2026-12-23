@@ -1,6 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { UsageBreakdownBot, UsageDateRange } from "@rakazo/contracts";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
+  customUsageNames,
   usageBotLabel,
   usageFormatters,
   usageHistoryBars,
@@ -8,6 +10,7 @@ import {
   usageModelKey,
   usageModelLabels,
 } from "@rakazo/core/usage-model-labels";
+import { customUsageNote } from "@rakazo/i18n/billing";
 import {
   Field,
   FieldLabel,
@@ -66,6 +69,12 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
     staleTime: 30_000,
   });
 
+  const { data: credentials } = useQuery({
+    ...queries.models.credentials.queryOptions(),
+    enabled:
+      data?.modelOptions.some((row) => row.provider === OPENAI_COMPATIBLE_PROVIDER_ID) ?? false,
+  });
+  const customNames = useMemo(() => customUsageNames(credentials), [credentials]);
   const catalogQuery = useQuery(queries.models.list.queryOptions());
   const { data: media } = useQuery(queries.models.media.queryOptions({ input: {} }));
   const catalog = useMemo(
@@ -99,7 +108,15 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   const routines = fresh?.routines?.some((row) => row.id) ? fresh.routines : [];
   const overTime = fresh?.overTime ?? [];
   const totals = fresh?.totals;
-  const modelLabels = usageModelLabels(data?.modelOptions ?? [], catalog, fallbackLabel);
+  const usageNote = customUsageNote(models, customNames);
+  const allModelsLabel = t`All models`;
+  const modelLabels = usageModelLabels(
+    data?.modelOptions ?? [],
+    catalog,
+    fallbackLabel,
+    customNames,
+    allModelsLabel,
+  );
   const modelOptions = data ? modelLabels.options : selectedModel ? [selectedModel] : [];
 
   // A new date range can drop the selected bot or model from the lists: go back to all.
@@ -170,7 +187,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
             aria-label={t`Model`}
             className="w-fit"
             options={[
-              { value: "all", label: t`All models` },
+              { value: "all", label: allModelsLabel },
               ...modelOptions.map((m) => ({ value: m.key, label: m.label })),
             ]}
           />
@@ -266,6 +283,9 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
 
       {models.length > 0 ? (
         <SettingsCard className="px-2 py-0">
+          {usageNote ? (
+            <p className="px-2 pt-3 text-body-sm text-muted-foreground">{usageNote}</p>
+          ) : null}
           <Table className="text-body">
             <TableHeader>
               <TableRow className="hover:bg-transparent">

@@ -1,9 +1,10 @@
-import type { LoginFieldInput, RpcInput } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput, RpcInput } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { MobileMessage } from "../api/mobile-types";
 import { hapticSuccess } from "../native/haptics";
 
 export type ThreadAnswerContext = {
+  sideThreadId?: string;
   botId: string | undefined;
   groupId: string | undefined;
   readOnly: boolean;
@@ -18,6 +19,7 @@ export type ThreadAnswerContext = {
 export async function answerThreadMessage(
   {
     botId,
+    sideThreadId,
     groupId,
     readOnly,
     rpc,
@@ -27,7 +29,7 @@ export async function answerThreadMessage(
     markRead,
   }: ThreadAnswerContext,
   message: Pick<MobileMessage, "id" | "runId">,
-  answer: string,
+  answer: CardAnswer["answer"],
   fields?: readonly LoginFieldInput[],
   dismiss?: boolean,
   remember?: false,
@@ -36,7 +38,7 @@ export async function answerThreadMessage(
   markRead();
   try {
     await rpc("threads/answer", {
-      ...(groupId ? { groupId } : { botId }),
+      ...(groupId ? { groupId } : { botId, sideThreadId }),
       runId: message.runId,
       messageId: message.id,
       answer,

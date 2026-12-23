@@ -3,7 +3,14 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useNow, useRunElapsed, useTimeout, useVoiceChatDuration } from "./hooks";
+import {
+  useDraft,
+  useExpiredModelSignIn,
+  useLatestGate,
+  useNow,
+  useTimeout,
+  useVoiceChatDuration,
+} from "./hooks";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -68,23 +75,6 @@ it("never fires after unmount", () => {
   act(() => vi.advanceTimersByTime(1_000));
   expect(callback).not.toHaveBeenCalled();
   root = createRoot(container);
-});
-
-it("counts from the run start across status changes and hides the first five seconds", () => {
-  function Clock({ start }: { start?: string }) {
-    return useRunElapsed(start);
-  }
-  const start = new Date().toISOString();
-  act(() => root.render(<Clock start={start} />));
-  act(() => vi.advanceTimersByTime(4000));
-  expect(container.textContent).toBe("");
-  act(() => vi.advanceTimersByTime(1000));
-  expect(container.textContent).toBe("5s");
-  act(() => root.render(<Clock />));
-  expect(vi.getTimerCount()).toBe(0);
-  act(() => vi.advanceTimersByTime(60000));
-  act(() => root.render(<Clock start={start} />));
-  expect(container.textContent).toBe("1m 05s");
 });
 
 function Now({ ms, seen }: { ms: number | null; seen: number[] }) {
@@ -165,4 +155,78 @@ it("ticks only the current voice chat between messages and returns to recorded t
   });
   act(() => vi.advanceTimersByTime(8000));
   expect(container.lastElementChild?.textContent).toBe("12");
+});
+
+it("offers the expired sign-in, then a retry only once that connection is renewed", () => {
+  const refetch = vi.fn(async () => undefined);
+  let state: ReturnType<typeof useExpiredModelSignIn> | undefined;
+  function SignIn({
+    data,
+    runId,
+  }: {
+    data: { id: string; reconnectRequired?: boolean }[];
+    runId: string;
+  }) {
+    state = useExpiredModelSignIn({ data, refetch }, runId);
+    return null;
+  }
+  const show = (data: { id: string; reconnectRequired?: boolean }[], runId = "run-1") =>
+    act(() => root.render(<SignIn data={data} runId={runId} />));
+  const expired = { id: "claude", reconnectRequired: true };
+
+  // A list read before the failure must not pass for a renewed sign-in.
+  show([{ id: "claude" }]);
+  expect(refetch).toHaveBeenCalledOnce();
+  expect(state).toEqual({ expired: undefined, renewed: false });
+  show([expired]);
+  expect(state).toEqual({ expired, renewed: false });
+  show([]);
+  expect(state).toEqual({ expired: undefined, renewed: false });
+  show([{ id: "claude" }]);
+  expect(state).toEqual({ expired: undefined, renewed: true });
+  show([{ id: "claude" }], "run-2");
+  expect(state).toEqual({ expired: undefined, renewed: false });
+  show([expired, { id: "chatgpt", reconnectRequired: true }], "run-2");
+  expect(state).toEqual({ expired: undefined, renewed: false });
+});
+
+it("useLatestGate invalidates in-flight attempts on scope change and unmount", () => {
+  let gate!: ReturnType<typeof useLatestGate>;
+  function Probe({ scope }: { scope: string }) {
+    gate = useLatestGate(scope);
+    return null;
+  }
+  act(() => root.render(<Probe scope="a" />));
+  const first = gate.begin();
+  expect(first()).toBe(true);
+
+  act(() => root.render(<Probe scope="b" />));
+  expect(first()).toBe(false);
+
+  const second = gate.begin();
+  expect(second()).toBe(true);
+
+  act(() => root.render(null));
+  expect(second()).toBe(false);
+});
+
+it("useDraft tracks edits during a save and resets when switching items", () => {
+  let draft!: ReturnType<typeof useDraft<string>>;
+  function Form({ itemId, initial }: { itemId: string; initial: string }) {
+    draft = useDraft(initial, itemId);
+    return null;
+  }
+  act(() => root.render(<Form itemId="a" initial="hello" />));
+  expect(draft.value).toBe("hello");
+
+  const unchanged = draft.beginSave();
+  expect(unchanged()).toBe(true);
+  act(() => draft.set("hello world"));
+  expect(draft.value).toBe("hello world");
+  expect(unchanged()).toBe(false);
+
+  const beforeSwitch = draft.beginSave();
+  act(() => root.render(<Form itemId="b" initial="next" />));
+  expect(draft.value).toBe("next");
+  expect(beforeSwitch()).toBe(false);
 });

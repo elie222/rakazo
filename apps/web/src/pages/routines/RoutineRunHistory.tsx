@@ -69,8 +69,8 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
       {history.hasNextPage ? (
         <Button
           variant="text"
-          disabled={history.isFetchingNextPage}
-          onClick={() => void history.fetchNextPage()}
+          disabled={history.isFetching}
+          onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
           className="mt-1 font-normal"
         >
           <Trans>Load older runs</Trans>

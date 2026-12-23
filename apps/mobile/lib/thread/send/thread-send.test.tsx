@@ -69,6 +69,7 @@ async function chat(
   messages: object[],
   shown: { botId: string; threadId: string } | object = {},
   onScreen?: string,
+  sideThreadId?: string,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const payloads: unknown[] = [];
@@ -86,9 +87,10 @@ async function chat(
   };
   function Harness() {
     sender = useThreadSend({
+      sideThreadId,
       botId: "bot-1",
       readOnly: false,
-      threadKey: "bot-1",
+      threadKey: sideThreadId ?? "bot-1",
       history: {
         snapRef,
         pinnedAroundRef: { current: null },
@@ -165,6 +167,23 @@ async function chat(
       }),
   };
 }
+
+it("routes a side chat offer to its mounted draft while the main chat stays open", async () => {
+  const main = await chat([]);
+  const side = await chat([], {}, undefined, "side-1");
+  try {
+    const draft = () => main.sender().composerRef.current!.snapshot().promptText;
+    main.sender().composerRef.current!.addReply("Existing");
+    side.sender().offerText("Buy tea");
+    expect(draft()).toBe("Existing");
+    expect(side.sender().composerRef.current!.snapshot().promptText).toBe("Buy tea");
+  } finally {
+    await act(async () => {
+      side.root.unmount();
+      main.root.unmount();
+    });
+  }
+});
 
 it("keeps purchase offers out of a dictation send even when dictation starts during checkout", async () => {
   const view = await chat([], { botId: "bot-1", threadId: "chat" });
@@ -315,6 +334,21 @@ it("does not confirm a card answer accepted after navigation leaves the mounted 
   }
 });
 
+it("targets a saved running helper from the ordinary Reply action", async () => {
+  const helper = {
+    id: "card",
+    role: "bot",
+    blocks: [
+      { kind: "subagent", agentId: "a", name: "Scout", task: "Find venues", status: "running" },
+    ],
+  };
+  const view = await chat([helper]);
+  await act(async () => view.sender().replyToMessage(helper as never));
+  await act(async () => view.sender().composerRef.current?.addReply("For twelve"));
+  expect(await view.sent()).toMatchObject({ replyToMessageId: "card", helperReply: true });
+  await act(async () => view.root.unmount());
+});
+
 it("sends a page's reply about that page: its card here, else a link, over an earlier pick", async () => {
   // Two pages in the chat; the older one's reply answers its own card, not the newest page.
   const twoPages = await chat([card("m1", "p-old"), card("m2", "p-new"), said("m3", "hi")]);
@@ -338,7 +372,7 @@ it("sends a page's reply about that page: its card here, else a link, over an ea
   await act(async () => noCard.sender().replyToMessage(said("m3", "hi") as never));
   await noCard.tapOnPage("p-old", "Q3 [draft]", "Use option B");
   const linked = await noCard.sent();
-  expect(linked).toMatchObject({ text: "[Q3 \\[draft\\]](page:p-old)\nUse option B" });
+  expect(linked).toMatchObject({ text: "> [Q3 \\[draft\\]](page:p-old)\n\nUse option B" });
   expect([linked?.replyToMessageId, linked?.fromPage]).toEqual([undefined, undefined]);
 
   // Once sent, the next message is the user's own again.
@@ -442,6 +476,43 @@ it("refuses text over the message limit with an alert and keeps the draft", asyn
     view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH));
     expect(await view.sent()).toMatchObject({ text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH) });
     expect(Alert.alert).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("keeps a side chat follow-up in its own outbox and thread", async () => {
+  const view = await chat([], { botId: "bot-1", threadId: "side" }, "side", "side");
+  try {
+    view.sender().composerRef.current!.addReply("What about tomorrow?");
+    expect(await view.sent()).toMatchObject({
+      botId: "bot-1",
+      sideThreadId: "side",
+      expectedThreadId: "side",
+      text: "What about tomorrow?",
+    });
+    expect(view.payloads[0]).toMatchObject({ originThreadKey: "side" });
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("handles /diagnose as a local action without sending a chat turn", async () => {
+  const view = await chat([], { botId: "bot-1", threadId: "current" });
+  try {
+    vi.mocked(rpc).mockResolvedValueOnce("sample report");
+    view.sender().composerRef.current!.addReply("/diagnose");
+    await act(async () => view.sender().send());
+    expect(view.payloads).toHaveLength(0);
+    expect(rpc).toHaveBeenCalledWith(
+      "threads/diagnose",
+      expect.objectContaining({ botId: "bot-1", expectedThreadId: "current" }),
+    );
+    expect(Alert.alert).toHaveBeenCalledWith(
+      expect.any(String),
+      "sample report",
+      expect.any(Array),
+    );
   } finally {
     await act(async () => view.root.unmount());
   }

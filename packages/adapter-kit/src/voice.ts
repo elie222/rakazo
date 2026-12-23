@@ -74,8 +74,11 @@ export interface RealtimeVoiceTool {
 export type RealtimeAudioFormat = "pcmu_8k" | "pcm16_24k";
 
 export type RealtimeVoiceEvent =
-  /** Base64 audio in the session's `audioFormat` to play. */
-  | { type: "audio"; payload: string; itemId?: string }
+  /**
+   * Base64 audio in the session's `audioFormat` to play. A session that leaves out the silence
+   * between sentences says with `pauseMs` how much of it came before this chunk, up to a second.
+   */
+  | { type: "audio"; payload: string; itemId?: string; pauseMs?: number }
   /** The far end started talking: stop playing what is queued. */
   | { type: "speech_started"; audioStartMs?: number; itemId?: string }
   | { type: "speech_partial"; delta: string }
@@ -123,6 +126,11 @@ export interface RealtimeVoiceSessionRequest {
   voiceId?: string;
   instructions: string;
   tools: RealtimeVoiceTool[];
+  /**
+   * Prior conversation, which never prompts a reply. A session that can speak unprompted takes it
+   * only once the far end speaks, where the provider allows that.
+   */
+  initialHistory?: string;
   /** BCP-47 language the call is expected in, as a transcription hint. */
   language?: string;
   /** Audio format both ways; defaults to `pcmu_8k` for phone lines. */
@@ -146,6 +154,8 @@ export interface RealtimeVoiceSession {
   liveUsage?(): LiveVoiceUsage | undefined;
   /** The model sends `delegation` events, and takes any number of results for each. */
   readonly delegates?: boolean;
+  /** The adapter already loaded initialHistory. Do not append it again. */
+  readonly historySeeded?: boolean;
   /** Base64 audio in the session's `audioFormat` from the caller. Returns false if dropped. */
   appendAudio(payload: string, boundedReplay?: boolean): boolean;
   /** Signal the end of caller audio and allow final transcription events before closing. */

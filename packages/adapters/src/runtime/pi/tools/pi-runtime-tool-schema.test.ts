@@ -56,6 +56,28 @@ describe("jsonSchemaParameters", () => {
     }
   });
 
+  it("accepts any value where the schema is `true` or an array names no items", () => {
+    // schemars writes `true` for any JSON value (serde_json::Value), as Rust MCP servers send it.
+    const inputSchema = {
+      type: "object",
+      properties: {
+        value: true,
+        values: { type: "array", items: true },
+        rows: { type: "array" },
+      },
+      required: ["value", "values", "rows"],
+    };
+    const tool = { name: "mcp__fixture__any", description: "Take any JSON", inputSchema };
+    const parameters = parametersFor(tool);
+    const args = { value: { query: "example" }, values: [{ page: 1 }, [2]], rows: [{ id: "a" }] };
+    const validated = validateToolArguments(
+      { ...tool, parameters },
+      { type: "toolCall", id: "any-input", name: tool.name, arguments: args },
+    );
+    expect(validated).toEqual(args);
+    expect(parseConnectorToolArgs(inputSchema, validated)).toEqual(args);
+  });
+
   it.each(["number", "integer"])("preserves %s bounds through SDK validation", (type) => {
     const field = { type, minimum: 0, maximum: 20 };
     const inputSchema = {

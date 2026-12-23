@@ -7,6 +7,7 @@ import {
   isActive,
   isRunWorking,
   shownBotThreadId,
+  userMentionTargets,
   workingRoutineName,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
@@ -60,6 +61,10 @@ export function useTranscriptView({
     [active?.id, groupId, inGroup],
   );
   const transcriptMembers = activeSnapshot?.members ?? activeGroup?.members;
+  const mentionTargets = useCallback(
+    (text: string) => userMentionTargets(transcriptMembers ?? [], text, bots),
+    [transcriptMembers, bots],
+  );
   const resolveBot = useCallback(
     (botId: string) => {
       const bot = bots.find((candidate) => candidate.id === botId);
@@ -115,10 +120,10 @@ export function useTranscriptView({
       dismissableAskIds,
       running: workingRuns.length > 0,
       workingBots,
-      workingStartedAt: workingRuns.length === 1 ? workingRuns[0]?.startedAt : undefined,
       workingRoutine: workingRoutineName(workingRuns),
       memberName: resolveMemberName,
       peerBot: resolveBot,
+      mentionTargets,
     },
   };
 }

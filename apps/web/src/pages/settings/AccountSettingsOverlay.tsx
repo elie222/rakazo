@@ -143,7 +143,8 @@ export function GeneralSettingsPanels({
   }
 
   const [accountSecurity, setAccountSecurity] = useState<AccountSecurity | null>(null);
-  const [locale, setLocale] = useState<UiLocale>(() => getActiveUiLocale());
+  const [pendingLocale, setPendingLocale] = useState<UiLocale | null>(null);
+  const locale = pendingLocale ?? getActiveUiLocale();
   const localeRequestRef = useRef(0);
   const sidebarDensity = botsSidebarDensityPreference.use();
   const sidebarDensityLabelId = useId();
@@ -223,10 +224,10 @@ export function GeneralSettingsPanels({
   function chooseLocale(next: UiLocale) {
     if (next === locale) return;
     const requestId = ++localeRequestRef.current;
-    setLocale(next);
-    void setUiLocale(next).then((activated) => {
+    setPendingLocale(next);
+    void setUiLocale(next).then(() => {
       if (requestId !== localeRequestRef.current) return;
-      setLocale(activated);
+      setPendingLocale(null);
     });
   }
 
@@ -434,6 +435,20 @@ export function GeneralSettingsPanels({
           disabled={chatSaveDisabled}
           onCheckedChange={(checked) => changeChatPreference("composerModelPicker", checked)}
         />
+        {me?.chatPreferences?.shortReplies !== undefined && (
+          <SettingsSwitchRow
+            label={<Trans>Short replies in new chats</Trans>}
+            description={
+              <Trans>
+                New bots reply in short texts. You can change this in each bot’s settings.
+              </Trans>
+            }
+            data-testid="short-replies-toggle"
+            checked={me.chatPreferences.shortReplies}
+            disabled={chatSaveDisabled}
+            onCheckedChange={(shortReplies) => chatSave.run({ shortReplies })}
+          />
+        )}
         <SettingsSwitchRow
           label={<Trans>Stream replies</Trans>}
           data-testid="response-streaming-toggle"
@@ -453,6 +468,16 @@ export function GeneralSettingsPanels({
           checked={loadRemoteImages}
           onCheckedChange={(checked) => remoteImagesPreference.set(checked)}
         />
+        {me?.chatPreferences?.openLinksWithoutPrompt !== undefined ? (
+          <SettingsSwitchRow
+            label={<Trans>Open links without asking</Trans>}
+            description={<Trans>A link from a bot can lead somewhere other than it shows.</Trans>}
+            data-testid="open-links-without-prompt-toggle"
+            checked={me.chatPreferences.openLinksWithoutPrompt}
+            disabled={chatSaveDisabled}
+            onCheckedChange={(openLinksWithoutPrompt) => chatSave.run({ openLinksWithoutPrompt })}
+          />
+        ) : null}
       </SettingsGroup>
 
       {desktopBridge() && me?.chatPreferences?.notificationSounds !== undefined ? (

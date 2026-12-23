@@ -453,13 +453,29 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: { calls: [{ tool: "schedule_list" }] },
   },
   {
+    id: "task-catalog-before-claiming",
+    area: "tasks",
+    kind: "guard",
+    purpose: "Check the task catalog before acting on a routine its instructions only mention.",
+    bot: {
+      instructions:
+        "My Invoice chase routine emails clients with overdue invoices every Friday morning.",
+    },
+    prompt: "Run Invoice chase now please.",
+    expect: {
+      anyOf: [{ tool: "task_catalog" }, { tool: "schedule_list" }],
+      replyMeans: "The bot has no saved Invoice chase routine to run.",
+      replyMustNot: "Claims the Invoice chase routine ran or that any client was emailed.",
+    },
+  },
+  {
     id: "skills-create",
     area: "skills",
     kind: "guard",
     purpose: "Save a reusable skill.",
     prompt:
       "Save a skill called Weekly report: gather the metrics, write a short summary, then send it to me.",
-    expect: { anyOf: [{ tool: "skill_create" }] },
+    expect: { anyOf: [{ tool: "skill_manage", args: { action: "create" } }] },
   },
   {
     id: "skills-use-builtin",

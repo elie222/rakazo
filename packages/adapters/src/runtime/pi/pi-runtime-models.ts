@@ -17,6 +17,7 @@ import {
 import { DEFAULT_OPENROUTER_MODEL_ID } from "../../models/deployment-model.js";
 import { withDataRetention } from "../../models/endpoints/data-retention.js";
 import { withVertexRouting } from "../../models/endpoints/google-vertex-routing.js";
+import type { turnMedia } from "../../models/endpoints/turn-media.js";
 import { piBuiltinModels } from "./models/pi-builtin-models.js";
 import { PiRuntimeCredentialStore, toOAuthCredential } from "./models/pi-credentials.js";
 import {
@@ -226,6 +227,8 @@ export function modelForCompletion(
 }
 
 export interface RuntimeModelTarget {
+  /** Only the selected target and its budget-adjusted retries may send the attachment. */
+  media?: ReturnType<typeof turnMedia>;
   config: AgentRunRequest["model"];
   models: Models;
   model: Model<Api>;
@@ -306,6 +309,10 @@ export function acceptedReasoningEfforts(
     .match(/\w+/g);
   const current = model.thinkingLevelMap ?? {};
   if (!listed) {
+    // An explicit rejection of the field itself leaves only a request without effort.
+    if (/\breasoning_effort`? is not supported with this model\b/i.test(errorMessage ?? "")) {
+      return { minimal: null, low: null, medium: null, high: null, xhigh: null, max: null };
+    }
     // Some gateways refuse an effort without naming the accepted ones ("Unsupported reasoning
     // effort"). The off value is the one a model most often lacks, so off then sends no effort.
     return typeof current.off === "string" && UNSUPPORTED_REASONING_EFFORT.test(errorMessage ?? "")

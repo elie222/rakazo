@@ -28,10 +28,7 @@ export function BotChipPicker({
   const needle = searchKey(query.trim());
   const remove = (id: string) => onChange(selected.filter((value) => value !== id));
   const available = bots.filter(
-    (bot) =>
-      !bot.archivedAt &&
-      !selected.includes(bot.id) &&
-      (!needle || searchKey(bot.name).includes(needle)),
+    (bot) => !selected.includes(bot.id) && (!needle || searchKey(bot.name).includes(needle)),
   );
   return (
     <View>

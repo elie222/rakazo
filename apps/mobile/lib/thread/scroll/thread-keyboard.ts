@@ -39,12 +39,13 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
   // without posting to JS on every frame.
   const settleArmed = useSharedValue(true);
   const [focused, setFocused] = useState(false);
-  // Bumped only when a keyboard frame arrives above zero while unfocused and no timer is pending.
+  // Restart on blur even if React batches focus and blur into one commit, or on a late frame.
   const [settleKey, setSettleKey] = useState(0);
   const bumpSettle = () => setSettleKey((key) => key + 1);
 
   const onFocusChange = (isFocused: boolean) => {
     setFocused(isFocused);
+    if (!isFocused) bumpSettle();
     if (
       isFocused &&
       restoreOnFocus &&
@@ -115,6 +116,7 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
 
   useTimeout(
     () => {
+      if (focusedWorklet.value) return;
       settleArmed.value = false;
       if (progress.value === 0 && height.value === 0) return;
       progress.value = 0;

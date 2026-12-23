@@ -15,7 +15,6 @@ import {
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import {
-  hasActiveComputerControl,
   mayBeChannelMessage,
   mayCreateBots,
   PrivateChatComputerOffError,
@@ -23,7 +22,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
-import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
+import { replayOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
 import { cloudAgentAccess } from "../../cloud-agents/cloud-agent-service.js";
@@ -32,7 +31,6 @@ import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/com
 import {
   provisionComputer,
   screenLeaseIdForRun,
-  toComputerRef,
   waitForRunComputerLease,
 } from "../../computers/computer-lifecycle.js";
 import { resolveComputerRunModel } from "../../computers/computer-model-settings.js";
@@ -100,20 +98,21 @@ import {
   USER_COMPUTER_SHELL_TOOL,
   userComputerOwner,
 } from "../tools/run-tools-user-computer.js";
-import {
-  modelCreditBillingEnabled,
-  resolvedModelRunFields,
-  runtimeFallbackModel,
-} from "../turn/run-model.js";
+import { resolvedModelRunFields, runtimeFallbackModel } from "../turn/run-model.js";
 import { runModelBackups, startRunModel } from "../turn/run-model-start.js";
 import { RECENT_TURN_IMAGE_TURNS } from "../turn/run-turn-images.js";
 import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
-import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-step-calls.js";
+import { historyReplaysOutsideContent, newestHistoryResults } from "../turn/tool-step-calls.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
-import { loadRunSourceMessage } from "./run-assembly-records.js";
+import { isFreshChat } from "./run-assembly-records.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
-import { lazyRunComputer } from "./run-computer.js";
+import {
+  lazyRunComputer,
+  runningComputerForSave,
+  saveSignal,
+  workspaceSaveTarget,
+} from "./run-computer.js";
 import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
@@ -128,19 +127,18 @@ export async function startTurnModel(
   const { bot, main, modelChoice, modelLocked, lockedTurnError, overrideCredential, settings } =
     parts.records;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
+  const billingEnabled = deps.billingEnabled ?? settings?.modelCreditsEnabled === true;
   const defaults = {
     settings,
     deployment: runDeployment,
-    unspentCreditGrant:
-      (await modelCreditBillingEnabled(deps)) &&
-      (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
+    unspentCreditGrant: billingEnabled && (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
   };
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
     !pinnedTurnModels &&
     (run.modelPinned || modelLocked) &&
     !(
-      (await modelCreditBillingEnabled(deps)) &&
+      billingEnabled &&
       (modelChoice.modelProvider === runDeployment?.provider ||
         (modelChoice.modelProvider &&
           modelChoice.modelId &&
@@ -161,9 +159,7 @@ export async function startTurnModel(
         override: modelChoice,
         overrideCredential,
         main,
-        hostedProvider: (await modelCreditBillingEnabled(deps))
-          ? resolveDeploymentModel().provider
-          : undefined,
+        hostedProvider: billingEnabled ? resolveDeploymentModel().provider : undefined,
         defaults,
       });
   const selectedProvider = selected.provider ?? runtimeFallback?.provider;
@@ -215,9 +211,10 @@ export async function startTurnModel(
     modelLocked ||
       selected.fixedPersonalConnection ||
       selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
+    parts.records.mainRole,
   );
   const started = await startRunModel(
-    deps,
+    { ...deps, billingEnabled },
     run,
     {
       provider: selectedProvider,
@@ -284,9 +281,12 @@ export async function prepareRunComputer(
   };
   // Files from earlier messages that history tools surfaced this run.
   const earlierFiles = createEarlierFileQueue();
+  let requestedAt: number;
+  let provisionedAt: number;
   const runComputer = lazyRunComputer(
     async () => {
       if (computerOff) throw new PrivateChatComputerOffError();
+      requestedAt = performance.now();
       if (!hold.computerLease) {
         hold.computerLease = await waitForRunComputerLease(
           deps.prisma,
@@ -302,8 +302,10 @@ export async function prepareRunComputer(
         );
         context.screenLeaseId = screenLeaseIdForRun(hold.computerLease, runId, hold.fence);
       }
+      computerUse.leaseWaitMs = Math.round(performance.now() - requestedAt);
       getLogger().info("computer.requested");
       const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
+      provisionedAt = performance.now();
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
       recordComputerDisk(deps, storedComputer.id, computer, context);
@@ -311,8 +313,7 @@ export async function prepareRunComputer(
         !isConversationalRun(run.trigger) && computer.started ? routineSleepNotAfter() : undefined;
       scheduleComputerSleep(deps.jobs, storedComputer.id, sleepAt);
       await prepareBrowserRouting(computer);
-      // Earlier attachments wait for the computer's first use; every start copies them
-      // again, so they need no checkpoint, and each copy logs and skips its own failure.
+      // Every start recopies earlier attachments, so they need no checkpoint.
       if (artifacts) {
         await materializeRecentThreadFiles({ ...deps, artifacts }, history, historyMessages, {
           ...recentFilesInput,
@@ -327,39 +328,34 @@ export async function prepareRunComputer(
     (await deps.sandbox.provisionKind?.(storedComputer.homeKey)) ?? storedComputer.kind;
   const computerAvailable = !computerOff && !sandboxKindCapabilities(computerKind).unavailable;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
-    async () => {
-      // A save would close the browsers on the user who has the screen.
-      if (hold.takeover.heldForTakeover) return;
+    async (target) => {
+      const id = storedComputer.id;
+      const report = (outcome: string) => {
+        if (target) getLogger().info("computer.checkpoint_resume", { outcome, "computer.id": id });
+      };
+      if (hold.takeover.heldForTakeover) return report("user_control");
       let computer = runComputer.ready;
-      if (!computer && hold.takeover.resumeCheckpoint) {
-        // A resumed turn that used no tools still saves the takeover, but never starts a computer.
-        const current = await deps.prisma.computer.findUnique({
-          where: { id: storedComputer.id },
-          select: {
-            state: true,
-            providerRef: true,
-            kind: true,
-            homeKey: true,
-            controlHolder: true,
-            controlLeaseId: true,
-            controlLeaseExpiresAt: true,
-          },
-        });
-        // The user may have taken the screen again since answering.
-        if (
-          current?.state === "running" &&
-          current.providerRef &&
-          !hasActiveComputerControl(current)
-        )
-          computer = toComputerRef(current);
+      if (!computer && (target || hold.takeover.resumeCheckpoint)) {
+        computer = await runningComputerForSave(deps.prisma, id);
       }
-      if (!computer) return;
-      await checkpointRunComputerWorkspace(deps, storedComputer, computer, context, {
-        requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
-      });
+      if (!computer) return report("unavailable");
+      if (target && workspaceSaveTarget(id, computer) !== target) return report("replaced");
+      report("started");
+      const revision = await checkpointRunComputerWorkspace(
+        deps,
+        storedComputer,
+        computer,
+        { ...context, signal: saveSignal(runAbortController.signal, hold) },
+        {
+          requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
+          resumedSave: Boolean(target) || hold.lease.completed,
+        },
+      );
+      report(revision ? "saved" : "skipped");
     },
     { id: storedComputer.id, kind: computerKind },
-    context.signal,
+    runAbortController.signal,
+    () => ({ shuttingDown: Boolean(deps.shutdownSignal?.aborted), leaseValid: hold.lease.valid }),
   );
   const pendingTurnFiles: MessageBlock[][] = computerAvailable ? [turnBlocks ?? []] : [];
   let copyingTurnFiles = Promise.resolve();
@@ -411,6 +407,12 @@ export async function prepareRunComputer(
             }
           });
         await copyingTurnFiles;
+        // Parallel calls share the start. Only a successful copy makes it usable.
+        if (computerUse.firstUseMs === undefined) {
+          const readyAt = performance.now();
+          computerUse.firstUseMs = Math.round(readyAt - requestedAt);
+          computerUse.afterProvisionMs = Math.round(readyAt - provisionedAt);
+        }
         return computer;
       },
     );
@@ -419,13 +421,10 @@ export async function prepareRunComputer(
   let recentThreadFiles: Awaited<ReturnType<typeof listRecentThreadFiles>> = [];
   try {
     if (artifacts && computerAvailable) {
-      currentTurnFiles = await listCurrentTurnFiles(deps, turnBlocks, context);
-      recentThreadFiles = await listRecentThreadFiles(
-        deps,
-        history,
-        historyMessages,
-        recentFilesInput,
-      );
+      [currentTurnFiles, recentThreadFiles] = await Promise.all([
+        listCurrentTurnFiles(deps, turnBlocks, context),
+        listRecentThreadFiles(deps, history, historyMessages, recentFilesInput),
+      ]);
     }
   } catch (error) {
     await workspaceCheckpoint.flush().catch(() => undefined);
@@ -490,27 +489,34 @@ export async function resolveRunCapabilities(
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
     parts.model;
   const { computerAvailable, graphical, modelSeesImages } = parts.computer;
-  const groupContext = conversationThread.groupId
-    ? await loadGroupContext(
-        deps.prisma,
-        conversationThread.groupId,
-        { id: bot.id, name: bot.name },
-        Boolean(people),
-      )
-    : undefined;
-  const chatMember = parts.records.privateMemberUserId;
-  const hasMessagingIdentity = (await deps.messaging?.hasIdentity(bot, chatMember)) ?? false;
-  const paymentWalletEnabled = deps.paymentWallet
-    ? await paymentWalletConnected(
-        {
-          prisma: deps.prisma,
-          secretStore: deps.secretStore,
-          jobs: deps.jobs,
-          paymentWallet: deps.paymentWallet,
-        },
-        run.userId,
-      )
-    : false;
+  const [groupContext, hasMessagingIdentity, paymentWalletEnabled, emailName] = await Promise.all([
+    conversationThread.groupId
+      ? loadGroupContext(
+          deps.prisma,
+          conversationThread.groupId,
+          { id: bot.id, name: bot.name },
+          Boolean(people),
+        )
+      : undefined,
+    deps.messaging?.hasIdentity(bot, parts.records.privateMemberUserId) ?? false,
+    deps.paymentWallet
+      ? paymentWalletConnected(
+          {
+            prisma: deps.prisma,
+            secretStore: deps.secretStore,
+            jobs: deps.jobs,
+            paymentWallet: deps.paymentWallet,
+          },
+          run.userId,
+        )
+      : false,
+    deps.inboundEmailDomain
+      ? deps.prisma.botEmailAddress.findUnique({
+          where: { botId: bot.id },
+          select: { name: true },
+        })
+      : null,
+  ]);
   // Only a turn in the app can carry a request to connect one.
   const chatApps =
     ["user", "follow_up"].includes(conversationRun.trigger) &&
@@ -575,7 +581,7 @@ export async function resolveRunCapabilities(
           { userId: run.userId, spaceId: run.spaceId },
           mainRunModel,
         ));
-  const sourceMessage = await loadRunSourceMessage(hold);
+  const { sourceMessage } = parts.records;
   // Calls carry no schema flag: the sending client encodes them in the clientNonce.
   const sourceClientNonce = isAppConnectionFollowUp(run)
     ? null
@@ -586,7 +592,7 @@ export async function resolveRunCapabilities(
     (origin?.sourceMessage ?? sourceMessage)?.role === "user",
     nonOwnerChatRun,
   );
-  // A hang-up run has no source message: its own nonce carries the call it closes.
+  // compat-shim(after v0.40.0): old hang-up runs carry the call they close in their own nonce.
   const callEndRun = run.trigger === "call_end";
   const callClientNonceForRun = callEndRun ? run.clientNonce : sourceClientNonce;
   const voiceCall = callEndRun || isCallClientNonce(sourceClientNonce);
@@ -595,15 +601,14 @@ export async function resolveRunCapabilities(
     modelSeesImages ||
     Boolean(computerModel || savedComputerMode);
   const graphicalToolsAllowed = graphical && acceptsImages && !heldForTakeover;
-  const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
+  // One deployment can run computers on providers with and without the page tools.
+  const pageBrowserAllowed =
+    graphical &&
+    browser.describe().capabilities.page &&
+    ((await deps.sandbox.offersPageBrowser?.(parts.computer.storedComputer.homeKey)) ?? true) &&
+    !heldForTakeover;
   const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
-  const emailName = deps.inboundEmailDomain
-    ? await deps.prisma.botEmailAddress.findUnique({
-        where: { botId: bot.id },
-        select: { name: true },
-      })
-    : null;
   const botEmail = emailName ? `${emailName.name}@${deps.inboundEmailDomain}` : null;
   // The inbox is the owner's mail: read only in their own runs, never in a group or channel, and
   // never for another bot, which may be answering someone else.
@@ -629,39 +634,30 @@ export async function resolveRunCapabilities(
   let userComputerShell = false;
   let userComputerScreen = false;
   let userComputerConnected: boolean | undefined;
-  if (
-    userComputerOwnerId &&
-    deps.userDevices &&
-    !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
-  ) {
-    // Offered by what is paired, never by what is connected now: a desktop connecting or
-    // disconnecting would otherwise change the tools and system prompt, the provider's whole
-    // cached prefix. Each call checks the connection again, and the turn says whether it is up.
-    const computers = await bestEffort(
-      "list the user's paired computers",
-      deps.userDevices.list(userComputerOwnerId),
-    );
-    if (computers?.length) {
-      userComputerShell = computers.some((computer) => !computer.screenOnly);
-      userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
-      if (userComputerShell || userComputerScreen) {
-        userComputer = "paired";
-        userComputerConnected = computers.some((computer) => computer.connected);
-      }
-    } else if (computers) userComputer = "unpaired";
-  }
-  // Offered by the grant, like a paired computer: each call checks the phone again.
-  const phoneAppUsage = Boolean(
-    userComputerOwnerId &&
-      !disabledBuiltinTools.has(PHONE_APP_USAGE_TOOL) &&
-      (
-        await bestEffort(
+  // Offer tools by pairing and grants, so connection changes leave the prompt prefix stable.
+  // Each call checks the live connection again.
+  const [computers, phones, agents] = await Promise.all([
+    userComputerOwnerId && deps.userDevices && !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
+      ? bestEffort("list the user's paired computers", deps.userDevices.list(userComputerOwnerId))
+      : undefined,
+    userComputerOwnerId && !disabledBuiltinTools.has(PHONE_APP_USAGE_TOOL)
+      ? bestEffort(
           "list the user's granted phones",
           grantedPhones(deps.prisma, userComputerOwnerId, APP_USAGE_TODAY),
         )
-      )?.length,
-  );
-  const access = cloudAgentAccess(await cloudAgentPromise);
+      : undefined,
+    cloudAgentPromise,
+  ]);
+  if (computers?.length) {
+    userComputerShell = computers.some((computer) => !computer.screenOnly);
+    userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
+    if (userComputerShell || userComputerScreen) {
+      userComputer = "paired";
+      userComputerConnected = computers.some((computer) => computer.connected);
+    }
+  } else if (computers) userComputer = "unpaired";
+  const phoneAppUsage = Boolean(phones?.length);
+  const access = cloudAgentAccess(agents);
   // Revocation blocks new instructions, but existing owned agents still need cleanup.
   const cloudAgentCleanupEnabled = Boolean(
     !access.cloudAgent &&
@@ -778,11 +774,19 @@ export async function selectRunTools(
           (sourceMessage && mayBeChannelMessage(sourceMessage)),
       ),
   );
-  // Groups use their own roster. Owner-computer routines cannot read or message other bots.
-  const teammates =
+  const [
+    teammates,
+    otherGroups,
+    sandbox,
+    macApps,
+    phoneAccess,
+    teamChatCapabilities,
+    createBotsAllowed,
+  ] = await Promise.all([
+    // Groups use their own roster. Owner-computer routines cannot read or message other bots.
     conversationThread.groupId || ownerComputerRoutine
       ? []
-      : await deps.prisma.bot.findMany({
+      : deps.prisma.bot.findMany({
           where: {
             spaceId: run.spaceId,
             archivedAt: null,
@@ -792,35 +796,40 @@ export async function selectRunTools(
           select: { id: true, name: true, description: true },
           orderBy: { createdAt: "asc" },
           take: BOT_DIRECTORY_LIMIT,
-        });
-  // Another group the bot belongs to, which post_to_group can post into.
-  const otherGroups = await deps.prisma.chatGroup.findMany({
-    where: {
-      spaceId: run.spaceId,
-      archivedAt: null,
-      thread: { isNot: null },
-      members: { some: { botId: bot.id } },
-      ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
-    },
-    select: { id: true },
-    take: 1,
-  });
-  const sandbox = computerAvailable
-    ? await devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
-    : undefined;
+        }),
+    // Another group the bot belongs to, which post_to_group can post into.
+    deps.prisma.chatGroup.findMany({
+      where: {
+        spaceId: run.spaceId,
+        archivedAt: null,
+        thread: { isNot: null },
+        members: { some: { botId: bot.id } },
+        ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
+      },
+      select: { id: true },
+      take: 1,
+    }),
+    computerAvailable
+      ? devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
+      : undefined,
+    macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
+    phoneCallToolAccess(deps, run, parts),
+    teamChatRunCapabilities(deps, run, conversationThread),
+    mayCreateBots(deps.prisma, run, parts.records.policy),
+  ]);
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
-      macApps: await macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
+      macApps,
       calendarEnabled,
       collectionsEnabled,
-      ...(await phoneCallToolAccess(deps, run, parts)),
+      ...phoneAccess,
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,
       ownPromptOnly: ownerComputerRoutine,
       routineItemsEnabled: Boolean(parts.records.routineItems),
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
-      teamChatCapabilities: await teamChatRunCapabilities(deps, run, conversationThread),
+      teamChatCapabilities,
       nativeMemoryEnabled: parts.turnContext.nativeMemoryEnabled,
       computerAvailable,
       devSandboxesAvailable: sandbox?.available,
@@ -851,7 +860,7 @@ export async function selectRunTools(
         ? [...(bot.disabledBuiltinTools ?? []), "handoff_to_bot"]
         : bot.disabledBuiltinTools,
       fleetManagement: bot.fleetManagement,
-      createBotsAllowed: await mayCreateBots(deps.prisma, run),
+      createBotsAllowed,
       hasTeammates: teammates.length > 0,
       onlyRequester:
         teammates.length === 1 && teammates[0]?.id === parts.records.peerMessage?.fromBotId,
@@ -934,13 +943,10 @@ export async function selectRunTools(
     historyReplaysOutsideContent(history);
   // What Auto Review checks a call's targets against: a run someone else started carries their
   // words in its task, and replayed history the results earlier turns read.
-  const initialOutsideText = [
-    ...recordedHistory,
-    ...(taskPromptIsOutside(run, ownerStartedRun, task.prompt)
-      ? [parts.turnContext.routinePrompt ?? task.prompt]
-      : []),
-    ...historyToolResults(history),
-  ].reduce<string>(appendOutsideText, "");
+  if (taskPromptIsOutside(run, ownerStartedRun, task.prompt)) {
+    recordedHistory.push(parts.turnContext.routinePrompt ?? task.prompt);
+  }
+  const initialOutsideText = replayOutsideText(recordedHistory, newestHistoryResults(history));
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
   // so it gets no connector tools either.
   const tools =
@@ -962,14 +968,17 @@ export async function selectRunTools(
   const taskCatalogInstruction = tools.some((tool) => tool.name === "task_catalog")
     ? TASK_CATALOG_GUIDANCE
     : undefined;
-  const approvedEffects = await deps.prisma.externalEffect.findMany({
-    where: { runId, status: "approved" },
-    orderBy: APPROVED_EFFECT_REPLAY_ORDER,
-    select: { kind: true, request: true, idempotencyKey: true },
-  });
+  const approvedEffects = isFreshChat(hold)
+    ? []
+    : await deps.prisma.externalEffect.findMany({
+        where: { runId, status: "approved" },
+        orderBy: APPROVED_EFFECT_REPLAY_ORDER,
+        select: { kind: true, request: true, idempotencyKey: true },
+      });
   const approvedEffectReplays = createApprovedEffectReplayQueue(approvedEffects);
   return {
     teammates,
+    hasOtherGroups: otherGroups.length > 0,
     myChatsAllowed,
     strategicBuiltins,
     connectorTools,

@@ -431,6 +431,13 @@ describe("keyless HTTP web provider", () => {
     expect(page.text).toContain("Closing paragraph");
   });
 
+  it("decodes entities in the HTML strip fallback after removing tags", async () => {
+    const html = `<title>Q&amp;A</title>${"<div><span>row</span></div>".repeat(6_000)}<p>Tom&#39;s&nbsp;&lt;b&gt; costs &quot;&#163;5&quot; &amp;lt;</p>`;
+    const page = await extractReadableText(html, "https://example.test/");
+    expect(page.title).toBe("Q&A");
+    expect(page.text.split("\n").at(-1)).toMatch(/Tom's\s<b> costs "£5" &lt;$/);
+  });
+
   it("parses HTML search results with a cap", async () => {
     const html = Array.from({ length: 12 }, (_, i) => {
       return `<div class="result"><a class="result__a" href="https://example.test/${i}">T${i}</a><div class="result__snippet">S${i}</div></div>`;

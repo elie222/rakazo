@@ -5,6 +5,7 @@ import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { billingAccountForOrganization } from "@rakazo/db";
 import { withCheckoutLease } from "./checkout-lease.js";
+import { assertCreditAmountOffered } from "./credit-amounts.js";
 
 type Dependencies = {
   prisma: PrismaClient;
@@ -29,6 +30,7 @@ export async function changeMonthlyCreditAmount(
     if (!account) throw new ClientError("NOT_FOUND", "No billing account.");
     if (account.storePurchaseToken)
       throw new ClientError("CONFLICT", "Manage your subscription in the app store.");
+    await assertCreditAmountOffered(prisma, organizationId, amountCents);
 
     if (expectedAmountCents !== undefined) {
       // A provider change may have reached billing before its webhook reaches the app.

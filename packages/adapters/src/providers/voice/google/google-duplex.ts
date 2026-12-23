@@ -31,6 +31,8 @@ export function openGoogleDuplex(
   const captions = new Map<string, { speaker: "party" | "agent"; text: string }>();
   const calls = new Map<string, string>();
   const emit = request.onEvent;
+  // Text is only taken at creation, so earlier chat cannot wait for the caller to speak.
+  const input = [request.delegation?.context, request.initialHistory].filter(Boolean).join("\n\n");
   const flush = (id: string) => {
     const line = captions.get(id);
     captions.delete(id);
@@ -56,9 +58,7 @@ export function openGoogleDuplex(
           model: DUPLEX_MODEL,
           store: false,
           system_instruction: request.instructions,
-          ...(request.delegation?.context
-            ? { input: request.delegation.context, input_mode: "silent" }
-            : {}),
+          ...(input ? { input, input_mode: "silent" } : {}),
           tools: request.tools.map(({ name, description, parameters }) => ({
             type: "function",
             name,

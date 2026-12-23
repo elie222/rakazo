@@ -1,6 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ComputerBrowser, SpaceSetting } from "@rakazo/contracts";
+import { writeSaved } from "@rakazo/core/query";
 import { computerBrowserPicker } from "@rakazo/i18n/computer-usage";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -70,8 +71,10 @@ export default function SpaceSettings() {
   const change = useSave({
     target,
     // The answer is the Space's new list, kept even when nobody is left to see it.
-    save: async (input: { setting: SpaceSetting; enabled: boolean }, send) =>
-      setOverrides(await send("spaceSettings/setOverride", input)),
+    save: async (input: { setting: SpaceSetting; enabled: boolean }, send) => {
+      const saved = await send("spaceSettings/setOverride", input);
+      await writeSaved(queryClient, overridesRead.queryKey, () => saved);
+    },
     onSaved: (_saved, { setting, enabled }) => {
       if (enabled && setting !== "confirmations") open(setting);
     },

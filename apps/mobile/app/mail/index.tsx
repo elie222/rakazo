@@ -1,10 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
+import { botsForMailboxClaim, formatMailTimestamp, selectedMailbox } from "@rakazo/core";
 import { Stack, useIsFocused, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  BackHandler,
   FlatList,
   Pressable,
   RefreshControl,
@@ -23,7 +25,9 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
+import { afterReplySent } from "../../lib/mail/reply";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
@@ -31,20 +35,6 @@ import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { accountRpcQuery, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
-
-function formatMailTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const now = new Date();
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  if (sameDay) {
-    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  }
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
 
 export default function MailScreen() {
   useBackToSettings();
@@ -55,6 +45,7 @@ export default function MailScreen() {
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
+  const call = useContext(CallKeyboardContext);
 
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(null);
   const [folder, setFolder] = useState<MailFolderView>("inbox");
@@ -62,7 +53,8 @@ export default function MailScreen() {
     mailboxId: string;
     threadId: string;
   } | null>(null);
-  const [replyText, setReplyText] = useState("");
+  const [draft, setDraft] = useState({ text: "" });
+  const replyText = draft.text;
   const [refreshing, setRefreshing] = useState(false);
 
   const mailboxesRead = rpcQuery("mail/mailboxes");
@@ -81,26 +73,13 @@ export default function MailScreen() {
     enabled: noMailboxes,
     onForeground: false,
   });
-  const activeBots = useMemo(
-    () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
-    [botsQuery.data],
-  );
   const claimableBots = useMemo(
-    () =>
-      activeBots.filter(
-        (bot) =>
-          !bot.ownerId || (Boolean(meQuery.data?.userId) && bot.ownerId === meQuery.data?.userId),
-      ),
-    [activeBots, meQuery.data?.userId],
+    () => botsForMailboxClaim(botsQuery.data ?? [], meQuery.data?.userId),
+    [botsQuery.data, meQuery.data?.userId],
   );
   const emailDomain = emailAddressesQuery.data?.domain ?? null;
-
-  const activeMailboxId = useMemo(() => {
-    if (selectedMailboxId && mailboxes.some((m) => m.id === selectedMailboxId)) {
-      return selectedMailboxId;
-    }
-    return mailboxes[0]?.id ?? null;
-  }, [mailboxes, selectedMailboxId]);
+  const activeMailbox = selectedMailbox(mailboxes, selectedMailboxId);
+  const activeMailboxId = activeMailbox?.id ?? null;
 
   const threadsRead = rpcQuery("mail/threads", {
     ...(activeMailboxId ? { mailboxId: activeMailboxId } : {}),
@@ -117,7 +96,7 @@ export default function MailScreen() {
   });
 
   useEffect(() => {
-    setReplyText("");
+    setDraft({ text: "" });
   }, [selectedThread?.mailboxId, selectedThread?.threadId]);
 
   useSpaceChanges(
@@ -155,7 +134,7 @@ export default function MailScreen() {
       await send("mail/send", input);
     },
     stale: [threadsRead.queryKey, threadDetailRead.queryKey],
-    onSaved: () => setReplyText(""),
+    onSaved: () => setDraft((current) => afterReplySent(current, draft)),
     onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Could not send reply`)),
   });
 
@@ -168,8 +147,18 @@ export default function MailScreen() {
 
   const closeThread = useCallback(() => {
     setSelectedThread(null);
-    setReplyText("");
+    setDraft({ text: "" });
   }, []);
+
+  // Back leaves the open conversation for the list instead of leaving Mail.
+  useEffect(() => {
+    if (!selectedThread || !focused) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      closeThread();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [selectedThread, focused, closeThread]);
 
   const detail = selectedThread ? threadDetailQuery.data : undefined;
   const latest = detail?.messages.at(-1);
@@ -240,6 +229,7 @@ export default function MailScreen() {
     <Stack.Screen
       options={{
         headerBackVisible: false,
+        gestureEnabled: false,
         ...(iosAtLeast(26)
           ? {
               unstable_headerLeftItems: () => [
@@ -267,6 +257,7 @@ export default function MailScreen() {
     <Stack.Screen
       options={{
         headerBackVisible: true,
+        gestureEnabled: true,
         headerLeft: undefined,
         ...(iosAtLeast(26) ? { unstable_headerLeftItems: undefined } : {}),
       }}
@@ -287,7 +278,7 @@ export default function MailScreen() {
   }
 
   function openThread(item: MailThreadSummaryDto) {
-    setReplyText("");
+    setDraft({ text: "" });
     setSelectedThread({ mailboxId: item.mailboxId, threadId: item.id });
     if (item.unread) {
       setThreadState.run({
@@ -370,7 +361,7 @@ export default function MailScreen() {
     const replyTo = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
 
     return (
-      <KeyboardAvoidingView behavior="padding" style={[styles.screen, sideInsets]}>
+      <KeyboardAvoidingView behavior="padding" enabled={!call} style={[styles.screen, sideInsets]}>
         {readerHeaderBack}
         {threadDetailQuery.isPending && !detail ? (
           <View style={styles.center}>
@@ -396,7 +387,9 @@ export default function MailScreen() {
                     <Text style={styles.senderName} numberOfLines={1}>
                       {message.fromName || message.fromAddress}
                     </Text>
-                    <Text style={styles.timestamp}>{formatMailTime(message.receivedAt)}</Text>
+                    <Text style={styles.timestamp}>
+                      {formatMailTimestamp(message.receivedAt, "compact")}
+                    </Text>
                   </View>
                   <Text style={styles.recipients} numberOfLines={1}>
                     {`${t`To:`} ${message.to.join(", ")}`}
@@ -411,7 +404,7 @@ export default function MailScreen() {
                 <TextInput
                   style={styles.replyInput}
                   value={replyText}
-                  onChangeText={setReplyText}
+                  onChangeText={(text) => setDraft({ text })}
                   placeholder={t`Reply to ${replyTo}…`}
                   multiline
                 />
@@ -477,7 +470,9 @@ export default function MailScreen() {
                     {item.fromName || item.fromAddress}
                   </Text>
                 </View>
-                <Text style={styles.timestamp}>{formatMailTime(item.lastMessageAt)}</Text>
+                <Text style={styles.timestamp}>
+                  {formatMailTimestamp(item.lastMessageAt, "compact")}
+                </Text>
               </View>
               <Text
                 style={[styles.subjectLine, item.unread && styles.unreadText]}

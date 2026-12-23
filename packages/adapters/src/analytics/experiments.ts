@@ -56,6 +56,9 @@ const trialModelPickerEvents = new Set<AnalyticsEvent["name"]>([
   "model_connect_page_opened",
   "model_connect_ended",
   "model_connect_failed",
+  "starter_credits_recovery_shown",
+  "starter_credits_recovery_clicked",
+  "starter_credits_recovery_succeeded",
 ]);
 
 // Judged on a routine made in the first days and on whether people come back to message.
@@ -71,20 +74,15 @@ export function addExperimentTags(
   experiments: Experiments,
 ): ProductAnalytics | undefined {
   const walkthrough = experiments.running("onboarding-walkthrough");
-  const replyMode = experiments.running("first-bot-reply-mode");
   const trialModelPicker = experiments.running("trial-model-picker");
   const routineOffer = experiments.running("first-routine-offer");
-  if (!analytics || (!walkthrough && !replyMode && !trialModelPicker && !routineOffer))
-    return analytics;
+  if (!analytics || (!walkthrough && !trialModelPicker && !routineOffer)) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
       let extra: Record<string, string> | undefined;
       if (walkthrough && walkthroughEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("onboarding-walkthrough", userId) };
-      }
-      if (replyMode && (event.name === "account_created" || event.name === "message_sent")) {
-        extra = { ...extra, ...experiments.tags("first-bot-reply-mode", userId) };
       }
       if (trialModelPicker && trialModelPickerEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("trial-model-picker", userId) };

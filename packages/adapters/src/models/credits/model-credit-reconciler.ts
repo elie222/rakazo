@@ -1,4 +1,4 @@
-import type { AgentUsage, ModelUsageLookup } from "@rakazo/adapter-kit";
+import type { AgentUsage, ModelUsageLookup, ProductAnalytics } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import {
   expireModelCredits,
@@ -11,8 +11,9 @@ import {
   recordModelCreditReceipt,
   recordUsage,
   runAsSystem,
+  trackStarterCreditRecovery,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { ModelCreditOffering } from "../../model-credits/offerings.js";
 import { offeringUsage } from "../../model-credits/offerings.js";
@@ -185,6 +186,7 @@ const AUDIT_CHECKPOINT = Prisma.sql`(LOCALTIMESTAMP - interval '1 hour')::timest
 /** Bounded, leased recovery: provider cost first, then counted tokens, never more than held. */
 export function createModelCreditReconciler(deps: {
   prisma: PrismaClient;
+  analytics?: ProductAnalytics;
   lookup?: ModelUsageLookup;
   lookupForOffering?: (offering: ModelCreditOffering) => Promise<ModelUsageLookup | undefined>;
   now?: () => Date;
@@ -343,6 +345,15 @@ export function createModelCreditReconciler(deps: {
                 },
                 true,
               );
+              if (deps.analytics && call.runId && usage.costUsd > 0) {
+                await bestEffort(
+                  "measure a late starter credit settlement",
+                  trackStarterCreditRecovery(prisma, deps.analytics, call.userId, {
+                    step: "succeeded",
+                    runId: call.runId,
+                  }),
+                );
+              }
               complete = hasFinalModelCost(usage);
               if (!complete) reason = "cost is not final";
             } else if (usage && reason === "usage unavailable") {

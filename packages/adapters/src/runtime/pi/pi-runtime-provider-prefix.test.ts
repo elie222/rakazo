@@ -285,13 +285,15 @@ describe("Pi outgoing provider prefixes", () => {
       ["Memory: initial", "Scratchpad: initial"],
       ["Memory: updated", "Scratchpad: initial"],
       ["Memory: updated", "Scratchpad: updated"],
+      [undefined, undefined, "Ticket: open"],
+      [undefined, undefined, "Ticket: closed"],
     ] as const;
-    const prompt = (memory?: string, scratchpad?: string) => {
-      const data = currentTurnDataPrompt(memory, scratchpad);
+    const prompt = (memory?: string, scratchpad?: string, tickets?: string) => {
+      const data = currentTurnDataPrompt(memory, scratchpad, tickets);
       return data ? `Continue.\n\n${data}` : "Continue.";
     };
     try {
-      for (const [index, [memory, scratchpad]] of turnData.entries()) {
+      for (const [index, [memory, scratchpad, tickets]] of turnData.entries()) {
         const tools = ["fixture read", "fixture.read", "fixture_read"].map((name) =>
           tool(name, index === 1),
         );
@@ -301,7 +303,7 @@ describe("Pi outgoing provider prefixes", () => {
             botId: "bot-fixture",
             threadId: "thread-fixture",
             runId: `run-fixture-${index}`,
-            prompt: prompt(memory, scratchpad),
+            prompt: prompt(memory, scratchpad, tickets),
             instructions: userTurnInstructions({
               botInstructions: "Stable guidance.\nStable constraints.",
               computerInstruction: "Stable computer tools.",
@@ -357,6 +359,7 @@ describe("Pi outgoing provider prefixes", () => {
           ),
         ).toBe(true);
       }
+      expect(requests.at(-1)?.messages.at(-1)?.content).toContain("Ticket: closed");
       const first = requests[0]!.messages.slice(0, -1);
       expect(first.slice(1)).toEqual(history);
       expect(first[0]?.content).toContain(

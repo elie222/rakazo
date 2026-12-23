@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AdapterContext } from "@rakazo/adapter-kit";
+import type { AdapterContext, AgentRunRequest } from "@rakazo/adapter-kit";
 import {
   InMemoryRealtimeFanout,
   RUN_DRAIN_MS,
@@ -78,7 +78,7 @@ describePostgres("an API a deploy replaces, and the chat turns it is running (Po
   });
 
   /** An API process as production composes one; each model call is held until the test ends it. */
-  async function startApi() {
+  async function startApi(writeFile = false) {
     const turns: Turn[] = [];
     const runtime = {
       describe: () => ({
@@ -86,7 +86,13 @@ describePostgres("an API a deploy replaces, and the chat turns it is running (Po
         capabilities: { streaming: true, compaction: false, tools: true, scripted: false },
       }),
       abort: async () => undefined,
-      async *run(_request: unknown, context: AdapterContext) {
+      async *run(request: AgentRunRequest, context: AdapterContext) {
+        if (writeFile)
+          await request.executeTool!(
+            "write_file",
+            { path: "notes.txt", content: "saved" },
+            "write",
+          );
         const turn = { runId: context.runId!, signal: context.signal, finish: deferred() };
         turns.push(turn);
         const aborted = deferred();
@@ -233,6 +239,44 @@ describePostgres("an API a deploy replaces, and the chat turns it is running (Po
     connections.resolve();
     await stop;
   });
+
+  it.each([false, true])(
+    "lets a final save outlive the turn deadline unless forced (force=%s)",
+    async (force) => {
+      const leaving = await startApi(true);
+      const sandbox = leaving.handles.sandbox;
+      const original = sandbox.exportWorkspace!.bind(sandbox);
+      const entered = deferred<AbortSignal>();
+      const release = deferred();
+      vi.spyOn(sandbox, "exportWorkspace").mockImplementationOnce(
+        async function* (computer, context, limits) {
+          entered.resolve(context.signal);
+          await release.promise;
+          context.signal.throwIfAborted();
+          yield* original(computer, context, limits);
+        },
+      );
+      const { run, turn } = await turnInFlight(leaving);
+      turn.finish.resolve();
+      const saving = await entered.promise;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const stop = leaving.handles.stop({ letRunsFinish: true });
+      try {
+        vi.advanceTimersByTime(RUN_DRAIN_MS);
+        expect(saving.aborted).toBe(false);
+        if (force) {
+          void leaving.handles.stop();
+          expect(saving.aborted).toBe(true);
+        }
+      } finally {
+        vi.useRealTimers();
+        release.resolve();
+        await stop;
+      }
+      expect((await runRow(run.id)).status).toBe(force ? "queued" : "completed");
+      expect(await repliesOf(run.id)).toBe(force ? 0 : 1);
+    },
+  );
 
   it("hands a turn still running at the drain limit back for another process to resume", async () => {
     const leaving = await startApi();

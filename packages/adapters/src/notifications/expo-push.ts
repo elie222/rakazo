@@ -62,6 +62,7 @@ export function expoPushData(
     deliveryId,
     ...(spaceId ? { spaceId } : {}),
     ...(message.groupId ? { groupId: message.groupId } : {}),
+    ...(message.attention === false ? { attention: false } : {}),
   };
 }
 
@@ -346,7 +347,7 @@ export class ExpoPushProvider implements NotificationProvider {
    * device took the push, so a retry never repeats it on a device that already has it.
    */
   async deliver(message: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
-    const urgent = chatAlertNeedsAttention(message.kind);
+    const urgent = chatAlertNeedsAttention(message.kind) && message.attention !== false;
     const sound =
       urgent &&
       (await bestEffort(

@@ -9,13 +9,14 @@ import type { RunRecords } from "./run-assembly-records.js";
 async function verbatimMcpServersForRun(
   prisma: ExecutorDeps["prisma"],
   scope: { botId: string; spaceId: string; userId: string },
+  policy: RunRecords["policy"],
 ) {
   if (!prisma.mcpServer?.findMany) return undefined;
   const servers = await prisma.mcpServer.findMany({
     where: {
       verbatimResults: true,
       AND: [
-        await usableMcpServerIn(prisma, scope),
+        await usableMcpServerIn(prisma, scope, policy),
         { OR: [{ allBots: true }, { assignments: { some: { botId: scope.botId } } }] },
       ],
     },
@@ -33,13 +34,20 @@ export async function loadModelFallbacks(
   const { bot } = parts.records;
   const { backups, runModelId, runModelProvider } = parts.model;
   const { mainRunModel } = parts.capabilities;
-  const verbatimMcpServers = await verbatimMcpServersForRun(deps.prisma, {
-    botId: bot.id,
-    spaceId: run.spaceId,
-    userId: run.userId,
-  });
+  const [verbatimMcpServers, candidates] = await Promise.all([
+    verbatimMcpServersForRun(
+      deps.prisma,
+      {
+        botId: bot.id,
+        spaceId: run.spaceId,
+        userId: run.userId,
+      },
+      parts.records.policy,
+    ),
+    backups.load(),
+  ]);
   // The running model is not its own backup, unless another account serves it.
-  const fallbackModels = (await backups.load()).filter(
+  const fallbackModels = candidates.filter(
     (candidate) =>
       !backups.unavailable.has(candidate) &&
       (candidate.provider !== runModelProvider ||

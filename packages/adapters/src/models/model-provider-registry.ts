@@ -52,6 +52,7 @@ import { OpenRouterUsageLookup } from "./endpoints/openrouter-usage.js";
  * without an entry is used exactly as the registry describes it.
  */
 export interface ModelProviderDefinition {
+  inlineMedia?: (modelId: string, api: string) => readonly string[] | undefined;
   preserveModelOrder?: true;
   /** Kept where the registry renamed a provider, so existing names stay. */
   displayName?: string;
@@ -62,6 +63,8 @@ export interface ModelProviderDefinition {
   recommendedModel?: string;
   /** A small, cheap model that checks actions in Auto when nobody chose an approval model. */
   reviewModel?: string;
+  /** How the provider's keys start, shown in an empty key field. */
+  keyPlaceholder?: string;
   /** What a new subscription sign-in runs, where the plan covers a stronger model than a key. */
   subscriptionModel?: { id: string; thinkingLevel: ThinkingLevel };
   /** Bundled or live-listed ids the provider refuses agent runs for every new account. */
@@ -105,6 +108,10 @@ export interface ModelProviderDefinition {
     billing: string;
     /** A setting the account must turn on first, or the provider refuses the sign-in. */
     setup?: ModelCatalogEntry["signInSetup"];
+    /** Fixed lifetime of a subscription sign-in before the user must sign in again. */
+    lifetimeMs?: number;
+    /** How far ahead of expiry to warn the user and offer to sign in again. */
+    warnBeforeMs?: number;
   };
   /** Trustworthy provider-reported subscription allowance reader for OAuth connections. */
   planLimits?: PlanLimitsProvider;
@@ -191,6 +198,10 @@ export const modelProviders = {
     },
   },
   openai: {
+    inlineMedia: (id, api) =>
+      api === "openai-responses" && id === "gpt-6.3-astra"
+        ? ["audio/mpeg", "audio/wav"]
+        : undefined,
     recommendedModel: "gpt-6-luna",
     reviewModel: "gpt-6-luna",
     media: {
@@ -228,20 +239,42 @@ export const modelProviders = {
   anthropic: {
     recommendedModel: "claude-haiku-5-5",
     reviewModel: "claude-haiku-5-5",
-    subscriptionModel: { id: "claude-opus-5-5", thinkingLevel: "low" },
+    subscriptionModel: { id: "claude-opus-5-6", thinkingLevel: "low" },
     subscriptionName: subscriptionNames.anthropic.message,
     subscriptionNameId: subscriptionNames.anthropic.id,
-    deployment: { keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5-5" },
+    deployment: { keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5-6" },
     signIn: {
       mode: "auth-url",
       loginLabel: "Sign in with Claude",
       hint: "Claude Pro/Max / key",
       // Button + "Or paste an API key" already explain the choices; no extra paragraph.
       billing: "",
+      // Claude subscription sign-ins expire after ~4 weeks regardless of use.
+      lifetimeMs: 28 * 24 * 60 * 60 * 1000,
+      warnBeforeMs: 4 * 24 * 60 * 60 * 1000,
     },
     planLimits: claudePlanLimitsProvider,
   },
   google: {
+    inlineMedia: (id, api) =>
+      api === "google-generative-ai" &&
+      [
+        "gemini-helium",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-pro-preview",
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
+      ].includes(id)
+        ? ["audio/mpeg", "audio/wav", "audio/ogg", "video/mp4", "video/quicktime", "video/3gpp"]
+        : undefined,
     recommendedModel: "gemini-4-hydrogen",
     // "No longer available to new users" (the 2.5 family).
     unservedModels: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
@@ -276,7 +309,7 @@ export const modelProviders = {
   "opencode-go": { recommendedModel: "claude-haiku-5-5" },
   huggingface: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
   baseten: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
-  nvidia: { recommendedModel: "minimaxai/minimax-m3.1-flash" },
+  nvidia: { recommendedModel: "nvidia/nemotron-3.5-lightning-30b-a3b" },
   "qwen-token-plan": { recommendedModel: "deepseek-v4.1-flash" },
   "qwen-token-plan-cn": { recommendedModel: "deepseek-v4.1-flash" },
   "qwen-token-plan-individual": { recommendedModel: "deepseek-v4.1-flash" },
@@ -309,6 +342,7 @@ export const modelProviders = {
   [DIGITALOCEAN_MODEL_PROVIDER_ID]: {
     recommendedModel: "kimi-k2.6",
     reviewModel: "glm-5.3-flash",
+    keyPlaceholder: "dop_v1_…",
     keyCheck: {
       url: "https://inference.do-ai.run/v1/models",
       headers: bearer,

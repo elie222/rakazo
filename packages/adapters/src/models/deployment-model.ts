@@ -128,7 +128,9 @@ export function adminDeploymentModel(
   if (
     !listPiCatalog().some(
       (entry) =>
-        entry.provider === provider && entry.id === modelId && eligibleDeploymentModel(entry),
+        entry.provider === provider &&
+        (provider === OPENAI_COMPATIBLE_PROVIDER_ID ||
+          (entry.id === modelId && eligibleDeploymentModel(entry))),
     )
   )
     return null;
@@ -148,31 +150,38 @@ export function matchingAdminDeploymentModel(
     : null;
 }
 
-export async function loadAdminDeploymentModelKey(
+export async function loadAdminDeploymentConnection(
   secretStore: Pick<SecretStore, "load">,
   cipher: string,
-): Promise<string> {
+): Promise<{ apiKey?: string; baseUrl?: string }> {
   const secret = parseModelSecret(
     await readModelCredential(secretStore, cipher, DEPLOYMENT_MODEL_RECORD, "deployment"),
   );
+  if (secret.kind === "openai_compatible")
+    return { baseUrl: secret.baseUrl, apiKey: secret.apiKey };
   if (secret.kind !== "api_key") throw new Error("Invalid deployment model credential");
-  return secret.key;
+  return { apiKey: secret.key };
 }
 
-/**
- * Providers an admin can connect for everyone with a key alone, and the models each runs. Ones
- * that need routing ids, a sign-in or an endpoint stay operator configuration.
- */
-export function deploymentModelProviders(): {
+type DeploymentProvider = {
   id: string;
   name: string;
+  customEndpoint?: boolean;
   models: { id: string; label: string }[];
-}[] {
-  const providers = new Map<
-    string,
-    { id: string; name: string; models: { id: string; label: string }[] }
-  >();
+};
+
+export function deploymentModelProviders(): DeploymentProvider[] {
+  const providers = new Map<string, DeploymentProvider>();
   for (const entry of listPiCatalog()) {
+    if (entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+      providers.set(entry.provider, {
+        id: entry.provider,
+        name: entry.providerName ?? entry.provider,
+        customEndpoint: true,
+        models: [],
+      });
+      continue;
+    }
     if (!eligibleDeploymentModel(entry)) continue;
     const provider = providers.get(entry.provider) ?? {
       id: entry.provider,

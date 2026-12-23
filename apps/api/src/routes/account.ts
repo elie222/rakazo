@@ -7,13 +7,11 @@ import {
   deviceWorkScope,
   effectiveModelRole,
   hasHostedModelCredits,
-  incomingCallThreadWhere,
   isAutoReviewCheckerConfigured,
   mainProviderReviewModel,
   meetingCalendarScope,
   nativeCalendarScope,
   PushSessionEndedError,
-  settleCallRequest,
   validateCreditOfferingChoice,
 } from "@rakazo/adapters";
 import type {
@@ -29,7 +27,6 @@ import {
   approvalModeFromPreference,
   approvalPreferenceFromMode,
   ClientError,
-  callRequestClientNonce,
   mergeDismissedChangelogIds,
   PRODUCT_CHANGELOG,
 } from "@rakazo/core";
@@ -73,7 +70,7 @@ import {
 } from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
-import { incomingCallStream } from "../calls/incoming-call-stream.js";
+import { declineIncomingCall, incomingCallStream } from "../calls/incoming-call-stream.js";
 import { selectVoice } from "../calls/select-voice.js";
 import {
   disconnectVoiceCredential,
@@ -123,7 +120,9 @@ function catalogKey(
 
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
-  const releaseFreshness = createReleaseFreshness({ revision: deps.env?.gitSha });
+  const releaseFreshness = createReleaseFreshness({
+    revision: deps.env?.releaseCheckEnabled ? deps.env.gitSha : undefined,
+  });
   const voiceCatalogCache = createVoiceCatalogCache();
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
@@ -234,6 +233,14 @@ export function accountRoutes(ctx: RouterContext) {
       startStorePurchase: authed.billing.startStorePurchase.handler(({ context }) =>
         requireBilling(deps).startStorePurchase(context.actor),
       ),
+      accountDeletion: authed.billing.accountDeletion.handler(async ({ context }) => ({
+        storeCancelRequired:
+          (await deps.billing?.deletionNeedsStoreCancel(context.actor.userId)) ?? false,
+      })),
+      abandonStorePurchase: authed.billing.abandonStorePurchase.handler(async ({ context }) => {
+        await requireBilling(deps).abandonStorePurchase(context.actor);
+        return { ok: true as const };
+      }),
       verifyStorePurchase: authed.billing.verifyStorePurchase.handler(
         async ({ context, input }) => {
           const billing = requireBilling(deps);
@@ -326,7 +333,8 @@ export function accountRoutes(ctx: RouterContext) {
             const [row] = await tx.$queryRaw<
               Array<{ labs: string[]; dismissedChangelogIds: string[] }>
             >`SELECT "labs", "dismissedChangelogIds" FROM "user" WHERE "id" = ${userId} FOR UPDATE`;
-            const nextLabs = updatingLabs ? computeNextLabs(row?.labs ?? []) : undefined;
+            const nextLabs =
+              includeBaseData && updatingLabs ? computeNextLabs(row?.labs ?? []) : undefined;
             const nextDismissed = dismissChangelogIds
               ? mergeDismissedChangelogIds(
                   row?.dismissedChangelogIds ?? [],
@@ -625,41 +633,14 @@ export function accountRoutes(ctx: RouterContext) {
         for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
           else if (next === "chat") yield { type: "roster" as const, chatOnly: true as const };
+          else if (next === "own") yield { type: "roster" as const, own: true };
           else if (typeof next === "string") yield { type: next };
           else if ("spaceChange" in next) yield { type: next.spaceChange };
           else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };
         }
       }),
       subscribeCalls: incomingCallStream(ctx),
-      declineIncomingCall: authed.notifications.declineIncomingCall.handler(
-        async ({ context, input }) => {
-          if (!deps.env?.phoneCallsEnabled) throw new ORPCError("NOT_FOUND");
-          // A locked device has only the call id, and may be viewing a different Space.
-          const settled = await runAsSystem(
-            "decline the signed-in call owner's incoming call",
-            async () => {
-              const message = await deps.prisma.message.findFirst({
-                where: {
-                  clientNonce: callRequestClientNonce(input.callId),
-                  role: "bot",
-                  thread: incomingCallThreadWhere(context.actor.userId),
-                },
-                select: { threadId: true },
-              });
-              if (!message) throw new ORPCError("NOT_FOUND");
-              return settleCallRequest(deps, {
-                threadId: message.threadId,
-                userId: context.actor.userId,
-                callId: input.callId,
-                from: ["ringing"],
-                status: "declined",
-              });
-            },
-          );
-          if (settled?.status !== "declined") throw new ORPCError("CONFLICT");
-          return { ok: true as const };
-        },
-      ),
+      declineIncomingCall: declineIncomingCall(ctx),
       registerCallPush: authed.notifications.registerCallPush.handler(
         async ({ context, input }) => {
           if (!context.sessionId) throw new ORPCError("UNAUTHORIZED");

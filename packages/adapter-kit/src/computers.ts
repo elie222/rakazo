@@ -29,6 +29,12 @@ export interface UnreferencedMachine {
 // biome-ignore lint/suspicious/noConfusingVoidType: providers that complete teardown return Promise<void>.
 export type SandboxStopResult = void | "paused";
 
+export type SandboxStopOptions = {
+  discardUnsaved?: boolean;
+  /** The workspace was not saved: a provider that removes stopped computers keeps this one. */
+  keepUnsaved?: boolean;
+};
+
 export type SandboxDestroyOptions = {
   discardUnsaved?: boolean;
   /** Keep the computer's reference if the provider refuses removal. */
@@ -57,6 +63,7 @@ export interface PortableFile {
  * for its next file.
  */
 export interface StreamedPortableFile {
+  size?: number;
   path: string;
   body: AsyncIterable<Uint8Array>;
   executable?: boolean;
@@ -117,7 +124,7 @@ export interface CommandRequest {
 export type ProcessEvent =
   | { type: "stdout"; data: string }
   | { type: "stderr"; data: string }
-  | { type: "exit"; code: number };
+  | { type: "exit"; code: number; stdoutTruncated?: boolean };
 
 export interface ScreenRequest {
   view: "stream" | "snapshot";
@@ -245,6 +252,8 @@ export interface SandboxKindCapabilities {
   /** The computer is the user's own machine, which costs nothing and owns its own lifetime. */
   runsOnUserMachine: boolean;
   screen: { width: number; height: number };
+  /** Export streams declare exact lengths and import accepts a packed home. */
+  streamedWorkspaceArchive?: boolean;
   /** Whether the computer works in the server's home directory itself rather than a copy. */
   serverHomeMount: "always" | "optional" | "never";
   /** Only the server writes a Team Computer's stored home, so the server may edit it directly. */
@@ -266,6 +275,9 @@ export interface SandboxKindCapabilities {
   /** The provider supports ephemeral dev sandboxes and reusable snapshot templates. */
   devSandboxes?: boolean;
 }
+
+/** Provider auto-sleep / archival timeout for idle dev sandboxes (15 minutes). */
+export const DEV_SANDBOX_IDLE_TTL_SECONDS = 15 * 60;
 
 /** Explicit provider account binding for a dev sandbox or template. */
 export interface DevSandboxConnection {

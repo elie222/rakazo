@@ -132,7 +132,10 @@ export default function RoutineDetail() {
           botName={botName ?? ""}
           routine={routine}
           template={template}
-          onCancel={() => setEditing(false)}
+          onCancel={() => {
+            if (creating) router.back();
+            else setEditing(false);
+          }}
           onSaved={(saved) => {
             if (creating) router.setParams({ routineId: saved.id });
             setEditing(false);
@@ -555,18 +558,14 @@ function RoutineEditor({
           ),
           ...(iosAtLeast(26)
             ? {
-                ...(base
-                  ? {
-                      unstable_headerLeftItems: () => [
-                        {
-                          type: "button" as const,
-                          label: t`Cancel`,
-                          icon: { type: "sfSymbol" as const, name: "xmark" },
-                          onPress: onCancel,
-                        },
-                      ],
-                    }
-                  : {}),
+                unstable_headerLeftItems: () => [
+                  {
+                    type: "button" as const,
+                    label: t`Cancel`,
+                    icon: { type: "sfSymbol" as const, name: "xmark" },
+                    onPress: onCancel,
+                  },
+                ],
                 unstable_headerRightItems: () => [
                   {
                     type: "button" as const,

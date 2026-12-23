@@ -1,7 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useAppConnectAccount } from "@rakazo/chat-ui/hooks";
+import { mcpApprovalSetup, useAppConnectAccount } from "@rakazo/chat-ui/hooks";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { BotAvatarSet, McpServer, MessageBlock } from "@rakazo/contracts";
+import type { ChildBotBlock } from "@rakazo/core";
 import {
   appConnectedInput,
   appConnectRequest,
@@ -15,10 +16,19 @@ import {
   waitForDeviceFlow,
   waitForSignIn,
 } from "@rakazo/core";
-import { Button, Dialog, DialogClose, DialogContent, DialogTitle, Input } from "@rakazo/ui-web";
+import {
+  BotAvatar,
+  Button,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  Input,
+  resolvePersonaColorDef,
+} from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { UserRound, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
 import { ErrorNotice } from "../../../components/ErrorNotice";
@@ -184,7 +194,7 @@ function ConnectionCard({
       role="group"
       data-testid={testId}
       aria-label={t`${name} connection`}
-      className="w-full min-w-0 max-w-[440px] px-4 py-3.5"
+      className="w-[440px] min-w-0 max-w-full px-4 py-3.5"
     >
       <div className="flex items-center gap-3.5">
         <AppLogo name={name} logo={logo} site={site} />
@@ -694,7 +704,10 @@ export function McpApprovalCard({
   const state =
     savedStatus === "connected" || savedStatus === "dismissed" ? savedStatus : localStatus;
 
-  async function authorize() {
+  const [setup, setSetup] = useState<McpServer | null>(null);
+  const card = botId && threadId && messageId ? { botId, threadId, messageId } : undefined;
+
+  async function authorize(signedIn = false) {
     if (!botId || busy) {
       if (!botId) setError(errorDetails(t`This server cannot be assigned without a bot.`));
       return;
@@ -703,17 +716,20 @@ export function McpApprovalCard({
     setLocalStatus("connecting");
     setError(null);
     try {
-      if (needsOAuth) {
-        const result = await connectMcpOauth(
-          serverId,
-          spaceId,
-          threadId && messageId ? { botId, threadId, messageId } : undefined,
-        );
-        if (result === "cancelled") {
+      if (needsOAuth && !signedIn) {
+        try {
+          const result = await connectMcpOauth(serverId, spaceId, card);
+          if (result === "cancelled") {
+            setLocalStatus("pending");
+            return;
+          }
+        } catch (err) {
+          setSetup(await mcpApprovalSetup(err, block, () => client.mcp.servers.list()));
           setLocalStatus("pending");
           return;
         }
       }
+      setSetup(null);
       await client.mcp.assignments.approve({ botId, serverId, threadId, messageId });
       setLocalStatus("connected");
     } catch (err) {
@@ -755,7 +771,7 @@ export function McpApprovalCard({
       action={
         state === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : state === "dismissed" ? null : (
+        ) : state === "dismissed" || setup ? null : (
           <div className="flex shrink-0 flex-col items-center gap-1">
             <Button disabled={busy} onClick={() => void authorize()}>
               {busy ? t`Waiting…` : t`Connect`}
@@ -767,6 +783,16 @@ export function McpApprovalCard({
         )
       }
     >
+      {state === "pending" && setup ? (
+        <Suspense fallback={null}>
+          <LazyMcpOAuthClientSetup
+            server={setup}
+            card={card}
+            onSaved={() => authorize(true)}
+            onCancel={() => setSetup(null)}
+          />
+        </Suspense>
+      ) : null}
       {error ? (
         <div className="mt-2">
           <ErrorNotice error={error} />
@@ -890,5 +916,50 @@ export function ArtifactImage({
         />
       ) : null}
     </div>
+  );
+}
+
+/** A bot named inline in its color. A deleted, archived, or missing bot keeps only its name. */
+export function BotMention({
+  block,
+  color,
+  avatarSet,
+  onOpenBot,
+}: {
+  block: ChildBotBlock;
+  color: string | undefined;
+  avatarSet?: BotAvatarSet;
+  onOpenBot: (botId: string) => void;
+}) {
+  const live = block.status === "created" && color;
+  const name = (
+    <span
+      dir="auto"
+      className="font-medium"
+      style={live ? { color: resolvePersonaColorDef(block.botId, color).hex } : undefined}
+    >
+      {block.name}
+    </span>
+  );
+  if (!live) {
+    return (
+      <span data-testid="bot-mention" className="inline-flex items-baseline gap-1.5">
+        <UserRound className="size-4 self-center text-muted-foreground" aria-hidden="true" />
+        {name}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-testid="bot-mention"
+      onClick={() => onOpenBot(block.botId)}
+      className="-mx-1 inline-flex items-baseline gap-1.5 rounded-md px-1 transition-colors hover:bg-accent"
+    >
+      <span className="self-center">
+        <BotAvatar avatarSet={avatarSet} color={color} identity={block.botId} size={18} />
+      </span>
+      {name}
+    </button>
   );
 }

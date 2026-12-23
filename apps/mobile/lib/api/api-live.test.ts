@@ -73,6 +73,18 @@ describe("mobile thread subscription", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("stops delivering buffered thread events when the subscriber aborts", async () => {
+    const controller = new AbortController();
+    const frame = (seq: number) =>
+      `data: {"json":{"type":"thread.message.created","seq":${seq}}}\n\n`;
+    vi.stubGlobal("fetch", async () => new Response(frame(1) + frame(2)));
+    const onEvent = vi.fn(() => controller.abort());
+
+    await subscribeThread({ botId: "bot-1" }, 0, onEvent, controller.signal);
+
+    expect(onEvent).toHaveBeenCalledOnce();
+  });
+
   it("parses fragmented SSE frames and ignores malformed data and completion markers", async () => {
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({

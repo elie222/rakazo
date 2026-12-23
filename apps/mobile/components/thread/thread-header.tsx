@@ -36,6 +36,7 @@ export function useThreadHeader({
   canManageAccess,
   composingBots,
   onCleared,
+  pinnedPages,
   onShowPins,
   onShowCart,
   cartCount,
@@ -56,6 +57,7 @@ export function useThreadHeader({
   composingBots: string;
   /** Runs once the server has cleared the conversation, from the bot's profile. */
   onCleared: () => void;
+  pinnedPages?: readonly { id: string; title: string }[];
   onShowPins?: () => void;
   onShowCart?: () => void;
   cartCount?: number;
@@ -152,6 +154,12 @@ export function useThreadHeader({
       headerTitleAlign: "center" as const,
       ...threadEdgeOptions(),
       ...threadHeaderRight({
+        pinnedPages: pinnedPages?.map((page) => ({
+          id: `page-${page.id}`,
+          text: page.title,
+          icon: "pin",
+          onPress: () => router.push({ pathname: "/page", params: { pageId: page.id } }),
+        })),
         inGroup,
         readOnly,
         color: foreground,
@@ -187,6 +195,7 @@ export function useThreadHeader({
       canInvite,
       botId,
       threadId,
+      pinnedPages,
       hasPins,
       hasCart,
       cartCount,

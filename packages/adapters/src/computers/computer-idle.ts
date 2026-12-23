@@ -11,6 +11,7 @@ import {
   SandboxDiskTooLargeError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
+  SandboxSnapshotPendingError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
@@ -27,25 +28,31 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
-import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
-import { activeLimitReached, idleState, sandboxIdleMs } from "./computer-idle-policy.js";
+import {
+  liveComputerExecutionLeases,
+  noBlockingExecutionLease,
+  suspensionWindow,
+} from "./computer-execution-lease.js";
+import {
+  activeLimitReached,
+  idleState,
+  loadComputer,
+  sandboxIdleMs,
+} from "./computer-idle-policy.js";
 import {
   ABANDONED_SUSPEND_CLAIM_MS,
   computerIdleSleepEnabled,
   scheduleComputerSleep,
   scheduleHoldRenewal,
 } from "./computer-idle-schedule.js";
-import {
-  EXECUTION_LEASE_MS,
-  rollbackSuspension,
-  screenLeaseIdForRun,
-  toComputerRef,
-} from "./computer-lifecycle.js";
-import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
+import { rollbackSuspension, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
+import { announceUnsavedHome, postComputerNote, reportStuckComputer } from "./computer-notes.js";
+import { needsOriginalDisk } from "./computer-recovery.js";
 import { announceComputerStatus } from "./computer-status-events.js";
-import { checkpointComputerWorkspace } from "./computer-workspace.js";
+import { checkpointComputerWorkspace, sleepDeferReason } from "./computer-workspace.js";
+import { LINUX_BACKGROUND_HOLDERS } from "./linux-background-holders.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import {
   isSandboxDamagedError,
@@ -58,7 +65,6 @@ import {
   expireComputerControl,
   hasActiveComputerControl,
 } from "./screens/computer-control.js";
-import { BrowserStillRunningError } from "./screens/computer-screens.js";
 
 export {
   computerMaxActiveMs,
@@ -74,6 +80,7 @@ export {
   scheduleComputerSleep,
   scheduleHoldRenewal,
 } from "./computer-idle-schedule.js";
+export { sleepDeferReason } from "./computer-workspace.js";
 
 /**
  * Routine-triggered wakes have no human in chat about to send a follow-up, so suspend them
@@ -107,69 +114,6 @@ export const BACKGROUND_WORK_LAUNCH = [
   'exec 9>"$marker" || exit 1',
   "set +o noclobber",
   'exec bash -lc "$4"',
-].join("\n");
-
-// Unobservable proc entries are skipped; unexpected errors invalidate the whole scan.
-// --sweep removes only unheld markers after a successful scan, before returning holders.
-const LINUX_BACKGROUND_HOLDERS = [
-  "linux_background_holders() {",
-  '  python3 -I - "$prefix" "$@" <<\'PY\'',
-  "import errno",
-  "import os",
-  "import sys",
-  "",
-  "prefix = sys.argv[1]",
-  "unobservable = {errno.ENOENT, errno.ESRCH, errno.EACCES, errno.EPERM}",
-  "holders = set()",
-  "held_markers = set()",
-  "",
-  "def inspect(pid):",
-  "    try:",
-  '        with os.scandir("/proc/" + pid + "/fd") as entries:',
-  "            for entry in entries:",
-  "                if not entry.name.isascii() or not entry.name.isdigit():",
-  "                    continue",
-  "                try:",
-  "                    target = os.readlink(entry.path)",
-  "                except OSError as error:",
-  "                    if error.errno in unobservable:",
-  "                        continue",
-  "                    raise",
-  "                if target.startswith(prefix):",
-  "                    holders.add(int(pid))",
-  "                    held_markers.add(target)",
-  "    except OSError as error:",
-  "        if error.errno not in unobservable:",
-  "            raise",
-  "",
-  "try:",
-  '    if not os.access("/proc", os.R_OK | os.X_OK):',
-  "        sys.exit(2)",
-  '    if len(sys.argv) > 2 and sys.argv[2] != "--sweep":',
-  "        pid = sys.argv[2]",
-  "        if not pid.isascii() or not pid.isdigit() or int(pid) <= 0:",
-  "            sys.exit(2)",
-  "        inspect(pid)",
-  "    else:",
-  '        with os.scandir("/proc") as entries:',
-  "            for entry in entries:",
-  "                if entry.name.isascii() and entry.name.isdigit() and int(entry.name) > 0:",
-  "                    inspect(entry.name)",
-  "except OSError:",
-  "    sys.exit(2)",
-  "",
-  'if len(sys.argv) > 2 and sys.argv[2] == "--sweep":',
-  "    for marker in sys.argv[3:]:",
-  "        if marker not in held_markers:",
-  "            try:",
-  "                os.unlink(marker)",
-  "            except OSError:",
-  "                pass",
-  "",
-  "for pid in sorted(holders):",
-  "    print(pid)",
-  "PY",
-  "}",
 ].join("\n");
 
 /** Terminate background shell wrappers for one cancelled run. Browser teardown stays screen-scoped. */
@@ -417,9 +361,11 @@ export async function sleepComputerIfIdle(
     events: ThreadEvents;
   },
   computerId: string,
-  renewHold = false,
+  mode: "idle" | "renew" | "shutdown" = "idle",
 ): Promise<void> {
-  if (!renewHold && !computerIdleSleepEnabled()) return;
+  const renewHold = mode === "renew";
+  const shuttingDown = mode === "shutdown";
+  if (mode === "idle" && !computerIdleSleepEnabled()) return;
   let computer = await loadComputer(deps.prisma, computerId);
   if (!computer?.providerRef || !mayNeedSleep(computer)) return;
   // Native computers have no provisioned runtime to suspend; Electron owns their lifetime.
@@ -468,21 +414,24 @@ export async function sleepComputerIfIdle(
   // Executing leases and coding agents may outlive the passive viewer cap.
   const activeControl = hasActiveComputerControl(computer);
   const holder = computer;
-  const allowanceUsed = renewHold || (await sandboxAllowanceUsedUp(deps, computer));
+  const allowanceUsed =
+    !shuttingDown && (renewHold || (await sandboxAllowanceUsedUp(deps, computer)));
   const limitReached =
-    allowanceUsed || activeLimitReached(deps.sandbox, ref, computer.runningSince);
+    !shuttingDown &&
+    (allowanceUsed || activeLimitReached(deps.sandbox, ref, computer.runningSince));
+  const ignoreHolds = allowanceUsed || shuttingDown;
   const runHold = async (): Promise<SleepHold | undefined> => {
-    if (allowanceUsed) return;
+    if (ignoreHolds) return;
     const run = await findComputerHoldingRun(deps.prisma, holder, activeControl && !limitReached);
     if (run) return run.status === "waiting_takeover" ? "takeover" : "computer_run";
   };
-  const policy = idleState(deps.sandbox, ref, computer, allowanceUsed, activeControl);
+  const policy = idleState(deps.sandbox, ref, computer, ignoreHolds, activeControl);
   const backgroundWorkCap = policy.phase === "inspect" ? policy.until : undefined;
   const backgroundWorkLimited =
     policy.phase === "restricted" ||
     (backgroundWorkCap != null && Date.now() >= backgroundWorkCap.getTime());
   const backgroundHold = async (): Promise<SleepHold | undefined> => {
-    if (allowanceUsed) return;
+    if (ignoreHolds) return;
     if (!backgroundWorkLimited) {
       const work = await inspectBackgroundWork(deps.sandbox, ref, ctx, computerId);
       if (work !== "idle") return work === "active" ? "background_work" : "background_work_unknown";
@@ -490,7 +439,7 @@ export async function sleepComputerIfIdle(
     if (await activeCodingAgent(deps.sandbox, ref, ctx, sandboxIdleMs())) return "coding_agent";
   };
   const graceEndsAt = () =>
-    allowanceUsed || activeControl || deps.sandbox.billsWhileRunning?.(ref) === true
+    ignoreHolds || activeControl || deps.sandbox.billsWhileRunning?.(ref) === true
       ? Promise.resolve(null)
       : takeoverGraceEndsAt(deps.prisma, holder);
   const logHold = (reason: SleepHold, phase: "before_checkpoint" | "after_checkpoint") => {
@@ -541,9 +490,12 @@ export async function sleepComputerIfIdle(
       maintenanceId: null,
       providerRef: computer.providerRef,
       updatedAt: computer.updatedAt,
-      executionLeases: await noBlockingExecutionLease(deps.prisma, computerId, checkpointedAt),
+      // On shutdown the turns have ended; a lease still live belongs to one that was killed.
+      ...(!shuttingDown && {
+        executionLeases: await noBlockingExecutionLease(deps.prisma, computerId, checkpointedAt),
+      }),
     },
-    data: { state: "suspending", updatedAt: checkpointedAt },
+    data: { state: "suspending", updatedAt: checkpointedAt, homeBackupPendingAt: checkpointedAt },
   });
   if (recorded.count !== 1) {
     logHold("suspension_claim_unavailable", "before_checkpoint");
@@ -556,34 +508,25 @@ export async function sleepComputerIfIdle(
     providerRef: computer.providerRef,
     updatedAt: checkpointedAt,
   };
-  // Control renewals advance updatedAt without taking the claim. Bound the stamp itself,
-  // so a delayed retry still accepts those renewals but cannot release a successor's claim.
-  // Takeover requires a full lease. Leave half a lease for clock skew between processes.
-  const ownClaim = {
-    ...suspensionClaim,
-    updatedAt: {
-      gte: checkpointedAt,
-      lt: new Date(checkpointedAt.getTime() + EXECUTION_LEASE_MS / 2),
-    },
-  };
+  const ownClaim = { ...suspensionClaim, updatedAt: suspensionWindow(checkpointedAt) };
 
-  const clearGone = async () => {
-    // Nothing is left to checkpoint or stop. Retrying would fail the same way every idle
-    // window, so clear the dead ref and let the next use boot from the last saved revision.
+  const clearGone = async (keepDisk = needsOriginalDisk(computer)) => {
+    // Without a backup, forgetting the disk would make the next wake look like a first boot.
     const cleared = await deps.prisma.computer.updateMany({
       where: ownClaim,
-      data: stoppedComputer({ machine: "gone", control: "release" }),
+      data: stoppedComputer({
+        machine: keepDisk ? "kept" : "gone",
+        control: "release",
+      }),
     });
     if (cleared.count === 1) {
       await recordComputerRunEnd(deps.prisma, computer, "gone");
       await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
     }
   };
-  // Read beside the save so the warning and the next run's note show what the last run left,
-  // including when the save fails because build output outgrew it.
-  const disk = measureComputerDisk(deps.sandbox, ref, ctx).then((measured) =>
-    measured ? diskUpdate(measured) : {},
-  );
+  // Measure alongside the save so disk warnings stay current even if the backup fails.
+  const diskReading = measureComputerDisk(deps.sandbox, ref, ctx);
+  const disk = diskReading.then((measured) => (measured ? diskUpdate(measured) : {}));
   const resume = async (notAfter?: Date, notBefore?: Date) => {
     const kept = await deps.prisma.computer.updateMany({
       where: ownClaim,
@@ -593,13 +536,13 @@ export async function sleepComputerIfIdle(
     return kept.count === 1;
   };
   const failed = async (error: unknown) => {
-    if (isSandboxGoneError(error)) return clearGone();
     const kept = await resume(undefined, rateLimitEnds(error));
     if (kept && limitReached && cannotStop(error)) await reportStuckComputer(deps, computer, error);
     if (!deferSleep(error, computer)) throw error;
-    if (error instanceof WorkspaceTooLargeError) await announceUnsavedHome(deps, computer, error);
+    if (kept && error instanceof WorkspaceTooLargeError)
+      await announceUnsavedHome(deps, computer, error);
   };
-  let checkpoint: SuspensionCheckpoint = "ready";
+  let checkpoint: SuspensionCheckpoint = "skipped";
   try {
     const revision = await checkpointComputerWorkspace(
       deps.home,
@@ -607,8 +550,9 @@ export async function sleepComputerIfIdle(
       computer.homeKey,
       ref,
       ctx,
-      { prisma: deps.prisma, computer },
+      { prisma: deps.prisma, computer, diskReading, trigger: "idle" },
     );
+    if (revision !== undefined) checkpoint = "ready";
     const saved =
       revision === undefined
         ? { count: 1 }
@@ -617,6 +561,7 @@ export async function sleepComputerIfIdle(
             data: {
               homeRevision: revision,
               homeRevisionAt: checkpointedAt,
+              homeBackupPendingAt: null,
               updatedAt: checkpointedAt,
             },
           });
@@ -627,6 +572,7 @@ export async function sleepComputerIfIdle(
     }
   } catch (error) {
     if (isSandboxGoneError(error)) return clearGone();
+    if (shuttingDown) return failed(error);
     if (isSandboxPausedError(error)) {
       checkpoint = "paused";
       // Finish the stop. A sleeping guest keeps its mount token until it can flush.
@@ -651,11 +597,8 @@ export async function sleepComputerIfIdle(
         isUnreachableComputer(error)) &&
       (await providerKeepsHome(deps.sandbox, ref).catch(() => false))
     ) {
-      // The provider's disk is the source of truth and survives the stop; this save is only a
-      // backup, and the next start prefers the newer disk over the older backup. Retrying a save
-      // the disk itself failed, or waiting for a machine that does not answer, keeps it up and
-      // counting hours to no end. A disk that fails reads can fail the provider's own save on
-      // stop too, so it stops like a damaged computer.
+      // A normal stop preserves the provider disk. If it refuses, a skipped backup
+      // cannot justify discarding the only current copy to enforce a billing limit.
       if (error instanceof WorkspaceSaveFailedError && error.reason === "disk_error")
         checkpoint = "damaged";
       getLogger().warn("computer.checkpoint_skipped", {
@@ -672,7 +615,7 @@ export async function sleepComputerIfIdle(
     await Promise.all([
       deps.prisma.computer.findUnique({
         where: { id: computerId },
-        select: { state: true, providerRef: true, updatedAt: true },
+        select: { state: true, providerRef: true, updatedAt: true, homeBackupPendingAt: true },
       }),
       runHold(),
       graceEndsAt(),
@@ -700,14 +643,17 @@ export async function sleepComputerIfIdle(
     return;
   }
 
+  const stopStarted = performance.now();
   let outcome: "paused" | "stopped";
   try {
     outcome = await stopAfterCheckpoint(checkpoint, limitReached, (discardUnsaved) =>
       deps.sandbox.stop(ref, ctx, discardUnsaved ? { discardUnsaved } : undefined),
     );
   } catch (error) {
+    if (isSandboxGoneError(error)) return clearGone(needsOriginalDisk({ ...computer, ...current }));
     return failed(error);
   }
+  const stopMs = Math.round(performance.now() - stopStarted);
   const paused = outcome === "paused";
   const suspended = await deps.prisma.computer.updateMany({
     where: ownClaim,
@@ -721,12 +667,17 @@ export async function sleepComputerIfIdle(
     },
   });
   if (suspended.count !== 1) {
-    // A Reset, a stale-claim recovery, or a deletion took the computer while it stopped. The
-    // new owner restarts it from the saved revision; there is nothing left for this job to do.
+    // Another owner took over while the provider stopped.
     getLogger().warn("computer.suspend_superseded", { "computer.id": computerId });
     return;
   }
-  const reason = allowanceUsed ? "allowance" : limitReached ? "active_limit" : "idle";
+  const reason = shuttingDown
+    ? "stopped"
+    : allowanceUsed
+      ? "allowance"
+      : limitReached
+        ? "active_limit"
+        : "idle";
   await recordComputerRunEnd(deps.prisma, computer, paused ? "gone" : reason);
   await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
   getLogger().info("computer.suspended", {
@@ -736,6 +687,10 @@ export async function sleepComputerIfIdle(
     lastForegroundAt: computer.lastForegroundAt?.toISOString(),
     awakeUntil: computer.awakeUntil?.toISOString(),
     backgroundUntil: backgroundWorkCap?.toISOString(),
+    stopMs,
+    checkpoint,
+    outcome,
+    suspensionMs: Date.now() - checkpointedAt.getTime(),
     activeMs: computer.runningSince ? Date.now() - computer.runningSince.getTime() : undefined,
   });
   await announceComputerStatus(deps, computer, "suspended");
@@ -854,42 +809,22 @@ async function changedSinceSave(
   return Boolean(run || takeover);
 }
 
-/** System notes reach users and the bot through the existing thread history. */
-export async function announceUnsavedHome(
-  deps: { prisma: PrismaClient; events: ThreadEvents },
-  computer: { id: string; spaceId: string; homeRevisionAt: Date | null; runningSince: Date | null },
-  error: WorkspaceTooLargeError,
-): Promise<void> {
-  // A successful save or a new runtime starts a new episode. The unique message nonce also
-  // deduplicates retries across workers; the message and its event commit together.
-  await postComputerNote(
-    deps,
-    computer,
-    `computer-unsaved:${computer.id}:${computer.runningSince?.toISOString() ?? ""}:${computer.homeRevisionAt?.toISOString() ?? ""}:${error.limit}`,
-    `${error.message}. It will keep running unsaved. Remove large files or files you no longer need so it can be saved.`,
-  );
-}
+export { announceUnsavedHome } from "./computer-notes.js";
 
-/**
- * The machine itself does not answer or cannot start, as opposed to a provider rate limit or a
- * provider account only the operator can fix.
- */
 function isUnreachableComputer(error: unknown): boolean {
-  return (
-    (error instanceof SandboxUnresponsiveError &&
-      !(error instanceof SandboxProviderAccountError)) ||
-    error instanceof SandboxUnavailableError
-  );
+  if (error instanceof SandboxSnapshotPendingError || error instanceof SandboxProviderAccountError)
+    return false;
+  return error instanceof SandboxUnresponsiveError || error instanceof SandboxUnavailableError;
 }
 
-type SuspensionCheckpoint = "ready" | "paused" | "damaged";
+type SuspensionCheckpoint = "ready" | "paused" | "damaged" | "skipped";
 
 async function stopAfterCheckpoint(
   checkpoint: SuspensionCheckpoint,
   limitReached: boolean,
   stop: (discardUnsaved: boolean) => ReturnType<SandboxProvider["stop"]>,
 ): Promise<"paused" | "stopped"> {
-  // Only a normal stop can escalate. A paused guest still owns buffered writes,
+  // Only a completed checkpoint can escalate. A paused guest still owns buffered writes,
   // and a damaged guest already requested the provider's last good disk.
   let result: Awaited<ReturnType<SandboxProvider["stop"]>>;
   try {
@@ -959,54 +894,6 @@ function deferSleep(error: unknown, computer: { id: string; kind: string }): boo
   return true;
 }
 
-/** Why a save or stop that failed with `error` left the computer up, to be tried again later. */
-export function sleepDeferReason(error: unknown): string | undefined {
-  return error instanceof SandboxRateLimitError
-    ? "rate_limited"
-    : error instanceof SandboxUnresponsiveError
-      ? "unresponsive"
-      : error instanceof SandboxUnavailableError
-        ? "unavailable"
-        : error instanceof WorkspaceTooLargeError
-          ? error.limit === "bytes"
-            ? "too_large"
-            : "too_many_files"
-          : error instanceof WorkspaceSaveFailedError
-            ? error.reason
-            : error instanceof HomeSaveConflictError
-              ? "saved_elsewhere"
-              : error instanceof BrowserStillRunningError
-                ? "browser_running"
-                : undefined;
-}
-
-function loadComputer(prisma: PrismaClient, computerId: string) {
-  return prisma.computer.findUnique({
-    where: { id: computerId },
-    select: {
-      id: true,
-      homeKey: true,
-      providerRef: true,
-      kind: true,
-      ownConnection: true,
-      scope: true,
-      state: true,
-      spaceId: true,
-      userId: true,
-      memberBotId: true,
-      controlHolder: true,
-      controlLeaseId: true,
-      controlLeaseExpiresAt: true,
-      controlBotId: true,
-      runningSince: true,
-      awakeUntil: true,
-      lastForegroundAt: true,
-      homeRevisionAt: true,
-      updatedAt: true,
-    },
-  });
-}
-
 async function findComputerHoldingRun(
   prisma: PrismaClient,
   computer: Parameters<typeof runsOnComputer>[0],
@@ -1029,37 +916,6 @@ async function findComputerHoldingRun(
     },
     select: { status: true },
   });
-}
-
-function liveComputerExecutionLeases(prisma: PrismaClient, computerId: string, now: Date) {
-  return prisma.computerExecutionLease.findMany({
-    where: { computerId, expiresAt: { gt: now } },
-    select: { runId: true, fence: true },
-  });
-}
-
-/**
- * A live execution lease means a run is using the computer, except the one a run waiting for
- * takeover keeps for up to a day so no other bot takes its screen. Once the idle check has
- * found that the waiting run no longer holds the computer, that lease must not hold it either.
- * The fence lets a run that resumes in the meantime block the claim again.
- */
-async function noBlockingExecutionLease(prisma: PrismaClient, computerId: string, now: Date) {
-  const leases = await liveComputerExecutionLeases(prisma, computerId, now);
-  const waiting =
-    leases.length === 0
-      ? []
-      : await prisma.run.findMany({
-          where: { id: { in: leases.map((lease) => lease.runId) }, status: "waiting_takeover" },
-          select: { id: true },
-        });
-  const heldForTakeover = leases.filter((lease) => waiting.some((run) => run.id === lease.runId));
-  return {
-    none: {
-      expiresAt: { gt: now },
-      ...(heldForTakeover.length > 0 ? { NOT: heldForTakeover } : {}),
-    },
-  };
 }
 
 /** When the newest takeover request of a run still waiting on this computer stops holding it. */

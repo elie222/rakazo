@@ -202,7 +202,23 @@ Compose bot homes mount only their own subdirectory of the application volume us
 ## Everything on DigitalOcean
 
 One DigitalOcean API token can run bot computers, app integrations and models, with no other
-vendor. Add it to `.env` and choose DigitalOcean for computers and the deployment model:
+vendor. A [server admin](./self-host-accounts.md#server-admin-setup) pastes it once in
+**Admin → Server defaults → DigitalOcean → Connect**. Rakazo checks the token and saves it as:
+
+- the computer provider: bot computers run as
+  [DigitalOcean sandboxes](./self-host-sandbox-providers.md#digitalocean-computers);
+- the default model for everyone, on
+  [DigitalOcean serverless inference](./self-host-models.md#digitalocean-models) (Kimi K2.6, or
+  the DigitalOcean model already chosen);
+- the [Action Gateway](./self-host-integrations.md#apps-and-connectors) provider for apps.
+
+If another computer provider or default model was chosen before, Rakazo asks before replacing it.
+**Disconnect** puts all three back to the server's own defaults. The row shows when the server
+can choose computers in Admin (`COMPUTER_SETTINGS_ENABLED=true`, which the DigitalOcean
+Marketplace image sets) and the default model is not set by model credits.
+
+The token needs access to Harness Runtime, Action Gateway and serverless inference. Without the
+admin step, the same setup works from `.env`:
 
 ```bash
 DIGITALOCEAN_TOKEN=dop_v1_...
@@ -210,16 +226,29 @@ SANDBOX_PROVIDER=digitalocean
 PI_DEFAULT_PROVIDER=digitalocean
 ```
 
-- Bot computers run as [DigitalOcean sandboxes](./self-host-sandbox-providers.md#digitalocean-computers).
-- [Action Gateway](./self-host-integrations.md#apps-and-connectors) connects apps with the same
-  token. Set `DIGITALOCEAN_ACTION_GATEWAY_TOKEN` only to use a different one.
-- Runs use [DigitalOcean serverless inference](./self-host-models.md#digitalocean-models).
+The token alone turns on Action Gateway and lets people connect DigitalOcean models; computers and
+the deployment model switch to DigitalOcean only through the two settings above, so an existing
+`SANDBOX_PROVIDER` or `PI_DEFAULT_PROVIDER` is never overridden. Set
+`DIGITALOCEAN_ACTION_GATEWAY_TOKEN` only to use a different token for apps.
 
-The token needs access to Harness Runtime, Action Gateway and serverless inference. The token
-alone turns on Action Gateway and lets people connect DigitalOcean models; computers and the
-deployment model switch to DigitalOcean only through the two settings above, so an existing
-`SANDBOX_PROVIDER` or `PI_DEFAULT_PROVIDER` is never overridden. Server admins can instead paste
-the token in **Admin → Server defaults** for bot computers and the default model.
+### What it costs
+
+Rakazo is free; DigitalOcean bills your team. An example for one person running their own server,
+at December 2026 prices:
+
+|                                | Light use               | Daily use                 |
+| ------------------------------ | ----------------------- | ------------------------- |
+| Droplet (Basic, 2 vCPUs, 4 GB) | $24                     | $24                       |
+| Bot computer (Medium sandbox)  | 10 hours, under $1.30   | 40 hours, about $5        |
+| Model (Kimi K2.6)              | 5 tasks a day, about $8 | 20 tasks a day, about $33 |
+| **Total a month**              | **about $33**           | **about $62**             |
+
+A task here is about 50,000 input and 2,000 output tokens. Cached input costs a fifth as much, so
+long conversations often cost less. Most tasks never open the computer, and Rakazo pauses it when
+idle. Sandboxes bill per second, at most $0.126 an hour; a running computer that is waiting pays
+only for memory, about $0.04 an hour, and a paused one only for storage. Action Gateway costs $0.10
+per 1,000 app actions. Check [DigitalOcean's pricing](https://www.digitalocean.com/pricing) for
+current rates.
 
 ## Configure and operate
 
@@ -338,6 +367,18 @@ node dist/cli/admin.js billing refund person@example.test EXAMPLE-0001 --confirm
   end a recurring plan.
 
 ## Reporting a problem
+
+For a slow or failed reply, type `/diagnose` in the chat and select **Diagnose reply**.
+To inspect an older message, choose **Reply** on it first. This reads your own run in that
+chat without calling a model. Review the report, choose **Copy report**, then paste it into a
+[GitHub issue](https://github.com/elie222/rakazo/issues/new) with what you expected to happen.
+Nothing is posted automatically.
+
+First response measures when the server produced the first visible output. Total includes
+later work and waits for input. Tool calls can overlap, so their durations do not add up to
+the total. Custom tool names, arguments, results and raw error text are excluded.
+
+For installation problems or when you cannot open chat, use the server report below.
 
 Attach a diagnostics report to a [self-host issue](https://github.com/elie222/rakazo/issues/new?template=self-host.yml):
 

@@ -29,6 +29,8 @@ export function chatRouteHeader(
   router: ImperativeRouter,
   canInvite = false,
 ): NativeStackNavigationOptions {
+  if (route.params && "sideThreadId" in route.params && route.params.sideThreadId)
+    return { title: t`Side chat`, ...threadEdgeOptions() };
   const params = (route.params ?? {}) as ChatTitleParams;
   const { groupId, botId } = params;
   const readOnly = params.readOnly === "1";

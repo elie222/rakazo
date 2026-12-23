@@ -1256,6 +1256,9 @@ describe("shared Linux desktop lifecycle", () => {
         const close =
           mode === "replacement"
             ? [
+                // A process can disappear during discovery. A failed scan must still
+                // find the untracked replacement before removing any profile locks.
+                'grep() { if [ "$1" = -aFl ]; then return 2; fi; command grep "$@"; }',
                 "python3() {",
                 '  case "$1" in -I) shift ;; esac',
                 `  rm -f ${shellQuote(ready)}`,

@@ -54,6 +54,7 @@ export type PiCatalogEntry = {
   auth: PiCatalogAuth;
   oauthLabel?: string;
   authHint?: string;
+  keyPlaceholder?: string;
   subscription: boolean;
   signIn?: ModelOAuthSignInMode;
   signInSetup?: ModelCatalogEntry["signInSetup"];
@@ -299,6 +300,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
         oauthLabel,
         authHint:
           provider.id === OPENAI_COMPATIBLE_PROVIDER_ID ? "Custom server" : signInMeta?.hint,
+        ...(definition?.keyPlaceholder ? { keyPlaceholder: definition.keyPlaceholder } : {}),
         subscription,
         signIn: signInMeta?.mode,
         signInSetup: signInMeta?.setup,

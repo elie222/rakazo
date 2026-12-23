@@ -207,6 +207,7 @@ function harness(
     defaultScope?: "isolated" | "shared";
     /** The thread was deleted. */
     threadGone?: boolean;
+    memberCount?: number;
   } = {},
 ) {
   const generations = options.generations ?? [3, 3];
@@ -263,6 +264,7 @@ function harness(
         return [bea].filter((bot) => where.id.in.includes(bot.id));
       }),
     },
+    spaceMember: { count: vi.fn(async () => options.memberCount ?? 1) },
     user: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
         where.id.in.includes("user-2") ? [{ id: "user-2", name: "Sam" }] : [],
@@ -712,6 +714,27 @@ describe("retainRunConversation", () => {
     } as never);
     await retainRunConversation(deps, "run-1");
     expect(provider.retainConversation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["direct chat", {}],
+    ["group chat", { groupId: "group-1" }],
+  ])("names the only speaker of a %s turn in a shared Space", async (_case, chat) => {
+    const { deps, provider } = harness({
+      ...chat,
+      memberCount: 2,
+      messages: directMessages.filter((said) => said.id !== "steer-1"),
+    });
+    await retainRunConversation(deps, "run-1");
+    expect(provider.retainConversation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        turns: [
+          turn("user", "I'm moving to Lisbon.", 1, "Sam"),
+          turn("assistant", "Which month?\n\nNoted.", 6),
+        ],
+      }),
+      expect.any(Object),
+    );
   });
 
   it("attributes source and steering messages to their own authors", async () => {

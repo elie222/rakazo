@@ -12,11 +12,11 @@ npm install --global @rakazo/cli
 
 ## Connect to Rakazo
 
-In Rakazo, open **Settings → API keys** and create a key. Run `rakazo login`
-and enter your Rakazo server URL and API key when prompted.
+In Rakazo, open **Settings → API keys** and create a key. Enter the key
+when prompted. If you self-host, replace `https://app.rakazo.com` with your Rakazo base URL.
 
 ```sh
-rakazo login
+rakazo login --url https://app.rakazo.com
 rakazo bots
 ```
 

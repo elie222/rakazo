@@ -15,6 +15,39 @@ export async function writeSaved<T, E>(
   client.setQueryData(queryKey, update);
 }
 
+export type SaveCacheWriter = <
+  TQueryFnData = unknown,
+  TTaggedQueryKey extends QueryKey = QueryKey,
+  TInferredQueryFnData = TTaggedQueryKey extends DataTag<unknown, infer TData, unknown>
+    ? TData
+    : TQueryFnData,
+>(
+  queryKey: TTaggedQueryKey,
+  update: (current: TInferredQueryFnData | undefined) => TInferredQueryFnData | undefined,
+) => Promise<void>;
+
+/**
+ * Runs a save's cache updates against `client`, canceling any older in-flight read of each key
+ * before writing and waiting for every update even if the callback did not await them.
+ */
+export async function applySaveWrites<Input, Saved>(
+  client: QueryClient,
+  write: (saved: Saved, input: Input, set: SaveCacheWriter) => unknown,
+  saved: Saved,
+  input: Input,
+): Promise<void> {
+  const pending: Promise<void>[] = [];
+  const set: SaveCacheWriter = (queryKey, update) => {
+    const done = client.cancelQueries({ queryKey, exact: true }).then(() => {
+      client.setQueryData(queryKey, update as never);
+    });
+    pending.push(done);
+    return done;
+  };
+  await write(saved, input, set);
+  await Promise.all(pending);
+}
+
 const freshAnswersByClient = new WeakMap<QueryClient, Map<string, Promise<unknown>>>();
 
 /**

@@ -452,7 +452,7 @@ export class LiveVoiceBridge {
             const caller = { timeZone: user?.timezone, language: params.language };
             /** The facts of the call, for its first session or for one that takes over. */
             const callContext = (goingOn?: { said: string; working: boolean }) =>
-              [liveVoiceCallContext(new Date(), caller, goingOn), chat, opening?.context]
+              [liveVoiceCallContext(new Date(), caller, goingOn), opening?.context]
                 .filter(Boolean)
                 .join("\n\n");
             return {
@@ -667,7 +667,14 @@ export class LiveVoiceBridge {
         switch (event.type) {
           case "audio":
             floor.modelSpoke(event.payload);
-            device.send({ type: "audio", payload: event.payload }, model?.owesWords);
+            device.send(
+              {
+                type: "audio",
+                payload: event.payload,
+                ...(event.pauseMs === undefined ? {} : { pauseMs: event.pauseMs }),
+              },
+              model?.owesWords,
+            );
             return;
           case "speech_partial":
             screen?.preview(event.delta);
@@ -734,6 +741,7 @@ export class LiveVoiceBridge {
           instructions:
             setup?.instructions ??
             liveVoiceInstructions({ botName: "Rakazo", screen: true, standalone: true }),
+          initialHistory: setup?.chat || undefined,
           delegation: setup?.delegation,
           tools: params.screen
             ? [
@@ -752,7 +760,8 @@ export class LiveVoiceBridge {
       const opened = await model.open();
       if (closed) return;
       if (setup && !params.screen && model.delegates) delegations = delegated;
-      else if (setup?.chat) model.session?.appendText?.(setup.chat, false);
+      else if (setup?.chat && !model.session?.historySeeded)
+        model.session?.appendText?.(setup.chat, false);
 
       if (opened.maxDurationSeconds && opened.maxDurationSeconds > 0) {
         durationTimer = setTimeout(() => {
@@ -826,6 +835,7 @@ export class LiveVoiceBridge {
                 devices,
                 actor,
                 botId: setup?.bot.id ?? newClientId(),
+                botName: setup?.bot.name,
                 onApp: setup ? undefined : (name) => device.send({ type: "active_app", name }),
                 onDirect: !setup && session.interrupt ? () => session.interrupt?.() : undefined,
                 onResult: (text) => device.send({ type: "transcript", speaker: "bot", text }),

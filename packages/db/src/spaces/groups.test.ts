@@ -69,6 +69,7 @@ describe("listSpaceGroupsForSpaces", () => {
         preview: "Escalation pending",
         unread: true,
         snoozedUntil: "2026-08-21T09:00:00.000Z",
+        muted: false,
         updatedAt: "2026-08-20T00:00:00.000Z",
       },
     ]);

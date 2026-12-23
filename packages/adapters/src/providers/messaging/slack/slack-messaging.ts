@@ -23,6 +23,7 @@ export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   direct: true,
   groups: true,
   receipt: "reaction",
+  files: true,
   broadcastReply: true,
   messageLinks: true,
   deleteOwnMessage: true,
@@ -186,10 +187,11 @@ export const slackOutbound: MessagingOutbound = {
 };
 
 /**
- * Slack errors a retry cannot fix: the bot cannot reach the channel, its token is dead, or the
- * message is not one it may delete.
+ * Slack errors a retry cannot fix: the bot cannot reach the channel, its token is dead or lacks a
+ * scope (such as `files:write` for a reply's file), or the message is not one it may delete.
  */
 const SLACK_PERMANENT_ERRORS = new Set([
+  "missing_scope",
   "channel_not_found",
   "not_in_channel",
   "is_archived",

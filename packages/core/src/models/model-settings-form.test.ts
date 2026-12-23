@@ -336,10 +336,18 @@ describe("connectionModels", () => {
   it("lists an OpenAI-compatible connection's enabled models", () => {
     expect(
       connectionModels(
-        credential({ provider: COMPATIBLE, modelId: "x", enabledModelIds: ["x", "y"] }),
+        credential({
+          provider: COMPATIBLE,
+          modelId: "x",
+          enabledModelIds: ["x", "y"],
+          modelLabels: { x: "Fast Chat" },
+        }),
         catalog,
-      ).map((model) => model.id),
-    ).toEqual(["x", "y"]);
+      ),
+    ).toEqual([
+      { id: "x", label: "Fast Chat" },
+      { id: "y", label: "y" },
+    ]);
     expect(
       connectionModels(credential({ provider: COMPATIBLE, modelId: "x" }), catalog).map(
         (model) => model.id,

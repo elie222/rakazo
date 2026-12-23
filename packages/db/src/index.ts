@@ -11,6 +11,7 @@ export * from "./artifacts/artifact-versions.js";
 export * from "./artifacts/board.js";
 export * from "./artifacts/board-live.js";
 export * from "./artifacts/calendar.js";
+export * from "./artifacts/collection-reads.js";
 export * from "./artifacts/collections.js";
 export * from "./artifacts/page-shares.js";
 export * from "./billing/billing.js";
@@ -22,6 +23,7 @@ export * from "./billing/onboarding-reward.js";
 export * from "./billing/provider-transactions.js";
 export * from "./billing/sandbox-allowance.js";
 export * from "./billing/spending.js";
+export * from "./billing/starter-credit-recovery.js";
 export * from "./billing/usage.js";
 export * from "./billing/usage-breakdown.js";
 export * from "./bots/approval-settings.js";
@@ -46,6 +48,11 @@ export * from "./database/deferred-migrations.js";
 export * from "./database/json-column.js";
 export * from "./database/leases.js";
 export * from "./database/prisma-errors.js";
+export {
+  finishQueryTiming,
+  queryTimingSnapshot,
+  withQueryTiming,
+} from "./database/query-timing.js";
 export * from "./database/row-id.js";
 export * from "./database/row-security.js";
 export * from "./database/scope.js";
@@ -72,6 +79,7 @@ export * from "./runs/lease-signals.js";
 export * from "./runs/other-members-runs.js";
 export * from "./runs/routine-items.js";
 export * from "./runs/routine-run-health.js";
+export * from "./runs/run-diagnostics.js";
 export * from "./runs/run-secrets.js";
 export * from "./runs/run-timing.js";
 export * from "./runs/run-turn-checkpoint.js";
@@ -99,6 +107,7 @@ export * from "./spaces/spaces.js";
 export * from "./speech/costs.js";
 export * from "./threads/approval-locks.js";
 export * from "./threads/chat-alerts.js";
+export * from "./threads/code-mode.js";
 export {
   eventsAfter,
   followThreadEvents,
@@ -122,3 +131,4 @@ export {
 export * from "./threads/thread-takeover.js";
 export * from "./threads/tool-questions.js";
 export * from "./threads/unread-inbox-chats.js";
+export * from "./threads/visible-messages.js";

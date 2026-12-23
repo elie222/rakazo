@@ -1,5 +1,6 @@
 import type { AdapterContext, BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
-import { devSandboxTemplateDeleteJobKey } from "@rakazo/adapter-kit";
+import { DEV_SANDBOX_IDLE_TTL_SECONDS, devSandboxTemplateDeleteJobKey } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { BoatSandboxProvider } from "../../providers/computer/boat/boat-sandbox.js";
@@ -11,10 +12,9 @@ import { ConfiguredSandbox } from "../sandbox/configured-sandbox.js";
 import { sandboxHourlyCostMicros } from "../sandbox/sandbox-allowance.js";
 import { SandboxConnectionRequiredError } from "../sandbox/sandbox-errors.js";
 import { DEV_SANDBOX_TOOL } from "./dev-sandbox.tool-definition.js";
-import { cleanupDevSandbox } from "./dev-sandbox-cleanup.js";
+import { cleanupDevSandbox, deleteDevSandboxTemplateSnapshot } from "./dev-sandbox-cleanup.js";
 import {
   createDevSandboxForBot,
-  DEV_SANDBOX_IDLE_TTL_SECONDS,
   DEV_SANDBOX_SPACE_CAP,
   deleteDevSandboxForBot,
   deleteDevSandboxTemplate,
@@ -50,6 +50,7 @@ interface StoredSandbox {
   connectionUserId: string | null;
   state: string;
   activeOperations: number;
+  claimGeneration: number;
   busyUntil: Date | null;
   runningSince: Date | null;
   lastUsedAt: Date;
@@ -136,6 +137,7 @@ function createInMemoryHarness(opts?: { maxPlanSize?: "standard" | "large" | "xl
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(prisma),
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join("?");
+      if (sql.includes("clock_timestamp()")) return [{ now: new Date() }];
       if (sql.includes('FROM "dev_sandboxes"')) {
         const id = String(values[0]);
         const row = sandboxes.get(id);
@@ -234,6 +236,7 @@ function createInMemoryHarness(opts?: { maxPlanSize?: "standard" | "large" | "xl
           connectionUserId: data.connectionUserId ?? null,
           state: data.state ?? "provisioning",
           activeOperations: data.activeOperations ?? 0,
+          claimGeneration: data.claimGeneration ?? 0,
           busyUntil: data.busyUntil ?? null,
           runningSince: data.runningSince ?? null,
           lastUsedAt: data.lastUsedAt ?? now,
@@ -286,7 +289,21 @@ function createInMemoryHarness(opts?: { maxPlanSize?: "standard" | "large" | "xl
     },
     devSandboxTemplate: {
       findUnique: vi.fn(
-        async ({ where }: { where: { spaceId_name: { spaceId: string; name: string } } }) => {
+        async ({
+          where,
+        }: {
+          where:
+            | { spaceId_name: { spaceId: string; name: string } }
+            | { kind_providerRef: { kind: string; providerRef: string } };
+        }) => {
+          if ("kind_providerRef" in where)
+            return (
+              [...templates.values()].find(
+                (t) =>
+                  t.kind === where.kind_providerRef.kind &&
+                  t.providerRef === where.kind_providerRef.providerRef,
+              ) ?? null
+            );
           const found = [...templates.values()].find(
             (t) => t.spaceId === where.spaceId_name.spaceId && t.name === where.spaceId_name.name,
           );
@@ -363,6 +380,7 @@ describe("BoatSandboxProvider dev sandboxes", () => {
     expect(created.size).toBe("small");
     expect(createSpy).toHaveBeenCalledWith(
       {
+        idempotencyKey: expect.any(String),
         createSandboxRequest: expect.objectContaining({
           type: "small",
           noEnv: true,
@@ -522,7 +540,10 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     expect(saved).toMatchObject({ name: "repo-dev", defaultSize: "small", replaced: false });
     const firstProviderRef = [...sandbox.devTemplates.keys()][0]!;
 
-    // Silent overwrite is refused.
+    // A refused overwrite cannot extend retention.
+    const source = harness.sandboxes.get(created.sandboxId)!;
+    source.expiresAt = new Date(Date.now() + 60_000);
+    const expiry = source.expiresAt;
     await expect(
       saveDevSandboxTemplate(
         deps,
@@ -531,6 +552,7 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
         adapterContext(),
       ),
     ).rejects.toThrow(/replace: true/);
+    expect(source.expiresAt).toEqual(expiry);
 
     // Bot B cannot replace or delete Bot A's template, but CAN boot a sandbox from it.
     await expect(
@@ -561,6 +583,39 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     const listed = await listDevSandboxes(deps, botA);
     expect(listed.sandboxes).toHaveLength(1);
     expect(listed.templates[0]).toMatchObject({ name: "repo-dev", defaultSize: "standard" });
+
+    vi.spyOn(sandbox, "resolveDevSandboxConnection").mockResolvedValue(null);
+    const disconnected = await listDevSandboxes(deps, botA);
+    expect(disconnected.sandboxes).toHaveLength(1);
+    expect(disconnected.templates).toEqual([]);
+  });
+
+  it("leaves idle time and cleanup unchanged after a rejected command or template save", async () => {
+    const plan: { maxPlanSize: "xlarge" | "standard" } = { maxPlanSize: "xlarge" };
+    const harness = createInMemoryHarness(plan);
+    const deps = { prisma: harness.prisma, sandbox: new FakeSandboxProvider(), jobs: harness.jobs };
+    const scope = { spaceId: "space-1", botId: "bot-a", userId: "user-1" };
+    const { sandboxId } = await createDevSandboxForBot(
+      deps,
+      scope,
+      { size: "xlarge" },
+      adapterContext(),
+    );
+    const row = harness.sandboxes.get(sandboxId)!;
+    row.lastUsedAt = new Date(Date.now() - 3600000);
+    row.runningSince = row.lastUsedAt;
+    const before = { ...row };
+    plan.maxPlanSize = "standard";
+    await expect(
+      execInDevSandbox(deps, scope, { sandboxId, command: "pwd" }, adapterContext()),
+    ).rejects.toThrow(/not available/);
+    await expect(
+      saveDevSandboxTemplate(deps, scope, { sandboxId, name: "test" }, adapterContext()),
+    ).rejects.toThrow(/not available/);
+    expect(row).toEqual(before);
+    plan.maxPlanSize = "xlarge";
+    await execInDevSandbox(deps, scope, { sandboxId, command: "pwd" }, adapterContext());
+    expect(harness.runs).toHaveLength(2);
   });
 
   it("enforces Space capacity cap, plan size limits, and small-size billing", async () => {
@@ -591,6 +646,122 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
       new RegExp(`${DEV_SANDBOX_SPACE_CAP} active dev sandboxes`),
     );
   });
+
+  it.each([true, false])(
+    "meters an overlapping command past the idle cutoff (live claim: %s)",
+    async (live) => {
+      const harness = createInMemoryHarness();
+      const deps = {
+        prisma: harness.prisma,
+        sandbox: new FakeSandboxProvider(),
+        jobs: harness.jobs,
+      };
+      const scope = { spaceId: "space-1", botId: "bot-a", userId: "user-1" };
+      const { sandboxId } = await createDevSandboxForBot(deps, scope, {}, adapterContext());
+      const row = harness.sandboxes.get(sandboxId)!;
+      const started = new Date(Date.now() - (DEV_SANDBOX_IDLE_TTL_SECONDS + 60) * 1000);
+      row.runningSince = started;
+      row.lastUsedAt = started;
+      row.activeOperations = 1;
+      row.busyUntil = new Date(Date.now() + (live ? 60_000 : -60_000));
+
+      await execInDevSandbox(deps, scope, { sandboxId, command: "pwd" }, adapterContext());
+      expect(harness.runs).toHaveLength(live ? 1 : 2);
+      expect(harness.runs[0]?.endedAt).toEqual(
+        live ? null : new Date(started.getTime() + DEV_SANDBOX_IDLE_TTL_SECONDS * 1000),
+      );
+      expect(row.activeOperations).toBe(live ? 1 : 0);
+    },
+  );
+
+  it.for(["delete", "replace"])("does not undo a concurrent template %s", async (action) => {
+    const harness = createInMemoryHarness();
+    const sandbox = new FakeSandboxProvider();
+    const deps = { prisma: harness.prisma, sandbox, jobs: harness.jobs };
+    const scope = { spaceId: "space-1", botId: "bot-a", userId: "user-1" };
+    const { sandboxId } = await createDevSandboxForBot(deps, scope, {}, adapterContext());
+    const input = { sandboxId, name: "dependencies", replace: true };
+    const publish = () => saveDevSandboxTemplate(deps, scope, input, adapterContext());
+    await publish();
+    const save = sandbox.saveDevTemplate.bind(sandbox);
+    let winner: string | undefined;
+    let cleanupKey: string | undefined;
+    vi.spyOn(sandbox, "saveDevTemplate").mockImplementationOnce(async (ref, candidate) => {
+      await save(ref, candidate);
+      cleanupKey = devSandboxTemplateDeleteJobKey(ref.kind, candidate);
+      if (action === "delete") {
+        await deleteDevSandboxTemplate(deps, scope, input.name, adapterContext().signal);
+      } else {
+        await publish();
+        winner = [...harness.templates.values()][0]!.providerRef;
+      }
+    });
+    await expect(publish()).rejects.toThrow(/changed/);
+    expect([...harness.templates.values()].map((t) => t.providerRef)).toEqual(
+      winner ? [winner] : [],
+    );
+    if (winner) expect(sandbox.devTemplates.has(winner)).toBe(true);
+    expect(cleanupKey).toBeDefined();
+    expect(harness.queuedJobs.map((job) => job.replaceKey)).toContain(cleanupKey);
+    expect(harness.cancelledKeys).not.toContain(cleanupKey);
+  });
+
+  it.for([true, false])(
+    "keeps the last usable template and releases only its own slot (overlap: %s)",
+    async (overlap, { onTestFinished }) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const harness = createInMemoryHarness();
+      const sandbox = new FakeSandboxProvider();
+      const deps = { prisma: harness.prisma, sandbox, jobs: harness.jobs };
+      const scope = { spaceId: "space-1", botId: "bot-a", userId: "user-1" };
+      const { sandboxId } = await createDevSandboxForBot(deps, scope, {}, adapterContext());
+      const input = { sandboxId, name: "dependencies" };
+      await saveDevSandboxTemplate(deps, scope, input, adapterContext());
+      const original = [...sandbox.devTemplates.keys()][0]!;
+      const template = [...harness.templates.values()][0]!;
+      await deleteDevSandboxTemplateSnapshot(deps, { ...template, templateRef: original });
+      expect(sandbox.devTemplates.has(original)).toBe(true);
+      const row = harness.sandboxes.get(sandboxId)!;
+      const started = deferred();
+      const finish = deferred();
+      let command: Promise<unknown> | undefined;
+      const exec = sandbox.execDevSandbox.bind(sandbox);
+      vi.spyOn(sandbox, "execDevSandbox").mockImplementationOnce(async function* (ref, request) {
+        started.resolve();
+        await finish.promise;
+        yield* exec(ref, request);
+      });
+      const save = sandbox.saveDevTemplate.bind(sandbox);
+      vi.spyOn(sandbox, "saveDevTemplate").mockImplementationOnce(async (ref, templateRef) => {
+        await save(ref, templateRef);
+        const deadline = row.busyUntil!;
+        if (!overlap) vi.setSystemTime(deadline.getTime() + 1);
+        command = execInDevSandbox(
+          deps,
+          scope,
+          { sandboxId, command: "pwd", timeoutSeconds: 3600 },
+          adapterContext(),
+        );
+        await started.promise;
+        if (overlap) vi.setSystemTime(deadline.getTime() + 1);
+        await deleteDevSandboxTemplateSnapshot(deps, { ...ref, templateRef });
+        expect(sandbox.devTemplates.has(templateRef)).toBe(false);
+      });
+      await expect(
+        saveDevSandboxTemplate(deps, scope, { ...input, replace: true }, adapterContext()),
+      ).rejects.toThrow(/expired/);
+      expect(row.activeOperations).toBe(1);
+      finish.resolve();
+      await command;
+      expect(row.activeOperations).toBe(0);
+      expect(row.busyUntil).toBeNull();
+      expect([...harness.templates.values()][0]?.providerRef).toBe(original);
+      expect([...sandbox.devTemplates.keys()]).toEqual([original]);
+    },
+  );
 
   it("defers expiry cleanup while an operation is active and deletes once idle past expiresAt", async () => {
     const harness = createInMemoryHarness();

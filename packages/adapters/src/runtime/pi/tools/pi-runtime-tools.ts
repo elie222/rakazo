@@ -36,7 +36,7 @@ import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js";
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
-import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
+import { VERBATIM_TOOL_RESULTS } from "../../context/replayed-tool-results.js";
 import { ToolResultRecovery } from "../../context/tool-result-recovery.js";
 import {
   READ_TOOL_RESULT,
@@ -52,7 +52,7 @@ import { normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
 import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
-import { useToolAgentTool } from "./pi-runtime-use-tool.js";
+import { isBridgeTarget, useToolAgentTool } from "./pi-runtime-use-tool.js";
 import {
   TOOL_CALL_BUDGET_SKIPPED,
   toolCallBudgetRefusal,
@@ -97,10 +97,26 @@ function supportsResultRecovery(tool: ConnectorTool) {
 }
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
+  return prepareAgentTools(toolDefs, host).tools;
+}
+
+export function prepareAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost) {
   const { listed, deferred } = partitionTools(toolDefs);
   if (toolDefs.some(supportsResultRecovery))
     host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
-  const named = namedAgentTools(listed, deferred);
+  const named = namedAgentTools(listed, deferred, host.request.botId);
+  return {
+    tools: bindAgentTools(host, listed, deferred, named),
+    definitions: definitionMap(deferred, named),
+  };
+}
+
+function bindAgentTools(
+  host: ToolHost,
+  listed: readonly ConnectorTool[],
+  deferred: ConnectorTool[],
+  named: ReturnType<typeof namedAgentTools>,
+): AgentTool[] {
   const listedByExposedName = named.map(({ tool, name }) => ({ ...tool, name }));
   const tools = named.map(({ tool, name }) =>
     toAgentTool(tool, host, name, { deferred, listed: listedByExposedName }),
@@ -110,10 +126,7 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
   if (!bridge && code < 0) return tools;
   const runnable = new Map(
     [...tools, ...deferred.map((tool) => toAgentTool(tool, host, tool.name, { viaUseTool: true }))]
-      .filter(
-        (tool) =>
-          tool !== tools[code] && ![FIND_TOOL, USE_TOOL, READ_TOOL_RESULT].includes(tool.name),
-      )
+      .filter((tool) => tool !== tools[code] && isBridgeTarget(tool.name))
       .map((tool) => [tool.name, tool]),
   );
   // A connector's held-back tools run through its catalog, as find_tool found them.
@@ -158,18 +171,26 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
 }
 
 /** Each tool's definition under the name the model calls it, as toAgentTools exposes it. */
-export function agentToolDefinitions(toolDefs: readonly ConnectorTool[]) {
+export function agentToolDefinitions(toolDefs: readonly ConnectorTool[], botId: string) {
   const { listed, deferred } = partitionTools(toolDefs);
+  return definitionMap(deferred, namedAgentTools(listed, deferred, botId));
+}
+
+function definitionMap(
+  deferred: readonly ConnectorTool[],
+  named: ReturnType<typeof namedAgentTools>,
+) {
   return new Map([
     ...deferred.map((tool) => [tool.name, tool] as const),
-    ...namedAgentTools(listed, deferred).map(({ tool, name }) => [name, tool] as const),
+    ...named.map(({ tool, name }) => [name, tool] as const),
   ]);
 }
 
 /** Shared canonical mapping for checkpoint validation and runtime exposure. */
 export function namedAgentTools(
   toolDefs: readonly ConnectorTool[],
-  deferred: readonly ConnectorTool[] = [],
+  deferred: readonly ConnectorTool[],
+  botId: string,
 ) {
   // Registration order is incidental. Canonicalize before allocating collision suffixes
   // so both provider-visible names and JSON schema serialization stay stable.
@@ -184,32 +205,34 @@ export function namedAgentTools(
     }
     return value;
   };
+  // Only colliding names need the full canonical tie-breaker.
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const namesSeen = new Set<string>();
+  const collisions = new Set<string>();
+  for (const tool of toolDefs) {
+    if (namesSeen.has(tool.name)) collisions.add(tool.name);
+    namesSeen.add(tool.name);
+  }
   const ordered = toolDefs
     .map((tool) => ({
       tool: {
         ...tool,
         inputSchema: canonicalJson(tool.inputSchema) as Record<string, unknown>,
       },
-      key: JSON.stringify(canonicalJson(tool)),
+      key: collisions.has(tool.name) ? JSON.stringify(canonicalJson(tool)) : "",
     }))
-    .sort((a, b) =>
-      a.tool.name < b.tool.name
-        ? -1
-        : a.tool.name > b.tool.name
-          ? 1
-          : a.key < b.key
-            ? -1
-            : a.key > b.key
-              ? 1
-              : 0,
-    )
+    .sort((a, b) => compare(a.tool.name, b.tool.name) || compare(a.key, b.key))
     .map(({ tool }) => tool);
   // The notice must name the local reader even if a connector claims that name.
   if (toolDefs.some(supportsResultRecovery) || deferred.some(supportsResultRecovery))
     ordered.unshift(readToolResult);
-  if (codeModeRuntime() && ordered.length) ordered.unshift(codeModeTool);
+  // Reserve the script name even after rollback. A paused script must never
+  // become a connector call when the bot leaves the cohort.
+  if (!ordered.length) return [];
+  ordered.unshift(codeModeTool);
   const names = normalizeAgentToolNames(ordered);
-  return ordered.map((tool, index) => ({ tool, name: names[index]! }));
+  const named = ordered.map((tool, index) => ({ tool, name: names[index]! }));
+  return codeModeRuntime(botId) ? named : named.slice(1);
 }
 
 /**
@@ -289,6 +312,7 @@ function toAgentTool(
             ? { detail: redactedAskUserDetail(raw.detail, host.request.secrets) }
             : {}),
           // Opted in by the bot: only a literal true renders the detail as Markdown.
+          ...(raw.multiple === true ? { multiple: true as const } : {}),
           ...(raw.detail_markdown === true ? { detail_markdown: true as const } : {}),
           // Keep a missing/invalid options value as-is so schema minItems can reject it;
           // coercing to [] would look like a valid empty list upstream.
@@ -427,6 +451,7 @@ function toAgentTool(
             executionId,
             response: host.modelResponses,
             ...(viaUseTool ? { viaUseTool } : {}),
+            ...(host.scriptExecution ? { viaCodeMode: true } : {}),
           });
           const startedAt = Date.now();
           let result: unknown;
@@ -498,6 +523,7 @@ function toAgentTool(
                     ? { detail: args.detail }
                     : {}),
                   ...(args.detail_markdown === true ? { detailMarkdown: true as const } : {}),
+                  ...(args.multiple === true ? { multiple: true as const } : {}),
                   actions: options.map((label, index) => ({
                     id: `choice-${index + 1}`,
                     label,
@@ -620,9 +646,12 @@ function toAgentTool(
                 details: { error: "no executor" },
               };
             })();
+            const reported = markSoftFailure(result as AgentToolResult<unknown>);
+            // The sandbox needs intact data without model-facing budget warnings.
+            if (host.scriptExecution) return reported;
             const finished = keepToolResultWhole(tool.name, args)
-              ? (result as AgentToolResult<unknown>)
-              : boundAgentToolResult(result as AgentToolResult<unknown>);
+              ? reported
+              : boundAgentToolResult(reported);
             // Counted when the call finishes, so parallel siblings have taken their slots.
             const budgetWarning = host.steersBudgetWarning
               ? undefined
@@ -911,7 +940,7 @@ function beginToolCall(host: ToolHost): boolean {
 }
 
 export function toolCallBudgetWarningFor(budget: ToolCallBudget): string | undefined {
-  const remaining = budget.limit - budget.count;
+  const remaining = Math.max(0, budget.limit - budget.count);
   if (budget.limit <= 0 || remaining >= TOOL_CALL_BUDGET_WARNING_AT) return undefined;
   return toolCallBudgetWarning(remaining, budget.limit);
 }
@@ -954,4 +983,14 @@ export function createQueue(): EventQueue {
       }
     },
   };
+}
+
+/**
+ * A tool that returns `{ error }` or `isError: true` instead of throwing has failed. Mark the
+ * result so the model gets a failed call, as for a thrown error, rather than ordinary output.
+ */
+function markSoftFailure(result: AgentToolResult<unknown>): AgentToolResult<unknown> {
+  return result.isError !== true && toolResultError(result) !== undefined
+    ? { ...result, isError: true }
+    : result;
 }
