@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
 import { botAllowsUserComputer } from "@rakazo/contracts";
-import { expandSkillReferencesInPrompt } from "@rakazo/core";
+import {
+  expandSkillReferencesInPrompt,
+  formatSkillRunPrompt,
+  promptInvokesSkill,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { parsePlaybook } from "../bots/teaching-session.js";
 import { advisoryLock } from "../locks/advisory-lock.js";
 import { listAgentSkillRecords } from "../tools/skill-tools.js";
 import { routineTaskInstructions } from "./routine-watch.js";
@@ -112,8 +117,30 @@ export async function routineRunUsesOwnerComputer(
       userId: routine.userId,
     });
     const expanded = expandSkillReferencesInPrompt(routine.prompt, skills);
-    if (task.prompt === expanded || task.prompt.endsWith(`\n\n${expanded}`)) {
+    if (task.prompt === expanded) {
       current = routine.computerPromptHash;
+    } else if (task.prompt.endsWith(`\n\n${expanded}`)) {
+      const taught = await prisma.taughtSkill.findMany({
+        where: {
+          spaceId: routine.spaceId,
+          botId: routine.botId,
+          userId: routine.userId,
+          status: "saved",
+        },
+        select: { name: true, goal: true, playbook: true },
+        orderBy: { updatedAt: "desc" },
+        take: 20,
+      });
+      const matched = taught.find((skill) =>
+        promptInvokesSkill(routine.prompt, skill.name || skill.goal),
+      );
+      if (matched) {
+        const expected = `${formatSkillRunPrompt(
+          matched.name || matched.goal.slice(0, 80),
+          parsePlaybook(matched.playbook),
+        )}\n\n${expanded}`;
+        if (task.prompt === expected) current = routine.computerPromptHash;
+      }
     }
   }
   const refused =
