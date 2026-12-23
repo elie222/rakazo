@@ -114,102 +114,140 @@ export function notifyExpiringModelSignIns(
       if (signal?.aborted) return;
       const warnCutoff = new Date(now - (lifetimeMs - warnBeforeMs));
       const staleCutoff = new Date(now - lifetimeMs - STALE_PAST_EXPIRY_MS);
-      const candidates = await runAsSystem(
-        "find expiring model sign-ins",
-        () =>
-          deps.prisma.$queryRaw<CandidateRow[]>`
-          SELECT c.id, c."userId", c.provider, c."secretId", s.ciphertext, s."createdAt"
-          FROM user_model_credentials c
-          INNER JOIN secrets s ON s.id = c."secretId"
-          WHERE c.provider = ${provider}
-            AND c."signInExpiryNotifiedSecretId" IS DISTINCT FROM c."secretId"
-            AND s."createdAt" <= ${warnCutoff}
-            AND s."createdAt" >= ${staleCutoff}
-          ORDER BY s."createdAt" ASC
-          LIMIT ${BATCH_LIMIT}
-        `,
-      );
+      let cursor: { createdAt: Date; id: string } | undefined;
 
-      for (const row of candidates) {
+      for (;;) {
         if (signal?.aborted) return;
-        let expiresAt: string | undefined;
-        try {
-          const plaintext = await readModelCredential(
-            deps.secretStore,
-            row.ciphertext,
-            row.secretId,
-            "settings",
+        const candidates = await runAsSystem("find expiring model sign-ins", () =>
+          cursor
+            ? deps.prisma.$queryRaw<CandidateRow[]>`
+                SELECT c.id, c."userId", c.provider, c."secretId", s.ciphertext, s."createdAt"
+                FROM user_model_credentials c
+                INNER JOIN secrets s ON s.id = c."secretId"
+                WHERE c.provider = ${provider}
+                  AND s."modelDisplay" IS NULL
+                  AND c."signInExpiryNotifiedSecretId" IS DISTINCT FROM c."secretId"
+                  AND s."createdAt" <= ${warnCutoff}
+                  AND s."createdAt" >= ${staleCutoff}
+                  AND (s."createdAt", c.id) > (${cursor.createdAt}, ${cursor.id})
+                ORDER BY s."createdAt" ASC, c.id ASC
+                LIMIT ${BATCH_LIMIT}
+              `
+            : deps.prisma.$queryRaw<CandidateRow[]>`
+                SELECT c.id, c."userId", c.provider, c."secretId", s.ciphertext, s."createdAt"
+                FROM user_model_credentials c
+                INNER JOIN secrets s ON s.id = c."secretId"
+                WHERE c.provider = ${provider}
+                  AND s."modelDisplay" IS NULL
+                  AND c."signInExpiryNotifiedSecretId" IS DISTINCT FROM c."secretId"
+                  AND s."createdAt" <= ${warnCutoff}
+                  AND s."createdAt" >= ${staleCutoff}
+                ORDER BY s."createdAt" ASC, c.id ASC
+                LIMIT ${BATCH_LIMIT}
+              `,
+        );
+
+        for (const row of candidates) {
+          if (signal?.aborted) return;
+          let expiresAt: string | undefined;
+          try {
+            const plaintext = await readModelCredential(
+              deps.secretStore,
+              row.ciphertext,
+              row.secretId,
+              "settings",
+            );
+            const parsed = parseModelSecret(plaintext);
+            expiresAt = expiringModelSignInAt(row.provider, parsed, row.createdAt, now);
+          } catch {
+            continue;
+          }
+          if (!expiresAt) continue;
+
+          const target = await runAsSystem("find expiring sign-in notification target", () =>
+            notificationTargetForUser(deps.prisma, row.userId, recentCutoff),
           );
-          const parsed = parseModelSecret(plaintext);
-          expiresAt = expiringModelSignInAt(row.provider, parsed, row.createdAt, now);
-        } catch {
-          continue;
-        }
-        if (!expiresAt) continue;
+          if (!target) continue;
 
-        const target = await runAsSystem("find expiring sign-in notification target", () =>
-          notificationTargetForUser(deps.prisma, row.userId, recentCutoff),
-        );
-        if (!target) continue;
+          // Atomic claim across replicas so each sign-in notifies at most once.
+          const claimed = await runAsSystem("claim expiring model sign-in notice", () =>
+            deps.prisma.userModelCredential.updateMany({
+              where: {
+                id: row.id,
+                secretId: row.secretId,
+                OR: [
+                  { signInExpiryNotifiedSecretId: null },
+                  { signInExpiryNotifiedSecretId: { not: row.secretId } },
+                ],
+              },
+              data: { signInExpiryNotifiedSecretId: row.secretId },
+            }),
+          );
+          if (claimed.count === 0) continue;
 
-        // Atomic claim across replicas so each sign-in notifies at most once.
-        const claimed = await runAsSystem("claim expiring model sign-in notice", () =>
-          deps.prisma.userModelCredential.updateMany({
-            where: {
-              id: row.id,
-              secretId: row.secretId,
-              OR: [
-                { signInExpiryNotifiedSecretId: null },
-                { signInExpiryNotifiedSecretId: { not: row.secretId } },
-              ],
-            },
-            data: { signInExpiryNotifiedSecretId: row.secretId },
-          }),
-        );
-        if (claimed.count === 0) continue;
+          const days = daysUntilSignInExpiry(expiresAt, now);
+          const title = `${name} sign-in ending soon`;
+          const body = `Your ${name} sign-in ${expiryPhrase(days)}. Sign in again in Settings → Models so your bots and routines keep working.`;
+          const alertPublishedAt = deps.events.publishChatAlert
+            ? bestEffort(
+                "publish expiring model sign-in alert",
+                deps.events
+                  .publishChatAlert(row.userId, {
+                    kind: "failure",
+                    title,
+                    body,
+                    spaceId: target.spaceId,
+                    botId: target.botId,
+                    threadId: target.threadId,
+                  })
+                  .then(() => new Date()),
+              ).then((at) => at ?? null)
+            : Promise.resolve(null);
 
-        const days = daysUntilSignInExpiry(expiresAt, now);
-        const title = `${name} sign-in ending soon`;
-        const body = `Your ${name} sign-in ${expiryPhrase(days)}. Sign in again in Settings → Models so your bots and routines keep working.`;
-        const alertPublishedAt = deps.events.publishChatAlert
-          ? bestEffort(
-              "publish expiring model sign-in alert",
-              deps.events
-                .publishChatAlert(row.userId, {
+          let pushDelivered = false;
+          if (deps.notifications) {
+            try {
+              await deps.notifications.send(
+                {
                   kind: "failure",
                   title,
                   body,
-                  spaceId: target.spaceId,
                   botId: target.botId,
                   threadId: target.threadId,
-                })
-                .then(() => new Date()),
-            ).then((at) => at ?? null)
-          : Promise.resolve(null);
-
-        if (deps.notifications) {
-          await deps.notifications
-            .send(
-              {
-                kind: "failure",
-                title,
-                body,
-                botId: target.botId,
-                threadId: target.threadId,
-                alertPublishedAt,
-              },
-              {
-                operationId: "model-sign-in-expiry-notice",
-                traceId: `sign-in-expiry-${row.id}`,
-                spaceId: target.spaceId,
-                userId: row.userId,
-                signal: signal ?? new AbortController().signal,
-              },
-            )
-            .catch((error) =>
-              getLogger().warn("expiring model sign-in notification failed", error),
+                  alertPublishedAt,
+                },
+                {
+                  operationId: "model-sign-in-expiry-notice",
+                  traceId: `sign-in-expiry-${row.id}`,
+                  spaceId: target.spaceId,
+                  userId: row.userId,
+                  signal: signal ?? new AbortController().signal,
+                },
+              );
+              pushDelivered = true;
+            } catch (error) {
+              getLogger().warn("expiring model sign-in notification failed", { error });
+            }
+          }
+          // Release the claim if push failed so the next sweep retries instead of dropping the notice.
+          const liveDelivered = (await alertPublishedAt) !== null;
+          if ((deps.notifications && !pushDelivered) || (!deps.notifications && !liveDelivered)) {
+            await bestEffort(
+              "release expiring model sign-in notice claim",
+              runAsSystem("release expiring model sign-in notice claim", () =>
+                deps.prisma.userModelCredential.updateMany({
+                  where: { id: row.id, signInExpiryNotifiedSecretId: row.secretId },
+                  data: { signInExpiryNotifiedSecretId: null },
+                }),
+              ),
             );
+          }
         }
+
+        if (candidates.length < BATCH_LIMIT) break;
+        const last = candidates.at(-1);
+        if (!last) break;
+        cursor = { createdAt: last.createdAt, id: last.id };
       }
     }
   };

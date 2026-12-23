@@ -175,4 +175,28 @@ describe("notifyExpiringModelSignIns", () => {
     expect(h.sent).toHaveLength(0);
     expect(h.prisma.userModelCredential.updateMany).not.toHaveBeenCalled();
   });
+
+  it("releases the claim when push delivery fails so a later sweep retries", async () => {
+    const h = harness({
+      candidates: [
+        {
+          id: "cred-retry",
+          userId: "user-1",
+          provider: "anthropic",
+          secretId: "sec-retry",
+          ciphertext: serializeModelSecret(activeOAuth),
+          createdAt: new Date(now - 25 * DAY_MS),
+        },
+      ],
+      activeRoutine: { spaceId: "space-1", botId: "bot-1", threadId: "thread-1" },
+    });
+    vi.mocked(h.notifications.send).mockRejectedValueOnce(new Error("push outage"));
+
+    await notifyExpiringModelSignIns({ ...h, now: () => now })();
+
+    expect(h.prisma.userModelCredential.updateMany).toHaveBeenCalledWith({
+      where: { id: "cred-retry", signInExpiryNotifiedSecretId: "sec-retry" },
+      data: { signInExpiryNotifiedSecretId: null },
+    });
+  });
 });

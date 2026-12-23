@@ -86,7 +86,7 @@ test("warns before a subscription sign-in expires and opens it to renew", async 
 }, testInfo) => {
   await signup(page, `expiring-${Date.now()}@rakazo.test`, "password12", "Expiring");
   await completeOnboarding(page);
-  const expiresAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+  const expiresAt = new Date(Date.now() + 3.5 * 24 * 60 * 60 * 1000).toISOString();
   await page.route("**/rpc/models/credentials", (route) =>
     route.fulfill({
       json: {
