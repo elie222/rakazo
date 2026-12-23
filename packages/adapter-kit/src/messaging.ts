@@ -120,6 +120,12 @@ export interface MessagingInboundMessage {
   editId?: string;
   /** Team-room workspace/team id when the platform reports one (Slack team_id, …). */
   workspaceId?: string;
+  /**
+   * Linked account owner address when a message arrives on behalf of a connected
+   * business account (Telegram Business Mode), so intake routes to the owner's
+   * linked bot rather than treating the external contact as a direct user.
+   */
+  businessOwnerAddress?: string;
   /** Trusted installation owner, attached only after webhook verification. */
   installationId?: string;
   installationSpaceId?: string;
