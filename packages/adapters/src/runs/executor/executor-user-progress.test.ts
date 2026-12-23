@@ -2990,12 +2990,12 @@ describe("a group member the message named nobody for", () => {
     expect(result.messages).toEqual([]);
   });
 
-  it("cannot hand off a message every member already received", async () => {
+  it("still offers handoff_to_bot on an untagged group turn so a bot can hand off the next stage", async () => {
     const offered = async (optional: boolean) =>
       (
         (await turn(optional, [text("NO_RESPONSE"), done])).runtimeRun.mock.calls[0]![0].tools ?? []
       ).map((tool: { name: string }) => tool.name);
-    expect(await offered(true)).not.toContain("handoff_to_bot");
+    expect(await offered(true)).toContain("handoff_to_bot");
     expect(await offered(false)).toContain("handoff_to_bot");
   });
 
