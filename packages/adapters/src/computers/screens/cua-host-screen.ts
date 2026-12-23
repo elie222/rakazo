@@ -73,7 +73,7 @@ interface CuaWindow {
 
 /** Strips under this height or width, such as Safari's toolbar, are never the main window. */
 const MIN_WINDOW_SIDE = 100;
-/** Windows under this share of the app's largest visible window are popups, not dialogs. */
+/** Untitled windows under this share of the app's largest visible window are popups. */
 const MIN_WINDOW_AREA_SHARE = 0.25;
 
 function windowArea(window: CuaWindow) {
@@ -85,6 +85,8 @@ function isAuxiliaryWindow(window: CuaWindow, largestArea: number) {
   if (!window.bounds) return false;
   const { width = 0, height = 0 } = window.bounds;
   if (Math.min(width, height) < MIN_WINDOW_SIDE) return true;
+  // A titled window is a document or dialog the user brought forward, whatever its size.
+  if (window.title?.trim()) return false;
   return windowArea(window) < largestArea * MIN_WINDOW_AREA_SHARE;
 }
 

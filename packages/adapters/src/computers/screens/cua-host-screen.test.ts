@@ -142,6 +142,17 @@ describe("Cua host screen", () => {
       expect(await observedWindow([main, dialog])).toBe(9);
     });
 
+    it("keeps a smaller titled document in front of a larger one", async () => {
+      const document = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Notes.txt",
+        bounds: { x: 200, y: 150, width: 600, height: 400 },
+      };
+      expect(await observedWindow([main, document])).toBe(9);
+    });
+
     it("still picks a small window when it is the only one", async () => {
       const small = { ...main, title: "", bounds: { x: 0, y: 38, width: 1556, height: 63 } };
       expect(await observedWindow([small])).toBe(8);
