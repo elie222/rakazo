@@ -125,6 +125,14 @@ export function otherAuthor(
   return author && meId && author.id !== meId ? author : undefined;
 }
 
+/** Only your own messages sit on the sending side; everyone else's arrive like a bot's. */
+export function isOwnMessage(
+  message: { role: string; author?: MessageAuthor },
+  meId: string | undefined,
+): boolean {
+  return message.role === "user" && !otherAuthor(message.author, meId);
+}
+
 type SenderMessage = VoiceChatMessage & { author?: MessageAuthor; botId?: string };
 
 /** Later messages in a visible sender group do not need another sender header. */
