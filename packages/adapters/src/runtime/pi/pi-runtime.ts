@@ -20,9 +20,10 @@ import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint, TurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { ContextBudgetError } from "../context/context-selection.js";
+import { withLeadingUser } from "../context/leading-user.js";
 import { projectReplayedToolResults } from "../context/replayed-tool-results.js";
 import type { RuntimeContextDecision } from "../context/runtime-context.js";
-import { createRuntimeContextPolicy, withLeadingUser } from "../context/runtime-context.js";
+import { createRuntimeContextPolicy } from "../context/runtime-context.js";
 import { turnHistorySignals } from "../context/turn-cache.js";
 import type { RejectedProviderRequest } from "../provider-request-shape.js";
 import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-shape.js";
@@ -299,6 +300,8 @@ export class PiAgentRuntime implements AgentRuntime {
         } = prepared;
         let tools = allTools;
         const thinkingLevel = thinkingLevelFor(model, request.model.thinkingLevel);
+        const replayBudget = Number(process.env.RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES ?? 0);
+        const replayProjected = Number.isSafeInteger(replayBudget) && replayBudget > 0;
         const contextPolicyFor = (
           target: RuntimeModelTarget,
           checkpointProof?: TurnCheckpoint["cacheProof"],
@@ -307,13 +310,13 @@ export class PiAgentRuntime implements AgentRuntime {
             checkpointProof,
             credentialScope: target.credentials?.accessToken ?? target.apiKey,
             imageTokens: estimatePiImageTokens,
+            replayProjected,
             toolResultRecoveryNotice: host.toolResultRecovery?.notice,
           });
         let contextPolicy = contextPolicyFor(host.activeModel, saved?.cacheProof);
-        const replayBudget = Number(process.env.RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES ?? 0);
         const wireContext = (prepared: Context) =>
           withLeadingUser(
-            host.toolResultRecovery && Number.isSafeInteger(replayBudget) && replayBudget > 0
+            host.toolResultRecovery && replayProjected
               ? projectReplayedToolResults(
                   prepared,
                   host.toolResultRecovery,

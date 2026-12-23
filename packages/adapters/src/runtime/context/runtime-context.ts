@@ -34,7 +34,7 @@ import {
   providerContextPrefix,
   selectContext,
 } from "./context-selection.js";
-import { CONVERSATION_START } from "./history-replay.prompt.js";
+import { openingCost, openingTokens, openingUser } from "./leading-user.js";
 import {
   UNSHORTENED_TOOL_RESULTS,
   VERBATIM_TOOL_RESULTS,
@@ -46,10 +46,14 @@ import {
   navigationSnapshotsPrompt,
   RECALLED_MEMORY_LEAD,
 } from "./runtime-context.prompt.js";
+import type { OriginalMetadata } from "./stored-messages.js";
+import { historyAnchor, storedMessagesStart } from "./stored-messages.js";
 import type { LastCacheRequest, Size, TurnCache, TurnDiagnostic } from "./turn-cache.js";
 import {
   COMPACTED_LEAD,
+  hasStaleImages,
   makeTurnCache,
+  measuredOverestimate,
   REBUILD_HEADROOM,
   REBUILD_MAX_STALE_IMAGES,
   REBUILD_MIN_SAVED_TOKENS,
@@ -58,28 +62,6 @@ import {
   UNCACHED_REBUILD_MIN_SAVED_TOKENS,
   warmHistory,
 } from "./turn-cache.js";
-
-const openingUser = { role: "user" as const, content: CONVERSATION_START, timestamp: 0 };
-const openingTokens = estimateContextTokens(openingUser);
-
-function leadingUserInsertionIndex(messages: Message[]): number {
-  const first = messages.findIndex((message) => message.role !== "system");
-  return first >= 0 && messages[first]!.role !== "user" ? first : -1;
-}
-
-function openingCost(messages: Message[]): number {
-  return leadingUserInsertionIndex(messages) === -1 ? 0 : openingTokens;
-}
-
-/** Some providers require the transcript to start with a user message after system messages. */
-export function withLeadingUser(context: Context): Context {
-  const index = leadingUserInsertionIndex(context.messages);
-  if (index < 0) return context;
-  return {
-    ...context,
-    messages: [...context.messages.slice(0, index), openingUser, ...context.messages.slice(index)],
-  };
-}
 
 /** Minimum whole-result window, unless the full model budget requires clipping. */
 const RECENT_TOOL_RESULTS_TO_KEEP = 3;
@@ -101,19 +83,6 @@ const messageHash = (message: Message) =>
   createHash("sha256")
     .update(JSON.stringify(providerContextPrefix("", [], [message])))
     .digest("hex");
-/**
- * Where kept history may start: about one stored person's message in four, picked by its id, so
- * every request picks the same ones and the start moves only every few exchanges.
- */
-function historyAnchor(message: ContextMessage): boolean {
-  const id = (message as ContextMessage & OriginalMetadata).rakazoMessageId;
-  return (
-    message.role === "user" &&
-    typeof id === "string" &&
-    createHash("sha256").update(id).digest()[0]! % 4 === 0
-  );
-}
-
 /** Short earlier history is kept whole, instead of snapshots, when it fits this many tokens. */
 const SHORT_HISTORY_MAX_TOKENS = 16_384;
 /** With snapshots, the latest messages are still replayed whole. */
@@ -138,6 +107,8 @@ export const CONTEXT_POLICY_SETTINGS = {
 } as const;
 export interface Prepared {
   reusedTurn?: boolean;
+  /** What a reused transcript's estimate is known to overstate. */
+  overestimate?: number;
   context: Context;
   cacheRequest: CacheRequest;
   navigation?: { message: Message; catalogIds: string[] };
@@ -156,27 +127,6 @@ interface SentTranscript {
   rebuiltTokens: number;
   appends: number;
 }
-interface OriginalMetadata {
-  rakazoHistory?: boolean;
-  rakazoMessageId?: string;
-  rakazoCreatedAt?: string;
-}
-/**
- * Where the last `count` stored messages start. A reply replayed with its tool calls is several
- * messages sharing one id, and a window that starts inside it would orphan a tool result.
- */
-function storedMessagesStart(messages: Message[], count: number): number {
-  const id = (message: Message | undefined) =>
-    (message as (Message & OriginalMetadata) | undefined)?.rakazoMessageId;
-  let seen = 0;
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const current = id(messages[index]);
-    if (current && current === id(messages[index - 1])) continue;
-    seen += 1;
-    if (seen === count) return index;
-  }
-  return 0;
-}
 export interface RuntimeContextDecision {
   strategy: AgentRunRequest["contextStrategy"];
   predictedCache: "likely-warm" | "likely-cold" | "unknown";
@@ -193,10 +143,12 @@ export function createRuntimeContextPolicy(
   request: AgentRunRequest,
   context?: Partial<AdapterContext>,
   options: {
-    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt">;
+    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt" | "overestimate">;
     cacheTracker?: ContextCacheTracker;
     imageTokens?: ContextBudget["imageTokens"];
     credentialScope?: string;
+    /** Older tool text is shortened after this policy, so the provider counts another prompt. */
+    replayProjected?: boolean;
     toolResultRecoveryNotice?: ContextSelectionOptions["toolResultRecoveryNotice"];
   } = {},
 ) {
@@ -260,6 +212,13 @@ export function createRuntimeContextPolicy(
     }
     return reserve;
   }
+  const trimPercent = request.model.contextTrimPercent;
+  /**
+   * How much the estimate of the last sent transcript exceeds what the provider counted. Used only
+   * with the model's own trim point, and only while that transcript is extended: new messages and
+   * rebuilds keep their plain estimate.
+   */
+  let overestimate = 0;
   let sent: SentTranscript | undefined;
   let sizes = new WeakMap<Message[], Size>();
   let lastRequest: LastCacheRequest | undefined;
@@ -727,7 +686,8 @@ export function createRuntimeContextPolicy(
       context.messages,
     );
     const prefixTokens =
-      context === built.context
+      // The model's own trim point compares one measure of the whole prompt throughout.
+      context === built.context && trimPercent === undefined
         ? built.decision.estimatedInputTokens
         : measure(context, context.messages).tokens;
     pending = { ...built.cacheRequest, prefix, prefixTokens };
@@ -756,24 +716,32 @@ export function createRuntimeContextPolicy(
     sizes.set(messages, size);
     return size;
   }
-  /** A rebuild that leaves part of the window free, or none when the run needs all of it. */
+  /**
+   * A rebuild that leaves part of `available` free for the next steps, or none when the run needs
+   * that part. Room must not shorten evidence that `whole` keeps and the model has yet to read.
+   * It aims lower by what the provider counts above the estimate, or the next step trims again.
+   */
   function rebuildWithHeadroom(
     ctx: Context,
     model: Model<Api>,
     reserve: number,
+    available: number,
+    whole: Prepared,
   ): Prepared | undefined {
-    const window = windowOf(model);
+    let smaller: Prepared;
     try {
-      return rebuild(
-        ctx,
-        model,
-        reserve,
-        reserve + Math.floor((window - reserve) * (1 - REBUILD_HEADROOM)),
-      );
+      const target = Math.floor(available * (1 - REBUILD_HEADROOM)) + Math.min(0, overestimate);
+      smaller = rebuild(ctx, model, reserve, reserve + target);
     } catch (error) {
       if (error instanceof ContextBudgetError) return undefined;
       throw error;
     }
+    if (measure(ctx, smaller.context.messages).tokens > available) return undefined;
+    const before = unreadToolResults(whole.context.messages);
+    const after = unreadToolResults(smaller.context.messages);
+    return before.length === after.length && firstChange(before, after) === before.length
+      ? smaller
+      : undefined;
   }
   function firstChange(before: Message[], after: Message[]): number {
     const length = Math.min(before.length, after.length);
@@ -788,13 +756,17 @@ export function createRuntimeContextPolicy(
      * followed by whatever the run appended since. Rewriting an earlier message breaks the
      * provider's cached prefix and invalidates every later signed thinking block, which
      * providers that bind reasoning to its conversation reject. The context is rebuilt only when
-     * that fixes a limit the appended transcript breaks (the model's window or image limit) or
-     * when rebuildPaysOff; thinking from the first rewritten message on is then dropped.
+     * that fixes a limit the appended transcript breaks (the model's window, its own trim point
+     * or image limit) or, without a trim point of its own, when rebuildPaysOff; thinking from the
+     * first rewritten message on is then dropped.
      */
     prepareContext(ctx: Context, model: Model<Api>, maxOutputTokens?: number): Context {
       // Sizes hold for one call's instructions and tools; the caller may grow its array later.
       sizes = new WeakMap();
       const reserve = maxOutputTokens ?? outputReserve(model);
+      const available = windowOf(model) - reserve;
+      /** Where trimming starts: the whole window, or the model's own share of it. */
+      const trimAt = Math.min(available, (windowOf(model) * (trimPercent ?? 100)) / 100);
       let built = rebuild(ctx, model, reserve);
       const head = createHash("sha256")
         .update(JSON.stringify([ctx.systemPrompt ?? "", ctx.tools ?? []]))
@@ -805,7 +777,7 @@ export function createRuntimeContextPolicy(
         const candidate = warmHistory(request, ctx, model, built, {
           checkpointProof: options.checkpointProof,
           head,
-          available: windowOf(model) - reserve,
+          available: trimAt,
           hash,
           measure,
           recoveryNotice: options.toolResultRecoveryNotice,
@@ -820,6 +792,17 @@ export function createRuntimeContextPolicy(
         previous.source.every((value, index) => source[index] === value)
           ? [...previous.messages, ...ctx.messages.slice(previous.source.length)]
           : undefined;
+      if (!appended && trimPercent !== undefined) {
+        overestimate = built.overestimate ?? 0;
+        const tokens = measure(ctx, built.context.messages).tokens - overestimate;
+        const smaller =
+          tokens > trimAt ? rebuildWithHeadroom(ctx, model, reserve, trimAt, built) : undefined;
+        if (smaller) {
+          smaller.decision.turnReuse = built.decision.turnReuse;
+          built = smaller;
+          overestimate = 0;
+        }
+      }
       let append = false;
       if (previous && appended) {
         const retention = turnRetentionMs(model, request.model.cacheCapabilities);
@@ -828,39 +811,46 @@ export function createRuntimeContextPolicy(
           lastRequest &&
           built.cacheRequest.startedAt !== undefined &&
           built.cacheRequest.startedAt - lastRequest.startedAt >= retention;
-        const available = windowOf(model) - reserve;
         const imageLimit = normalizedImageLimit(request.model.maxImagesPerPrompt);
         const overTokens = (size: Size) => size.tokens > available;
         const overImages = (size: Size) => imageLimit !== undefined && size.images > imageLimit;
-        const kept = measure(ctx, appended);
+        const estimated = measure(ctx, appended);
+        const kept = { ...estimated, tokens: estimated.tokens - overestimate };
         const fresh = measure(ctx, built.context.messages);
         const unchanged = firstChange(appended, built.context.messages);
+        const smaller =
+          kept.tokens > trimAt && !overTokens(fresh)
+            ? (rebuildWithHeadroom(ctx, model, reserve, trimAt, built) ??
+              // Past a trim point that leaves no room, only the full window forces a rebuild.
+              (trimAt < available && overTokens(kept)
+                ? rebuildWithHeadroom(ctx, model, reserve, available, built)
+                : undefined))
+            : undefined;
         // Each limit is enforced on its own: a rebuild that fixes the image count is still
         // taken when the text stays too large for the window, and the other way round.
-        if (overTokens(kept) && !overTokens(fresh)) {
-          const smaller = rebuildWithHeadroom(ctx, model, reserve);
-          if (smaller) {
-            const before = unreadToolResults(built.context.messages);
-            const after = unreadToolResults(smaller.context.messages);
-            // Extra room for the next step must not shorten evidence the model has yet to read.
-            if (before.length === after.length && firstChange(before, after) === before.length)
-              built = smaller;
-          }
-        } else if (!(overImages(kept) && !overImages(fresh)))
+        if (smaller) built = smaller;
+        else if (
+          !(overTokens(kept) && !overTokens(fresh)) &&
+          !(overImages(kept) && !overImages(fresh))
+        )
           append =
             overTokens(kept) ||
             overImages(kept) ||
-            !rebuildPaysOff(
-              kept,
-              fresh,
-              // Weighed only against at least this much stale content.
-              kept.tokens - fresh.tokens < REBUILD_MIN_SAVED_TOKENS
-                ? 0
-                : fresh.tokens - measure(ctx, built.context.messages.slice(0, unchanged)).tokens,
-              previous.rebuiltTokens,
-              previous.appends,
-              retention === 0 || expired,
-            );
+            !(trimPercent !== undefined
+              ? hasStaleImages(kept, fresh)
+              : rebuildPaysOff(
+                  kept,
+                  fresh,
+                  // Weighed only against at least this much stale content.
+                  kept.tokens - fresh.tokens < REBUILD_MIN_SAVED_TOKENS
+                    ? 0
+                    : fresh.tokens -
+                        measure(ctx, built.context.messages.slice(0, unchanged)).tokens,
+                  previous.rebuiltTokens,
+                  previous.appends,
+                  retention === 0 || expired,
+                ));
+        if (!append) overestimate = 0;
       }
       if (previous && appended && append) {
         const projection = [
@@ -945,6 +935,8 @@ export function createRuntimeContextPolicy(
         pendingProjection = undefined;
         return;
       }
+      if (trimPercent !== undefined && !options.replayProjected)
+        overestimate = measuredOverestimate(pending.prefixTokens, usage) ?? overestimate;
       const pendingModel = pendingProjection?.model;
       if (
         pendingModel &&
@@ -954,11 +946,12 @@ export function createRuntimeContextPolicy(
         const retention = turnRetentionMs(pendingModel, request.model.cacheCapabilities);
         const observedCache =
           (usage?.cacheReadTokens ?? 0) > 0 || (usage?.cacheWriteTokens ?? 0) > 0;
-        if (retention === undefined ? observedCache : retention > 0)
+        if (trimPercent !== undefined || (retention === undefined ? observedCache : retention > 0))
           lastRequest = {
             model: pendingModel,
             upstream,
             startedAt: pending.startedAt,
+            overestimate: overestimate || undefined,
             inputTokens:
               usage?.inputTokens != null && usage.cacheReadTokens != null
                 ? usage.inputTokens + usage.cacheReadTokens + (usage.cacheWriteTokens ?? 0)
@@ -980,6 +973,7 @@ export function createRuntimeContextPolicy(
       return {
         count: sent.messages.length,
         startedAt: lastRequest.startedAt,
+        overestimate: lastRequest.overestimate,
         digest: turnDigest(request.model, lastRequest.model, sent.head, sent.messages.map(hash)),
       };
     },
@@ -989,7 +983,9 @@ export function createRuntimeContextPolicy(
     },
     remainingInputTokens(model: Model<Api>, outputTokens?: number) {
       return decision
-        ? windowOf(model) - (outputTokens ?? outputReserve(model)) - decision.estimatedInputTokens
+        ? windowOf(model) -
+            (outputTokens ?? outputReserve(model)) -
+            (decision.estimatedInputTokens - overestimate)
         : 0;
     },
     getDecision(): RuntimeContextDecision | undefined {

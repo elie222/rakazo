@@ -13,6 +13,10 @@ export function ModelSettingsFields<Level extends string>({
   onContextWindowChange,
   contextWindowLabel,
   contextWindowPlaceholder,
+  contextTrim,
+  onContextTrimChange,
+  contextTrimLabel,
+  contextTrimOptions,
   maxTokens,
   onMaxTokensChange,
   maxTokensLabel,
@@ -34,6 +38,10 @@ export function ModelSettingsFields<Level extends string>({
   onContextWindowChange: (contextWindow: string) => void;
   contextWindowLabel: string;
   contextWindowPlaceholder?: string;
+  contextTrim: string;
+  onContextTrimChange: (contextTrim: string) => void;
+  contextTrimLabel: string;
+  contextTrimOptions: readonly SelectOption<string>[];
   maxTokens: string;
   onMaxTokensChange: (maxTokens: string) => void;
   maxTokensLabel: string;
@@ -52,6 +60,7 @@ export function ModelSettingsFields<Level extends string>({
   thinkingLabel?: string;
 }) {
   const contextWindowId = useId();
+  const contextTrimId = useId();
   const maxTokensId = useId();
   const imagesId = useId();
   const maxImagesId = useId();
@@ -72,6 +81,17 @@ export function ModelSettingsFields<Level extends string>({
           onChange={(event) => onContextWindowChange(event.target.value)}
           disabled={disabled}
           className="w-28 text-center text-foreground"
+        />
+      </Field>
+      <Field orientation="horizontal" className="mt-3">
+        <FieldLabel htmlFor={contextTrimId}>{contextTrimLabel}</FieldLabel>
+        <OptionSelect
+          id={contextTrimId}
+          value={contextTrim}
+          options={contextTrimOptions}
+          onValueChange={onContextTrimChange}
+          disabled={disabled}
+          className="w-28 text-foreground"
         />
       </Field>
       <Field orientation="horizontal" className="mt-3">

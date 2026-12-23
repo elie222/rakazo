@@ -362,6 +362,7 @@ function storedModelRunFields(
     acceptsImages: settings.images,
     maxImagesPerPrompt: settings.maxImagesPerPrompt,
     contextWindow: settings.contextWindow,
+    contextTrimPercent: settings.contextTrimPercent,
     maxTokens: settings.maxTokens,
     reasoning: settings.reasoning,
     thinkingLevel: settings.thinkingLevel,
@@ -410,6 +411,7 @@ async function resolveModelKeyMaterial(
   allowPrivateEndpoint?: boolean;
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"];
   contextWindow?: number;
+  contextTrimPercent?: number;
   cost?: AgentRunRequest["model"]["cost"];
   reasoning?: boolean;
   /** The level for runs that pick none: the model's own, else its connection's for that model. */
@@ -597,6 +599,7 @@ export function resolvedModelRunFields(
     allowPrivateEndpoint: resolved.allowPrivateEndpoint,
     cacheCapabilities: resolved.cacheCapabilities,
     contextWindow: resolved.contextWindow,
+    contextTrimPercent: resolved.contextTrimPercent,
     ...(resolved.cost ? { cost: resolved.cost } : {}),
     reasoning: resolved.reasoning,
     maxTokens: resolved.maxTokens,

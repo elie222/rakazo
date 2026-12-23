@@ -35,6 +35,7 @@ const fields = {
   maxTokens: "",
   images: false,
   maxImagesPerPrompt: "",
+  contextTrimPercent: null,
   thinkingLevel: "off" as const,
 };
 
@@ -150,6 +151,25 @@ describe("modelSettingsFields", () => {
       maxTokens: "1024",
       images: true,
     });
+  });
+
+  it("round-trips a trim threshold and leaves Automatic unset when saving", () => {
+    expect(modelSettingsFields({ contextTrimPercent: 80 }).contextTrimPercent).toBe(80);
+    expect(modelSettingsFields({}).contextTrimPercent).toBeNull();
+    expect(
+      modelSettingsRequest({
+        fields: { ...fields, contextTrimPercent: 80 },
+        provider: "zai",
+        entry: {},
+      }),
+    ).toEqual({ status: "ready", settings: { contextTrimPercent: 80 } });
+    expect(
+      modelSettingsRequest({
+        fields: { ...fields, contextTrimPercent: null },
+        provider: "zai",
+        entry: {},
+      }),
+    ).toEqual({ status: "ready", settings: {} });
   });
 });
 

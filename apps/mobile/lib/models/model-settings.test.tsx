@@ -980,6 +980,23 @@ describe("a model's own settings", () => {
     focus.on = true;
   });
 
+  it("saves the chosen trim threshold with the model's other settings", async () => {
+    await change("Maximum output tokens", "8192");
+    const option = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "80%",
+    );
+    expect(option).toBeDefined();
+    await act(async () => option!.click());
+    await saveConnection();
+    expect(
+      rpcCalls.findLast(([procedure]) => procedure === "models/saveModelSettings")?.[1],
+    ).toEqual({
+      credentialId: "credential-fixture",
+      modelId: "model-fixture",
+      settings: { maxTokens: 8192, images: false, reasoning: false, contextTrimPercent: 80 },
+    });
+  });
+
   it("saves once for two taps in one tick, and holds Save until the settings are read again", async () => {
     await change("Maximum output tokens", "8192");
     const readsBefore = reads();

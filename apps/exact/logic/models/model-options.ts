@@ -110,6 +110,7 @@ export const modelOptionsSources: Pick<Sources, "modelOptions" | "saveModelOptio
             maxTokens,
             images,
             maxImagesPerPrompt: maxImages,
+            contextTrimPercent: found.saved.contextTrimPercent,
             thinkingLevel: thinking as ThinkingLevel,
           },
           provider: found.credential.provider,

@@ -76,6 +76,10 @@ export function modelOutputLeavesInputRoom(
   return typeof maxTokens !== "number" || contextWindow === undefined || maxTokens < contextWindow;
 }
 
+/** Percent of the context window at which a run trims older tool results. */
+export const CONTEXT_TRIM_PERCENTS = [50, 60, 70, 80, 90] as const;
+export type ContextTrimPercent = (typeof CONTEXT_TRIM_PERCENTS)[number];
+
 /**
  * One model's own settings on a connection. Omitted fields follow the model card. Image input
  * and thinking apply only where the catalog cannot tell, since its answer is authoritative.
@@ -89,6 +93,8 @@ export const ModelSettingsSchema = z
     maxImagesPerPrompt: z.number().int().min(1).max(1000).optional(),
     reasoning: z.boolean().optional(),
     thinkingLevel: ThinkingLevelSchema.optional(),
+    /** Omitted: the run weighs the cost of older results against the prompt cache. */
+    contextTrimPercent: z.literal(CONTEXT_TRIM_PERCENTS).optional(),
   })
   .refine((value) => modelOutputLeavesInputRoom(value.maxTokens, value.contextWindow), {
     message: "Maximum output tokens must leave room for input",

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
-import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentRunModel, AgentRunRequest, AgentUsage } from "@rakazo/adapter-kit";
 import { z } from "zod";
 import type { Upstream } from "../pi/usage/pi-cache-observation.js";
 import { UpstreamSchema } from "../pi/usage/pi-cache-observation.js";
@@ -44,6 +44,8 @@ export const TurnCacheSchema = z.object({
     .catch(undefined),
   stripped: z.array(z.number().int().nonnegative()).optional(),
   shortened: z.array(z.number().int().nonnegative()),
+  /** Estimated minus reported tokens of these messages, for a model with its own trim point. */
+  overestimate: z.number().optional().catch(undefined),
 });
 export type TurnCache = z.infer<typeof TurnCacheSchema>;
 export const turnCache = Symbol("turnCache");
@@ -151,6 +153,9 @@ export interface Size {
   tokens: number;
   images: number;
 }
+export function hasStaleImages(kept: Size, fresh: Size): boolean {
+  return kept.images - fresh.images >= REBUILD_MAX_STALE_IMAGES;
+}
 /**
  * Whether dropping an appended transcript's stale content is worth breaking the cache. A rebuild
  * writes what follows its first changed message to the cache once (`rewrittenTokens`: the system
@@ -174,8 +179,20 @@ export function rebuildPaysOff(
   if (cacheOff && stale >= UNCACHED_REBUILD_MIN_SAVED_TOKENS) return true;
   return (
     (stale >= REBUILD_MIN_SAVED_TOKENS && stale * stale >= 25 * rewrittenTokens * growth) ||
-    kept.images - fresh.images >= REBUILD_MAX_STALE_IMAGES
+    hasStaleImages(kept, fresh)
   );
+}
+
+/**
+ * How much an estimate exceeds the prompt size the provider reports, or undefined when the report
+ * is missing or so far off that it must be a partial count.
+ */
+export function measuredOverestimate(estimatedTokens: number, usage: AgentUsage) {
+  // Totals count the whole prompt even when the provider does not itemize its cached part.
+  if (usage.totalTokens == null || usage.outputTokens == null) return;
+  const reported = usage.totalTokens - usage.outputTokens;
+  if (reported < estimatedTokens * 0.5 || reported > estimatedTokens * 1.5) return;
+  return estimatedTokens - reported;
 }
 
 /** The last stored message before the live prompt, shared with transcript capture. */
@@ -193,6 +210,7 @@ export interface LastCacheRequest {
   model: Model<Api>;
   startedAt: number;
   inputTokens?: number;
+  overestimate?: number;
   upstream?: Upstream;
 }
 
@@ -224,6 +242,8 @@ export function makeTurnCache(
       : turnDigest(config, lastRequest.model, sent.head, hashes.slice(0, lastHistory + 1));
   return {
     startedAt: lastRequest.startedAt,
+    // Measured on the whole transcript, so it says nothing about a part of it.
+    overestimate: messages === sent.messages ? lastRequest.overestimate : undefined,
     count: messages.length,
     digest: turnDigest(config, lastRequest.model, sent.head, hashes),
     diagnostics: {
@@ -278,7 +298,7 @@ export function warmHistory(
     recoveryNotice,
     firstChange,
   }: {
-    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt">;
+    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt" | "overestimate">;
     head: string;
     available: number;
     hash(message: Message): string;
@@ -293,6 +313,7 @@ export function warmHistory(
           count: checkpointProof.count,
           digest: checkpointProof.digest,
           startedAt: checkpointProof.startedAt,
+          overestimate: checkpointProof.overestimate,
           shortened: [],
         }).data
       : undefined;
@@ -310,7 +331,9 @@ export function warmHistory(
   const now = built.cacheRequest.startedAt;
   // Unknown protocols only create hints after measured reuse or writes.
   const declared = turnRetentionMs(model, config.cacheCapabilities);
-  const retention = declared ?? observedCacheWindowMs(model);
+  // A model with its own trim point keeps the transcript until then, however old the cache is.
+  const custom = config.contextTrimPercent !== undefined;
+  const retention = custom ? Infinity : (declared ?? observedCacheWindowMs(model));
   let latestHint: TurnDiagnostic["latestHint"];
   let candidate: number | undefined;
   let fallback: number | undefined;
@@ -356,7 +379,7 @@ export function warmHistory(
   if (now === undefined) return { reason: "no-clock" };
   const age = now - prior.startedAt;
   const stats = {
-    retentionMs: retention,
+    retentionMs: custom ? undefined : retention,
     ...(resumed
       ? { resumed: true }
       : reply.role === "user"
@@ -447,10 +470,12 @@ export function warmHistory(
         verified === prior.count && reply.role === "assistant" ? verified + 1 : verified,
       );
   }
+  const overestimate = custom && verified === prior.count ? (prior.overestimate ?? 0) : 0;
   if (messages.length === fresh.length && messages.every((message, i) => message === fresh[i]))
     return {
       ...built,
       reusedTurn: true,
+      overestimate,
       decision: { ...built.decision, turnReuse: { ...stats, reason: "matched" } },
     };
   // Retaining a prefix must not displace a summary, new evidence or newly selected history.
@@ -463,32 +488,36 @@ export function warmHistory(
   }
   const size = measure(ctx, messages);
   const limit = normalizedImageLimit(config.maxImagesPerPrompt);
-  if (size.tokens > available || (limit !== undefined && size.images > limit))
+  if (size.tokens - overestimate > available || (limit !== undefined && size.images > limit))
     return { ...stats, reason: "budget" };
-  const change = firstChange(messages, fresh);
-  // Anything beyond the verified prefix must be written either way.
-  const appendedTokens = size.tokens - measure(ctx, messages.slice(0, verified)).tokens;
-  const rewritten =
-    built.decision.estimatedInputTokens -
-    appendedTokens -
-    measure(ctx, fresh.slice(0, change)).tokens;
-  const stale = size.tokens - built.decision.estimatedInputTokens;
-  // A previous hit does not guarantee the provider still has the prefix.
-  // Beyond five minutes risk at most one extra token per four saved on a hit.
-  if (declared === undefined && age >= 300_000 && stale > 0 && stale * 4 > rewritten)
-    return { ...stats, reason: "stale" };
-  const caps = config.cacheCapabilities;
-  const read = caps?.readCostPerMillion ?? model.cost?.cacheRead;
-  const write =
-    caps?.writeCostPerMillion ??
-    (model.cost?.cacheWrite || caps?.inputCostPerMillion || model.cost?.input);
-  if (stale > 0 && write > 0 && read > 0 && stale * read >= rewritten * (write - read))
-    return { ...stats, reason: "cost" };
-  // Bound the cost on subsequent calls too. Do not carry another entire
-  // rewritten suffix in stale data just to save one write.
-  if (stale >= REBUILD_MIN_SAVED_TOKENS && stale >= rewritten) return { ...stats, reason: "stale" };
+  if (!custom) {
+    const change = firstChange(messages, fresh);
+    // Anything beyond the verified prefix must be written either way.
+    const appendedTokens = size.tokens - measure(ctx, messages.slice(0, verified)).tokens;
+    const rewritten =
+      built.decision.estimatedInputTokens -
+      appendedTokens -
+      measure(ctx, fresh.slice(0, change)).tokens;
+    const stale = size.tokens - built.decision.estimatedInputTokens;
+    // A previous hit does not guarantee the provider still has the prefix.
+    // Beyond five minutes risk at most one extra token per four saved on a hit.
+    if (declared === undefined && age >= 300_000 && stale > 0 && stale * 4 > rewritten)
+      return { ...stats, reason: "stale" };
+    const caps = config.cacheCapabilities;
+    const read = caps?.readCostPerMillion ?? model.cost?.cacheRead;
+    const write =
+      caps?.writeCostPerMillion ??
+      (model.cost?.cacheWrite || caps?.inputCostPerMillion || model.cost?.input);
+    if (stale > 0 && write > 0 && read > 0 && stale * read >= rewritten * (write - read))
+      return { ...stats, reason: "cost" };
+    // Bound the cost on subsequent calls too. Do not carry another entire
+    // rewritten suffix in stale data just to save one write.
+    if (stale >= REBUILD_MIN_SAVED_TOKENS && stale >= rewritten)
+      return { ...stats, reason: "stale" };
+  }
   return {
     reusedTurn: true,
+    overestimate,
     context: { ...ctx, messages },
     cacheRequest: built.cacheRequest,
     decision: {

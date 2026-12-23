@@ -139,6 +139,8 @@ export interface AgentRunModel {
   maxTokens?: number;
   /** Generic connection context window, overriding catalog limits when configured. */
   contextWindow?: number;
+  /** Percent of the context window that alone decides when a run trims older results. */
+  contextTrimPercent?: number;
   /** Live provider token pricing (USD per 1M tokens) for compatible endpoints. */
   cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** Preferred thinking effort for reasoning models; clamped to the model’s supported set. */
