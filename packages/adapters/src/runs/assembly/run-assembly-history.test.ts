@@ -3,6 +3,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { inboundHistorySources, loadRunHistory } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
+import { assemblyTiming } from "./assembly-timing.js";
 import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
 
 type ReadHistoryInput = Parameters<typeof readThreadHistory>;
@@ -242,6 +243,7 @@ it.each([undefined, 2])(
           },
         } as unknown as Parameters<typeof loadTurnContext>[0],
         {
+          timing: assemblyTiming(),
           records: {
             firstSiblingSeq,
             ticketBoardEnabled: true,

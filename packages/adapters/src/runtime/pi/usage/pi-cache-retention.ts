@@ -1,6 +1,10 @@
 import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { CacheCapabilities } from "@rakazo/adapter-kit";
 import { isRecord } from "@rakazo/core";
+import {
+  compatibleEndpointPreset,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+} from "../../../models/endpoints/openai-compatible-url.js";
 import { promptCacheDeclaredOff } from "../models/pi-local-provider-id.js";
 
 function usesAnthropicMarkers(model: Pick<Model<Api>, "api" | "compat">) {
@@ -28,6 +32,28 @@ export function turnRetentionMs(model: Model<Api>, caps?: CacheCapabilities) {
   )
     return 30 * 60_000;
   return undefined;
+}
+
+/** Used only for saved prefixes after the endpoint has reported cache activity.
+ * A gateway can switch upstreams, so don't assume the direct endpoint's lifetime.
+ * These estimates never select a provider write mode.
+ */
+export function observedCacheWindowMs(model: Model<Api>) {
+  if (model.api !== "openai-completions" && model.api !== "openai-responses") return 300_000;
+  if (model.provider === "deepseek") return 60 * 60_000;
+  if (model.provider === "openai") return 10 * 60_000;
+  const concentrate =
+    model.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+    compatibleEndpointPreset(model.baseUrl)?.id === "concentrate";
+  if (model.provider === "openrouter" || concentrate) {
+    // Concentrate accepts both bare slugs and upstream/model routes.
+    const slug = model.id.slice(model.id.lastIndexOf("/") + 1);
+    if (slug.startsWith("deepseek-") && (concentrate || model.id.startsWith("deepseek/")))
+      return 30 * 60_000;
+    if (slug.startsWith("gpt-") && (concentrate || model.id.startsWith("openai/")))
+      return 10 * 60_000;
+  }
+  return 300_000;
 }
 
 /** Validate the installed adapter's protocol seam, never infer capabilities from a model name.

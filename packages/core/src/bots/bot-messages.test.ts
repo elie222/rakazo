@@ -518,12 +518,11 @@ describe("inbound wake prompt", () => {
 
   const quietNote = "The user may not see your written reply.";
 
-  const requesterTells = "it goes to Researcher, who tells the user";
+  const requesterTells = "Your final reply goes to Researcher, who reports to the user.";
 
   it("leaves telling the user about a fresh request or question to the bot that asked", () => {
-    expect(prompt).toContain("it goes to Researcher");
     expect(prompt).toContain(requesterTells);
-    expect(prompt).not.toContain("message_user");
+    expect(prompt).toContain("message_user");
     expect(prompt).toContain("ask_user");
     const question = buildBotMessageWakePrompt({
       from: bots[0]!,
@@ -559,31 +558,30 @@ describe("inbound wake prompt", () => {
         intent,
         inReplyTo: "request",
       });
-      expect(wake).toContain("Relay it to the user now");
-      expect(wake).toContain("Do not stay silent and do not merely acknowledge it.");
+      expect(wake).toContain("The user has not seen it.");
+      expect(wake).toContain("Tell them what they need from it");
       expect(wake).not.toContain("NO_RESPONSE");
       expect(wake).not.toContain(quietNote);
 
-      const quietOptIn = buildBotMessageWakePrompt({
+      const alreadyMessaged = buildBotMessageWakePrompt({
         from: bots[0]!,
         text: "PR #12 is open.",
         intent,
         inReplyTo: "request",
-        allowSilentRequestReply: true,
+        senderMessagedUser: true,
       });
-      expect(quietOptIn).toContain("Relay it to the user now");
-      expect(quietOptIn).toContain("reply exactly NO_RESPONSE with no tool calls");
-      expect(quietOptIn).not.toContain(quietNote);
+      expect(alreadyMessaged).toContain("Researcher already messaged the user in its own chat");
+      expect(alreadyMessaged).toContain("reply exactly NO_RESPONSE");
+      expect(alreadyMessaged).not.toContain(quietNote);
 
       const unverified = buildBotMessageWakePrompt({
         from: bots[0]!,
         text: "PR #12 is open.",
         intent,
         alwaysShown: true,
-        allowSilentRequestReply: true,
+        senderMessagedUser: true,
       });
-      expect(unverified).toContain("Relay it to the user now");
-      expect(unverified).toContain("Do not stay silent and do not merely acknowledge it.");
+      expect(unverified).toContain("The user has not seen it.");
       expect(unverified).not.toContain("NO_RESPONSE");
     }
   });
@@ -617,7 +615,6 @@ describe("inbound wake prompt", () => {
         inReplyTo: "message",
       });
       expect(wake).toContain(requesterTells);
-      expect(wake).toContain("it goes to Researcher");
     }
   });
 });

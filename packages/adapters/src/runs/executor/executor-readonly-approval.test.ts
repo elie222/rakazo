@@ -67,7 +67,7 @@ import {
 import type { TurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { serializeTurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { createRunExecutor } from "./executor.js";
-import { executorDeps, fakeRuntime } from "./executor.test-support.js";
+import { executorDeps, fakeCheckpointWrite, fakeRuntime } from "./executor.test-support.js";
 
 vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
   (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
@@ -688,7 +688,7 @@ function fixture({
     externalEffect,
   };
   const transactionalPrisma = Object.assign(prisma, {
-    $executeRaw: vi.fn(async () => 0),
+    $executeRaw: vi.fn(fakeCheckpointWrite(turnCheckpoints)),
     // Settings writes lock the calling bot or a fleet target.
     $queryRaw: vi.fn(async (sql?: unknown, ...values: unknown[]) => {
       const lockedBot =

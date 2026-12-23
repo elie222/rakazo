@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { z } from "zod";
-import { turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
+import { observedCacheWindowMs, turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
 import { withoutSignedThinking, withoutThinkingFrom } from "../thinking-signatures.js";
 import {
   normalizedImageLimit,
@@ -297,7 +297,8 @@ export function warmHistory(
   const current = turnComponents(config, model, { ...ctx, messages: system }, system.map(hash));
   const now = built.cacheRequest.startedAt;
   // Unknown protocols only create hints after measured reuse or writes.
-  const retention = turnRetentionMs(model, config.cacheCapabilities) ?? 300_000;
+  const declared = turnRetentionMs(model, config.cacheCapabilities);
+  const retention = declared ?? observedCacheWindowMs(model);
   let latestHint: TurnDiagnostic["latestHint"];
   let candidate: number | undefined;
   let fallback: number | undefined;
@@ -459,6 +460,10 @@ export function warmHistory(
     appendedTokens -
     measure(ctx, fresh.slice(0, change)).tokens;
   const stale = size.tokens - built.decision.estimatedInputTokens;
+  // A previous hit does not guarantee the provider still has the prefix.
+  // Beyond five minutes risk at most one extra token per four saved on a hit.
+  if (declared === undefined && age >= 300_000 && stale > 0 && stale * 4 > rewritten)
+    return { ...stats, reason: "stale" };
   const caps = config.cacheCapabilities;
   const read = caps?.readCostPerMillion ?? model.cost?.cacheRead;
   const write =

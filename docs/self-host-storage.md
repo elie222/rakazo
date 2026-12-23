@@ -257,7 +257,8 @@ the parts a backup already holds. The worker sends digests of the stored parts'
 hashes. The computer hashes each part and names it when it is already stored,
 so changes are found from contents and never from timestamps. A large file that
 changed, or whose copy was interrupted, sends only what is missing. Smaller
-files are always copied. The first save of each UTC day builds its new baseline
+files are grouped into packs of about 4 MiB, at most 8 MiB, handled the same
+way: an edit to one sends its pack. The first save of each UTC day builds its new baseline
 by copying unchanged parts within object storage, checking each against its
 hash. A part that cannot be read makes that save copy everything from the
 computer. This needs `python3` in the guest; without it every save copies

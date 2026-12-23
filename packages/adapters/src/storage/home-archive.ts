@@ -12,6 +12,7 @@ import type {
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { fileHandlePath } from "./file-handle-path.js";
 import { isContained } from "./home.js";
+import { PackedFiles } from "./packed-files.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
@@ -145,6 +146,33 @@ export async function* packWorkspace(
     yield MAGIC;
     let total = 0;
     for await (const file of files) {
+      if (file instanceof PackedFiles) {
+        // Their headers are in the stored bytes, so a restore depends on these checks.
+        const add = (kind: number, name: string, size?: number) => {
+          const slash = name.lastIndexOf("/");
+          if (!isArchivePath(name) || seen.has(name))
+            throw new HomeArchiveError("Invalid workspace entry");
+          if (slash >= 0 && seen.get(name.slice(0, slash)) !== DIRECTORY)
+            throw new HomeArchiveError("Conflicting workspace entries");
+          countEntry(counts, size ?? 0, bounds);
+          seen.set(name, kind);
+          onEntry(name, size);
+        };
+        for (const directory of file.directories) {
+          add(DIRECTORY, directory);
+          yield entryHeader(DIRECTORY, directory);
+        }
+        for (const { path, size } of file.files) {
+          if (++total > save.maxFiles) throw new WorkspaceTooLargeError("files");
+          add(FILE, path, size);
+        }
+        if (file.chunk) {
+          yield PART_BOUNDARY;
+          yield file.chunk;
+          yield PART_BOUNDARY;
+        }
+        continue;
+      }
       const name = file.path;
       if (!isArchivePath(name) || seen.has(name))
         throw new HomeArchiveError("Invalid workspace entry");

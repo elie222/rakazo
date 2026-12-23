@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { assemblyTiming } from "./assembly-timing.js";
 import { connectRun, tracksRoutineItemsIn } from "./run-assembly-records.js";
 
 type ConnectRunInput = Parameters<typeof connectRun>;
@@ -19,6 +20,7 @@ describe("connecting a run", () => {
           abort: { controller: null },
         } as unknown as ConnectRunInput[1],
         {
+          timing: assemblyTiming(),
           records: {
             bot: { id: "bot" },
             thread: { id: "chat", historyCompactedUpToSeq: 4 },
@@ -60,7 +62,7 @@ describe("connecting a run", () => {
       const connected = await connectRun(
         { executorDeps: {} } as unknown as ConnectRunInput[0],
         hold,
-        { records },
+        { records, timing: assemblyTiming() },
       );
       // The steps that read history run here; one of them throwing leaves discovery unawaited.
       await new Promise((resolve) => setImmediate(resolve));
