@@ -17,16 +17,17 @@ const key: DataKey = {
 };
 function fixture() {
   let stored: unknown;
-  const upsert = vi.fn(async ({ create, update }) => {
-    stored = stored ? update.result : create.result;
-    return {};
-  });
+  const upsert = vi.fn(async (_args) => ({}));
   const locked = vi.fn(async () => ({ count: 1 }));
   const client = {
     $contentEncryption: () => ({
       ring: { encryptWrites: true, current: async () => key, byId: async () => key },
     }),
     $transaction: async (action: (tx: unknown) => Promise<unknown>) => action(client),
+    $executeRaw: async (_sql: TemplateStringsArray, result: string) => {
+      stored = JSON.parse(result);
+      return 1;
+    },
     run: {
       updateMany: locked,
       updateManyAndReturn: vi.fn(async () => [{ id: run.id }]),
@@ -64,6 +65,8 @@ describe("encrypted run turn checkpoint", () => {
     await saveRunTurnCheckpoint(state.client, run, "fixture-worker", 1, "replacement");
     expect(await loadRunTurnCheckpoint(state.client, run)).toBe("replacement");
     expect(state.upsert.mock.calls[0]![0].where).toEqual(state.upsert.mock.calls[1]![0].where);
+    // Prisma would keep a payload passed to it in its query plan cache.
+    expect(JSON.stringify(state.upsert.mock.calls)).not.toContain("rkz1:");
   });
   it("rejects a checkpoint copied to another run", async () => {
     const state = fixture();

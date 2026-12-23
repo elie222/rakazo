@@ -218,7 +218,11 @@ function fixture(
         findFirst: async () => ({ id: "fixture-key", ciphertext: "fixture-ciphertext" }),
       },
       $queryRaw: async () => [],
-      $executeRaw: async () => 0,
+      $executeRaw: async (sql: TemplateStringsArray, result: string, idempotencyKey: string) => {
+        if (!sql[0]!.includes("UPDATE external_effects SET result")) return 0;
+        const effect = effects.find((row) => row.idempotencyKey === idempotencyKey);
+        return effect ? Object.assign(effect, { result: JSON.parse(result) }) && 1 : 0;
+      },
       $transaction: async (action: (tx: unknown) => Promise<unknown>) => action(prisma),
       externalEffect: {
         ...empty,
