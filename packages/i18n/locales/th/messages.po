@@ -3215,6 +3215,10 @@ msgstr "ป้ายกำกับ Brain"
 msgid "branch"
 msgstr "branch"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "ใช้ AI ของคุณเอง"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
 msgstr "ใช้บัญชี Linq ของคุณเอง"
@@ -11914,7 +11918,6 @@ msgstr "ยังไม่ได้ตั้งค่าบริการ AI"
 msgid "No answer"
 msgstr "ไม่มีผู้รับสาย"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "ไม่ต้องใช้ API key รวมการใช้งาน AI แล้ว"
@@ -12126,10 +12129,6 @@ msgstr "ไม่มีคอมพิวเตอร์ที่จับคู
 msgid "No password"
 msgstr "ไม่มีรหัสผ่าน"
 
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "ยังไม่มีแผน"
-
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12197,6 +12196,10 @@ msgstr "ไม่มีสคริปต์"
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "ไม่มีฟิลด์ตัวเลือกสำหรับมุมมองกระดาน"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No separate AI plan needed."
+msgstr "ไม่ต้องมีแพ็กเกจ AI แยกต่างหาก"
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
@@ -13565,10 +13568,6 @@ msgstr "แผน"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "วางแผนไว้"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "ไม่สามารถซื้อแผนในแอปนี้ได้"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16991,6 +16990,10 @@ msgstr "เริ่มทดลองใช้ฟรี {trialDays} วัน"
 msgid "Start free trial"
 msgstr "เริ่มทดลองใช้ฟรี"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "เริ่มทดลองใช้ฟรีบนเว็บ"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -17218,13 +17221,13 @@ msgstr "สมัครใช้งาน {annualPrice} / ปี"
 msgid "Subscribe for {price} / month"
 msgstr "สมัครใช้งาน {price} / เดือน"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "สมัครใช้งานบนเว็บ"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "สมัครใช้งานแบบรวม AI"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "สมัครใช้งานผ่าน App Store"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -19015,6 +19018,10 @@ msgstr "ใช้การตั้งค่าบัญชีสำหรับ
 msgid "Use an account with the same email address"
 msgstr "ใช้บัญชีที่มีอีเมลเดียวกัน"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "ใช้การสมัครใช้งาน AI หรือ API key"
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "ใช้รหัสผ่านแอปที่สร้างไว้สำหรับ Rakazo โดย Rakazo จะอ่านการประชุมที่กำลังจะมาถึง และคุณเลือกได้ว่าให้บอทเข้าร่วมการประชุมใด"
@@ -19752,7 +19759,6 @@ msgstr "ใช้งานได้เมื่อโทรศัพท์เค
 msgid "Works with"
 msgstr "ทำงานร่วมกับ"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "ใช้กับแผน ChatGPT หรือ Claude ของคุณได้"

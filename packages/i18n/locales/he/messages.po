@@ -3221,6 +3221,10 @@ msgstr "תווית Brain"
 msgid "branch"
 msgstr "ענף"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "הביאו את ה-AI שלכם"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
 msgstr "שימוש בחשבון Linq משלך"
@@ -11920,7 +11924,6 @@ msgstr "לא הוגדרו שירותי AI."
 msgid "No answer"
 msgstr "אין מענה"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "אין צורך במפתח API. השימוש ב-AI כלול."
@@ -12132,10 +12135,6 @@ msgstr "אין מחשבים מצומדים"
 msgid "No password"
 msgstr "אין סיסמה"
 
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "עדיין אין מנוי"
-
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12203,6 +12202,10 @@ msgstr "אין סקריפט זמין."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "אין שדה בחירה לתצוגת הלוח"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No separate AI plan needed."
+msgstr "אין צורך בתוכנית AI נפרדת."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
@@ -13571,10 +13574,6 @@ msgstr "תוכנית"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "מתוכנן"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "אי אפשר לרכוש מנויים באפליקציה הזו."
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16997,6 +16996,10 @@ msgstr "התחלת תקופת ניסיון חינם של {trialDays} ימים"
 msgid "Start free trial"
 msgstr "התחלת תקופת ניסיון חינם"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "להתחלת תקופת ניסיון בחינם באתר"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -17224,13 +17227,13 @@ msgstr "הרשמה ב-{annualPrice} / שנה"
 msgid "Subscribe for {price} / month"
 msgstr "הרשמה במחיר {price} לחודש"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "להרשמה באתר"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "הרשמה למנוי עם AI כלול"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "הרשמה למנוי דרך ה-App Store"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -19021,6 +19024,10 @@ msgstr "שימוש בהגדרות החשבון עבור {label}"
 msgid "Use an account with the same email address"
 msgstr "יש להשתמש בחשבון עם אותה כתובת אימייל"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "אפשר להשתמש במנוי AI או במפתח API."
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "יש להשתמש בסיסמת אפליקציה שנוצרה עבור Rakazo. Rakazo קורא את הפגישות הקרובות שלך, ובחירת הפגישות שהבוט מצטרף אליהן נשארת בידיך."
@@ -19758,7 +19765,6 @@ msgstr "החיבור פועל כל עוד הטלפון והמחשב שלך מח�
 msgid "Works with"
 msgstr "עובד עם"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "עובד עם המינוי שלך ל-ChatGPT או ל-Claude."

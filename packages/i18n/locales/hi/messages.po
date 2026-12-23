@@ -3221,6 +3221,10 @@ msgstr "ब्रेन लेबल"
 msgid "branch"
 msgstr "ब्रांच"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Bring your own AI"
+msgstr "अपना खुद का AI इस्तेमाल करें"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
 msgstr "अपना Linq खाता इस्तेमाल करें"
@@ -11920,7 +11924,6 @@ msgstr "कोई AI सेवा कॉन्फ़िगर नहीं ह�
 msgid "No answer"
 msgstr "कोई जवाब नहीं"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "API कुंजी की ज़रूरत नहीं। AI उपयोग शामिल है।"
@@ -12132,10 +12135,6 @@ msgstr "कोई पेयर किया गया कंप्यूटर �
 msgid "No password"
 msgstr "कोई पासवर्ड नहीं"
 
-#: apps/mobile/app/paywall.tsx
-msgid "No plan yet"
-msgstr "अभी तक कोई प्लान नहीं"
-
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12203,6 +12202,10 @@ msgstr "कोई स्क्रिप्ट उपलब्ध नहीं �
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "बोर्ड व्यू के लिए कोई चयन फ़ील्ड नहीं है"
+
+#: apps/mobile/app/paywall.tsx
+msgid "No separate AI plan needed."
+msgstr "अलग से AI प्लान की ज़रूरत नहीं।"
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
@@ -13571,10 +13574,6 @@ msgstr "प्लान"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
 msgstr "योजना में"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Plans can't be bought in this app."
-msgstr "इस ऐप में प्लान नहीं खरीदे जा सकते।"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -16997,6 +16996,10 @@ msgstr "{trialDays} दिन का मुफ़्त ट्रायल श�
 msgid "Start free trial"
 msgstr "मुफ़्त ट्रायल शुरू करें"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Start free trial on the web"
+msgstr "वेब पर मुफ़्त ट्रायल शुरू करें"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Start over"
@@ -17224,13 +17227,13 @@ msgstr "{annualPrice} / वर्ष में सब्सक्राइब �
 msgid "Subscribe for {price} / month"
 msgstr "{price} / माह पर सदस्यता लें"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe on the web"
+msgstr "वेब पर सब्सक्राइब करें"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe to AI included"
 msgstr "AI शामिल की सदस्यता लें"
-
-#: apps/mobile/app/paywall.tsx
-msgid "Subscribe with the App Store"
-msgstr "App Store से सब्सक्राइब करें"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
@@ -19021,6 +19024,10 @@ msgstr "{label} के लिए खाते की सेटिंग्स �
 msgid "Use an account with the same email address"
 msgstr "उसी ईमेल पते वाला खाता इस्तेमाल करें"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Use an AI subscription or API key."
+msgstr "AI सब्सक्रिप्शन या API कुंजी इस्तेमाल करें।"
+
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "Rakazo के लिए बनाया गया ऐप पासवर्ड उपयोग करें। Rakazo आपकी आने वाली मीटिंग पढ़ता है, और आपका बॉट किन मीटिंग में जुड़ेगा, यह आप चुनते हैं।"
@@ -19758,7 +19765,6 @@ msgstr "यह तब तक काम करता है जब तक यह 
 msgid "Works with"
 msgstr "इनके साथ काम करता है"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Works with your ChatGPT or Claude plan."
 msgstr "आपके ChatGPT या Claude प्लान के साथ काम करता है।"
