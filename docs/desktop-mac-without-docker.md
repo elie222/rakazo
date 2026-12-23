@@ -133,16 +133,20 @@ shared `ExecComputer` and `LinuxDesktop`), selected with `SANDBOX_PROVIDER=local
 - **Provision**: a new name per start, a network of the same name, then `container run --detach`
   (no `--rm`, so a VM that exits stays listed and cleanup removes it with its network) with the bot id as a label, 2 CPUs and 2 GB by default, `--uid 1000 --gid 1000 --cap-drop
   ALL --cap-add CAP_NET_ADMIN`, and the image command under `setpriv --no-new-privs`, as the Incus
-  provider does. A stored running VM owned by the same bot is reused; anything else labelled for
-  that bot is removed.
+  provider does. A stored VM owned by the same bot is reused, and started again if it is stopped,
+  as after a Mac restart, since its disk may hold files that were not saved; anything else
+  labelled for that bot is removed.
 - **Egress lockdown**: before a VM is used (fresh or reused), the provider loads an nftables table
   as root inside it and checks it is there. Outbound, the VM may reach DNS on its gateway and the
   public internet, and nothing else: not the Mac (the gateway), private, link-local, CGNAT or
   multicast ranges, nor other computers. Inbound, only the gateway (the Mac, so the web proxy) may
   reach the screen ports. `CAP_NET_ADMIN` is kept only so root can load the rules; the bot's uid
   1000 has no effective or permitted capabilities and no-new-privs stops it gaining any, so it
-  cannot change them. If the rules cannot be loaded (an image without `nft`), the VM is removed and
-  the start fails.
+  cannot change them. The image command waits for a marker root creates in `/dev/shm` once the
+  rules are in place, so files a bot left on the disk cannot run before them when a stopped VM
+  starts again. A stopped VM from a release without that wait is replaced instead. If the rules
+  cannot be loaded (an image without `nft`), the start fails: a new VM is removed, and a reused one
+  is stopped with its files kept.
 - **Exec, files, workspace**: `container exec --interactive --uid 1000` streams for the shared
   `ExecComputer`, so commands, file tools and tar import/export behave exactly as on Incus.
 - **Screens and terminal**: the shared Linux desktop runtime; screen URLs point at the VM's address,

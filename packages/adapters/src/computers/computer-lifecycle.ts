@@ -951,7 +951,7 @@ async function rollbackProvisionedComputer(
       }
     } else if (cause instanceof ComputerBusyError) {
       try {
-        await sandbox.stop(computer, cleanupContext);
+        await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
       } catch {
         signal.throwIfAborted();
         await sandbox.destroy(computer, cleanupContext);
@@ -961,7 +961,7 @@ async function rollbackProvisionedComputer(
       if (isSandboxDamagedError(cause)) {
         await sandbox.stop(computer, cleanupContext, { discardUnsaved: true });
       } else {
-        await sandbox.stop(computer, cleanupContext);
+        await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
       }
     }
     return undefined;
