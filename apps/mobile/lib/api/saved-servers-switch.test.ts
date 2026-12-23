@@ -4,7 +4,7 @@ vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteAccount, signOut } from "../auth/api-auth.js";
-import { currentApiBase } from "./api.js";
+import { currentApiBase, readSessionInbox, selectedSpaceId } from "./api.js";
 import {
   forgetSavedServer,
   loadApiBase,
@@ -202,6 +202,39 @@ describe("signed-in accounts", () => {
 
   const here = () => ({ apiBase: currentApiBase(), headers: {} });
   const accounts = () => parkedAccounts().map((entry) => [entry.apiBase, entry.userId]);
+
+  it("reads another inbox without using cookies or expiring the active account on rejection", async () => {
+    await signInAs("active-token", "a");
+    await selectSpace("active-space");
+    const request = vi.fn<typeof globalThis.fetch>(async () => new Response("{}", { status: 401 }));
+    vi.stubGlobal("fetch", request);
+    const record = { apiBase: ONE, token: "other-token", headers: ACCESS };
+    await expect(readSessionInbox(record, "other-space")).resolves.toBeNull();
+    expect(request).toHaveBeenCalledWith(
+      `${ONE}/rpc/spaces/list`,
+      expect.objectContaining({
+        credentials: "omit",
+        redirect: "error",
+        headers: expect.objectContaining({
+          ...ACCESS,
+          authorization: "Bearer other-token",
+          "x-rakazo-space-id": "other-space",
+        }),
+      }),
+    );
+    expect(await loadSessionToken()).toBe("active-token");
+    expect(selectedSpaceId()).toBe("active-space");
+    const current = {
+      id: "other-space",
+      name: "Other",
+      bots: [],
+      groups: [],
+      externalConversations: [],
+      botSections: [],
+    };
+    request.mockResolvedValueOnce(Response.json({ json: { current, spaces: [] } }));
+    await expect(readSessionInbox(record, "other-space")).resolves.toEqual(current);
+  });
 
   it("adding an account parks the one in use and signs in to none on the same server", async () => {
     signOutCalls();

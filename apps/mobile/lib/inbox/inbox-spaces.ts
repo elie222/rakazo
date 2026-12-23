@@ -200,11 +200,25 @@ function rowChat(item: InboxChat) {
   return item.type === "bot" ? item.bot : item.group;
 }
 
-function spaceRows(space: InboxSpace, origin?: string): InboxChat[] {
+function spaceRows(space: Pick<InboxSpace, "bots" | "groups">, origin?: string): InboxChat[] {
   return [
     ...space.bots.map((bot) => ({ type: "bot" as const, bot, origin })),
     ...space.groups.map((group) => ({ type: "group" as const, group, origin })),
   ];
+}
+
+/** A compact, read-only list for an account before switching to it. */
+export function parkedInboxChats(space: Pick<InboxSpace, "bots" | "groups">, now: number) {
+  return spaceRows(space)
+    .filter((row) => !chatSnoozed(rowChat(row), now))
+    .sort((a, b) => {
+      const left = rowChat(a);
+      const right = rowChat(b);
+      return (
+        Number(right.pinned) - Number(left.pinned) ||
+        Date.parse(right.updatedAt) - Date.parse(left.updatedAt)
+      );
+    });
 }
 
 function splitRows(rows: InboxChat[], now: number, key: string, collapsed: ReadonlySet<string>) {

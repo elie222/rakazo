@@ -493,7 +493,7 @@ export const BotRow = memo(function BotRow({
   onPress: (bot: MobileBot | SpaceBot) => void;
   onLongPress?: (bot: MobileBot | SpaceBot) => void;
   onAction?: (action: InboxRowAction, bot: MobileBot | SpaceBot) => void;
-} & RowMenuProps) {
+} & Partial<RowMenuProps>) {
   const { t } = useLingui();
   const preview = previewSnippet(bot.preview, 40) || t`No messages yet`;
   const time = useChatTime(bot, day, now, t`Woke`);
@@ -544,7 +544,7 @@ export const BotRow = memo(function BotRow({
       }
     />
   );
-  return onAction ? (
+  return onAction && sections && onOrganize && onEditSection ? (
     <ChatSwipe
       target={{ kind: "bot", chat: bot }}
       onAction={runAction}
@@ -583,7 +583,7 @@ export const GroupRow = memo(function GroupRow({
   onPress: (group: MobileGroup | SpaceGroup) => void;
   onLongPress?: (group: MobileGroup | SpaceGroup) => void;
   onAction?: (action: InboxRowAction, group: MobileGroup | SpaceGroup) => void;
-} & RowMenuProps) {
+} & Partial<RowMenuProps>) {
   const { t } = useLingui();
   const preview =
     previewSnippet(group.preview, 40) || group.members.map((member) => member.name).join(", ");
@@ -610,7 +610,7 @@ export const GroupRow = memo(function GroupRow({
       avatar={<GroupAvatar members={group.members} size={INBOX_ROW.avatarSize} />}
     />
   );
-  return onAction ? (
+  return onAction && sections && onOrganize && onEditSection ? (
     <ChatSwipe
       target={{ kind: "group", chat: group }}
       onAction={runAction}
