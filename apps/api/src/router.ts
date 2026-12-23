@@ -236,6 +236,7 @@ export interface RouterDeps {
     invitationRecipientKey: string;
     sandboxProvider: string;
     gitSha?: string;
+    releaseCheckEnabled?: boolean;
     updaterUrl?: string;
     updaterToken?: string;
     integrationsCatalogUrl?: string;
@@ -330,6 +331,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
       .digest("hex"),
     sandboxProvider: env.sandboxProvider,
     gitSha: env.gitSha,
+    releaseCheckEnabled: env.releaseCheckEnabled,
     updaterUrl: env.updaterUrl,
     updaterToken: env.updaterToken,
     integrationsCatalogUrl: env.integrationsCatalogUrl,

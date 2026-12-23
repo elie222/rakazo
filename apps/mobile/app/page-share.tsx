@@ -4,7 +4,7 @@ import { accountDisplay } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -52,8 +52,6 @@ export default function PageShareScreen() {
   usePageReviewSignals();
   useScreenHeader({ title: t`Share` });
   const [email, setEmail] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [linkProblem, setLinkProblem] = useState<string | null>(null);
   const save = useSave({
     save: async (action: ShareAction, send) => {
       if (action.kind === "visibility")
@@ -202,7 +200,6 @@ export default function PageShareScreen() {
             }
             onPress={() => {
               if (audience === value) return;
-              setCopied(false);
               save.run(
                 value === "space"
                   ? { kind: "visibility", value: "people", spaceAccess: "view" }
@@ -283,80 +280,102 @@ export default function PageShareScreen() {
               })}
         </SettingsGroup>
       ) : null}
-      {save.error || linkProblem || grantsError ? (
+      {save.error || grantsError ? (
         <Text accessibilityRole="alert" style={[styles.error, { color: tokens.destructive }]}>
-          {linkProblem ??
-            (save.error && save.input?.kind === "visibility"
-              ? t`Could not change who can view this page. Try again.`
-              : errorText(save.error ?? grantsError))}
+          {save.error && save.input?.kind === "visibility"
+            ? t`Could not change who can view this page. Try again.`
+            : errorText(save.error ?? grantsError)}
         </Text>
       ) : null}
       {link &&
       (shown === "link" || (shown === "people" && !grants.isError && grants.data?.length)) ? (
-        <SettingsGroup>
-          <SettingsRow
-            key="copy"
-            title={shown === "people" ? t`Copy review link` : t`Copy link`}
-            leading={
-              <NativeSymbol
-                ios={copied ? "checkmark" : "doc.on.doc"}
-                android={copied ? "checkmark" : "copy-outline"}
-                size={18}
-                color={tokens.foreground}
-              />
-            }
-            onPress={() => {
-              setLinkProblem(null);
-              void Clipboard.setStringAsync(link).then(
-                (ok) => {
-                  if (ok === false) setLinkProblem(t`Could not copy the link.`);
-                  else setCopied(true);
-                },
-                () => setLinkProblem(t`Could not copy the link.`),
-              );
-            }}
-          />
-          <SettingsRow
-            key="share"
-            title={t`Share`}
-            leading={
-              <NativeSymbol
-                ios="square.and.arrow.up"
-                android="share-outline"
-                size={18}
-                color={tokens.foreground}
-              />
-            }
-            onPress={() => {
-              setLinkProblem(null);
-              void Share.share(Platform.OS === "ios" ? { url: link } : { message: link }).catch(
-                () => setLinkProblem(t`Something went wrong. Try again.`),
-              );
-            }}
-          />
-          {shown === "link" ? (
-            <SettingsRow
-              key="open"
-              title={t`Open in browser`}
-              leading={
-                <NativeSymbol
-                  ios="arrow.up.right"
-                  android="open-outline"
-                  size={18}
-                  color={tokens.foreground}
-                />
-              }
-              onPress={() => {
-                setLinkProblem(null);
-                void WebBrowser.openBrowserAsync(link).catch(() =>
-                  setLinkProblem(t`Something went wrong. Try again.`),
-                );
-              }}
-            />
-          ) : null}
-        </SettingsGroup>
+        <LinkActions key={link} link={link} review={shown === "people"} />
       ) : null}
     </ScrollView>
+  );
+}
+
+function LinkActions({ link, review }: { link: string; review: boolean }) {
+  const { t } = useLingui();
+  const tokens = useMobileTokens();
+  const copyAttempt = useRef(0);
+  const [copied, setCopied] = useState(false);
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
+  return (
+    <>
+      {linkProblem ? (
+        <Text accessibilityRole="alert" style={[styles.error, { color: tokens.destructive }]}>
+          {linkProblem}
+        </Text>
+      ) : null}
+      <SettingsGroup>
+        <SettingsRow
+          key="copy"
+          title={review ? t`Copy review link` : t`Copy link`}
+          leading={
+            <NativeSymbol
+              ios={copied ? "checkmark" : "doc.on.doc"}
+              android={copied ? "checkmark" : "copy-outline"}
+              size={18}
+              color={tokens.foreground}
+            />
+          }
+          onPress={() => {
+            setLinkProblem(null);
+            const attempt = ++copyAttempt.current;
+            setCopied(false);
+            void Clipboard.setStringAsync(link).then(
+              (ok) => {
+                if (attempt !== copyAttempt.current) return;
+                if (ok === false) setLinkProblem(t`Could not copy the link.`);
+                else setCopied(true);
+              },
+              () => {
+                if (attempt === copyAttempt.current) setLinkProblem(t`Could not copy the link.`);
+              },
+            );
+          }}
+        />
+        <SettingsRow
+          key="share"
+          title={t`Share`}
+          leading={
+            <NativeSymbol
+              ios="square.and.arrow.up"
+              android="share-outline"
+              size={18}
+              color={tokens.foreground}
+            />
+          }
+          onPress={() => {
+            setLinkProblem(null);
+            void Share.share(Platform.OS === "ios" ? { url: link } : { message: link }).catch(() =>
+              setLinkProblem(t`Something went wrong. Try again.`),
+            );
+          }}
+        />
+        {!review ? (
+          <SettingsRow
+            key="open"
+            title={t`Open in browser`}
+            leading={
+              <NativeSymbol
+                ios="arrow.up.right"
+                android="open-outline"
+                size={18}
+                color={tokens.foreground}
+              />
+            }
+            onPress={() => {
+              setLinkProblem(null);
+              void WebBrowser.openBrowserAsync(link).catch(() =>
+                setLinkProblem(t`Something went wrong. Try again.`),
+              );
+            }}
+          />
+        ) : null}
+      </SettingsGroup>
+    </>
   );
 }
 

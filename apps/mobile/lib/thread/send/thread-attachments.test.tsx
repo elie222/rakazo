@@ -248,6 +248,16 @@ it("restores the destination chat's draft on a warm link to another chat", () =>
   expect(attachments.activePendingAttachments.map((item) => item.id)).toEqual(["b1"]);
 });
 
+it("ignores a picker failure after switching chats", async () => {
+  const picker = deferred<Read>();
+  vi.mocked(pickDocuments).mockReturnValueOnce(picker.promise);
+  mount(<Probe botId="first" />);
+  act(() => attachments.attachFrom("file"));
+  act(() => root.render(<Probe botId="second" />));
+  await act(async () => picker.reject(new Error("Picker unavailable")));
+  expect(attachments.attachmentNotice).toBeNull();
+});
+
 it("drops the skipped-file notice on a warm link to another chat", async () => {
   const scope = (threadKey: string) => ({
     apiBase: "https://example.test",
@@ -382,6 +392,21 @@ it("holds a share import to the attachment limit when a picker opened before it 
   expect(releaseIncomingShareFiles).toHaveBeenLastCalledWith(share.files);
 });
 
+it("uses the current limit when an earlier picker finishes after a share", async () => {
+  const picker = deferred<Read>();
+  vi.mocked(pickDocuments).mockReturnValueOnce(picker.promise);
+  mount(<ImportProbe botId="limit-change" />);
+  act(() => attachments.attachFrom("file"));
+  const share = slowShare();
+  act(() => root.render(<ImportProbe botId="limit-change" uploadConfig={twoAttachments} />));
+
+  await act(async () => share.settle());
+  await act(async () => picker.resolve({ attachments: [picked("extra")], skipped: [] }));
+
+  expect(attachments.activePendingAttachments.map((item) => item.id)).toEqual(["s1", "s2"]);
+  expect(attachments.attachmentNotice).toContain("extra.txt (max 2 attachments)");
+});
+
 it("holds a share import to the attachment limit when files are dropped during it", async () => {
   const share = slowShare();
   mount(<ImportProbe botId="bot-share-drop" uploadConfig={twoAttachments} />);
@@ -448,6 +473,37 @@ it("keeps the share copy an earlier unsent attachment still uses when a later sh
   expect(releaseIncomingShareFiles).not.toHaveBeenCalledWith(
     expect.arrayContaining([expect.objectContaining({ uri: files[0]!.uri })]),
   );
+});
+
+it("releases a reused share URI only after its last attachment leaves", async () => {
+  const file = { uri: "file:///group/reused.txt", name: "reused.txt", mimeType: "text/plain" };
+  for (const generation of [1, 2]) {
+    vi.mocked(takeIncomingShare).mockReturnValueOnce({
+      text: "",
+      files: [file],
+      arrivedAt: Date.now(),
+      generation,
+    });
+    vi.mocked(readSharedFiles).mockResolvedValueOnce({
+      attachments: [picked("copy-" + generation)],
+      skipped: [],
+      failedFiles: [],
+      sources: [file.uri],
+    });
+    if (generation === 2) unmount();
+    mount(<ImportProbe botId="two-owners" uploadConfig={twoAttachments} />);
+    await act(async () => {});
+  }
+  expect(attachments.activePendingAttachments).toHaveLength(2);
+  vi.mocked(releaseIncomingShareFiles).mockClear();
+  act(() => attachments.setPendingAttachments((items) => items.slice(1)));
+  expect(releaseIncomingShareFiles).not.toHaveBeenCalledWith(
+    expect.arrayContaining([expect.objectContaining({ uri: file.uri })]),
+  );
+  act(() => attachments.setPendingAttachments([]));
+  expect(releaseIncomingShareFiles).toHaveBeenCalledWith([
+    expect.objectContaining({ uri: file.uri }),
+  ]);
 });
 
 it("keeps a share whose read settles between a warm link's commit and its effects", async () => {

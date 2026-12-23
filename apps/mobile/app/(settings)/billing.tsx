@@ -39,7 +39,7 @@ import {
 import { selectedSpaceId } from "../../lib/api/api";
 import { currentPlan, openBillingPage, planEndsAt } from "../../lib/billing/billing";
 import { rememberReferral } from "../../lib/billing/referral";
-import { allowsWebCheckout, offersPlayPlan } from "../../lib/billing/store-billing";
+import { useWebCheckout } from "../../lib/billing/store-billing";
 import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { analyticsClient } from "../../lib/native/analytics-surface";
@@ -64,7 +64,7 @@ export default function BillingScreen() {
   const statusQuery = useScreenQuery(statusRead);
   const status = (statusQuery.isFetchedAfterMount && statusQuery.data) || null;
   const [showComputerUsage, setShowComputerUsage] = useState(false);
-  const webCheckout = allowsWebCheckout();
+  const webCheckout = useWebCheckout();
   const usageRead = rpcQuery("billing/computerUsage", undefined, space);
   const computerUsage = useScreenQuery(usageRead, {
     enabled: showComputerUsage && status?.canManage === true && status.computerHoursLeft != null,
@@ -109,7 +109,7 @@ export default function BillingScreen() {
   const formatDate = (iso: string) => formatBillingDate(iso, locale);
 
   const plan = currentPlan(status);
-  const canBuy = status.canManage && webCheckout && !status.storeManaged;
+  const canBuy = status.canManage && webCheckout === true && !status.storeManaged;
   const endsAt = planEndsAt(status);
   const ownKeyCents = ownKeySubscriptionCents(status);
   const recurring = Boolean(
@@ -125,7 +125,7 @@ export default function BillingScreen() {
   const tiers = status.byokTiers ?? [];
   type TierOffer = (typeof tiers)[number];
   const currentTier = ownKeyCents ? subscribedTier(status) : undefined;
-  const tierChange = webCheckout && byokTierChangeOffered(status);
+  const tierChange = webCheckout === true && byokTierChangeOffered(status);
   const interval = status.byokInterval ?? "month";
   const tierCents = (offer: TierOffer) => tierPriceCents(offer, interval);
   /** "$49 / month", at the plan's interval. */
@@ -278,7 +278,7 @@ export default function BillingScreen() {
             }
           />
         ) : null}
-        {canBuy || offersPlayPlan(status) ? (
+        {status.canManage && !status.storeManaged ? (
           <SettingsRow
             title={plan && !status.byokFreeUntil ? t`Change plan` : t`Choose a plan`}
             chevron="right"
@@ -510,7 +510,7 @@ export default function BillingScreen() {
           ) : null}
         </SettingsGroup>
       ) : null}
-      {(canBuy || (status.storeManaged && status.canManage)) && status.hasCustomer ? (
+      {status.canManage && status.hasCustomer ? (
         <SettingsGroup>
           <SettingsRow
             title={t`Manage billing`}
@@ -519,7 +519,7 @@ export default function BillingScreen() {
             onPress={() =>
               action(async (send) => {
                 const result = await send("billing/portal", { client: "mobile" });
-                return openBillingPage(result.url, send);
+                return openBillingPage(result.url, send, status.storeManaged);
               })
             }
           />

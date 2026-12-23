@@ -132,6 +132,33 @@ function Host({
   );
 }
 
+it("draws one row for each peer's exchange", () => {
+  const receipt = (id: string, peerId: string): ThreadMessage => ({
+    ...message(id, ""),
+    blocks: [{ kind: "bot_message_sent", toBotId: peerId, toBotName: peerId, text: "Request" }],
+  });
+  act(() =>
+    root.render(
+      <Host
+        messages={[
+          receipt("a1", "a"),
+          receipt("b1", "b"),
+          receipt("a2", "a"),
+          message("reply", "Done"),
+          receipt("a3", "a"),
+        ]}
+      />,
+    ),
+  );
+  const rows = [...container.querySelectorAll("[data-message-id]")];
+  expect(rows.map((row) => row.getAttribute("data-message-id"))).toEqual([
+    "a1",
+    "b1",
+    "reply",
+    "a3",
+  ]);
+});
+
 it("keeps search context between calls until the next activity or reply", () => {
   let blocks: MessageBlock[] = [];
   const update = (event: Parameters<typeof reduceLiveMessageBlocks>[1]) => {
@@ -377,6 +404,26 @@ it("shows only the pointed exchange in the point panel, the bot alone first and 
   show([{ kind: "steps", steps: [{ label: "Used Linear", count: 1 }] }]);
   expect(working()?.textContent).toBe("Putting it together");
   expect(dots()?.children).toHaveLength(3);
+});
+
+it("offers a call only once the voice status is known", () => {
+  let result: ReturnType<typeof useBotCall> | undefined;
+  function CallHost({ voiceStatus }: { voiceStatus: null | undefined }) {
+    result = useBotCall({
+      bot: { id: "bot", name: "Helper" } as Bot,
+      phoneCallsEnabled: true,
+      voiceStatus,
+      openVoiceSettings: vi.fn(),
+      spaceId: null,
+    });
+    return null;
+  }
+  act(() => root.render(<CallHost voiceStatus={undefined} />));
+  expect(result?.voiceCall?.loading).toBe(true);
+  expect(result?.onCallBack).toBeUndefined();
+  act(() => root.render(<CallHost voiceStatus={null} />));
+  expect(result?.voiceCall?.loading).toBe(false);
+  expect(result?.onCallBack).toBeDefined();
 });
 
 it("keeps the transcript callback stable and opens the current voice settings", () => {

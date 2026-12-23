@@ -12,6 +12,7 @@ import type {
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { fileHandlePath } from "./file-handle-path.js";
 import { isContained } from "./home.js";
+import { PackedFiles } from "./packed-files.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
@@ -57,15 +58,18 @@ export class StoredPart {
 
 export type ArchiveChunk = Buffer | StoredPart;
 
-/** A file whose every part is stored. Reading it as an ordinary file downloads the parts. */
-export class StoredBody implements AsyncIterable<Uint8Array> {
+/** A large file, with stored parts named instead of sent. Read as a file, it downloads them. */
+export class PartedBody implements AsyncIterable<Uint8Array> {
   constructor(
-    readonly parts: readonly StoredPart[],
+    readonly chunks: AsyncIterable<ArchiveChunk>,
     private readonly read: (part: StoredPart) => Promise<Uint8Array[]>,
   ) {}
 
   async *[Symbol.asyncIterator]() {
-    for (const part of this.parts) yield* await this.read(part);
+    for await (const chunk of this.chunks) {
+      if (chunk instanceof StoredPart) yield* await this.read(chunk);
+      else yield chunk;
+    }
   }
 }
 
@@ -142,6 +146,33 @@ export async function* packWorkspace(
     yield MAGIC;
     let total = 0;
     for await (const file of files) {
+      if (file instanceof PackedFiles) {
+        // Their headers are in the stored bytes, so a restore depends on these checks.
+        const add = (kind: number, name: string, size?: number) => {
+          const slash = name.lastIndexOf("/");
+          if (!isArchivePath(name) || seen.has(name))
+            throw new HomeArchiveError("Invalid workspace entry");
+          if (slash >= 0 && seen.get(name.slice(0, slash)) !== DIRECTORY)
+            throw new HomeArchiveError("Conflicting workspace entries");
+          countEntry(counts, size ?? 0, bounds);
+          seen.set(name, kind);
+          onEntry(name, size);
+        };
+        for (const directory of file.directories) {
+          add(DIRECTORY, directory);
+          yield entryHeader(DIRECTORY, directory);
+        }
+        for (const { path, size } of file.files) {
+          if (++total > save.maxFiles) throw new WorkspaceTooLargeError("files");
+          add(FILE, path, size);
+        }
+        if (file.chunk) {
+          yield PART_BOUNDARY;
+          yield file.chunk;
+          yield PART_BOUNDARY;
+        }
+        continue;
+      }
       const name = file.path;
       if (!isArchivePath(name) || seen.has(name))
         throw new HomeArchiveError("Invalid workspace entry");
@@ -165,8 +196,8 @@ export async function* packWorkspace(
       yield fileMeta(file.executable ? 0o700 : 0o600, size);
       const ownParts = size >= OWN_PARTS_FILE_BYTES;
       if (ownParts) yield PART_BOUNDARY;
-      if ("body" in file && file.body instanceof StoredBody) {
-        yield* file.body.parts;
+      if ("body" in file && file.body instanceof PartedBody) {
+        yield* file.body.chunks;
       } else if ("body" in file) {
         const reader = new ByteReader(file.body);
         try {

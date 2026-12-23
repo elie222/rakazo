@@ -290,6 +290,11 @@
       "development": "./src/messages/message-quote.ts",
       "default": "./src/messages/message-quote.ts"
     },
+    "./user-markdown": {
+      "types": "./src/user-markdown/user-markdown.ts",
+      "development": "./src/user-markdown/user-markdown.ts",
+      "default": "./src/user-markdown/user-markdown.ts"
+    },
     "./email-markdown": {
       "types": "./src/messages/email-markdown.ts",
       "development": "./src/messages/email-markdown.ts",
@@ -467,6 +472,7 @@
     "hast-util-to-html": "9.0.7",
     "hast-util-to-text": "4.0.5",
     "json5": "2.2.3",
+    "linkify-it": "5.0.2",
     "mdast-util-to-hast": "13.2.2",
     "remark-breaks": "4.0.0",
     "remark-gfm": "4.0.1",

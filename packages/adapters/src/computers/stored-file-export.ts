@@ -1,28 +1,20 @@
 import { createHash } from "node:crypto";
-import type { StreamedPortableFile, WorkspaceExportLimits } from "@rakazo/adapter-kit";
+import type {
+  PortableFile,
+  StreamedPortableFile,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
-import { z } from "zod";
+import type { StoredPart } from "../storage/home-archive.js";
 import type { StoredParts } from "../storage/home-incremental.js";
 import { StoredPartError } from "../storage/home-incremental.js";
-
-const Report = z.tuple([
-  z.string(),
-  z.union([z.literal(0), z.literal(1)]),
-  z.number().int().positive(),
-  z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1),
-]);
-
-function parseLine(line: string) {
-  try {
-    return Report.parse(JSON.parse(line));
-  } catch (error) {
-    throw new StoredPartError("Invalid workspace report", { cause: error });
-  }
-}
+import { PackedFiles, teamFolder } from "../storage/packed-files.js";
+import { shouldSkipPortableWorkspaceFile } from "../storage/workspace-save-policy.js";
+import { normalizeWorkspacePath } from "./screens/computer-support.js";
 
 /**
- * Lets a computer leave out the large files an incremental backup already holds. The computer
- * hashes each file itself, so a change is found from its contents, never from its timestamps.
+ * Lets a computer leave out the parts a backup already holds. The computer
+ * hashes each part itself, so a change is found from its contents, never from its timestamps.
  */
 export class StoredFileExport {
   static readonly plans = new WeakMap<WorkspaceExportLimits, StoredFileExport>();
@@ -44,18 +36,17 @@ export class StoredFileExport {
     return Buffer.concat(hashes.map((hash) => createHash("sha256").update(hash).digest()));
   }
 
-  /** The files a computer left out, from its report of one JSON line per file. */
-  files(report: Uint8Array, decodePath: (name: string) => string): StreamedPortableFile[] {
-    const lines = Buffer.from(report).toString("utf8").split("\n").filter(Boolean);
-    // Empty when the computer had no room to write it, and then nothing was left out.
-    if (lines.length && lines.pop() !== "END") throw new StoredPartError("Incomplete report");
-    return lines.map((line) => {
-      const [name, executable, size, hashes] = parseLine(line);
-      const body = this.stock?.file(size, hashes);
-      if (!body) throw new StoredPartError("Workspace report names a part that is not stored");
-      this.reusedBytes += size;
-      return { path: decodePath(name), size, executable: executable === 1, body };
-    });
+  /** A part the computer named instead of sending. */
+  part(hash: string, length: number) {
+    const part = this.stock?.part(hash, length);
+    if (!part) throw new StoredPartError("The computer named a part that is not stored");
+    this.reusedBytes += length;
+    return part;
+  }
+
+  read(part: StoredPart) {
+    if (!this.stock) throw new StoredPartError("No stored parts to read");
+    return this.stock.read(part.hash);
   }
 }
 
@@ -76,4 +67,30 @@ export function nextStreamAttempt(
   const { bytes, files } = error.selected;
   if (bytes <= attempt.maxBytes || bytes > allowed.maxBytes || files > allowed.maxFiles) return;
   return { ...attempt, maxBytes: allowed.maxBytes };
+}
+
+/** What a streamed save keeps of `file`, counted against the limits. */
+export function keepExported(
+  file: PortableFile | StreamedPortableFile,
+  excluded: ReadonlySet<string> | undefined,
+  copied: { bytes: number; files: number },
+  limits: WorkspaceExportLimits,
+) {
+  let kept: typeof file | undefined;
+  if (file instanceof PackedFiles) {
+    // The computer already left out what a save skips.
+    const packed = file.without(excluded);
+    copied.files += packed?.files.length ?? 0;
+    kept = packed;
+  } else {
+    const path = normalizeWorkspacePath(file.path);
+    if (shouldSkipPortableWorkspaceFile(path) || excluded?.has(teamFolder(path))) return;
+    copied.files++;
+    kept = { ...file, path };
+  }
+  if (!kept) return;
+  copied.bytes += "body" in file ? (file.size ?? 0) : file.content.length;
+  if (copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
+  if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
+  return kept;
 }

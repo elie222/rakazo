@@ -23,9 +23,8 @@ vi.mock("../../models/model-selection.js", async (importOriginal) => ({
   })),
 }));
 
-vi.mock("../../models/model-roles.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ModelRolesModule>()),
-  resolveMemberMainModel: async ({
+vi.mock("../../models/model-roles.js", async (importOriginal) => {
+  const resolveMemberMainModel = async ({
     prisma,
   }: {
     prisma: { deploymentSettings: { findUnique: () => Promise<{ defaultModelId: string }> } };
@@ -35,8 +34,15 @@ vi.mock("../../models/model-roles.js", async (importOriginal) => ({
     credentialId: "main-account",
     credential: { id: "main-account" },
     thinkingLevel: "high",
-  }),
-}));
+  });
+  return {
+    ...(await importOriginal<typeof ModelRolesModule>()),
+    resolveMemberMainModel,
+    resolveMainModelSettings: async (deps: Parameters<typeof resolveMemberMainModel>[0]) => ({
+      main: await resolveMemberMainModel(deps),
+    }),
+  };
+});
 
 import { PiAgentRuntime } from "../../runtime/pi/pi-runtime.js";
 import {
@@ -44,7 +50,7 @@ import {
   resolveConnectedRunModel,
   resolveModelKey,
 } from "../turn/run-model.js";
-import { executorDeps, fakeRuntime } from "./executor.test-support.js";
+import { executorDeps, fakeCheckpointWrite, fakeRuntime } from "./executor.test-support.js";
 
 const fake = vi.hoisted(() => ({ stream: vi.fn(), unavailable: new Set<string>() }));
 const startComputer = vi.hoisted(() => vi.fn());
@@ -265,7 +271,7 @@ function fixture(runId = "run-1") {
       findFirst: vi.fn(async () => null),
     },
     $queryRaw: vi.fn(async () => []),
-    $executeRaw: vi.fn(async () => 0),
+    $executeRaw: vi.fn(fakeCheckpointWrite(effects)),
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
     usageRecord: {
       createMany: vi.fn(async (_input: { data: Array<{ model: string }> }) => ({ count: 1 })),

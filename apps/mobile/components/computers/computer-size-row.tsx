@@ -13,7 +13,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert } from "react-native";
 import { selectedSpaceId } from "../../lib/api/api";
-import { allowsWebCheckout } from "../../lib/billing/store-billing";
+import { useWebCheckout } from "../../lib/billing/store-billing";
 import { queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { SettingsRow } from "../settings/settings-group";
@@ -35,7 +35,7 @@ export function ComputerSizeRow({
   const router = useRouter();
   const read = computerSizeRead(target);
   const [changed, setChanged] = useState(false);
-  const webCheckout = allowsWebCheckout();
+  const webCheckout = useWebCheckout();
   const resize = useSave({
     target,
     stale: [read.queryKey],

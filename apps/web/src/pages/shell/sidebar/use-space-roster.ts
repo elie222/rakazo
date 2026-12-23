@@ -24,6 +24,7 @@ import { linkedPlanSearch } from "../../../lib/billing/plan-selection";
 import {
   applyAccountCapabilities,
   peekBootstrapSeed,
+  peekLoadedBootstrap,
   takeInitialBootstrap,
 } from "../../../lib/bootstrap";
 import {
@@ -183,6 +184,7 @@ export function useSpaceRoster({
   }, [bootstrapMe?.phoneCallsEnabled]);
   const botsRefreshEpoch = useRef(0);
   const botsRefreshApplied = useRef(0);
+  const retryTray = useRef<(() => void) | null>(null);
   const archivedBotsRefreshEpoch = useRef(0);
   const renderedPath = useRef("");
   renderedPath.current = useLocation().pathname;
@@ -275,6 +277,7 @@ export function useSpaceRoster({
       setFirstBotDue(navigation.firstBotDue !== false);
       setRosterRefreshed(true);
       botsRefreshApplied.current = request;
+      retryTray.current?.();
       pendingRouteDecisionRef.current = null;
       const decideRoute = (route: ChatRoute) => {
         if (
@@ -488,6 +491,7 @@ export function useSpaceRoster({
     setBotSections,
     initialBotsLoaded: Boolean(seed) || rosterRefreshed,
     rosterRefreshed,
+    retryTray,
     setRosterRefreshed,
     initialLoadFailed,
     setInitialLoadFailed,
@@ -603,7 +607,21 @@ export function useSpaceBootstrap({
     archivedGroups,
     spaces,
   };
+  /** Opens on the chat a load brought with it, so its live updates start without another read. */
+  function showLoadedChat({ thread: loaded, routines }: AppBootstrap) {
+    if (groupId || !loaded) return;
+    bootstrappedThread.current = loaded;
+    commitSnapshot(loaded);
+    commitComputer(loaded.computer ?? null);
+    setRoutines(routines);
+    setRoutinesBotId(loaded.botId ?? null);
+    markOnce("rk:renderer:bots-response");
+    markOnce("rk:renderer:thread-response");
+  }
+  const [loadedBefore] = useState(() => peekLoadedBootstrap(botId));
   useLayoutEffect(() => {
+    // Before the chat's own effects run, which would otherwise read it again.
+    if (loadedBefore) showLoadedChat(loadedBefore);
     if (routeChat) {
       redirectKeepingOverlay(
         routeChat.groupId ? `/app/g/${routeChat.groupId}` : `/app/${routeChat.botId}`,
@@ -666,15 +684,7 @@ export function useSpaceBootstrap({
           setRosterRefreshed(true);
         }
         // A seeded shell already loads its chat live; this older copy must not replace it.
-        if (!seed && !groupId && bootstrap.thread) {
-          bootstrappedThread.current = bootstrap.thread;
-          commitSnapshot(bootstrap.thread);
-          commitComputer(bootstrap.thread.computer ?? null);
-          setRoutines(bootstrap.routines);
-          setRoutinesBotId(bootstrap.thread.botId ?? null);
-          markOnce("rk:renderer:bots-response");
-          markOnce("rk:renderer:thread-response");
-        }
+        if (!seed) showLoadedChat(bootstrap);
         // The user may have opened another chat while this loaded, so the route is read now.
         const route = liveRoute();
         // A switch begun meanwhile is taking the user elsewhere, and moving the route cancels it.
