@@ -1089,6 +1089,28 @@ describe("MCP OAuth", () => {
     expect((await shared.stored()).oauth?.tokens).toBeUndefined();
   });
 
+  it("refreshes with the headers stored now, not those loaded before they changed", async () => {
+    const auth = rotatingAuthServer();
+    const apiKeys: Array<string | null> = [];
+    const material = expiringMaterial(EXPIRED());
+    // The token endpoint is on the server's own origin.
+    const resource = "https://auth.example.test/mcp";
+    material.oauth.discoveryState.resourceMetadata.resource = resource;
+    const shared = sharedCredentials(
+      { ...material, headers: { "X-Api-Key": "old-key" } },
+      resource,
+    );
+    const { provider } = await shared.startProcess(async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (request.method === "POST") apiKeys.push(request.headers.get("x-api-key"));
+      return auth.fetch(input, init);
+    });
+    await shared.replaceStored({ ...material, headers: { "X-Api-Key": "new-key" } });
+
+    expect(await provider.tokens()).toMatchObject({ access_token: "access-1" });
+    expect(apiKeys).toEqual(["new-key"]);
+  });
+
   it("keeps a moved server's headers from the origin its sign-in began at", async () => {
     const shared = sharedCredentials(null);
     const proxyHeaders: Array<string | null> = [];

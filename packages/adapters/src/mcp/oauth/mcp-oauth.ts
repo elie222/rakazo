@@ -715,7 +715,6 @@ export class McpOAuthBroker {
                     context,
                     held,
                     options.onPersisted,
-                    tokenRequestHeaders(loaded.material, Boolean(endpoint)),
                   ),
                 ),
             }
@@ -741,17 +740,10 @@ export class McpOAuthBroker {
     context: ActorRef,
     held: string,
     onPersisted?: ProviderOptions["onPersisted"],
-    headers?: Record<string, string>,
   ): Promise<TokenGrant> {
-    // Resolve the network and the defaults before taking a connection for the lock.
+    // Resolve the defaults before taking a connection for the lock.
     const defaultClients = await this.defaultClients.load();
-    const network = oauthFetch(
-      target,
-      this.network,
-      { headers },
-      this.allowPrivateEndpoint,
-      this.defaultClientSecrets(),
-    );
+    let network: ReturnType<typeof oauthFetch> | undefined;
     let stored: { id: string; ciphertext: string } | undefined;
     let rotated: { material: OAuthMaterial; grant: TokenGrant; spent: string | null } | undefined;
     try {
@@ -777,6 +769,14 @@ export class McpOAuthBroker {
                     ? { id: snapshot.secret.id, ref: snapshot.secret.ciphertext, material }
                     : undefined,
                 };
+              // Headers saved since this process loaded its copy are in the locked one.
+              network = oauthFetch(
+                target,
+                this.network,
+                { headers: tokenRequestHeaders(material, Boolean(endpoint)) },
+                this.allowPrivateEndpoint,
+                this.defaultClientSecrets(),
+              );
               let grant: TokenGrant;
               try {
                 grant = {
@@ -836,7 +836,7 @@ export class McpOAuthBroker {
         return observed ?? rotated.grant;
       }
     } finally {
-      await network.close();
+      await network?.close();
     }
   }
 
