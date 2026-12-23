@@ -2,7 +2,9 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, buttonVariants, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
+import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
+import { CloudAccountSettings } from "../../components/cloud-accounts/CloudAccountSettings";
 import { ComputerProviderSettings } from "../../components/computers/ComputerProviderSettings";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { McpDefaultClientsSettings } from "../../components/integrations/McpDefaultClientsSettings";
@@ -16,6 +18,8 @@ import { DeploymentModelSettings } from "../model-settings/deployment-model-sett
 export function AdminDefaultsPage() {
   const { t } = useLingui();
   const me = useQuery(useSpaceQueries().me.queryOptions());
+  // Connecting a cloud account rewrites the settings below, which drop their unsaved edits for it.
+  const [saved, setSaved] = useState(0);
   if (me.isPending) return <PageLoading />;
   // A failed access check shows its error with Retry, as /admin does, rather than leaving.
   if (me.data && !me.data.isAdmin) return <Navigate to="/app" replace />;
@@ -49,7 +53,8 @@ export function AdminDefaultsPage() {
             </ErrorNotice>
           ) : (
             <>
-              <DeploymentModelSettings />
+              <CloudAccountSettings onChanged={() => setSaved((count) => count + 1)} />
+              <DeploymentModelSettings key={saved} />
               <McpDefaultClientsSettings />
             </>
           )}
@@ -58,7 +63,7 @@ export function AdminDefaultsPage() {
               <SectionHeading>
                 <Trans>Bot computers</Trans>
               </SectionHeading>
-              <ComputerProviderSettings scope="deployment" />
+              <ComputerProviderSettings key={saved} scope="deployment" />
             </section>
           ) : null}
         </div>

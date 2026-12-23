@@ -45,6 +45,7 @@ export async function createReplyState(
   deps: ExecutorDeps,
   run: Run,
   secrets: string[],
+  freshChat = false,
 ): Promise<ReplyState> {
   const reply: ReplyState = {
     assembled: "",
@@ -67,7 +68,7 @@ export async function createReplyState(
     workingNotes: [],
     textSinceLastStep: "",
     narrationSoFar: "",
-    narrationStatusShowing: false,
+    narrationStatus: undefined,
     pendingToolNames: [],
     toolCalls: [],
     toolOutcomes: new Map(),
@@ -79,6 +80,7 @@ export async function createReplyState(
     assistantTurnBreakPending: false,
     redactor: createStreamingRedactor(secrets),
   };
+  if (freshChat) return reply;
   const priorProgress = await deps.prisma.message.findMany({
     where: { runId: run.id, role: "bot" },
     orderBy: { seq: "asc" },
@@ -114,8 +116,8 @@ export function canPublishDurableProgress(reply: ReplyState) {
 export function canPostUnwatchedUpdate(ctx: RunContext) {
   const { trigger } = ctx.run;
   return (
-    runAllowsSilentEmpty(trigger) &&
-    !isConversationalRun(trigger) &&
+    (trigger === "bot_message" ||
+      (runAllowsSilentEmpty(trigger) && !isConversationalRun(trigger))) &&
     midTurnProgressBudgetAllows(progressSinceBudgetStart(ctx.state.reply), Infinity)
   );
 }
@@ -162,7 +164,7 @@ function nextProgressNonce(ctx: RunContext) {
 export async function publishInterimMessage(ctx: RunContext, text: string, markUnread?: boolean) {
   const { deps, run } = ctx;
   const { reply } = ctx.state;
-  await publishMessage(
+  const message = await publishMessage(
     deps,
     run,
     "bot",
@@ -181,6 +183,7 @@ export async function publishInterimMessage(ctx: RunContext, text: string, markU
       delivery.reportFailure("messaging progress delivery error", error);
     });
   }
+  return message;
 }
 
 /** Whether text written before a step may be posted as an interim message at all. */
@@ -213,7 +216,8 @@ export function withReplyToolOutcomes(
 ): MessageBlock[] {
   return withToolStepOutcomes(
     reply.messageSegments,
-    reply.toolCalls.map(({ label, executionId, tool }) => ({
+    reply.toolCalls.map(({ label, executionId, tool, viaCodeMode }) => ({
+      viaCodeMode,
       label,
       outcome: reply.toolOutcomes.get(executionId) ?? unfinished,
       tool,
@@ -231,7 +235,7 @@ export function tryFlushPendingTools(reply: ReplyState) {
  * Silent-allowed runs keep a possible silence sentinel out of the live stream.
  * Once the text turns into a reply it all shows.
  */
-export function progressHeldForSilence(ctx: RunContext) {
+function progressHeldForSilence(ctx: RunContext) {
   const { reply } = ctx.state;
   return !reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress);
 }
@@ -262,14 +266,6 @@ export function holdsTransientProgress(ctx: Pick<RunContext, "run" | "allowSilen
   );
 }
 
-/**
- * Marks streamed text the person reads as the reply, so a call can say it while it is written.
- * Messages-mode text stays private and is never marked.
- */
-export function shownProgress(ctx: Pick<RunContext, "replyMode">) {
-  return ctx.replyMode === "chat" ? { shown: true as const } : {};
-}
-
 export async function flushProgress(ctx: RunContext) {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
@@ -282,6 +278,8 @@ export async function flushProgress(ctx: RunContext) {
     progressHeldForSilence(ctx)
   )
     return;
+  // Live calls speak text marked as shown. In messages mode it may still turn out to be a tool note.
+  const shown = ctx.replyMode === "chat" ? { shown: true as const } : {};
   await deps.events.append({
     spaceId: run.spaceId,
     threadId: thread.id,
@@ -291,8 +289,8 @@ export async function flushProgress(ctx: RunContext) {
     // The first flush replaces the "working…" placeholder outright — a delta here
     // would otherwise get appended straight onto it with no separator.
     payload: reply.hasStreamedText
-      ? { delta: reply.pendingProgress, streaming: true, ...shownProgress(ctx) }
-      : { text: reply.pendingProgress, streaming: true, ...shownProgress(ctx) },
+      ? { delta: reply.pendingProgress, streaming: true, ...shown }
+      : { text: reply.pendingProgress, streaming: true, ...shown },
   });
   reply.hasStreamedText = true;
   reply.pendingProgress = "";
@@ -338,7 +336,7 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
     (canPublishDurableNarration(ctx) || (beforeConnectCard && narrationBecomesMessages(ctx)))
   ) {
     reply.workingNotes.length = 0;
-    reply.narrationStatusShowing = false;
+    reply.narrationStatus = undefined;
     await publishInterimMessage(ctx, text);
     return undefined;
   }
@@ -373,7 +371,7 @@ export async function publishNarrationBeforeAsk(ctx: RunContext) {
   reply.messageSegments = extracted.remaining;
   reply.currentTextSegment = "";
   reply.workingNotes.length = 0;
-  reply.narrationStatusShowing = false;
+  reply.narrationStatus = undefined;
   reply.assembled = "";
   reply.hasStreamedText = false;
   reply.pendingProgress = "";
@@ -394,13 +392,13 @@ export async function showNarrationStatus(ctx: RunContext, note: string | undefi
     isBackgroundRunTrigger(run.trigger)
   )
     return;
-  ctx.state.reply.narrationStatusShowing = true;
+  ctx.state.reply.narrationStatus = narrationStatusLine(note);
   await deps.events.append({
     spaceId: run.spaceId,
     threadId: thread.id,
     botId: bot.id,
     type: "thread.progress",
     runId,
-    payload: { reset: true, text: narrationStatusLine(note), activity: true },
+    payload: { reset: true, text: ctx.state.reply.narrationStatus, activity: true },
   });
 }

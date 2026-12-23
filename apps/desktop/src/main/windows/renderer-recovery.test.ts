@@ -133,4 +133,21 @@ describe("renderer recovery", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.showMessageBox).toHaveBeenCalledOnce();
   });
+
+  it("clears the show listener when a hidden window closes before being shown", async () => {
+    const { win, gone } = windowFixture();
+    gone();
+    await vi.advanceTimersByTimeAsync(1_000);
+    gone();
+    await vi.advanceTimersByTimeAsync(5_000);
+    win.isVisible.mockReturnValue(false);
+    gone();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(win.listenerCount("show")).toBe(1);
+    win.isDestroyed.mockReturnValue(true);
+    win.emit("closed");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(win.listenerCount("show")).toBe(0);
+    expect(mocks.showMessageBox).not.toHaveBeenCalled();
+  });
 });

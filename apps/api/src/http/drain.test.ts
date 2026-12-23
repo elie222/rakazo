@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
-import { createServer, request } from "node:http";
+import { createServer, IncomingMessage, request } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
+import { PHONE_CALL_ROUTES } from "@rakazo/adapters";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RUN_DRAIN_SIGNAL, trackConnections } from "./drain.js";
+import { allowPhoneHandover, RUN_DRAIN_SIGNAL, trackConnections } from "./drain.js";
 
 const servers: ReturnType<typeof createServer>[] = [];
 afterEach(() => {
@@ -62,6 +64,29 @@ describe("trackConnections", () => {
     await drained;
   });
 
+  it("leaves authenticated media sockets to the phone bridge while closing other upgrades", async () => {
+    const server = createServer();
+    const drain = trackConnections(server);
+    function upgrade(path: string) {
+      const socket = new Socket();
+      const req = new IncomingMessage(socket);
+      req.url = path;
+      server.emit("connection", socket);
+      server.emit("upgrade", req, socket, Buffer.alloc(0));
+      return socket;
+    }
+    const call = upgrade(PHONE_CALL_ROUTES.media);
+    allowPhoneHandover(call);
+    const unauthenticated = upgrade(PHONE_CALL_ROUTES.media);
+    const other = upgrade("/other");
+    const closed = drain(5_000);
+    expect(unauthenticated.destroyed).toBe(true);
+    expect(other.destroyed).toBe(true);
+    expect(call.destroyed).toBe(false);
+    call.destroy();
+    await closed;
+  });
+
   it("flushes a buffered reply when another request finishes during shutdown", async () => {
     const replies = new Map<string, ServerResponse>();
     const { port, drain } = await start((req, res) => {
@@ -109,7 +134,7 @@ describe("trackConnections", () => {
     await drained;
   });
 
-  it.each(["deploy", "rollback", "natural end"])(
+  it.each(["deploy", "rollback", "natural end", "replica stop"])(
     "staggers reconnecting RPC feeds on reused sockets during %s",
     async (mode) => {
       const responses: ServerResponse[] = [];
@@ -137,7 +162,7 @@ describe("trackConnections", () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         const deploy = new AbortController();
-        const drained = drain(20_000, deploy.signal);
+        const drained = drain(20_000, mode === "replica stop" ? undefined : deploy.signal);
         expect(responses.filter((res) => res.socket?.destroyed)).toHaveLength(1);
         if (mode === "natural end") {
           for (const res of responses) if (!res.destroyed) res.end("data: done\n\n");
@@ -148,7 +173,7 @@ describe("trackConnections", () => {
         } else if (mode === "rollback") deploy.abort();
         else {
           for (let count = 2; count <= feeds.length; count++) {
-            vi.advanceTimersByTime(20_000 / feeds.length);
+            vi.advanceTimersByTime((mode === "replica stop" ? 5_000 : 20_000) / feeds.length);
             expect(responses.filter((res) => res.destroyed)).toHaveLength(count);
           }
         }

@@ -94,34 +94,65 @@ describe("web provider conformance", () => {
 
   const source = { url: "https://example.test/page", title: "Source" };
   const snippet = "Useful evidence";
+  const published = "2026-07-28";
+  const undated = { ...source, url: "https://example.test/undated" };
   it.each([
     {
       provider: "brave",
       url: "https://api.search.brave.com/res/v1/llm/context",
       keyHeader: "X-Subscription-Token",
       body: { q: "q", maximum_number_of_urls: 3 },
-      response: { grounding: { generic: [{ ...source, snippets: [snippet] }] } },
+      response: {
+        grounding: {
+          generic: [
+            { ...source, snippets: [snippet] },
+            { ...undated, snippets: [snippet] },
+          ],
+        },
+        sources: {
+          [source.url]: { age: ["Tuesday, July 28, 2026", published, "10 days ago"] },
+          [undated.url]: { age: null },
+        },
+      },
     },
     {
       provider: "exa",
       url: "https://api.exa.ai/search",
       keyHeader: "X-API-Key",
       body: { query: "q", type: "auto", numResults: 3, contents: { highlights: true } },
-      response: { results: [{ ...source, highlights: [snippet] }] },
+      response: {
+        results: [
+          { ...source, highlights: [snippet], publishedDate: `${published}T00:00:00.000Z` },
+          { ...undated, highlights: [snippet], publishedDate: "2026-02-30T00:00:00.000Z" },
+        ],
+      },
     },
     {
       provider: "octen",
       url: "https://api.octen.ai/search",
       keyHeader: "X-API-Key",
       body: { query: "q", count: 3 },
-      response: { code: 0, data: { results: [{ ...source, highlight: snippet }] } },
+      response: {
+        code: 0,
+        data: {
+          results: [
+            { ...source, highlight: snippet, time_published: `${published}T00:00:00Z` },
+            { ...undated, highlight: snippet, time_published: "" },
+          ],
+        },
+      },
     },
     {
       provider: "searxng",
       url: "http://searxng.test/search?q=q&format=json",
       keyHeader: undefined,
       body: undefined,
-      response: { results: [{ ...source, content: snippet }] },
+      response: {
+        results: [
+          { ...source, content: snippet, publishedDate: `${published}T00:00:00` },
+          { ...undated, content: snippet, publishedDate: null },
+        ],
+      },
     },
   ])("holds for $provider with local page reading (offline)", async (fixture) => {
     vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-key");
@@ -152,7 +183,8 @@ describe("web provider conformance", () => {
     expect(provider.describe().id).toBe(fixture.provider);
     await assertWebConformance(provider);
     expect(await provider.search({ query: "q", maxResults: 3 }, ctx)).toEqual([
-      { ...source, snippet },
+      { ...source, snippet, published },
+      { ...undated, snippet },
     ]);
   });
 

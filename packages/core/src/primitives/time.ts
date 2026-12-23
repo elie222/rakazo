@@ -12,12 +12,10 @@ export function formatShortHistoryDate(date: Date, now: Date, locale: string): s
 const ISO_DATE_TIME =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?$/i;
 
-/**
- * An ISO date or datetime as an instant. One with an offset (or Z) is taken as written; a date
- * or wall-clock time without one is read in `timezone`, so "2026-11-02T10:00" is 10:00 there.
- * A time skipped by a daylight-saving change moves forward by the gap. Null when invalid.
- */
-export function zonedDateTime(value: string, timezone = "UTC"): Date | null {
+/** The fields of an ISO date or datetime, or null when it is malformed or names an impossible time. */
+function readIsoWall(
+  value: string,
+): { text: string; fields: Date; ms: number; offset?: string } | null {
   const text = value.trim();
   const wall = ISO_DATE_TIME.exec(text);
   if (!wall) return null;
@@ -25,34 +23,83 @@ export function zonedDateTime(value: string, timezone = "UTC"): Date | null {
     .slice(1, 7)
     .map((part) => (part === undefined ? 0 : Number(part)));
   const ms = wall[7] ? Math.floor(Number(`0.${wall[7]}`) * 1000) : 0;
-  const check = new Date(0);
-  check.setUTCFullYear(year ?? 0, (month ?? 1) - 1, day ?? 1);
-  check.setUTCHours(hour ?? 0, minute ?? 0, second ?? 0);
+  const fields = new Date(0);
+  fields.setUTCFullYear(year ?? 0, (month ?? 1) - 1, day ?? 1);
+  fields.setUTCHours(hour ?? 0, minute ?? 0, second ?? 0);
   if (
-    check.getUTCFullYear() !== year ||
-    check.getUTCMonth() !== (month ?? 1) - 1 ||
-    check.getUTCDate() !== day ||
-    check.getUTCHours() !== hour ||
-    check.getUTCMinutes() !== minute ||
-    check.getUTCSeconds() !== second
+    fields.getUTCFullYear() !== year ||
+    fields.getUTCMonth() !== (month ?? 1) - 1 ||
+    fields.getUTCDate() !== day ||
+    fields.getUTCHours() !== hour ||
+    fields.getUTCMinutes() !== minute ||
+    fields.getUTCSeconds() !== second
   ) {
     return null;
   }
-  if (wall[8]) {
-    // Date only parses an offset with minutes; ISO 8601 also allows hours alone (+05).
-    const instant = new Date(/^[+-]\d{2}$/.test(wall[8]) ? `${text}:00` : text);
-    return Number.isFinite(instant.getTime()) ? instant : null;
-  }
+  return { text, fields, ms, offset: wall[8] };
+}
+
+function offsetInstant(text: string, offset: string): Date | null {
+  // Date only parses an offset with minutes; ISO 8601 also allows hours alone (+05).
+  const instant = new Date(/^[+-]\d{2}$/.test(offset) ? `${text}:00` : text);
+  return Number.isFinite(instant.getTime()) ? instant : null;
+}
+
+/**
+ * An ISO date or datetime as an instant. One with an offset (or Z) is taken as written; a date
+ * or wall-clock time without one is read in `timezone`, so "2026-11-02T10:00" is 10:00 there.
+ * A time skipped by a daylight-saving change moves forward by the gap. Null when invalid.
+ */
+export function zonedDateTime(value: string, timezone = "UTC"): Date | null {
+  const wall = readIsoWall(value);
+  if (!wall) return null;
+  if (wall.offset) return offsetInstant(wall.text, wall.offset);
   const local = new CronDate(new Date(), validTimezoneOrUtc(timezone));
-  local.year = check.getUTCFullYear();
-  local.month = check.getUTCMonth();
-  local.day = check.getUTCDate();
-  local.hour = check.getUTCHours();
-  local.minute = check.getUTCMinutes();
-  local.second = check.getUTCSeconds();
+  local.year = wall.fields.getUTCFullYear();
+  local.month = wall.fields.getUTCMonth();
+  local.day = wall.fields.getUTCDate();
+  local.hour = wall.fields.getUTCHours();
+  local.minute = wall.fields.getUTCMinutes();
+  local.second = wall.fields.getUTCSeconds();
   local.ms = 0;
   // Keep any fraction so a time just after an occurrence does not include it.
-  return new Date(local.getDate().getTime() + ms);
+  return new Date(local.getDate().getTime() + wall.ms);
+}
+
+/**
+ * The calendar day (YYYY-MM-DD) an ISO date or datetime falls on in this device's time zone: a
+ * date or a time without an offset is read as written. Null when the value is not a real one.
+ */
+export function localDayOfIso(value: string): string | null {
+  const wall = readIsoWall(value);
+  if (!wall) return null;
+  if (!wall.offset) return wall.text.slice(0, 10);
+  const instant = offsetInstant(wall.text, wall.offset);
+  if (!instant) return null;
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${String(instant.getFullYear()).padStart(4, "0")}-${pad(instant.getMonth() + 1)}-${pad(instant.getDate())}`;
+}
+
+/** A YYYY-MM-DD day as a local Date at its start. */
+export function localDateOfDay(day: string): Date {
+  const [year, month, date] = day.split("-").map(Number);
+  const local = new Date(1970, 0, 1);
+  // setFullYear keeps years 0-99 as given; the Date constructor maps them to 1900-1999.
+  local.setFullYear(year ?? 1970, (month ?? 1) - 1, date ?? 1);
+  return local;
+}
+
+/**
+ * A stored date value as the local Date of the day it names: ISO values as localDayOfIso reads
+ * them, other text as Date does. Null when it names no real date.
+ */
+export function parseLocalDate(value: string): Date | null {
+  const day = localDayOfIso(value);
+  if (day) return localDateOfDay(day);
+  // A well-formed ISO value localDayOfIso rejected names an impossible day Date would roll over.
+  if (ISO_DATE_TIME.test(value.trim())) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -88,6 +135,16 @@ function zoneOffset(instant: number, zone: string): number {
     local.ms,
   );
   return wall - instant;
+}
+
+/** `instant` as `timezone` reads it, with the offset it applies then: "2026-12-15T11:00:00-06:00". */
+export function offsetDateTime(instant: Date, timezone: string): string {
+  const zone = validTimezoneOrUtc(timezone);
+  const minutes = Math.round(zoneOffset(instant.getTime(), zone) / 60_000);
+  const size = Math.abs(minutes);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const fraction = instant.getUTCMilliseconds() ? instant.toISOString().slice(19, 23) : "";
+  return `${wallClock(instant, zone)}${fraction}${minutes < 0 ? "-" : "+"}${pad(Math.floor(size / 60))}:${pad(size % 60)}`;
 }
 
 /** The zone's wall-clock reading of `instant`, as the UTC timestamp that shows the same fields. */

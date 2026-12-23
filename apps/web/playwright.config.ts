@@ -16,7 +16,9 @@ const skipHeavy = process.env.E2E_SKIP_HEAVY === "1";
 const heavySpecs = ["page-browser", "pages"];
 const prSmokeSpecs = [
   "golden.spec.ts",
+  "account/desktop-checkout.spec.ts",
   "account/first-account-setup.spec.ts",
+  "account/onboarding-model-required.spec.ts",
   "approvals/consequential-approval.spec.ts",
   "bots/bot-crud.spec.ts",
   "bots/routine-execution.spec.ts",
@@ -25,11 +27,15 @@ const prSmokeSpecs = [
   "chat/composer-overlap.spec.ts",
   "chat/composer-slash.spec.ts",
   "chat/group-chats.spec.ts",
+  "chat/mixed-arabic.spec.ts",
   "chat/peer-messages.spec.ts",
   "chat/stop-by-message.spec.ts",
+  "chat/unusable-answer-retry.spec.ts",
   "computers/computer-boot-leave.spec.ts",
   "pages/page-web-app.spec.ts",
   "settings/integration-setup.spec.ts",
+  "settings/trusted-link-sites-settings.spec.ts",
+  "shell/point-ask.spec.ts",
   "shell/space-switch.spec.ts",
   "spaces/spaces.spec.ts",
 ];

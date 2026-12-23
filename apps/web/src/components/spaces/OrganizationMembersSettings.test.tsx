@@ -16,10 +16,11 @@ const { rpc, toast } = vi.hoisted(() => ({
         list: vi.fn(),
         addAllowedDomain: vi.fn(),
         removeAllowedDomain: vi.fn(),
+        setBudget: vi.fn(),
         setRole: vi.fn(),
         remove: vi.fn(),
       },
-      invitations: { create: vi.fn(), cancel: vi.fn() },
+      invitations: { createMany: vi.fn(), cancel: vi.fn() },
     },
   },
   toast: Object.assign(vi.fn(), { error: vi.fn() }),
@@ -36,6 +37,7 @@ vi.mock("@rakazo/ui-web", () => {
   );
   return {
     Badge: Plain,
+    FieldError: Plain,
     Button: PlainButton,
     CopyTextFallback: () => null,
     SectionHeading: ({
@@ -173,4 +175,46 @@ it("shows members the allowed domains without controls, and nothing when there a
   root = createRoot(host);
   await render(listed([], false));
   expect(host.textContent).not.toContain("Allowed domains");
+});
+
+it("keeps estimated costs separate and saves an exact credit limit", async () => {
+  await render({
+    ...listed([]),
+    members: [
+      {
+        ...owner,
+        monthlyUsage: {
+          editable: true,
+          calls: 2,
+          tokens: 10,
+          missingTokens: 0,
+          measuredUsd: 1,
+          estimatedUsd: 2,
+          unpriced: 0,
+          settledUsd: 1,
+          reservedUsd: 0,
+          budgetCents: 150,
+        },
+      },
+    ],
+  });
+  expect(host.textContent).toContain("Measured: $1.00");
+  expect(host.textContent).toContain("estimated: $2.00");
+  await act(async () => button("Edit budget")?.click());
+  const input = host.querySelector<HTMLInputElement>(
+    'input[aria-label="Monthly credit budget (USD)"]',
+  )!;
+  for (const value of ["0.001", "0,01"]) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button("Save budget")?.disabled).toBe(value === "0.001");
+  }
+  await act(async () => input.form?.requestSubmit());
+  expect(rpc.organizations.members.setBudget).toHaveBeenCalledWith({
+    organizationId: "org-1",
+    userId: owner.userId,
+    budgetCents: 1,
+  });
 });

@@ -62,6 +62,7 @@ export function expoPushData(
     deliveryId,
     ...(spaceId ? { spaceId } : {}),
     ...(message.groupId ? { groupId: message.groupId } : {}),
+    ...(message.attention === false ? { attention: false } : {}),
   };
 }
 
@@ -266,7 +267,7 @@ export class ExpoPushProvider implements NotificationProvider {
         let invalidExpo = false;
         try {
           if (device.platform === "ios" && device.voipToken && this.voip) {
-            const result = await this.voip.send(device.voipToken, call);
+            const result = await this.voip.send(device.voipToken, call, device.voipAppId);
             if (result === "sent") return;
             invalidVoip = result === "invalid";
           }
@@ -346,9 +347,8 @@ export class ExpoPushProvider implements NotificationProvider {
    * device took the push, so a retry never repeats it on a device that already has it.
    */
   async deliver(message: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
-    const urgent = chatAlertNeedsAttention(message.kind);
+    const urgent = chatAlertNeedsAttention(message.kind) && message.attention !== false;
     const sound =
-      urgent &&
       (await bestEffort(
         "read notification sound preference",
         this.notificationSounds?.(context.userId),
@@ -365,7 +365,7 @@ export class ExpoPushProvider implements NotificationProvider {
     urgent: boolean,
     sound: boolean,
   ): Promise<ExpoPushDelivery> {
-    const registrations = await this.deliverableTokens(context.userId);
+    const registrations = await this.deliverableTokens(context.userId, message.skipPhonePush);
     return deliveryResult(
       registrations.map((registration) =>
         this.deliverTo(registration, message, context, urgent, sound),
@@ -535,8 +535,13 @@ export class ExpoPushProvider implements NotificationProvider {
    * row is removed. Tokens are read again after the lookups so a sign-out or
    * handover during that wait is not sent.
    */
-  private async deliverableTokens(userId: string): Promise<PushRecord[]> {
+  private async deliverableTokens(
+    userId: string,
+    skip?: NotificationMessage["skipPhonePush"],
+  ): Promise<PushRecord[]> {
     const saved = await this.tokens.list(userId);
+    if (saved.length && skip && (await bestEffort("check phone push read state", skip())))
+      return [];
     const live = await Promise.all(
       saved.map(async ({ sessionId }) => {
         if (!sessionId) return true;

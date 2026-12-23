@@ -1,6 +1,9 @@
+import type { BackupGroup } from "@rakazo/contracts";
 import {
   COMPUTER_ALLOWANCE_USED_ERROR,
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_DISK_TOO_LARGE_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_START_FAILED_ERROR,
@@ -52,13 +55,17 @@ export class SandboxUnresponsiveError extends Error {
 }
 
 /**
- * The deployment's own provider account refused the request, for example because it is unpaid.
- * Only the operator can fix it, so users get a neutral message and the cause stays in the logs.
+ * The provider account refused the request, for example because it is unpaid. Only the operator
+ * can fix the deployment's own, so users get a neutral message and the cause stays in the logs.
+ * With `ownAccount` it is the account the person connected, and the message says so.
  */
 export class SandboxProviderAccountError extends SandboxUnresponsiveError {
   readonly code = "SANDBOX_PROVIDER_ACCOUNT";
-  constructor(options?: { cause?: unknown }) {
-    super(COMPUTER_PROVIDER_UNAVAILABLE_ERROR, options);
+  readonly ownAccount: boolean;
+  constructor(options?: { cause?: unknown; ownAccount?: boolean }) {
+    const ownAccount = options?.ownAccount ?? false;
+    super(ownAccount ? COMPUTER_OWN_ACCOUNT_ERROR : COMPUTER_PROVIDER_UNAVAILABLE_ERROR, options);
+    this.ownAccount = ownAccount;
     this.name = "SandboxProviderAccountError";
   }
 }
@@ -69,6 +76,14 @@ export class SandboxUnavailableError extends Error {
   constructor(options?: { cause?: unknown }) {
     super(COMPUTER_START_FAILED_ERROR, options);
     this.name = "SandboxUnavailableError";
+  }
+}
+
+/** A provider is still saving the disk. A timeout is not permission to discard that save. */
+export class SandboxSnapshotPendingError extends SandboxUnavailableError {
+  constructor() {
+    super();
+    this.name = "SandboxSnapshotPendingError";
   }
 }
 
@@ -103,7 +118,10 @@ export function isSandboxProviderOutage(error: unknown): error is Error {
 /** A computer's workspace is over the size or file count a save allows, so it is not saved. */
 export class WorkspaceTooLargeError extends Error {
   readonly code = "WORKSPACE_TOO_LARGE";
-  constructor(readonly limit: "bytes" | "files") {
+  constructor(
+    readonly limit: "bytes" | "files",
+    readonly selected?: { bytes: number; files: number; groups?: BackupGroup[] },
+  ) {
     super(
       limit === "bytes"
         ? "The computer's files are too large to save"
@@ -147,10 +165,7 @@ export class SandboxDamagedError extends Error {
 export class SandboxDiskTooLargeError extends Error {
   readonly code = "SANDBOX_DISK_TOO_LARGE";
   constructor(options?: { cause?: unknown }) {
-    super(
-      "This computer's files are too large for it to start. Recover the computer to start again from its last save.",
-      options,
-    );
+    super(COMPUTER_DISK_TOO_LARGE_ERROR, options);
     this.name = "SandboxDiskTooLargeError";
   }
 }

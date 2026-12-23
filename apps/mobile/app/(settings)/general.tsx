@@ -4,6 +4,8 @@ import { canCreateAvatarDesigner } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS, avatarDesignerRequest } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
 import { avatarRequestText } from "@rakazo/i18n/avatar-label";
+import { serverAdminCopy } from "@rakazo/i18n/server-admin";
+import * as Clipboard from "expo-clipboard";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -73,6 +75,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
 import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
+import { useOrganizations } from "../../lib/spaces/organizations";
 
 let hapticsSaveVersion = 0;
 
@@ -83,8 +86,10 @@ export default function General() {
   const router = useRouter();
   const styles = useThemedStyles(createSettingsPageStyles);
   // Read on every visit, so a failed read retries when the page is shown again.
+  const organizations = useOrganizations().data?.organizations;
   const meRead = accountRpcQuery("me");
   const { data: me, isLoading: loadingAccount } = useScreenQuery(meRead);
+  const admin = me?.serverAdminSetup && serverAdminCopy(me.serverAdminSetup, me.email);
   useLiveStream(useIsFocused());
   const spaceId = useSyncExternalStore(subscribeSpaceSelection, selectedSpaceId);
   const generation = useScreenQuery(
@@ -163,6 +168,7 @@ export default function General() {
     DEFAULT_LIVE_NOTIFICATION_SETTINGS,
   );
   const [notificationsReady, setNotificationsReady] = useState(Platform.OS !== "android");
+  const liveRequested = useRef(notifications.liveConnection);
   const notificationQueue = useRef<ReturnType<
     typeof createQueuedSave<LiveNotificationSettings>
   > | null>(null);
@@ -227,7 +233,10 @@ export default function General() {
 
   function updateNotifications(next: LiveNotificationSettings) {
     notificationQueue.current ??= createQueuedSave(notifications, {
-      onChange: setNotifications,
+      onChange: (settings) => {
+        liveRequested.current = settings.liveConnection;
+        setNotifications(settings);
+      },
       equals: (a, b) =>
         a.liveConnection === b.liveConnection &&
         a.messages === b.messages &&
@@ -242,10 +251,15 @@ export default function General() {
         );
       },
       onSaved: async (settings) => {
-        if (settings.liveConnection && !(await canPostPromotedNotifications())) {
+        if (
+          settings.liveConnection &&
+          !(await canPostPromotedNotifications()) &&
+          liveRequested.current
+        ) {
           await openPromotedNotificationSettings();
         }
         await registerPushToken();
+        setNotificationError(null);
       },
       onError: (cause) => setNotificationError(errorText(cause, t`Could not update notifications`)),
     });
@@ -256,7 +270,7 @@ export default function General() {
   const soundSwitch =
     me?.chatPreferences?.notificationSounds === undefined ? null : (
       <SettingsSwitch
-        label={t`Sound for alerts that need attention`}
+        label={t`Notification sounds`}
         value={me.chatPreferences.notificationSounds}
         disabled={chatSaveDisabled}
         onChange={(notificationSounds) => chatSave.run({ notificationSounds })}
@@ -284,19 +298,48 @@ export default function General() {
       </View>
 
       {me ? (
-        <View style={styles.section}>
-          <AvatarPackPicker
-            label={t`Bot style`}
-            disabled={botStyle.pending || designer.pending}
-            onCustom={
-              canCreateAvatarDesigner(generation.data) ? () => designer.run(me.userId) : undefined
-            }
-            onChange={updateBotStyle}
-            value={botStyle.pending ? botStyle.input : me.botAvatarSet}
-          />
-        </View>
+        <SettingsGroup>
+          <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+            <AvatarPackPicker
+              label={t`Bot style`}
+              disabled={botStyle.pending || designer.pending}
+              onCustom={
+                canCreateAvatarDesigner(generation.data) ? () => designer.run(me.userId) : undefined
+              }
+              onChange={updateBotStyle}
+              value={botStyle.pending ? botStyle.input : me.botAvatarSet}
+            />
+          </View>
+        </SettingsGroup>
       ) : null}
 
+      {admin ? (
+        <SettingsGroup>
+          <SettingsRow
+            title={admin.title}
+            detail={admin.detail}
+            onPress={
+              admin.command
+                ? () => {
+                    const command = admin.command;
+                    if (!command) return;
+                    Alert.alert(admin.action, [admin.instructions, command].join("\n\n"), [
+                      { text: t`Cancel`, style: "cancel" },
+                      {
+                        text: t`Copy command`,
+                        onPress: () =>
+                          void Clipboard.setStringAsync(command).catch(() =>
+                            Alert.alert(t`Couldn't copy command`),
+                          ),
+                      },
+                    ]);
+                  }
+                : undefined
+            }
+            chevron={admin.command ? "right" : undefined}
+          />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup>
         <SettingsRow
           accessibilityRole="button"
@@ -384,7 +427,27 @@ export default function General() {
         </SettingsGroup>
       ) : null}
 
+      {organizations &&
+      organizations.length > 1 &&
+      me?.chatPreferences?.unifiedInbox !== undefined ? (
+        <SettingsGroup label={t`Inbox`}>
+          <SettingsSwitch
+            label={t`Unified inbox`}
+            value={me.chatPreferences.unifiedInbox}
+            disabled={chatSaveDisabled}
+            onChange={(unifiedInbox) => chatSave.run({ unifiedInbox })}
+          />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup>
+        {me?.chatPreferences?.shortReplies !== undefined ? (
+          <SettingsSwitch
+            label={t`Short replies in new chats`}
+            value={me.chatPreferences.shortReplies}
+            disabled={chatSaveDisabled}
+            onChange={(shortReplies) => chatSave.run({ shortReplies })}
+          />
+        ) : null}
         <SettingsSwitch
           label={t`Stream replies`}
           value={me?.chatPreferences?.streamReplies ?? deviceStreamReplies}
@@ -416,6 +479,15 @@ export default function General() {
           value={loadRemoteImages}
           onChange={(checked) => void setRemoteImagesPreference(checked ? "on" : "off")}
         />
+        {me?.chatPreferences?.openLinksWithoutPrompt === undefined ? null : (
+          <SettingsSwitch
+            label={t`Open links without asking`}
+            detail={t`A link from a bot can lead somewhere other than it shows.`}
+            value={me.chatPreferences.openLinksWithoutPrompt}
+            disabled={chatSaveDisabled}
+            onChange={(openLinksWithoutPrompt) => chatSave.run({ openLinksWithoutPrompt })}
+          />
+        )}
         <SettingsRow
           accessibilityRole="button"
           chevron="right"

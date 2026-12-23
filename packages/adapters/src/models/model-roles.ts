@@ -10,7 +10,9 @@ import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@rakazo/c
 import type { PrismaClient } from "@rakazo/db";
 import {
   appliedModelRole,
+  getModelRole,
   holdsUnspentCreditGrant,
+  modelRoleTarget,
   organizationForMember,
   organizationModelConnectionIn,
   runAsSystem,
@@ -89,6 +91,7 @@ export function deploymentModelRole(
 export type EffectiveModelRole = ModelRoleSettings & {
   /** Whose model leads: the member's own, the deployment's, or nobody's. */
   primarySource: "member" | "deployment" | null;
+  reviewerBlocked?: boolean;
 };
 
 /** The member's ordered models for a purpose, with the deployment's filling what they left empty. */
@@ -103,6 +106,14 @@ export async function effectiveModelRole(
   requested?: SettingsScope,
 ): Promise<EffectiveModelRole> {
   const own = await appliedModelRole(prisma, scope, role, requested);
+  return withModelDefaults(own, role, defaults);
+}
+
+export function withModelDefaults(
+  own: ModelRoleSettings,
+  role: ModelRole,
+  defaults: DeploymentModelDefaults,
+): EffectiveModelRole {
   if (own.primary) return { ...own, primarySource: "member" };
   const deployment = deploymentModelRole(role, defaults);
   return {
@@ -139,7 +150,14 @@ export async function effectiveApprovalModel(
     if (error instanceof SecretStoreUnavailableError) return null;
     throw error;
   });
-  return reviewer ? { ...role, primary: reviewer, primarySource: "member" } : role;
+  if (reviewer) return { ...role, primary: reviewer, primarySource: "member" };
+  if (role.backups.length) return role;
+  // A policy-hidden reviewer is different from never configuring Auto review.
+  const target = await modelRoleTarget(deps.prisma, scope);
+  const saved = await getModelRole(deps.prisma, target, "approval");
+  return saved.primary?.credentialId || saved.backups.some((row) => row.credentialId)
+    ? { ...role, reviewerBlocked: true }
+    : role;
 }
 
 /**
@@ -229,12 +247,23 @@ export async function resolveMemberMainModel(
   requested?: SettingsScope,
   displayModelIds?: ConnectedModelResolution["displayModelIds"],
 ): Promise<MemberMainModel | null> {
+  return (await resolveMainModelSettings(deps, scope, requested, displayModelIds)).main;
+}
+
+/** Keep the ordered backups from the same read that selected this turn's primary. */
+export async function resolveMainModelSettings(
+  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
+  scope: { userId: string; spaceId: string },
+  requested?: SettingsScope,
+  displayModelIds?: ConnectedModelResolution["displayModelIds"],
+): Promise<{ main: MemberMainModel | null; mainRole?: ModelRoleSettings }> {
   // An organization connection is chosen per Space.
   const organization =
     requested === "account" ? null : await memberOrganizationMainModel(deps.prisma, scope);
-  if (organization) return organization;
-  const { primary } = await appliedModelRole(deps.prisma, scope, "main", requested);
-  if (!primary) return null;
+  if (organization) return { main: organization };
+  const mainRole = await appliedModelRole(deps.prisma, scope, "main", requested);
+  const { primary } = mainRole;
+  if (!primary) return { main: null, mainRole };
   const credential = primary.creditOfferingId
     ? null
     : await findConnectedModelCredential(
@@ -245,7 +274,7 @@ export async function resolveMemberMainModel(
         primary.modelId,
         { credentialId: primary.credentialId, displayModelIds },
       );
-  return { ...primary, credential };
+  return { main: { ...primary, credential }, mainRole };
 }
 
 /** Select configuration without loading secrets or applying a runtime-specific fallback. */

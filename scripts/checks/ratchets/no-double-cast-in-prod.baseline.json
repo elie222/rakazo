@@ -13,7 +13,6 @@
   "apps/web/src/lib/query/query.ts": 1,
   "packages/adapters/src/mcp/mcp-elicitation.ts": 1,
   "packages/adapters/src/messaging/chat-sdk-surface.ts": 1,
-  "packages/adapters/src/messaging/deployment-messaging-codecs.ts": 2,
   "packages/adapters/src/messaging/lazy-chat-adapter.ts": 1,
   "packages/adapters/src/messaging/markdown-split.ts": 1,
   "packages/adapters/src/messaging/team-chat/messaging-team-chat-emulator.ts": 1,

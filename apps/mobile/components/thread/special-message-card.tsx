@@ -148,7 +148,14 @@ function HelperMessageCard({
             >
               {running && !helperReducedMotion ? (
                 <ActivityIndicator size="small" color={tokens.mutedForeground} />
-              ) : null}
+              ) : (
+                <NativeSymbol
+                  ios="arrow.triangle.branch"
+                  android="git-branch-outline"
+                  size={16}
+                  color={tokens.mutedForeground}
+                />
+              )}
               <Text
                 numberOfLines={subagentOpen ? undefined : 1}
                 style={{
@@ -206,6 +213,17 @@ function HelperMessageCard({
           style={{ marginHorizontal: 16, marginBottom: 14 }}
           onPress={() => stop.run(stopHelper)}
         />
+      ) : null}
+      {subagentOpen && special.activity?.length ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 4 }}>
+          <Text style={{ color: tokens.mutedForeground, ...typeScale.caption }}>{t`Activity`}</Text>
+          {special.activity.map((step, i) => (
+            <Text key={i} style={{ color: tokens.foreground, ...typeScale.secondary }}>
+              {step.label}
+              {step.count > 1 ? ` ×${step.count}` : ""}
+            </Text>
+          ))}
+        </View>
       ) : null}
       {subagentOpen && body ? (
         <View style={{ paddingHorizontal: 16, paddingBottom: 14, marginTop: -6 }}>

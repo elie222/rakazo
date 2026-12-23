@@ -9,7 +9,13 @@ export const INBOUND_DELIVERY_ROUTES = {
   "POST /api/meetings/events": "the meeting provider’s timestamped body signature",
   "POST /api/v1/email/inbound": "the mail relay's shared secret as a bearer token",
   "ALL /api/v1/messaging/webhook/:provider": "the platform's signature, checked by its adapter",
+  "ALL /api/v1/messaging/webhook/:provider/:installationId":
+    "the platform's signature, checked by its adapter",
   "POST /api/v1/phone/webhook": "the platform's signature, checked by its adapter",
+  "POST /api/v1/billing/store/webhook":
+    "the store push identity and audience, verified by its adapter",
+  "POST /api/v1/billing/store/app-store/webhook":
+    "the store signature and certificate chain, verified by its adapter",
   "POST /api/v1/billing/webhook": "the billing provider's signature, checked by its adapter",
   "POST /api/phone-calls/events": "the telephony provider's signature over the URL and body",
   "POST /api/phone-calls/inbound": "the telephony provider's signature over the URL and body",

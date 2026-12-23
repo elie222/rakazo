@@ -28,6 +28,10 @@ supportedArchitectures:
     - arm64
 
 overrides:
+  set-cookie-parser@>=2 <2.7.3: 2.7.3
+  set-cookie-parser@>=3 <3.2.3: 3.2.3
+  mysql2@>=3 <3.26.7: 3.26.7
+  "@microsoft/teams.apps@>=2 <2.2.2": 2.2.2
   # Same-major security fixes for native build/release tooling.
   minimatch@>=5 <5.1.9: 5.1.9
   nanoid@>=3 <3.3.20: 3.3.20
@@ -37,7 +41,7 @@ overrides:
   react-dom: 19.3.1
   proxy-addr@<2.0.8: 2.0.8
   dompurify@<3.5.0: 3.5.0
-  ws@>=8 <8.23.0: 8.23.1
+  ws@>=8 <8.23.2: 8.23.2
   ws@>=7 <7.5.14: 7.5.14
   "@grpc/grpc-js@<1.14.5": 1.14.7
   "@opentelemetry/core@>=2 <2.8.0": 2.12.0
@@ -83,13 +87,6 @@ overrides:
   # Consumers that still use tar 7 streams are patched to use the tar 8 API.
   tar@>=7 <8.0.3: 8.0.3
 
-auditConfig:
-  ignoreGhsas:
-    # picomatch extglob ReDoS (every release through 4.0.7, no fixed version on any line yet).
-    # Only build, dev-server and test tooling matches globs here, against patterns from our own
-    # config, never user input. Review by 2026-12-18 and drop this once a fixed picomatch ships.
-    - GHSA-fc5q-39xc-vjpf
-
 patchedDependencies:
   "eas-cli@27.5.0": patches/eas-cli@27.5.0.patch
   "@electron/asar@3.4.1": patches/@electron__asar@3.4.1.patch
@@ -97,11 +94,14 @@ patchedDependencies:
   "@daytona/sdk@0.231.0": patches/@daytona__sdk@0.231.0.patch
   "@expo/ui@58.1.1": patches/@expo__ui@58.1.1.patch
   dockerode@5.0.1: patches/dockerode@5.0.1.patch
+  expo-audio@58.0.12: patches/expo-audio@58.0.12.patch
   expo-sharing@58.0.24: patches/expo-sharing@58.0.24.patch
   expo-speech@58.0.4: patches/expo-speech@58.0.4.patch
   fflate@0.8.3: patches/fflate@0.8.3.patch
   node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
+  react-native@0.88.2: patches/react-native@0.88.2.patch
   react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
+  zod@4.6.7: patches/zod@4.6.7.patch
 
 # Dependency install scripts run only when listed true. The false entries are
 # no-ops on supported Node versions or optional native speedups with JS fallbacks.
@@ -128,6 +128,7 @@ minimumReleaseAgeExclude:
   - "@expo/metro-runtime@58.0.19"
   - "@expo/router-server@58.0.26"
   - "@expo/ui@58.1.1"
+  - "@onecli-sh/sdk@4.3.0"
   - babel-preset-expo@58.0.29
   - expo-file-system@58.0.17
   - expo-media-library@58.0.15

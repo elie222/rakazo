@@ -48,6 +48,13 @@ function shortenPaths(text: string): string {
   });
 }
 
+/**
+ * A bare link, without the marks after it that belong to the sentence. It ends at a backtick or
+ * CJK punctuation, which often has no space after it, so the words that follow are still said.
+ */
+const BARE_LINK =
+  /\bhttps?:\/\/[^\s`、。〈-】（）！，．：；？｡…]*[^\s`、。〈-】（）！，．：；？｡….,;:!?*]/g;
+
 const ENDS_SENTENCE = /[.!?:;]\s*$/;
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
@@ -134,7 +141,7 @@ export function speakable(input: string): string {
   );
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
   text = text.replace(/<https?:\/\/[^>\s]+>/g, " a link ");
-  text = text.replace(/\bhttps?:\/\/\S+/g, " a link ");
+  text = text.replace(BARE_LINK, " a link ");
 
   text = text.replace(/^\s*\|?[\s:-]*\|[\s|:-]*$/gm, "");
   text = text.replace(/^\s*\|(.+)\|\s*$/gm, (_m, row: string) =>
@@ -305,6 +312,7 @@ export function narrateTool(toolName: string): string | null {
     [/^list_bots$/, "checking who's around"],
     [/^ask_bot$/, "asking a teammate"],
     [/^run_subagent$/, "starting a subagent"],
+    [/^stop_subagent$/, "stopping a subagent"],
     [/^spawn_bot$/, "creating a bot"],
     [/^create_space$/, "creating a space"],
     [/^list_fleet$/, "checking your bots"],
@@ -354,27 +362,4 @@ export function speechFromBlocks(blocks: MessageBlock[]): string {
     })
     .filter(Boolean)
     .join("\n");
-}
-
-// Without its accent "si" is Spanish for "if", so only "sí" says yes. `\b` only knows
-// ASCII letters, so a word ends wherever no letter or digit follows.
-const YES_WORDS =
-  "yes|yeah|yep|yup|ok|okay|sure|do it|go ahead|approve|confirmed|affirmative|sí|vale|okey|de acuerdo|adelante|hazlo|confirmo|aprobado";
-const NO_WORDS =
-  "no|nope|nah|cancel|stop|don't|do not|reject|deny|negative|cancela|cancelar|cancélalo|rechaza|rechazado|mejor no|detente";
-const WORD_END = "(?![\\p{L}\\p{N}])";
-const YES = new RegExp(`^¡?(${YES_WORDS})${WORD_END}`, "iu");
-const NO = new RegExp(`^¡?(${NO_WORDS})${WORD_END}`, "iu");
-const NO_ANYWHERE = new RegExp(`(?<![\\p{L}\\p{N}])(${NO_WORDS})${WORD_END}`, "iu");
-
-/** Consent must never be inferred from a sentence that merely contained "sure". */
-export function spokenDecision(transcript: string): "yes" | "no" | null {
-  const text = transcript.trim().replace(/[\u2018\u2019]/g, "'");
-  // A question ("¿Sí? ¿Cuáles?") is not an answer.
-  if (!text || /[?¿]/.test(text) || text.split(/\s+/).length > 6) return null;
-  // "okay, do not" opens with a yes and means no. Only a yes can be wrong in a way that acts, so
-  // a yes that also says no is no answer; a no that says "do it" ("don't do it") stays a no.
-  if (YES.test(text)) return NO_ANYWHERE.test(text) ? null : "yes";
-  if (NO.test(text)) return "no";
-  return null;
 }

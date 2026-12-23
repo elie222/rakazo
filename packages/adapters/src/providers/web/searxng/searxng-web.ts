@@ -3,7 +3,12 @@ import type { JsonWebSearch } from "../../../web/json-web-search.js";
 import { searchResultSource } from "../../../web/json-web-search.js";
 
 const responseSchema = z.object({
-  results: z.array(searchResultSource.extend({ content: z.string().nullish() })),
+  results: z.array(
+    searchResultSource.extend({
+      content: z.string().nullish(),
+      publishedDate: z.unknown().optional(),
+    }),
+  ),
 });
 
 export const searxngSearch: JsonWebSearch = async (query, _maxResults, request) => {
@@ -22,5 +27,9 @@ export const searxngSearch: JsonWebSearch = async (query, _maxResults, request) 
   endpoint.searchParams.set("format", "json");
   const result = responseSchema.safeParse(await request(endpoint));
   if (!result.success) throw new Error("Invalid SearXNG search response");
-  return result.data.results.map((hit) => ({ ...hit, snippet: hit.content }));
+  return result.data.results.map((hit) => ({
+    ...hit,
+    snippet: hit.content,
+    published: hit.publishedDate,
+  }));
 };

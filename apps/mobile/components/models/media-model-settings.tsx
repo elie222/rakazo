@@ -26,6 +26,7 @@ export function MediaModelSettings({
   scope,
   readKey,
   openPicker,
+  visible = true,
 }: {
   view: MediaModelsView;
   target: SettingsTarget;
@@ -33,6 +34,8 @@ export function MediaModelSettings({
   /** The screen's read of `view`, which a save answers with the new one. */
   readKey: DataTag<QueryKey, MediaModelsView, Error>;
   openPicker: (request: ModelPickerRequest) => string;
+  /** Keep the hook mounted while collapsed so an in-flight save cannot be overlapped on reopen. */
+  visible?: boolean;
 }) {
   const { t } = useLingui();
   const saving = useSave({
@@ -87,7 +90,7 @@ export function MediaModelSettings({
       };
     },
   );
-  if (roles.length === 0) return null;
+  if (!visible || roles.length === 0) return null;
   return roles.map(([role, title]) => {
     const shownKey = selectedKey(role);
     const shown = shownKey

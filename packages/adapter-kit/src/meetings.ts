@@ -18,6 +18,7 @@ export interface MeetingJoinRequest {
 }
 
 export interface MeetingObservation {
+  scheduleDigest?: string;
   externalId: string;
   sessionId?: string;
   status?: MeetingStatus;
@@ -37,7 +38,11 @@ export interface MeetingProvider {
   join(input: MeetingJoinRequest, signal: AbortSignal): Promise<MeetingObservation>;
   find(sessionId: string, signal: AbortSignal): Promise<MeetingObservation | null>;
   get(externalId: string, signal: AbortSignal): Promise<MeetingObservation | null>;
-  leave(externalId: string, signal: AbortSignal): Promise<MeetingObservation | undefined>;
+  leave(
+    externalId: string,
+    signal: AbortSignal,
+    options?: { scheduled: boolean },
+  ): Promise<MeetingObservation | undefined>;
   requestTranscript(
     recordingId: string,
     signal: AbortSignal,

@@ -37,8 +37,16 @@ if (command === "exec") {
     process.exit(13);
   }
   if (program === "nft") {
+    if (state.nftHangs) { setInterval(() => {}, 1000); return; }
     if (state.nftMissing) { process.stderr.write("exec failed: nft: not found"); process.exit(127); }
     if (rest[0] === "list") process.stdout.write("table inet rakazo {}\\n");
+    process.exit(0);
+  }
+  if (program === "mkdir") { state.vms[name].marker = rest.at(-1); save(); process.exit(0); }
+  if (rest.at(-1).endsWith("|| echo waiting")) {
+    if (state.probeError) { process.stderr.write(state.probeError); process.exit(1); }
+    const ready = state.vms[name].marker && rest.at(-1).includes("[ -e " + state.vms[name].marker + " ]");
+    process.stdout.write(ready ? "ready\\n" : "waiting\\n");
     process.exit(0);
   }
   // The tool follows setpriv's "--" and the four words of the timeout wrapper.
@@ -72,7 +80,11 @@ if (command === "exec") {
   if (command === "run") {
     const name = option("--name");
     state.vms[name] = {
-      configuration: { id: name, labels: { "rakazo.bot-id": option("--label").split("=")[1] } },
+      configuration: {
+        id: name,
+        labels: { "rakazo.bot-id": option("--label").split("=")[1] },
+        initProcess: { arguments: argv.slice(argv.indexOf("--no-new-privs")) },
+      },
       status: { state: "running", networks: [{ ipv4Address: "192.168.70.2/24", ipv4Gateway: "192.168.70.1" }] },
     };
     save();
@@ -82,7 +94,17 @@ if (command === "exec") {
     process.stdout.write(JSON.stringify([state.vms[sub]]));
   } else if (command === "ls") {
     process.stdout.write(JSON.stringify(Object.values(state.vms)));
+  } else if (command === "start" || command === "stop") {
+    if (command === "start" && state.startError) { process.stderr.write(state.startError); process.exit(1); }
+    delete state.vms[sub].marker;
+    state.vms[sub].status.state = command === "start" ? "running" : "stopped";
+    save();
   } else if (command === "rm") {
+    if (state.rmError) { process.stderr.write(state.rmError); process.exit(1); }
+    if (!state.vms[argv[2]]) {
+      process.stderr.write('Error: notFound: "container with ID ' + argv[2] + ' not found"');
+      process.exit(1);
+    }
     delete state.vms[argv[2]];
     save();
   }
@@ -96,6 +118,14 @@ interface FakeContainerOptions {
   homeMode?: "0700" | "0755";
   /** Stderr a uid 0 exec writes before its program starts, then exits 13. */
   rootStartError?: string;
+  /** Stderr `rm` writes before exiting 1, leaving the VM in place. */
+  rmError?: string;
+  /** Stderr `start` writes before it exits 1. */
+  startError?: string;
+  /** Stderr the check for a loaded firewall writes before it exits 1. */
+  probeError?: string;
+  /** Loading the firewall never finishes. */
+  nftHangs?: boolean;
 }
 
 export function removeFakeClis() {
@@ -103,7 +133,7 @@ export function removeFakeClis() {
 }
 
 export function fakeCli(
-  vms: Record<string, { botId: string; state?: string }> = {},
+  vms: Record<string, { botId: string; state?: string; command?: string[] }> = {},
   nftMissing = false,
   files: Record<string, Uint8Array> = {},
   options: FakeContainerOptions = {},
@@ -117,7 +147,11 @@ export function fakeCli(
     Object.entries(vms).map(([name, vm]) => [
       name,
       {
-        configuration: { id: name, labels: { "rakazo.bot-id": vm.botId } },
+        configuration: {
+          id: name,
+          labels: { "rakazo.bot-id": vm.botId },
+          initProcess: { arguments: vm.command ?? [] },
+        },
         status: {
           state: vm.state ?? "running",
           networks: [{ ipv4Address: "192.168.70.2/24", ipv4Gateway: "192.168.70.1" }],
@@ -132,6 +166,10 @@ export function fakeCli(
       nftMissing,
       homeMode: options.homeMode,
       rootStartError: options.rootStartError,
+      rmError: options.rmError,
+      startError: options.startError,
+      probeError: options.probeError,
+      nftHangs: options.nftHangs,
       files: Object.fromEntries(
         Object.entries(files).map(([name, content]) => [
           name,

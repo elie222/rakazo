@@ -39,3 +39,33 @@ test("chat shows mid-turn progress without Working…", async ({ page }, testInf
     }
   }
 });
+
+test("quota wait preserves the unfinished response", async ({ page }, testInfo) => {
+  const partial =
+    "You have three appointments next week. Your first appointment is on Monday morning.";
+
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto("/e2e/fixtures/chat-progress-messages.html?quota=waiting");
+
+      await expect(page.getByText(partial, { exact: true })).toBeVisible();
+
+      const waiting = page.getByText(/^Usage limit reached\. Retrying at /);
+      await expect(waiting).toHaveCount(1);
+      await expect(waiting).toBeVisible();
+
+      await expect(page.getByText("Working…", { exact: true })).toHaveCount(0);
+      await expect(page.locator("body")).toHaveJSProperty("scrollWidth", viewport.width);
+
+      await captureScreenshot(page, testInfo, `quota-wait-${viewport.name}-${theme}`);
+
+      await page.goto("/e2e/fixtures/chat-progress-messages.html?quota=resumed");
+
+      await expect(page.getByText(partial, { exact: true })).toBeVisible();
+      await expect(waiting).toHaveCount(0);
+    }
+  }
+});

@@ -33,6 +33,15 @@ describe("DigitalOcean computer backend", () => {
     expect(emulator.sessions.size).toBe(2);
   });
 
+  it("starts a smaller computer when the account's tier refuses the standard size", async () => {
+    const emulator = new DigitalOceanEmulator();
+    emulator.tierRefusedSizes.add("mars-4vcpu-8gb");
+    await started(emulator);
+    const manifests = [...emulator.configs.values()].map((config) => config.manifest);
+    expect(manifests.at(-1)).toMatch(/^size: mars-2vcpu-4gb$/m);
+    expect(emulator.sessions.size).toBe(1);
+  });
+
   it("reports the large size as unavailable, since DigitalOcean has none", async () => {
     const { provider } = emulatedDigitalOcean();
     await expect(provider.provision({ ...request, size: "large" }, ctx)).rejects.toBeInstanceOf(

@@ -1,6 +1,12 @@
 import type { Bot, ComputerStatus, Routine } from "@rakazo/contracts";
-import { foldPeerReplies, jumpTargetId, searchHitThreadTarget } from "@rakazo/core";
+import {
+  foldPeerReplies,
+  jumpTargetId,
+  openThreadWindow,
+  searchHitThreadTarget,
+} from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
@@ -101,7 +107,10 @@ export function useMessageJump({
     setSearchParams(next, { replace: true });
   }
 
-  async function jumpToMessage(target: JumpTarget, { focus }: JumpOptions = {}) {
+  async function jumpToMessage(
+    target: JumpTarget,
+    { focus, fromUrl }: JumpOptions & { fromUrl?: boolean } = {},
+  ) {
     const threadTarget = searchHitThreadTarget(target);
     const epoch = historyEpoch.current;
     jumpGeneration.current += 1;
@@ -116,29 +125,28 @@ export function useMessageJump({
     if (epoch !== historyEpoch.current || jumpId !== jumpGeneration.current) return;
     if (target.groupId && activeGroupId.current !== target.groupId) return;
     if (target.botId && activeBotId.current !== target.botId) return;
+    if (fromUrl && searchParamsRef.current.get("m") !== target.messageId) return;
     // A reply folded under its peer marker counts: the transcript expands the marker to show it.
     const pageTranscript = foldPeerReplies(page.messages, { includePeerReceipts: true });
     // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
     const messageId = jumpTargetId(pageTranscript, target.messageId);
     const targetInPage =
-      pageTranscript.markerOf.has(messageId) ||
-      pageTranscript.messages.some((message) => message.id === messageId);
+      page.threadId === snap.threadId &&
+      (pageTranscript.markerOf.has(messageId) ||
+        pageTranscript.messages.some((message) => message.id === messageId));
+    const opened = targetInPage ? openThreadWindow(snap, page) : null;
     expandedHistoryThread.current = targetInPage ? page.threadId : null;
-    pinnedAroundRef.current = targetInPage
-      ? {
-          ...threadTarget,
-          messageId,
-          threadId: page.threadId,
-          messages: page.messages,
-          olderCursor: page.olderCursor,
-        }
-      : null;
+    pinnedAroundRef.current =
+      opened?.newerCursor != null
+        ? {
+            ...threadTarget,
+            messageId,
+            threadId: page.threadId,
+            newerCursor: opened.newerCursor,
+          }
+        : null;
     if (targetInPage) initiallyScrolledThread.current = page.threadId;
-    commitSnapshot({
-      ...snap,
-      messages: targetInPage ? page.messages : snap.messages,
-      olderCursor: targetInPage ? page.olderCursor : snap.olderCursor,
-    });
+    commitSnapshot(opened?.snapshot ?? snap);
     if (threadTarget.botId) {
       commitComputer(snap.computer ?? null);
       // Don't block parent-scroll on routines metadata; a list failure must not abort the jump.
@@ -174,6 +182,16 @@ export function useMessageJump({
     }
   }
 
+  const urlGeneration = useRef(0);
+  function jumpFromUrl(target: JumpTarget) {
+    const generation = ++urlGeneration.current;
+    void bestEffort("Open linked chat message", jumpToMessage(target, { fromUrl: true })).then(
+      () => {
+        if (generation === urlGeneration.current) clearJumpParam(target);
+      },
+    );
+  }
+
   // The routine panel copies a routine's data into local draft state at click time
   // rather than deriving it from `active`, so it goes stale across a bot switch —
   // without this, Save on bot B could silently update bot A's routine.
@@ -188,7 +206,7 @@ export function useMessageJump({
     if (inGroup && groupId && messageId) {
       const target = { groupId, messageId };
       // Keep expandedHistoryThread; only strip the jump URL so refresh does not remount.
-      void jumpToMessage(target).finally(() => clearJumpParam(target));
+      jumpFromUrl(target);
       return;
     }
     if (!active) return;
@@ -206,7 +224,7 @@ export function useMessageJump({
     }
     if (messageId) {
       const target = { botId: active.id, messageId };
-      void jumpToMessage(target).finally(() => clearJumpParam(target));
+      jumpFromUrl(target);
     }
   }, [active?.id, groupId, inGroup, routines, routinesBotId, searchParams, setSearchParams]);
 
@@ -234,9 +252,13 @@ export function useMessageJump({
     initiallyScrolledThread.current = snapshot.threadId;
   }, [active, groupId, inGroup, snapshot?.botId, snapshot?.groupId, snapshot?.threadId]);
 
+  const clearJumpParamRef = useRef(clearJumpParam);
+  clearJumpParamRef.current = clearJumpParam;
   const jumpToMessageRef = useRef(jumpToMessage);
   jumpToMessageRef.current = jumpToMessage;
   const jumpToReplyMessage = useCallback((replyId: string, options?: JumpOptions) => {
+    const pending = searchParamsRef.current.get("m");
+    if (pending) clearJumpParamRef.current({ messageId: pending });
     const messageId = jumpTargetId(transcriptRef.current, replyId);
     const inTranscript =
       transcriptRef.current.markerOf.has(messageId) ||

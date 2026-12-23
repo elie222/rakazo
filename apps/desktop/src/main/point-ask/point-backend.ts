@@ -2,7 +2,9 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { deadlineSignal, sliceWellFormed } from "@rakazo/core";
+import { createInterface } from "node:readline";
+import type { HostScreenScope, ScreenDestination } from "@rakazo/adapters/host-screen";
+import { deadlineSignal, isPrivateSurface, sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { app, screen } from "electron";
 import type { LinuxDesktop, LinuxWindow } from "./linux.js";
@@ -21,7 +23,6 @@ import { fromLayoutRect, toLayout } from "./linux-placer.js";
 import type { Point, PointDisplay, Rect } from "./point-geometry.js";
 import { clipTo, displayAt, surfaceOrigin } from "./point-geometry.js";
 import type { RawElement, RawHit } from "./point-target.js";
-import { isPrivateSurface } from "./point-target.js";
 
 export type CoveredWindow = {
   pid: number;
@@ -34,8 +35,22 @@ export type CoveredWindow = {
 
 export type PointBackend = {
   available?: boolean;
+  switchApp?(
+    name: ScreenDestination,
+    signal: AbortSignal,
+    botName?: string,
+  ): Promise<{ pid: number; appId: string; name: string } | undefined>;
+  application?: HostScreenScope["application"];
+  fill?: HostScreenScope["fill"];
   hit(point: Point, signal: AbortSignal): Promise<RawHit>;
+  focusedApp?(signal: AbortSignal): Promise<RawHit>;
   windowsIn(rect: Rect, signal: AbortSignal): Promise<CoveredWindow[] | null>;
+  highlight?(
+    pid: number,
+    label: string,
+    signal: AbortSignal,
+    window: string,
+  ): Promise<Rect | undefined>;
   haptic?(): void;
   remember?(): Promise<void>;
   restore?(): Promise<void>;
@@ -49,7 +64,16 @@ export type ScreenScale = {
   fromDeviceRect(rect: Rect, at?: Point): Rect;
 };
 
-const STATUSES = new Set(["ok", "none", "denied", "ambiguous", "locked", "unsupported", "error"]);
+const STATUSES = new Set([
+  "ok",
+  "none",
+  "own",
+  "denied",
+  "ambiguous",
+  "locked",
+  "unsupported",
+  "error",
+]);
 
 function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -139,6 +163,32 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
   const toDevice = (point: Point) => (scale ? scale.toDevice(point) : point);
   const place = (rect: Rect) => (scale ? scale.fromDeviceRect(rect) : rect);
   return {
+    async switchApp(name, signal, botName) {
+      const reply = await helper.request(
+        typeof name === "string"
+          ? { op: "switchApp", name, bot: botName }
+          : { op: "openMaps", route: name.route },
+        signal,
+      );
+      if (
+        reply.status !== "ok" ||
+        !finite(reply.pid) ||
+        !Number.isSafeInteger(reply.pid) ||
+        reply.pid <= 0 ||
+        typeof reply.appId !== "string" ||
+        !reply.appId ||
+        typeof reply.app !== "string" ||
+        !reply.app ||
+        isPrivateSurface({ appId: reply.appId, title: "" })
+      )
+        return;
+      return { pid: reply.pid, appId: reply.appId, name: reply.app };
+    },
+    async highlight(pid, label, signal, window) {
+      const reply = await helper.request({ op: "highlight", pid, label, window }, signal);
+      const frame = reply.status === "ok" && readRect(reply.frame);
+      return frame ? place(frame) : undefined;
+    },
     async hit(point, signal) {
       const device = toDevice(point);
       const reply = await helper.request(
@@ -154,6 +204,32 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
     ...(scale
       ? {}
       : {
+          async fill(
+            pid: number,
+            window: number,
+            label: string,
+            value: string,
+            signal: AbortSignal,
+          ) {
+            const reply = await helper.request({ op: "fill", pid, window, label, value }, signal);
+            return reply.status === "ok";
+          },
+          async focusedApp(signal: AbortSignal) {
+            return readHelperHit(await helper.request({ op: "focusedApp" }, signal), place);
+          },
+          async application(pid: number, signal: AbortSignal) {
+            const reply = await helper.request({ op: "application", pid }, signal);
+            if (
+              reply.status !== "ok" ||
+              reply.pid !== pid ||
+              typeof reply.appId !== "string" ||
+              !reply.appId ||
+              typeof reply.app !== "string" ||
+              !reply.app
+            )
+              return;
+            return { appId: reply.appId, name: reply.app };
+          },
           haptic() {
             void bestEffort("point.haptic", helper.request({ op: "haptic" }, deadlineSignal(500)));
           },
@@ -354,7 +430,7 @@ type Pending = {
   cleanup: () => void;
 };
 
-export function createLineHelper(start: () => ChildProcessWithoutNullStreams) {
+export function createLineHelper(start: () => ChildProcessWithoutNullStreams, onStop?: () => void) {
   let child: ChildProcessWithoutNullStreams | null = null;
   let nextId = 1;
   const pending = new Map<number, Pending>();
@@ -367,6 +443,7 @@ export function createLineHelper(start: () => ChildProcessWithoutNullStreams) {
       request.reject(new Error("stopped"));
     }
     pending.clear();
+    if (running) onStop?.();
     if (running && running.exitCode === null && !running.killed) running.kill();
   }
 
@@ -379,6 +456,8 @@ export function createLineHelper(start: () => ChildProcessWithoutNullStreams) {
     }
     if (!reply || typeof reply !== "object" || !("id" in reply) || typeof reply.id !== "number")
       return;
+    // Request ids start at one. Zero is the control helper's takeover signal.
+    if (reply.id === 0 && onStop) return stop();
     const request = pending.get(reply.id);
     if (!request) return;
     pending.delete(reply.id);
@@ -424,6 +503,15 @@ export function createLineHelper(start: () => ChildProcessWithoutNullStreams) {
         const line = JSON.stringify({ ...message, id });
         const onAbort = () => {
           if (!pending.has(id)) return;
+          // Dropping a late reply is enough for reads. A queued write must
+          // not run after Stop or a switch to another app.
+          if (
+            message.op === "fill" ||
+            message.op === "control" ||
+            message.op === "switchApp" ||
+            message.op === "openMaps"
+          )
+            return stop();
           reject(new Error("aborted"));
           const stuck = setTimeout(() => {
             if (pending.has(id)) stop();
@@ -451,6 +539,49 @@ function pointHelperPath(file: string): string {
     : file === "rakazo-point"
       ? path.join(app.getAppPath(), "build", "point", file)
       : path.join(app.getAppPath(), "native", "point", file);
+}
+
+export function macControlHelper(
+  pid: number,
+  windowId: number,
+): LineHelper & { lifetime: AbortSignal } {
+  const lifetime = new AbortController();
+  const helper = createLineHelper(
+    () => quiet(pointHelperPath("rakazo-point"), ["--control", String(pid), String(windowId)]),
+    () => lifetime.abort(),
+  );
+  return { ...helper, lifetime: lifetime.signal };
+}
+
+export async function* liveWindowFrames(pid: number, windowId: number, signal: AbortSignal) {
+  const file = pointHelperPath("rakazo-point");
+  if (signal.aborted || !existsSync(file)) return;
+  const helper = quiet(file, ["--live-window", String(pid), String(windowId)]);
+  const lines = createInterface({ input: helper.stdout });
+  helper.once("error", () => lines.close());
+  helper.stderr.resume();
+  const stop = () => helper.kill();
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    for await (const frame of lines) {
+      if (signal.aborted) return;
+      let parsed: { jpeg: unknown; text: unknown; recognized: unknown };
+      try {
+        parsed = JSON.parse(frame);
+      } catch {
+        // A stopped capture can leave a partial line containing private text.
+        return;
+      }
+      const { jpeg, text, recognized } = parsed;
+      if (typeof jpeg !== "string" || typeof text !== "string" || typeof recognized !== "string")
+        return;
+      yield { jpeg, text, recognized };
+    }
+  } finally {
+    signal.removeEventListener("abort", stop);
+    lines.close();
+    stop();
+  }
 }
 
 function quiet(file: string, args: string[]) {

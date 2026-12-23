@@ -346,6 +346,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("keeps a Google speech quota rejection separate from a billing failure", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json(
+      {
+        error: { status: "RESOURCE_EXHAUSTED", message: "Check billing for quota details" },
+      },
+      { status: 429 },
+    ),
+  );
+  await expect(
+    new GoogleVoiceProvider().synthesize(
+      { apiKey: TEST_KEY, voiceId: "Aoede", text: "Hello" },
+      ctx,
+    ),
+  ).rejects.toMatchObject({ status: 429, reason: "RESOURCE_EXHAUSTED" });
+});
+
 const kinds = Object.keys(fixtures) as VoiceProviderId[];
 
 describe.each(kinds)("%s voice conformance", (kind) => {

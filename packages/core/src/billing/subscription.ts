@@ -3,6 +3,11 @@ import { ByokTierSchema } from "@rakazo/contracts";
 
 type ByokTierOffer = NonNullable<BillingStatus["byokTiers"]>[number];
 
+export function formatComputerHoursLeft(hours: number, locale: string): string {
+  const format = new Intl.NumberFormat(locale);
+  return hours > 0 && hours < 0.1 ? `<${format.format(0.1)}` : format.format(hours);
+}
+
 /** Subscription states that still bill: access now, or resumed from the billing portal. */
 const LIVE_STATES: readonly BillingStatus["state"][] = [
   "trialing",
@@ -19,9 +24,10 @@ export function subscriptionLive(state: BillingStatus["state"]): boolean {
 
 /**
  * What an own-key subscriber pays each `byokInterval`, which stays at the price they subscribed
- * at. Null without a live own-key subscription.
+ * at. Store-managed plans have a local price that only the store can display.
  */
 export function ownKeySubscriptionCents(status: BillingStatus): number | null {
+  if (status.storeManaged) return null;
   if (status.funding !== "byok" || !status.byokPriceCents || status.byokFreeUntil) return null;
   return !status.monthlyAmountCents && subscriptionLive(status.state)
     ? status.byokPriceCents

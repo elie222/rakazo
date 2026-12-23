@@ -34,6 +34,7 @@ export type PhoneMediaEvent =
   | { type: "audio"; payload: string }
   /** A key the far end pressed. */
   | { type: "keys"; digits: string }
+  | { type: "playback"; id: string }
   | { type: "stop" };
 
 /** Reads and writes the provider's media socket messages. */
@@ -41,6 +42,8 @@ export interface PhoneMediaCodec {
   parse(message: string): PhoneMediaEvent | undefined;
   /** Base64 G.711 μ-law at 8 kHz to play on the call. */
   audio(streamId: string, payload: string): string;
+  /** Echoed after preceding audio plays or the queue is cleared. */
+  mark(streamId: string, id: string): string;
   /** Drops audio queued for playback, so speech stops when the far end talks over it. */
   clear(streamId: string): string;
   /** Sends key presses (0-9, *, #) as tones on the call. */

@@ -55,6 +55,7 @@ export {
   defaultVaultItemTitle,
   findBotSecret,
   findSiteLogin,
+  findSiteLogins,
   forgetBotSecret,
   listBotSecretMetadata,
   listBotSecrets,

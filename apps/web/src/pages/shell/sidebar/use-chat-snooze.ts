@@ -58,7 +58,9 @@ export function useChatSnooze({
         send: (value) => client.threads.snooze({ ...target, until: value }),
         apply,
         settled: (failed) => {
+          // A roster read may have restored the old value while this save was pending.
           if (failed) toast.error(t`Could not save`);
+          else apply(until);
           void refreshBots().catch(() => undefined);
         },
       });

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { CalendarEntry, CreateCalendarEntryInput } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -10,7 +12,7 @@ import { afterEach, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
   bots: { list: vi.fn() },
-  calendar: { range: vi.fn(), createEntry: vi.fn(), updateEntry: vi.fn() },
+  calendar: { range: vi.fn(), createEntry: vi.fn(), updateEntry: vi.fn(), deleteEntry: vi.fn() },
 }));
 
 vi.mock("../../lib/query/rpc", () => ({
@@ -25,6 +27,7 @@ vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
 import { CalendarPage } from "./Calendar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+i18n.loadAndActivate({ locale: "en", messages: {} });
 
 afterEach(() => vi.useRealTimers());
 
@@ -48,7 +51,7 @@ async function fill(id: string, value: string) {
   });
 }
 
-async function mount() {
+async function mount(client = new QueryClient()) {
   api.notifications.subscribe.mockReturnValue(
     (async function* () {
       await new Promise(() => {});
@@ -59,7 +62,7 @@ async function mount() {
   const root = createRoot(container);
   await act(async () =>
     root.render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={client}>
         <MemoryRouter>
           <CalendarPage />
         </MemoryRouter>
@@ -107,6 +110,12 @@ it("keeps the last day of an all-day entry, on the calendar and when editing it"
     await click("Offsite");
     await click("Edit");
     expect(input("cal-edit-end").value).toBe("2026-06-03");
+    const update = deferred<void>();
+    api.calendar.updateEntry.mockReturnValue(update.promise);
+    await act(async () => input("cal-edit-title").form!.requestSubmit());
+    await act(flush);
+    expect(input("cal-edit-title").matches(":disabled")).toBe(true);
+    await act(async () => update.resolve());
   } finally {
     unmount();
   }
@@ -115,13 +124,17 @@ it("keeps the last day of an all-day entry, on the calendar and when editing it"
 it("starts each new event without the times of the one before", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 9) });
   api.calendar.range.mockResolvedValue([]);
-  api.calendar.createEntry.mockReset().mockResolvedValue({});
+  const create = deferred<void>();
+  api.calendar.createEntry.mockReset().mockResolvedValue({}).mockReturnValueOnce(create.promise);
   const unmount = await mount();
   try {
     await click("New");
     await fill("cal-new-title", "Offsite");
     await fill("cal-new-end", "2026-06-12T17:00");
     await act(async () => input("cal-new-title").form!.requestSubmit());
+    await act(flush);
+    expect(input("cal-new-title").matches(":disabled")).toBe(true);
+    await act(async () => create.resolve());
     await vi.waitFor(() => expect(input("cal-new-title")).toBeNull());
 
     vi.setSystemTime(new Date(2026, 5, 10, 14));
@@ -135,6 +148,175 @@ it("starts each new event without the times of the one before", async () => {
         endsAt: null,
       }),
     );
+  } finally {
+    unmount();
+  }
+});
+
+it("names weekdays in the app's language and statuses by their label", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 9) });
+  i18n.loadAndActivate({ locale: "es", messages: {} });
+  api.calendar.range.mockResolvedValue([
+    {
+      id: "rec:1",
+      source: "collection",
+      title: "Offsite",
+      startsAt: new Date(2026, 5, 10).toISOString(),
+      endsAt: null,
+      allDay: true,
+      status: "planned",
+      notes: null,
+      editable: false,
+      collectionId: null,
+      recordId: "1",
+      routineId: null,
+      botId: null,
+      meetingSessionId: null,
+    },
+  ]);
+  const unmount = await mount();
+  try {
+    await click("Offsite");
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(["dom", "lun", "mar", "mié", "jue", "vie", "sáb"].join(""));
+    // Tests render English copy, so this checks the status label instead of the raw value.
+    expect(text).toContain("Planned");
+    expect(text).not.toMatch(/\bplanned\b/);
+  } finally {
+    unmount();
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  }
+});
+
+async function openEntry() {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 9) });
+  const entry: CalendarEntry = {
+    id: "rec:1",
+    source: "collection",
+    title: "Workshop",
+    startsAt: new Date(2026, 5, 10, 10).toISOString(),
+    endsAt: new Date(2026, 5, 10, 11).toISOString(),
+    allDay: false,
+    status: "planned",
+    notes: "Agenda",
+    editable: true,
+    collectionId: null,
+    recordId: "1",
+    routineId: null,
+    botId: null,
+    meetingSessionId: null,
+  };
+  api.calendar.range.mockResolvedValue([
+    entry,
+    { ...entry, id: "rec:2", recordId: "2", title: "Lunch" },
+  ]);
+  const client = new QueryClient();
+  const unmount = await mount(client);
+  await click("Workshop");
+  return { unmount, entry, client };
+}
+
+it("discards cancelled changes before editing the same entry again", async () => {
+  const { unmount } = await openEntry();
+  try {
+    await click("Edit");
+    await fill("cal-edit-title", "Discard");
+    await act(async () => input("cal-edit-allday").click());
+    await click("Cancel");
+    await click("Edit");
+    expect(input("cal-edit-title").value).toBe("Workshop");
+    expect(input("cal-edit-end").value).toBe("2026-06-10T11:00");
+  } finally {
+    unmount();
+  }
+});
+
+it("opens the latest version after a range refresh while reading details", async () => {
+  const { unmount, entry, client } = await openEntry();
+  try {
+    api.calendar.range.mockResolvedValue([{ ...entry, title: "Revised", notes: "Updated" }]);
+    await act(async () => client.refetchQueries());
+    await vi.waitFor(() => expect(buttons("Revised")).toHaveLength(1));
+    await click("Edit");
+    expect(input("cal-edit-title").value).toBe("Revised");
+    expect(input("cal-edit-notes").value).toBe("Updated");
+  } finally {
+    unmount();
+  }
+});
+
+it("keeps local changes during refresh and reads refreshed data after Cancel", async () => {
+  const { unmount, entry, client } = await openEntry();
+  try {
+    await click("Edit");
+    await fill("cal-edit-title", "Draft");
+    api.calendar.range.mockResolvedValue([{ ...entry, title: "Remote" }]);
+    await act(async () => client.refetchQueries());
+    await vi.waitFor(() => expect(buttons("Remote")).toHaveLength(1));
+    expect(input("cal-edit-title").value).toBe("Draft");
+    await click("Cancel");
+    await click("Edit");
+    expect(input("cal-edit-title").value).toBe("Remote");
+  } finally {
+    unmount();
+  }
+});
+
+it("keeps a pending edit recoverable through a close attempt and failed save", async () => {
+  const { unmount } = await openEntry();
+  const update = deferred<void>();
+  api.calendar.updateEntry.mockReset().mockReturnValueOnce(update.promise).mockResolvedValue({});
+  try {
+    await click("Edit");
+    await fill("cal-edit-title", "Revised");
+    await click("Save");
+    await click("Close");
+    await act(async () => update.reject(new Error("Offline")));
+    expect(input("cal-edit-title")?.value).toBe("Revised");
+    await click("Save");
+    expect(api.calendar.updateEntry).toHaveBeenCalledTimes(2);
+    expect(input("cal-edit-title")).toBeNull();
+  } finally {
+    unmount();
+  }
+});
+
+it("keeps a pending creation recoverable after dismissal and failure", async () => {
+  api.calendar.range.mockResolvedValue([]);
+  const create = deferred<void>();
+  api.calendar.createEntry.mockReset().mockReturnValueOnce(create.promise).mockResolvedValue({});
+  const unmount = await mount();
+  try {
+    await click("New");
+    await fill("cal-new-title", "Workshop");
+    await click("Save");
+    await click("Close");
+    await act(async () => create.reject(new Error("Offline")));
+    expect(input("cal-new-title")?.value).toBe("Workshop");
+    await click("Save");
+    expect(api.calendar.createEntry).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(input("cal-new-title")).toBeNull());
+  } finally {
+    unmount();
+  }
+});
+
+it("prevents an update while deletion is pending and allows retry after failure", async () => {
+  const { unmount } = await openEntry();
+  const removal = deferred<void>();
+  api.calendar.deleteEntry.mockReturnValueOnce(removal.promise).mockResolvedValue({});
+  try {
+    await click("Edit");
+    await click("Delete");
+    const confirm = () =>
+      document.querySelector<HTMLButtonElement>('[data-slot="alert-dialog-action"]')!;
+    await act(async () => confirm().click());
+    const cancel = document.querySelector<HTMLButtonElement>('[data-slot="alert-dialog-cancel"]')!;
+    await act(async () => cancel.click());
+    expect(confirm()).toBeTruthy();
+    await act(async () => removal.reject(new Error("Offline")));
+    await act(async () => confirm().click());
+    expect(input("cal-edit-title")).toBeNull();
   } finally {
     unmount();
   }

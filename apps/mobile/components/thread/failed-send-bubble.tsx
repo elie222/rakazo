@@ -1,15 +1,39 @@
 import { useLingui } from "@lingui/react/macro";
 import { isModelRequiredSendError } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
-import { useState } from "react";
-import { Alert, Image, Platform, Pressable, Text, View } from "react-native";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Alert,
+  Image,
+  Platform,
+  Pressable,
+  Text,
+  View,
+} from "react-native";
+import { isServerReachable, subscribeServerReachable } from "../../lib/api/api";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { withUserBubble } from "../../lib/messages/user-bubble";
 import { openModelSettings } from "../../lib/models/model-settings";
 import { showIOSActionSheet } from "../../lib/native/ios-action-sheet";
 import { useMobileTokens } from "../../lib/native/native";
 import type { SendAttempt } from "../../lib/thread/send/thread-feedback";
+import { isMemoryOnlySend } from "../../lib/thread/send/thread-feedback";
 import { NativeSymbol } from "../native/native-symbol";
+
+function bubbleState(attempt: SendAttempt, reachable: boolean) {
+  switch (attempt.state) {
+    case "pending":
+      if (!reachable) return "queued";
+      return attempt.retry ? "retrying" : "optimistic";
+    case "accepted":
+    case "queued":
+    case "failed":
+    case "refused":
+      return attempt.state;
+  }
+}
 
 export function FailedSendBubble({
   attempt,
@@ -19,7 +43,7 @@ export function FailedSendBubble({
   userBubble,
 }: {
   attempt: SendAttempt;
-  onRetry: () => void;
+  onRetry?: () => void;
   onDelete: () => void;
   /** Whether the account still has no model; unknown keeps the saved send error. */
   needsModel?: boolean;
@@ -28,29 +52,43 @@ export function FailedSendBubble({
   const { t } = useLingui();
   const tokens = withUserBubble(useMobileTokens(), userBubble);
   const { payload, state } = attempt;
-  const sending = state === "pending";
-  const retryable = state === "failed" || state === "queued";
+  const sending = state === "pending" || state === "accepted";
+  const retryable = !!onRetry && (state === "failed" || state === "queued");
   // Once a model is connected, the saved missing-model error is stale and retrying can work.
   const modelRequired = isModelRequiredSendError(attempt.error) && needsModel !== false;
-  // A missing model isn't fixed by retrying, so the caption names the cause instead.
-  const caption = sending
-    ? t`Sending…`
-    : attempt.imageConfirmation
-      ? t`Not sent. Tap for options`
-      : modelRequired
-        ? t`Not sent. No model`
-        : retryable
-          ? t`Not sent. Tap to retry`
-          : t`Not sent`;
+  const reachable = useSyncExternalStore(subscribeServerReachable, isServerReachable);
+  const status = bubbleState(attempt, reachable);
+  function statusCaption() {
+    if (status === "optimistic" || status === "accepted") return "";
+    if (status === "queued") {
+      if (isMemoryOnlySend(attempt)) return t`Not saved. Keep the app open to send.`;
+      if (!reachable) return t`Saved on device. Will retry when connected.`;
+      return t`Queued`;
+    }
+    if (status === "retrying") return t`Retrying…`;
+    if (attempt.imageConfirmation && onRetry) return t`Not sent. Tap for options`;
+    if (modelRequired) return t`Not sent. No model`;
+    if (!retryable) return t`Not sent`;
+    if (!attempt.retry) return t`Not sent. Tap to retry`;
+    const count = attempt.retry;
+    return t`Retry ${count} failed. Tap to retry`;
+  }
+  const caption = statusCaption();
+  const failed = state === "failed" || state === "refused";
+  const announceFailure = !!attempt.retry && failed;
+  useEffect(() => {
+    if (Platform.OS === "ios" && announceFailure)
+      AccessibilityInfo.announceForAccessibility(caption);
+  }, [announceFailure, caption]);
   const messageLabel = [payload.displayText, ...payload.attachments.map(({ name }) => name)]
     .filter(Boolean)
     .join(", ");
-  const color = sending ? tokens.mutedForeground : tokens.destructive;
+  const color = failed ? tokens.destructive : tokens.mutedForeground;
 
   function showActions(manage = true) {
     const actions = [
       ...(modelRequired ? [{ text: t`Add model`, onPress: openModelSettings }] : []),
-      ...(attempt.imageConfirmation
+      ...(attempt.imageConfirmation && onRetry
         ? [
             {
               text: t`Send as file`,
@@ -65,7 +103,7 @@ export function FailedSendBubble({
       ...(retryable && !modelRequired && !attempt.imageConfirmation
         ? [{ text: t`Try again`, onPress: onRetry }]
         : []),
-      ...(attempt.imageConfirmation && !manage
+      ...(attempt.imageConfirmation && onRetry && !manage
         ? [{ text: t`Try again`, onPress: onRetry }]
         : [{ text: t`Delete`, style: "destructive" as const, onPress: onDelete }]),
     ];
@@ -101,24 +139,33 @@ export function FailedSendBubble({
     <View style={{ alignSelf: "flex-end", maxWidth: "90%", marginTop: 12, gap: 4 }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={messageLabel ? `${messageLabel}. ${caption}` : caption}
+        accessibilityLabel={[messageLabel, caption].filter(Boolean).join(". ")}
         accessibilityHint={sending ? undefined : t`Long press to delete`}
-        accessibilityState={{ disabled: sending }}
+        accessibilityLiveRegion="polite"
+        accessibilityState={{
+          disabled: sending,
+          busy: status === "optimistic" || status === "retrying",
+        }}
         disabled={sending}
         onPress={
-          attempt.imageConfirmation ? () => showActions(false) : retryable ? onRetry : undefined
+          attempt.imageConfirmation && onRetry
+            ? () => showActions(false)
+            : retryable
+              ? onRetry
+              : undefined
         }
         onLongPress={() => showActions()}
-        style={{ gap: 4 }}
+        style={({ pressed }) => ({ gap: 4, opacity: pressed ? 0.6 : 1 })}
       >
         <View
           style={{
+            alignSelf: "flex-end",
             borderRadius: 20,
             backgroundColor: tokens.chatUser,
             paddingHorizontal: 14,
             paddingVertical: 12,
             gap: 8,
-            opacity: 0.8,
+            opacity: caption ? 0.8 : 1,
           }}
         >
           {payload.replyPreview ? (
@@ -148,19 +195,28 @@ export function FailedSendBubble({
             />
           ))}
         </View>
-        <View
-          style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 }}
-        >
-          {!sending ? (
-            <NativeSymbol
-              ios="exclamationmark.circle.fill"
-              android="alert-circle"
-              size={13}
-              color={color}
-            />
-          ) : null}
-          <Text style={{ color, fontSize: 13 }}>{caption}</Text>
-        </View>
+        {caption ? (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              gap: 4,
+            }}
+          >
+            {status === "retrying" ? (
+              <ActivityIndicator accessible={false} size="small" color={color} />
+            ) : failed ? (
+              <NativeSymbol
+                ios="exclamationmark.circle.fill"
+                android="alert-circle"
+                size={13}
+                color={color}
+              />
+            ) : null}
+            <Text style={{ color, fontSize: 13, flexShrink: 1 }}>{caption}</Text>
+          </View>
+        ) : null}
       </Pressable>
       {modelRequired && !sending ? (
         <Pressable
@@ -193,6 +249,7 @@ function FailedAttachmentPreview({
   attachment: SendAttempt["payload"]["attachments"][number];
   textColor: string;
 }) {
+  const { t } = useLingui();
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const previewUri = attachment.previewUri;
   if (previewUri && failedUri !== previewUri) {
@@ -204,5 +261,6 @@ function FailedAttachmentPreview({
       />
     );
   }
-  return <Text style={{ color: textColor, fontSize: 13 }}>{attachment.name}</Text>;
+  const label = attachment.mimeType.startsWith("image/") ? t`Image` : attachment.name;
+  return <Text style={{ color: textColor, fontSize: 13 }}>{label}</Text>;
 }

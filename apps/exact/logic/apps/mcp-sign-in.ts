@@ -161,12 +161,13 @@ export const mcpSignInSources: Pick<
       const code = params.get("code");
       if (!code && params.get("error") === "access_denied") return;
       if (!code || params.has("error")) throw new Refusal("MCP sign-in did not complete.");
-      await rpc(
+      const result = await rpc(
         store,
         "mcp/oauth/complete",
         { sessionId: state, code, state },
         { ...request, space, timeout: 40_000 },
       );
+      if (result.cardError) throw new Refusal(result.cardError);
       if (chat && sameSession(store, request)) openThread(chat.kind, chat.id).stale = true;
     });
     return sameSession(store, request)

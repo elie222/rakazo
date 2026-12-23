@@ -3,7 +3,13 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { describe, expect, it, vi } from "vitest";
-import { requestedPiCacheWriteRetention, resolvePiCacheRetention } from "./pi-cache-retention.js";
+import {
+  markBeforePrompt,
+  observedCacheWindowMs,
+  requestedPiCacheWriteRetention,
+  resolvePiCacheRetention,
+  turnRetentionMs,
+} from "./pi-cache-retention.js";
 import { observedPiStream } from "./pi-usage.js";
 
 const model: Model<Api> = {
@@ -233,6 +239,40 @@ describe("installed Pi cache protocol controls", () => {
       ),
     ).toThrow("Unsupported");
   });
+  it("predicts only known cache windows, giving connection settings priority", () => {
+    const anthropic = { ...model, api: "anthropic-messages" as const };
+    const explicit = { ...model, compat: { supportsExplicitPromptCacheMode: true } };
+    expect(turnRetentionMs(anthropic)).toBe(300_000);
+    expect(turnRetentionMs(anthropic, { scope: "connection", retentionMode: "long" })).toBe(
+      3_600_000,
+    );
+    expect(turnRetentionMs(explicit)).toBe(1_800_000);
+    expect(turnRetentionMs(model)).toBeUndefined();
+    expect(turnRetentionMs(explicit, { scope: "connection", retentionMs: 9000 })).toBe(9000);
+    expect(
+      turnRetentionMs(explicit, { scope: "connection", retentionMode: "none", retentionMs: 9000 }),
+    ).toBe(0);
+  });
+
+  it.each([
+    ["deepseek", "deepseek-flash", 60],
+    ["openai", "gpt-6-luna", 10],
+    ["openrouter", "openai/gpt-6-luna", 10],
+    ["openrouter", "deepseek/deepseek-v4.1-flash", 30],
+    ["openrouter", "anthropic/claude-haiku-5.5", 5],
+    ["openrouter", "other/deepseek-copy", 5],
+    ["openai-compatible", "relace/deepseek-v4-1-flash", 30],
+    ["openai-compatible", "deepseek-v4-1-flash", 30],
+    ["openai-compatible", "gpt-6-luna", 10],
+    ["openai-compatible", "unknown", 5],
+  ] as const)("estimates observed reuse on %s for %s", (provider, id, minutes) => {
+    const route = { ...model, provider, id, baseUrl: "https://api.concentrate.ai/v1" };
+    expect(observedCacheWindowMs(route)).toBe(minutes * 60_000);
+    expect(turnRetentionMs(route)).toBeUndefined();
+    if (provider === "openai-compatible")
+      expect(observedCacheWindowMs({ ...route, baseUrl: model.baseUrl })).toBe(300_000);
+  });
+
   it("omits Anthropic cache markers for none and requests one hour for long", async () => {
     const anthropic = { ...model, api: "anthropic-messages" as const };
     expect(JSON.stringify(await outgoing(anthropicMessagesApi(), anthropic, "none"))).not.toContain(
@@ -281,4 +321,26 @@ describe("installed Pi cache protocol controls", () => {
     expect(long).toMatchObject({ prompt_cache_retention: "24h" });
     expect(long).not.toHaveProperty("prompt_cache_options");
   });
+});
+
+it("uses only a spare explicit marker with the configured TTL before a trailing effort setting", () => {
+  const text = { type: "text", text: "Example" };
+  const marked = { ...text, cache_control: { type: "ephemeral", ttl: "1h" } };
+  const assistant = { role: "assistant", content: [text] };
+  const user = { role: "user", content: [marked] };
+  const effort = { role: "system", content: [], output_config: { effort: "medium" } };
+  const body = { tools: [marked], system: [marked], messages: [assistant, user, effort] };
+  expect(markBeforePrompt(body)).toEqual({
+    ...body,
+    messages: [{ ...assistant, content: [marked] }, user, effort],
+  });
+  expect(assistant.content[0]).not.toHaveProperty("cache_control");
+  for (const unchanged of [
+    { ...body, system: [marked, marked] },
+    { ...body, cache_control: marked.cache_control },
+    { messages: [assistant, { role: "user", content: [text] }] },
+    { messages: [assistant, { role: "user", content: [{ ...marked, type: "tool_result" }] }] },
+    { messages: [{ role: "assistant", content: [{ type: "thinking" }] }, user] },
+  ])
+    expect(markBeforePrompt(unchanged)).toBe(unchanged);
 });

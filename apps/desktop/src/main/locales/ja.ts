@@ -48,6 +48,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "アップデートを確認中…",
   "Downloading Update…": "アップデートをダウンロード中…",
   "Restart to Update…": "再起動してアップデート…",
+  "Installing Update…": "アップデートをインストール中…",
   "Downloading Rakazo {version}…": "Rakazo {version}をダウンロード中…",
   "Rakazo {version} is ready to install.": "Rakazo {version}をインストールする準備ができました。",
   Restart: "再起動",
@@ -71,6 +72,28 @@ export const JA_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "アップデートを完了できませんでした。しばらくしてからもう一度お試しください。",
   "Could not reach the update server.": "アップデートサーバに接続できませんでした。",
+  "Let your voice provider read and control {app} while you talk?":
+    "会話中に音声サービスの提供元が {app} の内容を読み取り、操作することを許可しますか？",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "音声とウィンドウ内のテキストが提供元に送信されます。アプリのウィンドウ全体の画像も提供元に表示される場合があります。",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "このセッション中、音声プロバイダーが {app} をはじめ、切り替え先のアプリを読み取って操作することを許可しますか？",
+  "Live control": "ライブ操作",
+  "Click the app you want to control by voice.": "音声で操作したいアプリをクリックしてください。",
+  "your voice provider": "音声サービスの提供元",
+  "Allow {provider} to control apps when you start Live?":
+    "ライブ操作の開始時に、{provider} にアプリの操作を許可しますか？",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} には指示がテキストで送信されます。提供元はアプリの内容を読み取って操作でき、ウィンドウの画像も確認できます。ローカル文字起こしをオフにしない限り、音声はこのMacの外に送信されません。この許可は「ライブ操作」の設定で取り消せます。",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} には音声が送信されます。提供元は、ライブ操作で開くよう指示したアプリの内容を読み取って操作でき、ウィンドウの画像も確認できます。この許可は「ライブ操作」の設定で取り消せます。",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "ライブ操作は {app} から始まり、他のアプリにも切り替えられます。{provider} には音声、ウィンドウ内のテキスト、アプリのウィンドウの画像が送信されます。この許可は、このデバイスで次回以降にライブ操作を使うときにも適用されます。この許可は「ライブ操作」の設定で取り消せます。",
+  "Allow hands-free Live on this device": "このデバイスでハンズフリーのライブ操作を許可",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "ハンズフリーのライブ操作では、確認なしでアプリの切り替え、クリック、空欄への入力ができます。周囲の声や誤解を招く画面表示によって操作が実行されることがあります。",
+  "Allow and start Live": "許可してライブ操作を開始",
+  "Start live control": "ライブ操作を開始",
   "Allow local computer access?": "ローカルコンピュータへのアクセスを許可しますか？",
   "Allow bots to use this computer?": "ボットにこのコンピュータの使用を許可しますか？",
   "Let a bot browse through this computer?":
@@ -265,6 +288,12 @@ export const JA_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name}は削除されました。",
   "Move to Trash": "ゴミ箱に入れる",
   "Can't read this part of the screen.": "画面のこの部分は読み取れません。",
+  "Click something to ask about it, or drag to select an area.":
+    "質問したい項目をクリックするか、ドラッグして範囲を選択してください。",
+  "Drag the app into the list and turn it on.": "アプリをリストにドラッグしてオンにしてください。",
+  "Return to Rakazo": "Rakazo に戻る",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "「指して質問」は他のアプリで使えます。Rakazo のウインドウを横に移動してください。",
   "Can't tell which window is on top here.": "ここでどのウインドウが最前面か判断できません。",
   "Password fields can't be picked.": "パスワード欄は選択できません。",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":

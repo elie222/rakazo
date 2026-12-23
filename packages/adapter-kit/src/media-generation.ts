@@ -4,6 +4,7 @@ import type { AdapterContext } from "./types.js";
 export type MediaSourceImage = { bytes: Uint8Array; mimeType: string };
 export type MediaGenerationInput = {
   prompt: string;
+  durationSeconds?: number;
   /** Pictures to edit, the first being the one to change; only for a provider with `imageEdits`. */
   images?: readonly MediaSourceImage[];
 };
@@ -37,6 +38,8 @@ export interface MediaGenerationProvider {
   /** Whether the configured image model takes pictures in; absent means it is tried. */
   acceptsImageEdits?(): Promise<boolean>;
   generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia>;
+  /** Estimate in micros for the requested or default length, or undefined if unsupported. */
+  quoteVideo?(seconds?: number): Promise<number | undefined>;
   generateVideo(input: MediaGenerationInput, context: AdapterContext): Promise<MediaVideoJob>;
   pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob>;
 }
@@ -48,7 +51,18 @@ export type MediaGenerationErrorCode =
   | "provider_failure"
   | "output_limit";
 export class MediaGenerationError extends Error {
-  constructor(public readonly code: MediaGenerationErrorCode) {
+  constructor(
+    public readonly code: MediaGenerationErrorCode,
+    public readonly diagnostic?:
+      | `http_${number}`
+      | "timeout"
+      | "network"
+      | "invalid_json"
+      | "invalid_response"
+      | "download"
+      | "invalid_image"
+      | "invalid_base64",
+  ) {
     super(`Media generation: ${code}`);
     this.name = "MediaGenerationError";
   }

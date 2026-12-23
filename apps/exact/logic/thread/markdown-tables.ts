@@ -6,8 +6,19 @@ const DELIMITER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
 /** A table line's cells: outer pipes dropped, an escaped pipe kept as a pipe. */
 function cells(line: string): string[] {
-  const inner = line.trim().replace(/^\|/, "").replace(/\|$/, "");
-  return inner.split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll("\\|", "|"));
+  const row = line.trim().replace(/^\|/, "");
+  const result: string[] = [];
+  let start = 0;
+  for (let i = 0; i < row.length; i += 1) {
+    if (row[i] === "\\") {
+      i += 1;
+    } else if (row[i] === "|") {
+      result.push(row.slice(start, i));
+      start = i + 1;
+    }
+  }
+  if (start < row.length || !result.length) result.push(row.slice(start));
+  return result.map((cell) => cell.trim().replaceAll("\\|", "|"));
 }
 
 /**

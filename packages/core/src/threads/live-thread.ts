@@ -2,7 +2,7 @@
  * What a client needs to keep one open thread current from its snapshot and live events, without
  * loading the rest of core. Every client folds events through these, so they agree on the result.
  */
-export { needsThreadSnapshotAfterEvent } from "../messages/events.js";
+export { liveActivityLine, needsThreadSnapshotAfterEvent } from "../messages/events.js";
 export {
   appendNewerThreadPage,
   forwardProbeAfterPage,

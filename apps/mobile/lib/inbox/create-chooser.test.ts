@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetI18nForTests } from "../i18n/i18n";
-import { createMenuActions, isCreateAction } from "./create-chooser";
+import { createMenuActions, creationSpace, isCreateAction } from "./create-chooser";
 
 vi.mock("../appearance/material-icons", () => ({
   materialIcons: { person_add: 101, group: 102, create_new_folder: 104, grid_view: 103 },
@@ -35,4 +35,24 @@ describe("create menu", () => {
   it.each(["", "other", "Bot", "person_add", "constructor"])("rejects %s", (id) => {
     expect(isCreateAction(id)).toBe(false);
   });
+});
+
+it("targets the filtered organization's default Space when the active one is hidden", () => {
+  const spaces = [
+    { id: "side", isDefault: false },
+    { id: "work", isDefault: true },
+  ];
+  const selected = { value: "team" };
+  expect(creationSpace({ spaces, selected }, "home")).toBe("work");
+  expect(creationSpace({ spaces: spaces.slice(0, 1), selected }, "home")).toBe("side");
+  expect(creationSpace({ spaces, selected }, "side")).toBeUndefined();
+  expect(creationSpace({ spaces }, "home")).toBeUndefined();
+});
+
+it("skips a paused default even when it is the current Space and never falls back to another organization", () => {
+  const paused = { id: "work", isDefault: true, paused: true };
+  const side = { id: "side", isDefault: false };
+  const selected = { value: "team" };
+  expect(creationSpace({ spaces: [paused, side], selected }, "work")).toBe("side");
+  expect(creationSpace({ spaces: [paused], selected }, "home")).toBe("work");
 });

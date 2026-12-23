@@ -1,6 +1,11 @@
 import type { PointSourceInput, PointSourceRole } from "@rakazo/contracts";
 import { POINT_SOURCE_MAX } from "@rakazo/contracts";
-import { PointSourceRefusedError, pointSourceBlocks, sliceWellFormed } from "@rakazo/core";
+import {
+  isPrivateSurface,
+  PointSourceRefusedError,
+  pointSourceBlocks,
+  sliceWellFormed,
+} from "@rakazo/core";
 import { looksLikeCredential } from "@rakazo/core/credentials";
 import type { Point, Rect } from "./point-geometry.js";
 import { clipTo, contains } from "./point-geometry.js";
@@ -15,7 +20,7 @@ export type RawElement = {
 };
 
 export type RawHit = {
-  status: "ok" | "none" | "ambiguous" | "denied" | "locked" | "unsupported" | "error";
+  status: "ok" | "none" | "own" | "ambiguous" | "denied" | "locked" | "unsupported" | "error";
   window?: {
     pid: number;
     appId: string;
@@ -30,6 +35,7 @@ export type RawHit = {
 };
 
 export type Refusal =
+  | "own"
   | "protected"
   | "private"
   | "secret"
@@ -135,71 +141,6 @@ function elementText(element: RawElement | undefined): string {
   return [...new Set(parts.filter(Boolean))].join("\n");
 }
 
-const PRIVATE_APPS = [
-  /^com\.apple\.(keychainaccess|loginwindow|securityagent|systemuiserver\.passwords|passwords)$/i,
-  /^com\.apple\.(coreservices\.uiagent|localauthentication)/i,
-  /1password|bitwarden|keepass|lastpass|dashlane|enpass|protonpass|keeper/i,
-  /^(logonui|lockapp|credentialuibroker|consent|securityhealthsystray)(\.exe)?$/i,
-  /^(gcr-prompter|gnome-keyring|seahorse|polkit|kwalletmanager|pinentry)/i,
-];
-const PRIVATE_TITLE = /\b(private browsing|private window|incognito|inprivate)\b/i;
-
-const FIREFOX_PRIVATE = [
-  "التصفح الخاص",
-  "privater modus",
-  "navegación privada",
-  "navigation privée",
-  "גלישה פרטית",
-  "meramban privat",
-  "penjelajahan pribadi",
-  "navigazione anonima",
-  "プライベートブラウジング",
-  "사생활 보호 모드",
-  "privénavigatie",
-  "tryb prywatny",
-  "navegação privativa",
-  "приватный просмотр",
-  "การเรียกดูแบบส่วนตัว",
-  "การท่องเว็บแบบส่วนตัว",
-  "gizli gezinti",
-  "приватний перегляд",
-  "duyệt web riêng tư",
-  "隐私浏览",
-  "隱私瀏覽",
-];
-const CHROMIUM_PRIVATE = [
-  "التصفح المتخفي",
-  "anonym",
-  "incógnito",
-  "גלישה בסתר",
-  "गुप्त",
-  "samaran",
-  "シークレット モード",
-  "시크릿 모드",
-  "modo anônimo",
-  "инкогнито",
-  "โหมดไม่ระบุตัวตน",
-  "gizli mod",
-  "анонімний перегляд",
-  "ẩn danh",
-  "无痕",
-  "無痕模式",
-];
-const LOCALIZED_PRIVATE_TITLE = new RegExp(
-  `${FIREFOX_PRIVATE.join("|")}|[(（](?:${CHROMIUM_PRIVATE.join("|")})[)）]`,
-  "i",
-);
-
-export function isPrivateSurface(window: { appId: string; title?: string }): boolean {
-  const title = (window.title ?? "").normalize("NFC");
-  return (
-    !window.appId.trim() ||
-    PRIVATE_APPS.some((pattern) => pattern.test(window.appId)) ||
-    PRIVATE_TITLE.test(title) ||
-    LOCALIZED_PRIVATE_TITLE.test(title)
-  );
-}
-
 function paneAt(chain: readonly RawElement[], windowFrame: Rect, point?: Point) {
   for (const element of chain) {
     const rect = element.frame && clipTo(element.frame, windowFrame);
@@ -223,7 +164,7 @@ function readable(chain: readonly RawElement[], windowFrame: Rect, point?: Point
 
 export function acceptHit(
   raw: RawHit,
-  context: { ownPids: ReadonlySet<number>; newKey: () => string; point?: Point },
+  context: { ownPids: ReadonlySet<number>; newKey: () => string; point?: Point; appOnly?: boolean },
 ): HitOutcome {
   if (raw.status === "none") return { kind: "none" };
   if (raw.status !== "ok" && raw.status !== "error") return { kind: "refused", reason: raw.status };
@@ -244,25 +185,30 @@ export function acceptHit(
   const surroundings = elementText(found?.snapped.parent);
   const title = oneLine(window.title);
   const pane = found ? undefined : paneAt(chain, window.frame, context.point);
-  const source: PointSourceInput = found
-    ? {
-        app: appName,
-        role: sourceRole(found.snapped.element.role),
-        label: shortLabel(found.text, POINT_SOURCE_MAX.label),
-        text: found.text,
-        ...(surroundings && surroundings !== found.text ? { context: surroundings } : {}),
-        ...(title && title !== appName && !(raw.pageTitle && title.includes(raw.pageTitle))
-          ? { windowTitle: title }
-          : {}),
-        ...page,
-      }
-    : {
-        app: appName,
-        role: "region",
-        label: shortLabel(oneLine(pane?.element.name) || title || appName, POINT_SOURCE_MAX.label),
-        ...page,
-      };
-  const picked = found?.rect ?? pane?.rect ?? window.frame;
+  const source: PointSourceInput = context.appOnly
+    ? { app: appName, role: "control", label: appName, text: appName }
+    : found
+      ? {
+          app: appName,
+          role: sourceRole(found.snapped.element.role),
+          label: shortLabel(found.text, POINT_SOURCE_MAX.label),
+          text: found.text,
+          ...(surroundings && surroundings !== found.text ? { context: surroundings } : {}),
+          ...(title && title !== appName && !(raw.pageTitle && title.includes(raw.pageTitle))
+            ? { windowTitle: title }
+            : {}),
+          ...page,
+        }
+      : {
+          app: appName,
+          role: "region",
+          label: shortLabel(
+            oneLine(pane?.element.name) || title || appName,
+            POINT_SOURCE_MAX.label,
+          ),
+          ...page,
+        };
+  const picked = context.appOnly ? window.frame : (found?.rect ?? pane?.rect ?? window.frame);
   try {
     const [block] = pointSourceBlocks([source]);
     if (!block) return { kind: "refused", reason: "uncertain", rect: picked };

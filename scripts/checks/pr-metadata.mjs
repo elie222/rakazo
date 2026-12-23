@@ -233,7 +233,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const allowances = fileSizeProblems(before, after, files);
   problems.push(...allowances);
   if (!allowances.length) {
-    // The separate pull_request_target run loads the rule from its trusted checkout.
+    // The separate metadata check loads the rule from its trusted checkout.
     const [rule] = await loadRules(undefined, "max-file-lines");
     if (!rule) throw new Error("Missing trusted max-file-lines rule.");
     // Tightening an allowance alone must also check the unchanged source.

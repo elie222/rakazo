@@ -29,6 +29,7 @@ import {
   createApnsDesktopProvider,
   createApnsVoipProvider,
 } from "../calls/apns-voip-config.js";
+import { PrismaMeetingCalendarAccounts } from "../meetings/calendar/calendar-accounts.js";
 import { meetingCalendarScope } from "../meetings/calendar/calendar-notifications.js";
 import { MeetingCalendarService } from "../meetings/calendar/calendar-service.js";
 import { configuredMeetingMedia } from "../meetings/meeting-media-grant.js";
@@ -50,6 +51,10 @@ import {
   isMessagingSurfaceEnabled,
   messagingPlatformsFromEnv,
 } from "../messaging/messaging-platforms.js";
+import {
+  PersonalLinqInstallations,
+  PersonalLinqMessagingSurface,
+} from "../messaging/personal-linq-installations.js";
 import { ExpoPushProvider } from "../notifications/expo-push.js";
 import { PrismaPushTokenStore } from "../notifications/push-token-store.js";
 import { WorkActivities } from "../runs/lifecycle/work-activity.js";
@@ -234,17 +239,28 @@ export function configuredMessaging(input: {
     codecs.length > 0 &&
     (!isVitestRuntime() || input.deploymentCodecs !== undefined) &&
     (!input.openSignup || input.deploymentModelConfigured);
-  const surface = allowDeployment
-    ? new DeploymentMessagingSurface(
-        new DeploymentMessagingSettings(input.prisma, input.secrets, codecs),
-        {
-          pollInboundMessages: input.pollInboundMessages,
-          inboundOrigin: env.inboundOrigin,
-        },
-        envSurface,
-      )
+  const deploymentSettings = allowDeployment
+    ? new DeploymentMessagingSettings(input.prisma, input.secrets, codecs)
+    : undefined;
+  const mountContext = {
+    pollInboundMessages: input.pollInboundMessages,
+    inboundOrigin: env.inboundOrigin,
+  };
+  const deploymentSurface = deploymentSettings
+    ? new DeploymentMessagingSurface(deploymentSettings, mountContext, envSurface)
     : envSurface;
-  return installedMessaging(input.prisma, input.secrets, env, surface, input.jobs);
+  const personalLinq = allowDeployment
+    ? new PersonalLinqInstallations(input.prisma, input.secrets, input.jobs, env.inboundOrigin)
+    : undefined;
+  const surface = personalLinq
+    ? new PersonalLinqMessagingSurface(personalLinq, mountContext, deploymentSurface)
+    : deploymentSurface;
+  const installed = installedMessaging(input.prisma, input.secrets, env, surface, input.jobs);
+  return {
+    ...installed,
+    deploymentSettings,
+    personalLinq,
+  };
 }
 
 /** The configured meeting and calendar providers and the services over them. */
@@ -252,10 +268,15 @@ export async function createMeetingServices(input: {
   prisma: PrismaClient;
   jobs: JobPublisher;
   events: ThreadEvents;
-  webOrigin: string;
+  /** `encryptionKey` seals the accounts of password sign-in calendars. */
+  env: { webOrigin: string; encryptionKey: string };
 }) {
-  const { prisma, jobs, events } = input;
-  const { meeting: provider, calendar: calendarProvider } = await configuredMeetingProviders();
+  const { prisma, jobs, events, env } = input;
+  const accounts = new PrismaMeetingCalendarAccounts(prisma, env.encryptionKey);
+  const { meeting: provider, calendar: calendarProvider } = await configuredMeetingProviders(
+    process.env,
+    accounts,
+  );
   const media = provider && configuredMeetingMedia();
   const meetings = new MeetingService({
     prisma,
@@ -263,6 +284,7 @@ export async function createMeetingServices(input: {
     events,
     provider,
     spaceIds: provider && configuredMeetingSpaces(provider),
+    liveVoice: media?.voice,
     buildJoin: media?.buildJoin,
   });
   const calendar =
@@ -271,7 +293,9 @@ export async function createMeetingServices(input: {
       prisma,
       jobs,
       provider: calendarProvider,
-      webOrigin: input.webOrigin,
+      meetings,
+      accounts,
+      webOrigin: env.webOrigin,
       oauthStateKey: resolveMeetingSigningKey(),
       enabled: (spaceId) => meetings.enabled(spaceId),
       buildJoin: media?.buildJoin ?? ((join) => join),

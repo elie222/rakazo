@@ -310,7 +310,7 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   await parentRow.hover();
   await toolbar.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Copy" }).click();
+  await page.getByRole("menuitem", { name: "Copy", exact: true }).click();
   await expect
     .poll(async () => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(parentText);
@@ -379,13 +379,17 @@ test("a message with an attachment centers hover actions on its text bubble", as
     buffer: Buffer.from("meeting notes"),
   });
   await expect(page.getByRole("button", { name: "Remove notes.txt" })).toBeVisible();
-  const text = `hover-attach-${stamp}`;
-  await sendComposerMessage(page, composer, text);
+  const text = "Meeting notes";
+  await sendComposerMessage(
+    page,
+    composer,
+    `**${text}** — [Follow up](https://example.test/notes)`,
+  );
 
   const row = page
     .getByTestId("transcript")
     .locator("[data-message-id]")
-    .filter({ hasText: text })
+    .filter({ has: page.getByTestId("message-user-bubble").locator("strong", { hasText: text }) })
     .first();
   await expect(row).toBeVisible({ timeout: 20_000 });
   await expect(row.getByText("notes.txt")).toBeVisible();
@@ -454,7 +458,7 @@ test.describe("touch message actions", () => {
     await page.getByRole("button", { name: "🎉", exact: true }).tap();
     await expect(row.getByTestId("message-reactions")).toHaveText("🎉 2");
     await rail.getByRole("button", { name: "More" }).tap();
-    await expect(page.getByRole("menuitem", { name: "Copy" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Copy", exact: true })).toBeVisible();
     await expect(page.getByRole("menu")).toBeVisible();
     await expect(page.getByRole("menu").locator("time")).toHaveCount(0);
     await captureScreenshot(page, testInfo, "message-actions-touch-menu");
@@ -502,6 +506,7 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
     const response = await route.fetch();
     const body = await response.json();
     if (reacted) {
+      const startedAt = new Date(Date.now() - 12_000).toISOString();
       const run = {
         id: "reaction-run",
         botId,
@@ -513,12 +518,22 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
         modelProvider: null,
         modelId: null,
         error: null,
-        startedAt: new Date().toISOString(),
+        startedAt,
         completedAt: null,
-        createdAt: new Date().toISOString(),
+        createdAt: startedAt,
       };
       body.json.run = run;
       body.json.activeRuns = [run];
+      body.json.messages.push({
+        id: `progress:${run.id}`,
+        threadId: run.threadId,
+        runId: run.id,
+        botId,
+        role: "bot",
+        seq: 0,
+        createdAt: startedAt,
+        blocks: [{ kind: "steps", steps: [{ label: "Web search", count: 2 }] }],
+      });
     }
     await route.fulfill({ response, json: body });
   });
@@ -526,5 +541,30 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
   await rail.getByRole("button", { name: "React" }).click();
   await page.getByRole("button", { name: "🎉", exact: true }).click();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Web searches" })).toHaveText(
+    "Web searches · 2",
+  );
   await captureScreenshot(page, testInfo, "reaction-run-working");
+});
+
+test("sharing a reply opens the new page with access still private", async ({ page }, testInfo) => {
+  await signup(page, `reply-page-${Date.now()}@rakazo.test`, "password12", "Page Owner");
+  await completeOnboarding(page);
+  await page.getByRole("button", { name: /Day-to-day work/ }).click();
+  const row = page
+    .getByTestId("transcript")
+    .locator("[data-message-id]")
+    .filter({ hasText: /Got it\./ })
+    .first();
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  const rail = await revealHoverRail(row);
+  await rail.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Share as page" }).click();
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm).toBeVisible();
+  await captureScreenshot(page, testInfo, "reply-page-confirm");
+  await confirm.getByRole("button", { name: "Create page" }).click();
+  const share = page.getByTestId("page-share");
+  await expect(share.getByRole("radio", { name: /Only you/ })).toBeChecked();
+  await captureScreenshot(page, testInfo, "reply-page-private");
 });

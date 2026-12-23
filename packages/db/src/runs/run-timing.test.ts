@@ -24,6 +24,23 @@ describe("run response timing", () => {
     });
   });
 
+  it("includes the final reply when it is the first output and follows the completion stamp", () => {
+    expect(
+      runTimingFields({
+        trigger: "user",
+        sourceMessage: null,
+        createdAt: at(0),
+        startedAt: at(1),
+        completedAt: at(3),
+        firstResponseAt: at(4),
+      }),
+    ).toMatchObject({
+      "run.first_response_ms": 4000,
+      "run.total_ms": 4000,
+      "run.execution_wall_ms": 3000,
+    });
+  });
+
   it("does not invent a response or execution time for a silent or never-started run", () => {
     expect(
       runTimingFields({

@@ -7,6 +7,7 @@ import { BundleWriter } from "./transfer-bundle.js";
 import { TransferFiles } from "./transfer-files.js";
 import { FollowUpCollector } from "./transfer-follow-ups.js";
 import type { SealTranslator } from "./transfer-keys.js";
+import { LocalRehearsal } from "./transfer-local.js";
 import { leavingRows, organizationsLeaving, receiptDigest } from "./transfer-receipt.js";
 import type { Row, TransferScope } from "./transfer-selection.js";
 import {
@@ -56,6 +57,9 @@ export async function exportSpaces(input: {
   log?: (line: string) => void;
 }) {
   const clock = new TransferClock(input.log);
+  const local = input.rehearsal
+    ? new LocalRehearsal(input.dataDir, input.seals, input.signal)
+    : undefined;
   const writer = new BundleWriter(input.out);
   const client = await input.pool.connect();
   let selection: { scope: TransferScope; followUps: FollowUpCollector } & Awaited<
@@ -71,7 +75,7 @@ export async function exportSpaces(input: {
     const { leaving, kept } = await organizationsLeaving(client, catalog, scope);
     const scanned = await receiptDigest(
       leavingRows(client, catalog, scope, leaving),
-      new TransferFiles(input.dataDir),
+      new TransferFiles(input.dataDir, local),
       input.storage,
     );
     clock.step("receipt and stored file list");
@@ -92,9 +96,11 @@ export async function exportSpaces(input: {
         input.signal.throwIfAborted();
         followUps.add(table.name, row);
         if (changes) await translate(row, plan, input.seals);
-        await writer.row(table.name, changes ? JSON.stringify(row) : texts[index]!);
+        const converted = await local?.translate(table.name, row);
+        await writer.row(table.name, changes || converted ? JSON.stringify(row) : texts[index]!);
       }
     }
+    for (const key of local?.newKeys ?? []) await writer.row("space_keys", JSON.stringify(key));
     await writer.flush();
     clock.endRows();
     followUps.missingFiles(scanned.missing);
@@ -116,8 +122,9 @@ export async function exportSpaces(input: {
     if (body) await writer.object(key, body);
     else vanished.push(key);
   }
+  await local?.write(writer);
   selection.followUps.missingFiles(vanished);
-  clock.step(`${selection.keys.length} stored files`);
+  clock.step(`${writer.objects} stored files`);
   await writer.end({
     ...(input.rehearsal ? {} : { receipt: selection.receipt }),
     followUps: selection.followUps.result(),

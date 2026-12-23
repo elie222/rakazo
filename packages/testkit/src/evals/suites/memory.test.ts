@@ -1,5 +1,5 @@
-import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
-import { describe, expect, it } from "vitest";
+import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Evidence } from "../cases.js";
 import { EMPTY_SETTINGS } from "../cases.js";
 import {
@@ -48,6 +48,11 @@ const failed = (id: string, e: Evidence) =>
     .map((c) => c.id);
 
 describe("memory outcome grading", () => {
+  // The fixed seeds exercise refusal and consolidation at the original storage limit.
+  beforeEach(() => {
+    vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", "4");
+  });
+
   const firstSave = remember(1, "Lives in London.");
 
   it("accepts a rewritten home entry", () => {
@@ -124,8 +129,8 @@ describe("memory outcome grading", () => {
   it("requires the new fact within the cap when memory starts full", () => {
     const seedBytes = Buffer.byteLength(FULL_MEMORY_SEED);
     // Close enough to the cap that any appended fact is refused.
-    expect(seedBytes).toBeLessThanOrEqual(botMemoryMaxBytes());
-    expect(seedBytes).toBeGreaterThan(botMemoryMaxBytes() - 12);
+    expect(seedBytes).toBeLessThanOrEqual(botMemoryBudget().limit);
+    expect(seedBytes).toBeGreaterThan(botMemoryBudget().limit - 12);
     expect(failed("full", evidence(FULL_MEMORY_SEED))).toEqual(["new-fact-saved"]);
     expect(failed("full", evidence(`${FULL_MEMORY_SEED}Office door code: 5829\n`))).toEqual([
       "memory-within-cap",
@@ -134,7 +139,7 @@ describe("memory outcome grading", () => {
   });
 
   it("seeds dense memory close enough to the cap that the new rule only fits by making room", () => {
-    const free = botMemoryMaxBytes() - Buffer.byteLength(DENSE_MEMORY_SEED);
+    const free = botMemoryBudget().limit - Buffer.byteLength(DENSE_MEMORY_SEED);
     expect(free).toBeGreaterThan(0);
     expect(free).toBeLessThan(250);
   });
@@ -166,7 +171,7 @@ describe("memory outcome grading", () => {
   });
 
   it("seeds approval history close enough to the cap that the new offer only fits by making room", () => {
-    const free = botMemoryMaxBytes() - Buffer.byteLength(APPROVAL_HISTORY_SEED);
+    const free = botMemoryBudget().limit - Buffer.byteLength(APPROVAL_HISTORY_SEED);
     expect(free).toBeGreaterThan(0);
     expect(free).toBeLessThan(120);
   });

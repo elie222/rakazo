@@ -50,7 +50,7 @@ function exitCode(result: unknown): number | undefined {
  * exited non-zero failed, though the tool itself returned normally.
  */
 export function toolCompletionOutcome(
-  completion: AgentToolCompletion,
+  completion: Pick<AgentToolCompletion, "paused" | "error" | "result">,
 ): "succeeded" | "failed" | undefined {
   if (completion.paused) return undefined;
   const error =

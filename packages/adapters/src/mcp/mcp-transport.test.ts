@@ -8,7 +8,6 @@ import { deferred } from "@rakazo/core/test-async";
 import { Agent } from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MCP_CLOSE_TIMEOUT_MS } from "./mcp-close.js";
-import { StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import {
   McpSession,
   McpStdioLaunchError,
@@ -17,6 +16,8 @@ import {
   validateUrl,
   withEndpointOriginFallback,
 } from "./mcp-transport.js";
+import { StoredMcpOAuthProvider } from "./oauth/mcp-oauth.js";
+import { oauthFetch } from "./oauth/mcp-oauth-network.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -36,7 +37,7 @@ function logicalHref(input: string | URL | Request, init?: RequestInit): string 
 }
 
 describe("MCP transport seam", () => {
-  it.each(["init", "request"] as const)(
+  it.each(["init", "request", "OAuth request"] as const)(
     "keeps the %s abort signal connected after GC while an SSE body is open",
     async (kind) => {
       setFlagsFromString("--expose-gc");
@@ -44,33 +45,32 @@ describe("MCP transport seam", () => {
       setFlagsFromString("--no-expose-gc");
       const controller = new AbortController();
       let forwarded: AbortSignal | null | undefined;
-      const fetch = secureFetch(
-        new URL("https://mcp.example.test/mcp"),
-        {},
-        {},
-        {
-          ...TEST_NETWORK,
-          fetch: async (_input, init) => {
-            forwarded = init?.signal;
-            return new Response(
-              new ReadableStream({
-                start(stream) {
-                  init?.signal?.addEventListener("abort", () => stream.error(init.signal?.reason), {
-                    once: true,
-                  });
-                },
-              }),
-              { headers: { "content-type": "text/event-stream" } },
-            );
-          },
+      const network = {
+        ...TEST_NETWORK,
+        fetch: async (_input: Request | URL | string, init?: RequestInit) => {
+          forwarded = init?.signal;
+          return new Response(
+            new ReadableStream({
+              start(stream) {
+                init?.signal?.addEventListener("abort", () => stream.error(init.signal?.reason), {
+                  once: true,
+                });
+              },
+            }),
+            { headers: { "content-type": "text/event-stream" } },
+          );
         },
-      );
+      };
+      const endpoint = "https://mcp.example.test/mcp";
+      const client =
+        kind === "OAuth request"
+          ? oauthFetch(endpoint, network)
+          : secureFetch(new URL(endpoint), {}, {}, network);
+      const fetch = typeof client === "function" ? client : client.fetch;
       // Drop every Request before GC; retain only the caller's controller and body.
       const response = await (async () => {
         const init = { signal: controller.signal, headers: { accept: "text/event-stream" } };
-        return kind === "init"
-          ? fetch("https://mcp.example.test/mcp", init)
-          : fetch(new Request("https://mcp.example.test/mcp", init));
+        return kind === "init" ? fetch(endpoint, init) : fetch(new Request(endpoint, init));
       })();
       const reading = response
         .body!.getReader()
@@ -85,7 +85,7 @@ describe("MCP transport seam", () => {
         expect(forwarded?.aborted).toBe(true);
         expect(await reading).toEqual(new Error("session closed"));
       } finally {
-        await fetch.close();
+        await client.close();
       }
     },
   );

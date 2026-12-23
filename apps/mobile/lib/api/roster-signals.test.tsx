@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
+import { QueryObserver } from "@tanstack/react-query";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { usePageReviewSignals } from "../pages/page-review-reads";
 import { queryClient } from "../query/query";
 import { useLiveStream, useRosterSignals, useSpaceChanges } from "./roster-signals";
 
 const streams = vi.hoisted(
   () =>
     [] as Array<{
-      signal: () => void;
+      signal: (chatOnly?: boolean) => void;
       change: (kind: string) => void;
       organizations: () => void;
       end: () => void;
@@ -56,7 +59,7 @@ vi.mock("react-native", () => ({
 
 vi.mock("./api-live", () => ({
   subscribeRosterSignals: (
-    onSignal: () => void,
+    onSignal: (chatOnly?: boolean) => void,
     signal: AbortSignal,
     onSpaceChange: (kind: string) => void,
     onOrganizationsChange: () => void,
@@ -89,6 +92,10 @@ function Changes({ kind, onChange }: { kind: "runs" | "routines"; onChange: () =
   useSpaceChanges(kind, onChange, true);
   return null;
 }
+function PageSignals() {
+  usePageReviewSignals();
+  return null;
+}
 function Stream() {
   useLiveStream(true);
   return null;
@@ -118,15 +125,41 @@ describe("useRosterSignals", () => {
     vi.unstubAllGlobals();
   });
 
-  it("forwards roster and run signals to the paired watch without starting another stream", () => {
+  it("refreshes shared pages changed during the first read", async () => {
+    const first = deferred<string>();
+    const queryKey = ["pageReviews/list", { cursor: "next" }];
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue("updated"),
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      act(() => root.render(<PageSignals />));
+      await act(async () => streams[0]!.change("pages"));
+      first.resolve("outdated");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queryClient.getQueryData(queryKey)).toBe("updated");
+    } finally {
+      unsubscribe();
+      queryClient.clear();
+    }
+  });
+
+  it("forwards roster and run signals to the paired watch without starting another stream", async () => {
     act(() => root.render(<Stream />));
     expect(streams).toHaveLength(1);
     act(() => streams[0]?.change("routines"));
     expect(watch.invalidateWatchChat).not.toHaveBeenCalled();
     act(() => streams[0]?.change("runs"));
     expect(watch.invalidateWatchChat).toHaveBeenCalledOnce();
-    act(() => streams[0]?.signal());
+    const key = ["scope", "spaces/members/list", {}];
+    queryClient.setQueryData(key, {});
+    await act(async () => streams[0]!.signal(true));
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+    await act(async () => streams[0]!.signal());
     expect(watch.invalidateWatchChat).toHaveBeenLastCalledWith("roster");
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    queryClient.clear();
   });
 
   it("reads once when shown, then on every signal and never on a timer", async () => {
@@ -170,13 +203,18 @@ describe("useRosterSignals", () => {
 
   it("re-reads organizations on their signal", async () => {
     await act(async () => root.render(<Stream />));
+    const key = ["scope", "spaces/members/list", {}];
+    queryClient.setQueryData(key, {});
     await act(async () => streams[0]!.organizations());
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    queryClient.clear();
     expect(organizations.refreshOrganizationReads).toHaveBeenCalledOnce();
   });
 
   it.each([
     ["vault", ["vault/list", "credentialProviders/status", "credentialProviders/logins"]],
     ["preferences", ["botAvatars/generation"]],
+    ["integrationInventory", ["organizations/integrations"]],
     ["capabilities", ["botAvatars/generation"]],
   ] as const)("refreshes affected reads on a %s signal", async (kind, reads) => {
     for (const proc of reads) queryClient.setQueryData(["scope", proc, {}], []);

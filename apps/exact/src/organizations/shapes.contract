@@ -1,6 +1,6 @@
 // What the organization screens read.
 
-// `role` is "owner", "admin" or "member". `manageable` says the viewer may remove them and
+// `role` is "owner", "admin", "guest" or "member". `manageable` says the viewer may remove them and
 // `roleChangeable` that they may make them an admin or a member.
 shape OrgMember
   id: string

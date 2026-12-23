@@ -129,7 +129,11 @@ export function novitaSdk(
   load: () => Promise<NovitaApi> = () => nativeNovitaApi(apiKey),
 ): RemoteDesktopSdk {
   let loaded: Promise<NovitaApi> | undefined;
-  const api = () => (loaded ??= load());
+  const api = () =>
+    (loaded ??= load().catch((error: unknown) => {
+      loaded = undefined;
+      throw error;
+    }));
   const safetyPause = async (id: string) => {
     // Fence other API/worker instances before suspending a process whose stop is uncertain.
     try {

@@ -327,6 +327,13 @@ export default function Profile() {
 
         <SettingsGroup>
           <SettingsRow
+            title={t`Meeting recordings`}
+            chevron="right"
+            onPress={() => router.push({ pathname: "/meetings", params: { record: "saved" } })}
+          />
+        </SettingsGroup>
+        <SettingsGroup>
+          <SettingsRow
             accessibilityRole="button"
             destructive
             dimmed={pending}

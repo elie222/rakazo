@@ -1,5 +1,5 @@
 import type { CollectionField } from "@rakazo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildRecordSubmitValues,
   createRecordDraft,
@@ -56,6 +56,39 @@ describe("record draft", () => {
       title: "Lead",
       due: "2026-06-01",
     });
+  });
+
+  it("edits a date saved with a time as the viewer's day", () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    const draft = createRecordDraft(fields, { due: "2026-12-01T20:00:00.000Z" });
+    vi.unstubAllEnvs();
+    expect(draft.values.due).toBe("2026-12-02");
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    expect(createRecordDraft(fields, { due: "2026-12-01T20:00:00+00" }).values.due).toBe(
+      "2026-12-02",
+    );
+    vi.unstubAllEnvs();
+    expect(createRecordDraft(fields, { due: "2026-12-01T20:00:00Z[UTC]" }).values.due).toBe(
+      "2026-12-01",
+    );
+    vi.stubEnv("TZ", "UTC");
+    expect(createRecordDraft(fields, { due: "0999-06-15T12:00:00.000Z" }).values.due).toBe(
+      "0999-06-15",
+    );
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps two-digit years and does not move impossible days", () => {
+    const early = createRecordDraft(fields, { title: "Lead", due: "0050-03-01" });
+    expect(isRecordDraftValid(fields, early)).toBe(true);
+    const impossible = createRecordDraft(fields, { title: "Lead", due: "2026-04-31" });
+    expect(impossible.values.due).toBe("2026-04-31");
+    expect(isRecordDraftValid(fields, impossible)).toBe(false);
+    const impossibleTime = createRecordDraft(fields, {
+      title: "Lead",
+      due: "2026-02-31T12:00:00.000Z",
+    });
+    expect(isRecordDraftValid(fields, impossibleTime)).toBe(false);
   });
 
   it("toggles multi-select option IDs without splitting IDs that contain commas", () => {

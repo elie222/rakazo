@@ -12,9 +12,12 @@ export function createKeyedListeners<T>() {
         listeners.set(key, set);
       }
       set.add(listener);
+      let active = true;
       return () => {
+        if (!active) return;
+        active = false;
         set.delete(listener);
-        if (set.size === 0) listeners.delete(key);
+        if (set.size === 0 && listeners.get(key) === set) listeners.delete(key);
       };
     },
   };

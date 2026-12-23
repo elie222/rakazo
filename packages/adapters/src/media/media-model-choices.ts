@@ -110,7 +110,7 @@ export async function mediaModelsView(
   target: ModelRoleTarget,
 ): Promise<MediaModelsView> {
   const [connections, orgMain, main, image, video] = await Promise.all([
-    mediaConnections(prisma, target.userId),
+    mediaConnections(prisma, target),
     target.scope === "space" ? hasOrganizationMainModel(prisma, target) : Promise.resolve(false),
     getModelRole(prisma, target, "main"),
     getModelRole(prisma, target, "image"),
@@ -141,7 +141,7 @@ export async function setMediaModel(
     });
     return;
   }
-  const connection = (await mediaConnections(prisma, target.userId)).find(
+  const connection = (await mediaConnections(prisma, target)).find(
     (item) => item.id === choice.credentialId,
   );
   if (!connection?.media[ROLE_KIND[role]]) throw new MediaModelUnavailableError();

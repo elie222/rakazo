@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { ComputerUpdate } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -161,6 +162,23 @@ describe("computer update progress", () => {
       expect(sheet?.dataset.paddingTop).toBe("24");
     },
   );
+
+  it("keeps pending recovery and late errors on the original update", async () => {
+    const recovery = deferred();
+    start.mockReturnValueOnce(recovery.promise);
+    await click("Restore last save");
+    expect(button("Restore last save")?.disabled).toBe(true);
+
+    const other = { ...failedRecover, id: "update-2", botId: "bot-2" };
+    store.snapshot = { updates: [failedRecover, other], openId: other.id };
+    act(() => root.render(<ComputerUpdateProgress />));
+    expect.soft(button("Restore last save")?.disabled).toBe(false);
+
+    await act(async () => {
+      recovery.reject(new Error("offline"));
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
 
   it("announces each failed Recover, including a repeated one", async () => {
     await click("Restore last save");

@@ -1,0 +1,66 @@
+name: Build native image
+description: Push an untagged image digest and check the app filesystem before publication.
+inputs:
+  name:
+    description: Image name
+    required: true
+  arch:
+    description: Native runner architecture
+    required: true
+  context:
+    description: Docker build context
+    required: true
+  dockerfile:
+    description: Dockerfile path
+    required: true
+outputs:
+  image:
+    description: Registry repository without a tag
+    value: ${{ steps.repo.outputs.image }}/${{ inputs.name }}
+  digest:
+    description: Built image digest
+    value: ${{ steps.build.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - id: repo
+      shell: bash
+      # Image names must be lowercase; a repository's owner or name may not be.
+      run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+    - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+    - name: Log in to GHCR
+      uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    - id: meta
+      uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+      with:
+        # Labels only; publication applies tags after validation.
+        images: ${{ steps.repo.outputs.image }}/${{ inputs.name }}
+        tags: type=sha,prefix=sha-
+    - id: build
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      with:
+        context: ${{ inputs.context }}
+        file: ${{ inputs.dockerfile }}
+        platforms: linux/${{ inputs.arch }}
+        labels: ${{ steps.meta.outputs.labels }}
+        # A fork can publish only to its own namespace; no credential can redirect this value.
+        # The app's zstd layers unpack with far less CPU on the server than gzip ones.
+        # The app's filesystem is also written locally so the credential scan needs no registry pull.
+        outputs: |
+          type=image,name=${{ steps.repo.outputs.image }}/${{ inputs.name }},push-by-digest=true,name-canonical=true,push=true${{ inputs.name == 'app' && ',oci-mediatypes=true,compression=zstd' || '' }}
+          ${{ inputs.name == 'app' && 'type=tar,dest=/tmp/rootfs.tar' || '' }}
+        # GET /health can report the exact source commit without a deployment-supplied override.
+        build-args: ${{ inputs.name == 'app' && format('GIT_SHA={0}', github.sha) || '' }}
+        cache-from: type=gha,scope=${{ inputs.name }}-${{ inputs.arch }}
+        cache-to: type=gha,mode=max,scope=${{ inputs.name }}-${{ inputs.arch }}
+        provenance: mode=max
+        sbom: true
+    # Before any tag points at it: the untagged digest is unreachable without this run's output.
+    - name: Check the app image ships no credentials
+      if: inputs.name == 'app'
+      shell: bash
+      run: bash infra/compose/check-image.sh /tmp/rootfs.tar

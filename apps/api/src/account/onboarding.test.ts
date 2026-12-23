@@ -1,7 +1,13 @@
 import type * as db from "@rakazo/db";
 import { appendEventInTransaction } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { chooseFocus, dismissFocus, markAppConnected, promptFocus } from "./onboarding.js";
+import {
+  chooseFocus,
+  dismissFocus,
+  managedAppCatalog,
+  markAppConnected,
+  promptFocus,
+} from "./onboarding.js";
 
 const posted = vi.hoisted(() => [] as Array<{ blocks: unknown[]; markUnread?: boolean }>);
 vi.mock("@rakazo/db", async (original) => ({
@@ -161,6 +167,8 @@ it("marks an mcp_preset card connected only once the preset endpoint is connecte
   const { deps, actor, tx } = fixture([]);
   const installs: { source: string; secretId: string | null }[] = [];
   Object.assign(deps.prisma, {
+    space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalMcp: true } }) },
+    spacePolicy: { findUnique: async () => null },
     capabilityInstall: { findMany: vi.fn(async () => installs) },
     mcpServer: { findMany: vi.fn(async () => []) },
   });
@@ -484,40 +492,65 @@ it("does not use a bot-authored source as the user's request", async () => {
   );
 });
 
-it("resumes the latest request when the user authorizes from an older card", async () => {
-  const { complete, tx, card, actor } = botConnectionFixture();
-  const latest = { ...card, id: "latest-card", seq: 2, runId: "latest-run" };
-  tx.message.findMany.mockImplementation(
-    async (query?: { where: { id?: string } }) =>
-      (query?.where.id ? [card] : [card, latest]) as never,
-  );
-  tx.run.findMany.mockResolvedValue(
-    [card, latest].map((entry) => ({
-      id: entry.runId,
-      botId: "bot",
-      status: "completed",
-      trigger: "user",
-      sourceMessage: {
-        id: `source-${entry.runId}`,
-        threadId: "thread",
-        role: "user",
-        authorUserId: actor.userId,
-      },
-    })),
-  );
+it.each([false, true])(
+  "resumes the correct request when authorizing an older card (account-specific: %s)",
+  async (specific) => {
+    const { complete, tx, card, actor } = botConnectionFixture();
+    if (specific) Object.assign(card.blocks[0]!, { accountParentId: "parent" });
+    const latest = { ...card, id: "latest-card", seq: 2, runId: "latest-run" };
+    tx.message.findMany.mockImplementation(
+      async (query?: { where: { id?: string } }) =>
+        (query?.where.id ? [card] : [card, latest]) as never,
+    );
+    tx.run.findMany.mockResolvedValue(
+      [card, latest].map((entry) => ({
+        id: entry.runId,
+        botId: "bot",
+        status: "completed",
+        trigger: "user",
+        sourceMessage: {
+          id: `source-${entry.runId}`,
+          threadId: "thread",
+          role: "user",
+          authorUserId: actor.userId,
+        },
+      })),
+    );
 
-  await complete();
+    await complete();
 
-  expect(tx.run.create).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      data: expect.objectContaining({ sourceMessageId: "source-latest-run" }),
-    }),
-  );
-});
+    if (specific) {
+      expect(tx.message.update).not.toHaveBeenCalled();
+      expect(tx.run.create).not.toHaveBeenCalled();
+      return;
+    }
+    expect(tx.run.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sourceMessageId: "source-latest-run",
+        }),
+      }),
+    );
+  },
+);
 
 it("leaves another member's connection card pending", async () => {
   const { complete, tx } = botConnectionFixture();
   await complete();
   expect(tx.message.update).not.toHaveBeenCalled();
   expect(tx.run.create).not.toHaveBeenCalled();
+});
+
+it("clears the timeout timer once managedAppCatalog settles", async () => {
+  vi.useFakeTimers();
+  try {
+    const { deps, actor } = fixture([
+      { connectorId: "pipedream", slug: "slack", name: "Slack", connected: false, logo: null },
+    ]);
+    const items = await managedAppCatalog(deps.connectors, actor, "op-1", "bot", 15_000);
+    expect(items).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
