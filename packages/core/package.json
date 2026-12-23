@@ -220,6 +220,11 @@
       "development": "./src/primitives/search.ts",
       "default": "./src/primitives/search.ts"
     },
+    "./time": {
+      "types": "./src/primitives/time.ts",
+      "development": "./src/primitives/time.ts",
+      "default": "./src/primitives/time.ts"
+    },
     "./chat-snooze": {
       "types": "./src/threads/chat-snooze.ts",
       "development": "./src/threads/chat-snooze.ts",

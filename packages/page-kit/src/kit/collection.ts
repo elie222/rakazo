@@ -7,6 +7,7 @@ import type {
   PageRecord,
 } from "@rakazo/contracts";
 import { PAGE_COLLECTION_RECORDS_MAX } from "@rakazo/contracts";
+import { localDayOfIso } from "@rakazo/core/time";
 import { useCallback, useSyncExternalStore } from "react";
 import { hostMessage } from "./host-messages.js";
 import type { Words } from "./labels.js";
@@ -270,9 +271,9 @@ function valueText(field: PageCollectionField, value: unknown, words: Words): st
     case "number":
       return typeof value === "number" ? words.number(value) : String(value);
     case "date": {
-      const day = DAY.exec(String(value));
+      // A timestamp shows as the reader's local day, as in the app; the day is then formatted as is.
+      const day = DAY.exec(localDayOfIso(String(value)) ?? String(value));
       if (!day) return String(value);
-      // A date is a calendar day, the same wherever it is read.
       const time = Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
       const thisYear = new Date(time).getUTCFullYear() === new Date().getFullYear();
       return words.date(time, {
