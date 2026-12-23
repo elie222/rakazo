@@ -472,6 +472,7 @@
     "hast-util-to-html": "9.0.7",
     "hast-util-to-text": "4.0.5",
     "json5": "2.2.3",
+    "linkify-it": "5.0.2",
     "mdast-util-to-hast": "13.2.2",
     "remark-breaks": "4.0.0",
     "remark-gfm": "4.0.1",

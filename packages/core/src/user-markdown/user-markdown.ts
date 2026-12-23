@@ -2,20 +2,18 @@ import { httpUrl } from "@rakazo/contracts";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import type { PlainTextPart } from "./links.js";
+import { plainTextLinkParts } from "./links.js";
 
-export type PlainTextPart =
-  | { type: "text"; value: string }
-  | { type: "link"; value: string; href: string }
-  | { type: "page"; value: string; pageId: string };
+export {
+  linkifyExplicitUrls,
+  normalizeMarkdownUrl,
+  plainTextLinkParts,
+  protocolPattern,
+  sanitizeMarkdownUrl,
+} from "./links.js";
 
 export const chatParser = unified().use(remarkParse).use(remarkGfm);
-
-const PAGE_URL_PATTERN = /^page:([A-Za-z0-9_-]{1,64})$/;
-
-/** The page id of a `page:<pageId>` link, if this href is one. */
-export function markdownPageId(href: string | undefined): string | undefined {
-  return href ? PAGE_URL_PATTERN.exec(href)?.[1] : undefined;
-}
 
 type Style = {
   bold?: boolean;
@@ -29,18 +27,14 @@ export type UserPart = PlainTextPart & Style;
 
 // Keep the source between recognized spans. In particular, Markdown must not swallow
 // blank lines, HTML, image descriptions, horizontal rules or link definitions in chat.
-export function userMarkdown(text: string, includePlainLinks = false): UserPart[] | undefined {
-  if (
-    !(includePlainLinks && /https?:\/\//i.test(text)) &&
-    !/[*_~`]|\]\(|^ {0,3}(?:#{1,6}|>|[-+])\s/m.test(text)
-  )
-    return;
+export function userMarkdown(text: string): UserPart[] | undefined {
+  if (!/[*_~`]|\]\(|^ {0,3}(?:#{1,6}|>|[-+])\s/m.test(text)) return;
   const parts: UserPart[] = [];
   let formatted = false;
   function prose(value: string, style: Style) {
     if (!value) return;
     if (style.quote) value = value.replace(/\n {0,3}> ?/g, "\n│ ");
-    parts.push({ type: "text", value, ...style });
+    for (const part of plainTextLinkParts(value)) parts.push({ ...part, ...style });
   }
 
   type Tree = ReturnType<typeof chatParser.parse>;
@@ -59,18 +53,15 @@ export function userMarkdown(text: string, includePlainLinks = false): UserPart[
       formatted = true;
       return;
     }
-    // GFM also links bare www domains. Keep the same explicit URL and email policy as plain chat.
-    if (node.type === "link" && (/^https?:\/\//i.test(source) || node.url === `mailto:${source}`)) {
-      parts.push({ type: "link", value: source, href: node.url, ...style });
-      return;
+    if (node.type === "link" && !source.startsWith("[")) {
+      const value = source.startsWith("<") ? source.slice(1, -1) : source;
+      if (/^https?:\/\//i.test(value) || node.url === `mailto:${value}`) {
+        parts.push({ type: "link", value, href: node.url, ...style });
+        return;
+      }
     }
     if (node.type === "link" && source.startsWith("[") && node.children.length === 1) {
       const label = node.children[0];
-      const pageId = markdownPageId(node.url);
-      if (pageId && label?.type === "text") {
-        parts.push({ type: "page", value: label.value, pageId, ...style });
-        return;
-      }
       const url = httpUrl(node.url);
       if (url && label?.type === "text" && label.value.trim()) {
         parts.push({
@@ -123,7 +114,7 @@ export function userMarkdown(text: string, includePlainLinks = false): UserPart[
   }
   try {
     visit(chatParser.parse(text), 0, text.length, {});
-    return formatted || includePlainLinks ? parts : undefined;
+    return formatted ? parts : undefined;
   } catch {
     return;
   }

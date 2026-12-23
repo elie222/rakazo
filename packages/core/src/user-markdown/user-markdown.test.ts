@@ -23,9 +23,11 @@ it("keeps mentions and links inert inside code, including fenced examples", () =
 
 it("keeps explicit links, email and page chips in formatted prose without linking bare domains", () => {
   const parts = userMarkdown(
-    "**Read** [Plan](page:p1) (https://example.test/a_(b)) team@example.test www.example.test",
+    "**Read** <https://example.test/docs> <mail@example.test> [Plan](page:p1) (https://example.test/a_(b)) team@example.test www.example.test",
   );
   expect(parts?.filter((part) => part.type !== "text")).toEqual([
+    { type: "link", value: "https://example.test/docs", href: "https://example.test/docs" },
+    { type: "link", value: "mail@example.test", href: "mailto:mail@example.test" },
     { type: "page", value: "Plan", pageId: "p1" },
     { type: "link", value: "https://example.test/a_(b)", href: "https://example.test/a_(b)" },
     { type: "link", value: "team@example.test", href: "mailto:team@example.test" },
