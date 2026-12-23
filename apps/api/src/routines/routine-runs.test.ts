@@ -1,7 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import { RoutineHistorySchema } from "@rakazo/contracts";
 import { runFailureError } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { memberVisibleWhere, routineActorVisibleWhere, visibleBotWhere } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { listRoutineRuns } from "./routine-runs.js";
@@ -17,12 +17,12 @@ function fixture() {
   const routine = vi.fn().mockResolvedValue({ botId: "bot-1" });
   const runs = vi.fn().mockResolvedValue([]);
   const messages = vi.fn().mockResolvedValue([]);
-  const usage = vi.fn().mockResolvedValue([]);
   const prisma = {
     routine: { findFirst: routine },
     run: { findMany: runs },
-    $queryRaw: messages,
-    usageRecord: { groupBy: usage },
+    // Token usage is read in the same way; the database test covers it.
+    $queryRaw: (query: Prisma.Sql) =>
+      query.sql.includes("usage_records") ? Promise.resolve([]) : messages(query),
   } as unknown as PrismaClient;
   return { prisma, routine, runs, messages };
 }

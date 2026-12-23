@@ -13,6 +13,18 @@ import {
   visibleBotWhere,
 } from "@rakazo/db";
 
+type RunUsageRow = {
+  runId: string;
+  provider: string;
+  model: string;
+  inputTokens: number | null;
+  inputComplete: boolean;
+  outputTokens: number | null;
+  outputComplete: boolean;
+  cachedTokens: number | null;
+  cachedComplete: boolean;
+};
+
 export async function listRoutineRuns(
   prisma: PrismaClient,
   actor: Actor,
@@ -83,20 +95,26 @@ export async function listRoutineRuns(
         ORDER BY m."runId", m.seq
       `),
     // The space, member and date bounds let the usage index answer this alone.
-    prisma.usageRecord.groupBy({
-      by: ["parentRunId", "provider", "model"],
-      where: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        createdAt: { gte: last.createdAt },
-        fundingSource: "customer",
-        operationKind: { notIn: MEDIA_OPERATION_KINDS },
-        parentRunId: { in: runIds },
-      },
-      _sum: { inputTokens: true, outputTokens: true, cacheReadTokens: true },
-      _count: { _all: true, inputTokens: true, outputTokens: true, cacheReadTokens: true },
-      orderBy: [{ _count: { provider: "desc" } }, { model: "asc" }],
-    }),
+    // Records from before `parentRunId` existed name only their run, and a zero cache count without
+    // a total was not measured then.
+    prisma.$queryRaw<RunUsageRow[]>(Prisma.sql`
+      SELECT COALESCE(u."parentRunId", u."runId") AS "runId", u.provider, u.model,
+        SUM(u."inputTokens")::double precision AS "inputTokens",
+        BOOL_AND(u."inputTokens" IS NOT NULL) AS "inputComplete",
+        SUM(u."outputTokens")::double precision AS "outputTokens",
+        BOOL_AND(u."outputTokens" IS NOT NULL) AS "outputComplete",
+        SUM(u."cacheReadTokens")::double precision AS "cachedTokens",
+        BOOL_AND(COALESCE(u."cacheReadTokens" > 0 OR (u."cacheReadTokens" = 0 AND u."totalTokens" IS NOT NULL), false)) AS "cachedComplete"
+      FROM usage_records u
+      WHERE u."spaceId" = ${actor.spaceId}
+        AND u."userId" = ${actor.userId}
+        AND u."createdAt" >= ${last.createdAt}
+        AND u."fundingSource" = 'customer'
+        AND u."operationKind" NOT IN (${Prisma.join(MEDIA_OPERATION_KINDS)})
+        AND COALESCE(u."parentRunId", u."runId") IN (${Prisma.join(runIds)})
+      GROUP BY 1, 2, 3
+      ORDER BY COUNT(*) DESC, 2, 3
+    `),
   ]);
   const replyByRun = new Map(messages.map((message) => [message.runId, message.id]));
   return {
@@ -113,22 +131,16 @@ export async function listRoutineRuns(
       completedAt: run.completedAt?.toISOString() ?? null,
       messageId: replyByRun.get(run.id) ?? null,
       usage: usage
-        .filter((row) => row.parentRunId === run.id)
-        .map(({ provider, model, _sum, _count }) => {
-          const figure = (key: keyof typeof _sum) => ({
-            sum: _sum[key],
-            complete: _count[key] === _count._all,
-          });
-          return {
-            provider,
-            model,
-            ...knownFigures({
-              inputTokens: figure("inputTokens"),
-              outputTokens: figure("outputTokens"),
-              cachedTokens: figure("cacheReadTokens"),
-            }),
-          };
-        }),
+        .filter((row) => row.runId === run.id)
+        .map((row) => ({
+          provider: row.provider,
+          model: row.model,
+          ...knownFigures({
+            inputTokens: { sum: row.inputTokens, complete: row.inputComplete },
+            outputTokens: { sum: row.outputTokens, complete: row.outputComplete },
+            cachedTokens: { sum: row.cachedTokens, complete: row.cachedComplete },
+          }),
+        })),
     })),
   };
 }

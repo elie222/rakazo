@@ -118,10 +118,11 @@ describeHistory("routines.history", () => {
       data: [
         record(run.id, "main"),
         record(run.id, "main", { operationKind: "subagent", cacheReadTokens: null }),
-        record(run.id, "small"),
+        record(run.id, "small", { totalTokens: 110 }),
         record(run.id, "image", { operationKind: "image" }),
         record(run.id, "platform", { fundingSource: "operator" }),
-        record(earlier.id, "small"),
+        // Written before runs had parents and before cache reads were measured.
+        record(earlier.id, "small", { parentRunId: null, cacheReadTokens: 0, totalTokens: null }),
       ],
     });
     const [latest, previous] = await history();
@@ -143,7 +144,7 @@ describeHistory("routines.history", () => {
       },
       small,
     ]);
-    expect(previous?.usage).toEqual([small]);
+    expect(previous?.usage).toEqual([{ ...small, cachedTokens: null }]);
   });
 
   it("returns the due time a late run recorded, unchanged by later schedule edits", async () => {
