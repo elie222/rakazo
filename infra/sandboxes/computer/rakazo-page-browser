@@ -2146,7 +2146,7 @@ PURCHASE_HELPERS = r"""
       const amount = onLine || splitMoneyAt(lines, i + 1);
       // A control can expand an order summary. Only ignore an unpriced navigation phrase
       // like "Continue to pay" when it contains no separate total label.
-      if (!amount && !/\d/.test(line) && !TOTAL.test(tidy(line).replace(/\bto pay\b/i, ""))) {
+      if (!amount && !/\d/.test(line) && !TOTAL.test(tidy(line).replace(/\bto pay\b|(?:מעבר|המשך|המשיכו|עבור|עברו) לתשלום/i, ""))) {
         navigation ??= new Set([...document.querySelectorAll("button, a, [role=button], [role=link]")]
           .filter((el) => isTotalText(el.textContent || "") && seen(el)).map((el) => tidy(el.innerText)));
         if (navigation.has(tidy(line)) && lines.indexOf(line) === lines.lastIndexOf(line)) continue;

@@ -458,14 +458,18 @@ describe("purchase detection in the page helper", () => {
     expect(checkout.intent("Pay now")?.amount).toBe("₪659.26");
   });
 
-  it("does not mistake an unpriced navigation control for a second total", () => {
-    const checkout = page(
-      `<p>Total: $10</p>\n<button>Continue to pay</button>\n<button>Pay now</button>`,
-    );
-    expect(checkout.intent("Pay now")?.amount).toBe("$10");
-  });
+  it.each(["Continue to pay", "מעבר לתשלום", "המשך לתשלום"])(
+    "ignores unpriced navigation: %s",
+    (label) => {
+      const checkout = page(
+        `<p>Total: $10</p>\n<button>${label}</button>\n<button>Pay now</button>`,
+      );
+      expect(checkout.intent("Pay now")?.amount).toBe("$10");
+    },
+  );
 
   it.each([
+    "<button>מעבר לתשלום</button>\n<p>$100</p>",
     '<button type="button">Amount due</button>\n<p>$100</p>',
     '<a href="#summary">Total</a>\n<p>100</p>\n<p>$</p>',
     '<p>100 ₪</p>\n<button>סה"כ לתשלום</button>',
