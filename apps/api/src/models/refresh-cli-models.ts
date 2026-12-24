@@ -50,7 +50,10 @@ export async function refreshCliModels(
   );
   if (secret.kind !== "cli" || !secret.profileId)
     throw new ClientError("BAD_REQUEST", "This connection has no personal CLI profile.");
-  const previousIds = new Set(secret.enabledModelIds);
+  const previousIds = new Set([
+    ...(secret.enabledModelIds ?? []),
+    ...(secret.unresolvedModelIds ?? []),
+  ]);
   const result = await probe(
     provider,
     actor.userId,
@@ -141,6 +144,8 @@ export async function refreshCliModels(
       ]),
   );
   const names = new Set<string>();
+  // Carry only still-unserved assignments forward, separately from the live catalog.
+  const unresolved = new Set<string>();
   const selected = new Map<string, boolean>();
   async function usesConnection(modelId: string | null, bound?: string | null) {
     if (bound === credentialId) return true;
@@ -157,6 +162,7 @@ export async function refreshCliModels(
       );
       selected.set(key, !choice || choice.id === credentialId);
     }
+    if (selected.get(key)) unresolved.add(modelId);
     return selected.get(key);
   }
   for (const bot of bots)
@@ -249,7 +255,11 @@ export async function refreshCliModels(
         current.profileId !== secret.profileId
       )
         throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
-      return { ...current, ...catalog };
+      return {
+        ...current,
+        ...catalog,
+        unresolvedModelIds: unresolved.size ? [...unresolved] : undefined,
+      };
     },
   );
   if (!updated) throw new ClientError("CONFLICT", "Connection changed. Refresh again.");

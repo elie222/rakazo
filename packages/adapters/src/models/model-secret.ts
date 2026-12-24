@@ -121,6 +121,7 @@ export type StoredModelSecret =
       modelLabels?: Record<string, string>;
       maxTokens?: number;
       enabledModelIds?: string[];
+      unresolvedModelIds?: string[];
       /** Thinking levels each offered model supports, as last probed from the CLI. */
       modelThinkingLevels?: Record<string, ThinkingLevel[]>;
     } & StoredModelLimits &
@@ -317,6 +318,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     const modelThinkingLevels = parsedModelThinkingLevels(parsed.modelThinkingLevels);
     return {
       kind: "cli",
+      unresolvedModelIds: parsedModelIds(parsed.unresolvedModelIds),
       modelLabels: ModelCredentialSchema.shape.modelLabels.safeParse(parsed.modelLabels).data,
       ...(parsed.profileId ? { profileId: parsed.profileId } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
@@ -389,6 +391,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     const modelThinkingLevels = parsedModelThinkingLevels(secret.modelThinkingLevels);
     return JSON.stringify({
       kind: "cli",
+      unresolvedModelIds: secret.unresolvedModelIds,
       modelLabels: secret.modelLabels,
       ...(secret.profileId ? { profileId: secret.profileId } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),

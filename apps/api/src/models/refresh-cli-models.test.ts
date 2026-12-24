@@ -32,19 +32,27 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
       modelThinkingLevels: { retired: ["low"] },
       maxTokens: 2048,
     });
-  const update = vi.fn();
+  let saved: string | undefined;
+  const update = vi.fn(({ data }: { where: { id: string }; data: { ciphertext: string } }) => {
+    saved = data.ciphertext;
+  });
   const tx = {
     $executeRaw: vi.fn(),
-    secret: { findFirst: async () => ({ ciphertext: snapshot(profileId, lockedModels) }), update },
+    secret: {
+      findFirst: async () => ({ ciphertext: saved ?? snapshot(profileId, lockedModels) }),
+      update,
+    },
   };
-  const bots = vi.fn(async () => [
-    { name: "Shared", modelId: "retired", modelCredentialId: "foreign", routines: [] },
-  ]);
+  const bots = vi.fn(async ({ where }: { where: { modelProvider?: string } }) =>
+    where.modelProvider
+      ? [{ name: "Shared", modelId: "retired", modelCredentialId: "foreign", routines: [] }]
+      : [],
+  );
   const held = vi.fn(async () => []);
   const prisma = {
     space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
     $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
-    secret: { findFirst: async () => ({ ciphertext: snapshot("original") }) },
+    secret: { findFirst: async () => ({ ciphertext: saved ?? snapshot("original") }) },
     userModelCredential: {
       findFirst: async ({ where }: { where: { id: string } }) =>
         where.id === credential.id ? credential : null,
@@ -116,6 +124,26 @@ it("refreshes the same secret without changing preferences or roles and reports 
       },
     }),
   );
+});
+
+it("keeps unresolved assignments visible across refreshes until another profile serves them", async () => {
+  const { deps } = fixture();
+  const refresh = () => refreshCliModels(deps, actor, input, undefined, probe);
+  const first = await refresh();
+  expect(first.affectedNames).toContain("Morning");
+  expect(await refresh()).toEqual(first);
+
+  const credentials = deps.prisma.userModelCredential;
+  const [original] = await credentials.findMany();
+  const alternate = {
+    ...original,
+    id: "alternate",
+    secretId: "second",
+    updatedAt: new Date(1),
+    createdAt: new Date(1),
+  };
+  Object.assign(credentials, { findMany: async () => [alternate, original] });
+  expect((await refresh()).affectedNames).toEqual(["Account · main model", "Pinned"]);
 });
 
 it("records the loss of the last offered model and reports every affected assignment", async () => {
