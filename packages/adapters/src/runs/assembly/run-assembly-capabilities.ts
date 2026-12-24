@@ -234,11 +234,13 @@ export async function startTurnModel(
   // A pin stays as it was created. Unpinned runs still record the model they
   // used; modelPinned is what keeps that record from becoming the next choice.
   // Start the write now and await it before opening the model stream so it overlaps later reads.
-  const recordModelWrite = !run.modelPinned
-    ? deps.prisma.run.updateMany({
-        where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-        data: { modelProvider: runModelProvider, modelId: runModelId },
-      })
+  const recordModelWrite: Promise<void> = !run.modelPinned
+    ? deps.prisma.run
+        .updateMany({
+          where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
+          data: { modelProvider: runModelProvider, modelId: runModelId },
+        })
+        .then(() => undefined)
     : Promise.resolve();
   return {
     scripted,
@@ -469,7 +471,7 @@ export type PreparedRunComputer = Awaited<ReturnType<typeof prepareRunComputer>>
 type PreloadedRunMetadata = {
   hasMessagingIdentity: boolean;
   emailName: { name: string } | null;
-  teammates: Array<{ id: string; name: string; description: string | null }>;
+  teammates: Array<{ id: string; name: string; description: string }>;
   otherGroups: Array<{ id: string }>;
 };
 
