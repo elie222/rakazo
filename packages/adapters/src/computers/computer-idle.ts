@@ -49,7 +49,7 @@ import {
 } from "./computer-idle-schedule.js";
 import { rollbackSuspension, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
 import { announceUnsavedHome, postComputerNote, reportStuckComputer } from "./computer-notes.js";
-import { needsOriginalDisk } from "./computer-recovery.js";
+import { lostMachine } from "./computer-recovery.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace, sleepDeferReason } from "./computer-workspace.js";
 import { LINUX_BACKGROUND_HOLDERS } from "./linux-background-holders.js";
@@ -510,12 +510,12 @@ export async function sleepComputerIfIdle(
   };
   const ownClaim = { ...suspensionClaim, updatedAt: suspensionWindow(checkpointedAt) };
 
-  const clearGone = async (keepDisk = needsOriginalDisk(computer)) => {
+  const clearGone = async (overrides?: Pick<typeof computer, "homeBackupPendingAt">) => {
     // Without a backup, forgetting the disk would make the next wake look like a first boot.
     const cleared = await deps.prisma.computer.updateMany({
       where: ownClaim,
       data: stoppedComputer({
-        machine: keepDisk ? "kept" : "gone",
+        machine: await lostMachine(deps.prisma, computer, overrides),
         control: "release",
       }),
     });
@@ -571,7 +571,9 @@ export async function sleepComputerIfIdle(
       return;
     }
   } catch (error) {
-    if (isSandboxGoneError(error)) return clearGone();
+    // Ignore the pending mark this save's own claim set.
+    if (isSandboxGoneError(error))
+      return clearGone({ homeBackupPendingAt: computer.homeBackupPendingAt });
     if (shuttingDown) return failed(error);
     if (isSandboxPausedError(error)) {
       checkpoint = "paused";
@@ -615,7 +617,7 @@ export async function sleepComputerIfIdle(
     await Promise.all([
       deps.prisma.computer.findUnique({
         where: { id: computerId },
-        select: { state: true, providerRef: true, updatedAt: true, homeBackupPendingAt: true },
+        select: { state: true, providerRef: true, updatedAt: true },
       }),
       runHold(),
       graceEndsAt(),
@@ -650,7 +652,7 @@ export async function sleepComputerIfIdle(
       deps.sandbox.stop(ref, ctx, discardUnsaved ? { discardUnsaved } : undefined),
     );
   } catch (error) {
-    if (isSandboxGoneError(error)) return clearGone(needsOriginalDisk({ ...computer, ...current }));
+    if (isSandboxGoneError(error)) return clearGone();
     return failed(error);
   }
   const stopMs = Math.round(performance.now() - stopStarted);

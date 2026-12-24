@@ -17,10 +17,13 @@ import {
 } from "@rakazo/adapter-kit";
 import {
   ComputerRecoveryRequiredError,
+  checkpointRunComputerWorkspace,
   createIdleComputerSweeper,
   FakeSandboxProvider,
   LocalAgentHomeStore,
   provisionComputer,
+  sleepComputerIfIdle,
+  toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -467,6 +470,85 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await stored()).toMatchObject({ state: "stopped", providerRef });
     await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
   });
+
+  it.each(["open", "reconnect", "stop", "restart", "shutdown", "start"] as const)(
+    "needs recovery when a run's backup is refused during %s and the computer is lost",
+    async (action) => {
+      const { id, bot, computer, thread, sandbox, jobs, stop, restart, boot } =
+        await runningComputer();
+      const stored = () => system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+      // A run's save claims a Team computer, so only a bot's own computer can be stopped during one.
+      await system.computer.update({ where: { id: computer.id }, data: { scope: "dedicated" } });
+      expect(await stop()).toBe(200);
+      await boot();
+      await startRunningRun({ spaceId: id, userId: id, botId: bot.id, threadId: thread.id });
+      const running = await stored();
+      const home = new LocalAgentHomeStore(dataDir);
+      const tenant = { spaceId: id, userId: id };
+      const saving = deferred();
+      const refuse = deferred();
+      const stopping = deferred();
+      const lose = deferred();
+      const gone = async () => {
+        stopping.resolve();
+        await lose.promise;
+        throw Object.assign(new Error("gone"), { name: "SandboxNotFoundError" });
+      };
+      vi.spyOn(sandbox, "exportWorkspace")
+        .mockImplementationOnce(async function* () {
+          saving.resolve();
+          await refuse.promise;
+          yield* [];
+          throw new WorkspaceTooLargeError("files");
+        })
+        .mockImplementationOnce(async function* () {
+          yield* [];
+          await gone();
+        });
+      vi.spyOn(sandbox, "stop").mockImplementationOnce(gone);
+      if (action === "start") vi.spyOn(sandbox, "isRunning").mockImplementationOnce(gone);
+
+      const refused = expect(
+        runAsTenant(tenant, () =>
+          checkpointRunComputerWorkspace(
+            { home, sandbox, prisma },
+            running,
+            toComputerRef(running),
+            {
+              ...tenant,
+              botId: bot.id,
+              operationId: "fixture",
+              traceId: "fixture",
+              signal: new AbortController().signal,
+            },
+          ),
+        ),
+      ).rejects.toThrow(WorkspaceTooLargeError);
+      await saving.promise;
+      const events = createThreadEvents(prisma);
+      const shutdown = () =>
+        runAsSystem("test shutdown", () =>
+          sleepComputerIfIdle({ prisma, sandbox, home, jobs, events }, computer.id, "shutdown"),
+        );
+      const open = () => boot().then(() => stopping.resolve());
+      const reconnect = () => {
+        const unanswered = Object.assign(new Error("no answer"), { status: 400 });
+        vi.spyOn(sandbox, "isRunning").mockRejectedValueOnce(unanswered);
+        return open();
+      };
+      const start = () => boot().catch(() => undefined);
+      const finished = { open, reconnect, stop, restart, shutdown, start }[action]();
+      await stopping.promise;
+      refuse.resolve();
+      await refused;
+      sandbox.boxes.delete(running.providerRef!);
+      lose.resolve();
+      await finished;
+
+      expect((await stored()).providerRef).toBe(running.providerRef);
+      await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
+    },
+  );
 
   it.each([
     { when: "without the computer it saw", target: null, status: 400 },
