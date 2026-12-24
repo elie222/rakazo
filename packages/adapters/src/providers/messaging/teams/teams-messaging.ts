@@ -38,8 +38,7 @@ export const teamsMessaging = defineMessagingPlatform({
     let roomApi: ((serviceUrl: string) => TeamsRoomApi) | undefined;
     /** Each channel's team, which Teams names only in the message itself. */
     const teamOfChannel = new Map<string, string>();
-    /** Looked-up names; null while a lookup runs, so later messages do not wait for it. */
-    const names = new Map<string, string | null>();
+    const names = new Map<string, string>();
     const adapter = lazyChatAdapter("teams", async () => {
       const { TeamsAdapter } = await import("@chat-adapter/teams");
       class NamingTeamsAdapter extends TeamsAdapter {
@@ -70,16 +69,10 @@ export const teamsMessaging = defineMessagingPlatform({
         };
         const room = roomId(conversationId);
         const known = names.get(room);
-        if (known !== undefined || !roomApi) return known ?? null;
-        names.set(room, null);
-        try {
-          const name = await roomName(roomApi(serviceUrl), room, teamOfChannel.get(room));
-          names.set(room, name);
-          return name;
-        } catch (error) {
-          names.delete(room);
-          throw error;
-        }
+        if (known || !roomApi) return known ?? null;
+        const name = await roomName(roomApi(serviceUrl), room, teamOfChannel.get(room));
+        if (name) names.set(room, name);
+        return name;
       },
       enrichTeamRoom: (raw, base) => {
         const activity = asRecord(raw) ?? {};

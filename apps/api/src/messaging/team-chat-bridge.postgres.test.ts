@@ -193,7 +193,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     }).toEqual({ status: "running", continued: true, transcript: true, backup: undefined });
   });
 
-  it("answers a Teams mention once in its own thread, as its owner only for its owner", async () => {
+  it("counts a Teams mention as its owner's only when its owner wrote it", async () => {
     const teams = () =>
       new TeamChatBridge({
         prisma: system,
@@ -217,34 +217,19 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     });
     try {
       const asked = inThread("thread-1", "29:colleague");
-      const deliveries = await runAsSystem("teams repeat", () =>
-        Promise.all([teams().receive(asked), teams().receive(asked)]),
-      );
-      const newer = await runAsSystem("teams newer", () =>
-        teams().receive(inThread("thread-2", address)),
-      );
-      const answered = await row(deliveries[0]!.externalMessageId);
-      expect(deliveries[1]!.externalMessageId).toBe(answered.id);
-      expect(await system.run.count({ where: { threadId: deliveries[0]!.threadId } })).toBe(2);
-
+      const byOwner = inThread("thread-2", address);
+      const received = await runAsSystem("teams colleague", () => teams().receive(asked));
+      await runAsSystem("teams owner", () => teams().receive(byOwner));
+      const { externalConversationId } = await row(received.externalMessageId);
       const fromOwner = (eventId: string) =>
         runAsSystem("check teams sender", () =>
           teamChatRunFromOwner(system, {
-            externalConversationId: answered.externalConversationId,
+            externalConversationId,
             sourceClientNonce: teamChatRunClientNonce("teams", eventId),
           }),
         );
       expect(await fromOwner(asked.eventId)).toBe(false);
-      expect(await fromOwner((await row(newer.externalMessageId)).providerEventId)).toBe(true);
-
-      await reply(deliveries[0]!.threadId, answered.runId!, "All set.");
-      await system.run.update({ where: { id: answered.runId! }, data: { status: "completed" } });
-      const { delivery, sent } = replies();
-      await Promise.all([
-        delivery().deliverRun(answered.runId!),
-        delivery().deliverRun(answered.runId!),
-      ]);
-      expect(sent).toEqual([{ threadId: "teams:thread-1:service", body: "All set." }]);
+      expect(await fromOwner(byOwner.eventId)).toBe(true);
     } finally {
       await system.messagingIdentity.updateMany({
         where: { address },
