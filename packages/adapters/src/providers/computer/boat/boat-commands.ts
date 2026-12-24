@@ -12,7 +12,7 @@ import type { BoatSandboxSdk } from "./boat-client.js";
 import { BOAT_GONE_CHECK_TIMEOUT_MS, nextPoll } from "./boat-client.js";
 import type { BoatCommandResult } from "./boat-command-result.js";
 import { commandFailure, systemDamaged } from "./boat-command-result.js";
-import { BoatApiError, boatSdk } from "./boat-errors.js";
+import { BoatApiError, boatCwdMissing, boatSdk } from "./boat-errors.js";
 import { archiveSpace, USE_MEMORY } from "./boat-export-parts.js";
 import { removeLeftoversCommand } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
@@ -123,10 +123,7 @@ export class BoatCommands {
         ? commandResponse(response)
         : await this.waitForCommand(id, response.processId, timeoutMs + 10_000, signal);
       if (result.exitCode !== 0 && systemDamaged(result.stderr)) {
-        // The next start checks it again rather than trust an earlier preparation.
-        if (this.preparations.isReady(id)) this.preparations.forget(id);
-        await this.logDamaged(id);
-        throw new SandboxDamagedError({ cause: new Error(commandFailure(result)) });
+        await this.reportDamaged(id, new Error(commandFailure(result)));
       }
       if (result.exitCode !== 124 || result.timedOut) return result;
       const completed = await this.rawCommand(id, `test -f ${shellQuote(marker)}`, 10);
@@ -136,12 +133,23 @@ export class BoatCommands {
       }
       return { ...result, timedOut: true };
     } catch (error) {
+      if (cwd === undefined && boatCwdMissing(error)) {
+        // Without a requested cwd, Boat runs in the machine's home directory; it is gone.
+        await this.reportDamaged(id, error);
+      }
       // A detached command outlives a follow that failed, so it is stopped too.
       if (detached || signal?.aborted || isAbortError(error)) {
         await this.terminateCommand(id, marker).catch(() => undefined);
       }
       throw error;
     }
+  }
+
+  private async reportDamaged(id: string, cause: unknown): Promise<never> {
+    // The next start checks it again rather than trust an earlier preparation.
+    if (this.preparations.isReady(id)) this.preparations.forget(id);
+    await this.logDamaged(id);
+    throw new SandboxDamagedError({ cause });
   }
 
   /**

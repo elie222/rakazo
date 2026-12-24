@@ -5,6 +5,7 @@ import { FetchError, ResponseError } from "@boatdev/sdk";
 import type { ComputerRef, PortableFile, StreamedPortableFile } from "@rakazo/adapter-kit";
 import {
   DEV_SANDBOX_IDLE_TTL_SECONDS,
+  SandboxCwdMissingError,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxFileTooLargeError,
@@ -1795,6 +1796,42 @@ describe("BoatSandboxProvider", () => {
     } finally {
       installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
     }
+  });
+
+  it("reports a missing default home directory as damaged while keeping workspace cwd errors distinct", async () => {
+    let missingCwd = false;
+    const original = FakeBoatApi.prototype.command;
+    const command = vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(function (
+      this: FakeBoatApi,
+      ...args
+    ) {
+      if (missingCwd) {
+        return Promise.reject(
+          boatError(400, "sandbox_direct_failed", "cwd must be an existing directory."),
+        );
+      }
+      return original.apply(this, args);
+    });
+
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    missingCwd = true;
+    command.mockClear();
+
+    // A command with a requested workspace cwd still reports SandboxCwdMissingError.
+    await expect(
+      drain(
+        provider.execute(computer, { argv: ["ls"], cwd: "/home/user/rakazo-home/sub" }, context),
+      ),
+    ).rejects.toBeInstanceOf(SandboxCwdMissingError);
+
+    // A command without a requested cwd (default home directory) reports SandboxDamagedError
+    // and invalidates the cached preparation so the next prepare re-checks the machine.
+    await expect(
+      drain(provider.execute(computer, { argv: ["ls"], outsideWorkspace: true }, context)),
+    ).rejects.toBeInstanceOf(SandboxDamagedError);
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+    expect(command).toHaveBeenCalledTimes(3);
   });
 
   it.each(["cancelled", "data_expired"])(
