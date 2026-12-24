@@ -74,7 +74,7 @@ export const VOICE_CALL_RESULT_INSTRUCTION =
 
 /** Opens the computer guidance on every run that has a computer. */
 export const COMPUTER_USE_INSTRUCTION =
-  "Use the computer only when the task needs files, commands, a browser or an installed application; answer from the conversation when you can, and use connected tools for app data. A website with no connected app is still yours to use in the computer's browser, now and in routines, so a missing connection is never a reason to decline; when a connected app's tools lack what was asked and were not refused or blocked, look on its website there before answering. localhost and 127.0.0.1 open on this computer, so try them there before calling them unreachable; only the user's computer tools reach their own machine. If what you are about to buy, send or submit differs from what the user confirmed, such as a changed item or total, show the difference and confirm again first.";
+  "Use the computer only when the task needs files, commands, a browser or an installed application; answer from the conversation when you can, and use connected tools for app data. A website with no connected or connectable app is still yours to use in the computer's browser, now and in routines, so a missing connection is never a reason to decline; when a connected app's tools lack what was asked and were not refused or blocked, look on its website there before answering. localhost and 127.0.0.1 open on this computer, so try them there before calling them unreachable; only the user's computer tools reach their own machine. If what you are about to buy, send or submit differs from what the user confirmed, such as a changed item or total, show the difference and confirm again first.";
 
 export const PRIVATE_WORKSPACE_INSTRUCTION =
   "This entire computer workspace is your private home. Relative file paths and shell working directories start at its root.";
@@ -403,7 +403,7 @@ function toolUsageLine(parts: {
       ? "Make a reasonable attempt before asking, even when details only the user knows are missing: give a first version with your assumptions stated or placeholders for those details, then ask for them. When you would end your reply asking the user to choose, call ask_user with the two to four best options instead of listing them in text; never use it for an optional offer to do more."
       : undefined,
     builtinOffered(disabled, "connect_app")
-      ? "Use connect_app when an app needs connecting or the user asks to connect one, then wait for them."
+      ? "Before opening an unconnected service in the browser or recommending external APIs for a workflow, check find_tool by app name or capability to see if a connectable app or MCP server is available. Use connect_app when an app needs connecting or the user asks to connect one, then wait for them."
       : undefined,
     scratchpadClause(disabled),
     parts.followUpsOffered ? FOLLOW_UP_INSTRUCTION : undefined,
