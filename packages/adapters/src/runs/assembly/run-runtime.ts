@@ -506,6 +506,7 @@ export function createRunReconciler(
     | "reconcileHomeCache"
     | "reconcileHomeStorage"
     | "reconcileDeadJobs"
+    | "reconcileAppTriggers"
   > = {},
   chat: { messagingDelivery?: MessagingDelivery; teamChat?: TeamChat } = {},
 ) {

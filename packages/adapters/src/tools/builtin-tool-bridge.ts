@@ -142,7 +142,7 @@ export function partitionTools(tools: readonly ConnectorTool[]): {
   const canSearchPaid = listed.some((tool) => tool.name === "service_call");
   if (!deferred.length && !canSearchPaid) return { listed, deferred };
 
-  const bridge = bridgeTools(deferred, canSearchPaid);
+  const bridge = bridgeTools(canSearchPaid);
   const canUseFoundTool = deferred.length > 0 || listed.some((tool) => tool.route);
   return { listed: [...listed, ...(canUseFoundTool ? bridge : bridge.slice(0, 1))], deferred };
 }
@@ -164,11 +164,12 @@ function searchEntries(deferred: readonly ConnectorTool[]): CatalogEntry[] {
   );
 }
 
-function bridgeTools(deferred: readonly ConnectorTool[], paidServices: boolean) {
-  return bridgeToolDefinitions(
-    formatNameIndexText(groupedNames(searchEntries(deferred))),
-    paidServices,
-  );
+export function deferredToolsNameIndex(deferred: readonly ConnectorTool[]): string {
+  return formatNameIndexText(groupedNames(searchEntries(deferred)));
+}
+
+function bridgeTools(paidServices: boolean) {
+  return bridgeToolDefinitions("", paidServices);
 }
 
 /** Prototype-safe lookup for why a built-in tool was not offered to the run. */

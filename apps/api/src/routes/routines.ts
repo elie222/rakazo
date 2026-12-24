@@ -29,11 +29,17 @@ import {
   wakeRun,
   watchBinding,
 } from "@rakazo/adapters";
-import type { Actor, PageRoutineAction, RoutineWatch } from "@rakazo/contracts";
+import type {
+  Actor,
+  PageRoutineAction,
+  RoutineSubscription,
+  RoutineWatch,
+} from "@rakazo/contracts";
 import {
   botAllowsUserComputer,
   canonicalPiProviderId,
-  hasSpaceEventSubscriptions,
+  hasNonLegacySubscriptions,
+  isNonLegacySubscription,
   legacyRoutineFromSubscriptions,
   mergeSubscriptionsWithLegacy,
   ROUTINE_TRIGGER_REQUIRED,
@@ -63,6 +69,7 @@ import {
   visibleBotWhere,
   withTransactionRetry,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import {
   lockPageRoutineAction,
@@ -115,6 +122,32 @@ async function readMcpEvents<T>(read: () => Promise<T>): Promise<T> {
       throw new ClientError("SERVICE_UNAVAILABLE", "Could not read MCP events. Try again.");
     if (error instanceof McpEventRequestError) throw new ClientError("BAD_REQUEST", error.message);
     throw error;
+  }
+}
+
+async function assertAppTriggerSubscriptions(
+  deps: RouterContext["deps"],
+  actor: Actor,
+  subscriptions: readonly RoutineSubscription[] | undefined,
+): Promise<void> {
+  const appSubs = subscriptions?.filter((sub) => sub.kind === "app") ?? [];
+  if (appSubs.length === 0) return;
+  for (const sub of appSubs) {
+    if (deps.appTriggers && !deps.appTriggers.getProvider(sub.provider)) {
+      throw new ClientError("BAD_REQUEST", "This app trigger provider is not configured.");
+    }
+  }
+  const accountIds = [...new Set(appSubs.map((sub) => sub.accountId))];
+  const accounts = await deps.prisma.externalTriggerAccount.findMany({
+    where: { spaceId: actor.spaceId, userId: actor.userId, id: { in: accountIds } },
+    select: { id: true, provider: true, app: true },
+  });
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  for (const sub of appSubs) {
+    const account = byId.get(sub.accountId);
+    if (!account || account.provider !== sub.provider || account.app !== sub.app) {
+      throw new ClientError("BAD_REQUEST", "Connected trigger account not found for this app.");
+    }
   }
 }
 
@@ -346,23 +379,24 @@ export function routinesRoutes(ctx: RouterContext) {
         const bot = await repos.getBot(context.actor, input.botId);
         await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
         const events = resolveCreateRoutineEvents(input);
-        // Webhook, GitHub, email, and Space event deliveries run as the bot's creator and select only their routines.
+        // Webhook, GitHub, email, Space event, and app trigger deliveries run as the bot's creator and select only their routines.
         if (
           (events.webhookEnabled ||
             events.githubEnabled ||
             events.emailSenders ||
-            hasSpaceEventSubscriptions(events.subscriptions)) &&
+            hasNonLegacySubscriptions(events.subscriptions)) &&
           context.actor.userId !== bot.userId
         ) {
           throw new ClientError(
             "FORBIDDEN",
-            "Only the bot's creator can add a webhook, GitHub, email, or Space event trigger to its routines.",
+            "Only the bot's creator can add a webhook, GitHub, email, Space event, or app trigger to its routines.",
           );
         }
         const binding = input.watch && (await validateWatch(input.watch, context.actor, bot));
         if (events.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
+        await assertAppTriggerSubscriptions(deps, context.actor, events.subscriptions);
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
@@ -374,7 +408,7 @@ export function routinesRoutes(ctx: RouterContext) {
           {
             ...data,
             watch: input.watch,
-            events: hasRoutineEvents(events) || hasSpaceEventSubscriptions(events.subscriptions),
+            events: hasRoutineEvents(events) || hasNonLegacySubscriptions(events.subscriptions),
           },
           { end: true, nextRun: true },
         );
@@ -382,6 +416,12 @@ export function routinesRoutes(ctx: RouterContext) {
         if (binding && input.watch)
           data.watch = { ...input.watch, ...binding } as Prisma.InputJsonValue;
         const row = await deps.prisma.routine.create({ data });
+        if (events.subscriptions?.some((sub) => sub.kind === "app") && deps.appTriggers) {
+          await bestEffort(
+            "reconcile app triggers after routine create",
+            deps.appTriggers.reconcileForOwner(context.actor.spaceId, context.actor.userId),
+          );
+        }
         captureRoutineCreated(deps.analytics, context.actor.userId, row, "page");
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
@@ -446,30 +486,33 @@ export function routinesRoutes(ctx: RouterContext) {
               : input.emailSenders;
         const existingSubscriptions =
           RoutineSubscriptionsSchema.safeParse(existing.subscriptions).data ?? [];
-        const existingSpaceEvents = existingSubscriptions.filter((sub) => sub.kind === "event");
-        const nextSpaceEvents =
+        const existingNonLegacy = existingSubscriptions.filter(isNonLegacySubscription);
+        const nextNonLegacy =
           input.subscriptions !== undefined
-            ? input.subscriptions.filter((sub) => sub.kind === "event")
-            : existingSpaceEvents;
-        const addsSpaceEvent =
+            ? input.subscriptions.filter(isNonLegacySubscription)
+            : existingNonLegacy;
+        const addsNonLegacyEvent =
           input.subscriptions !== undefined &&
-          nextSpaceEvents.length > 0 &&
-          stableStringify(nextSpaceEvents) !== stableStringify(existingSpaceEvents);
-        // Webhook, GitHub, email, and Space event deliveries run as the bot's creator and select only their routines.
+          nextNonLegacy.length > 0 &&
+          stableStringify(nextNonLegacy) !== stableStringify(existingNonLegacy);
+        // Webhook, GitHub, email, Space event, and app trigger deliveries run as the bot's creator and select only their routines.
         if (
           ((webhookEnabled && !existing.webhookEnabled) ||
             (githubEnabled && !existing.githubEnabled) ||
             (emailSenders && emailSenders !== existing.emailSenders) ||
-            addsSpaceEvent) &&
+            addsNonLegacyEvent) &&
           existing.userId !== bot.userId
         ) {
           throw new ClientError(
             "FORBIDDEN",
-            "Only the bot's creator can add a webhook, GitHub, email, or Space event trigger to its routines.",
+            "Only the bot's creator can add a webhook, GitHub, email, Space event, or app trigger to its routines.",
           );
         }
         if (emailSenders && emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
+        }
+        if (input.subscriptions !== undefined) {
+          await assertAppTriggerSubscriptions(deps, context.actor, input.subscriptions);
         }
         const triggers = {
           webhookEnabled,
@@ -497,7 +540,7 @@ export function routinesRoutes(ctx: RouterContext) {
           eventFilters !== undefined;
         const nextSubscriptions = touchesEvents
           ? (input.subscriptions ??
-            mergeSubscriptionsWithLegacy(existingSpaceEvents, {
+            mergeSubscriptionsWithLegacy(existingNonLegacy, {
               webhookEnabled,
               githubEnabled,
               messageProvider,
@@ -573,7 +616,7 @@ export function routinesRoutes(ctx: RouterContext) {
           !githubEnabled &&
           !messageProvider &&
           !emailSenders &&
-          nextSpaceEvents.length === 0 &&
+          nextNonLegacy.length === 0 &&
           !watch &&
           !keepsUnreadableWatch
         ) {
@@ -666,7 +709,7 @@ export function routinesRoutes(ctx: RouterContext) {
                 githubEnabled,
                 messageProvider,
                 emailSenders,
-              }) || nextSpaceEvents.length > 0,
+              }) || nextNonLegacy.length > 0,
           },
           {
             end: input.endsAt !== undefined && endChanged,
@@ -829,6 +872,16 @@ export function routinesRoutes(ctx: RouterContext) {
             routine: { webhookEnabled: row.webhookEnabled, active: row.active },
           });
         }
+        if (
+          deps.appTriggers &&
+          (existingNonLegacy.some((sub) => sub.kind === "app") ||
+            nextNonLegacy.some((sub) => sub.kind === "app"))
+        ) {
+          await bestEffort(
+            "reconcile app triggers after routine update",
+            deps.appTriggers.reconcileForOwner(context.actor.spaceId, existing.userId),
+          );
+        }
         return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
       remove: authed.routines.remove.handler(async ({ context, input }) => {
@@ -847,6 +900,17 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
         }
         await deps.prisma.routine.delete({ where: { id: existing.id } });
+        if (
+          deps.appTriggers &&
+          RoutineSubscriptionsSchema.safeParse(existing.subscriptions).data?.some(
+            (sub) => sub.kind === "app",
+          )
+        ) {
+          await bestEffort(
+            "reconcile app triggers after routine delete",
+            deps.appTriggers.reconcileForOwner(context.actor.spaceId, existing.userId),
+          );
+        }
         deps.analytics?.capture(context.actor.userId, { name: "routine_deleted" });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {

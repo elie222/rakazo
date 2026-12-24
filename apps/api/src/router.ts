@@ -14,6 +14,7 @@ import type {
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import type {
+  AppTriggerService,
   CloudAgentConnection,
   CodexLiveCatalog,
   ComputerSignInClient,
@@ -106,6 +107,7 @@ export interface RouterDeps {
   /** Calls bots place to phone numbers; absent where telephony is not configured. */
   phoneCalls?: PhoneCallService;
   meetingCalendar?: MeetingCalendarService;
+  appTriggers?: AppTriggerService;
   meetingAnswers?: ReturnType<typeof createMeetingAnswers>;
   pushTokens: PushTokenStore;
   /** Absent when the deployment cannot update a phone's live status card. */

@@ -52,6 +52,22 @@ export function observedCacheWindowMs(model: Model<Api>) {
   return 300_000;
 }
 
+/** Select 1h Anthropic retention for eligible routines without overriding explicit connection settings. */
+export function effectivePiCacheRetention(
+  model: Pick<Model<Api>, "api" | "compat">,
+  requested: SimpleStreamOptions["cacheRetention"],
+  preferLongAnthropicCache?: boolean,
+): SimpleStreamOptions["cacheRetention"] {
+  if (requested !== undefined) return requested;
+  if (!preferLongAnthropicCache || !usesAnthropicMarkers(model)) return undefined;
+  const compat = model.compat;
+  const longRetention =
+    compat && "supportsLongCacheRetention" in compat
+      ? compat.supportsLongCacheRetention
+      : undefined;
+  return longRetention === false ? undefined : "long";
+}
+
 /** Validate the installed adapter's protocol seam, never infer capabilities from a model name.
  * Retention is a request preference; it cannot promise cache reuse or provider billing behavior.
  * Omitted modes use the audited short default; connection controls override SDK environment defaults.
