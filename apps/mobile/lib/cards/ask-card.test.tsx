@@ -111,10 +111,7 @@ vi.mock("react-native", async () => {
   };
 });
 
-const { account, saveDraft } = vi.hoisted(() => ({
-  account: { me: undefined as { userId: string } | undefined },
-  saveDraft: vi.fn(() => true),
-}));
+const saveDraft = vi.hoisted(() => vi.fn(() => true));
 vi.mock("../native/native", () => ({
   native: { fill: "fill" },
   useResolvedAppearance: () => "light",
@@ -186,10 +183,6 @@ vi.mock("../../components/cards/secret-ask-sheet", async () => {
 
 vi.mock("@rakazo/chat-ui/native", () => ({ ChatMarkdown: () => null }));
 vi.mock("../api/api", () => ({ currentApiBase: () => "https://api.example.test" }));
-vi.mock("../query/query", () => ({ accountRpcQuery: () => ({}) }));
-vi.mock("../query/screen-query", () => ({
-  useScreenQuery: () => ({ data: account.me }),
-}));
 vi.mock("../composer/composer-draft", () => ({
   readComposerDraft: () => ({ text: "", bindings: [] }),
   writeComposerDraft: saveDraft,
@@ -249,17 +242,15 @@ it("keeps an answered question without repeating the user's reply or leaving ans
   expect(container.querySelector("button")).toBeNull();
 });
 
-it("keeps the answers given before the account loads", async () => {
-  account.me = undefined;
+it("saves the step and given answers as the user's draft", async () => {
   const option = (id: string) => ({ id, label: `Option ${id}` });
-  const ask = {
+  await render({
     text: "1. Which city?\n2. Which day?",
     questions: [
       { text: "Which city?", options: [option("a"), option("b")] },
       { text: "Which day?", options: [option("c"), option("d")] },
     ],
-  };
-  await render(ask);
+  });
   for (const label of ["Option b", "Next"])
     await act(async () =>
       [...container.querySelectorAll("button")]
@@ -271,9 +262,6 @@ it("keeps the answers given before the account loads", async () => {
     JSON.stringify({ step: 1, answers: [{ selectedIds: ["b"] }] }),
     [],
   );
-  account.me = { userId: "user-1" };
-  await render(ask);
-  expect(container.textContent).toContain("2 of 2");
 });
 
 it("sends the answers to several questions together", async () => {
