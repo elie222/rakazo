@@ -177,8 +177,8 @@ async function runLoop(
     run: {
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),
-      findFirst: vi.fn(async (args?: { where?: { status?: unknown } }) =>
-        args?.where?.status === "queued"
+      findFirst: vi.fn(async (args?: { where?: { status?: unknown; OR?: unknown } }) =>
+        args?.where?.status === "queued" || Array.isArray(args?.where?.OR)
           ? null
           : { bot: { notifyOnFinish: false }, thread: { groupId: null } },
       ),

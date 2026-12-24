@@ -336,6 +336,7 @@ export const messagingTools: ToolHandlers = {
         instructions: redactSecrets(String(args.instructions ?? "").trim(), ctx.secrets),
         modelProvider: String(args.model_provider ?? "").trim(),
         modelId: String(args.model_id ?? "").trim(),
+        thinkingLevel: String(args.thinking_level ?? "").trim(),
         executionId: call.executionId,
         effectKey: call.effectKey,
       }),

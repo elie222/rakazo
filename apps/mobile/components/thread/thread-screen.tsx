@@ -757,7 +757,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     <ThreadErrorNotice
       error={null}
       summary={visibleRunError.summary}
-      resetAt={visibleRunError.resetAt}
+      resetAt={visibleRunError.kind === "rate" ? undefined : visibleRunError.resetAt}
       onDetails={() => setDetailsOpen(true)}
       action={runErrorAction}
       retry={visibleRetry}

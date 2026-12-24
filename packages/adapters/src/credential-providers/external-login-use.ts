@@ -20,7 +20,7 @@ import type { BotSecretScope } from "../secrets/bot-secrets.js";
 import { findBotSecret, findRunLogin, VaultItemRefusedError } from "../secrets/bot-secrets.js";
 import { openVaultValue } from "../secrets/vault/vault-values.js";
 import type { ProviderStoreDeps } from "./credential-provider-store.js";
-import { connectionKey, loadConnection } from "./credential-provider-store.js";
+import { credentialProviderAuth, loadConnection } from "./credential-provider-store.js";
 import {
   CredentialProviderError,
   callCredentialProvider,
@@ -106,7 +106,7 @@ async function providerFillRefusal(
   const refuse = (result: string, error = PROVIDER_FILL_FAILED) => ({ error, result });
   if (
     !connection ||
-    !connectionKey(connection) ||
+    !credentialProviderAuth(connection) ||
     !credentialProviderOriginsFor(run.userId).includes(connection.origin)
   )
     return refuse("not_connected");
@@ -288,29 +288,39 @@ async function askProvider<T>(
   const before = await refused();
   if (before) return before;
   const connection = await loadConnection(storeDeps(ctx), run.userId, reference.connection);
-  const key = connection && connectionKey(connection);
-  if (!connection || !key) return { error: PROVIDER_FILL_FAILED };
+  const auth = connection && credentialProviderAuth(connection);
+  if (!connection || !auth) return { error: PROVIDER_FILL_FAILED };
   const requestId = randomBytes(16).toString("base64url");
   let answer: T;
   try {
-    const opened = await callCredentialProvider(
-      { connectionId: connection.id, userId: run.userId, origin: connection.origin, key },
-      {
-        method: "POST",
-        path: ask.path,
-        body: JSON.stringify({
-          requestId,
-          userId: run.userId,
-          botId: bot.id,
-          runId: run.id,
-          itemId: reference.item,
-          origin,
-        }),
-        payload: { kind: ask.kind, itemId: reference.item, origin },
-      },
-      { signal: ctx.context.signal },
-    );
-    answer = ask.schema.parse(JSON.parse(opened ?? ""));
+    if (auth.provider) {
+      const result = await auth.provider.read(
+        auth.access,
+        { kind: ask.kind, itemId: reference.item, origin },
+        ctx.context.signal,
+      );
+      answer = ask.schema.parse({ ...result, itemId: reference.item, origin, requestId });
+    } else {
+      const { key } = auth;
+      const opened = await callCredentialProvider(
+        { connectionId: connection.id, userId: run.userId, origin: connection.origin, key },
+        {
+          method: "POST",
+          path: ask.path,
+          body: JSON.stringify({
+            requestId,
+            userId: run.userId,
+            botId: bot.id,
+            runId: run.id,
+            itemId: reference.item,
+            origin,
+          }),
+          payload: { kind: ask.kind, itemId: reference.item, origin },
+        },
+        { signal: ctx.context.signal },
+      );
+      answer = ask.schema.parse(JSON.parse(opened ?? ""));
+    }
   } catch (error) {
     ctx.context.signal.throwIfAborted();
     await event(error instanceof CredentialProviderError ? error.reason : "invalid");

@@ -317,7 +317,7 @@ function FilePreview({
             {state.message}
           </Notice>
         ) : kind === "html" && state.text !== undefined ? (
-          <SandboxedHtmlViewer html={state.text} title={name} onEscape={onClose} />
+          <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
         ) : kind === "pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
         ) : state.text !== undefined && kind === "text" ? (

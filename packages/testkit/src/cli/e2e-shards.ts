@@ -5,7 +5,8 @@ import { capturePnpm } from "./process.js";
 const BROWSER_INTERACTION = /\b(?:goto|click|fill|press|type|waitFor|expect)\s*\(/g;
 const TEST_CASE = /\btest\s*\(/g;
 const MULTI_STEP_HELPER =
-  /\b(?:signup|completeOnboarding|openUserSettings|openEmailSignIn|createBot|sendMessage)\s*\(/g;
+  /\b(?:signup|completeOnboarding|openUserSettings|openEmailSignIn|openBotPanel|createBot|sendMessage|sendComposerMessage|reload|captureScreenshot)\s*\(/g;
+const SUBMIT_ACTION = /press\(\s*["']Enter["']\s*\)/g;
 
 type WeightedSpec = {
   file: string;
@@ -36,9 +37,13 @@ export function parseShard(shard: string): { index: number; total: number } | nu
 export function estimateSpecWeight(source: string): number {
   const tests = source.match(TEST_CASE)?.length ?? 0;
   const helpers = source.match(MULTI_STEP_HELPER)?.length ?? 0;
+  const submits = source.match(SUBMIT_ACTION)?.length ?? 0;
   const interactions = source.match(BROWSER_INTERACTION)?.length ?? 0;
   const lines = source.split("\n").length;
-  return Math.max(1, tests * 12 + helpers * 10 + interactions * 4 + Math.ceil(lines / 40));
+  return Math.max(
+    1,
+    tests * 20 + helpers * 15 + submits * 15 + interactions + Math.ceil(lines / 30),
+  );
 }
 
 /**

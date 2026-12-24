@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { assemblyTiming } from "./assembly-timing.js";
-import { connectRun, isFreshChat, tracksRoutineItemsIn } from "./run-assembly-records.js";
+import {
+  compactedHistoryCursor,
+  connectRun,
+  isContiguousAfterCursor,
+  isFreshChat,
+  tracksRoutineItemsIn,
+} from "./run-assembly-records.js";
 
 type ConnectRunInput = Parameters<typeof connectRun>;
 
@@ -83,4 +89,42 @@ it("only skips recovery reads for a never-started user run on its first lease", 
   expect(fresh({ checkpoint: "resume" })).toBe(false);
   expect(fresh({ status: "waiting_input" })).toBe(false);
   expect(fresh({ trigger: "routine" })).toBe(false);
+});
+
+describe("skipping already-compacted history rows", () => {
+  it("uses the compaction cursor only for normal threads with a valid summary", () => {
+    const compacted = {
+      externalConversationId: null,
+      historyCompactedUpToSeq: 149,
+      historyCompactionSummary: "Earlier summary",
+    };
+    expect(compactedHistoryCursor(compacted, { routine: false, groupTurn: false })).toBe(149);
+    expect(compactedHistoryCursor(compacted, { routine: true, groupTurn: false })).toBeUndefined();
+    expect(compactedHistoryCursor(compacted, { routine: false, groupTurn: true })).toBeUndefined();
+    expect(
+      compactedHistoryCursor(
+        { ...compacted, externalConversationId: "team-chat" },
+        { routine: false, groupTurn: false },
+      ),
+    ).toBeUndefined();
+    expect(
+      compactedHistoryCursor(
+        { ...compacted, historyCompactionSummary: "   " },
+        { routine: false, groupTurn: false },
+      ),
+    ).toBeUndefined();
+    expect(
+      compactedHistoryCursor(
+        { ...compacted, historyCompactedUpToSeq: null },
+        { routine: false, groupTurn: false },
+      ),
+    ).toBeUndefined();
+  });
+
+  it("verifies descending rows are contiguous immediately after the cursor", () => {
+    expect(isContiguousAfterCursor([], 149)).toBe(true);
+    expect(isContiguousAfterCursor([{ seq: 152 }, { seq: 151 }, { seq: 150 }], 149)).toBe(true);
+    expect(isContiguousAfterCursor([{ seq: 152 }, { seq: 151 }], 149)).toBe(false);
+    expect(isContiguousAfterCursor([{ seq: 153 }, { seq: 151 }, { seq: 150 }], 149)).toBe(false);
+  });
 });

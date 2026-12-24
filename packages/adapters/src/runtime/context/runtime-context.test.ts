@@ -481,11 +481,11 @@ describe("runtime context policy", () => {
     expect(text("mail")).toBe(mail);
     expect(text("shell-1")).toContain("[Earlier result shortened after you read it");
   });
-  it.each([65_536, 10_000])(
+  it.each([65_536, 5_000])(
     "retains individual parallel results within a %i budget",
     (contextWindow) => {
       const { request, context } = fixture(0);
-      const bodies = Array.from({ length: 4 }, (_, i) => `${i}: ${"evidence ".repeat(1333)}`);
+      const bodies = Array.from({ length: 4 }, (_, i) => `${i}: ${"evidence ".repeat(600)}`);
       context.messages.push({
         role: "assistant",
         content: bodies.slice(0, 3).map((_, i) => ({
