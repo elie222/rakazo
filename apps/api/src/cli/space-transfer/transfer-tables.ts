@@ -281,6 +281,16 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   meeting_calendar_bookings: {
     space: `"connectionId" IN (SELECT mcc.id FROM meeting_calendar_connections mcc WHERE mcc."spaceId" = ANY($1))`,
   },
+  external_trigger_accounts: {
+    ...bySpace,
+    secrets: [
+      {
+        column: "credentialsCiphertext",
+        recordId: (row) => `app-trigger:${row.spaceId}:${row.userId}`,
+      },
+    ],
+  },
+  external_triggers: bySpace,
 
   // Left behind
   dev_sandboxes: {

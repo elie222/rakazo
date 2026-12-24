@@ -1,5 +1,5 @@
 import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
-import type { MeetingCalendarService, MeetingService } from "@rakazo/adapters";
+import type { AppTriggerService, MeetingCalendarService, MeetingService } from "@rakazo/adapters";
 import {
   clearRunningSpaceBrowsers,
   deleteRetiredMemberComputers,
@@ -28,11 +28,21 @@ export async function afterSpaceDeparture(
     events: ThreadEvents;
     meetings?: Pick<MeetingService, "stopForDepartedMember">;
     meetingCalendar?: Pick<MeetingCalendarService, "disconnectOwner">;
+    appTriggers?: Pick<AppTriggerService, "disconnectTriggersForScope">;
   },
   actor: { spaceId: string; userId: string },
   departure: SpaceDeparture,
   departedUserId = actor.userId,
 ): Promise<void> {
+  const appTriggers =
+    deps.appTriggers &&
+    bestEffort(
+      "disconnect app triggers after Space departure",
+      deps.appTriggers.disconnectTriggersForScope({
+        spaceId: actor.spaceId,
+        userId: departedUserId,
+      }),
+    );
   const calendar =
     deps.meetingCalendar &&
     bestEffort(
@@ -79,5 +89,5 @@ export async function afterSpaceDeparture(
     );
     await deps.events.publishSpaceChange?.(actor.spaceId, "browserSync");
   }
-  await Promise.all([calendar, meetings]);
+  await Promise.all([calendar, meetings, appTriggers]);
 }
