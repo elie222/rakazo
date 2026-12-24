@@ -14193,6 +14193,11 @@ msgstr "Reconectar"
 msgid "Reconnect OAuth"
 msgstr "Reconectar OAuth"
 
+#: apps/mobile/app/(settings)/voice.tsx
+#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+msgid "Reconnect to apply"
+msgstr "Reconecte para aplicar"
+
 #: apps/web/src/App.tsx
 #: packages/i18n/src/computer-usage.ts
 msgid "Reconnecting"
@@ -18522,6 +18527,11 @@ msgstr "Total"
 #: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "Acompanhe contatos, negócios, projetos e listas personalizadas que seus bots mantêm atualizados"
+
+#: apps/mobile/app/(settings)/voice.tsx
+#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+msgid "Transcribe audio"
+msgstr "Transcrever áudio"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Transcribe Live commands on this Mac"
