@@ -55,6 +55,7 @@ export function AdminPage() {
             </ErrorNotice>
           ) : (
             <>
+              <NoDefaultModelNotice />
               {freshness.data ? <ReleaseFreshnessNotice {...freshness.data} /> : null}
               <ServerUpdateSection enabled={me.data?.isAdmin === true} />
               <nav className="space-y-1">
@@ -92,6 +93,23 @@ export function AdminPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+/** Shown while the server has no model of its own and an admin can set one. */
+function NoDefaultModelNotice() {
+  const queries = useSpaceQueries();
+  const settings = useQuery(queries.models.deployment.get.queryOptions());
+  // Counts a model from the environment too, which the settings above leave out.
+  const main = useQuery(queries.models.role.queryOptions({ input: { role: "main" } }));
+  if (!settings.data?.providers.length || main.data?.deploymentPrimary !== null) return null;
+  return (
+    <Notice tone="warning" className="mb-4">
+      <Trans>This server has no default model, so people need their own to chat.</Trans>{" "}
+      <Link className="underline underline-offset-2" to="/admin/defaults">
+        <Trans>Server defaults</Trans>
+      </Link>
+    </Notice>
   );
 }
 
