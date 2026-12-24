@@ -24,7 +24,7 @@ import {
 } from "@rakazo/contracts";
 import { abortableDelay, HIDDEN_PRODUCT_CHANGELOG_IDS } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
-import { chatPreferencesSelect } from "@rakazo/db";
+import { chatPreferencesSelect, organizationPolicyForSpace } from "@rakazo/db";
 import { adminSelect, hasServerAdmin, isVerifiedAdmin, serverAdminSetup } from "../auth/admins.js";
 import { effectiveSandboxProvider } from "../computers/computer-provider-config.js";
 import type { RouterDeps } from "../router.js";
@@ -39,7 +39,7 @@ function hostCredentials(active: boolean, provider: string) {
 
 export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
   const admins = deps.env.adminEmails ?? [];
-  const [user, setup, configured, meetingsEnabled] = await Promise.all([
+  const [user, setup, configured, meetingsEnabled, policy] = await Promise.all([
     deps.prisma.user.findUniqueOrThrow({
       where: { id: actor.userId },
       select: {
@@ -63,6 +63,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     modelSetup(deps, actor),
     hasServerAdmin(deps.prisma, admins),
     deps.meetings?.visible(actor),
+    organizationPolicyForSpace(deps.prisma, actor.spaceId),
   ]);
   const admin = isVerifiedAdmin(admins, user);
   // Where the deployment runs computers once an admin's choice in Settings applies.
@@ -87,6 +88,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     isAdmin: admin,
     serverAdminSetup: deps.billing ? undefined : serverAdminSetup(user, admins, configured),
     needsModel: setup.needsModel,
+    personalModelsEnabled: policy.allowPersonalModels,
     starterCredits: setup.starterCredits,
     classicModelPicker:
       deps.experiments?.running("trial-model-picker") && user.trialModelPicker === "classic",

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { OrganizationList } from "@rakazo/contracts";
 import {
   captureScreenshot,
   chooseOption,
@@ -40,6 +41,21 @@ test("choose and clear an organization model in settings", async ({ page }, test
   await main.getByRole("button", { name: "Team model options" }).click();
   await page.getByRole("menuitem", { name: "Remove" }).click();
   await expect(main.getByTestId("model-role-organization")).toHaveCount(0);
+  const { organizations } = await rpc<OrganizationList>(page, "organizations/list", {});
+  await expect(page.getByRole("button", { name: "Add provider" })).toBeVisible();
+  const allowPersonalModels = (allowed: boolean) =>
+    rpc(page, "organizations/setPolicy", {
+      organizationId: organizations[0]!.id,
+      key: "allowPersonalModels",
+      allowed,
+    });
+  await allowPersonalModels(false);
+  await expect(
+    page.getByText("Your organization doesn't allow personal model connections."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add provider" })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "personal-models-off");
+  await allowPersonalModels(true);
   await openUserSettings(page, "organization");
   await page.getByTestId("organization-settings").getByRole("button", { name: "Models" }).click();
   await expect(page.getByTestId("organization-models")).toContainText("Team model");

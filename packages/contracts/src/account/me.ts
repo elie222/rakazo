@@ -53,6 +53,8 @@ export const MeSchema = z.object({
     .optional(),
   isAdmin: z.boolean().default(false),
   needsModel: z.boolean(),
+  /** Whether the Space's organization allows personal model connections. Absent from older servers. */
+  personalModelsEnabled: z.boolean().optional(),
   classicModelPicker: z.boolean().optional(),
   starterCredits: z.boolean().optional(),
   defaultProvider: z.string().nullable(),
