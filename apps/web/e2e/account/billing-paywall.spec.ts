@@ -157,9 +157,9 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await expect(planSelect).toHaveCSS("height", "48px");
   await expect(planSelect).toContainText("$16 / month");
   await expect(page.getByText("Billed $192 yearly", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Choose plan", exact: true })).toContainText(
-    "Start 7-day free trial",
-  );
+  await expect(
+    page.getByRole("button", { name: "Start 7-day free trial", exact: true }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "billing-paywall-picker");
   await planSelect.click();
   await expect(page.getByRole("option", { name: /Ultra/ })).toContainText("20× AI usage");
@@ -230,7 +230,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     purchase = route.request().postDataJSON().json;
     await route.fulfill({ json: { json: { url: new URL("/app", page.url()).href } } });
   });
-  await page.getByRole("button", { name: "Choose plan", exact: true }).click();
+  await page.getByRole("button", { name: "Start 7-day free trial", exact: true }).click();
   await expect(page.getByText("Chief").first()).toBeVisible();
   const settings = await openUserSettings(page, "billing");
   await expect(
@@ -293,7 +293,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     });
     await route.fulfill({ json: { json: { ok: true } } });
   });
-  await page.getByRole("button", { name: "Choose plan", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByText("Chief").first()).toBeVisible();
 
   status = billingStatus({

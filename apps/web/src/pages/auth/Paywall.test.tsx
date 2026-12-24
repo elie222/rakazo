@@ -101,6 +101,15 @@ async function renderPaywall(status: Record<string, unknown>) {
         await flush();
       });
     },
+    clickText: async (text: string) => {
+      await act(async () => {
+        const button = Array.from(container.querySelectorAll("button")).find(
+          (candidate) => candidate.textContent?.trim() === text,
+        );
+        (button as HTMLElement).click();
+        await flush();
+      });
+    },
     cleanup: () => {
       act(() => root.unmount());
       container.remove();
@@ -111,13 +120,13 @@ async function renderPaywall(status: Record<string, unknown>) {
 it.each([
   {
     name: "unified plan",
-    label: "Choose plan",
+    label: "Subscribe",
     status: { byokFreeUntil: null },
     call: pinned.selectFunding,
   },
   {
     name: "unified plan with a free period",
-    label: "Choose plan",
+    label: "Subscribe",
     status: { byokFreeUntil: "2030-01-15T12:00:00.000Z" },
     call: pinned.checkout,
   },
@@ -132,7 +141,7 @@ it.each([
     trialDays: 7,
     ...variant.status,
   });
-  await page.click(`button[aria-label="${variant.label}"]`);
+  await page.clickText(variant.label);
   expect(variant.call).toHaveBeenCalledWith(expect.objectContaining({ client: "desktop" }));
   expect(variant.call).toHaveBeenCalledTimes(1);
   expect(Object.values(selected).every((call) => call.mock.calls.length === 0)).toBe(true);

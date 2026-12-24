@@ -92,7 +92,11 @@ const status = {
 const assign = vi.fn();
 
 function buttonByLabel(container: HTMLElement, label: string) {
-  const found = container.querySelector(`button[aria-label="${label}"]`);
+  const found =
+    container.querySelector(`button[aria-label="${label}"]`) ??
+    Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === label,
+    );
   expect(found, `button ${label}`).toBeDefined();
   return found as HTMLButtonElement;
 }
@@ -130,7 +134,7 @@ afterEach(() => {
 it("re-enables the plan choice after the payment page opens outside", async () => {
   billing.checkout.mockResolvedValue({ url: "https://checkout.example/plan" });
   const { container, root } = await renderChoice();
-  const choice = buttonByLabel(container, "Choose plan");
+  const choice = buttonByLabel(container, "Subscribe");
   expect(choice.disabled).toBe(false);
 
   // The desktop shell cancels the navigation and opens the system browser, so the
@@ -138,7 +142,7 @@ it("re-enables the plan choice after the payment page opens outside", async () =
   await settle(() => choice.click());
 
   expect(assign).toHaveBeenCalledWith("https://checkout.example/plan");
-  expect(buttonByLabel(container, "Choose plan").disabled).toBe(false);
+  expect(buttonByLabel(container, "Subscribe").disabled).toBe(false);
   expect(accountMenuDisabled.at(-1)).toBe(false);
   act(() => root.unmount());
   container.remove();
@@ -187,7 +191,7 @@ it.each([true, false])(
     billing.selectFunding.mockRejectedValueOnce(new ORPCError("CONFLICT"));
     billing.refresh.mockResolvedValueOnce({ access });
     const { container, root } = await renderChoice({ ...status, byokFreeUntil: null });
-    await settle(() => buttonByLabel(container, "Choose plan").click());
+    await settle(() => buttonByLabel(container, "Subscribe").click());
     if (access) expect(assign).toHaveBeenCalledWith("/onboarding");
     else {
       expect(assign).not.toHaveBeenCalled();
@@ -242,13 +246,13 @@ it("disables billing actions while opening the portal and re-enables them on fai
 
   await settle(() => manage?.click());
   expect(manage?.disabled).toBe(true);
-  expect(buttonByLabel(container, "Choose plan").disabled).toBe(true);
+  expect(buttonByLabel(container, "Subscribe").disabled).toBe(true);
 
   await settle(() => portal.reject(new Error("Portal unavailable")));
   expect(toast.error).toHaveBeenCalledWith("Could not open billing");
   expect(assign).not.toHaveBeenCalled();
   expect(manage?.disabled).toBe(false);
-  expect(buttonByLabel(container, "Choose plan").disabled).toBe(false);
+  expect(buttonByLabel(container, "Subscribe").disabled).toBe(false);
 
   act(() => root.unmount());
   container.remove();

@@ -384,7 +384,6 @@ export function CreditChoice({
             <Button
               className="w-full"
               disabled={pending || !status.canManage}
-              aria-label={t`Choose plan`}
               onClick={() => void startPlan(tier)}
             >
               {ctaLabel}

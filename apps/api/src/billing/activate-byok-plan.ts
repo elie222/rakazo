@@ -27,6 +27,9 @@ export async function activateByokPlan(
   const trial =
     live.status === "trialing" && !live.creditAmountCents && managedModelsAvailable !== false;
   const started = subscriptionStarted(previous, live);
+  if (live.status === "active" && !live.creditAmountCents && managedModelsAvailable !== false) {
+    await ensureUnifiedPlanAllowance(prisma, organizationId);
+  }
   if (!started && !trial) return;
   // A repeated sync can repair an interrupted activation or an old checkout that
   // cleared funding. Leave a later credit purchase or pending checkout alone.
@@ -38,9 +41,6 @@ export async function activateByokPlan(
     },
     data: { mode: "byok", pendingCreditCheckout: false },
   });
-  if (live.status === "active" && !live.creditAmountCents && managedModelsAvailable !== false) {
-    await ensureUnifiedPlanAllowance(prisma, organizationId);
-  }
   if (!trial) return;
   // Avoid locking the wallet again on subsequent webhooks. The grant itself
   // serializes concurrent attempts and checks the current trial under lock.
