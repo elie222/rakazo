@@ -13,6 +13,7 @@ import {
   loadMessageAuthor,
   loadMessageAuthors,
   partialReplyClientNonce,
+  safeIsSpaceOwner,
   spaceIsShared,
   storedMessageBlocks,
 } from "@rakazo/db";
@@ -397,7 +398,14 @@ export async function retainRunConversation(
     warnMemoryAccountRefused("retain", result.error);
     // Recording a refusal must never turn it into an automatic provider retry. A concurrent
     // clear can already have deleted the message this record belongs to.
-    if (configured.retry && target) {
+    if (
+      configured.retry &&
+      target &&
+      bot.userId === run.userId &&
+      (configured.retry.accountOwner
+        ? configured.retry.accountOwner === run.userId
+        : await bestEffort("memory refusal owner", safeIsSpaceOwner(deps.prisma, run)))
+    ) {
       const saved = await bestEffort(
         "record refused memory turn",
         deps.prisma.refusedMemoryTurn.createMany({

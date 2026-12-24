@@ -3,6 +3,7 @@ import { conversationDelivery } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { requireSpaceOwner, safeIsSpaceOwner } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 
 type Deps = Pick<RouterDeps, "prisma" | "jobs" | "events" | "memoryProviders">;
@@ -47,7 +48,8 @@ async function batch(deps: Deps, actor: Actor, scope: SettingsScope) {
 
 export async function missedMemoryTurns(deps: Deps, actor: Actor, scope: SettingsScope) {
   if (!(await safeIsSpaceOwner(deps.prisma, actor))) return;
-  const ready = await batch(deps, actor, scope);
+  // An unreadable key must not hide the settings needed to replace it.
+  const ready = await bestEffort("read missed memory turns", batch(deps, actor, scope));
   if (ready) return { count: ready.turns.length, token: ready.token };
 }
 
@@ -92,6 +94,9 @@ export async function resendMissedTurns(
     for (const delivery of deliveries) await delivery.enqueue(tx);
   });
   for (const delivery of deliveries) delivery.start();
-  await deps.events.publishSpaceChange?.(actor.spaceId, "memory");
+  await bestEffort(
+    "memory resend signal",
+    deps.events.publishSpaceChange?.(actor.spaceId, "memory"),
+  );
   return { ok: true as const };
 }

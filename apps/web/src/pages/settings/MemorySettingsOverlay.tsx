@@ -395,7 +395,7 @@ export function MemoryProviderSettings({
       {resend ? (
         <ConfirmDialog
           title={t`Resend missed turns?`}
-          description={t`Send these messages and replies to the current connection, even if its key changed. Missed turns in this Space: ${resend.count}.`}
+          description={t`Send this batch of ${resend.count} from this Space to the current connection, even if its key changed. It may include group messages and replies.`}
           busy={busy}
           variant="default"
           onCancel={() => setResend(undefined)}

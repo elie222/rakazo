@@ -110,8 +110,9 @@ describe.skipIf(!enabled)("missed memory delivery (PostgreSQL)", () => {
         await vi.waitFor(() => expect(jobs.cancel).toHaveBeenCalledTimes(2));
         expect(retainConversation).toHaveBeenCalledTimes(2);
         // A second refusal needs fresh consent and disappears with the chat.
-        expect((await preview())?.token).not.toBe(second!.token);
-        expect(await preview()).toBeDefined();
+        const refusedAgain = await preview();
+        expect(refusedAgain).toBeDefined();
+        expect(refusedAgain?.token).not.toBe(second!.token);
         await prisma.message.delete({ where: { id: source.id } });
         expect(await preview()).toBeUndefined();
       });
