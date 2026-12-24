@@ -570,8 +570,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
 
   const [finding, setFinding] = useState(false);
   const openFind = useCallback(() => setFinding(true), []);
+  const closeFind = useCallback(() => setFinding(false), []);
   // The bar covers the message box, so a reply started from a message gives the box back.
-  useEffect(() => setFinding(false), [threadKey, replyTarget?.id, replyQuotes.length]);
+  useEffect(closeFind, [threadKey, replyTarget?.id, replyQuotes.length]);
 
   const headerOptions = useThreadHeader({
     threadId: shownThreadId,
@@ -863,7 +864,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
                   groupId={groupId}
                   focused={focused}
                   onJump={jump}
-                  onClose={() => setFinding(false)}
+                  onClose={closeFind}
                 />
               ) : undefined
             }
@@ -902,6 +903,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               allowSideChat={Boolean(sideChats.start)}
               onSlashAction={composer.runSlashAction}
               onEmptied={composer.composerEmptied}
+              onTextAdded={closeFind}
               model={composerModel}
             />
           </ThreadComposerDock>
