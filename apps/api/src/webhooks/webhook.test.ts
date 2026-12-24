@@ -15,7 +15,6 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { infisicalFake } from "../../../../packages/adapters/src/secrets/secret-store-fake.js";
 import { readBoundedBody } from "../http/http-body.js";
-import { trackInFlightRequests } from "../http/in-flight-requests.js";
 import { githubRoutineEvent } from "./github-webhook.js";
 import type { WebhookDeps } from "./webhook.js";
 import {
@@ -662,7 +661,7 @@ describe("inbound webhook HTTP route", () => {
     expect((await deliver(described, false)).started).toHaveBeenCalledOnce();
   });
 
-  it("starts and answers for a plain routine while another's check is still running", async () => {
+  it("starts a plain routine without waiting for another's check", async () => {
     const described = {
       ...WEBHOOK_ROUTINE,
       id: "described",
@@ -672,33 +671,21 @@ describe("inbound webhook HTTP route", () => {
     const deps = createDeps({ routines: [WEBHOOK_ROUTINE, described] });
     const answer = deferred<boolean>();
     const fits = vi.fn(() => answer.promise);
-    const inFlight = trackInFlightRequests();
-    const app = new Hono();
-    app.use("*", inFlight.middleware);
-    mountWebhookHttpRoutes(app, { ...deps, eventJudge: { fits }, trackWork: inFlight.track });
-    // A stop that begins while the request still runs waits for what it leaves behind.
-    const request = app.request("/api/v1/bots/bot-1/webhook", {
+    const request = mount({ ...deps, eventJudge: { fits } }).request("/api/v1/bots/bot-1/webhook", {
       method: "POST",
       headers: { authorization: `Bearer ${SECRET}`, "idempotency-key": "delivery-1" },
       body: "My order never came",
     });
-    let stopped = false;
-    const stopping = inFlight.settled().then(() => (stopped = true));
-    const response = await request;
-    expect(response.status).toBe(200);
+    await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
     expect(deps.sendUserMessage).toHaveBeenCalledOnce();
     expect(deps.sendUserMessage.mock.calls[0]?.[0].prompt).not.toContain("Complaints");
 
-    await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
-    expect(stopped).toBe(false);
     answer.resolve(true);
-    await stopping;
+    expect((await request).status).toBe(200);
     expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
-    const [plain, checked] = deps.sendUserMessage.mock.calls.map(([sent]) => sent);
+    const checked = deps.sendUserMessage.mock.calls[1]?.[0];
     expect(checked.prompt).toContain('Run routine "Complaints"');
     expect(checked.prompt).not.toContain(`Run routine "${WEBHOOK_ROUTINE.name}"`);
-    // Its own key, so a resend can still start one when only the other started before.
-    expect(checked.clientNonce).not.toBe(plain.clientNonce);
   });
 
   it("answers the sender within 5 seconds when the check does not", async () => {

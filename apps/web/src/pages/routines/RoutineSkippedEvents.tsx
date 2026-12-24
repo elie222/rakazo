@@ -3,6 +3,7 @@ import type { RoutineRunCursor } from "@rakazo/contracts";
 import { formatHistoryTime } from "@rakazo/core";
 import { Button, Disclosure, SectionHeading } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { Notice } from "../../components/Notice";
 import { useSpaceQueries } from "../../lib/query/query";
 
 /** Events that did not fit the routine's description, so their owner can catch a wrong skip. */
@@ -19,12 +20,26 @@ export function RoutineSkippedEvents({ routineId }: { routineId: string }) {
     }),
   );
   const events = skipped.data?.pages.flatMap((page) => page.events) ?? [];
-  if (!events.length) return null;
+  if (!events.length && !skipped.isError) return null;
   return (
     <section data-testid="routine-skipped-events" className="mt-10 text-muted-foreground">
       <SectionHeading>
         <Trans>Skipped events</Trans>
       </SectionHeading>
+      {skipped.isError ? (
+        <Notice tone="error" className="mt-2">
+          <Trans>Could not load skipped events</Trans>{" "}
+          {!skipped.isFetchNextPageError ? (
+            <Button
+              variant="text"
+              disabled={skipped.isFetching}
+              onClick={() => void skipped.refetch({ cancelRefetch: false })}
+            >
+              <Trans>Try again</Trans>
+            </Button>
+          ) : null}
+        </Notice>
+      ) : null}
       <ul className="mt-2 divide-y divide-border">
         {events.map((event) => (
           <li key={event.id} className="py-2 text-body-sm">

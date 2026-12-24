@@ -68,6 +68,9 @@ export function useSkippedEvents(routineId: string) {
   useSpaceChanges("runs", refetch, useIsFocused() && Boolean(routineId));
   return {
     events: query.data?.pages.flatMap((page) => page.events) ?? [],
+    // An older server has no such read and answers 404.
+    failed: query.isError && (query.error as { status?: number }).status !== 404,
+    retry: () => void refetch(),
     hasOlder: query.hasNextPage,
     loadingOlder: query.isFetchingNextPage,
     loadOlder: () => void query.fetchNextPage(),

@@ -9,7 +9,6 @@ import type { Actor } from "@rakazo/contracts";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
 import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
@@ -137,7 +136,16 @@ export function mountWebhookHttpRoutes(
       source: "webhook" as const,
       ownerChat: true,
     };
-    const startFitting = async () => {
+    // Routines without a description start before the others' check. The sender hears back after
+    // both, so a failed check or start is an error it can retry.
+    const start = async () => {
+      const started = plain.length
+        ? await deliverWebhookEvent(deps, target, {
+            ...delivery,
+            routines: plain.slice(0, INBOUND_ROUTINE_MAX),
+            idempotencyKey,
+          })
+        : undefined;
       const fitting = await routinesFittingEvent(
         deps,
         inboundOwner(target),
@@ -149,27 +157,12 @@ export function mountWebhookHttpRoutes(
         },
         INBOUND_ROUTINE_MAX,
       );
-      return fitting.routines.length
-        ? deliverWebhookEvent(deps, target, { ...delivery, ...fitting })
-        : { ok: true as const, ignored: true as const };
+      const checked = fitting.routines.length
+        ? await deliverWebhookEvent(deps, target, { ...delivery, ...fitting })
+        : undefined;
+      return started ?? checked ?? { ok: true as const, ignored: true as const };
     };
-    if (!plain.length) return webhookDeliveryResponse(c, startFitting());
-
-    const response = await webhookDeliveryResponse(
-      c,
-      deliverWebhookEvent(deps, target, {
-        ...delivery,
-        routines: plain.slice(0, INBOUND_ROUTINE_MAX),
-        idempotencyKey,
-      }),
-    );
-    // Routines without a description already started: a sender kept waiting for the others' check
-    // could send the event again and start them twice.
-    if (response.ok && described.length) {
-      const work = bestEffort("start described routines", startFitting());
-      deps.trackWork?.(work);
-    }
-    return response;
+    return webhookDeliveryResponse(c, start());
   });
 
   mountGithubWebhookRoute(app, deps, secretCache);

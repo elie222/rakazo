@@ -5,6 +5,7 @@ import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSkippedEvents } from "../../lib/routines/routine-runs";
 import { NativeActionButton } from "../native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
+import { LoadFailure } from "../ui/load-failure";
 
 const PREVIEW_CHARS = 120;
 
@@ -14,7 +15,16 @@ export function RoutineSkippedEvents({ routineId }: { routineId: string }) {
   const dateLocale = useDateLocale();
   const skipped = useSkippedEvents(routineId);
   const [openId, setOpenId] = useState<string | null>(null);
-  if (!skipped.events.length) return null;
+  if (!skipped.events.length) {
+    if (!skipped.failed) return null;
+    return (
+      <LoadFailure
+        message={t`Could not load skipped events`}
+        actionLabel={t`Try again`}
+        onRetry={skipped.retry}
+      />
+    );
+  }
   return (
     <>
       <SettingsGroup label={t`Skipped events`}>
@@ -33,6 +43,9 @@ export function RoutineSkippedEvents({ routineId }: { routineId: string }) {
             />
           );
         })}
+        {skipped.failed ? (
+          <SettingsRow key="failed" title={t`Could not load skipped events`} dimmed />
+        ) : null}
       </SettingsGroup>
       {skipped.hasOlder ? (
         <NativeActionButton
