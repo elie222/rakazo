@@ -208,10 +208,12 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
   it("adds a ready memory once to tool output without changing signed history or steering a turn", async () => {
     const { contexts, rejected } = bindingProvider(4);
     const input = request();
+    input.executeTool = async () => ({ code: 1 });
     let batches = 0;
     const close = vi.fn();
     input.liveMemory = {
-      afterTools: () => {
+      afterTools: (tools) => {
+        expect(tools).toEqual([{ name: "fetch_logs", failed: true }]);
         batches++;
       },
       take: () => (batches === 2 ? "fixture-memory" : undefined),

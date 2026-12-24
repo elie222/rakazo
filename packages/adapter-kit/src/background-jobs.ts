@@ -42,8 +42,8 @@ export interface BackgroundJobPayloads {
   /** Wake the thread once the media holder finishes writing the final transcript. */
   "phone_call.wake": { callId: string; threadId: string };
   "history.compact": { threadId: string; userId?: string };
-  /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.clear-check": z.infer<typeof memoryCheck>;
+  /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": z.infer<typeof memoryPurge>;
   /**
    * `messageIds`: what the person sent while the run worked, which the run also answered.

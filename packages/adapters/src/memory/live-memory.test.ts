@@ -5,7 +5,7 @@ import { HindsightMemoryProvider } from "../providers/memory/hindsight/hindsight
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { liveMemory } from "./live-memory.js";
 
-function fixture() {
+function fixture(userId = "owner") {
   const calls: { url: string; method?: string; body?: object }[] = [];
   const opening = deferred<void>();
   const pending = deferred<Response>();
@@ -42,11 +42,12 @@ function fixture() {
   const ctx = {
     run: {
       spaceId: "space",
-      userId: "owner",
+      userId,
       botId: "bot",
       trigger: "user",
       sourceMessageId: "message",
     },
+    bot: { userId: "owner" },
     context: { spaceId: "space" },
     source: {},
     thread: { id: "chat", botId: "bot", historyCompactionGeneration: 0 },
@@ -78,6 +79,19 @@ function fixture() {
 }
 
 describe("live memory", () => {
+  it("skips a shared bot's direct chat with someone other than its owner", () => {
+    expect(fixture("member").check).toBeUndefined();
+  });
+
+  it("retires the backup without a delete when the opening is refused", async () => {
+    const { step, opening, pending, cleaned, calls } = fixture();
+    step();
+    await opening;
+    pending.resolve(new Response(null, { status: 403 }));
+    await cleaned;
+    expect(calls).toHaveLength(1);
+  });
+
   it("keeps a slow check off the tool path and delivers one redacted note with a durable delete", async () => {
     const { calls, step, check, jobs, opening, pending, cleaned, resolve } = fixture();
     step();

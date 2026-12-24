@@ -68,8 +68,9 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   document text storage for extraction. If the endpoint returns 404 or 405, Rakazo falls back to
   per-turn saves.
 
-  **Live thoughts** is a separate opt-in under **Recall automatically**. In direct chats the
-  built-in runtime can ask the bot's own bank for one reminder while it works. It sends a
+  **Live thoughts** is a separate opt-in under **Recall automatically** on cloud or self-hosted
+  servers with Sessions and Thoughts. In the bot owner's direct chat the built-in runtime can
+  ask the bot's own bank for one reminder while it works. It sends a
   redacted excerpt of the request and up to eight tool names and outcomes from the first
   batch, never arguments or results. The temporary session does not extract memories. Rakazo
   requests deletion after the check or cancellation, with a backup for interrupted writes.

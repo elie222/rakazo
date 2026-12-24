@@ -464,6 +464,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
       ownBank(context.spaceId, botId),
       `check-${id}`,
       context.signal,
+      "check",
     );
     return result.ok ? { ok: true, value: undefined } : result;
   }

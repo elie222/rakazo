@@ -6,6 +6,7 @@ import { bestEffort } from "@rakazo/logging";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { messageBlocksText } from "../runs/assembly/run-replies.prompt.js";
 import { formatRecalledMemory } from "../runtime/context/history-compaction.prompt.js";
+import { warnMemoryAccountRefused } from "./memory-failures.js";
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
 
 type Check = BackgroundJobPayloads["memory.clear-check"];
@@ -23,6 +24,7 @@ export async function clearWorkCheck(resolver: MemoryProviderResolver, payload: 
     traceId: id,
     signal: deadlineSignal(10_000),
   });
+  if (!result.ok && result.accountRefused) return warnMemoryAccountRefused("recall", result.error);
   if (!result.ok) throw new Error(result.error);
 }
 
@@ -40,6 +42,7 @@ export function liveMemory(
     !provider.clearWorkCheck ||
     !connectionIdentity ||
     run.trigger !== "user" ||
+    userId !== ctx.bot.userId ||
     thread.groupId ||
     thread.botId !== botId ||
     ctx.privateMemberUserId ||
@@ -91,15 +94,16 @@ export function liveMemory(
           redactSecrets(messageBlocksText(source), secrets).trim(),
           2000,
         );
-        if (!request) return;
+        if (!request || !(await current()) || signal.aborted) return;
         // A crash or an ambiguous write must leave a durable delete, without copying chat data.
         await deps.jobs.enqueue({
           name: "memory.clear-check",
           payload,
           replaceKey,
+          maxAttempts: 12,
           availableAt: new Date(Date.now() + 60_000),
         });
-        if (signal.aborted || !(await current()) || signal.aborted) return;
+        if (signal.aborted) return deps.jobs.cancel(replaceKey);
         input = {
           request,
           tools: tools.slice(0, 8).map(({ name, failed }) => ({
@@ -109,7 +113,13 @@ export function liveMemory(
         };
       }
       const result = await checkWork(id, botId, input, { ...ctx.context, signal });
-      if (!result.ok || signal.aborted) return;
+      if (!result.ok || !result.value) {
+        if (!result.ok && result.accountRefused) warnMemoryAccountRefused("recall", result.error);
+        // An unsupported or refused opening created nothing. An ambiguous write still needs cleanup.
+        if (!opened && (result.ok || result.accountRefused)) await deps.jobs.cancel(replaceKey);
+        return;
+      }
+      if (signal.aborted) return;
       opened = true;
       if (result.value.note?.trim()) {
         if ((await current()) && !signal.aborted) note = result.value.note;

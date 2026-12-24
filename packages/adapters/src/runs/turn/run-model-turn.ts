@@ -481,9 +481,10 @@ function modelTurnRequest(
           },
         }
       : {}),
-    liveMemory: turn.thread.threadContext.includeSemanticRecall
-      ? liveMemory(ctx, currentTurnMessage)
-      : undefined,
+    liveMemory:
+      !turnCheckpoint && turn.thread.threadContext.includeSemanticRecall
+        ? liveMemory(ctx, currentTurnMessage)
+        : undefined,
     onToolCompleted: (completion) => {
       if (effects.restoredPending?.executionId === completion.executionId)
         effects.restoredPending = undefined;

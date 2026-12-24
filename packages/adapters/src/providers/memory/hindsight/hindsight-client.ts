@@ -111,7 +111,7 @@ export async function checkHindsightWork(
   id: string,
   input: MemoryCheckInput | undefined,
   signal: AbortSignal,
-): Promise<HindsightResponse<{ note?: string; checking: boolean }>> {
+): Promise<HindsightResponse<{ note?: string; checking: boolean } | null>> {
   const body = input
     ? {
         session: { thoughts: true, document: false, index_tool_output: false },
@@ -140,8 +140,11 @@ export async function checkHindsightWork(
   const result = await hindsightRequest(config, sessionPath(bank, `check-${id}`), body, {
     signal,
     readJson: true,
+    reportStatus: true,
+    timeoutMs: HINDSIGHT_WRITE_TIMEOUT_MS,
   });
-  if (!result.ok) return result;
+  if (!result.ok)
+    return result.status === 404 || result.status === 405 ? { ok: true, value: null } : result;
   const data = result.value as { thoughts?: unknown; checking?: unknown } | null;
   if (!Array.isArray(data?.thoughts) || typeof data.checking !== "boolean")
     return { ok: false, error: INVALID };
@@ -174,6 +177,7 @@ export async function deleteHindsightSession(
   bank: string,
   session: string,
   signal: AbortSignal,
+  kind: "conversation" | "check" = "conversation",
 ): Promise<HindsightResponse<boolean>> {
   const result = await hindsightRequest(config, sessionPath(bank, session), undefined, {
     method: "DELETE",
@@ -182,7 +186,9 @@ export async function deleteHindsightSession(
     allowNotFound: true,
     reportStatus: true,
   });
-  if (!result.ok && result.status === 405) return { ok: true, value: false };
+  // Conversation purges also run on legacy servers that never supported Sessions.
+  if (!result.ok && result.status === 405 && kind === "conversation")
+    return { ok: true, value: false };
   return result.ok ? { ok: true, value: result.value !== null } : result;
 }
 
