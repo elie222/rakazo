@@ -13879,8 +13879,10 @@ msgstr "Input protetto"
 msgid "Protected sign-in is unavailable."
 msgstr "L'accesso protetto non è disponibile."
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "Protocollo"
 
