@@ -581,7 +581,7 @@ export async function resolveRunCapabilities(
     (origin?.sourceMessage ?? sourceMessage)?.role === "user",
     nonOwnerChatRun,
   );
-  // compat-shim(after v0.40.0): old hang-up runs carry the call they close in their own nonce.
+  // compat-shim(after v0.41.0): old hang-up runs carry the call they close in their own nonce.
   const callEndRun = run.trigger === "call_end";
   const callClientNonceForRun = callEndRun ? run.clientNonce : sourceClientNonce;
   const voiceCall = callEndRun || isCallClientNonce(sourceClientNonce);

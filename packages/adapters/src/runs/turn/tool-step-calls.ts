@@ -140,7 +140,7 @@ export function runReplaysToolHistory(
   if (source.nonOwnerChat) return false;
   switch (trigger) {
     case "user":
-    // compat-shim(after v0.40.0): "call_end".
+    // compat-shim(after v0.41.0): "call_end".
     case "call_end":
       return true;
     case "follow_up":
