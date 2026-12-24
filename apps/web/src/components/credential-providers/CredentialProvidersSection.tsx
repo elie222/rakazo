@@ -23,7 +23,7 @@ import {
   OptionSelect,
   SectionHeading,
 } from "@rakazo/ui-web";
-import { Check, Copy, MoreHorizontal, Plus } from "lucide-react";
+import { Check, Copy, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
@@ -107,9 +107,9 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
 
   const name = disconnecting?.label ?? "";
   return (
-    <section data-testid="credential-providers" className="space-y-2 pt-2">
-      <div className="flex items-center justify-between gap-2">
-        <SectionHeading variant="label">
+    <section data-testid="credential-providers" className="space-y-3 border-t border-border pt-6">
+      <div className="flex items-center justify-between gap-3">
+        <SectionHeading variant="heading">
           <Trans>Credential providers</Trans>
         </SectionHeading>
         {(status.origins.length > 0 || status.tokenProviders?.length) &&
@@ -117,10 +117,8 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
         !adding ? (
           <Button
             type="button"
-            variant="ghost"
-            size="xs"
+            variant="secondary"
             data-testid="credential-provider-add"
-            className="text-muted-foreground"
             disabled={busy}
             onClick={() => {
               action.reset();
@@ -128,7 +126,7 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
               setAdding(true);
             }}
           >
-            <Plus />
+            <Plus data-icon="inline-start" />
             <Trans>Connect</Trans>
           </Button>
         ) : null}
@@ -173,7 +171,7 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
           title={t`Disconnect ${name}?`}
           description={
             disconnecting.tokenAuth
-              ? t`Its logins stop filling. Revoke the token with your provider, too.`
+              ? t`Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager.`
               : t`Its logins stop filling. Also run your provider's unpair command.`
           }
           busy={busy}
@@ -240,7 +238,8 @@ function ConnectForm({
       {tokenAuth ? (
         <p className="text-body-sm text-muted-foreground">
           <Trans>
-            Use a read-only token for one vault. Your bots can use every website login in it.
+            Paste a read-only token scoped to a single vault. Bots can sign in with any login in
+            that vault.
           </Trans>
         </p>
       ) : null}
@@ -326,12 +325,15 @@ function ConnectionCard({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label={t`Refresh`}
+            title={t`Refresh`}
             data-testid="credential-provider-refresh"
             disabled={busy}
             onClick={onRefresh}
           >
-            <Trans>Refresh items</Trans>
+            <RefreshCw />
           </Button>
         ) : null}
         <DropdownMenu>

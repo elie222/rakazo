@@ -119,7 +119,7 @@ export function ConnectionSheet({
     Alert.alert(
       t`Disconnect ${ph({ name: connection.label })}?`,
       connection.tokenAuth
-        ? t`Its logins stop filling. Revoke the token with your provider, too.`
+        ? t`Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager.`
         : t`Its logins stop filling. Also run your provider's unpair command.`,
       [
         { text: t`Cancel`, style: "cancel" },
@@ -269,7 +269,7 @@ export function ConnectSheet({
       <SettingsGroup
         footer={
           tokenAuth
-            ? t`Use a read-only token for one vault. Your bots can use every website login in it.`
+            ? t`Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault.`
             : undefined
         }
       >
