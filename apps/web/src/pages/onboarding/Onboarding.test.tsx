@@ -33,6 +33,7 @@ vi.mock("../../lib/query/rpc", () => {
     }),
     models: {
       connect: vi.fn(),
+      beginOAuth: vi.fn(() => new Promise(() => {})),
       list: vi.fn(async () => [
         {
           provider: "openai-compatible",
@@ -480,4 +481,38 @@ it("cleans up the account session before the browser globals are torn down", asy
     vi.stubGlobal("window", browserWindow);
   }
   expect(removeListener).toHaveBeenCalledWith("storage", expect.any(Function));
+});
+
+it("starts a subscription sign-in from its own choice", async () => {
+  vi.mocked(rpc.models.list).mockResolvedValueOnce([
+    {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      id: "claude-haiku-5-5",
+      label: "Claude Haiku 5.5",
+      billing: "",
+      signIn: "auth-url",
+      oauthLabel: "Sign in with Claude",
+      recommended: true,
+    },
+  ] as never);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = mountRoot(host);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  const signIn = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Sign in with Claude",
+  )!;
+  await act(async () => signIn.click());
+  expect(rpc.models.beginOAuth).toHaveBeenCalledTimes(1);
 });

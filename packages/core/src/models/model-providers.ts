@@ -156,6 +156,28 @@ export function pickCatalogModelId(
 }
 
 /**
+ * A provider's short list to start from: its own recommended model, then the popular providers'
+ * recommended models it also carries, as an aggregator does under a vendor path.
+ */
+export function recommendedModelIds(
+  catalog: readonly { provider: string; id: string; recommended?: boolean }[],
+  provider: string,
+): string[] {
+  const own = catalog.filter((entry) => entry.provider === provider);
+  const token = (id: string) => modelToken(id.split("/").at(-1) ?? id);
+  const picks = POPULAR_MODEL_PROVIDER_IDS.flatMap((popular) =>
+    catalog.filter((entry) => entry.provider === popular && entry.recommended),
+  );
+  const carried = picks.flatMap((pick) => {
+    const match = own.find((entry) => token(entry.id) === token(pick.id));
+    return match ? [match] : [];
+  });
+  return [
+    ...new Set([...own.filter((entry) => entry.recommended), ...carried].map((entry) => entry.id)),
+  ];
+}
+
+/**
  * Display forms the DeepSeek API rejects. The selectable id stays the API model
  * id (`deepseek-flash`, `deepseek-v4-pro`); the catalog label can stay human-readable.
  */
