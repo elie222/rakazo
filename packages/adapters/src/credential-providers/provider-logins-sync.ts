@@ -36,7 +36,7 @@ import type {
   StoredConnection,
 } from "./credential-provider-store.js";
 import {
-  connectionKey,
+  credentialProviderAuth,
   listConnections,
   loadCatalog,
   loadMirrorMark,
@@ -133,24 +133,36 @@ async function readCatalog(
   // Another process read it while this one waited for the lease.
   const saved = await loadCatalog(deps, scope.userId, connection);
   if (saved?.syncedAt && Date.parse(saved.syncedAt) >= started) return saved;
-  const key = connectionKey(connection);
-  if (!key) throw new CredentialProviderError("not_allowed");
+  const auth = credentialProviderAuth(connection);
+  if (!auth) throw new CredentialProviderError("not_allowed");
   let listed: ReturnType<typeof parseProviderCatalog>;
   try {
-    const opened = await callCredentialProvider(
-      { connectionId: connection.id, userId: scope.userId, origin: connection.origin, key },
-      { method: "GET", path: "/v1/catalog", payload: { kind: "catalog", itemId: "", origin: "" } },
-      { signal: lease.signal },
-    );
-    listed = parseProviderCatalog(opened);
+    if (auth.provider) {
+      const items = await auth.provider.catalog(auth.access, saved?.items ?? [], lease.signal);
+      listed = { items, saves: false };
+    } else {
+      const { key } = auth;
+      const opened = await callCredentialProvider(
+        { connectionId: connection.id, userId: scope.userId, origin: connection.origin, key },
+        {
+          method: "GET",
+          path: "/v1/catalog",
+          payload: { kind: "catalog", itemId: "", origin: "" },
+        },
+        { signal: lease.signal },
+      );
+      listed = parseProviderCatalog(opened);
+    }
   } catch (error) {
     // Saved for every process, so a provider that is down is not asked again on each read.
     await bestEffort(
       "save failed provider read",
       saveCatalogFailure(deps, scope, connection, lease),
     );
+    if (connection.access && !saved) await vaultChanged(deps, scope.userId);
     throw new ProviderUnreachableError(
       error instanceof CredentialProviderError ? error.reason : "invalid",
+      Boolean(connection.access),
     );
   }
   const catalog = await saveCatalog(deps, scope, connection, listed.items, lease, listed.saves);
@@ -201,7 +213,7 @@ export async function refreshProviderLogins(
 
 /** The connections whose saved lists are mirrored: paired, and allowed for the person now. */
 const mirrored = (origins: readonly string[]) => (connection: StoredConnection) =>
-  Boolean(connectionKey(connection)) && origins.includes(connection.origin);
+  Boolean(credentialProviderAuth(connection)) && origins.includes(connection.origin);
 
 /**
  * Brings the vault `scope` reads up to date with every saved provider list. Reads only the saved
@@ -425,11 +437,10 @@ export async function forgetConnectionLogins(
     where: { userId: scope.userId },
     select: { ...vaultRow, name: true, origin: true, auth: true },
   });
-  let removed = false;
   for (const login of await providerLogins(deps, rows, { skipUnreadable: true }))
     if (login.reference.connection === connectionId && login.reference.auto)
-      removed = (await forgetMirroredLogin(deps.prisma, scope, login)) || removed;
-  if (removed) await vaultChanged(deps, scope.userId);
+      await forgetMirroredLogin(deps.prisma, scope, login);
+  await vaultChanged(deps, scope.userId);
 }
 
 /**

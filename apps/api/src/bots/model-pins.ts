@@ -18,6 +18,7 @@ import {
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
 import {
   MAX_MODEL_DISCONNECT_NAMES,
+  MediaModelRoleSchema,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   usableModelId,
 } from "@rakazo/contracts";
@@ -54,6 +55,8 @@ async function dynamicModelPins(
   tx?: Prisma.TransactionClient,
 ) {
   const where = { userId: actor.userId, modelId };
+  // A server's image and video aliases need not be enabled for chat.
+  const chatRoles = { ...where, provider, role: { notIn: MediaModelRoleSchema.options } };
   const pin = { spaceId: true, modelId: true } as const;
   const role = { modelId: true, role: true, position: true, credentialId: true } as const;
   // A connection is the account's, so its pins are checked in every Space it is used in.
@@ -93,11 +96,10 @@ async function dynamicModelPins(
         where: { ...where, modelProvider: provider, bot: { archivedAt: null, ...visibility } },
         select: { ...pin, name: true },
       }),
-      prisma.userModelRoleChoice.findMany({ where: { ...where, provider }, select: role }),
+      prisma.userModelRoleChoice.findMany({ where: chatRoles, select: role }),
       prisma.spaceModelRoleChoice.findMany({
         where: {
-          ...where,
-          provider,
+          ...chatRoles,
           spaceMember: { settingOverrides: { some: { setting: "models" } } },
         },
         select: { ...role, spaceId: true },

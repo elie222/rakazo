@@ -263,6 +263,7 @@ export * from "./providers/computer/none/none-sandbox.js";
 export * from "./providers/computer/novita/novita-sandbox.js";
 export * from "./providers/computer/novita/novita-template.js";
 export * from "./providers/computer/railway/railway-sandbox.js";
+export { vaultProvider } from "./providers/credential/configured.js";
 export * from "./providers/decision/typesafe/jev-auto-review.js";
 export * from "./providers/email/resend/resend-email.js";
 export * from "./providers/email/smtp/smtp-email.js";

@@ -87,7 +87,7 @@ export function moreModelsSection(
 ) {
   const { mainSeesImages, roles, hasMoreModels } = moreModelsSectionState({
     mainRole,
-    hasImageModels: Boolean(media?.image.options.length),
+    hasImageModels: Boolean(media?.image.options.length || media?.image.customConnections?.length),
     hasVideoModels: Boolean(media?.video.options.length),
   });
   const labels = { computer: t`Computer-use`, image: t`Image`, video: t`Video` };
