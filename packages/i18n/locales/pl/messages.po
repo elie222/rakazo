@@ -1348,6 +1348,10 @@ msgstr "Dodatek"
 msgid "Account"
 msgstr "Konto"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "Działania dla konta {name}"
+
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
 msgstr "Domyślne dla konta"
@@ -4355,6 +4359,11 @@ msgstr "Tryb kodu dla tego uruchomienia"
 msgid "Coffee"
 msgstr "Kawa"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "Zwiń"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -8737,10 +8746,12 @@ msgstr "dokladny-identyfikator-modelu"
 msgid "Excluded"
 msgstr "Wykluczone"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "Rozwiń"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -11489,6 +11500,7 @@ msgstr "Więcej dostawców"
 msgid "Morning briefing"
 msgstr "Poranne podsumowanie"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11520,6 +11532,7 @@ msgstr "Przenieś do odebranych"
 msgid "Move to inbox (e)"
 msgstr "Przenieś do odebranych (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx

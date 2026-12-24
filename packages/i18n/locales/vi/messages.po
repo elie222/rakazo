@@ -1348,6 +1348,10 @@ msgstr "Phụ kiện"
 msgid "Account"
 msgstr "Tài khoản"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "Thao tác tài khoản cho {name}"
+
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
 msgstr "Mặc định tài khoản"
@@ -4355,6 +4359,11 @@ msgstr "Chế độ Code cho lần chạy này"
 msgid "Coffee"
 msgstr "Cà phê"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "Thu gọn"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -8737,10 +8746,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "Đã loại trừ"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "Mở rộng"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -11489,6 +11500,7 @@ msgstr "Nhà cung cấp khác"
 msgid "Morning briefing"
 msgstr "Bản tin buổi sáng"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11520,6 +11532,7 @@ msgstr "Chuyển vào hộp thư đến"
 msgid "Move to inbox (e)"
 msgstr "Chuyển vào hộp thư đến (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
