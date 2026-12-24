@@ -93,9 +93,10 @@ export function describeToolActivity(
     return record.file
       ? `Reading ${detail(record.file)} from ${detail(record.name)}`
       : `Reading skill: ${detail(record.name)}`;
-  if (toolName === "skill_create") return `Creating skill: ${detail(record.name ?? "skill")}`;
-  if (toolName === "skill_update")
-    return `Updating skill: ${detail(record.name ?? record.skillId)}`;
+  if (toolName === "skill_manage") {
+    const label = record.action === "create" ? "Creating skill" : "Updating skill";
+    return `${label}: ${detail(record.name ?? record.skillId ?? "skill")}`;
+  }
   if (toolName === "skill_delete")
     return `Deleting skill: ${detail(record.name ?? record.skillId)}`;
   const mcp = toolName.match(/^mcp__(.+?)__(.+)$/);

@@ -24,7 +24,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { findSpaceMemoryConfig, Prisma, requireSpaceOwner, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
-export interface MemoryProviderConfigDeps {
+interface MemoryProviderConfigDeps {
   prisma: PrismaClient;
   env?: { mcpAllowPrivateEndpoint?: boolean };
   secrets: Pick<SecretStore, "put" | "load" | "delete">;

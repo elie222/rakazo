@@ -445,8 +445,9 @@ export async function gateToolCall(
             ),
           )
         : false));
+  const denied = approvalResolved.decision === "deny";
   const plan = USER_COMPUTER_TOOLS.has(name)
-    ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
+    ? await userComputerGate(ctx, denied, name, args, mode, checkerConfigured)
     : planActionGate({
         resolved: approvalResolved,
         // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
@@ -466,13 +467,11 @@ export async function gateToolCall(
         purchase: paying,
       });
   if (plan === "deny") {
-    await auditToolCall(ctx, name, "denied", {
-      reason: approvalResolved.decision === "deny" ? "rule" : "never_asks",
-    });
+    await auditToolCall(ctx, name, "denied", { reason: denied ? "rule" : "never_asks" });
     return {
       result: refusal(
         "approval_denied",
-        approvalResolved.decision === "deny"
+        denied
           ? `${name} is blocked in this space${blockingRuleSuffix(approvalResolved)}. Don't try it another way; tell the user it's blocked.`
           : approvalResolved.source === "stale_connection"
             ? "The MCP connection changed and needs fresh approval. This space is set to Never ask."
@@ -480,10 +479,9 @@ export async function gateToolCall(
       ),
     };
   }
-  // Refused before its card and before any effect, which a later call would count as approval.
-  // A resumed approval skips this; the call checks again when it runs.
+  const needsApprovalEarly = plan === "ask" || plan === "judge";
   if (
-    plan === "ask" &&
+    needsApprovalEarly &&
     USER_COMPUTER_TOOLS.has(name) &&
     nextApprovedTool !== name &&
     !approvedEffectKey
@@ -515,7 +513,6 @@ export async function gateToolCall(
   let gateDecision: "ask" | "allow" = plan === "ask" ? "ask" : "allow";
   // Auto Review passing one URL clears that call only; it does not give the run the whole site.
   let passedByReview = false;
-  const needsApprovalEarly = plan === "ask" || plan === "judge";
   // The save validates an allowed edit directly. A call that can produce a card
   // needs the same validation and its before-values before the effect is stored.
   if (name === "schedule_update" && needsApprovalEarly && nextApprovedTool !== name) {
@@ -671,7 +668,8 @@ export async function gateToolCall(
       connectorKind,
       newSiteUrl: siteGate === "new" ? fetchUrl : newPageUrl,
       savedContextWrite: savedContextWriteReviewed,
-      ownComputerAction: ownComputerActionReviewed && !newPageUrl,
+      ownComputerAction:
+        (ownComputerActionReviewed && !newPageUrl) || USER_COMPUTER_TOOLS.has(name),
       // Only a page the gate knows this call types into; one that may have changed shows none.
       pageUrl: name === "browser_act" ? pageUrl : undefined,
       matchingRules: approvalResolved.matchingRules,

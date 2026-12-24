@@ -40,17 +40,17 @@ describe("devSandboxAvailability", () => {
 });
 
 describe("unavailableBuiltinToolReasons", () => {
-  it("explains a group thread's missing message_bot and points to handoff_to_bot", () => {
+  it("explains a group thread's missing message_bot and points to message_group", () => {
     const reasons = unavailableBuiltinToolReasons({ groupId: "g", trigger: "user" }, [
-      { name: "handoff_to_bot" },
+      { name: "message_group" },
     ]);
 
     expect(reasons.message_bot).toBe(
-      "message_bot is not available in group threads. Use handoff_to_bot with the group_id and the member's bot_id instead.",
+      "message_bot is not available in group threads. Use message_group with the member's bot_id instead.",
     );
   });
 
-  it("does not point to handoff_to_bot when the run was not offered it", () => {
+  it("does not point to message_group when the run was not offered it", () => {
     const reasons = unavailableBuiltinToolReasons({ groupId: "g", trigger: "user" }, none);
 
     expect(reasons.message_bot).toBe("message_bot is not available in group threads.");

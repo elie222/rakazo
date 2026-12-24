@@ -2001,8 +2001,8 @@ msgstr "السماح بكل الأدوات الحالية والمستقبلية
 msgid "Allow clicks and typing."
 msgstr "اسمح بالنقرات والكتابة."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "السماح بالتواصل بين البوتات عبر المساحات"
 
@@ -5011,7 +5011,6 @@ msgstr "نسخ {name}"
 msgid "Copy checkout link"
 msgstr "نسخ رابط الدفع"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -7354,8 +7353,8 @@ msgstr "تخصيص الصورة الرمزية للبوت"
 msgid "Daily"
 msgstr "يوميًا"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "متابعة يومية للأعمال غير المنتهية"
 
@@ -8186,6 +8185,10 @@ msgstr "يحصل كل عضو على محادثته وحاسوبه الخاص."
 msgid "Each name can be used once."
 msgstr "يمكن استخدام كل اسم مرة واحدة."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "يمكن إضافة كل موضوع من مواضيع أحداث المساحة مرة واحدة فقط."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "مراجعة سابقة"
@@ -8472,6 +8475,14 @@ msgstr "أدخل مبلغًا بالدولار الأمريكي بحد أقصى 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "أدخل بريدًا إلكترونيًا صالحًا"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "أدخل موضوع حدث صالحًا (أحرف صغيرة أو أرقام أو نقاط أو واصلات أو شرطات سفلية)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "أدخل موضوع حدث صالحًا."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -10866,8 +10877,8 @@ msgstr "إدارة خوادم MCP"
 msgid "Manage model"
 msgstr "إدارة النموذج"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "إدارة البوتات الأخرى"
 
@@ -12466,6 +12477,12 @@ msgid "Notification settings"
 msgstr "إعدادات الإشعارات"
 
 #: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "أصوات الإشعارات"
+
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -13384,8 +13401,9 @@ msgstr "قيد الانتظار"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "يرى الأشخاص الذين تشاركهم قوائمك في هذه الصفحة: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "الأذونات"
 
@@ -14547,6 +14565,11 @@ msgstr "إزالة المهارة {name}"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "إزالة المهارات"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "إزالة حدث المساحة"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16814,12 +16837,6 @@ msgstr "مرتب حسب {column}، تنازليًا"
 msgid "Sorts new email and drafts the replies"
 msgstr "يفرز البريد الجديد ويصيغ مسودات الردود"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "صوت التنبيهات التي تحتاج إلى انتباه"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "المصدر"
@@ -16846,6 +16863,16 @@ msgstr "إجراءات المساحة {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "تم إنشاء المساحة"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "حدث المساحة"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "موضوع حدث المساحة"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -17982,6 +18009,11 @@ msgstr "لا يستطيع هذا النموذج قراءة الصور. اختر 
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "هذا النموذج غير متاح مؤقتًا. حاول مرة أخرى بعد {time}."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "نافذة السياق لهذا النموذج صغيرة جدًا. اختر نموذجًا آخر."
 
@@ -18378,6 +18410,10 @@ msgstr "الأدوات"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "أدوات لبوتك."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "الموضوع"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
@@ -19037,7 +19073,9 @@ msgid "Use main model"
 msgstr "استخدام النموذج الرئيسي"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "استخدام حاسوبي"
 

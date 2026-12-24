@@ -1995,8 +1995,8 @@ msgstr "อนุญาตเครื่องมือทั้งหมดท
 msgid "Allow clicks and typing."
 msgstr "อนุญาตการคลิกและการพิมพ์"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "อนุญาตให้บอทสื่อสารข้ามสเปซ"
 
@@ -5005,7 +5005,6 @@ msgstr "คัดลอก {name}"
 msgid "Copy checkout link"
 msgstr "คัดลอกลิงก์ชำระเงิน"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -7348,8 +7347,8 @@ msgstr "ปรับแต่งอวตารของบอท"
 msgid "Daily"
 msgstr "รายวัน"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "ตรวจสอบงานที่ยังไม่เสร็จทุกวัน"
 
@@ -8180,6 +8179,10 @@ msgstr "สมาชิกแต่ละคนจะมีแชทและค
 msgid "Each name can be used once."
 msgstr "แต่ละชื่อใช้ได้ครั้งเดียว"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "เพิ่มหัวข้ออีเวนต์ของสเปซแต่ละหัวข้อได้เพียงครั้งเดียว"
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "ฉบับแก้ไขก่อนหน้า"
@@ -8466,6 +8469,14 @@ msgstr "ป้อนจำนวนเงินเป็น USD ที่มี�
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "ป้อนอีเมลที่ถูกต้อง"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "ป้อนหัวข้ออีเวนต์ที่ถูกต้อง (ตัวอักษรพิมพ์เล็ก ตัวเลข จุด ยัติภังค์ หรือขีดล่าง)"
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "ป้อนหัวข้ออีเวนต์ที่ถูกต้อง"
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -10860,8 +10871,8 @@ msgstr "จัดการเซิร์ฟเวอร์ MCP"
 msgid "Manage model"
 msgstr "จัดการโมเดล"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "จัดการบอทอื่น"
 
@@ -12460,6 +12471,12 @@ msgid "Notification settings"
 msgstr "การตั้งค่าการแจ้งเตือน"
 
 #: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "เสียงการแจ้งเตือน"
+
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -13378,8 +13395,9 @@ msgstr "รอดำเนินการ"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "คนที่คุณแชร์ด้วยจะเห็นรายการของคุณในหน้านี้: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "สิทธิ์"
 
@@ -14541,6 +14559,11 @@ msgstr "นำสกิล {name} ออก"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "นำสกิลออก"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "นำอีเวนต์ของสเปซออก"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16808,12 +16831,6 @@ msgstr "เรียงตาม {column} จากมากไปน้อย"
 msgid "Sorts new email and drafts the replies"
 msgstr "คัดแยกอีเมลใหม่และสร้างฉบับร่างการตอบกลับ"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "เสียงสำหรับการแจ้งเตือนที่ต้องดำเนินการ"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "แหล่งที่มา"
@@ -16840,6 +16857,16 @@ msgstr "การทำงานของสเปซสำหรับ {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "สร้างสเปซแล้ว"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "อีเวนต์ของสเปซ"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "หัวข้ออีเวนต์ของสเปซ"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -17976,6 +18003,11 @@ msgstr "โมเดลนี้อ่านรูปภาพไม่ได้
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "โมเดลนี้ใช้งานไม่ได้ชั่วคราว ลองอีกครั้งหลังเวลา {time}"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "หน้าต่างบริบทของโมเดลนี้เล็กเกินไป เลือกโมเดลอื่น"
 
@@ -18372,6 +18404,10 @@ msgstr "เครื่องมือ"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "เครื่องมือสำหรับบอท"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "หัวข้อ"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
@@ -19031,7 +19067,9 @@ msgid "Use main model"
 msgstr "ใช้โมเดลหลัก"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "ใช้คอมพิวเตอร์ของฉัน"
 

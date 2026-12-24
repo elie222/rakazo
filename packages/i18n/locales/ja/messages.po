@@ -2001,8 +2001,8 @@ msgstr "現在および今後のすべてのツールを許可"
 msgid "Allow clicks and typing."
 msgstr "クリックと入力を許可します。"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "スペース間のボット通信を許可"
 
@@ -5011,7 +5011,6 @@ msgstr "{name}をコピー"
 msgid "Copy checkout link"
 msgstr "購入手続きのリンクをコピー"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -7354,8 +7353,8 @@ msgstr "ボットのアバターをカスタマイズ"
 msgid "Daily"
 msgstr "毎日"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "未完了の作業を毎日確認"
 
@@ -8186,6 +8185,10 @@ msgstr "各メンバーに専用のチャットとコンピューターが用意
 msgid "Each name can be used once."
 msgstr "各名前は一度だけ使用できます。"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "各Spaceイベントのトピックは1回だけ追加できます。"
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "以前の改訂版"
@@ -8472,6 +8475,14 @@ msgstr "小数点以下2桁までの米ドル金額を入力してください�
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "有効なメールアドレスを入力してください"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "有効なイベントのトピックを入力してください（小文字、数字、ドット、ハイフン、アンダースコア）。"
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "有効なイベントのトピックを入力してください。"
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -10866,8 +10877,8 @@ msgstr "MCPサーバーを管理"
 msgid "Manage model"
 msgstr "モデルを管理"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "他のボットを管理"
 
@@ -12466,6 +12477,12 @@ msgid "Notification settings"
 msgstr "通知設定"
 
 #: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "通知サウンド"
+
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -13384,8 +13401,9 @@ msgstr "保留中"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "共有相手には、このページであなたのリストが表示されます: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "権限"
 
@@ -14547,6 +14565,11 @@ msgstr "スキル{name}を削除"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "スキルを削除"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "Spaceイベントを削除"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16814,12 +16837,6 @@ msgstr "{column} で並べ替え済み、降順"
 msgid "Sorts new email and drafts the replies"
 msgstr "新着メールを仕分けて返信の下書きを作成"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "要対応の通知音"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "ソース"
@@ -16846,6 +16863,16 @@ msgstr "{name}のスペース操作"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "スペースを作成しました"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "Spaceイベント"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "Spaceイベントのトピック"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -17982,6 +18009,11 @@ msgstr "このモデルは画像を読み取れません。画像に対応した
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "このモデルは一時的に利用できません。{time}以降にもう一度お試しください。"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "このモデルのコンテキストウィンドウは小さすぎます。別のモデルを選択してください。"
 
@@ -18378,6 +18410,10 @@ msgstr "ツール"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "ボット用のツールです。"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "トピック"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
@@ -19037,7 +19073,9 @@ msgid "Use main model"
 msgstr "メインモデルを使用"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "自分のコンピューターを使用"
 

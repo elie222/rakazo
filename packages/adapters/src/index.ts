@@ -113,6 +113,7 @@ export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";
 export * from "./email/lifecycle-email.js";
+export * from "./events/space-events.js";
 export * from "./ingress/ingress-factory.js";
 export { isMcpPresetConnected, mcpPresetCatalogItems } from "./integrations/connect-app.js";
 export * from "./integrations/connection-cleanup.js";
@@ -281,6 +282,15 @@ export * from "./providers/messaging/sendblue/sendblue-emulator.js";
 export * from "./providers/messaging/slack/slack-install-provider.js";
 export * from "./providers/partner-program/dub/dub-partner-program.js";
 export * from "./providers/secret-store/infisical/infisical-secret-store.js";
+export {
+  AppTriggerRegistry,
+  configuredAppTriggerRegistry,
+} from "./providers/triggers/configured.js";
+export {
+  type GmailTriggerConfig,
+  GmailTriggerProvider,
+  gmailTriggerConfigFromEnv,
+} from "./providers/triggers/gmail/gmail-trigger.js";
 export * from "./providers/voice/cartesia/cartesia-voice.js";
 export * from "./providers/voice/elevenlabs/elevenlabs-voice.js";
 export * from "./providers/voice/fish-audio/fish-audio-voice.js";
@@ -411,6 +421,7 @@ export * from "./server/release-freshness.js";
 export * from "./server/server-foundation.js";
 export * from "./storage/artifact-store-factory.js";
 export * from "./storage/artifacts.js";
+export { backupKeys, backupObjects, restoreObjects } from "./storage/backup-objects.js";
 export * from "./storage/create-home-store.js";
 export { createObjectStorage } from "./storage/create-object-storage.js";
 export * from "./storage/home.js";
@@ -439,6 +450,8 @@ export * from "./tools/fleet-tools.js";
 export { isLazyCatalogControlRoute } from "./tools/lazy-tool-catalog.js";
 export * from "./tools/schedule-tools.js";
 export * from "./tools/skill-tools.js";
+export { AppTriggerService } from "./triggers/app-triggers.js";
+export { formatAppTriggerPrompt } from "./triggers/app-triggers.prompt.js";
 export * from "./voice/voice-factory.js";
 export { VoiceProviderRefusedError, VoiceProviderUnavailableError } from "./voice/voice-http.js";
 export * from "./voice/voice-model-connection.js";

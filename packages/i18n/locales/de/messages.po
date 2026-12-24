@@ -2001,8 +2001,8 @@ msgstr "Alle aktuellen und künftigen Tools erlauben"
 msgid "Allow clicks and typing."
 msgstr "Klicks und Eingaben erlauben."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "Kommunikation zwischen Bots in verschiedenen Spaces erlauben"
 
@@ -5011,7 +5011,6 @@ msgstr "{name} kopieren"
 msgid "Copy checkout link"
 msgstr "Link zur Kasse kopieren"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -7354,8 +7353,8 @@ msgstr "Bot-Avatar anpassen"
 msgid "Daily"
 msgstr "Täglich"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "Tägliche Rückfragen zu offenen Aufgaben"
 
@@ -8186,6 +8185,10 @@ msgstr "Jedes Mitglied erhält einen eigenen Chat und Computer."
 msgid "Each name can be used once."
 msgstr "Jeder Name kann nur einmal verwendet werden."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "Jedes Space-Ereignisthema kann nur einmal hinzugefügt werden."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "Frühere Revision"
@@ -8472,6 +8475,14 @@ msgstr "Gib einen USD-Betrag mit bis zu zwei Dezimalstellen ein."
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "Gib eine gültige E-Mail-Adresse ein"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "Gib ein gültiges Ereignisthema ein (Kleinbuchstaben, Zahlen, Punkte, Bindestriche oder Unterstriche)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "Gib ein gültiges Ereignisthema ein."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -10866,8 +10877,8 @@ msgstr "MCP-Server verwalten"
 msgid "Manage model"
 msgstr "Modell verwalten"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "Andere Bots verwalten"
 
@@ -12466,6 +12477,12 @@ msgid "Notification settings"
 msgstr "Benachrichtigungseinstellungen"
 
 #: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "Benachrichtigungstöne"
+
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -13384,8 +13401,9 @@ msgstr "Ausstehend"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "Personen, mit denen du teilst, sehen deine Listen auf dieser Seite: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "Berechtigungen"
 
@@ -14547,6 +14565,11 @@ msgstr "Skill {name} entfernen"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "Skills entfernen"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "Space-Ereignis entfernen"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16814,12 +16837,6 @@ msgstr "Nach {column} sortiert, absteigend"
 msgid "Sorts new email and drafts the replies"
 msgstr "Sortiert neue E-Mails und entwirft die Antworten"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "Ton für Hinweise, die Aufmerksamkeit erfordern"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "Quelle"
@@ -16846,6 +16863,16 @@ msgstr "Space-Aktionen für {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "Space erstellt"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "Space-Ereignis"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "Thema des Space-Ereignisses"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -17982,6 +18009,11 @@ msgstr "Dieses Modell kann keine Bilder lesen. Wähle ein Modell, das Bilder unt
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "Dieses Modell ist vorübergehend nicht verfügbar. Versuche es nach {time} noch einmal."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "Das Kontextfenster dieses Modells ist zu klein. Wähle ein anderes Modell."
 
@@ -18378,6 +18410,10 @@ msgstr "Tools"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "Werkzeuge für deinen Bot."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "Thema"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
@@ -19037,7 +19073,9 @@ msgid "Use main model"
 msgstr "Hauptmodell verwenden"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "Meinen Computer nutzen"
 

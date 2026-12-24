@@ -157,6 +157,23 @@ describe("tool step outcomes", () => {
     ).toBeUndefined();
   });
 
+  it("keeps the saved login a browser step names, so a later turn can fill it again", () => {
+    const kept = (args: Record<string, unknown>) =>
+      JSON.parse(keptToolArguments(args, ["run-secret"])!);
+    const actions = [
+      { kind: "fill_secret", ref: "e1", secret: "site-login", field: "Password" },
+      { kind: "fill_code", ref: "e2", secret: "site-login" },
+    ];
+    expect(kept({ actions })).toEqual({ actions });
+    expect(kept({ name: "browser_act", arguments: { actions } }).arguments).toEqual({ actions });
+    // A known value is still hidden there, and so is any other field called secret.
+    expect(
+      kept({ actions: [{ kind: "fill_secret", secret: "run-secret" }, { secret: "unknown" }] }),
+    ).toEqual({
+      actions: [{ kind: "fill_secret", secret: "[redacted]" }, { secret: "[redacted]" }],
+    });
+  });
+
   it("keeps what a call really was and returned, redacted, bounded to its start and end", () => {
     const args = JSON.parse(
       keptToolArguments(

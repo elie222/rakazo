@@ -650,6 +650,9 @@ class AccountImporter implements ArchiveSink {
             messageProvider: record.messageProvider,
             // The chat trigger and the watch are the only events an import carries, so only their
             // conditions come.
+            subscriptions: record.messageProvider
+              ? [{ kind: "chat", provider: record.messageProvider, ...record.eventFilters.chat }]
+              : [],
             eventFilters: {
               ...(record.messageProvider && record.eventFilters.chat
                 ? { chat: record.eventFilters.chat }

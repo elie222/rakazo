@@ -510,6 +510,7 @@ async function handBackBetweenSteps(
         fence,
         retryAt ? new Date(retryAt) : undefined,
         retryAt ? { threadId: ctx.thread.id, bot: ctx.bot } : undefined,
+        ctx.computer.heldForTakeover,
       );
       if (target && ctx.state.lease.handedBack)
         getLogger().info("computer.checkpoint_handed_off", {

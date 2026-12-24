@@ -17,6 +17,7 @@ export const exeComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    refNamesLatestDisk: true,
   },
   env: {
     exeKey: { name: "EXE_SANDBOX_KEY", required: true },

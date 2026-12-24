@@ -364,7 +364,7 @@ describe("group members roster", () => {
     expect(context).toContain("Researcher (id: b_1): Investigates source-backed questions");
     expect(context).toContain("Investigates source-backed questions");
     expect(context).toContain("Analyst (id: b_2)");
-    expect(context).toContain("handoff_to_bot");
+    expect(context).toContain("message_group");
     expect(context).toContain("One bot owns each stage.");
     expect(context).toContain("You are Researcher (id: b_1)");
     expect(context).toContain("hand the result back to the bot that handed it to you");

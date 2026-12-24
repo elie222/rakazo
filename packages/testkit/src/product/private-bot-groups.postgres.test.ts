@@ -273,8 +273,8 @@ describeWithDatabase("a private bot in a group chat", () => {
       alice,
       { botId: scout },
       [
-        call("post_to_group", { group_id: group, message: "Locker code ORCHID-PRIVATE" }),
-        call("handoff_to_bot", {
+        call("message_group", { group_id: group, message: "Locker code ORCHID-PRIVATE" }),
+        call("message_group", {
           bot_id: helper,
           group_id: group,
           message: "Locker code ORCHID-PRIVATE",

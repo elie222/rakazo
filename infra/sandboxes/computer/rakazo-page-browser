@@ -1964,9 +1964,9 @@ PURCHASE_HELPERS = r"""
   }
   const pageCards = () => deepInputs().filter(cardLike);
   // What the control says, in each way it can say it: its own text or value, its aria label, its title.
-  // Direction marks and no-break spaces read as spaces; zero-width characters, which split a word without
-  // showing, are dropped.
-  const tidy = (text) => clean(String(text ?? "").replace(/[‎‏‪-‮ ]/g, " ")
+  // Direction marks, bidi isolates and no-break spaces read as spaces; zero-width characters, which
+  // split a word without showing, are dropped.
+  const tidy = (text) => clean(String(text ?? "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\u00A0]/g, " ")
     .replace(/[\u200B-\u200D\u2060-\u2064\uFEFF]/g, ""));
   function wordsOf(el) {
     const root = el.getRootNode();
@@ -2041,23 +2041,129 @@ PURCHASE_HELPERS = r"""
   // A number may group its thousands with spaces, as in "1 234,56 €". Separators before its first digit
   // are kept, so ".99 USD" is not read as 99 dollars.
   const NUMBER = "[.,]*\\d(?:[\\d.,]|[ \\u00a0\\u202f](?=\\d{3}))*";
-  const MONEY = new RegExp(`(?:[$€£₪¥]\\s?${NUMBER}|${NUMBER}\\s?(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|ש"ח|ש״ח)|(?:USD|EUR|GBP|ILS|NIS)\\s?${NUMBER})`, "gi");
-  const TOTAL = /(?<!sub)total|amount due|balance due|to pay|you pay|סה[״"'׳]?כ|סך[\s-]*הכל|לתשלום/i;
+  const SHEKEL_WORD = 'ש["״”]ח';
+  const MONEY = new RegExp(`(?:[$€£₪¥]\\s?${NUMBER}|${NUMBER}\\s?(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})|(?:USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})\\s?${NUMBER})`, "gi");
+  const TOTAL = /(?<!sub)total|amount due|balance due|to pay|you pay|סה[״"”'׳]?כ|סך[\s-]*הכל|לתשלום/i;
+  const PAY_TOTAL = /amount due|balance due|to pay|you pay|לתשלום/i;
+  const NOT_TOTAL = /sub-?\s?total|total\s+(?:savings?|saved|discounts?|tax|vat|shipping|delivery|items?)|(?:סכום|סה[״"”'׳]?כ|סך[\s-]*הכל)\s*(?:ביניים|חיסכון|חסכת|הנח(?:ה|ות)|מוצרים|פריטים|משלוח|דמי\s+משלוח|מע["״”]מ|לפני\s+הנחה)/i;
+  const isTotalText = (text) => TOTAL.test(text) && (PAY_TOTAL.test(text) || !NOT_TOTAL.test(text));
+  const ONLY_NUMBER = new RegExp(`^${NUMBER}$`);
+  const ONLY_CURRENCY = new RegExp(`^(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})$`, "i");
+  const ONLY_FRACTION = /^[.,]\d{1,2}$/;
+  const ONLY_CENTS = /^\d{1,2}$/;
+  const FRACTION_CURRENCY = new RegExp(`^[.,]\\d{1,2}\\s?(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})$`, "i");
+  const CENTS_CURRENCY = new RegExp(`^\\d{1,2}\\s?(?:[$€£₪¥]|USD|EUR|GBP|ILS|NIS|${SHEKEL_WORD})$`, "i");
   const moneyIn = (text) => {
     const value = String(text);
     if (value.length > 1000) return "?";
-    const found = value.match(MONEY);
+    const found = tidy(value).match(MONEY);
     if (found?.length > 1) return "?";
     return found ? found[0].replace(/[.,\s]+$/, "").slice(0, 40) : "";
   };
-  // The amount next to the last total line; multiple prices on one line are ambiguous.
+  function splitMoneyAt(lines, i) {
+    const first = lines[i] || "";
+    const direct = moneyIn(first);
+    const a = tidy(first);
+    const b = tidy(lines[i + 1] || "");
+    const c = tidy(lines[i + 2] || "");
+    if (direct) {
+      if (direct === "?") return "?";
+      if (/[.,]$/.test(a) && ONLY_CENTS.test(b)) return moneyIn(`${a}${b}`);
+      if (ONLY_FRACTION.test(b) && /\d$/.test(direct) && !/[.,]\d{1,2}$/.test(direct)) {
+        return moneyIn(`${direct}${b}`);
+      }
+      return direct;
+    }
+    if (!a || !b) return "";
+    if (ONLY_NUMBER.test(a) && /[.,]$/.test(a)) {
+      if (CENTS_CURRENCY.test(b)) return moneyIn(`${a}${b}`);
+      if (ONLY_CENTS.test(b) && ONLY_CURRENCY.test(c)) return moneyIn(`${a}${b} ${c}`);
+    }
+    if (ONLY_NUMBER.test(a) && ONLY_CURRENCY.test(b)) return moneyIn(`${a} ${b}`);
+    if (ONLY_CURRENCY.test(a) && ONLY_NUMBER.test(b)) {
+      if (/[.,]$/.test(b) && ONLY_CENTS.test(c)) return moneyIn(`${a}${b}${c}`);
+      return ONLY_FRACTION.test(c) ? moneyIn(`${a}${b}${c}`) : moneyIn(`${a}${b}`);
+    }
+    if (ONLY_NUMBER.test(a) && FRACTION_CURRENCY.test(b)) return moneyIn(`${a}${b}`);
+    if (ONLY_NUMBER.test(a) && ONLY_FRACTION.test(b) && ONLY_CURRENCY.test(c)) return moneyIn(`${a}${b} ${c}`);
+    return "";
+  }
+  const TOTAL_DOM_BUDGET_MS = 50;
+  function totalInDom() {
+    const until = performance.now() + TOTAL_DOM_BUDGET_MS;
+    const all = [...(document.body?.querySelectorAll("*") || [])];
+    const start = Math.max(0, all.length - 20000);
+    for (let i = all.length - 1; i >= start; i--) {
+      if (((all.length - 1 - i) & 255) === 0 && performance.now() > until) return "";
+      const el = all[i];
+      if ((el.textContent || "").length > 200 || el.closest(CONTROLS) || el.closest(PAGE_EDGES) || !seen(el) || inkless(el)) continue;
+      if (!isTotalText(shownText(el))) continue;
+      // Walking backwards in preorder reaches the innermost matching label before its ancestors.
+      // Climb through any split-label wrapper whose visible children all belong to the total label.
+      let label = el;
+      for (let step = 0; step < 2 && label.parentElement && label.parentElement !== document.body; step++) {
+        const parent = label.parentElement;
+        if ((parent.textContent || "").length > 200 || !seen(parent)) break;
+        const parentText = shownText(parent);
+        if (moneyIn(parentText) || !isTotalText(parentText)) break;
+        const children = [...parent.children].filter((child) => seen(child) && /\p{L}/u.test(shownText(child)));
+        if (!children.length || !children.every((child) => TOTAL.test(shownText(child)))) break;
+        label = parent;
+      }
+      const own = shownText(label);
+      for (let node = label, depth = 0; node && node !== document.body && depth < 3; node = node.parentElement, depth++) {
+        if ((node.textContent || "").length > 300 || !seen(node)) break;
+        const text = shownText(node);
+        const amount = moneyIn(text);
+        if (amount === "?") return depth === 0 ? "?" : "";
+        if (!amount) continue;
+        if (depth === 0 || !/\p{L}/u.test(text.replace(amount, "").replace(own, ""))) return amount;
+        break;
+      }
+      return "";
+    }
+    return "";
+  }
+  // Compare simple decimals without changing the displayed price sent for approval.
+  // Leave unfamiliar grouping distinct rather than guessing its value.
+  function priceKey(price) {
+    const number = price.match(/[.,\d][.,\d ]*/)?.[0].trim();
+    const decimal = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(number);
+    if (!decimal) return price;
+    const mark = price.replace(number, "").trim().toUpperCase();
+    const currency = ({ "$": "USD", "€": "EUR", "£": "GBP", "₪": "ILS", NIS: "ILS" })[mark]
+      || (/^ש["״”]ח$/.test(mark) ? "ILS" : mark);
+    return currency + ":" + decimal[1] + "." + (decimal[2] || "").padEnd(2, "0");
+  }
+  // Never let a later label replace an ambiguous or conflicting checkout total.
   function totalShown() {
-    const lines = String(document.body?.innerText || "").split("\n").slice(0, 400);
+    const lines = String(document.body?.innerText || "").split("\n").filter((line) => line.trim() !== "");
+    // Skipping the middle of a long page could hide a conflicting amount.
+    if (lines.length > 4000) return "?";
     let found = "";
-    lines.forEach((line, i) => {
-      if (!TOTAL.test(line.slice(0, 200))) return;
-      found = moneyIn(line) || moneyIn(lines[i + 1] || "") || found;
-    });
+    let labels = 0;
+    let navigation;
+    let inline = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!isTotalText(tidy(line.slice(0, 200)))) continue;
+      const next = tidy(lines[i + 1] || "");
+      const onLine = moneyIn(line) || (ONLY_CURRENCY.test(next) ? moneyIn(`${line} ${next}`) : "");
+      const amount = onLine || splitMoneyAt(lines, i + 1);
+      // A control can expand an order summary. Only ignore an unpriced navigation phrase
+      // like "Continue to pay" when it contains no separate total label.
+      if (!amount && !/\d/.test(line) && !TOTAL.test(tidy(line).replace(/\bto pay\b|(?:מעבר|המשך|המשיכו|עבור|עברו) לתשלום/i, ""))) {
+        navigation ??= new Set([...document.querySelectorAll("button, a, [role=button], [role=link]")]
+          .filter((el) => isTotalText(el.textContent || "") && seen(el)).map((el) => tidy(el.innerText)));
+        if (navigation.has(tidy(line)) && lines.indexOf(line) === lines.lastIndexOf(line)) continue;
+      }
+      labels++;
+      if (amount === "?" || (labels > 1 && (!amount || priceKey(amount) !== priceKey(found)))) return "?";
+      found ||= amount;
+      inline = Boolean(onLine);
+    }
+    // A single amount-first row can be followed by a separate fee on the next line.
+    if (labels === 1 && !inline) return totalInDom() || found;
     return found;
   }
   // Cookie notices and site menus come around every page; they are not the checkout.
@@ -2141,7 +2247,7 @@ PURCHASE_HELPERS = r"""
     for (let i = all.length - 1; i >= Math.max(0, all.length - 20000) && totals.length < 5; i--) {
       if (performance.now() > until) return [];
       const el = all[i];
-      if (small(el, 200) && TOTAL.test(el.textContent) && !SUBTOTAL.test(el.textContent) && visible(el)) {
+      if (small(el, 200) && isTotalText(el.textContent || "") && visible(el)) {
         totals.push(el);
         if (last < 0) last = i;
       }

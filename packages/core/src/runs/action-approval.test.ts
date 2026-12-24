@@ -1181,7 +1181,7 @@ describe("savedContextWriteNeedsReview", () => {
   const readOutside = async () => true;
   const readNothing = async () => false;
 
-  it.each(["remember", "save_memory", "suggest_team_learning", "skill_create", "skill_update"])(
+  it.each(["remember", "save_memory", "suggest_team_learning", "skill_manage"])(
     "reviews %s only once outside content entered the run",
     async (name) => {
       await expect(savedContextWriteNeedsReview(name, readOutside)).resolves.toBe(true);
@@ -1356,9 +1356,8 @@ describe("toolResultTaintsRun", () => {
       "ask_user",
       "remember",
       "recall_memory",
-      "skill_create",
+      "skill_manage",
       "skill_read",
-      "skill_update",
       "skill_delete",
       "write_file",
       "show_products",
