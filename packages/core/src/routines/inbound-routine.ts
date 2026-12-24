@@ -175,7 +175,7 @@ export function routinesMatchingSubscription<
   T extends { subscriptions: readonly RoutineSubscription[] },
 >(
   routines: Iterable<T>,
-  kind: Exclude<RoutineSubscriptionKind, "event">,
+  kind: Exclude<RoutineSubscriptionKind, "event" | "app">,
   event: RoutineEvent,
   max = Number.POSITIVE_INFINITY,
 ): T[] {
@@ -208,6 +208,35 @@ export function routinesMatchingSpaceEvent<
         passes({ contains: sub.contains, where: sub.where }),
     );
     if (matched) started.push(routine);
+  }
+  return started;
+}
+
+/**
+ * The routines whose canonical `subscriptions` match an external app push trigger event.
+ */
+export function routinesMatchingAppTrigger<
+  T extends { subscriptions: readonly RoutineSubscription[] },
+>(
+  routines: Iterable<T>,
+  target: { provider: string; app: string; event: string; accountId: string },
+  event: RoutineEvent,
+  max = INBOUND_ROUTINE_MAX,
+): T[] {
+  const passes = eventReader(event);
+  const started: T[] = [];
+  for (const routine of routines) {
+    const matched = routine.subscriptions.some(
+      (sub) =>
+        sub.kind === "app" &&
+        sub.provider === target.provider &&
+        sub.app === target.app &&
+        sub.event === target.event &&
+        sub.accountId === target.accountId &&
+        passes({ contains: sub.contains, where: sub.where }),
+    );
+    if (matched) started.push(routine);
+    if (started.length >= max) break;
   }
   return started;
 }

@@ -1,5 +1,9 @@
 import type { PageVisibility } from "@rakazo/contracts";
-import { PAGE_LIST_MAX_LIMIT, PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  PAGE_LIST_MAX_LIMIT,
+  PAGE_SOURCE_MAX_BYTES,
+  PAGE_TITLE_MAX_LENGTH,
+} from "@rakazo/contracts";
 import sharp from "sharp";
 import type { Mock } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -915,5 +919,61 @@ describe("saving a page with live sources", () => {
     const result = await save(ctx, { sales: { live: { tool: "other_list_rows" } } });
     expect(result.error).toBeUndefined();
     expect(tx.page.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("refreshing a page's data", () => {
+  const createdAt = new Date("2026-11-02T09:00:00Z");
+  const declared = (rows: number[], asOf: string) =>
+    `/* page-sources\n${JSON.stringify({ sales: { snapshot: { rows }, asOf } })}\n*/\n${source("Plan")}`;
+
+  function refresh(visibility: PageVisibility = "private", secrets: string[] = []) {
+    const tx = {
+      page: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findUniqueOrThrow: vi.fn(async () => ({ title: "Plan" })),
+      },
+      pageVersion: { create: vi.fn() },
+    };
+    const ctx = context(tx, { currentVersion: 1, visibility }, secrets) as RunContext;
+    ctx.run.createdAt = createdAt;
+    ctx.deps.prisma.page.findFirst = vi.fn(async () => ({
+      id: "page-1",
+      title: "Plan",
+      visibility,
+      currentVersion: 1,
+      versions: [{ source: declared([1], "2026-10-01") }],
+    })) as never;
+    return { tx, ctx };
+  }
+
+  it("holds a shared page's refresh for approval, then stores what the card showed", async () => {
+    const { tx, ctx } = refresh("link");
+    const held = request({ pageId: "page-1", data: { sales: { rows: [1, 2] } } });
+    await holdSharedPageSave(ctx, held as never);
+    expect(held.heldForApproval).toBe(true);
+    expect(held.fleetSummary?.lines.join("\n")).toContain(createdAt.toISOString());
+    expect(held.args).toMatchObject({ source: declared([1, 2], createdAt.toISOString()) });
+    expect(held.args).not.toHaveProperty("data");
+    const replay = call(held.args, { nextApprovedTool: "save_page" });
+    expect(await pageTools.save_page!(ctx, replay)).toMatchObject({ version: 2 });
+    expect(tx.pageVersion.create).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ source: declared([1, 2], createdAt.toISOString()) }),
+    });
+  });
+
+  it.each([
+    [{ data: { missing: 1 } }, /no source "missing"/],
+    [{ data: { sales: 'FAKE"PAGE_SECRET' } }, /secret/],
+    [{ data: { sales: "x".repeat(PAGE_SOURCE_MAX_BYTES) } }, /problems/],
+    [{ data: { sales: 1 }, source: source("Plan") }, /only one/],
+  ])("refuses a refresh it cannot store safely and saves nothing", async (args, error) => {
+    const { tx, ctx } = refresh("link", ['FAKE"PAGE_SECRET']);
+    const held = request({ pageId: "page-1", ...args });
+    await holdSharedPageSave(ctx, held as never);
+    expect(held.heldForApproval).toBe(false);
+    const result = await pageTools.save_page!(ctx, call(held.args));
+    expect(result).toMatchObject({ error: expect.stringMatching(error) });
+    expect(tx.pageVersion.create).not.toHaveBeenCalled();
   });
 });

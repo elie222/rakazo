@@ -50,6 +50,7 @@ import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/r
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
   draftWebTriggers,
+  routineAppTriggers,
   routineDraftChanged,
   routineDraftEventTriggered,
   routineSaveRequest,
@@ -678,6 +679,33 @@ function RoutineEditor({
               />
             </SettingsGroup>
           ))}
+          {(draft.appTriggers ?? routineAppTriggers(source)).length > 0 ? (
+            <SettingsGroup>
+              {(draft.appTriggers ?? routineAppTriggers(source)).map((appSub, index, list) => (
+                <MenuPickerMenu
+                  key={`app-trigger-${index}`}
+                  label={appSub.app}
+                  value=""
+                  choices={[
+                    {
+                      key: "remove",
+                      label: t`Remove ${ph({ name: appSub.app })}`,
+                      destructive: true,
+                    },
+                  ]}
+                  onChange={() => update({ appTriggers: list.filter((_, at) => at !== index) })}
+                >
+                  <SettingsRow
+                    title={appSub.app}
+                    value={appSub.event}
+                    accessible
+                    accessibilityRole="button"
+                    accessibilityLabel={appSub.app}
+                  />
+                </MenuPickerMenu>
+              ))}
+            </SettingsGroup>
+          ) : null}
           {repeats ? (
             <RoutineEndDate
               endsOn={draft.endsOn}

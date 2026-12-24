@@ -1,0 +1,18 @@
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 8e1961f8459b99044d6e8f65726b4b3879c4c63a..e8f48c014231072c5e3226c0c94df91b226249a3 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -1,3 +1,4 @@
++export { hasChildren, isCDATA, isComment, isDirective, isDocument, isTag, isText } from "domhandler";
+ export * from "./feeds.js";
+ export * from "./helpers.js";
+ export * from "./legacy.js";
+diff --git a/dist/index.js b/dist/index.js
+index 8e1961f8459b99044d6e8f65726b4b3879c4c63a..e8f48c014231072c5e3226c0c94df91b226249a3 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1,3 +1,4 @@
++export { hasChildren, isCDATA, isComment, isDirective, isDocument, isTag, isText } from "domhandler";
+ export * from "./feeds.js";
+ export * from "./helpers.js";
+ export * from "./legacy.js";

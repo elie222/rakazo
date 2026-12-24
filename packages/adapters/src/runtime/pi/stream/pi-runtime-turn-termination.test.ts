@@ -115,6 +115,7 @@ const tools: AgentRunRequest["tools"] = [
     description: "Update this bot's settings",
     inputSchema: { type: "object", properties: { model: { type: "string" } } },
     readOnly: false,
+    deferred: false,
   },
   {
     name: "list_files",
