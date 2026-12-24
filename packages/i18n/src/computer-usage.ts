@@ -10,7 +10,7 @@ import type {
 } from "@rakazo/contracts";
 import { AWAKE_HOURS, COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
 import { computerUpdateNeedsAttention } from "@rakazo/core";
-import { nameList } from "./meeting.js";
+import { nameList } from "./bots/name-list.js";
 
 export function computerUpdateLabels(): Record<ComputerUpdate["stage"], string> {
   return {
