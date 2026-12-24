@@ -190,7 +190,8 @@ function ProvidersGroup({
             onPress={() => setOpened(entry.id)}
           />
         ))}
-        {status.connections.length < CREDENTIAL_PROVIDER_LIMIT ? (
+        {(status.origins.length > 0 || status.tokenProviders?.length) &&
+        status.connections.length < CREDENTIAL_PROVIDER_LIMIT ? (
           <SettingsRow
             key="connect"
             accessibilityRole="button"
@@ -212,8 +213,12 @@ function ProvidersGroup({
         {connecting ? (
           <ConnectSheet
             origins={status.origins}
+            tokenProviders={status.tokenProviders}
             onClose={() => setConnecting(false)}
-            onConnected={() => setConnecting(false)}
+            onConnected={() => {
+              setConnecting(false);
+              onChanged();
+            }}
           />
         ) : null}
       </Suspense>

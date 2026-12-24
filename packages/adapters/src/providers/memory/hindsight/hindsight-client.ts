@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { memoryHttpRequest } from "../../../memory/memory-http.js";
 import type { LocalServiceConnection } from "../../../network/local-service-endpoint.js";
 import { fetchLocalService } from "../../../network/local-service-endpoint.js";
@@ -94,6 +95,48 @@ function bankPath(bank: string): string {
 
 function operationPath(bank: string, operationId: string): string {
   return `${bankPath(bank)}/operations/${encodeURIComponent(operationId)}`;
+}
+
+function sessionPath(bank: string, session: string): string {
+  // Session ids have a 256-character ceiling, shorter than legacy document ids.
+  const id = session.length <= 256 ? session : createHash("sha256").update(session).digest("hex");
+  return `${bankPath(bank)}/sessions/${encodeURIComponent(id)}`;
+}
+
+/** Only a missing Sessions route permits a second write through the older retain API. */
+export async function appendHindsightSession(
+  config: HindsightConnectionConfig,
+  bank: string,
+  session: string,
+  body: object,
+  signal: AbortSignal,
+): Promise<HindsightResponse<boolean>> {
+  const result = await hindsightRequest(config, sessionPath(bank, session), body, {
+    signal,
+    timeoutMs: HINDSIGHT_WRITE_TIMEOUT_MS,
+    reportStatus: true,
+  });
+  if (!result.ok)
+    return result.status === 404 || result.status === 405 ? { ok: true, value: false } : result;
+  return { ok: true, value: true };
+}
+
+/** Deleting a session stops future saves but leaves its document in the bank. */
+export async function deleteHindsightSession(
+  config: HindsightConnectionConfig,
+  bank: string,
+  session: string,
+  signal: AbortSignal,
+): Promise<HindsightResponse<boolean>> {
+  const result = await hindsightRequest(config, sessionPath(bank, session), undefined, {
+    method: "DELETE",
+    signal,
+    timeoutMs: HINDSIGHT_PURGE_TIMEOUT_MS,
+    allowNotFound: true,
+    reportStatus: true,
+  });
+  if (!result.ok && result.status === 405) return { ok: true, value: false };
+  return result.ok ? { ok: true, value: result.value !== null } : result;
 }
 
 function done(

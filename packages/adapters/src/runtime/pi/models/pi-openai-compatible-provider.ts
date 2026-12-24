@@ -167,6 +167,14 @@ export function openAiCompatibleModel(
 
 let anthropicCatalog: ReturnType<typeof builtinModels> | undefined;
 
+export function compatibleMessagesModel(id: string) {
+  anthropicCatalog ??= builtinModels();
+  const model = anthropicCatalog.getModel("anthropic", id) as
+    | Model<"anthropic-messages">
+    | undefined;
+  return model?.api === "anthropic-messages" ? model : undefined;
+}
+
 /**
  * The built-in Anthropic catalog's thinking settings for the same model id, if any. Only the
  * thinking shape is copied: the catalog's other flags (mid-conversation effort and system
@@ -175,11 +183,8 @@ let anthropicCatalog: ReturnType<typeof builtinModels> | undefined;
 function anthropicCatalogThinking(
   id: string,
 ): Pick<Model<"anthropic-messages">, "compat" | "thinkingLevelMap"> {
-  anthropicCatalog ??= builtinModels();
-  const known = anthropicCatalog.getModel("anthropic", id) as
-    | Model<"anthropic-messages">
-    | undefined;
-  if (known?.api !== "anthropic-messages") return {};
+  const known = compatibleMessagesModel(id);
+  if (!known) return {};
   return {
     ...(known.compat?.forceAdaptiveThinking ? { compat: { forceAdaptiveThinking: true } } : {}),
     ...(known.thinkingLevelMap ? { thinkingLevelMap: known.thinkingLevelMap } : {}),

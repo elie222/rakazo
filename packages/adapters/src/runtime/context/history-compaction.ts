@@ -577,7 +577,7 @@ export async function compactHistory(
     botId,
     signal: new AbortController().signal,
   };
-  if (semanticMemory) {
+  if (semanticMemory && !semanticMemory.provider.conversationStorage) {
     externalSaveAttempted = true;
     try {
       const result = await semanticMemory.provider.save(

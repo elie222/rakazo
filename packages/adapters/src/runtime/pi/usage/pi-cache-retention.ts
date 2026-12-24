@@ -115,9 +115,9 @@ export function requestedPiCacheWriteRetention(
 }
 
 /**
- * A later tool may return an image, forcing the live turn to be rebuilt on
- * replay. Write the preceding reply boundary now, before that turn starts.
- * Spend a spare Messages API breakpoint there, using the SDK's own TTL.
+ * A later tool may return an image, or a non-replaying trigger (such as bot_message) may omit
+ * the live prompt's timestamp wrapper on the next turn. Write the preceding history boundary now,
+ * before the live prompt starts, using a spare Messages API breakpoint with the SDK's own TTL.
  */
 export function markBeforePrompt(body: unknown) {
   if (!isRecord(body) || body.cache_control || !Array.isArray(body.messages)) return body;
@@ -127,22 +127,29 @@ export function markBeforePrompt(body: unknown) {
   const reply = body.messages[index - 1];
   if (
     prompt?.role !== "user" ||
-    reply?.role !== "assistant" ||
-    !Array.isArray(prompt.content) ||
-    !Array.isArray(reply.content)
+    (reply?.role !== "assistant" && reply?.role !== "user") ||
+    !Array.isArray(prompt.content)
   )
     return body;
   const marker = prompt.content.at(-1)?.cache_control;
-  const last = reply.content.at(-1);
   if (
     marker?.type !== "ephemeral" ||
-    last?.type !== "text" ||
-    last.cache_control ||
     prompt.content.some((b: unknown) => isRecord(b) && b.type === "tool_result")
   )
     return body;
   const used = countAnthropicMarkers(body);
   if (used >= 4) return body;
+  if (typeof reply.content === "string") {
+    if (!reply.content) return body;
+    const marked = {
+      ...reply,
+      content: [{ type: "text", text: reply.content, cache_control: marker }],
+    };
+    return { ...body, messages: body.messages.with(index - 1, marked) };
+  }
+  if (!Array.isArray(reply.content)) return body;
+  const last = reply.content.at(-1);
+  if (last?.type !== "text" || last.cache_control) return body;
   const marked = {
     ...reply,
     content: [...reply.content.slice(0, -1), { ...last, cache_control: marker }],
