@@ -1,13 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import {
-  botsWithEventRoutines,
   captureRoutineCreated,
   eventFiltersAfterUpdate,
   firstWatchCheck,
   hasRoutineEvents,
   isMcpEventRetryable,
-  listAgentSkillRecords,
   lockOwnerComputerApproval,
   McpEventRequestError,
   ownerComputerRefusal,
@@ -33,6 +31,7 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, PageRoutineAction, RoutineWatch } from "@rakazo/contracts";
 import {
+  botAllowsUserComputer,
   canonicalPiProviderId,
   hasSpaceEventSubscriptions,
   legacyRoutineFromSubscriptions,
@@ -142,47 +141,36 @@ export function routinesRoutes(ctx: RouterContext) {
     userId: string;
     botId: string;
     botUserId: string;
+    botDisabledBuiltinTools: readonly string[] | undefined;
     threadId: string | null;
     prompt: string | undefined;
-    inChat: boolean;
-    watch: RoutineWatch | null;
-    eventTriggered: boolean;
   }): Promise<string> {
     const { prompt } = routine;
     if (prompt === undefined || !(await deps.userDevices?.pairedSince(routine.userId))) {
       throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
     }
-    const [otherEventRoutines, thread, skills] = await Promise.all([
-      botsWithEventRoutines(deps.prisma, [routine.botId], routine.id),
-      routine.threadId
-        ? deps.prisma.thread.findUnique({
-            where: { id: routine.threadId },
-            select: { groupId: true },
-          })
-        : null,
-      listAgentSkillRecords(deps.prisma, routine),
-    ]);
-    const fingerprint = routineComputerFingerprint(prompt, skills);
+    const thread = routine.threadId
+      ? await deps.prisma.thread.findUnique({
+          where: { id: routine.threadId },
+          select: { groupId: true },
+        })
+      : null;
+    const fingerprint = routineComputerFingerprint(prompt);
     const refused = ownerComputerRefusal({
       ownerId: routine.userId,
       userId: routine.userId,
       botUserId: routine.botUserId,
-      inChat: routine.inChat,
-      watch: routine.watch,
       groupThread: Boolean(thread?.groupId),
-      botEventRoutines: routine.eventTriggered || otherEventRoutines.size > 0,
+      botAllowsComputer: botAllowsUserComputer(routine.botDisabledBuiltinTools),
       current: fingerprint,
     });
-    if (refused === "event_routines") {
+    if (refused === "bot_disabled") {
       throw new ClientError(
         "BAD_REQUEST",
-        "A bot with webhook, email, git or chat app triggers can't use your computer.",
+        "This bot doesn't have permission to use your computer.",
       );
     }
-    if (refused === "text_changed") {
-      throw new ClientError("BAD_REQUEST", "A routine that uses a skill can't use your computer.");
-    }
-    if (refused || !fingerprint) {
+    if (refused) {
       throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
     }
     return fingerprint;
@@ -696,16 +684,8 @@ export function routinesRoutes(ctx: RouterContext) {
                   ...existing,
                   // The text the owner's editor showed, never a stored one they may not have seen.
                   prompt: input.prompt,
-                  inChat: inChat ?? existing.inChat,
-                  watch,
                   botUserId: bot.userId,
-                  eventTriggered: Boolean(
-                    webhookEnabled ||
-                      githubEnabled ||
-                      messageProvider ||
-                      emailSenders ||
-                      nextSpaceEvents.length > 0,
-                  ),
+                  botDisabledBuiltinTools: bot.disabledBuiltinTools,
                 })
               : null;
         const writesSchedule = nextRunAt?.getTime() !== existing.nextRunAt?.getTime();
