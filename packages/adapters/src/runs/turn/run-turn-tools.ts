@@ -1,14 +1,11 @@
 import { humanizeToolName, isBackgroundRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
+import { prepareConversationRetention } from "../../memory/conversation-submission.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
 import { connectorStepNames } from "../../runtime/pi/tools/tool-activity.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage, redactBlocks } from "../assembly/run-messages.js";
-import {
-  conversationRetentionMessages,
-  enqueueConversationRetention,
-} from "../lifecycle/run-complete.js";
 import { finishFailedRun } from "../lifecycle/run-fail.js";
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import {
@@ -201,7 +198,7 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
       ? overLimitStopText(humanName, overLimit)
       : loopGuardStopText(humanName, ctx.state.toolCallStreak);
   await ctx.settleRunningHelpers();
-  const answeredMessageIds = await conversationRetentionMessages(ctx);
+  const retention = await prepareConversationRetention(ctx);
   const stopped = await deps.events.finalizeRun({
     spaceId: run.spaceId,
     threadId: thread.id,
@@ -215,13 +212,14 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
       ? { outcome: "failed" as const, error: stuckText }
       : {
           outcome: "completed" as const,
+          enqueueReplyBackups: retention?.enqueue,
           blocks: isBackgroundRunTrigger(run.trigger)
             ? []
             : [{ kind: "text" as const, text: stuckText }],
         }),
   });
   if (!stopped) return;
-  await enqueueConversationRetention(ctx, answeredMessageIds);
+  retention?.start();
   const stoppedForOverLimit = overLimit >= MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS;
   const loop = loopGuardStop(ctx.state.toolCallStreak);
   logLoopGuardStop(

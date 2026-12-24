@@ -161,6 +161,8 @@ export interface SemanticMemoryPurgeHistoryRequest {
 }
 
 export interface SemanticMemoryConversationTurn {
+  /** Stable across live delivery and the finished turn. */
+  messageId?: string;
   role: "user" | "assistant";
   content: string;
   /** ISO 8601. */
@@ -187,6 +189,23 @@ export interface SemanticMemoryConversationRequest {
   generation: number;
   runId: string;
   turns: SemanticMemoryConversationTurn[];
+}
+
+/** Only tool names and outcomes leave the runtime, never their arguments or results. */
+export interface MemoryToolStep {
+  id: string;
+  name: string;
+  failed: boolean;
+}
+
+export interface LiveMemoryRequest {
+  botId: string;
+  threadId: string;
+  generation: number;
+  runId: string;
+  message?: SemanticMemoryConversationTurn;
+  tools: MemoryToolStep[];
+  acknowledged: number;
 }
 
 /** Reflects over the durable memory the bot can write to in this scope. */

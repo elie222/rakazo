@@ -1,5 +1,8 @@
 import { lookup } from "node:dns/promises";
-import { MemoryProviderPrivateEndpointRequiredError } from "@rakazo/adapters";
+import {
+  MemoryProviderPrivateEndpointRequiredError,
+  SpaceMemoryProviderResolver,
+} from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -869,6 +872,65 @@ describe("updateMemoryProviderConfig", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(deps.secrets.load).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    "permits replay only for the confirmed prior connection (resend=%s)",
+    async (resend) => {
+      const existing = { ...connected, provider: "hindsight", settings: {} };
+      const { deps, upsert } = updateDeps({ existing });
+      const expectedConnection = serializeSpaceMemoryConfig(existing).connectionVersion;
+      await updateMemoryProviderConfig(deps, actor, {
+        scope: "space",
+        expectedConnection,
+        credentials: { apiKey: "replacement-key" },
+        settings: { retryMissed: String(resend), retryFrom: "forged" },
+      });
+      const saved = upsert.mock.calls[0]![0].update.settings;
+      const configured = await new SpaceMemoryProviderResolver(deps.prisma, deps.secrets).resolve(
+        actor.spaceId,
+      );
+      expect(saved).toEqual(resend ? { retryFrom: configured!.provider.connectionIdentity } : {});
+      expect(serializeSpaceMemoryConfig({ ...existing, settings: saved }).settings).toEqual({});
+      if (!resend) return;
+      const edit = updateDeps({
+        existing: { ...existing, secretId: "secret-new", settings: saved },
+      });
+      await updateMemoryProviderConfig(edit.deps, actor, {
+        scope: "space",
+        settings: { autoRecall: "false" },
+        credentials: {},
+      });
+      expect(edit.upsert.mock.calls[0]![0].update.settings).toEqual({
+        ...saved,
+        autoRecall: "false",
+      });
+      await updateMemoryProviderConfig(edit.deps, actor, {
+        scope: "space",
+        settings: { recallBanks: "references" },
+        credentials: { apiKey: "sm_stored_key_12345" },
+      });
+      expect(edit.upsert.mock.calls[1]![0].update.settings).toEqual({
+        ...saved,
+        recallBanks: "references",
+      });
+      await updateMemoryProviderConfig(edit.deps, actor, {
+        scope: "space",
+        settings: {},
+        credentials: { apiKey: "another-key" },
+      });
+      expect(edit.upsert.mock.calls[2]![0].update.settings).not.toHaveProperty("retryFrom");
+      await updateMemoryProviderConfig(
+        { ...edit.deps, env: { mcpAllowPrivateEndpoint: true } },
+        actor,
+        {
+          scope: "space",
+          settings: { mode: "local", baseUrl: "https://memory.example.com" },
+          credentials: { apiKey: "sm_stored_key_12345" },
+        },
+      );
+      expect(edit.upsert.mock.calls[3]![0].update.settings).not.toHaveProperty("retryFrom");
+    },
+  );
 
   it("refuses a stale connection edit before sending the replacement credential", async () => {
     const { deps, prepareConnection } = updateDeps();

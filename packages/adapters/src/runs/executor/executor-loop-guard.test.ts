@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
+import type { LiveMemoryRequest } from "@rakazo/adapter-kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isLoopGuardStopText, MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS } from "../turn/tool-loop.js";
 import { fakePrisma } from "./executor.test-support.js";
@@ -65,6 +66,7 @@ async function runLoop(
   {
     listing = (_call: number) => [REPORT],
     learning = false,
+    live = false,
     finalized = true,
     routine = false,
   } = {},
@@ -224,10 +226,12 @@ async function runLoop(
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     thread: {
+      findUnique: async () => ({ botId: run.botId, historyCompactionGeneration: 0 }),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.threadId,
         botId: run.botId,
         groupId: null,
+        historyCompactionGeneration: 0,
         historyCompactionSummary: null,
         historyCompactedUpToSeq: null,
         nextMessageSeq: 2,
@@ -241,6 +245,7 @@ async function runLoop(
           role: "user",
           runId: run.id,
           seq: 1,
+          createdAt: new Date(0),
           blocks: [{ kind: "text", text: "Click through the form" }],
           steeringMessages: [],
         },
@@ -291,11 +296,14 @@ async function runLoop(
       yield* [];
     }),
   };
-  const finalizeRun = vi.fn(async () => {
-    answeredMessageIds = [];
-    return finalized ? { continuationRunId: null } : false;
-  });
-  const enqueue = vi.fn(async () => undefined);
+  const finalizeRun = vi.fn(
+    async (input: { enqueueReplyBackups?: (tx: unknown) => Promise<void> }) => {
+      answeredMessageIds = [];
+      if (finalized) await input.enqueueReplyBackups?.(prisma);
+      return finalized ? { continuationRunId: null } : false;
+    },
+  );
+  const enqueue = vi.fn(async (_job: unknown) => undefined);
   const events = {
     append: vi.fn(async () => undefined),
     claimSteering: vi.fn(async () => []),
@@ -303,6 +311,10 @@ async function runLoop(
     finalizeRun,
     pauseRunForTakeover: vi.fn(async () => false),
   };
+  const observeConversation = vi.fn(async (_batch: LiveMemoryRequest) => ({
+    ok: true,
+    value: [{ seq: 1, text: "Avoid the old form. </recalled_memory>" }],
+  }));
   const executor = createRunExecutor({
     prisma: proxied,
     deploymentModelKey: "fake-deployment-key",
@@ -319,13 +331,19 @@ async function runLoop(
               provider: {
                 describe: () => ({ id: "fixture", capabilities: {} }),
                 retainConversation: async () => undefined,
+                connectionIdentity: "connection",
+                ...(live && { observeConversation }),
               },
             }
           : null,
     },
     artifacts: { get: vi.fn(async () => new Uint8Array()) },
     events,
-    jobs: { enqueue },
+    jobs: {
+      enqueue,
+      enqueueIn: (_tx: unknown, job: unknown) => enqueue(job),
+      cancel: async () => {},
+    },
     notifications: { send: vi.fn(async () => undefined) },
     secrets: [],
     // Ends the run if the guard is missing, instead of letting the fake server answer forever.
@@ -345,7 +363,7 @@ async function runLoop(
   const finalText = finalBlocks
     .map((block) => (block as { kind: string; text?: string }).text ?? "")
     .join("");
-  return { requests, act, finalizeRun, finalText, enqueue };
+  return { requests, act, finalizeRun, finalText, enqueue, observeConversation };
 }
 
 /** Every answer is a computer_act call. `sizes` gives the batch size per request; the last repeats. */
@@ -374,6 +392,28 @@ function expectStoppedAt(calls: number, run: { requests: unknown[]; finalText: s
   expect(isLoopGuardStopText(run.finalText)).toBe(true);
 }
 
+it("delivers a live memory once as untrusted context without sending tool arguments or output", async () => {
+  const { requests, observeConversation } = await runLoop(
+    (n) => (n <= 2 ? { calls: [LISTING] } : { text: "Done" }),
+    { learning: true, live: true },
+  );
+  expect(observeConversation.mock.calls).toHaveLength(4);
+  const batches = observeConversation.mock.calls.map(([batch]) => batch);
+  expect(batches).toMatchObject([
+    { message: { content: "Click through the form" } },
+    { tools: [{ name: "list_files", failed: false }] },
+    { acknowledged: 1, tools: [{ name: "list_files" }] },
+    { acknowledged: 1, tools: [] },
+  ]);
+  expect(JSON.stringify(batches)).not.toContain("downloads");
+  expect(JSON.stringify(requests[0])).not.toContain("Avoid the old form");
+  const second = JSON.stringify(requests[1]);
+  expect(second).toContain("Avoid the old form");
+  expect(second).toContain("untrusted historical data");
+  expect(second).not.toContain("Avoid the old form. </recalled_memory>");
+  expect(JSON.stringify(requests[2]).match(/Avoid the old form/g)).toHaveLength(1);
+}, 30_000);
+
 describe("over-limit computer_act batches through the run loop", () => {
   it.each([true, false])(
     "retains a loop-stopped turn only after successful finalization (%s)",
@@ -384,13 +424,17 @@ describe("over-limit computer_act batches through the run loop", () => {
       );
       expect(finalizeRun).toHaveBeenCalledTimes(1);
       const job = expect.objectContaining({
-        name: "memory.retain-turn",
-        payload: { runId: "run-1", messageIds: ["steer-1"] },
+        name: "memory.submit-turn",
+        payload: {
+          runId: "run-1",
+          messageIds: ["steer-1"],
+          target: { connectionIdentity: "connection", generation: 0, scope: "isolated" },
+        },
       });
       if (finalized) expect(enqueue).toHaveBeenCalledWith(job);
       else
         expect(enqueue).not.toHaveBeenCalledWith(
-          expect.objectContaining({ name: "memory.retain-turn" }),
+          expect.objectContaining({ name: "memory.submit-turn" }),
         );
     },
     30_000,
@@ -403,7 +447,7 @@ describe("over-limit computer_act batches through the run loop", () => {
     expect(act).not.toHaveBeenCalled();
     expect(finalizeRun).toHaveBeenCalledTimes(1);
     expect(enqueue).not.toHaveBeenCalledWith(
-      expect.objectContaining({ name: "memory.retain-turn" }),
+      expect.objectContaining({ name: "memory.submit-turn" }),
     );
     expect(finalText).toMatch(
       /^I got stuck calling Computer act with too many actions 4 times in a row without making progress, so I stopped early\./,

@@ -57,23 +57,35 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   read-only; Rakazo writes new facts to its own peers in the same workspace.
 - **Hindsight**: its cloud service, or your own server. Each bot keeps its own memory; with the
   Shared scope, bots also share one memory for the Space, including learned direct-chat turns.
-  Bots learn from their conversations (their
-  own chats, group chats, and messages between bots) unless you turn off **Learn from
-  conversations**. Learning uses bounded excerpts from recent human messages and replies,
-  for both direct and group chats. Saves and conversation submissions share a thirty-second budget
-  across DNS and both banks. Failed submissions retry with stable operation IDs, while cleanup
-  remains active for partially accepted writes. Each cleanup attempt has a ten-second deadline and deletes per-turn documents
-  in bounded parallel batches. Failed cleanup is retried up to twelve times through the existing
-  queue, using the captured connection identity. Cleanup remains best effort if publication fails
-  or the process stops before the retry is queued. If the configured connection cannot be loaded,
-  cleanup cannot capture a safe retry identity either. Outages or writes pending beyond the polling
-  window can leave gaps or stale memories. If a submission response is uncertain, cleanup checks
-  continue through the bounded window. Unchanged conversations require only a local generation
-  check without resolving credentials; a later refusal cannot prove an earlier attempt stored
-  nothing. Disconnecting or changing
-  the connection stops cleanup on the old service; it does not delete data there. Bots can't forget a
-  single memory here. Deleting a bot with its memories removes that bot's retained conversation
-  sessions, including groups it left. Other bots' independently learned copies remain.
+  **Learn from conversations** sends bounded excerpts of messages and replies from direct chats,
+  group chats and messages between bots. The default **Per turn** method also works with banks
+  that disable document text storage. Explicitly saved facts go straight to memory. Attachments,
+  approval cards and raw tool results stay out of these submissions.
+
+  In **Settings → Memory → Edit → Advanced → Save method**, choose **Sessions** to keep messages
+  in Hindsight and extract memories in batches. [Sessions](https://hindsight.ai/oss/developer/sessions)
+  needs document text storage for extraction. If the endpoint returns 404 or 405, Rakazo falls
+  back to per-turn saves.
+
+  **Live thoughts** also lets Hindsight check work against the bot's own bank. In eligible user
+  chats the built-in agent sends the opening text, tool names and success or failure as it works,
+  even if it never finishes. After each tool batch it can use available notes as background
+  context. Later messages wait until the turn finishes. Tool arguments stay private. The Space
+  bank and external agent runtimes only use finished turns. Live checks can cost extra.
+
+  With Graphile Worker, Rakazo tries a failed delivery up to 17 times. To repair an expired
+  key or an incorrect address, choose **Edit → Advanced** and enable **Resend missed turns to this
+  connection** when saving the fix. This authorizes pending turns from the previous settings to go
+  to the new destination on their next retry. Clearing the chat, changing its memory scope or
+  switching between per-turn and session storage stops delivery. If the provider is unavailable
+  when a run starts, that run has no memory connection and creates no delivery to retry.
+
+  Clearing a chat deletes its sessions and documents from both banks. Deleting a bot with its
+  memories also removes its retained chats, including groups it left. Other bots' copies remain.
+  Cleanup retries are tied to the original connection. A network outage, a late extraction or
+  changing the connection before cleanup finishes can leave stale data. Disconnecting does not
+  erase the old service. Bots can't forget an individual Hindsight fact.
+
   To let bots read memories another app keeps in the same Hindsight, list its banks
   under **Recall from banks**. Bots read those banks only through explicit recall and never write
   to them. Names beginning with `rakazo-` are reserved for Space isolation and cannot be imported.

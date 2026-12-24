@@ -27,7 +27,7 @@ type MemoryScope = "isolated" | "shared";
 
 type Change =
   | { kind: "connect"; provider: string; draft: ProviderSettingsDraft; scope: MemoryScope }
-  | { kind: "update"; draft: ProviderSettingsDraft }
+  | { kind: "update"; draft: ProviderSettingsDraft; expectedConnection?: string }
   | { kind: "scope"; scope: MemoryScope }
   | { kind: "disconnect" };
 
@@ -134,7 +134,7 @@ export function MemoryProviderSettings({
   );
   // A Space's row opens only to customize it, so its form starts open.
   const [addingProvider, setAddingProvider] = useState(inSpace);
-  const [editingProvider, setEditingProvider] = useState(false);
+  const [editingProvider, setEditingProvider] = useState<SpaceMemoryConfig | null>(null);
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const change = useSave({
     save: async (input: Change, rpc): Promise<SpaceMemoryConfig | null> => {
@@ -146,7 +146,12 @@ export function MemoryProviderSettings({
           defaultMemoryScope: input.scope,
         });
       }
-      if (input.kind === "update") return rpc.memory.updateProvider({ scope, ...input.draft });
+      if (input.kind === "update")
+        return rpc.memory.updateProvider({
+          scope,
+          ...input.draft,
+          expectedConnection: input.expectedConnection,
+        });
       if (input.kind === "scope") {
         return rpc.memory.setDefaultScope({ scope, defaultMemoryScope: input.scope });
       }
@@ -163,14 +168,17 @@ export function MemoryProviderSettings({
     onSaved: (_, input) => {
       setConfirmingDisconnect(false);
       if (input.kind === "disconnect") setAddingProvider(false);
-      if (input.kind === "disconnect" || input.kind === "update") setEditingProvider(false);
+      if (input.kind !== "scope") setEditingProvider(null);
     },
     onFailed: () => setConfirmingDisconnect(false),
   });
   const busy = change.pending;
 
   useEffect(() => {
-    if (!config) return;
+    if (!config) {
+      setEditingProvider(null);
+      return;
+    }
     setSelectedProvider(config.provider);
     setDefaultScope(config.defaultMemoryScope);
   }, [config]);
@@ -181,8 +189,9 @@ export function MemoryProviderSettings({
   }, [busy, onBusyChange]);
 
   const descriptor =
-    providers?.find((entry) => entry.id === (config?.provider ?? selectedProvider)) ??
-    (config ? undefined : providers?.[0]);
+    providers?.find(
+      (entry) => entry.id === (editingProvider?.provider ?? config?.provider ?? selectedProvider),
+    ) ?? (config ? undefined : providers?.[0]);
   const nameOf = (id: string | undefined) =>
     providers?.find((entry) => entry.id === id)?.displayName ?? id;
   const failed = change.error ? change.input : undefined;
@@ -246,7 +255,7 @@ export function MemoryProviderSettings({
               <div className="mt-4">
                 <ScopePicker
                   value={defaultScope}
-                  disabled={busy}
+                  disabled={busy || Boolean(editingProvider)}
                   onChange={(scope) => {
                     if (scope !== defaultScope) change.run({ kind: "scope", scope });
                   }}
@@ -256,11 +265,17 @@ export function MemoryProviderSettings({
                 <ProviderSettingsForm
                   fields={descriptor.fields}
                   busy={busy}
-                  saved={config.settings}
-                  onSubmit={(draft) => change.run({ kind: "update", draft })}
+                  saved={editingProvider.settings}
+                  onSubmit={(draft) =>
+                    change.run({
+                      kind: "update",
+                      draft,
+                      expectedConnection: editingProvider.connectionVersion,
+                    })
+                  }
                   advancedSettings={null}
                   onCancel={() => {
-                    setEditingProvider(false);
+                    setEditingProvider(null);
                     change.reset();
                   }}
                 />
@@ -290,7 +305,7 @@ export function MemoryProviderSettings({
                       variant="secondary"
                       type="button"
                       disabled={busy}
-                      onClick={() => setEditingProvider(true)}
+                      onClick={() => setEditingProvider(config)}
                     >
                       <Trans>Edit</Trans>
                     </Button>

@@ -22,6 +22,7 @@ export const ProviderSettingsFieldSchema = z.object({
   description: z.string().optional(),
   /** Kept out of sight until the form's advanced section is opened. */
   advanced: z.boolean().optional(),
+  editOnly: z.boolean().optional(),
   /** Shown while another field holds this value, or any value when none is named. */
   visibleWhen: z.object({ key: z.string(), equals: z.string().optional() }).optional(),
   minLength: z.number().int().positive().optional(),

@@ -329,8 +329,8 @@ async function runRoutine(
   const cancel = vi.fn(async () => saveSettled.resolve());
   const enqueueIn = vi.fn(async () => undefined);
   const finalizeRun = vi.fn(
-    async (input: { enqueueWorkspaceSave?: (tx: unknown) => Promise<void> }) => {
-      await input.enqueueWorkspaceSave?.(prisma);
+    async (input: { enqueueReplyBackups?: (tx: unknown) => Promise<void> }) => {
+      await input.enqueueReplyBackups?.(prisma);
       options.onReply?.();
       return { continuationRunId: null };
     },

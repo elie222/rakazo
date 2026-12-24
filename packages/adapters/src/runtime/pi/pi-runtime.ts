@@ -601,6 +601,7 @@ export class PiAgentRuntime implements AgentRuntime {
               mode === "computer",
             );
         }
+        let liveMemory: ReturnType<NonNullable<AgentRunRequest["startLiveMemory"]>> | undefined;
         agent = new Agent({
           sessionId: conversationSessionId(request.threadId, request.botId),
           steeringMode: "all",
@@ -670,6 +671,17 @@ export class PiAgentRuntime implements AgentRuntime {
             if (turn.toolResults.length > 0 && !signal.aborted) {
               const next = budget.afterTools();
               if (next?.action === "end") return next;
+              if (liveMemory) {
+                const recalled = await liveMemory.afterTools(
+                  turn.toolResults.map((result) => ({
+                    id: result.toolCallId,
+                    name: result.toolName,
+                    failed: result.isError,
+                  })),
+                );
+                if (recalled && !signal.aborted)
+                  agent.steer({ role: "user", content: recalled, timestamp: Date.now() });
+              }
               const content = next?.content ?? host.checklist?.reminder(host.toolCallBudget.count);
               if (content) agent.steer({ role: "user", content, timestamp: Date.now() });
             }
@@ -781,12 +793,14 @@ export class PiAgentRuntime implements AgentRuntime {
           getFallbackState: () => fallbackState,
         });
         try {
+          liveMemory = request.startLiveMemory?.(signal);
           await prepared.start(agent, output, () => tools);
         } finally {
           try {
             await agent.waitForIdle();
           } finally {
             signal.removeEventListener("abort", onAbort);
+            await liveMemory?.finish();
           }
         }
         // A continuation that failed or stopped early still hands over what it wrote.

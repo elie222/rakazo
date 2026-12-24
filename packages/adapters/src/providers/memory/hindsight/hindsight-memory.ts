@@ -52,6 +52,27 @@ export const hindsightMemory: MemoryProviderDefinition = {
         scopesSecrets: true,
       },
       toggle("retainConversations", "Learn from conversations", true),
+      {
+        key: "sessionMode",
+        label: "Save method",
+        kind: "select",
+        required: true,
+        default: "turn",
+        advanced: true,
+        options: [
+          { value: "turn", label: "Per turn" },
+          { value: "sessions", label: "Sessions" },
+          { value: "live", label: "Live thoughts" },
+        ],
+        description:
+          "Sessions store chat messages. Live thoughts also send tool names and outcomes as the bot works.",
+        visibleWhen: { key: "retainConversations", equals: "true" },
+      },
+      {
+        ...toggle("retryMissed", "Resend missed turns to this connection", false),
+        visibleWhen: { key: "retainConversations", equals: "true" },
+        editOnly: true,
+      },
       toggle("autoRecall", "Recall automatically", true),
       {
         key: "recallBudget",

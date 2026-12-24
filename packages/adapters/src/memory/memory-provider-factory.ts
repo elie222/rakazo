@@ -5,6 +5,7 @@ import { settingsFieldProblem, visibleSettingsFields } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { isOwnerRole, runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import type { AccountMemoryProviderValue } from "./account-memory-provider.js";
 import {
   isUnreadableAccountMemoryProvider,
   loadAccountMemoryProvider,
@@ -29,12 +30,16 @@ export interface PreparedMemoryProviderConnection {
 }
 
 export interface ConfiguredMemoryProvider {
+  retryFrom?: string;
   provider: SemanticMemoryProvider;
   defaultScope: DurableMemoryScope;
 }
 
 export interface MemoryProviderResolver {
-  resolve(spaceId: string): Promise<ConfiguredMemoryProvider | null>;
+  resolve(
+    spaceId: string,
+    options?: { retryOnFailure: boolean },
+  ): Promise<ConfiguredMemoryProvider | null>;
 }
 
 function memoryProviderAdapter(provider: string): MemoryProviderDefinition {
@@ -179,6 +184,8 @@ export async function loadMemoryProviderCredentials(
 /** How a Space's own connection reads, from its row. */
 export function spaceMemoryConnection(
   config: {
+    id: string;
+    secretId: string;
     provider: string;
     settings: unknown;
     defaultMemoryScope: string;
@@ -188,6 +195,7 @@ export function spaceMemoryConnection(
 ) {
   return {
     provider: config.provider,
+    connectionVersion: JSON.stringify([config.id, config.secretId, config.provider]),
     settings: toStringRecord(config.settings),
     defaultMemoryScope: (config.defaultMemoryScope === "shared" ? "shared" : "isolated") as
       | "isolated"
@@ -228,11 +236,7 @@ export async function findEffectiveMemoryProvider(
         where: { id: own.secretId },
         select: { id: true, ciphertext: true },
       }));
-    return {
-      ...spaceMemoryConnection({ ...own, secret }, secrets),
-      // Memory connection saves create a new secret ID when credentials change.
-      connectionVersion: JSON.stringify([own.id, own.secretId, own.provider]),
-    };
+    return spaceMemoryConnection({ ...own, secret }, secrets);
   }
   const owners = await prisma.spaceMember.findMany({
     where: { spaceId, role: { contains: "owner" } },
@@ -254,6 +258,10 @@ export async function findEffectiveMemoryProvider(
     return null;
   });
   if (!account) return null;
+  return accountMemoryConnection(account, ownerId);
+}
+
+export function accountMemoryConnection(account: AccountMemoryProviderValue, ownerId: string) {
   const credentials = Object.entries(account.credentials).sort(([a], [b]) => a.localeCompare(b));
   return {
     provider: account.provider,
@@ -273,10 +281,13 @@ export async function findEffectiveMemoryProvider(
 export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
   constructor(
     private readonly prisma: EffectiveMemoryClient,
-    private readonly secrets: SecretStore,
+    private readonly secrets: Pick<SecretStore, "load">,
   ) {}
 
-  async resolve(spaceId: string): Promise<ConfiguredMemoryProvider | null> {
+  async resolve(
+    spaceId: string,
+    options?: { retryOnFailure: boolean },
+  ): Promise<ConfiguredMemoryProvider | null> {
     const config = await findEffectiveMemoryProvider(this.prisma, this.secrets, spaceId);
     if (!config) return null;
     const { settings } = config;
@@ -288,10 +299,12 @@ export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
     try {
       await adapter.revalidate?.(settings);
     } catch {
+      if (options?.retryOnFailure) throw new Error("Memory endpoint revalidation failed");
       getLogger().warn("Semantic memory disabled: endpoint revalidation failed");
       return null;
     }
     return {
+      retryFrom: settings.retryFrom,
       provider: createMemoryProvider(
         config.provider,
         settings,
