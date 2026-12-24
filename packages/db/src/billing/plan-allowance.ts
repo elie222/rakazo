@@ -1,8 +1,8 @@
 import type { ByokInterval, ByokTier } from "@rakazo/contracts";
 import { BYOK_TIERS, ByokTierSchema, isUnifiedPlanPrice } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
+import { isUniqueViolation } from "../database/prisma-errors.js";
 import { prepareCreditLots, resizeCreditLot, syncLotBalance } from "./model-credit-lots.js";
-import { creditAccount } from "./model-credits.js";
 
 const MICROS_PER_CENT = 10_000n;
 
@@ -109,7 +109,14 @@ export async function ensureUnifiedPlanAllowance(
   });
   if (existing && existing.amountMicros >= targetMicros) return false;
 
-  await creditAccount(prisma, organizationId);
+  const existingAccount = await prisma.modelCreditAccount.findUnique({ where: { organizationId } });
+  if (!existingAccount) {
+    try {
+      await prisma.modelCreditAccount.create({ data: { organizationId } });
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+    }
+  }
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
     const current = await tx.modelCreditLot.findUnique({
