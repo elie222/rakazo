@@ -13885,8 +13885,10 @@ msgstr "보호된 입력"
 msgid "Protected sign-in is unavailable."
 msgstr "보호된 로그인을 사용할 수 없습니다."
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "프로토콜"
 

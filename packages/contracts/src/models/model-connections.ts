@@ -55,6 +55,8 @@ export const CacheCapabilitiesSchema = z.object({
   retentionMs: z.number().int().positive().max(2147483647).optional(),
   minimumTokens: z.number().int().nonnegative().max(2147483647).optional(),
   scope: z.enum(["account", "connection"]),
+  /** Send a stable, opaque session ID on compatible model requests. */
+  sessionAffinity: z.boolean().optional(),
   retentionMode: z.enum(["none", "short", "long"]).optional(),
   inputCostPerMillion: z.number().nonnegative().optional(),
   readCostPerMillion: z.number().nonnegative().optional(),
