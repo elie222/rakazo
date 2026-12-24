@@ -127,7 +127,7 @@ function ModelControls({
       ) : null}
       <div className="absolute right-3 bottom-3 z-10 flex items-end gap-2">
         {panel ? (
-          <div className="flex w-60 flex-col gap-3 rounded-xl bg-popover p-3 text-body-sm shadow-lg">
+          <div className="flex w-60 flex-col gap-3 rounded-xl border border-border bg-popover p-3 text-body-sm shadow-lg">
             <div className="flex items-center gap-2">
               <span className="flex-1 font-medium">{t`Cross-section`}</span>
               <Button
@@ -242,7 +242,7 @@ function ModelPin({
               source.target,
               await view.picture(point!),
               {
-                name: `pin-${id}.png`,
+                name: `pin-${id.slice(0, 8)}.png`,
                 mimeType: "image/png",
                 clientNonce: id,
                 ...(expectedThreadId ? { expectedThreadId } : {}),

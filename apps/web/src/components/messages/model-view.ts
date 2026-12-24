@@ -46,15 +46,21 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   frame.append(canvas);
 
   const camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, radius / 100, radius * 20);
-  const light = new DirectionalLight(0xffffff, 2);
-  light.position.set(1, 2, 1);
-  camera.add(light);
+  // Aimed from the camera, above and to its left, so each visible side of a box is lit differently.
+  const light = new DirectionalLight(0xffffff, 2.4);
+  light.position.set(-0.25, 1, 1);
+  camera.add(light, light.target);
   const outline = new LineSegments2(
     new LineSegmentsGeometry(),
     new LineMaterial({ color: 0xe08a2e, linewidth: 2.5 }),
   );
   outline.visible = false;
-  const scene = new Scene().add(model, camera, outline, new HemisphereLight(0xffffff, 0x8088a0, 2));
+  const scene = new Scene().add(
+    model,
+    camera,
+    outline,
+    new HemisphereLight(0xffffff, 0x8088a0, 0.8),
+  );
 
   // Seen through the cut, the inside of a closed surface is what a solid's cut face covers, so
   // painting it flat fills the face without building one.
@@ -68,7 +74,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
       shader.uniforms.cutting = cutting;
       shader.fragmentShader = `uniform bool cutting;\n${shader.fragmentShader.replace(
         "#include <dithering_fragment>",
-        "#include <dithering_fragment>\nif (cutting && !gl_FrontFacing) gl_FragColor = vec4(0.42, 0.46, 0.55, 1.0);",
+        "#include <dithering_fragment>\nif (cutting && !gl_FrontFacing) gl_FragColor = vec4(0.76, 0.8, 0.88, 1.0);",
       )}`;
     };
   }

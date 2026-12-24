@@ -156,11 +156,3 @@ it("pins the cut face, the kept surface, and nothing the cut took away", async (
   const above = cutPlane({ axis: 2, at: 0.5, above: true });
   expect(hitModel(triangles, side, above)?.x).toBeCloseTo(1);
 });
-
-it("keeps a mirrored part facing outwards", async () => {
-  const part = new Mesh(new BoxGeometry(2, 2, 2));
-  part.scale.x = -1;
-  const ray = new Ray(new Vector3(0.2, 0.1, 5), new Vector3(0, 0, -1));
-  const cut = cutPlane({ axis: 0, at: 0.5, above: false });
-  expect(hitModel(modelTriangles(part), ray, cut)?.z).toBeCloseTo(1);
-});

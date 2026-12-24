@@ -71,7 +71,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
   return model;
 }
 
-/** Every triangle where it stands in the scene, nine numbers each, wound to face outwards. */
+/** Every triangle where it stands in the scene, nine numbers each. */
 export function modelTriangles(model: Object3D): Float32Array {
   model.updateMatrixWorld(true);
   const parts = meshesIn(model).map((mesh) => {
@@ -83,10 +83,8 @@ export function modelTriangles(model: Object3D): Float32Array {
   const point = new Vector3();
   let offset = 0;
   for (const { mesh, index, corners } of parts) {
-    const mirrored = mesh.matrixWorld.determinant() < 0;
     for (let corner = 0; corner < corners; corner += 1) {
-      const turned = mirrored ? corner - (corner % 3) + (2 - (corner % 3)) : corner;
-      mesh.getVertexPosition(index ? index.getX(turned) : turned, point);
+      mesh.getVertexPosition(index ? index.getX(corner) : corner, point);
       point.applyMatrix4(mesh.matrixWorld).toArray(triangles, offset);
       offset += 3;
     }
