@@ -25,15 +25,12 @@ export {
 } from "../messaging/inbound-delivery.prompt.js";
 export {
   formatGithubEventPrompt,
-  githubEventName,
   hasValidGithubSignature,
 } from "./github-webhook.js";
 export {
   WEBHOOK_MAX_BODY_BYTES,
   WEBHOOK_SECRET_KIND,
   type WebhookDeps,
-  type WebhookEvents,
-  type WebhookTarget,
 } from "./webhook-inbound.js";
 
 export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {

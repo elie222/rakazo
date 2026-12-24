@@ -73,7 +73,7 @@ type LiveMessage = Parameters<TeamChatBridgeDeps["teamChat"]["mirrorTranscript"]
 /** Outlasts storing a message's files and transcribing them, with room for the mirror after. */
 const MIRROR_LEASE_MS = VOICE_TRANSCRIBE_BUDGET_MS + 15_000;
 
-export type TeamChatInboundTarget = {
+type TeamChatInboundTarget = {
   spaceId: string;
   userId: string;
   botId: string;
