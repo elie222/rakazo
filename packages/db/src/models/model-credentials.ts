@@ -1,5 +1,6 @@
 import { canonicalPiProviderId, storedPiProviderIds, usableModelId } from "@rakazo/contracts";
-import type { PrismaClient } from "../database/client.js";
+import { ClientError } from "@rakazo/core";
+import type { Prisma, PrismaClient } from "../database/client.js";
 
 export const newestCredentialOrder = [
   { updatedAt: "desc" as const },
@@ -338,4 +339,28 @@ export async function findModelCredentialById(
   return preference
     ? withModelPreference({ ...preference, credential: row })
     : { ...row, defaultModel: null, thinkingLevel: null };
+}
+
+export type ValidatedCliConnection = {
+  userId: string;
+  id: string;
+  secretId: string;
+  catalogHash: string;
+};
+
+export async function lockValidatedCliConnection(
+  tx: Prisma.TransactionClient,
+  checked: ValidatedCliConnection,
+) {
+  // A serializable reconnect may already have read the old pins. Write a row version
+  // so that it retries that read, without changing the connection's preference order.
+  const matched = await tx.$executeRaw`UPDATE user_model_credentials SET "secretId" = "secretId"
+    WHERE id = ${checked.id} AND "userId" = ${checked.userId} AND "secretId" = ${checked.secretId}`;
+  // Refresh replaces the catalog in place. Lock the validated version through the model write.
+  const catalog = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM secrets
+    WHERE id = ${checked.secretId} AND "userId" = ${checked.userId} AND "spaceId" IS NULL
+      AND encode(sha256(convert_to(ciphertext, 'UTF8')), 'hex') = ${checked.catalogHash}
+    FOR SHARE`;
+  if (!matched || !catalog.length)
+    throw new ClientError("CONFLICT", "Model credentials changed; retry.");
 }

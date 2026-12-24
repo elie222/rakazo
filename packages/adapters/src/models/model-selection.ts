@@ -982,21 +982,14 @@ export async function validateBotModelChange(
     const reads: CatalogReads = new Map();
     if (isPersonalCli) {
       if (hasOwnerCliProfiles(provider)) {
-        const snapshot = await loadStoredModelSecret(
+        validatedCli = await cliConnectionVersion(
           deps.prisma,
           deps.secretStore,
           input.userId,
-          credential.secretId,
+          credential,
           reads,
         );
-        if (snapshot.status !== "loaded")
-          return { ok: false, error: PINNED_PROVIDER_NOT_CONNECTED };
-        validatedCli = {
-          userId: input.userId,
-          id: credential.id,
-          secretId: credential.secretId,
-          catalogHash: createHash("sha256").update(snapshot.ciphertext).digest("hex"),
-        };
+        if (!validatedCli) return { ok: false, error: PINNED_PROVIDER_NOT_CONNECTED };
       }
       try {
         await assertPersonalCliAvailable(
@@ -1187,26 +1180,25 @@ export async function validateConnectedModelChoice(
       ? undefined
       : UNKNOWN_PROVIDER_MODEL;
   }
-  const credential = await findConnectedModelCredential(
-    prisma,
-    secretStore,
-    actor,
-    provider,
-    modelId,
-    resolution,
-  );
-  return validateSelectedModelChoice(
-    prisma,
-    secretStore,
-    actor,
-    provider,
-    modelId,
-    credential,
-    resolution,
-  );
+  const selection = [prisma, secretStore, actor, provider, modelId] as const;
+  const credential = await findConnectedModelCredential(...selection, resolution);
+  return validateSelectedModelChoice(...selection, credential, resolution);
 }
 
-async function validateSelectedModelChoice(
+export async function cliConnectionVersion(
+  prisma: Prisma.TransactionClient,
+  secrets: Pick<SecretStore, "load">,
+  userId: string,
+  { id, secretId }: NonNullable<ModelCredential>,
+  reads: CatalogReads,
+): Promise<ValidatedCliConnection | undefined> {
+  const snapshot = await loadStoredModelSecret(prisma, secrets, userId, secretId, reads);
+  if (snapshot.status !== "loaded") return;
+  const catalogHash = createHash("sha256").update(snapshot.ciphertext).digest("hex");
+  return { userId, id, secretId, catalogHash };
+}
+
+export async function validateSelectedModelChoice(
   prisma: Prisma.TransactionClient,
   secretStore: Pick<SecretStore, "load">,
   actor: Pick<Actor, "userId" | "spaceId">,

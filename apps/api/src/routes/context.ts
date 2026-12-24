@@ -12,6 +12,7 @@ import {
   availableModelCreditOfferings,
   CHATGPT_OAUTH_PROVIDER,
   CodexCatalogCache,
+  cliConnectionVersion,
   codexLiveCatalogsForSpace,
   connectablePersonalCli,
   connectedModelSeesImages,
@@ -22,6 +23,7 @@ import {
   deploymentPaysForReview,
   findConnectedModelCredential,
   hasHostedModelCredits,
+  hasOwnerCliProfiles,
   hasReadyModelCredential,
   hiddenCatalogModel,
   isAutoReviewCheckerConfigured,
@@ -43,8 +45,8 @@ import {
   savedCatalogSelections,
   scriptedCatalogEntry,
   spaceCanRunCatalogModel,
-  validateConnectedModelChoice,
   validateCreditOfferingChoice,
+  validateSelectedModelChoice,
   withLiveModelSettings,
 } from "@rakazo/adapters";
 import type {
@@ -63,6 +65,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import type { ValidatedCliConnection } from "@rakazo/db";
 import {
   createGroupRepos,
   createRepos,
@@ -570,8 +573,9 @@ export function createRouterContext(deps: RouterDeps) {
     choices: ModelRoleChoice[],
     reads: CatalogReads = new Map(),
     options: { allowCli?: boolean } = {},
-  ): Promise<void> => {
+  ): Promise<ValidatedCliConnection | undefined> => {
     if (choices.length === 0) return;
+    let validatedCli: ValidatedCliConnection | undefined;
     const catalog = await modelRoleCatalog(actor, role, "runnable", reads);
     for (const choice of choices) {
       assertModelProviderAllowed(choice.provider);
@@ -625,7 +629,7 @@ export function createRouterContext(deps: RouterDeps) {
         continue;
       }
       // A row pinned to a connection runs only there, never on the deployment's.
-      const resolution = { credentialId: choice.credentialId };
+      const resolution = { credentialId: choice.credentialId, reads };
       const credential = await findConnectedModelCredential(
         deps.prisma,
         deps.secrets,
@@ -678,14 +682,25 @@ export function createRouterContext(deps: RouterDeps) {
             message: `Thinking level must be one of: ${allowed.join(", ")}`,
           });
       }
-      if (entry && !entry.placeholder && choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID)
+      if (credential && hasOwnerCliProfiles(choice.provider)) {
+        validatedCli = await cliConnectionVersion(
+          deps.prisma,
+          deps.secrets,
+          actor.userId,
+          credential,
+          reads,
+        );
+        if (!validatedCli)
+          throw new ORPCError("BAD_REQUEST", { message: "Connect that model provider first" });
+      } else if (entry && !entry.placeholder && choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID)
         continue;
-      const error = await validateConnectedModelChoice(
+      const error = await validateSelectedModelChoice(
         deps.prisma,
         deps.secrets,
         actor,
         choice.provider,
         choice.modelId,
+        credential,
         resolution,
       );
       if (error || (choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID && !isPersonalCli))
@@ -693,6 +708,7 @@ export function createRouterContext(deps: RouterDeps) {
           message: error ?? "That model is not available for this connection",
         });
     }
+    return validatedCli;
   };
   const taughtSkills = createTaughtSkillsService({
     prisma: deps.prisma,

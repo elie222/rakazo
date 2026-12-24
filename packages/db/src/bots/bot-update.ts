@@ -1,9 +1,11 @@
 import type { Actor } from "@rakazo/contracts";
-import { ClientError, displayName } from "@rakazo/core";
+import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import type { ValidatedCliConnection } from "../models/model-credentials.js";
+import { lockValidatedCliConnection } from "../models/model-credentials.js";
 import { lockSpacePolicy, refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { upsertReadStateIn } from "../threads/thread-reads.js";
@@ -14,13 +16,6 @@ import {
   assertCanChangeLockedBot,
   ensureMemberThread,
 } from "./member-threads.js";
-
-export type ValidatedCliConnection = {
-  userId: string;
-  id: string;
-  secretId: string;
-  catalogHash: string;
-};
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -92,20 +87,7 @@ export async function commitBotUpdate(
   const checkModel = async (tx: Prisma.TransactionClient) => {
     if (setsModel) await refuseLockedModelChange(tx, options.spaceId, options.botId, options.data);
     else if (options.data.modelProvider === null) await lockSpacePolicy(tx, options.spaceId);
-    const checked = options.validatedCli;
-    if (checked) {
-      // A serializable reconnect may already have read the old pins. Write a row version
-      // so that it retries that read, without changing the connection's preference order.
-      const matched = await tx.$executeRaw`UPDATE user_model_credentials SET "secretId" = "secretId"
-        WHERE id = ${checked.id} AND "userId" = ${checked.userId} AND "secretId" = ${checked.secretId}`;
-      // Refresh replaces the catalog in place. Lock the validated version through the bot write.
-      const catalog = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM secrets
-        WHERE id = ${checked.secretId} AND "userId" = ${checked.userId} AND "spaceId" IS NULL
-          AND encode(sha256(convert_to(ciphertext, 'UTF8')), 'hex') = ${checked.catalogHash}
-        FOR SHARE`;
-      if (!matched || !catalog.length)
-        throw new ClientError("CONFLICT", "Model credentials changed; retry.");
-    }
+    if (options.validatedCli) await lockValidatedCliConnection(tx, options.validatedCli);
     const provider = options.data.modelProvider;
     if (provider === null || typeof provider === "string")
       await options.checkInboundModel?.(tx, options, provider);

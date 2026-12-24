@@ -48,6 +48,7 @@ import {
   deleteUnreferencedCredentialSecret,
   deploymentModelChangesScope,
   findModelCredential,
+  lockValidatedCliConnection,
   modelCredentialProviderFilter,
   modelRoleTarget,
   Prisma,
@@ -208,7 +209,8 @@ export function modelsRoutes(ctx: RouterContext) {
           throw new ORPCError("FORBIDDEN");
         const { role, primary, backups, scope } = input;
         const reads: CatalogReads = new Map();
-        if (primary) await validateRoleChoices(context.actor, role, [primary], reads);
+        const validatedCli =
+          primary && (await validateRoleChoices(context.actor, role, [primary], reads));
         if (backups?.length) {
           await validateRoleChoices(context.actor, role, backups, reads, { allowCli: false });
         }
@@ -223,7 +225,10 @@ export function modelsRoutes(ctx: RouterContext) {
           },
           role,
           { primary, backups },
-          (tx, target, choice) => assertInboundMainModel(tx, target, choice, true),
+          async (tx, target, choice) => {
+            await assertInboundMainModel(tx, target, choice, true);
+            if (validatedCli) await lockValidatedCliConnection(tx, validatedCli);
+          },
         );
         // The save may have replaced this Space's organization model.
         if (role === "main" && primary !== undefined)
