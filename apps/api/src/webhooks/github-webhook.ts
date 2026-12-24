@@ -86,7 +86,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-export function githubEventName(header: string | undefined): string {
+function githubEventName(header: string | undefined): string {
   const value = header?.trim() ?? "";
   return GITHUB_EVENT_NAMES.has(value) ? value : "event";
 }

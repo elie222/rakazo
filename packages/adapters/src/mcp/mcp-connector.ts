@@ -282,7 +282,7 @@ export class McpConnector implements ConnectorProvider {
   private async assignments(context: AdapterContext) {
     if (!context.botId) return [];
     const usable = await usableMcpServerIn(this.prisma, context);
-    const [assigned, shared] = await Promise.all([
+    const [assignedRows, shared] = await Promise.all([
       this.prisma.botMcpServer.findMany({
         where: {
           botId: context.botId,
@@ -291,7 +291,6 @@ export class McpConnector implements ConnectorProvider {
           // A server no longer available in this space stays assigned but unused until it is again.
           server: usable,
         },
-        include: { server: true },
       }),
       this.prisma.mcpServer.findMany({
         where: {
@@ -303,6 +302,31 @@ export class McpConnector implements ConnectorProvider {
         },
       }),
     ]);
+    type AssignedWithServer = (typeof assignedRows)[number] & {
+      server: (typeof shared)[number];
+    };
+    const missingServerIds = [
+      ...new Set(
+        assignedRows.filter((row) => !("server" in row && row.server)).map((row) => row.serverId),
+      ),
+    ];
+    const serversById =
+      missingServerIds.length > 0
+        ? new Map(
+            (
+              await this.prisma.mcpServer.findMany({
+                where: { id: { in: missingServerIds } },
+              })
+            ).map((server) => [server.id, server]),
+          )
+        : undefined;
+    const assigned: AssignedWithServer[] = [];
+    for (const row of assignedRows) {
+      const server =
+        ("server" in row && (row as { server?: (typeof shared)[number] }).server) ||
+        serversById?.get(row.serverId);
+      if (server) assigned.push({ ...row, server });
+    }
     const all = [...assigned, ...shared.map(sharedMcpAssignment)];
     // Only a pinned watch can disambiguate same-slug servers by route.
     const ownSlugs = new Set(

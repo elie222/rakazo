@@ -18,13 +18,13 @@ const MAX_APPS_PER_USER = 50;
 const LAST_USED_RESOLUTION_MS = 60 * 60_000;
 const UNUSED_APP_GRACE_MS = 60 * 60_000;
 
-export class TooManyPageAppsError extends ClientError {
+class TooManyPageAppsError extends ClientError {
   constructor() {
     super("CONFLICT", `You can install up to ${MAX_APPS_PER_USER} page apps`, "TOO_MANY_PAGE_APPS");
   }
 }
 
-export function hashPageAppToken(token: string): string {
+function hashPageAppToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 

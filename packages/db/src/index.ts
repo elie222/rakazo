@@ -53,6 +53,7 @@ export {
   queryTimingSnapshot,
   withQueryTiming,
 } from "./database/query-timing.js";
+export * from "./database/read-cache.js";
 export * from "./database/row-id.js";
 export * from "./database/row-security.js";
 export * from "./database/scope.js";

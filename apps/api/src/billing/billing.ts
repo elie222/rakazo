@@ -62,6 +62,7 @@ import {
   syncBillingSnapshot,
   syncCreditPurchases,
   unexpiredCreditAccount,
+  unexpiredCreditBalance,
 } from "@rakazo/db";
 import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
@@ -671,11 +672,18 @@ export function createBillingService(deps: {
         return { creditsAvailable: false, creditPurchasesEnabled: false };
       }
       const { organizationId, isOwner } = await organization(actor);
-      if (isOwner)
-        await applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) =>
-          getLogger().error("access grant failed", error),
-        );
-      const credits = await unexpiredCreditAccount(prisma, organizationId);
+      const [granted, initialCredits] = await Promise.all([
+        isOwner
+          ? applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) => {
+              getLogger().error("access grant failed", error);
+              return false;
+            })
+          : false,
+        unexpiredCreditBalance(prisma, organizationId),
+      ]);
+      const credits = granted
+        ? await unexpiredCreditBalance(prisma, organizationId)
+        : initialCredits;
       const funded = credits.balanceMicros > 0n;
       return {
         creditsAvailable: credits.mode === "credits" || funded,

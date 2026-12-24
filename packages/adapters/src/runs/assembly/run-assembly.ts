@@ -1,3 +1,4 @@
+import { withReadCache } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveRunMediaSources } from "../../media/media-sources.js";
 import { hostedMediaWithinAllowance } from "../../media/media-usage.js";
@@ -10,6 +11,7 @@ import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
 import type { AssemblyTiming } from "./assembly-timing.js";
 import { assemblyTiming } from "./assembly-timing.js";
 import {
+  preloadRunMetadata,
   prepareRunComputer,
   resolveRunCapabilities,
   selectRunTools,
@@ -29,7 +31,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
   const timing = assemblyTiming();
   let outcome = "failed";
   try {
-    const result = await assemble(services, hold, timing);
+    const result = await withReadCache(() => assemble(services, hold, timing));
     outcome = result ? "ready" : "stopped";
     return result;
   } finally {
@@ -50,6 +52,8 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   // These reads depend only on the authorized records. Start them alongside
   // connector setup. Observe early failures even if setup stops before the join.
   const meetingChat = isMeetingChat(hold.run, records.thread, records.sourceMessage);
+  const preloadedMetadata = preloadRunMetadata(hold, records);
+  void bestEffort("preload run metadata", preloadedMetadata);
   const auxiliary = Promise.all([
     meetingChat
       ? timing.measure("meetings", () =>
@@ -83,9 +87,11 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   timing.stage("model");
   const model = await startTurnModel(hold, { saved, records });
   if (!model) return;
+  void bestEffort("record resolved turn model", model.recordModelWrite);
   timing.stage("computer");
   const computer = await prepareRunComputer(hold, { records, connected, turnContext, model });
   timing.stage("capabilities_media");
+  const preloaded = await preloadedMetadata;
   const [capabilities, [meetings, media]] = await Promise.all([
     timing.measure("capability_resolution", () =>
       resolveRunCapabilities(services, hold, {
@@ -95,11 +101,16 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
         thread,
         model,
         computer,
+        preloaded,
       }),
     ),
     auxiliary,
   ]);
   timing.stage("tools");
+  const fallbacksPromise = timing.measure("fallbacks", () =>
+    loadModelFallbacks(hold, { records, model, capabilities }),
+  );
+  void bestEffort("load model fallbacks", fallbacksPromise);
   const tools = await selectRunTools(services, hold, {
     media,
     saved,
@@ -108,6 +119,7 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
     turnContext,
     capabilities,
     meetingTranscriptsAvailable: meetings.some(({ status }) => status === "ready"),
+    preloaded,
   });
   timing.stage("computer_instructions");
   const computerInstructions = await loadComputerInstructions(hold, {
@@ -152,7 +164,8 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
         ),
       }),
     ),
-    timing.measure("fallbacks", () => loadModelFallbacks(hold, { records, model, capabilities })),
+    fallbacksPromise,
+    model.recordModelWrite,
   ]);
   timing.stage("lease_check");
   if (!(await turnMayStillStart(hold, { connected }))) return;
