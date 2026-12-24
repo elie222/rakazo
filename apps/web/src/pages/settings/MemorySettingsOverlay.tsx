@@ -21,6 +21,7 @@ import { Notice } from "../../components/Notice";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode, errorText } from "../../lib/query/user-error";
+import { ResendMissedTurns } from "./ResendMissedTurns";
 import { SharedNotesSettings, SpaceSharedNotesPage } from "./SharedNotesSettings";
 
 type MemoryScope = "isolated" | "shared";
@@ -29,7 +30,6 @@ type Change =
   | { kind: "connect"; provider: string; draft: ProviderSettingsDraft; scope: MemoryScope }
   | { kind: "update"; draft: ProviderSettingsDraft }
   | { kind: "scope"; scope: MemoryScope }
-  | { kind: "resend"; token: string }
   | { kind: "disconnect" };
 
 function ScopePicker({
@@ -136,7 +136,6 @@ export function MemoryProviderSettings({
   // A Space's row opens only to customize it, so its form starts open.
   const [addingProvider, setAddingProvider] = useState(inSpace);
   const [editingProvider, setEditingProvider] = useState(false);
-  const [resend, setResend] = useState<SpaceMemoryConfig["missedTurns"]>();
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const change = useSave({
     save: async (input: Change, rpc): Promise<SpaceMemoryConfig | null> => {
@@ -147,10 +146,6 @@ export function MemoryProviderSettings({
           ...input.draft,
           defaultMemoryScope: input.scope,
         });
-      }
-      if (input.kind === "resend") {
-        await rpc.memory.resendMissedTurns({ scope, token: input.token });
-        return config ?? null;
       }
       if (input.kind === "update") return rpc.memory.updateProvider({ scope, ...input.draft });
       if (input.kind === "scope") {
@@ -167,17 +162,14 @@ export function MemoryProviderSettings({
       queries.memory.budget.key(),
     ],
     onSaved: (_, input) => {
-      setResend(undefined);
       setConfirmingDisconnect(false);
       if (input.kind === "disconnect") setAddingProvider(false);
       if (input.kind === "disconnect" || input.kind === "update") setEditingProvider(false);
     },
-    onFailed: () => {
-      setConfirmingDisconnect(false);
-      setResend(undefined);
-    },
+    onFailed: () => setConfirmingDisconnect(false),
   });
-  const busy = change.pending;
+  const [resending, setResending] = useState(false);
+  const busy = change.pending || resending;
 
   useEffect(() => {
     if (!config) return;
@@ -204,9 +196,7 @@ export function MemoryProviderSettings({
         ? errorText(change.error, t`Could not save ${nameOf(config?.provider)}`)
         : failed.kind === "scope"
           ? errorText(change.error, t`Could not update the default memory scope`)
-          : failed.kind === "resend"
-            ? errorText(change.error, t`Could not resend missed turns`)
-            : errorText(change.error, t`Could not disconnect memory provider`);
+          : errorText(change.error, t`Could not disconnect memory provider`);
 
   return (
     <>
@@ -265,23 +255,12 @@ export function MemoryProviderSettings({
                 />
               </div>
               {config.missedTurns && !editingProvider ? (
-                <div className="mt-4 space-y-2">
-                  <Notice tone="warning">
-                    <Trans>
-                      The provider refused some chat turns. Check your key or quota before
-                      resending.
-                    </Trans>
-                  </Notice>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => setResend(config.missedTurns)}
-                  >
-                    <Trans>Resend missed turns</Trans>
-                  </Button>
-                </div>
+                <ResendMissedTurns
+                  scope={scope}
+                  offer={config.missedTurns}
+                  disabled={change.pending}
+                  onBusyChange={setResending}
+                />
               ) : null}
               {editingProvider && descriptor ? (
                 <ProviderSettingsForm
@@ -392,17 +371,6 @@ export function MemoryProviderSettings({
           )}
         </section>
       )}
-      {resend ? (
-        <ConfirmDialog
-          title={t`Resend missed turns?`}
-          description={t`Send this batch of ${resend.count} from this Space to the current connection, even if its key changed. It may include group messages and replies.`}
-          busy={busy}
-          variant="default"
-          onCancel={() => setResend(undefined)}
-          onConfirm={() => change.run({ kind: "resend", token: resend.token })}
-          confirmLabel={t`Resend`}
-        />
-      ) : null}
       {confirmingDisconnect ? (
         <ConfirmDialog
           onCancel={() => setConfirmingDisconnect(false)}

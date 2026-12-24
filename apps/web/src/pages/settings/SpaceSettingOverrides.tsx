@@ -16,6 +16,7 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ModelSettingsOverlay } from "../model-settings/ModelSettingsOverlay";
 import { MemoryProviderSettings } from "./MemorySettingsOverlay";
+import { ResendMissedTurns } from "./ResendMissedTurns";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 
 /**
@@ -238,6 +239,11 @@ function MemoryProviderOverride({
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
+  // Account settings have no Space header. Read the inherited offer in this Space instead.
+  const inherited = useQuery({
+    ...queries.memory.providerConfig.queryOptions({ input: { scope: "account" } }),
+    enabled: !customized,
+  });
   const [customizing, setCustomizing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -288,6 +294,13 @@ function MemoryProviderOverride({
           <div className="pt-3">
             <MemoryProviderSettings scope="space" onBusyChange={setBusy} />
           </div>
+        ) : inherited.data?.missedTurns ? (
+          <ResendMissedTurns
+            scope="account"
+            offer={inherited.data.missedTurns}
+            connectionLabel={inherited.data.connectionLabel}
+            onBusyChange={setBusy}
+          />
         ) : null}
       </SettingsRow>
       {confirming ? (
