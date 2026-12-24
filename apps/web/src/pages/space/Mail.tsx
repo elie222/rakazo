@@ -40,6 +40,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  RefreshCw,
   Rows3,
   Send,
   SquarePen,
@@ -153,6 +154,7 @@ export function MailPage() {
   const emailDomain = emailAddressesQuery.data?.domain ?? null;
   const activeMailbox = selectedMailbox(mailboxes, selectedMailboxId);
   const activeMailboxId = activeMailbox?.id ?? null;
+  const canSend = Boolean(activeMailbox && activeMailbox.canSend !== false);
 
   function selectMailbox(id: string | null) {
     setSelectedMailboxId(id);
@@ -253,7 +255,10 @@ export function MailPage() {
   const archiveSave = useSave({
     save: (input: ThreadStateInput, client) => client.mail.setThreadState(input),
     failed: t`Couldn't update conversation`,
-    onSaved: () => invalidateMail(),
+    onSaved: (_, input) => {
+      if (input.mailboxId.startsWith("imap-")) setSelectedThreadId(null);
+      invalidateMail();
+    },
   });
 
   const labelCreate = useSave({
@@ -362,7 +367,7 @@ export function MailPage() {
         return;
       }
 
-      if (event.key === "c" && activeMailbox) {
+      if (event.key === "c" && canSend) {
         event.preventDefault();
         setComposing(true);
         return;
@@ -466,7 +471,7 @@ export function MailPage() {
                 <Trans>Mail</Trans>
               </SectionHeading>
             </div>
-            {activeMailbox ? (
+            {canSend ? (
               <Button
                 size="sm"
                 onClick={() => setComposing(true)}
@@ -535,7 +540,7 @@ export function MailPage() {
               );
             })}
 
-            {activeMailbox ? (
+            {activeMailbox && activeMailbox.provider !== "imap" ? (
               <div className="pt-5">
                 <div className="flex items-center justify-between px-2.5 pb-1">
                   <SectionHeading variant="label">
@@ -735,7 +740,19 @@ export function MailPage() {
                     </ToggleGroupItem>
                   </IconTooltip>
                 </ToggleGroup>
-                {activeMailbox ? (
+                {activeMailbox?.provider === "imap" ? (
+                  <IconTooltip label={t`Refresh mail`}>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={t`Refresh mail`}
+                      onClick={() => void threadsQuery.refetch()}
+                    >
+                      <RefreshCw className="size-4" />
+                    </Button>
+                  </IconTooltip>
+                ) : null}
+                {canSend ? (
                   <Button
                     size="icon"
                     variant="secondary"
@@ -823,6 +840,7 @@ export function MailPage() {
                   key={selectedThreadId}
                   detail={threadDetailQuery.data}
                   allLabels={labels}
+                  canSend={canSend}
                   archivePending={archiveSave.pending}
                   readPending={readSave.pending}
                   labelsPending={threadLabelsSave.pending}
@@ -864,11 +882,11 @@ export function MailPage() {
         </div>
       )}
 
-      {activeMailbox ? (
+      {activeMailbox && canSend ? (
         <ComposeMailDialog
           open={composing}
           onOpenChange={setComposing}
-          mailboxes={mailboxes}
+          mailboxes={mailboxes.filter((mailbox) => mailbox.canSend !== false)}
           defaultMailboxId={activeMailbox.id}
           onSent={() => {
             setComposing(false);

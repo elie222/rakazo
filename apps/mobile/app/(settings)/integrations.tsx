@@ -1,7 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, ConnectionCatalogItem } from "@rakazo/contracts";
-import { SUBMIT_PLUGIN_URL } from "@rakazo/contracts";
+import { enabledWorkspaceApps, SUBMIT_PLUGIN_URL } from "@rakazo/contracts";
 import {
   addedMcpEndpoints,
   browsablePlugins,
@@ -35,6 +35,7 @@ import {
   SavedServerRow,
 } from "../../components/integrations/connected-apps";
 import { ConnectorIcon } from "../../components/integrations/connector-icon";
+import { ExternalEmailAccounts } from "../../components/integrations/external-email-accounts";
 import { IntegrationCatalogSearch } from "../../components/integrations/integration-catalog-search";
 import { IntegrationDetail } from "../../components/integrations/integration-detail";
 import { PLUGIN_PAGE_SIZE, PluginSection } from "../../components/integrations/integration-plugins";
@@ -65,7 +66,7 @@ import { useSideInsets } from "../../lib/layout/side-insets";
 import { useThemedStyles } from "../../lib/native/native";
 import { useHeaderSearch, useScreenHeader } from "../../lib/navigation/screen-header";
 import { openExternalUrl } from "../../lib/platform/open-url";
-import { queryClient, rpcQuery } from "../../lib/query/query";
+import { accountRpcQuery, queryClient, rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { activeOrganization, useOrganizations } from "../../lib/spaces/organizations";
 
@@ -76,6 +77,8 @@ export default function Integrations() {
   const { app: appToOpen } = useLocalSearchParams<{ app?: string }>();
   const styles = useThemedStyles(createIntegrationsStyles);
   const { t } = useLingui();
+  const me = useScreenQuery(accountRpcQuery("me")).data;
+  const mailEnabled = enabledWorkspaceApps(me?.labs).some((app) => app.id === "mail");
   useLiveStream(useIsFocused());
   const { width } = useWindowDimensions();
   const catalogColumns = width >= 480 ? 2 : 1;
@@ -579,6 +582,9 @@ export default function Integrations() {
                   </View>
                 ) : null}
 
+                {mailEnabled && !query && !category ? (
+                  <ExternalEmailAccounts key={spaceId} />
+                ) : null}
                 {directPresets
                   .filter(
                     ({ url }) =>

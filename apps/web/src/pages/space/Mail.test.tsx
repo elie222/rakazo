@@ -580,3 +580,33 @@ it("keeps the open mailbox through reorder and clears its label and reader on re
   expect.soft(api.mail.threads.mock.lastCall![0].labelId).toBeUndefined();
   expect(container.querySelector("main")?.textContent ?? "").not.toContain(first.subject);
 });
+
+it("reads an external mailbox without offering unsupported labels or sending", async () => {
+  const mailboxId = "imap-test";
+  const message = { ...first, mailboxId };
+  api.mail.mailboxes.mockResolvedValue([
+    {
+      id: mailboxId,
+      provider: "imap",
+      address: "me@example.test",
+      displayName: "Personal",
+      unreadCount: 0,
+      canSend: false,
+    },
+  ]);
+  api.mail.threads.mockResolvedValue({ threads: [message] });
+  api.mail.labels.list.mockResolvedValue([]);
+  api.mail.thread.mockResolvedValue(opened(message, []));
+  await renderMail();
+  expect(api.mail.threads.mock.lastCall![0].mailboxId).toBe(mailboxId);
+  expect(container.querySelector('[data-testid="mail-compose-button"]')).toBeNull();
+  expect(container.querySelector('[aria-label="New label"]')).toBeNull();
+  await click(() =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>("li > button")).find((button) =>
+      button.textContent?.includes(first.subject),
+    ),
+  );
+  await onScreen(() => container.querySelector('button[aria-label="Archive"]'));
+  expect(container.querySelector("main")?.textContent).toContain(first.subject);
+  expect(container.querySelector("textarea")).toBeNull();
+});

@@ -123,6 +123,10 @@ export default function MailScreen() {
       await send("mail/setThreadState", input);
     },
     stale: [mailboxesRead.queryKey, threadsRead.queryKey, threadDetailRead.queryKey],
+    onSaved: (_, input) => {
+      if (input.mailboxId.startsWith("imap-") && input.archived !== undefined)
+        setSelectedThread(null);
+    },
     onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Could not update conversation`)),
   });
 
@@ -399,7 +403,7 @@ export default function MailScreen() {
               ))}
             </ScrollView>
 
-            {replyTo ? (
+            {replyTo && activeMailbox?.canSend !== false ? (
               <View style={[styles.replyBar, { paddingBottom: Math.max(12, insets.bottom) }]}>
                 <TextInput
                   style={styles.replyInput}

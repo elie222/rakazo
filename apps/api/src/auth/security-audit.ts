@@ -110,6 +110,12 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
     kind: "vault_credential",
     fields: ["scope", "destination.name"],
   },
+  "mail.externalAccounts.connect": { type: "credential.created", kind: "vault_credential" },
+  "mail.externalAccounts.disconnect": {
+    type: "credential.deleted",
+    kind: "vault_credential",
+    fields: ["id"],
+  },
   "vault.remove": {
     type: "credential.deleted",
     kind: "vault_credential",

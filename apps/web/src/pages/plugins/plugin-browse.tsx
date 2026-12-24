@@ -26,6 +26,8 @@ import { ArrowUpRight } from "lucide-react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import { PluginRow, pluginSelection } from "../../components/integrations/plugin-marketplace";
 import { useSpaceQueries } from "../../lib/query/query";
+import { useLab } from "../../lib/use-lab";
+import { ExternalEmailAccounts } from "./ExternalEmailAccounts";
 import type { TileContext } from "./parts";
 import { CatalogTile } from "./parts";
 import type { CatalogBrowse } from "./use-catalog-browse";
@@ -55,6 +57,7 @@ export function PluginBrowse({
   onOpenMcp: (server: CatalogMcpServer) => void;
 }) {
   const { t } = useLingui();
+  const mailEnabled = useLab("mail");
   const { catalogLoaded, catalog, pluginCatalog, pluginInstalls, sourcePresets } = state;
   const {
     query,
@@ -257,6 +260,11 @@ export function PluginBrowse({
 
   return (
     <div>
+      {mailEnabled && !searching && !category ? (
+        <ExternalEmailAccounts
+          key={JSON.stringify(queries.mail.externalAccounts.list.queryOptions().queryKey)}
+        />
+      ) : null}
       {presets.length ? (
         <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {presets.map((preset) => (
