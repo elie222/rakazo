@@ -78,6 +78,16 @@ export function modelOutputLeavesInputRoom(
   return typeof maxTokens !== "number" || contextWindow === undefined || maxTokens < contextWindow;
 }
 
+/** Wire protocols for compatible model connections, in the order shown in settings. */
+export const MODEL_API_PROTOCOLS = [
+  { key: "chat-completions", title: "Chat Completions" },
+  { key: "responses", title: "Responses" },
+  { key: "anthropic-messages", title: "Anthropic Messages" },
+] as const;
+
+export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) => key));
+export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
+
 /**
  * One model's own settings on a connection. Omitted fields follow the model card. Image input
  * and thinking apply only where the catalog cannot tell, since its answer is authoritative.
@@ -85,6 +95,8 @@ export function modelOutputLeavesInputRoom(
  */
 export const ModelSettingsSchema = z
   .object({
+    /** Compatible connections only. Omit to follow the connection protocol. */
+    apiProtocol: ModelApiProtocolSchema.optional(),
     contextWindow: z.number().int().min(1).max(MAX_MODEL_CONTEXT_WINDOW).optional(),
     maxTokens: z.number().int().min(1).max(MAX_MODEL_MAX_TOKENS).optional(),
     images: z.boolean().optional(),
@@ -121,16 +133,6 @@ export const ModelSettingsSaveSchema = z.object({
   settings: ModelSettingsSchema,
 });
 export type ModelSettingsSave = z.infer<typeof ModelSettingsSaveSchema>;
-
-/** Wire protocols for compatible model connections, in the order shown in settings. */
-export const MODEL_API_PROTOCOLS = [
-  { key: "chat-completions", title: "Chat Completions" },
-  { key: "responses", title: "Responses" },
-  { key: "anthropic-messages", title: "Anthropic Messages" },
-] as const;
-
-export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) => key));
-export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
 
 export const ModelCredentialSchema = z.object({
   preserveModelOrder: z.boolean().optional(),
@@ -177,6 +179,8 @@ export const ModelCredentialSchema = z.object({
   modelDefaults: z.record(z.string(), ModelSettingsSchema).optional(),
   /** Thinking levels reported by a CLI or compatible endpoint for each model. */
   modelThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
+  /** Models whose Messages efforts differ from the standard thinking budgets. */
+  messagesThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
   /** Stored secret kind. Absent when the secret could not be read. */
   authKind: z.enum(["api_key", "oauth", "openai_compatible", "cli"]).optional(),
   /**
