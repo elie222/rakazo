@@ -70,7 +70,7 @@ function loadPageRuntime(asked = "") {
     load = viewerScript("page-runtime", async () => {
       const scripts = await Promise.all([
         ...libraries.map((name) =>
-          typeof __RAKAZO_PAGE_LIBRARIES__ === "object"
+          typeof __RAKAZO_PAGE_RUNTIME__ === "string"
             ? __RAKAZO_PAGE_LIBRARIES__[name]
             : buildPageLibrary(name),
         ),
