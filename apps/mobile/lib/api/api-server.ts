@@ -346,7 +346,7 @@ async function snapshotSpace(): Promise<{ ok: true; value: string } | { ok: fals
 /**
  * Hangs up an active call while its session can still authorize the hang-up. Set by the call
  * module; a server switch runs it before it discards the old server's session, which would
- * otherwise leave the old server holding an answered call with no marker or wrap-up.
+ * otherwise leave the old server holding an answered call with no marker.
  */
 let hangUpBeforeCredentialsCleared: (() => Promise<void>) | undefined;
 /** Registers (or clears) the hang-up that runs before an endpoint change clears credentials. */

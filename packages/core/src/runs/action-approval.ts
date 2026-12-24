@@ -2,6 +2,7 @@ import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/con
 import {
   ALLOW_ANY_SITE_ANSWER,
   ANY_SITE_RULE_VALUE,
+  canonicalBuiltinToolName,
   NATIVE_DEVICE_WRITES,
   parseConnectionToolRuleValue,
 } from "@rakazo/contracts";
@@ -94,7 +95,6 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   "forget_secret",
   "forget_memory",
   "delete_shared_memory",
-  "skill_delete",
   "remove_mcp_server",
   // Permanent, and only for mail the bot received; its owner may still want it.
   "delete_email",
@@ -109,17 +109,16 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   "create_space",
   "set_child_bot_model",
 ]);
-// Speaks as the owner to someone else, so no mode or rule sends it without them.
-const ASKS_IN_EVERY_MODE_BUILTIN_TOOLS = new Set(["send_mac_message"]);
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
+  // Deletes a recipe that may be shared and cannot be recovered from the run: the owner decides.
+  "skill_delete",
   // Calls a stranger in the user's name: the owner sees who, why and what it may say, every time.
   "place_call",
   "respond_agent_connection",
   "set_child_instructions",
   "suggest_approval_rule",
-  ...ASKS_IN_EVERY_MODE_BUILTIN_TOOLS,
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
@@ -262,11 +261,6 @@ export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
 }
 
-/** Asks even in Never ask: the call speaks as the owner (see toolRequiresExplicitApproval). */
-export function toolAsksInEveryMode(toolName: string): boolean {
-  return ASKS_IN_EVERY_MODE_BUILTIN_TOOLS.has(toolName);
-}
-
 const MCP_CONTINUATION_RULE_NAME =
   /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
 
@@ -289,6 +283,7 @@ export function isOwnerStartedRun(
 ): boolean {
   if (trigger === "follow_up") return followUpFromUser;
   if (trigger === "messaging") return !otherPersonChat;
+  // compat-shim(after v0.41.0): "call_end".
   return trigger === "user" || trigger === "call_end" || trigger === "routine";
 }
 
@@ -372,10 +367,9 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "scratchpad_remove",
   "scratchpad_update",
   "search_history",
-  "skill_create",
   "skill_delete",
+  "skill_manage",
   "skill_read",
-  "skill_update",
   "task_catalog",
   "update_preferences",
   "write_file",
@@ -399,7 +393,7 @@ export function connectorReadRequiresApproval(input: {
 }
 
 const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "suggest_team_learning"]);
-const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
+const SKILL_WRITE_TOOLS = new Set(["skill_manage"]);
 
 /**
  * A memory or skill save is checked by the approval model in Auto once outside text entered the
@@ -639,7 +633,9 @@ function ruleMatches(
     case "site":
       return site !== undefined && siteRuleCovers(rule, site, toolName.toLowerCase());
     case "tool":
-      return toolName.toLowerCase() === value;
+      return rule.effect === "always_allow"
+        ? toolName.toLowerCase() === value
+        : canonicalBuiltinToolName(toolName.toLowerCase()) === canonicalBuiltinToolName(value);
     case "connector":
       return connectorKind.toLowerCase() === value;
     case "category":
@@ -900,8 +896,6 @@ export function planActionGate(input: {
   mandatory?: boolean;
   /** Never ask refuses it: the owner did not start this run, or outside content entered it. */
   steerable?: boolean;
-  /** Asks in Never ask too (see toolAsksInEveryMode). */
-  everyMode?: boolean;
   consequential: boolean;
   /**
    * A call outside content may have steered (a connector read, a memory or skill save, a routine
@@ -916,7 +910,6 @@ export function planActionGate(input: {
   purchase?: boolean;
 }): "ask" | "allow" | "judge" | "deny" {
   if (input.resolved.decision === "deny") return "deny";
-  if (input.everyMode) return "ask";
   if (input.mode === "never")
     return input.steerable || input.resolved.source === "stale_connection" ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";

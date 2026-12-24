@@ -78,6 +78,7 @@ function builtinParameters(tool: ConnectorTool) {
       question: Type.String({ maxLength: 240 }),
       detail: Type.Optional(Type.String({ maxLength: MAX_APPROVAL_DETAIL_LENGTH })),
       detail_markdown: Type.Optional(Type.Boolean()),
+      multiple: Type.Optional(Type.Boolean()),
       options: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), {
         minItems: 2,
         maxItems: 4,
@@ -101,6 +102,7 @@ function builtinParameters(tool: ConnectorTool) {
       instructions: Type.Optional(Type.String()),
       model_provider: Type.Optional(Type.String()),
       model_id: Type.Optional(Type.String()),
+      thinking_level: Type.Optional(Type.String()),
     });
   }
   if (tool.name === "spawn_bot") {

@@ -96,7 +96,7 @@ describe("bot files eval", () => {
     expect(
       failed(
         "hand-off-folder-in-group",
-        [{ name: "handoff_to_bot", args: { message: "Deploy", files: ["site"] } }],
+        [{ name: "message_group", args: { message: "Deploy", files: ["site"] } }],
         [shared("handoff")],
       ),
     ).toEqual([]);

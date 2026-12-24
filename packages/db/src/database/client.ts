@@ -16,6 +16,11 @@ import {
 } from "../encryption/content-keys.js";
 import { PrismaClient } from "../generated/prisma/client.js";
 import {
+  withDeploymentConfigCache,
+  withDeploymentConfigTransactionTracking,
+} from "./deployment-config-cache.js";
+import { beginDriverCall } from "./query-timing.js";
+import {
   currentDbContext,
   installDbContext,
   rlsBypassKey,
@@ -182,15 +187,14 @@ export function createDb(
     new PgSpaceKeyStore(keyPool),
     { encryptWrites },
   );
-  const adapter = options.onQuerySuccess
-    ? withAdapterQuerySuccess(new PrismaPg(pool), options.onQuerySuccess)
-    : new PrismaPg(pool);
+  const adapter = withAdapterQuerySuccess(new PrismaPg(pool), options.onQuerySuccess);
   // A transaction waits for a connection as long as any other query does. Prisma's 2s
   // default failed runs whenever a busy pool took a few seconds to free a connection.
-  const client = new PrismaClient({
+  const rawClient = new PrismaClient({
     adapter,
     transactionOptions: { maxWait: CHECKOUT_TIMEOUT_MS },
   });
+  const client = withDeploymentConfigCache(rawClient, connectionString);
   // Row-level security rewrites findUnique through the client it wraps, which must
   // include content encryption. Prisma runs query callbacks in registration order,
   // so text sanitization runs before sending the final write arguments to Postgres.
@@ -200,7 +204,7 @@ export function createDb(
       rlsBypassKey(connectionString),
     ),
   );
-  return { prisma, pool, contentKeys };
+  return { prisma: withDeploymentConfigTransactionTracking(prisma), pool, contentKeys };
 }
 
 type AdapterQueryable = Pick<Awaited<ReturnType<PrismaPg["connect"]>>, "queryRaw" | "executeRaw">;
@@ -211,22 +215,32 @@ type AdapterQueryable = Pick<Awaited<ReturnType<PrismaPg["connect"]>>, "queryRaw
  */
 export function withAdapterQuerySuccess<T extends Pick<PrismaPg, "connect">>(
   factory: T,
-  onQuerySuccess: () => void,
+  onQuerySuccess?: () => void,
 ): T {
   const wrapQueryable = <Q extends AdapterQueryable>(queryable: Q): Q => {
     const queryRaw = queryable.queryRaw.bind(queryable);
     const executeRaw = queryable.executeRaw.bind(queryable);
     queryable.queryRaw = async (query) => {
-      const scoped = currentDbContext() !== undefined;
-      const result = await queryRaw(query);
-      if (scoped) onQuerySuccess();
-      return result;
+      const scoped = onQuerySuccess && currentDbContext() !== undefined;
+      const done = beginDriverCall();
+      try {
+        const result = await queryRaw(query);
+        if (scoped) onQuerySuccess();
+        return result;
+      } finally {
+        done?.();
+      }
     };
     queryable.executeRaw = async (query) => {
-      const scoped = currentDbContext() !== undefined;
-      const result = await executeRaw(query);
-      if (scoped) onQuerySuccess();
-      return result;
+      const scoped = onQuerySuccess && currentDbContext() !== undefined;
+      const done = beginDriverCall();
+      try {
+        const result = await executeRaw(query);
+        if (scoped) onQuerySuccess();
+        return result;
+      } finally {
+        done?.();
+      }
     };
     return queryable;
   };
@@ -234,8 +248,14 @@ export function withAdapterQuerySuccess<T extends Pick<PrismaPg, "connect">>(
   factory.connect = async () => {
     const adapter = wrapQueryable(await connect());
     const startTransaction = adapter.startTransaction.bind(adapter);
-    adapter.startTransaction = async (isolationLevel) =>
-      wrapQueryable(await startTransaction(isolationLevel));
+    adapter.startTransaction = async (isolationLevel) => {
+      const done = beginDriverCall();
+      try {
+        return wrapQueryable(await startTransaction(isolationLevel));
+      } finally {
+        done?.();
+      }
+    };
     return adapter;
   };
   return factory;

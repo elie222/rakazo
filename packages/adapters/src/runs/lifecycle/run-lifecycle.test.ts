@@ -23,11 +23,13 @@ import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import { RunComputerFailedError } from "../assembly/run-computer.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
+import { resumeQuotaWait } from "../wakeups/wake-run.js";
 import {
   failRunBeforeTurn,
   PausedTurnToolsUnavailableError,
   RUN_SETUP_FAILURE_REASON_MAX,
   requeueComputerRun,
+  requeueInterruptedRun,
   retryRunSetup,
   startNextWaitingRun,
 } from "./run-lifecycle.js";
@@ -132,6 +134,210 @@ describe("parking a run until its bot's computer is released", () => {
         }),
       );
       expect(held.enqueue).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("requeueing an interrupted run", () => {
+  function runStore(initial: { status: string; checkpoint: string | null }) {
+    const row = {
+      id: "run-1",
+      leaseOwner: "worker-1" as string | null,
+      leaseFence: 2,
+      leaseExpiresAt: new Date("2026-11-01T12:05:00Z") as Date | null,
+      wakeAt: null as Date | null,
+      error: null as string | null,
+      ...initial,
+    };
+    const matchesWhere = (where: Record<string, unknown>): boolean => {
+      if (where.id !== undefined && where.id !== row.id) return false;
+      if (where.status !== undefined && where.status !== row.status) return false;
+      if (where.leaseOwner !== undefined && where.leaseOwner !== row.leaseOwner) return false;
+      if (where.leaseFence !== undefined && where.leaseFence !== row.leaseFence) return false;
+      if (where.checkpoint !== undefined) {
+        if (where.checkpoint === null) {
+          if (row.checkpoint !== null) return false;
+        } else if (typeof where.checkpoint === "object" && where.checkpoint !== null) {
+          const cond = where.checkpoint as { in?: string[]; notIn?: string[] };
+          if (cond.in && !cond.in.includes(row.checkpoint ?? "")) return false;
+          if (cond.notIn?.includes(row.checkpoint ?? "")) return false;
+        }
+      }
+      if (Array.isArray(where.OR)) {
+        if (!where.OR.some((clause) => matchesWhere(clause as Record<string, unknown>)))
+          return false;
+      }
+      return true;
+    };
+    const updateMany = vi.fn(
+      async ({
+        where,
+        data,
+      }: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        if (!matchesWhere(where)) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      },
+    );
+    const enqueue = vi.fn(async () => undefined);
+    const bot = {
+      id: "bot-1",
+      spaceId: "space-1",
+      modelProvider: "openai",
+      modelId: "gpt-5",
+      modelCredentialId: "cred-1",
+    };
+    const tx = {
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray) =>
+        strings.join("").includes("FROM bots") ? [bot] : [{ id: "thread-1" }],
+      ),
+      run: { updateMany, findUnique: vi.fn(async () => row) },
+      thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
+      event: { create: vi.fn(async () => ({ seq: 1 })) },
+    };
+    const prisma = {
+      run: { updateMany },
+      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    };
+    const deps = {
+      prisma,
+      jobs: { enqueue },
+      events: { notify: vi.fn(async () => undefined) },
+    } as unknown as ExecutorDeps;
+    return { row, deps, bot, enqueue };
+  }
+
+  it("keeps an interrupted takeover-held turn in waiting_takeover with its wake time", async () => {
+    const wakeAt = new Date("2026-11-01T12:00:05Z");
+    const store = runStore({ status: "running", checkpoint: null });
+
+    const requeued = await requeueInterruptedRun(
+      store.deps,
+      "run-1",
+      "worker-1",
+      2,
+      wakeAt,
+      undefined,
+      true,
+    );
+
+    expect(requeued).toBe(true);
+    expect(store.row).toMatchObject({
+      status: "waiting_takeover",
+      checkpoint: null,
+      wakeAt,
+      leaseOwner: null,
+      leaseExpiresAt: null,
+    });
+    expect(store.enqueue).toHaveBeenCalledExactlyOnceWith({
+      ...runContinueJob("run-1"),
+      availableAt: wakeAt,
+      keepExisting: true,
+    });
+  });
+
+  it("queues a takeover-held turn when the user already answered takeover mid-turn", async () => {
+    const wakeAt = new Date("2026-11-01T12:00:05Z");
+    const store = runStore({ status: "running", checkpoint: "takeover" });
+
+    const requeued = await requeueInterruptedRun(
+      store.deps,
+      "run-1",
+      "worker-1",
+      2,
+      wakeAt,
+      undefined,
+      true,
+    );
+
+    expect(requeued).toBe(true);
+    expect(store.row).toMatchObject({
+      status: "queued",
+      checkpoint: "takeover",
+      wakeAt,
+      leaseOwner: null,
+    });
+  });
+
+  it("preserves a takeover answer checkpoint during a quota wait handback", async () => {
+    const wakeAt = new Date("2026-11-01T12:05:00Z");
+    const store = runStore({ status: "running", checkpoint: "takeover-skipped" });
+
+    const requeued = await requeueInterruptedRun(
+      store.deps,
+      "run-1",
+      "worker-1",
+      2,
+      wakeAt,
+      { threadId: "thread-1", bot: store.bot },
+      true,
+    );
+
+    expect(requeued).toBe(true);
+    expect(store.row).toMatchObject({
+      status: "queued",
+      checkpoint: "takeover-skipped",
+      wakeAt,
+      leaseOwner: null,
+    });
+  });
+
+  it("wakes both waiting_takeover and answered takeover quota waits on a model switch", async () => {
+    const now = new Date("2026-11-01T12:00:00Z");
+    vi.useFakeTimers({ now });
+    try {
+      const updateManyAndReturn = vi
+        .fn()
+        .mockResolvedValueOnce([{ id: "held-run" }])
+        .mockResolvedValueOnce([{ id: "answered-run" }]);
+      const enqueue = vi.fn(async () => undefined);
+      await resumeQuotaWait(
+        {
+          prisma: { run: { updateManyAndReturn } } as unknown as ExecutorDeps["prisma"],
+          jobs: { enqueue } as unknown as ExecutorDeps["jobs"],
+        },
+        { spaceId: "space-1", userId: "user-1" },
+        "bot-1",
+      );
+
+      expect(updateManyAndReturn).toHaveBeenNthCalledWith(1, {
+        where: {
+          botId: "bot-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          modelPinned: false,
+          status: { in: ["queued", "waiting_takeover"] },
+          checkpoint: "quota",
+        },
+        data: { wakeAt: now, checkpoint: null },
+        select: { id: true },
+      });
+      expect(updateManyAndReturn).toHaveBeenNthCalledWith(2, {
+        where: {
+          botId: "bot-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          modelPinned: false,
+          status: "queued",
+          checkpoint: { in: ["takeover", "takeover-skipped"] },
+          wakeAt: { gt: now },
+        },
+        data: { wakeAt: now },
+        select: { id: true },
+      });
+      expect(enqueue).toHaveBeenCalledWith({
+        ...runContinueJob("held-run"),
+        keepExisting: true,
+      });
+      expect(enqueue).toHaveBeenCalledWith({
+        ...runContinueJob("answered-run"),
+        keepExisting: true,
+      });
     } finally {
       vi.useRealTimers();
     }

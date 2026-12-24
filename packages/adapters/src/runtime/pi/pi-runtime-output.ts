@@ -99,6 +99,16 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
     streamed += text;
     queue.push({ type: "text", text });
   };
+  let heldDraft = "";
+  let checklistFollowUp = false;
+  const canContinueChecklist = () =>
+    host.checklist?.canContinue &&
+    !host.pausePending &&
+    !terminatedReply &&
+    !signal.aborted &&
+    !host.toolCallBudget.exceeded &&
+    (!host.toolCallBudget.limit || host.toolCallBudget.count < host.toolCallBudget.limit) &&
+    !request.wrapUpAfterToolCalls;
   let toolWorkPendingFinal = false;
   // Text streamed before this point is tool-turn narration. Only text after
   // it counts as the final reply, including when the completed message omits it.
@@ -183,6 +193,7 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
         queue.push({ type: "progress", text: step, activity: true });
       }
       if (event.type === "message_start" && event.message.role === "assistant") {
+        heldDraft = "";
         host.modelResponses = (host.modelResponses ?? 0) + 1;
         currentMessageStreamed = "";
         // A later assistant turn supersedes a terminating result's carried reply,
@@ -211,6 +222,11 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
             toolActivityShowing = false;
             queue.push({ type: "progress", text: "", activity: true });
           }
+          // Hold a possible early answer until we know whether the checklist needs another pass.
+          if (!joinCutReply && canContinueChecklist()) {
+            heldDraft += delta;
+            return;
+          }
           currentMessageStreamed += delta;
           if (joinCutReply) {
             if (appendContinuation(joinCutReply, delta)) releaseJoin();
@@ -221,6 +237,10 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
         }
       }
       if (event.type === "turn_end") {
+        if (checklistFollowUp) {
+          checklistFollowUp = false;
+          return;
+        }
         const messageText = event.message.role === "assistant" ? assistantText(event.message) : "";
         const hasToolCalls = messageHasToolCall(event.message);
         const hasToolResults = event.toolResults.length > 0;
@@ -262,7 +282,28 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
         const text = assistantText(event.message);
+        if (
+          event.message.stopReason === "stop" &&
+          !messageHasToolCall(event.message) &&
+          !joinCutReply &&
+          !limitContinuation &&
+          !getFallbackState().cutReplies?.has(event.message.content) &&
+          canContinueChecklist()
+        ) {
+          const content = host.checklist?.continue();
+          if (content) {
+            checklistFollowUp = true;
+            agent.followUp({ role: "user", content, timestamp: Date.now() });
+            return;
+          }
+        }
 
+        if (heldDraft && messageHasToolCall(event.message)) {
+          const draft = text || heldDraft;
+          streamed += draft;
+          currentMessageStreamed = draft;
+          queue.push({ type: "text", text: draft });
+        }
         // The completed text can hold more of a continuation than arrived as deltas, so its
         // repeat of the cut reply is judged on all of it.
         if (

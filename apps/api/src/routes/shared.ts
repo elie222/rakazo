@@ -57,7 +57,6 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
         createdAt: true,
         dismissedChangelogIds: true,
         signupSurvey: { select: { userId: true } },
-        trialModelPicker: true,
       },
     }),
     modelSetup(deps, actor),
@@ -88,8 +87,6 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     serverAdminSetup: deps.billing ? undefined : serverAdminSetup(user, admins, configured),
     needsModel: setup.needsModel,
     starterCredits: setup.starterCredits,
-    classicModelPicker:
-      deps.experiments?.running("trial-model-picker") && user.trialModelPicker === "classic",
     defaultProvider: canonicalPiProviderId(setup.model?.provider ?? deps.env.defaultProvider),
     defaultModel: setup.model?.modelId ?? deps.env.defaultModel,
     defaultCredentialId: setup.main?.credential?.id ?? null,
@@ -147,49 +144,93 @@ function computerHostFor(
   return null;
 }
 
+async function readDeploymentBilling(deps: RouterDeps, actor: Actor) {
+  if (deps.billing?.modelFundingAccess) {
+    const access = await deps.billing.modelFundingAccess(actor);
+    return {
+      starterCredits: Boolean(access?.starterCredits),
+      creditsAvailable: Boolean(access?.creditsAvailable),
+      creditPurchasesEnabled: Boolean(access?.creditPurchasesEnabled),
+    };
+  }
+  if (deps.billing) {
+    const funding = await deps.billing.status(actor);
+    return {
+      starterCredits: false,
+      creditsAvailable: modelCreditsUsd(funding) !== null,
+      creditPurchasesEnabled: Boolean(funding?.creditPurchasesEnabled),
+    };
+  }
+  return { starterCredits: false, creditsAvailable: false, creditPurchasesEnabled: false };
+}
+
+function buildDeploymentModelAccess(
+  deps: RouterDeps,
+  settings: SavedDeploymentModel | null,
+  billing: { starterCredits: boolean; creditsAvailable: boolean; creditPurchasesEnabled: boolean },
+) {
+  return {
+    starterCredits: billing.starterCredits,
+    creditsAvailable: billing.creditsAvailable,
+    hasDeployment:
+      (Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&
+      (!billing.creditPurchasesEnabled || billing.creditsAvailable),
+  };
+}
+
 /** Whether this member can use the deployment's model under the current funding mode. */
 export async function deploymentModelAccess(
   deps: RouterDeps,
   actor: Actor,
   settings: SavedDeploymentModel | null,
 ) {
-  let starterCredits = false;
-  let creditsAvailable = false;
-  let creditPurchasesEnabled = false;
-  if (deps.billing?.modelFundingAccess) {
-    const access = await deps.billing.modelFundingAccess(actor);
-    starterCredits = Boolean(access.starterCredits);
-    creditsAvailable = access.creditsAvailable;
-    creditPurchasesEnabled = access.creditPurchasesEnabled;
-  } else if (deps.billing) {
-    const funding = await deps.billing.status(actor);
-    creditsAvailable = modelCreditsUsd(funding) !== null;
-    creditPurchasesEnabled = Boolean(funding?.creditPurchasesEnabled);
-  }
-  return {
-    starterCredits,
-    creditsAvailable,
-    hasDeployment:
-      (Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&
-      (!creditPurchasesEnabled || creditsAvailable),
-  };
+  return buildDeploymentModelAccess(deps, settings, await readDeploymentBilling(deps, actor));
 }
 
-/** The main model chat runs: the member's while it can run, else the deployment's. */
-export async function modelSetup(deps: RouterDeps, actor: Actor) {
-  const [member, settings] = await Promise.all([
-    resolveMemberMainModel({ prisma: deps.prisma, secretStore: deps.secrets }, actor),
+async function modelInputs(deps: RouterDeps, actor: Actor) {
+  return Promise.all([
+    runnableMemberModel(deps, actor),
     deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
   ]);
-  const main =
-    member &&
+}
+
+async function runnableMemberModel(deps: RouterDeps, actor: Actor) {
+  const member = await resolveMemberMainModel(
+    { prisma: deps.prisma, secretStore: deps.secrets },
+    actor,
+  );
+  return member &&
     (member.credential ||
       member.organizationConnectionId ||
       (deps.billing?.modelCreditsEnabled &&
         (await hasHostedModelCredits(deps.prisma, actor, member.provider))))
-      ? member
-      : null;
-  const { starterCredits, ...access } = await deploymentModelAccess(deps, actor, settings);
+    ? member
+    : null;
+}
+
+/** A text send only needs to know whether any model is available. Image admission
+ * also needs the actual deployment funding, even with a connected main model. */
+export async function sendModelAccess(deps: RouterDeps, actor: Actor, confirmingImages: boolean) {
+  if (confirmingImages) return modelSetup(deps, actor);
+  const ready = { needsModel: false, hasDeployment: false, creditsAvailable: false };
+  if (deps.env.agentRuntime === "scripted") return ready;
+  // Admission only asks whether *any* model is available. Without a billing gate,
+  // the configured deployment is sufficient. The worker still resolves the actual
+  // model (including personal and organization overrides) for this turn.
+  if (deps.env.deploymentModelConfigured && !deps.billing) return { ...ready, hasDeployment: true };
+  const [main, settings] = await modelInputs(deps, actor);
+  if (main) return ready;
+  const access = await deploymentModelAccess(deps, actor, settings);
+  return { ...access, needsModel: !access.hasDeployment };
+}
+
+/** The main model chat runs: the member's while it can run, else the deployment's. */
+export async function modelSetup(deps: RouterDeps, actor: Actor) {
+  const [[main, settings], billing] = await Promise.all([
+    modelInputs(deps, actor),
+    readDeploymentBilling(deps, actor),
+  ]);
+  const { starterCredits, ...access } = buildDeploymentModelAccess(deps, settings, billing);
   return {
     starterCredits: !main && access.hasDeployment && starterCredits,
     main,

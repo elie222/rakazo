@@ -364,6 +364,7 @@ function storedModelRunFields(
     contextWindow: settings.contextWindow,
     maxTokens: settings.maxTokens,
     reasoning: settings.reasoning,
+    thinkingLevels: endpoint?.listedModels?.[modelId]?.thinkingLevels,
     thinkingLevel: settings.thinkingLevel,
   };
 }
@@ -412,6 +413,7 @@ async function resolveModelKeyMaterial(
   contextWindow?: number;
   cost?: AgentRunRequest["model"]["cost"];
   reasoning?: boolean;
+  thinkingLevels?: AgentRunRequest["model"]["thinkingLevels"];
   /** The level for runs that pick none: the model's own, else its connection's for that model. */
   thinkingLevel?: string | null;
   maxTokens?: number;
@@ -495,7 +497,9 @@ async function resolveModelKeyMaterial(
         resolved.secret.kind === "oauth"
       ) {
         liveCodex = await codexLiveModel(deps.codexCatalog, userId, resolved.secret, modelId, {
-          waitMs: CODEX_LIVE_RUN_WAIT_MS,
+          // Static authorization succeeded. Use cached capability hints and warm a
+          // cold account in the background. Only the auth gate above needs a live answer.
+          waitMs: 0,
         });
       }
       assertCompatibleModelEnabled(credential, resolved.secret, modelId);
@@ -597,6 +601,7 @@ export function resolvedModelRunFields(
     contextWindow: resolved.contextWindow,
     ...(resolved.cost ? { cost: resolved.cost } : {}),
     reasoning: resolved.reasoning,
+    thinkingLevels: resolved.thinkingLevels,
     maxTokens: resolved.maxTokens,
     acceptsImages: resolved.acceptsImages,
     maxImagesPerPrompt: resolved.maxImagesPerPrompt,

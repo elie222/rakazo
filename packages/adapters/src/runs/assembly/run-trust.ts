@@ -177,17 +177,20 @@ export function createRunTrustLoaders(
       select: { id: true, blocks: true },
     });
     return messages.flatMap((message) =>
-      storedMessageBlocks(message).flatMap((block) =>
-        block.kind === "ask" &&
-        isQuestionAskBlock(block) &&
-        block.status === "answered" &&
-        !block.dismissed &&
-        !block.expired &&
-        block.answer?.trim() &&
-        !resolveAskChoice(block.answer, block.actions)
+      storedMessageBlocks(message).flatMap((block) => {
+        if (
+          block.kind !== "ask" ||
+          !isQuestionAskBlock(block) ||
+          block.status !== "answered" ||
+          block.dismissed ||
+          block.expired
+        )
+          return [];
+        if (block.selectedIds) return block.otherAnswer ? [block.otherAnswer] : [];
+        return block.answer?.trim() && !resolveAskChoice(block.answer, block.actions)
           ? [block.answer]
-          : [],
-      ),
+          : [];
+      }),
     );
   };
   // The owner's own words for this run: the message they sent (in Rakazo or their own chat app),

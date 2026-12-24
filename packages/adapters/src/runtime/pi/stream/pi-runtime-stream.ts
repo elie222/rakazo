@@ -10,7 +10,14 @@ import type {
   ProviderHeaders,
 } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { isAbortError, requestDeadline } from "@rakazo/core";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import {
+  cancelResponseBody,
+  isAbortError,
+  parseRetryAfter,
+  readBoundedJsonResponse,
+  requestDeadline,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
@@ -208,10 +215,51 @@ function isBrokenHttp2SessionError(error: unknown, depth = 0): boolean {
   return isBrokenHttp2SessionError(record.cause, depth + 1);
 }
 
+// Pi can retry before a body-only cooldown, or drop the body when Retry-After exceeds its limit.
+// Leave this wait to the run's retry budget and keep one deadline even when reopening the error.
+async function modelCooldownResponse(response: Response, signal: AbortSignal): Promise<Response> {
+  let body: { error?: Record<string, unknown> };
+  try {
+    body = await readBoundedJsonResponse(response.clone(), 64 * 1024, signal);
+  } catch {
+    // Let usage accounting see the rejection even if cancellation interrupted the body.
+    if (signal.aborted) cancelResponseBody(response);
+    return response;
+  }
+  const error = body?.error;
+  if (!error) return response;
+  // Messages gateways can omit the code and seconds but keep the cooldown and Retry-After.
+  const translated =
+    error.code === undefined &&
+    error.type === "rate_limit_error" &&
+    typeof error.message === "string" &&
+    /^All credentials for model .+ are cooling down\b/.test(error.message);
+  if (error.code !== "model_cooldown" && !translated) return response;
+  const seconds = error.reset_seconds;
+  const delay = typeof seconds === "number" && Number.isSafeInteger(seconds) ? seconds * 1000 : 0;
+  const now = Date.now();
+  const after = parseRetryAfter(response.headers.get("retry-after"), now, Infinity) ?? 0;
+  // The shared rate-limit parser accepts timestamps up to 13 digits.
+  const resetAt = Math.max(now, ...[now + delay, now + after].filter((at) => at < 1e13));
+  if (resetAt === now) return response;
+  cancelResponseBody(response);
+  const headers = new Headers(response.headers);
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  headers.set("x-should-retry", "false");
+  // A quoted upstream error can block fallback or push the deadline past the display limit.
+  return Response.json(
+    { error: { code: "model_cooldown", reset_at: resetAt, message: "The model is cooling down." } },
+    { status: 429, headers },
+  );
+}
+
 function modelRequestFetch(
   fetchImpl: ModelsSimpleStreamOptions["fetch"],
   idleTimeoutMs: number,
   streamSignal: AbortSignal,
+  provider: string,
+  onFetch?: () => void,
 ): NonNullable<ModelsSimpleStreamOptions["fetch"]> {
   return async (input, init) => {
     // Compatible providers attach a package undici Agent after this wrapper is installed.
@@ -227,7 +275,11 @@ function modelRequestFetch(
         ? fetchPairedWithDispatcher(fetchImpl)
         : (fetchImpl ?? globalThis.fetch);
     try {
-      return boundRetryableErrorBody(await transport(input, request), idleTimeoutMs);
+      onFetch?.();
+      const response = boundRetryableErrorBody(await transport(input, request), idleTimeoutMs);
+      return response.status === 429 && provider === OPENAI_COMPATIBLE_PROVIDER_ID
+        ? modelCooldownResponse(response, streamSignal)
+        : response;
     } catch (error) {
       if (
         usedDispatcher &&
@@ -285,10 +337,17 @@ export function reliableModelStream(
   accessToken?: string | (() => string | undefined),
   runStream?: (options: ModelsSimpleStreamOptions) => AssistantMessageEventStream,
   cacheRetention?: ModelsSimpleStreamOptions["cacheRetention"],
+  onFetch?: () => void,
 ): AssistantMessageEventStream {
   const watchdog = modelStreamIdleWatchdog(options?.signal);
   try {
-    const request = modelRequestFetch(options?.fetch, modelStreamIdleTimeoutMs(), watchdog.signal);
+    const request = modelRequestFetch(
+      options?.fetch,
+      modelStreamIdleTimeoutMs(),
+      watchdog.signal,
+      model.provider,
+      onFetch,
+    );
     const preparedOptions = reliableStreamOptions(
       model,
       {

@@ -202,6 +202,8 @@ export default function Deals() {
   await frame.getByRole("button", { name: /Bakery refit/ }).click();
   await frame.getByLabel("Stage").selectOption("won");
   await frame.getByRole("button", { name: "Save" }).click();
+  // Updates render optimistically via preview() before the RPC commits; the dialog closes once saved.
+  await expect(frame.getByRole("button", { name: "Save" })).toBeHidden();
   await expect(frame.getByText("$2000", { exact: true })).toBeVisible();
   expect((await saved()).sort()).toEqual(["Bakery refit: won", "Garden design: won"]);
 

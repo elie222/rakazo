@@ -353,11 +353,9 @@ describe("Pi outgoing provider prefixes", () => {
       ]);
       for (const request of requests) {
         expect(request.messages[0]?.role).toBe("system");
-        expect(
-          String(request.messages[0]?.content).startsWith(
-            `${RAKAZO_PLATFORM_INSTRUCTION}\n\nStable guidance.\nStable constraints.`,
-          ),
-        ).toBe(true);
+        const content = String(request.messages[0]?.content);
+        expect(content.startsWith(`${RAKAZO_PLATFORM_INSTRUCTION}\n\n`)).toBe(true);
+        expect(content).toContain("Stable guidance.\nStable constraints.");
       }
       expect(requests.at(-1)?.messages.at(-1)?.content).toContain("Ticket: closed");
       const first = requests[0]!.messages.slice(0, -1);

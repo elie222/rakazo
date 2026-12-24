@@ -80,7 +80,7 @@ model User {
   streamReplies                Boolean?
   shortReplies                 Boolean                      @default(true)
   unifiedInbox                 Boolean                       @default(true)
-  notificationSounds           Boolean                       @default(false)
+  notificationSounds           Boolean                       @default(true)
   /// Chat links leave the app without the external-link prompt.
   openLinksWithoutPrompt       Boolean                       @default(true)
   /// IANA timezone such as "Pacific/Auckland". Null until set; bots then get UTC only.
@@ -98,8 +98,6 @@ model User {
   starterCreditRecovery       Json?
   /// When an organization this person owns first subscribed; uses up every trial kind.
   billingTrialUsedAt          DateTime?
-  /// Assigned only when a new trial enters the onboarding experiment.
-  trialModelPicker             String?
   /// When an organization this person owns was given free own-key days; uses up only that
   /// trial, and survives the organization the days belonged to.
   byokTrialUsedAt             DateTime?
@@ -118,7 +116,7 @@ model User {
   computerSize                String?
   /// Operator-set recorded hosted model usage ceiling, including pending reservations.
   modelCreditCapMicros        BigInt?
-  botEmailOwnerApprovals Boolean @default(false)
+  botEmailOwnerApprovals Boolean @default(true)
   botEmailDailyLimit          Int                          @default(10)
   /// Allows replies to authenticated incoming senders; never arbitrary outbound recipients.
   botEmailRepliesEnabled      Boolean                      @default(false)
@@ -1640,7 +1638,8 @@ model Thread {
 }
 
 /// One member's personal state for a chat: how far they've read, and whether they've snoozed
-/// it. Named for its first use (reads). No row means caught up and not snoozed.
+/// or muted it. Named for its first use (reads). No row means caught up, not snoozed, and
+/// muted only if a bot's own notification setting is off.
 /// Leaving the Space deletes it with the membership.
 model ThreadRead {
   threadId    String
@@ -1653,6 +1652,9 @@ model ThreadRead {
   lastReadSeq Int         @default(-1)
   /// Hidden from this member's chat list until then; once past, the chat shows as woken until opened.
   snoozedUntil DateTime?
+  /// No pushes or alerts for news here. Null until the member chooses: then a bot's chat follows
+  /// its `notifyOnFinish`, and a group is not muted.
+  muted        Boolean?
 
   @@id([threadId, userId])
   @@index([spaceId, userId])
@@ -2141,6 +2143,8 @@ model Routine {
   emailSenders   String?
   /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
   eventFilters   Json      @default("{}")
+  /// Canonical event subscriptions (`RoutineSubscriptionsSchema`).
+  subscriptions  Json      @default("[]")
   spaceEvents    Json      @default("[]")
   modelProvider  String?
   modelId        String?
@@ -4356,4 +4360,48 @@ model BrowserSyncSite {
   @@unique([connectionId, siteKey])
   @@index([spaceId, connectionId])
   @@map("browser_sync_sites")
+}
+
+/// Connected external account for a push trigger provider (e.g. direct Gmail OAuth).
+model ExternalTriggerAccount {
+  id                    String            @id @default(cuid())
+  spaceId               String
+  userId                String
+  provider              String
+  app                   String
+  externalAccountId     String
+  label                 String
+  /// Sealed JSON credentials (e.g. OAuth refresh token), encrypted with the deployment key.
+  credentialsCiphertext String
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  triggers              ExternalTrigger[]
+
+  @@unique([spaceId, userId, provider, app, externalAccountId])
+  @@index([provider, app, externalAccountId])
+  @@map("external_trigger_accounts")
+}
+
+/// Ref-counted upstream push subscription (e.g. Gmail users.watch) backing one or more routines.
+model ExternalTrigger {
+  id         String                 @id @default(cuid())
+  spaceId    String
+  userId     String
+  provider   String
+  app        String
+  event      String
+  accountId  String
+  account    ExternalTriggerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  externalId String
+  cursor     String?
+  expiresAt  DateTime?
+  status     String                 @default("active")
+  lastError  String?
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+
+  @@unique([spaceId, userId, provider, app, event, accountId])
+  @@index([status, expiresAt])
+  @@index([provider, app, event, externalId])
+  @@map("external_triggers")
 }

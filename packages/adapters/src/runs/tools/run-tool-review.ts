@@ -43,6 +43,7 @@ export type ToolReview = {
 };
 
 /** Runs whose task is the product's own prompt: a new bot's intro, and the wrap-up after a call. */
+// compat-shim(after v0.41.0): "call_end".
 const PRODUCT_PROMPT_TRIGGERS = new Set(["created", "call_end"]);
 
 /**

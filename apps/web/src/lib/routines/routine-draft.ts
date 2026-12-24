@@ -4,10 +4,12 @@ import type {
   RoutineEventFilters,
   RoutineEventTrigger,
   RoutineEventWhere,
+  RoutineSubscription,
   RoutineWatch,
   RoutineWatchInput,
 } from "@rakazo/contracts";
 import {
+  AppTriggerRoutineSubscriptionSchema,
   McpRoutineEventSchema,
   RESTOCK_VARIANT_MAX,
   ROUTINE_EVENT_CONTAINS_MAX,
@@ -15,6 +17,8 @@ import {
   ROUTINE_WATCH_DEFAULT_MINUTES,
   RoutineWatchSchema,
   routineEventTriggers,
+  SpaceEventTopicSchema,
+  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
@@ -38,10 +42,29 @@ function defaultArmRunAtLocal(timezone: string): string {
 
 export { routineNeedsOneShotArm };
 
+type SpaceEventDraft = {
+  topic: string;
+  contains?: string[];
+  where?: RoutineEventWhere;
+};
+
+export type AppTriggerDraft = {
+  provider: string;
+  app: string;
+  event: string;
+  accountId: string;
+  contains?: string[];
+  where?: RoutineEventWhere;
+};
+
 export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
+  /** Space event subscriptions (`kind: "event"`). */
+  spaceEvents: SpaceEventDraft[];
+  /** External app push trigger subscriptions (`kind: "app"`). */
+  appTriggers: AppTriggerDraft[];
   /** Each trigger's comma-separated words or phrases; see Routine.eventFilters. */
   eventContains: Partial<Record<RoutineEventTrigger, string>>;
   /** The conditions the draft was opened with, kept whole while a field is untouched. */
@@ -59,9 +82,72 @@ export type RoutineDraftState = RoutineDraft & {
   watch: RoutineWatchDraft | null;
 };
 
-/** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
+/** Whether outside events start it (webhook, Git, chat app, email, Space event, or app trigger), so it can't use the computer. */
 export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
-  return routineEventTriggered(draft);
+  return (
+    routineEventTriggered(draft) || draft.spaceEvents.length > 0 || draft.appTriggers.length > 0
+  );
+}
+
+export function subscriptionsFromDraft(
+  draft: RoutineDraftState,
+  eventFilters: RoutineEventFilters,
+): { subscriptions: RoutineSubscription[] } | { error: string } {
+  const seen = new Set<string>();
+  const spaceEvents: Array<Extract<RoutineSubscription, { kind: "event" }>> = [];
+  for (const item of draft.spaceEvents) {
+    const parsed = SpaceEventTopicSchema.safeParse(item.topic);
+    if (!parsed.success) {
+      return {
+        error: t`Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores).`,
+      };
+    }
+    if (seen.has(parsed.data)) {
+      return { error: t`Each Space event topic can only be added once.` };
+    }
+    seen.add(parsed.data);
+    spaceEvents.push({
+      kind: "event",
+      topic: parsed.data,
+      ...(item.contains?.length ? { contains: item.contains } : {}),
+      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
+    });
+  }
+  const seenApps = new Set<string>();
+  const appTriggers: Array<Extract<RoutineSubscription, { kind: "app" }>> = [];
+  for (const item of draft.appTriggers) {
+    const parsed = AppTriggerRoutineSubscriptionSchema.safeParse({
+      kind: "app",
+      provider: item.provider,
+      app: item.app,
+      event: item.event,
+      accountId: item.accountId,
+      ...(item.contains?.length ? { contains: item.contains } : {}),
+      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
+    });
+    if (!parsed.success) {
+      return { error: t`Connect an account and choose an app event before saving.` };
+    }
+    const key = `${parsed.data.provider}:${parsed.data.app}:${parsed.data.event}:${parsed.data.accountId}`;
+    if (seenApps.has(key)) {
+      return { error: t`Each app event can only be added once.` };
+    }
+    seenApps.add(key);
+    appTriggers.push(parsed.data);
+  }
+  return {
+    subscriptions: [
+      ...subscriptionsFromLegacyRoutine({
+        webhookEnabled: draft.webhookEnabled,
+        githubEnabled: draft.githubEnabled,
+        messageProvider: draft.messageProvider,
+        emailSenders: draft.emailSenders,
+        eventFilters,
+      }),
+      ...spaceEvents,
+      ...appTriggers,
+    ],
+  };
 }
 
 /** Which of the draft's triggers can carry a condition; a watch needs tracked fields. */
@@ -258,6 +344,8 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     webhookEnabled: false,
     githubEnabled: false,
     messageProvider: null,
+    spaceEvents: [],
+    appTriggers: [],
     eventContains: {},
     savedEventFilters: {},
     eventWhere: {},
@@ -271,11 +359,30 @@ export function emptyRoutineDraftState(): RoutineDraftState {
 }
 
 export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
+  const spaceEvents: SpaceEventDraft[] = (routine.subscriptions ?? [])
+    .filter((sub): sub is Extract<RoutineSubscription, { kind: "event" }> => sub.kind === "event")
+    .map(({ topic, contains, where }) => ({
+      topic,
+      ...(contains ? { contains } : {}),
+      ...(where ? { where } : {}),
+    }));
+  const appTriggers: AppTriggerDraft[] = (routine.subscriptions ?? [])
+    .filter((sub): sub is Extract<RoutineSubscription, { kind: "app" }> => sub.kind === "app")
+    .map(({ provider, app, event, accountId, contains, where }) => ({
+      provider,
+      app,
+      event,
+      accountId,
+      ...(contains ? { contains } : {}),
+      ...(where ? { where } : {}),
+    }));
   return {
     ...draftFromRoutine(routine),
     webhookEnabled: routine.webhookEnabled,
     githubEnabled: routine.githubEnabled,
     messageProvider: routine.messageProvider,
+    spaceEvents,
+    appTriggers,
     eventContains: {},
     savedEventFilters: routine.eventFilters,
     eventWhere: {},

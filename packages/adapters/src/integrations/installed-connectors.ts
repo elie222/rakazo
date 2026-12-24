@@ -30,11 +30,9 @@ import {
   CATALOG_EXECUTE,
   catalogEntries,
   catalogGroupLabel,
-  DIRECT_TOOL_LIMIT,
   disambiguateInstalledToolNames,
   executeLazyCatalogControl,
   isLazyCatalogControlRoute,
-  lazyCatalogTools,
   MAX_DESCRIPTION_LENGTH,
   resolveCatalogCall,
   resolveInstalledAlias,
@@ -60,6 +58,7 @@ import {
 } from "./connector-safety.js";
 import { checkConnectorSource } from "./connector-source.js";
 import { executeGraphqlOperation, GraphqlConfigSchema } from "./graphql-connectors.js";
+import { authorizedInstalls, discoverInstalledTools } from "./installed-catalog.js";
 import {
   installDiscoveryFailed,
   isUnavailableInstallCall,
@@ -210,9 +209,9 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const tools = await this.authorizedTools(context);
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
-    return lazyCatalogTools("installed", "installed", "API", catalogEntries(tools));
+    return discoverInstalledTools(this.prisma, context, (installs) =>
+      this.listTools(context, installs),
+    );
   }
 
   async resolveCall(
@@ -230,14 +229,11 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   }
 
   private async authorizedTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const installs = await this.prisma.capabilityInstall.findMany({
-      where: {
-        ...availableInSpace(context),
-        kind: { in: ["mcp", "api", "graphql"] },
-        AND: [await allowedCapabilityInstallWhere(this.prisma, context.spaceId)],
-      },
-      orderBy: { createdAt: "asc" },
-    });
+    // Names can collide across installs. Keep the same disambiguation on search and execution.
+    return this.listTools(context, await authorizedInstalls(this.prisma, context));
+  }
+
+  private async listTools(context: AdapterContext, installs: InstalledRow[]) {
     // Only MCP installs reach the network during discovery.
     const remote = installs.some((install) => install.kind === "mcp")
       ? await this.remoteFor(context)

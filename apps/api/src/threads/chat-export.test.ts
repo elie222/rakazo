@@ -95,6 +95,16 @@ describe("chat export", () => {
     expect(
       blocksMarkdown([
         { kind: "ask", text: "Which plan?", actions, status: "answered", answer: "pro" },
+        {
+          kind: "ask",
+          text: "Which plans?",
+          actions,
+          multiple: true,
+          status: "answered",
+          selectedIds: ["basic", "pro"],
+          answer: "Basic, Pro, Plus",
+          otherAnswer: "Plus",
+        },
         { kind: "ask", text: "Which month?", actions },
         { kind: "ask", text: "Which day?", status: "answered", answer: "Friday" },
         // A kind this release does not know is skipped, not a failed export.
@@ -104,6 +114,9 @@ describe("chat export", () => {
       [
         "Which plan?",
         "- [ ] A. Basic\n- [x] B. Pro",
+        "Which plans?",
+        "- [x] A. Basic\n- [x] B. Pro",
+        "> Plus",
         "Which month?",
         "- [ ] A. Basic\n- [ ] B. Pro",
         "Which day?",

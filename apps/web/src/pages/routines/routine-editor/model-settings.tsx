@@ -21,7 +21,6 @@ import { SlidersHorizontal } from "lucide-react";
 import { connectedModelOptions, parseModelOptionKey } from "../../../lib/models/model-catalog";
 import { useSpaceQueries } from "../../../lib/query/query";
 import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
-import { routineDraftEventTriggered } from "../../../lib/routines/routine-draft";
 
 /** The advanced popover that picks a model and thinking level for this routine. */
 export function RoutineModelSettings({
@@ -146,10 +145,7 @@ export function RoutineModelSettings({
             <Switch
               id={`${fieldId}-in-chat`}
               checked={draft.inChat}
-              // A run in the chat reads the whole conversation, so it never gets the computer.
-              onCheckedChange={(inChat) =>
-                onChange({ ...draft, inChat, useComputer: inChat ? false : draft.useComputer })
-              }
+              onCheckedChange={(inChat) => onChange({ ...draft, inChat })}
             />
             <FieldLabel
               htmlFor={`${fieldId}-in-chat`}
@@ -160,23 +156,21 @@ export function RoutineModelSettings({
           </Field>
         )}
 
-        {!draft.useComputer ? (
-          <Field orientation="horizontal">
-            <Checkbox
-              id={`${fieldId}-remember-items`}
-              checked={Boolean(draft.rememberItems)}
-              onCheckedChange={(rememberItems) => onChange({ ...draft, rememberItems })}
-            />
-            <FieldLabel
-              htmlFor={`${fieldId}-remember-items`}
-              className="font-normal text-muted-foreground"
-            >
-              <Trans>Remember reported and skipped items</Trans>
-            </FieldLabel>
-          </Field>
-        ) : null}
+        <Field orientation="horizontal">
+          <Checkbox
+            id={`${fieldId}-remember-items`}
+            checked={Boolean(draft.rememberItems)}
+            onCheckedChange={(rememberItems) => onChange({ ...draft, rememberItems })}
+          />
+          <FieldLabel
+            htmlFor={`${fieldId}-remember-items`}
+            className="font-normal text-muted-foreground"
+          >
+            <Trans>Remember reported and skipped items</Trans>
+          </FieldLabel>
+        </Field>
 
-        {computerOffered && !draft.watch && !draft.inChat && !routineDraftEventTriggered(draft) ? (
+        {computerOffered ? (
           <Field orientation="horizontal">
             <Switch
               id={`${fieldId}-computer`}

@@ -11,7 +11,6 @@ const reconnect = {
   damaged: false,
   unsafeStop: false,
   rollbackFailed: false,
-  reclaimed: false,
 };
 
 describe("computer recovery transitions", () => {
@@ -52,7 +51,7 @@ describe("computer recovery transitions", () => {
       {
         ...reconnect,
         reconnecting: false,
-        reclaimed: true,
+        incomplete: true,
         rollbackFailed: true,
       },
     );

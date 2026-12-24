@@ -109,6 +109,7 @@ export function CompatibleEndpointForm({
             autoCorrect={false}
             editable={!busy}
             onChangeText={onChangeBaseUrl}
+            onBlur={() => onChangeBaseUrl(baseUrl)}
             placeholder={t`http://127.0.0.1:8000/v1`}
             placeholderTextColor={native.tertiaryLabel}
             style={styles.keyInput}

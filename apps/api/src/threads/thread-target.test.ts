@@ -6,12 +6,8 @@ import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { replayExistingSend } from "./send-receipt.js";
-import {
-  cancelSupersededQueuedRuns,
-  latestWaitingRun,
-  sendThreadMessage,
-} from "./thread-dispatch.js";
+import { cancelSupersededQueuedRuns, replayExistingSend } from "./send-receipt.js";
+import { latestWaitingRun, sendThreadMessage } from "./thread-dispatch.js";
 import { reactToThreadMessage } from "./thread-reactions.js";
 import { threadSnapshot } from "./thread-snapshot.js";
 import type { ThreadTarget } from "./thread-target.js";
@@ -1958,7 +1954,8 @@ describe("sendThreadMessage", () => {
 
   it("replays a human-only send without starting work or saving a second message", async () => {
     const prisma = {
-      message: { findUnique: async () => ({ id: "msg-1", seq: 4, runId: null, sourceRuns: [] }) },
+      message: { findUnique: async () => ({ id: "msg-1", seq: 4, runId: null }) },
+      run: { findMany: async () => [] },
       event: { findFirst: async () => ({ seq: 9, payload: { runIds: [] } }) },
     } as unknown as PrismaClient;
     const notify = vi.fn();

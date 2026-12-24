@@ -299,7 +299,7 @@ describe("resolveScheduleTiming", () => {
 
 describe("filterBuiltinToolsForThread", () => {
   const tools = [
-    { name: "handoff_to_bot" },
+    { name: "message_group" },
     { name: "message_bot" },
     { name: "schedule_create" },
     { name: "schedule_list" },
@@ -309,14 +309,14 @@ describe("filterBuiltinToolsForThread", () => {
 
   it("keeps handoff and schedule tools in groups", () => {
     expect(filterBuiltinToolsForThread(tools, "group-1").map((tool) => tool.name)).toEqual([
-      "handoff_to_bot",
+      "message_group",
       "schedule_create",
       "schedule_list",
       "schedule_cancel",
       "remember",
     ]);
     expect(filterBuiltinToolsForThread(tools, null).map((tool) => tool.name)).toEqual([
-      "handoff_to_bot",
+      "message_group",
       "message_bot",
       "schedule_create",
       "schedule_list",
@@ -327,7 +327,7 @@ describe("filterBuiltinToolsForThread", () => {
 
   it("allows schedule creation in routine runs but hides schedule updates", () => {
     expect(filterBuiltinToolsForRun(tools, "routine").map((tool) => tool.name)).toEqual([
-      "handoff_to_bot",
+      "message_group",
       "message_bot",
       "schedule_create",
       "schedule_list",
@@ -349,7 +349,7 @@ describe("filterBuiltinToolsForThread", () => {
       "routine",
     ).map((tool) => tool.name);
     expect(groupTools).toEqual([
-      "handoff_to_bot",
+      "message_group",
       "schedule_create",
       "schedule_list",
       "schedule_cancel",

@@ -29,6 +29,12 @@ export interface UnreferencedMachine {
 // biome-ignore lint/suspicious/noConfusingVoidType: providers that complete teardown return Promise<void>.
 export type SandboxStopResult = void | "paused";
 
+export type SandboxStopOptions = {
+  discardUnsaved?: boolean;
+  /** The workspace was not saved: a provider that removes stopped computers keeps this one. */
+  keepUnsaved?: boolean;
+};
+
 export type SandboxDestroyOptions = {
   discardUnsaved?: boolean;
   /** Keep the computer's reference if the provider refuses removal. */
@@ -254,6 +260,11 @@ export interface SandboxKindCapabilities {
   serverOwnsStoredTeamHome: boolean;
   /** The computer works in a copy on a host that outlives it; the stored home only backs it up. */
   storedHomeIsBackup: boolean;
+  /**
+   * A stored `providerRef` always names the original disk with its latest files: a new machine
+   * gets a new one, and the provider never brings back an older disk under it.
+   */
+  refNamesLatestDisk?: boolean;
   /** The provider can read the disk of a stopped sandbox without starting it. */
   readStoppedFiles?: boolean;
   /** Largest file one transfer can carry, when the provider's transport is tighter than the server's limit. */

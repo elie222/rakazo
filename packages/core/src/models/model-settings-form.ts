@@ -255,14 +255,12 @@ export function modelThinkingLevels(
     return reasoning ? (entry.defaultCapabilities.thinkingLevels ?? []) : ["off"];
   }
   const probedLevels = ownModelThinkingLevels(credential, modelId);
-  if (probedLevels?.length) {
-    return [...probedLevels];
-  }
   if (credential?.provider !== OPENAI_COMPATIBLE_PROVIDER_ID || !modelId)
-    return entry?.thinkingLevels ?? [];
-  return credentialModelSettings(credential, modelId).reasoning
-    ? [...compatibleThinkingLevels(credential.apiProtocol)]
-    : [];
+    return probedLevels?.length ? [...probedLevels] : (entry?.thinkingLevels ?? []);
+  if (!credentialModelSettings(credential, modelId).reasoning) return [];
+  return probedLevels?.length
+    ? [...probedLevels]
+    : [...compatibleThinkingLevels(credential.apiProtocol)];
 }
 
 /**
@@ -278,9 +276,7 @@ export function modelSettingsThinkingLevels(
   const levels =
     (entry?.defaultCapabilities
       ? entry.defaultCapabilities.thinkingLevels
-      : entry?.thinkingLevels) ??
-    probed ??
-    compatibleThinkingLevels(credential.apiProtocol);
+      : (probed ?? entry?.thinkingLevels)) ?? compatibleThinkingLevels(credential.apiProtocol);
   return ["off", ...levels.filter((level) => level !== "off")];
 }
 
