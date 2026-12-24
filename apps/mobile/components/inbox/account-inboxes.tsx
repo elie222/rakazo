@@ -125,18 +125,16 @@ export function useAccountInboxes(
         : t`Unavailable`;
     return { kind: "parked" as const, key, account, title, space, shown, status };
   });
-  const ordered = orderAccounts(
-    [
-      {
-        kind: "active" as const,
-        key: activeKey,
-        title: inboxAccountTitle(accountInUse, accounts),
-      },
-      ...parkedEntries,
-    ],
-    savedOrder,
-  );
-  const orderedKeys = ordered.map((entry) => entry.key);
+  const defaultEntries = [
+    {
+      kind: "active" as const,
+      key: activeKey,
+      title: inboxAccountTitle(accountInUse, accounts),
+    },
+    ...parkedEntries,
+  ];
+  const defaultKeys = defaultEntries.map((entry) => entry.key);
+  const ordered = orderAccounts(defaultEntries, savedOrder);
   const canPersistOrder = Boolean(active?.userId);
   const multiAccount = others.length > 0;
 
@@ -211,7 +209,7 @@ export function useAccountInboxes(
     moveAccount(key: string, direction: -1 | 1) {
       if (!canPersistOrder) return;
       hapticSelection();
-      void moveAccount(orderedKeys, key, direction);
+      void moveAccount(defaultKeys, key, direction);
     },
     refresh: () => Promise.all(results.map((result) => result.refetch())),
     open(item: AccountChat, callback: () => void) {

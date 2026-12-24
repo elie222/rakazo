@@ -1,3 +1,4 @@
+import { deferred } from "@rakazo/core/test-async";
 import * as SecureStore from "expo-secure-store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -64,5 +65,27 @@ describe("multi-account inbox preferences", () => {
     await toggleCollapsedAccount(cloud.key);
     expect(collapsedAccounts.get()).toEqual(new Set());
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith("rakazo.inbox.collapsed-accounts");
+  });
+
+  it("loads stored choices before applying a cold-launch toggle or move", async () => {
+    vi.resetModules();
+    const freshStore = await import("expo-secure-store");
+    const pendingOrder = deferred<string | null>();
+    const pendingCollapsed = deferred<string | null>();
+    vi.mocked(freshStore.getItemAsync).mockImplementation((key: string) => {
+      if (key === "rakazo.inbox.account-order") return pendingOrder.promise;
+      if (key === "rakazo.inbox.collapsed-accounts") return pendingCollapsed.promise;
+      return Promise.resolve(null);
+    });
+
+    const fresh = await import("./all-accounts");
+    const togglePromise = fresh.toggleCollapsedAccount(selfHosted.key);
+    const movePromise = fresh.moveAccount([cloud.key, selfHosted.key, work.key], work.key, -1);
+
+    pendingCollapsed.resolve(JSON.stringify([cloud.key]));
+    pendingOrder.resolve(JSON.stringify([selfHosted.key, cloud.key, work.key]));
+
+    await expect(togglePromise).resolves.toEqual(new Set([cloud.key, selfHosted.key]));
+    await expect(movePromise).resolves.toEqual([selfHosted.key, work.key, cloud.key]);
   });
 });

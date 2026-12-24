@@ -74,17 +74,23 @@ export function moveAccountInOrder(
   return next;
 }
 
-export function moveAccount(
-  currentKeys: readonly string[],
+export async function moveAccount(
+  defaultKeys: readonly string[],
   key: string,
   direction: -1 | 1,
-): Promise<readonly string[]> | null {
+): Promise<readonly string[] | null> {
+  const saved = await accountOrder.load();
+  const currentKeys = orderAccounts(
+    defaultKeys.map((entryKey) => ({ key: entryKey })),
+    saved,
+  ).map((entry) => entry.key);
   const next = moveAccountInOrder(currentKeys, key, direction);
   return next ? accountOrder.set(next) : null;
 }
 
-export function toggleCollapsedAccount(key: string): Promise<ReadonlySet<string>> {
-  const next = new Set(collapsedAccounts.get());
+export async function toggleCollapsedAccount(key: string): Promise<ReadonlySet<string>> {
+  const current = await collapsedAccounts.load();
+  const next = new Set(current);
   if (next.has(key)) next.delete(key);
   else next.add(key);
   return collapsedAccounts.set(next);
