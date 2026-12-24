@@ -750,6 +750,7 @@ export function accountRoutes(ctx: RouterContext) {
           sttBaseUrl: input.sttBaseUrl,
           sttApiKey: input.sttApiKey,
           ttsModel: input.ttsModel,
+          transcriptionEnabled: input.transcriptionEnabled,
           sttModel: input.sttModel,
           transcriptionVocabulary: input.transcriptionVocabulary,
           scope: input.scope,
