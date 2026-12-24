@@ -587,10 +587,9 @@ az containerapp job execution show -g "$RG" -n job-bootstrap --job-execution-nam
 
 ## Email and invitations
 
-Sign-up is closed, so people join by invitation, and an invitation is sent as email. Without a mail
-server, the invite dialog still shows a link you can copy and send yourself, but password resets and
-other notices are not delivered. To send mail, put an SMTP URL in the vault, add it to the api and
-the worker, and set the sender
+An invitation adds a person to your organization. It does not let them create an account while
+sign-up is closed, so set up mail first and then let your team sign up. To send mail, put an SMTP URL
+in the vault, add it to the api and the worker, and set the sender
 ([email settings](./self-host-accounts.md)):
 
 ```bash
@@ -607,7 +606,18 @@ done
 `az containerapp update` has no `--secrets` option, so the secret is added with `secret set` first.
 Use an address your mail server lets you send from. Mail kinds that need copy files stay off, and the
 api logs `email is off: the deployment supplies no copy for it` for each, which is not an error.
-Send yourself an invitation to check delivery.
+
+Then allow your team's addresses or domain to sign up. Keep the allowlist set: with sign-up on and an
+empty list, anyone who reaches the address can create an account.
+
+```bash
+az containerapp update -g "$RG" -n ca-api --set-env-vars \
+  "SIGNUPS_ENABLED=true" "SIGNUP_ALLOWLIST=@example.com"
+```
+
+With an allowlist and SMTP, everyone must verify their email address to sign in, including existing
+accounts. Invite people under **Settings → Organization → Members**: each one creates an account with
+the invited address, then chooses **Join**. See [set up a team](./self-host-accounts.md#set-up-a-team).
 
 ## Check it works
 
