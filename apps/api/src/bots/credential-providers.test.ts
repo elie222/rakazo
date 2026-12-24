@@ -4,6 +4,7 @@ import {
   loadConnection,
   saveConnection,
   storeBotSecret,
+  vaultProvider,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { encodeExternalLoginReference, IDENTITY_CONFIRMATION_REQUIRED } from "@rakazo/contracts";
@@ -27,6 +28,7 @@ const SITE = "https://bank.example.test";
 const closers: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   for (const close of closers.splice(0)) await close();
 });
@@ -82,6 +84,62 @@ function setup(options: { confirmed?: boolean; origins?: string } = {}) {
 }
 
 describe("credential provider settings", () => {
+  it("confirms identity before opening a direct vault and never returns its token", async () => {
+    const direct = vaultProvider("1password")!;
+    const open = vi.spyOn(direct, "connect").mockResolvedValue({ id: "vault-a", title: "Work" });
+    const catalog = vi.spyOn(direct, "catalog").mockResolvedValue([
+      {
+        id: ITEM,
+        title: "Bank",
+        revision: 1,
+        urls: [SITE],
+        fields: [{ label: "password", hidden: true }],
+      },
+    ]);
+    const { client, db, confirmation } = setup({ origins: "1password@user_a" });
+    const api = client.credentialProviders;
+    const input = { origin: direct.id, token: "fake-secret-for-this-test" };
+    await expect(api.connect(input)).rejects.toMatchObject({
+      code: IDENTITY_CONFIRMATION_REQUIRED,
+    });
+    expect(open).not.toHaveBeenCalled();
+    confirmation.confirmed = true;
+    await expect(
+      api.connect({ ...input, origin: "https://gateway.example.test" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    catalog.mockRejectedValueOnce(new Error(input.token));
+    const connection = await api.connect(input);
+    expect(connection.initialSyncFailed).toBe(true);
+    catalog.mockRejectedValueOnce(new Error(input.token));
+    await expect(api.sync({ connectionId: connection.id })).rejects.toMatchObject({
+      code: "PROVIDER_UNREACHABLE",
+      status: 422,
+    });
+    expect((await api.sync({ connectionId: connection.id })).initialSyncFailed).toBeUndefined();
+    expect(connection).toMatchObject({ label: "1Password · Work", tokenAuth: true, paired: true });
+    expect(catalog.mock.calls[0]?.[0]).toEqual({ token: input.token, vaultId: "vault-a" });
+    expect(await api.logins()).toMatchObject([{ site: SITE, itemId: ITEM }]);
+    const status = await api.status();
+    expect(status).toMatchObject({
+      origins: [],
+      tokenProviders: [{ id: direct.id, label: direct.label }],
+    });
+    expect(JSON.stringify([connection, status, db.secretRows(), db.vaultRows()])).not.toContain(
+      input.token,
+    );
+    const id = { connectionId: connection.id };
+    await expect(api.createPairing(id)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", "1password@user_b");
+    await expect(api.sync(id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await api.status()).toMatchObject({
+      available: true,
+      connections: [{ allowed: false }],
+    });
+    await api.disconnect(id);
+    expect(db.vaultRows()).toHaveLength(0);
+    expect((await api.status()).connections).toHaveLength(0);
+  });
+
   it("are hidden unless the deployment names a provider for this person", async () => {
     const { client } = setup({ origins: "http://127.0.0.1:8080@user_b" });
     expect(await client.credentialProviders.logins()).toEqual([]);
