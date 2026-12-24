@@ -97,7 +97,9 @@ export function withModelRoles<T>(prisma: T, rows: RoleRow[] = []): T {
             ...own,
             modelRoles: true,
             findMany: vi.fn((args: { where: RoleWhere }) =>
-              args.where.role || !own.findMany ? roleTable.findMany(args) : own.findMany(args),
+              typeof args.where.role === "string" || !own.findMany
+                ? roleTable.findMany(args)
+                : own.findMany(args),
             ),
           }
         : (own ?? roleTable);
