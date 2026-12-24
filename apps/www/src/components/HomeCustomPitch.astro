@@ -1,0 +1,86 @@
+---
+import Button from "./Button.astro";
+
+const BOTS = ["inbox-manager", "expense-manager", "sales-outbound"];
+---
+
+<aside class="pitch" aria-labelledby="pitch-heading">
+  <div class="pitch__bots" aria-hidden="true">
+    {BOTS.map((bot) => <img src={`/brand/job-bots/${bot}.webp`} alt="" width="62" height="62" />)}
+  </div>
+  <div class="pitch__text">
+    <h2 id="pitch-heading">Need something custom?</h2>
+    <p>We design, build and run bots around how your company works, in our cloud or on your own servers.</p>
+  </div>
+  <div class="pitch__actions">
+    <Button href="/contact/" data-attr="hero-services">Talk to us</Button>
+    <Button href="/enterprise/" variant="secondary" data-attr="hero-enterprise">Enterprise</Button>
+  </div>
+</aside>
+
+<style>
+  .pitch {
+    position: relative;
+    display: flex;
+    gap: 32px;
+    align-items: center;
+    justify-content: space-between;
+    max-width: 800px;
+    margin: 60px auto 0;
+    padding: 28px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-frame);
+    background: linear-gradient(120deg, var(--amber-soft), var(--surface) 45%, var(--blue-soft-2));
+    box-shadow: 0 20px 50px -30px rgba(0, 0, 0, 0.25);
+    text-align: start;
+  }
+
+  .pitch__bots {
+    position: absolute;
+    inset-inline-end: 28px;
+    top: -49px;
+    display: flex;
+  }
+
+  .pitch__bots img {
+    width: 62px;
+    height: 62px;
+    margin-inline: -7px;
+    object-fit: contain;
+  }
+
+  .pitch h2 {
+    margin: 0;
+    color: var(--ink);
+    font: 500 26px/1.2 Aeonik, Geist, ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  .pitch p {
+    max-width: 420px;
+    margin: 8px 0 0;
+    color: var(--muted-2);
+    font-size: 16px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .pitch__actions {
+    display: flex;
+    flex: none;
+    gap: 10px;
+  }
+
+  @media (max-width: 760px) {
+    .pitch {
+      flex-direction: column;
+      gap: 20px;
+      align-items: stretch;
+      padding: 24px 20px 20px;
+    }
+
+    .pitch__actions {
+      flex-direction: column;
+    }
+  }
+</style>

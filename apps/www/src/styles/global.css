@@ -444,12 +444,6 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   display: none;
 }
 
-.hero__agent-setup {
-  display: flex;
-  justify-content: center;
-  margin-top: 14px;
-}
-
 .social-proof {
   margin-top: 56px;
   text-align: center;

@@ -1,0 +1,134 @@
+---
+import Button from "./Button.astro";
+
+const JOBS = [
+  { bot: "expense-manager", title: "Receipts and invoices", body: "Matched, chased and filed" },
+  { bot: "inbox-manager", title: "The shared inbox", body: "Sorted, with replies drafted" },
+  { bot: "sales-outbound", title: "Lead follow-up", body: "Researched and ready to send" },
+  { bot: "chief-of-staff", title: "The Monday report", body: "Written before you sit down" },
+];
+---
+
+<section class="services-band" aria-labelledby="services-band-heading">
+  <div>
+    <h2 id="services-band-heading">Too busy to set up bots? We'll do it.</h2>
+    <p>We learn how your team works, build the bots and run them. You approve what matters.</p>
+    <Button href="/services/" data-attr="home-services-band">See AI services</Button>
+    <div class="services-band__team">
+      <span aria-hidden="true">
+        <img src="/avatars/elie.jpg" alt="" width="40" height="40" loading="lazy" />
+        <img src="/avatars/daniel.jpg" alt="" width="40" height="40" loading="lazy" />
+      </span>
+      <p>Work with Elie, founder of Rakazo, and Daniel, former Head of AI Agents at Owner.</p>
+    </div>
+  </div>
+  <ul>
+    {
+      JOBS.map((job) => (
+        <li>
+          <img src={`/brand/job-bots/${job.bot}.webp`} alt="" width="54" height="54" loading="lazy" />
+          <div><strong>{job.title}</strong><span>{job.body}</span></div>
+        </li>
+      ))
+    }
+  </ul>
+</section>
+
+<style>
+  .services-band {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 48px;
+    align-items: center;
+    margin-top: 80px;
+    padding: 56px;
+    border-radius: var(--radius-frame);
+    background: var(--panel);
+  }
+
+  .services-band h2 {
+    margin: 0;
+    color: #fff;
+    font: 500 clamp(2.1rem, 5vw, 46px) / 1.08 Aeonik, Geist, ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  .services-band p {
+    margin: 18px 0 26px;
+    color: #b4b4ba;
+    font-size: 18px;
+    line-height: 1.55;
+  }
+
+  .services-band__team {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    margin-top: 28px;
+  }
+
+  .services-band__team > span {
+    display: flex;
+    flex: none;
+  }
+
+  .services-band__team img {
+    border: 2px solid var(--panel);
+    border-radius: 50%;
+  }
+
+  .services-band__team img + img {
+    margin-inline-start: -10px;
+  }
+
+  .services-band__team p {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .services-band ul {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .services-band li {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    padding: 12px 18px;
+    border: 1px solid var(--panel-line-2);
+    border-radius: 18px;
+    background: #17171a;
+  }
+
+  .services-band li img {
+    object-fit: contain;
+  }
+
+  .services-band li strong,
+  .services-band li span {
+    display: block;
+  }
+
+  .services-band li strong {
+    color: #fff;
+    font-size: 17px;
+    font-weight: 500;
+  }
+
+  .services-band li span {
+    color: #9b9ba1;
+    font-size: 15px;
+  }
+
+  @media (max-width: 860px) {
+    .services-band {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 32px;
+      padding: 36px 22px;
+    }
+  }
+</style>

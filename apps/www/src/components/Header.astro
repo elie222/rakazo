@@ -28,6 +28,7 @@ const NAV_LINKS = [
   { href: "/docs/", label: copy.docs },
   { href: "/integrations/", label: copy.integrations },
   { href: "/pricing/", label: copy.pricing },
+  { href: "/enterprise/", label: getHomeCopy(locale).footer.links.enterprise },
   { href: "/services/", label: copy.services },
 ]
   .filter((link) => link.href !== section?.href)
@@ -196,3 +197,26 @@ function isCurrent(href: string): boolean {
     window.addEventListener("blur", () => close());
   }
 </script>
+
+<style>
+  .site-header__left {
+    gap: 36px;
+  }
+
+  .site-nav {
+    gap: 24px;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  /* Six links need more room than the shared 860px menu breakpoint leaves them. */
+  @media (max-width: 1080px) {
+    .site-nav {
+      display: none;
+    }
+
+    .site-menu {
+      display: block;
+    }
+  }
+</style>
