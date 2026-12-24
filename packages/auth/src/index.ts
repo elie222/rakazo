@@ -1,5 +1,4 @@
 import { expo } from "@better-auth/expo";
-import { passkey } from "@better-auth/passkey";
 import type {
   PartnerProgram,
   ProductAnalytics,
@@ -28,7 +27,7 @@ import {
 import type { PrismaClient, SecurityEventType } from "@rakazo/db";
 import { clearAccountIdentity, recordSecurityEvent, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
+import type { BetterAuthOptions } from "better-auth";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import {
@@ -67,7 +66,7 @@ import type { mcpOAuthPlugins } from "./mcp-oauth.js";
 import { MOBILE_PASSKEY_CODE_PREFIX, mobilePasskeySignIn } from "./mobile-passkey.js";
 import type { OidcConfig } from "./oidc.js";
 import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
-import { passkeyRelyingParty } from "./passkey.js";
+import { passkeyRelyingParty, passkeySignIn } from "./passkey.js";
 import { PHONE_PAIRING_CODE_PREFIX, phonePairing } from "./phone-pairing.js";
 import { signupAdmission } from "./signup/admission.js";
 import type { AppleProviderConfig, GoogleProviderConfig, SocialAuthConfig } from "./social.js";
@@ -555,16 +554,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       ...(env.breachedPasswordCheck ? [breachedPasswordCheck()] : []),
       // Registration keeps the plugin default: a fresh session of the signed-in user.
       // Sign-in creates its session through the session hooks below like every other method.
-      ...(relyingParty
-        ? [
-            passkey({
-              rpID: relyingParty.rpID,
-              rpName: "Rakazo",
-              origin: relyingParty.origins,
-            }) as BetterAuthPlugin,
-            mobilePasskeySignIn(env.webOrigin),
-          ]
-        : []),
+      ...(relyingParty ? [passkeySignIn(relyingParty), mobilePasskeySignIn(env.webOrigin)] : []),
       apiKeys(env.apiKeyRequestsPerMinute),
       // Marks the method on the sign-in page; written only alongside a new session cookie.
       lastLoginMethod({ cookieName: LAST_SIGN_IN_COOKIE }),
