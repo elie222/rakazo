@@ -200,7 +200,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "update_bot",
     description:
-      "Read or change your own settings. Call with no fields to read them and the models and thinking levels you can pick; read another bot's with list_fleet. Long instructions come in pages; follow instructionsNextOffset before replacing them. If a read comes back with contextTruncated, it was shortened: say so, do not rewrite. Pass fields to change them, only when the user asks; setting your name, description and first instructions when you have none is fine. Never claim a change without calling this.",
+      "Read or change your own settings, or another bot's non-instruction settings with bot_id (use set_child_instructions and set_child_bot_model for another bot's instructions and model). Call with no fields to read yours and the models and thinking levels you can pick; read another bot's with list_fleet. Long instructions come in pages; follow instructionsNextOffset before replacing them. If a read comes back with contextTruncated, it was shortened: say so, do not rewrite. Pass fields to change them, only when the user asks; setting your name, description and first instructions when you have none is fine. Never claim a change without calling this.",
     inputSchema: {
       type: "object",
       properties: {
@@ -227,8 +227,10 @@ export const fleetTools: ConnectorTool[] = [
           type: "boolean",
           description: "Use the latest image attached to this message as the profile picture.",
         },
-        // Explained in the update_bot instructions; kept short for the listed-tool budget.
-        dailyCheckIns: { type: "boolean" },
+        dailyCheckIns: {
+          type: "boolean",
+          description: "Switch off when the user asks you to stop checking in.",
+        },
         notifyOnFinish: {
           type: "boolean",
           description: "Notify the user when this bot finishes a run.",
