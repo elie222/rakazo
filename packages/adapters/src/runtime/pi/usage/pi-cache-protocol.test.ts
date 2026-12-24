@@ -3,7 +3,9 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { describe, expect, it, vi } from "vitest";
+import { shouldUseLongRoutineCache } from "../../../runs/turn/run-model-turn.js";
 import {
+  effectivePiCacheRetention,
   markBeforePrompt,
   markStaticSystemPrefix,
   observedCacheWindowMs,
@@ -410,4 +412,34 @@ it("splits the shared static system prefix with a cache breakpoint while respect
   expect(markStaticSystemPrefix(firstTurn, `${shared}${scoped}`.length)).toBe(firstTurn);
   const auto = { ...firstTurn, cache_control: marker };
   expect(markStaticSystemPrefix(auto, shared.length)).toBe(auto);
+});
+
+it("auto-selects 1h Anthropic retention only for 6-55m routines without overriding connection settings", () => {
+  const now = new Date("2026-12-24T12:00:00Z");
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+  expect(shouldUseLongRoutineCache("routine", at(5), now)).toBe(false);
+  expect(shouldUseLongRoutineCache("routine", at(15), now)).toBe(true);
+  expect(shouldUseLongRoutineCache("routine", at(55), now)).toBe(true);
+  expect(shouldUseLongRoutineCache("routine", at(60), now)).toBe(false);
+  expect(shouldUseLongRoutineCache("user", at(15), now)).toBe(false);
+  expect(shouldUseLongRoutineCache("routine", null, now)).toBe(false);
+
+  const anthropic = { ...model, api: "anthropic-messages" as const };
+  const anthropicChat = {
+    ...model,
+    api: "openai-completions" as const,
+    compat: { cacheControlFormat: "anthropic" as const },
+  };
+  expect(effectivePiCacheRetention(anthropic, undefined, true)).toBe("long");
+  expect(effectivePiCacheRetention(anthropicChat, undefined, true)).toBe("long");
+  expect(effectivePiCacheRetention(anthropic, "short", true)).toBe("short");
+  expect(effectivePiCacheRetention(anthropic, "none", true)).toBe("none");
+  expect(
+    effectivePiCacheRetention(
+      { ...anthropic, compat: { supportsLongCacheRetention: false } },
+      undefined,
+      true,
+    ),
+  ).toBeUndefined();
+  expect(effectivePiCacheRetention(model, undefined, true)).toBeUndefined();
 });
