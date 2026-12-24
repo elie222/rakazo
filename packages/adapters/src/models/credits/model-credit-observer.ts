@@ -35,7 +35,10 @@ export async function hostedModelCreditObserver(
   scope: { userId: string; spaceId: string },
   analytics?: ProductAnalytics,
 ): Promise<ModelCallObserver> {
-  const summary = await memberBillingSummary(prisma, scope);
+  const summary =
+    typeof prisma.$queryRaw === "function" && typeof prisma.$connect === "function"
+      ? await memberBillingSummary(prisma, scope)
+      : undefined;
   const membership =
     summary !== undefined
       ? summary
