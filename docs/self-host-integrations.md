@@ -62,9 +62,9 @@ For [Hindsight](https://github.com/vectorize-io/hindsight) 1.0 or later, the key
 the server has no authentication. Hindsight needs its own LLM provider to extract facts. Rakazo
 creates a bank per bot and, for the Shared scope, one per Space. Bank names use the reserved
 `rakazo-` prefix and fixed-length hashes of the identifiers so legacy identifiers cannot collide.
-Set extraction missions in Hindsight if you want them. To use **Sessions** or **Live thoughts**,
-enable document text storage on Hindsight 1.4 or newer. Keep **Per turn** for banks that only
-store facts. Bots can still save individual facts when **Learn from conversations** is off.
+Set extraction missions in Hindsight if you want them. To use **Sessions**, enable document text
+storage on Hindsight 1.4 or newer. Leave **Use Sessions** off for banks that only store facts.
+Bots can still save individual facts when **Learn from conversations** is off.
 Banks under **Recall from banks** are only read. A bank under **Recall from banks**
 must be on the same Hindsight server or Cloud account; an app that runs Hindsight embedded on its
 own machine keeps its banks there. All names starting with `rakazo-` are reserved and cannot be

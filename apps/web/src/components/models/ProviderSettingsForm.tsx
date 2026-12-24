@@ -47,12 +47,8 @@ function useFieldText() {
     High: t`High`,
     "Instance API key": t`Instance API key`,
     "Learn from conversations": t`Learn from conversations`,
-    "Live thoughts": t`Live thoughts`,
-    "Save method": t`Save method`,
-    "Per turn": t`Per turn`,
-    Sessions: t`Sessions`,
-    "Sessions store chat messages. Live thoughts also send tool names and outcomes as the bot works.": t`Sessions store chat messages. Live thoughts also send tool names and outcomes as the bot works.`,
-    "Resend missed turns to this connection": t`Resend missed turns to this connection`,
+    "Use Sessions": t`Use Sessions`,
+    "Store chat messages for batched memory extraction.": t`Store chat messages for batched memory extraction.`,
     Low: t`Low`,
     "MCP endpoint": t`MCP endpoint`,
     Medium: t`Medium`,
@@ -78,14 +74,12 @@ function useFieldText() {
 
 function Segmented({
   label,
-  description,
   options,
   value,
   busy,
   onChange,
 }: {
   label: string;
-  description?: string;
   options: readonly { value: string; label: string }[];
   value: string;
   busy: boolean;
@@ -97,7 +91,6 @@ function Segmented({
       <FieldLabel id={labelId}>{label}</FieldLabel>
       <ToggleGroup
         aria-labelledby={labelId}
-        aria-describedby={description ? `${labelId}-description` : undefined}
         value={[value]}
         disabled={busy}
         spacing={1}
@@ -115,33 +108,45 @@ function Segmented({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      {description && (
-        <p id={`${labelId}-description`} className="text-body-sm text-muted-foreground">
-          {description}
-        </p>
-      )}
     </Field>
   );
 }
 
 function SwitchRow({
   label,
+  description,
   checked,
   busy,
   onChange,
 }: {
   label: string;
+  description?: string;
   checked: boolean;
   busy: boolean;
   onChange: (checked: boolean) => void;
 }) {
   const id = useId();
+  const descriptionId = `${id}-description`;
   return (
-    <div className="mt-4 flex items-center gap-2">
-      <Switch id={id} size="sm" checked={checked} disabled={busy} onCheckedChange={onChange} />
-      <Label htmlFor={id} className="text-body-sm font-normal">
-        {label}
-      </Label>
+    <div className="mt-4">
+      <div className="flex items-center gap-2">
+        <Switch
+          id={id}
+          size="sm"
+          checked={checked}
+          disabled={busy}
+          aria-describedby={description ? descriptionId : undefined}
+          onCheckedChange={onChange}
+        />
+        <Label htmlFor={id} className="text-body-sm font-normal">
+          {label}
+        </Label>
+      </div>
+      {description ? (
+        <p id={descriptionId} className="mt-1.5 text-body-sm text-muted-foreground">
+          {description}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -203,7 +208,7 @@ function TextField({
  * secret left empty while editing keeps the stored one.
  */
 export function ProviderSettingsForm({
-  fields: suppliedFields,
+  fields,
   saved,
   busy,
   advancedSettings,
@@ -220,7 +225,6 @@ export function ProviderSettingsForm({
 }) {
   const text = useFieldText();
   const editing = saved !== undefined;
-  const fields = editing ? suppliedFields : suppliedFields.filter((field) => !field.editOnly);
   const [values, setValues] = useState(() => initialSettingsValues(fields, saved));
   // Required fields with their own message say so on submit instead of holding the button.
   const [missing, setMissing] = useState<readonly string[]>([]);
@@ -253,6 +257,7 @@ export function ProviderSettingsForm({
         <SwitchRow
           key={field.key}
           label={text(field.label)}
+          description={field.description ? text(field.description) : undefined}
           checked={value === "true"}
           busy={busy}
           onChange={(checked) => change(field, String(checked))}
@@ -264,7 +269,6 @@ export function ProviderSettingsForm({
         <Segmented
           key={field.key}
           label={text(field.label)}
-          description={field.description && text(field.description)}
           busy={busy}
           value={value}
           onChange={(next) => change(field, next)}

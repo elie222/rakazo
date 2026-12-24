@@ -4,11 +4,9 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import type { AccountMemoryProviderValue } from "@rakazo/adapters";
 import {
   ACCOUNT_MEMORY_PROVIDER_KIND,
-  accountMemoryConnection,
   accountMemoryProviderWhere,
   assertMemoryProviderSettings,
   classifyMemoryProviderSettings,
-  createMemoryProvider,
   isUnreadableAccountMemoryProvider,
   keptMemoryProviderSettings,
   loadAccountMemoryProvider,
@@ -75,7 +73,6 @@ class MemoryProviderNotConnectedError extends ClientError {
 
 /** The saved connection of one copy, read the same way whichever table holds it. */
 interface SavedConnection {
-  connectionVersion: string;
   provider: string;
   settings: Record<string, string>;
   defaultMemoryScope: MemoryScope;
@@ -93,9 +90,12 @@ async function findSaved(
     const account = await loadAccountMemoryProvider(deps.prisma, deps.secrets, actor.userId);
     return account
       ? {
-          ...accountMemoryConnection(account, actor.userId),
+          provider: account.provider,
+          settings: account.settings,
+          defaultMemoryScope: account.defaultMemoryScope,
           secretId: account.secret.id,
           savedAt: account.savedAt,
+          loadCredentials: async () => account.credentials,
         }
       : null;
   }
@@ -246,9 +246,6 @@ export async function updateMemoryProviderConfig(
       credentials = entered;
     }
   }
-  // Authorize only the connection the owner saw when opting into replay.
-  const resend = input.settings.retryMissed === "true";
-  if (resend && (!input.expectedConnection || !storedCredentials)) throw connectionChanged();
   return saveMemoryProviderConnection(
     deps,
     actor,
@@ -266,8 +263,6 @@ export async function updateMemoryProviderConfig(
     },
     {
       replacesSecretId: existing.secretId,
-      resend,
-      previous: existing,
       readAt: existing.savedAt,
       storedCredentials,
       defaultMemoryScope: existing.defaultMemoryScope,
@@ -305,8 +300,6 @@ async function saveMemoryProviderConnection(
       }
     | {
         replacesSecretId: string;
-        resend: boolean;
-        previous: SavedConnection;
         /** When the connection was read; a save since then means another edit won. */
         readAt: Date;
         storedCredentials: Record<string, string> | null;
@@ -349,34 +342,6 @@ async function saveMemoryProviderConnection(
       message: error instanceof Error ? error.message : "Memory provider connection failed",
     });
   }
-  // The form's choice is single-use. A client cannot supply a replay destination.
-  delete prepared.settings.retryMissed;
-  delete prepared.settings.retryFrom;
-  const unchangedCredentials =
-    "replacesSecretId" in target &&
-    target.storedCredentials &&
-    sameCredentials(prepared.credentials, target.storedCredentials);
-  if (
-    "previous" in target &&
-    target.storedCredentials &&
-    (target.resend || target.previous.settings.retryFrom)
-  ) {
-    const { previous, storedCredentials } = target;
-    // Read-only banks require re-entering the key but do not change where a turn is written.
-    const identity = (settings: Record<string, string>) =>
-      createMemoryProvider(
-        previous.provider,
-        settings,
-        storedCredentials,
-        previous.connectionVersion,
-      ).connectionIdentity;
-    const from = identity(previous.settings);
-    if (from && unchangedCredentials && from === identity(prepared.settings)) {
-      if (previous.settings.retryFrom) prepared.settings.retryFrom = previous.settings.retryFrom;
-    } else if (from && target.resend) {
-      prepared.settings.retryFrom = from;
-    }
-  }
   if (scope === "account") {
     return saveAccountConnection(
       deps,
@@ -385,7 +350,12 @@ async function saveMemoryProviderConnection(
       "replacesSecretId" in target ? target.replacesSecretId : target.expectedAccountSecretId,
     );
   }
-  const keptSecretId = unchangedCredentials ? target.replacesSecretId : null;
+  const keptSecretId =
+    "replacesSecretId" in target &&
+    target.storedCredentials &&
+    sameCredentials(prepared.credentials, target.storedCredentials)
+      ? target.replacesSecretId
+      : null;
   const stored = keptSecretId
     ? null
     : await deps.secrets.put(JSON.stringify(prepared.credentials), {
@@ -593,7 +563,6 @@ export function serializeSpaceMemoryConfig(config: {
   secretId?: string;
 }) {
   const settings = toStringRecord(config.settings);
-  delete settings.retryFrom;
   const connectionLabel = memoryProviderConnectionLabel(config.provider, settings);
   return {
     provider: config.provider,

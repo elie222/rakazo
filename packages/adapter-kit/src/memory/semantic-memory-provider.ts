@@ -1,6 +1,5 @@
 import type { AdapterContext, AdapterDescriptor } from "../types.js";
 import type {
-  LiveMemoryRequest,
   SemanticMemoryCapabilities,
   SemanticMemoryConversationRequest,
   SemanticMemoryForgetRequest,
@@ -48,11 +47,6 @@ export interface SemanticMemoryProvider {
     request: SemanticMemoryConversationRequest,
     context: AdapterContext,
   ): Promise<SemanticMemoryResponse<{ pending?: string }>>;
-  /** A running turn may receive new, untrusted memories with each completed batch of tools. */
-  observeConversation?(
-    request: LiveMemoryRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<{ seq: number; text: string }[]>>;
   /** Optional: whether a turn `retainConversation` answered with `pending` is stored now. */
   retainedConversationSettled?(
     pending: string,

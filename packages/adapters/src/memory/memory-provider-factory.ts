@@ -5,7 +5,6 @@ import { settingsFieldProblem, visibleSettingsFields } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { isOwnerRole, runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import type { AccountMemoryProviderValue } from "./account-memory-provider.js";
 import {
   isUnreadableAccountMemoryProvider,
   loadAccountMemoryProvider,
@@ -30,7 +29,6 @@ export interface PreparedMemoryProviderConnection {
 }
 
 export interface ConfiguredMemoryProvider {
-  retryFrom?: string;
   provider: SemanticMemoryProvider;
   defaultScope: DurableMemoryScope;
 }
@@ -184,8 +182,6 @@ export async function loadMemoryProviderCredentials(
 /** How a Space's own connection reads, from its row. */
 export function spaceMemoryConnection(
   config: {
-    id: string;
-    secretId: string;
     provider: string;
     settings: unknown;
     defaultMemoryScope: string;
@@ -195,7 +191,6 @@ export function spaceMemoryConnection(
 ) {
   return {
     provider: config.provider,
-    connectionVersion: JSON.stringify([config.id, config.secretId, config.provider]),
     settings: toStringRecord(config.settings),
     defaultMemoryScope: (config.defaultMemoryScope === "shared" ? "shared" : "isolated") as
       | "isolated"
@@ -236,7 +231,11 @@ export async function findEffectiveMemoryProvider(
         where: { id: own.secretId },
         select: { id: true, ciphertext: true },
       }));
-    return spaceMemoryConnection({ ...own, secret }, secrets);
+    return {
+      ...spaceMemoryConnection({ ...own, secret }, secrets),
+      // Memory connection saves create a new secret ID when credentials change.
+      connectionVersion: JSON.stringify([own.id, own.secretId, own.provider]),
+    };
   }
   const owners = await prisma.spaceMember.findMany({
     where: { spaceId, role: { contains: "owner" } },
@@ -258,10 +257,6 @@ export async function findEffectiveMemoryProvider(
     return null;
   });
   if (!account) return null;
-  return accountMemoryConnection(account, ownerId);
-}
-
-export function accountMemoryConnection(account: AccountMemoryProviderValue, ownerId: string) {
   const credentials = Object.entries(account.credentials).sort(([a], [b]) => a.localeCompare(b));
   return {
     provider: account.provider,
@@ -304,7 +299,6 @@ export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
       return null;
     }
     return {
-      retryFrom: settings.retryFrom,
       provider: createMemoryProvider(
         config.provider,
         settings,

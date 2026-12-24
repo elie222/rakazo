@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import type {
   AdapterContext,
   DurableMemoryScope,
-  LiveMemoryRequest,
   SemanticMemoryConversationRequest,
   SemanticMemoryConversationTurn,
   SemanticMemoryProvider,
@@ -139,7 +138,7 @@ interface HindsightOptions {
   /** Other apps' banks, recalled read-only after the bot's own. */
   recallBanks: string[];
   retainConversations: boolean;
-  sessionMode?: "sessions" | "live";
+  useSessions?: boolean;
   /** Off: the bot recalls only through its memory tools. */
   autoRecall: boolean;
   recallBudget: string;
@@ -208,11 +207,7 @@ function parseHindsightConnection(
     options: {
       recallBanks: parseRecallBanks(settings.recallBanks),
       retainConversations: settings.retainConversations !== "false",
-      sessionMode:
-        settings.retainConversations !== "false" &&
-        (settings.sessionMode === "sessions" || settings.sessionMode === "live")
-          ? settings.sessionMode
-          : undefined,
+      useSessions: settings.retainConversations !== "false" && settings.useSessions === "true",
       autoRecall: settings.autoRecall !== "false",
       recallBudget,
       recallFacts: settings.recallFacts === "true",
@@ -262,7 +257,7 @@ export async function prepareHindsightConnection(
       ...localServiceTrustSettings(pin),
       ...(recallBanks.length ? { recallBanks: recallBanks.join(",") } : {}),
       ...(retainConversations ? {} : { retainConversations: "false" }),
-      ...(parsed.sessionMode && { sessionMode: parsed.sessionMode }),
+      ...(parsed.useSessions ? { useSessions: "true" } : {}),
       ...(autoRecall ? {} : { autoRecall: "false" }),
       ...(recallBudget === DEFAULT_RECALL_BUDGET ? {} : { recallBudget }),
       ...(recallFacts ? { recallFacts: "true" } : {}),
@@ -306,13 +301,13 @@ function sessionId(threadId: string, generation: number, botId: string): string 
   return `rakazo-${threadId}-${generation}-${botId}`;
 }
 
-function sessionSettings(session: string, thoughts: boolean) {
+function sessionSettings(session: string) {
   return {
     document: true,
     document_id: session,
     tags: [`session:${session}`],
     observation_scopes: "shared",
-    thoughts,
+    thoughts: false,
   };
 }
 
@@ -412,7 +407,6 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
   readonly conversationStorage: "turn" | "session";
   private readonly stateKey: string;
   private readonly localHost?: LocalServiceHost;
-  readonly observeConversation?: SemanticMemoryProvider["observeConversation"];
   readonly retainConversation?: (
     request: SemanticMemoryConversationRequest,
     context: AdapterContext,
@@ -424,7 +418,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     local: boolean,
     connectionVersion?: string,
   ) {
-    this.conversationStorage = options.sessionMode ? "session" : "turn";
+    this.conversationStorage = options.useSessions ? "session" : "turn";
     this.connectionIdentity = memoryConnectionIdentity(connectionVersion, connection.baseUrl);
     // Standalone adapters have instance-local hints; persisted cleanup requires a stored identity.
     this.stateKey = this.connectionIdentity ?? randomUUID();
@@ -437,8 +431,6 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     }
     if (options.retainConversations) {
       this.retainConversation = (request, context) => this.retainTurn(request, context);
-      if (options.sessionMode === "live")
-        this.observeConversation = (request, context) => this.observe(request, context);
     }
   }
 
@@ -611,54 +603,6 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     return { ok: true, value: undefined };
   }
 
-  /** Follow only the bot's own bank. Shared banks receive completed turns, never work in progress. */
-  private async observe(request: LiveMemoryRequest, context: AdapterContext) {
-    const signal = context.signal;
-    const connection = await this.connectionForRequest(signal);
-    if (!connection.ok) return connection;
-    const session = sessionId(request.threadId, request.generation, request.botId);
-    const messages: object[] = request.message
-      ? [sessionMessage(request.message, request.runId, 0)]
-      : [];
-    for (const step of request.tools.slice(0, request.message ? 249 : 250)) {
-      const id = operationUuid(JSON.stringify([request.runId, "tool", step.id]));
-      messages.push(
-        {
-          id,
-          role: "assistant",
-          tool_calls: [
-            {
-              id,
-              type: "function",
-              function: { name: sliceWellFormed(step.name, 256), arguments: {} },
-            },
-          ],
-        },
-        {
-          id: `${id}-result`,
-          role: "tool",
-          tool_call_id: id,
-          is_error: step.failed,
-          content: step.failed ? "Failed" : "Succeeded",
-        },
-      );
-    }
-    const result = await appendHindsightSession(
-      connection.value,
-      ownBank(context.spaceId, request.botId),
-      session,
-      {
-        ...(messages.length && { session: sessionSettings(session, true) }),
-        messages,
-        acked_thought: request.acknowledged,
-      },
-      signal,
-    );
-    if (!result.ok) return result;
-    if (!result.value) return { ok: false as const, error: "Hindsight Sessions unavailable." };
-    return { ok: true as const, value: result.value };
-  }
-
   /** Sessions store messages synchronously and batch extraction. Only legacy writes need polling. */
   private async retainTurn(
     request: SemanticMemoryConversationRequest,
@@ -683,12 +627,12 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
           {
             messages,
             turn_end: true,
-            session: { ...sessionSettings(session, false), context: description },
+            session: { ...sessionSettings(session), context: description },
           },
           signal,
         );
         if (!response.ok) return response;
-        if (response.value === null) {
+        if (!response.value) {
           // A legacy write after another bank accepted a session would duplicate that turn.
           if (index !== 0)
             return { ok: false, error: "Hindsight Sessions unavailable in the shared bank." };

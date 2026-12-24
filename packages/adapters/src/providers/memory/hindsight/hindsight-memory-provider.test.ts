@@ -103,10 +103,7 @@ function hindsightFake(
     if (rest.startsWith("/sessions/")) {
       if (!options.sessions) return new Response("{}", { status: 404 });
       if (options.failWrites?.includes(bank)) return new Response("{}", { status: 503 });
-      return Response.json({
-        thoughts: [{ seq: 3, text: "Check the staging branch." }],
-        checking: false,
-      });
+      return Response.json({});
     }
     if (method === "POST" && rest === "/memories") {
       if (options.failWrites?.includes(bank)) return new Response("{}", { status: 500 });
@@ -188,7 +185,7 @@ function hindsightFake(
 function provider(
   fetch: typeof globalThis.fetch,
   options: {
-    sessionMode?: "sessions" | "live";
+    useSessions?: boolean;
     recallBanks?: string[];
     retainConversations?: boolean;
     recallBudget?: string;
@@ -201,7 +198,7 @@ function provider(
   return new HindsightMemoryProvider(
     { baseUrl: HINDSIGHT_CLOUD_BASE_URL, apiKey: options.apiKey ?? "hsk-test-key", fetch },
     {
-      sessionMode: options.sessionMode,
+      useSessions: options.useSessions ?? false,
       recallBanks: options.recallBanks ?? [],
       retainConversations: options.retainConversations ?? true,
       autoRecall: true,
@@ -756,7 +753,7 @@ describe("Hindsight conversations", () => {
   it("retries a partially stored session with stable message ids and never falls back on a server error", async () => {
     const failing = [TEAM_BANK];
     const fake = hindsightFake({ sessions: true, failWrites: failing });
-    const memory = provider(fake.fetch, { sessionMode: "sessions", recallBanks: ["external"] });
+    const memory = provider(fake.fetch, { useSessions: true, recallBanks: ["external"] });
     const shared = { ...turn, scope: "shared" as const };
     await expect(memory.retainConversation!(shared, context)).resolves.toMatchObject({ ok: false });
     failing.length = 0;
@@ -786,52 +783,6 @@ describe("Hindsight conversations", () => {
     const messages = first.body!.messages as { id: string }[];
     expect(new Set(messages.map((m) => m.id)).size).toBe(3);
     for (const request of fake.requests) expect(request.body).toEqual(first.body);
-  });
-
-  it("joins live steps and the finished message in one session, keeping live work out of shared memory", async () => {
-    const fake = hindsightFake({ sessions: true });
-    const memory = provider(fake.fetch, { sessionMode: "live" });
-    const message = { ...turn.turns[0]!, messageId: "source" };
-    const request = { ...turn, message, tools: [], acknowledged: 0 };
-    await expect(memory.observeConversation!(request, context)).resolves.toMatchObject({
-      ok: true,
-      value: [{ seq: 3 }],
-    });
-    await memory.observeConversation!(
-      {
-        ...request,
-        message: undefined,
-        acknowledged: 3,
-        tools: [{ id: "call", name: "read_file", failed: true }],
-      },
-      context,
-    );
-    await memory.retainConversation!(
-      { ...turn, runId: "next-group-run", turns: [message, turn.turns.at(-1)!], scope: "shared" },
-      context,
-    );
-    const [live, step, own, team] = fake.requests;
-    expect(live).toMatchObject({
-      bank: OWN_BANK,
-      rest: `/sessions/${SESSION}`,
-      body: { session: { thoughts: true } },
-    });
-    expect(step).toMatchObject({
-      bank: OWN_BANK,
-      body: {
-        acked_thought: 3,
-        messages: [
-          { role: "assistant", tool_calls: [{ function: { name: "read_file", arguments: {} } }] },
-          { role: "tool", is_error: true },
-        ],
-      },
-    });
-    expect((own!.body!.messages as object[])[0]).toEqual((live!.body!.messages as object[])[0]);
-    expect(own!.body!.session).toMatchObject({ thoughts: false });
-    expect(team).toMatchObject({
-      bank: TEAM_BANK,
-      body: { session: { thoughts: false }, messages: own!.body!.messages },
-    });
     await expect(
       memory.purgeHistory(
         { botId: turn.botId, threadId: turn.threadId, generations: [turn.generation] },
@@ -842,7 +793,7 @@ describe("Hindsight conversations", () => {
 
   it("appends the turn to the conversation's document in the bot's own bank", async () => {
     const fake = hindsightFake();
-    const memory = provider(fake.fetch, { sessionMode: "sessions" });
+    const memory = provider(fake.fetch, { useSessions: true });
     const submitted = await memory.retainConversation?.(turn, context);
     await memory.retainConversation?.(turn, context);
     const [first, retry] = writes(fake.requests);
@@ -1198,11 +1149,11 @@ describe("Hindsight conversations", () => {
 
   it("does not learn from conversations when turned off, yet still purges cleared chats", () => {
     const memory = createHindsightProvider(
-      { retainConversations: "false", sessionMode: "live" },
+      { retainConversations: "false", useSessions: "true" },
       { apiKey: "hsk-test-key" },
     );
     expect(memory.retainConversation).toBeUndefined();
-    expect(memory.observeConversation).toBeUndefined();
+    expect(memory.conversationStorage).toBe("turn");
     expect(memory.describe().capabilities).toMatchObject({ purgesByThread: true });
   });
 

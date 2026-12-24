@@ -1009,7 +1009,7 @@ describe("retainRunConversation", () => {
     expect(deps.jobs.cancel).not.toHaveBeenCalled();
   });
 
-  it("keeps a pruned chat’s pending turn in its original session and requires an authorized destination", async () => {
+  it("keeps a pruned chat’s pending turn in its original session and stops when connection, storage or scope changes", async () => {
     const { deps, provider, prisma } = harness({ generations: [4] });
     prisma.event.findFirst.mockResolvedValue(null);
     const target = {
@@ -1026,15 +1026,14 @@ describe("retainRunConversation", () => {
       error: "expired",
       accountRefused: true,
     });
-    await expect(retainRunConversation(deps, "run-1", [], target)).rejects.toThrow("expired");
+    await expect(retainRunConversation(deps, "run-1", [], target)).resolves.toEqual({});
     const replacement = {
       ...configured,
       provider: { ...provider, connectionIdentity: "replacement" },
     };
     deps.memoryProviders.resolve.mockResolvedValue(replacement);
     await retainRunConversation(deps, "run-1", [], target);
-    const repair = { ...replacement, retryFrom: target.connectionIdentity };
-    deps.memoryProviders.resolve.mockResolvedValue(repair);
+    deps.memoryProviders.resolve.mockResolvedValue(configured);
     await retainRunConversation(deps, "run-1", [], { ...target, storage: "turn" });
     await retainRunConversation(deps, "run-1", [], { ...target, scope: "shared" });
     expect(provider.retainConversation).toHaveBeenCalledOnce();

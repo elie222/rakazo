@@ -5,7 +5,6 @@ import type {
   ThinkingLevel,
 } from "@rakazo/contracts";
 import type { ConnectorRoute, ConnectorTool } from "./connectors.js";
-import type { MemoryToolStep } from "./memory/memory.js";
 
 /**
  * In-process OAuth material for a single agent run. Not part of any RPC or
@@ -328,11 +327,6 @@ export interface AgentRunRequest {
   searchTools?: (request: ToolSearchRequest) => Promise<ToolSearchResult>;
   /** Called after a tool returns; implementations must not persist raw result contents. */
   onToolCompleted?: (completion: AgentToolCompletion) => Promise<void> | void;
-  /** Start watching this run, then receive recalled context between tool batches. */
-  startLiveMemory?: (signal: AbortSignal) => {
-    afterTools(tools: MemoryToolStep[]): Promise<string | undefined>;
-    finish(): Promise<void>;
-  };
   /**
    * Called before `done` with an opaque record of the turn as the model was sent it and answered.
    * Stored with the reply and handed back as that reply's history `transcript`, never shown.

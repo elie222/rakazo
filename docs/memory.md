@@ -58,27 +58,20 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
 - **Hindsight**: its cloud service, or your own server. Each bot keeps its own memory; with the
   Shared scope, bots also share one memory for the Space, including learned direct-chat turns.
   **Learn from conversations** sends bounded excerpts of messages and replies from direct chats,
-  group chats and messages between bots. The default **Per turn** method also works with banks
-  that disable document text storage. Explicitly saved facts go straight to memory. Attachments,
-  approval cards and raw tool results stay out of these submissions.
+  group chats and messages between bots. By default, each finished turn is sent as its own document,
+  which also works with banks that disable document text storage. Explicitly saved facts go
+  straight to memory. Attachments, approval cards and raw tool results stay out of these
+  submissions.
 
-  In **Settings → Memory → Edit → Advanced → Save method**, choose **Sessions** to keep messages
-  in Hindsight and extract memories in batches. [Sessions](https://hindsight.ai/oss/developer/sessions)
-  needs document text storage for extraction. If the endpoint returns 404 or 405, Rakazo falls
-  back to per-turn saves.
+  In **Settings → Memory → Edit → Advanced**, enable **Use Sessions** to keep messages in Hindsight
+  and extract memories in batches. [Sessions](https://hindsight.ai/oss/developer/sessions) needs
+  document text storage for extraction. If the endpoint returns 404 or 405, Rakazo falls back to
+  per-turn saves.
 
-  **Live thoughts** also lets Hindsight check work against the bot's own bank. In eligible user
-  chats the built-in agent sends the opening text, tool names and success or failure as it works,
-  even if it never finishes. After each tool batch it can use available notes as background
-  context. Later messages wait until the turn finishes. Tool arguments stay private. The Space
-  bank and external agent runtimes only use finished turns. Live checks can cost extra.
-
-  With Graphile Worker, Rakazo tries a failed delivery up to 17 times. To repair an expired
-  key or an incorrect address, choose **Edit → Advanced** and enable **Resend missed turns to this
-  connection** when saving the fix. This authorizes pending turns from the previous settings to go
-  to the new destination on their next retry. Clearing the chat, changing its memory scope or
-  switching between per-turn and session storage stops delivery. If the provider is unavailable
-  when a run starts, that run has no memory connection and creates no delivery to retry.
+  Turns are delivered right after a reply commits, with Graphile Worker backing up failed
+  deliveries up to 16 times. Clearing the chat, changing its memory scope, switching between
+  per-turn and session storage, or replacing the connection stops pending retries. If the provider
+  refuses credentials, retries stop.
 
   Clearing a chat deletes its sessions and documents from both banks. Deleting a bot with its
   memories also removes its retained chats, including groups it left. Other bots' copies remain.

@@ -1,14 +1,11 @@
 import type {
-  AgentRunRequest,
   BackgroundJobPayloads,
   JobPublisher,
-  LiveMemoryRequest,
   SemanticMemoryConversationTurn,
   SemanticMemoryProvider,
 } from "@rakazo/adapter-kit";
 import { memoryRetainTurnJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { deadlineSignal, redactSecrets, withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   effectiveMemoryScope,
@@ -20,20 +17,14 @@ import {
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import type { RunContext } from "../runs/assembly/run-context.js";
 import { messageBlocksText } from "../runs/assembly/run-replies.prompt.js";
 import {
   isUserProgressClientNonce,
   USER_PROGRESS_CLIENT_NONCE_PREFIX,
 } from "../runs/lifecycle/user-progress.js";
-import {
-  formatRecalledMemory,
-  MAX_RECALLED_MEMORIES,
-} from "../runtime/context/history-compaction.prompt.js";
 import { purgeConversation } from "./conversation-memory-cleanup.js";
 import { warnMemoryAccountRefused } from "./memory-failures.js";
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
-import { shownRecalledMemory } from "./recalled-memory.js";
 
 /** A person or another bot talking to the bot; routines, webhooks and channels are not. */
 export const CONVERSATION_MEMORY_TRIGGERS: ReadonlySet<string> = new Set([
@@ -208,126 +199,6 @@ function guardSubmission(jobs: JobPublisher, runId: string, pending: PendingTurn
   );
 }
 
-/** Start with the original text block, never the assembled prompt, attachment bodies or tool data. */
-export function liveConversationMemory(
-  ctx: RunContext,
-  message: { id: string; role: string; blocks: MessageBlock[]; createdAt: Date } | undefined,
-  speaker: string,
-): AgentRunRequest["startLiveMemory"] {
-  const { run, thread, memory, deps, context, secrets } = ctx;
-  const provider = memory.semantic;
-  const connectionIdentity = provider?.connectionIdentity;
-  if (
-    !provider?.observeConversation ||
-    !connectionIdentity ||
-    ctx.privateMemberUserId ||
-    !message ||
-    message.role !== "user" ||
-    message.id !== run.sourceMessageId ||
-    (run.trigger !== "user" && run.trigger !== "messaging") ||
-    !retainsConversationTurn({
-      trigger: run.trigger,
-      sourceMessageId: run.sourceMessageId,
-      runBotId: run.botId,
-      threadBotId: thread.botId,
-      threadGroupId: thread.groupId,
-      nonOwnerChatRun: ctx.source.messagingChannelRun,
-      provider,
-    })
-  )
-    return;
-  const content = excerpt(
-    redactSecrets(messageBlocksText(message.blocks), secrets).trim(),
-    MAX_CONVERSATION_MESSAGE_CHARS,
-  );
-  if (!content) return;
-  const generation = thread.historyCompactionGeneration;
-  const source = {
-    spaceId: run.spaceId,
-    userId: run.userId,
-    botId: run.botId,
-    threadId: run.threadId,
-  };
-  const pending = { generation, connectionIdentity, source };
-  return (turnSignal) => {
-    let acknowledged = 0;
-    let stopped = false;
-    async function send(batch: Pick<LiveMemoryRequest, "message" | "tools">) {
-      if (turnSignal.aborted || (stopped && (batch.message || batch.tools.length))) return [];
-      const signal = deadlineSignal(1_500, turnSignal);
-      try {
-        // A cancelled or failed run may never reach the completed-turn submission.
-        if (batch.message) await withAbort(guardSubmission(deps.jobs, run.id, pending), signal);
-        signal.throwIfAborted();
-        const [configured, active] = await withAbort(
-          Promise.all([
-            deps.memoryProviders.resolve(run.spaceId),
-            retainedConversationStillCurrent(deps.prisma, source, generation, run.id),
-          ]),
-          signal,
-        );
-        const current = configured?.provider;
-        if (
-          active &&
-          current?.observeConversation &&
-          current.connectionIdentity === connectionIdentity
-        ) {
-          const response = await withAbort(
-            current.observeConversation(
-              {
-                threadId: thread.id,
-                botId: run.botId,
-                runId: run.id,
-                generation,
-                acknowledged,
-                ...batch,
-              },
-              { ...context, signal },
-            ),
-            signal,
-          );
-          if (response.ok) return response.value;
-        }
-      } catch {
-        if (!turnSignal.aborted) getLogger().warn("Live memory unavailable for this run");
-      }
-      stopped = true;
-      return [];
-    }
-    const first = send({
-      message: {
-        messageId: message.id,
-        role: "user",
-        speaker,
-        content,
-        timestamp: message.createdAt.toISOString(),
-      },
-      tools: [],
-    });
-    return {
-      async finish() {
-        await first;
-        if (acknowledged) await send({ tools: [] });
-      },
-      async afterTools(tools) {
-        // The service repeats every undelivered note until acknowledged.
-        await first;
-        const next = await send({
-          tools: tools.map((step) => ({ ...step, name: redactSecrets(step.name, secrets) })),
-        });
-        const notes = next
-          .filter((note) => note.seq > acknowledged)
-          .slice(0, MAX_RECALLED_MEMORIES);
-        if (!notes.length || turnSignal.aborted) return;
-        acknowledged = notes.at(-1)!.seq;
-        return formatRecalledMemory(
-          notes.map((note) => shownRecalledMemory({ memory: note.text }, secrets)),
-        );
-      },
-    };
-  };
-}
-
 /**
  * Sends one finished turn of a bot's conversation to the Space's memory provider. In the bot's
  * direct thread: the message that started the run, what was added while it worked, and the
@@ -371,12 +242,7 @@ export async function retainRunConversation(
   // compat-shim(after v0.42.0): legacy jobs only submitted per-turn documents.
   // Switching storage mid-retry can duplicate a write or put earlier messages in a session.
   if ((target?.storage ?? "turn") !== (provider.conversationStorage ?? "turn")) return done;
-  if (
-    target &&
-    target.connectionIdentity !== provider.connectionIdentity &&
-    target.connectionIdentity !== configured.retryFrom
-  )
-    return done;
+  if (target && target.connectionIdentity !== provider.connectionIdentity) return done;
   const connectionIdentity = provider.connectionIdentity;
   if (!connectionIdentity?.trim()) {
     throw new Error("Conversation retention requires a stable connection identity.");
@@ -458,7 +324,7 @@ export async function retainRunConversation(
     }
   }
   selected.sort((a, b) => a.seq - b.seq);
-  // Sessions need individual ids to deduplicate live messages and overlapping group windows.
+  // Sessions need individual ids to deduplicate retries and overlapping group windows.
   const separateMessages = provider.conversationStorage === "session";
   const turns: SemanticMemoryConversationTurn[] = [];
   let previousSpeakerIdentity: string | undefined;
@@ -526,9 +392,9 @@ export async function retainRunConversation(
     context,
   );
   if (!result.ok && result.accountRefused) {
-    // Only a pinned job can retry safely after the owner repairs the connection.
+    // No retry can store it. The recovery job stays: an earlier attempt may still have stored it.
     warnMemoryAccountRefused("retain", result.error);
-    if (!target) return done;
+    return done;
   }
   // Retrying is safe: the provider makes a repeated turn a no-op.
   if (!result.ok) throw new Error(result.error);

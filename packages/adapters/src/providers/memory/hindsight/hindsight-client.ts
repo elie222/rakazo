@@ -103,11 +103,6 @@ function sessionPath(bank: string, session: string): string {
   return `${bankPath(bank)}/sessions/${encodeURIComponent(id)}`;
 }
 
-interface HindsightThought {
-  seq: number;
-  text: string;
-}
-
 /** Only a missing Sessions route permits a second write through the older retain API. */
 export async function appendHindsightSession(
   config: HindsightConnectionConfig,
@@ -115,24 +110,15 @@ export async function appendHindsightSession(
   session: string,
   body: object,
   signal: AbortSignal,
-): Promise<HindsightResponse<HindsightThought[] | null>> {
+): Promise<HindsightResponse<boolean>> {
   const result = await hindsightRequest(config, sessionPath(bank, session), body, {
     signal,
     timeoutMs: HINDSIGHT_WRITE_TIMEOUT_MS,
-    readJson: true,
     reportStatus: true,
   });
   if (!result.ok)
-    return result.status === 404 || result.status === 405 ? { ok: true, value: null } : result;
-  const thoughts = (result.value as { thoughts?: unknown } | null)?.thoughts;
-  if (!Array.isArray(thoughts)) return { ok: false, error: INVALID };
-  const notes: HindsightThought[] = [];
-  for (const note of thoughts) {
-    if (!Number.isSafeInteger(note?.seq) || note.seq < 1 || typeof note.text !== "string")
-      return { ok: false, error: INVALID };
-    notes.push({ seq: note.seq, text: note.text });
-  }
-  return { ok: true, value: notes };
+    return result.status === 404 || result.status === 405 ? { ok: true, value: false } : result;
+  return { ok: true, value: true };
 }
 
 /** Deleting a session stops future saves but leaves its document in the bank. */
