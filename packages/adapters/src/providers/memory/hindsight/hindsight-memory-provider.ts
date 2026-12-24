@@ -3,6 +3,7 @@ import type {
   AdapterContext,
   DurableMemoryScope,
   SemanticMemoryConversationRequest,
+  SemanticMemoryConversationTurn,
   SemanticMemoryProvider,
   SemanticMemoryPurgeHistoryRequest,
   SemanticMemoryRecallRequest,
@@ -26,7 +27,9 @@ import {
 import type { ResolveHostname } from "../../../network/network-address.js";
 import type { HindsightConnectionConfig, HindsightWriteResponse } from "./hindsight-client.js";
 import {
+  appendHindsightSession,
   deleteHindsightDocument,
+  deleteHindsightSession,
   HINDSIGHT_CLOUD_BASE_URL,
   HINDSIGHT_CONNECTION_TIMEOUT_MS,
   HINDSIGHT_PURGE_TIMEOUT_MS,
@@ -135,6 +138,7 @@ interface HindsightOptions {
   /** Other apps' banks, recalled read-only after the bot's own. */
   recallBanks: string[];
   retainConversations: boolean;
+  useSessions?: boolean;
   /** Off: the bot recalls only through its memory tools. */
   autoRecall: boolean;
   recallBudget: string;
@@ -203,6 +207,7 @@ function parseHindsightConnection(
     options: {
       recallBanks: parseRecallBanks(settings.recallBanks),
       retainConversations: settings.retainConversations !== "false",
+      useSessions: settings.retainConversations !== "false" && settings.useSessions === "true",
       autoRecall: settings.autoRecall !== "false",
       recallBudget,
       recallFacts: settings.recallFacts === "true",
@@ -252,6 +257,7 @@ export async function prepareHindsightConnection(
       ...localServiceTrustSettings(pin),
       ...(recallBanks.length ? { recallBanks: recallBanks.join(",") } : {}),
       ...(retainConversations ? {} : { retainConversations: "false" }),
+      ...(parsed.useSessions ? { useSessions: "true" } : {}),
       ...(autoRecall ? {} : { autoRecall: "false" }),
       ...(recallBudget === DEFAULT_RECALL_BUDGET ? {} : { recallBudget }),
       ...(recallFacts ? { recallFacts: "true" } : {}),
@@ -293,6 +299,25 @@ function writeBanks(spaceId: string, botId: string, scope: DurableMemoryScope): 
 /** One appended document per conversation history. */
 function sessionId(threadId: string, generation: number, botId: string): string {
   return `rakazo-${threadId}-${generation}-${botId}`;
+}
+
+function sessionSettings(session: string) {
+  return {
+    document: true,
+    document_id: session,
+    tags: [`session:${session}`],
+    observation_scopes: "shared",
+    thoughts: false,
+  };
+}
+
+function sessionMessage(turn: SemanticMemoryConversationTurn, runId: string, index: number) {
+  return {
+    id: operationUuid(turn.messageId ?? JSON.stringify([runId, index])),
+    role: turn.role,
+    content: `${turn.speaker ?? (turn.role === "user" ? "User" : "Assistant")}: ${truncateUtf8(turn.content, MAX_CONTENT_BYTES)}`,
+    timestamp: turn.timestamp,
+  };
 }
 
 /** A stable UUID v4-shaped digest, so a retried job reuses the same operation id. */
@@ -379,6 +404,7 @@ async function operationDone(
 
 export class HindsightMemoryProvider implements SemanticMemoryProvider {
   readonly connectionIdentity?: string;
+  readonly conversationStorage: "turn" | "session";
   private readonly stateKey: string;
   private readonly localHost?: LocalServiceHost;
   readonly retainConversation?: (
@@ -392,6 +418,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     local: boolean,
     connectionVersion?: string,
   ) {
+    this.conversationStorage = options.useSessions ? "session" : "turn";
     this.connectionIdentity = memoryConnectionIdentity(connectionVersion, connection.baseUrl);
     // Standalone adapters have instance-local hints; persisted cleanup requires a stored identity.
     this.stateKey = this.connectionIdentity ?? randomUUID();
@@ -576,12 +603,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     return { ok: true, value: undefined };
   }
 
-  /**
-   * Appends the turn to its conversation's document in each write bank. `pending` lists the
-   * operations to wait on; submitting again replays the same operations. A failing own bank
-   * fails the call before the team bank is touched. Any failed bank fails the attempt so the
-   * job can retry with the same operation IDs. Pre-submission recovery covers partial writes.
-   */
+  /** Sessions store messages synchronously and batch extraction. Only legacy writes need polling. */
   private async retainTurn(
     request: SemanticMemoryConversationRequest,
     context: AdapterContext,
@@ -593,15 +615,37 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     const connection = await this.connectionForRequest(signal);
     if (!connection.ok) return connection;
     const session = sessionId(request.threadId, request.generation, request.botId);
+    const messages = turns.map((turn, index) => sessionMessage(turn, request.runId, index));
+    const description = sliceWellFormed(conversationContext(request), 2_000);
+    const banks = writeBanks(context.spaceId, request.botId, request.scope);
+    if (this.conversationStorage === "session") {
+      for (const [index, bank] of banks.entries()) {
+        const response = await appendHindsightSession(
+          connection.value,
+          bank,
+          session,
+          {
+            messages,
+            turn_end: true,
+            session: { ...sessionSettings(session), context: description },
+          },
+          signal,
+        );
+        if (!response.ok) return response;
+        if (!response.value) {
+          // A legacy write after another bank accepted a session would duplicate that turn.
+          if (index !== 0)
+            return { ok: false, error: "Hindsight Sessions unavailable in the shared bank." };
+          break;
+        }
+        if (index === banks.length - 1) return { ok: true, value: {} };
+      }
+    }
     const item = {
       content: JSON.stringify(
-        turns.map((turn) => ({
-          role: turn.role,
-          content: `${turn.speaker ?? (turn.role === "user" ? "User" : "Assistant")}: ${truncateUtf8(turn.content, MAX_CONTENT_BYTES)}`,
-          timestamp: turn.timestamp,
-        })),
+        messages.map(({ role, content, timestamp }) => ({ role, content, timestamp })),
       ),
-      context: conversationContext(request),
+      context: description,
       timestamp: last.timestamp,
       tags: [`session:${session}`],
       observation_scopes: "shared",
@@ -631,7 +675,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
       if (separated.ok) banksWithoutAppend.add(key);
       return separated;
     };
-    const [own, ...extra] = writeBanks(context.spaceId, request.botId, request.scope);
+    const [own, ...extra] = banks;
     const first = await write(own!);
     if (!first.ok) {
       return {
@@ -684,13 +728,18 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
   async purgeHistory(
     request: SemanticMemoryPurgeHistoryRequest,
     context: AdapterContext,
-  ): Promise<SemanticMemoryResponse> {
+  ): Promise<SemanticMemoryResponse & { recheck?: true }> {
     const signal = deadlineSignal(HINDSIGHT_PURGE_TIMEOUT_MS, context.signal);
     const connection = await this.connectionForRequest(signal);
     if (!connection.ok) return connection;
     const banks = [ownBank(context.spaceId, request.botId), teamBank(context.spaceId)];
-    const purge = async (bank: string, session: string): Promise<SemanticMemoryResponse> => {
+    const purge = async (
+      bank: string,
+      session: string,
+    ): Promise<SemanticMemoryResponse<boolean>> => {
+      const stopped = await deleteHindsightSession(connection.value, bank, session, signal);
       const deleted = await deleteHindsightDocument(connection.value, bank, session, signal);
+      if (!stopped.ok) return stopped;
       if (!deleted.ok) return deleted;
       // One listing more than pages deleted: the last one only checks that none remain.
       for (let page = 0; page <= MAX_PURGE_PAGES; page++) {
@@ -701,7 +750,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
           signal,
         );
         if (!ids.ok) return ids;
-        if (!ids.value.length) return { ok: true, value: undefined };
+        if (!ids.value.length) return stopped;
         if (page === MAX_PURGE_PAGES) break;
         for (let offset = 0; offset < ids.value.length; offset += PURGE_BATCH_SIZE) {
           const removed = await Promise.all(
@@ -721,7 +770,9 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
       ),
     );
     const errors = purged.flatMap((result) => (result.ok ? [] : [result.error]));
-    return errors.length ? { ok: false, error: errors.join("; ") } : { ok: true, value: undefined };
+    if (errors.length) return { ok: false, error: errors.join("; "), recheck: true };
+    const recheck = purged.some((result) => result.ok && result.value);
+    return { ok: true, value: undefined, ...(recheck && { recheck: true as const }) };
   }
 
   async reflect(

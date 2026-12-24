@@ -89,13 +89,30 @@ describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
       });
       expect(signup.status).toBeLessThan(400);
       const cookie = sessionCookieHeader(signup);
-      await rpc(handles.app, cookie, "models/connect", {
+      const connection = {
         provider: model.model.provider,
         modelId: model.model.id,
         baseUrl: model.baseUrl,
         apiKey: fixtureKey,
         contextWindow: 160_000,
         maxTokens: 4096,
+      };
+      const { id: credentialId } = await rpc<{ id: string }>(
+        handles.app,
+        cookie,
+        "models/connect",
+        connection,
+      );
+      const image = { credentialId, modelId: "lab/draw" };
+      await rpc(handles.app, cookie, "models/setMedia", { role: "image", ...image });
+      // Editing the chat list must leave an image-only alias on the same connection usable.
+      await rpc(handles.app, cookie, "models/connect", {
+        ...connection,
+        credentialId,
+        enabledModelIds: [model.model.id],
+      });
+      expect(await rpc(handles.app, cookie, "models/media")).toMatchObject({
+        image: { selected: image },
       });
       const bot = await rpc<{ id: string }>(handles.app, cookie, "bots/create", {
         name: "File fixture",

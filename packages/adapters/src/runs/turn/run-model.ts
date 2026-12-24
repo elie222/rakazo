@@ -351,7 +351,7 @@ function storedModelRunFields(
   return {
     baseUrl,
     headers: endpoint?.headers,
-    apiProtocol: endpoint?.apiProtocol,
+    apiProtocol: settings.apiProtocol,
     allowPrivateEndpoint,
     accountId: apiKeySecret?.accountId,
     gatewayId: apiKeySecret?.gatewayId,

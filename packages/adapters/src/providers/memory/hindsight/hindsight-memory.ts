@@ -52,6 +52,11 @@ export const hindsightMemory: MemoryProviderDefinition = {
         scopesSecrets: true,
       },
       toggle("retainConversations", "Learn from conversations", true),
+      {
+        ...toggle("useSessions", "Use Sessions", false),
+        description: "Store chat messages for batched memory extraction.",
+        visibleWhen: { key: "retainConversations", equals: "true" },
+      },
       toggle("autoRecall", "Recall automatically", true),
       {
         key: "recallBudget",
