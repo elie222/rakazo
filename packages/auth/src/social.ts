@@ -158,14 +158,16 @@ export function googleEmailVerified(profile: {
   );
 }
 
-export function requestProviderId(ctx: {
-  path?: string;
-  params?: Record<string, unknown>;
-  body?: { provider?: unknown };
-}): string | undefined {
-  if (ctx.path === "/callback/:id" && typeof ctx.params?.id === "string") return ctx.params.id;
+export function requestProviderId(
+  ctx: {
+    path?: string;
+    params?: Record<string, unknown>;
+    body?: { provider?: unknown };
+  } | null,
+): string | undefined {
+  if (ctx?.path === "/callback/:id" && typeof ctx.params?.id === "string") return ctx.params.id;
   if (
-    (ctx.path === "/sign-in/social" || ctx.path === "/link-social") &&
+    (ctx?.path === "/sign-in/social" || ctx?.path === "/link-social") &&
     typeof ctx.body?.provider === "string"
   ) {
     return ctx.body.provider;
