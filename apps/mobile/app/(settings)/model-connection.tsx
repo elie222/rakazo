@@ -48,12 +48,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { CliConnectionSection } from "../../components/models/cli-connection-section";
 import { CompatibleEndpointForm } from "../../components/models/compatible-endpoint-form";
 import { ConnectionModelList } from "../../components/models/connection-model-list";
-import {
-  DisclosureRow,
-  StarterCreditRecoveryButton,
-} from "../../components/models/model-connection-fields";
+import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { createModelsStyles } from "../../components/models/model-connection-styles";
 import { ModelSignInAction } from "../../components/models/model-sign-in-action";
+import { StarterCreditRecoveryButton } from "../../components/models/starter-credit-recovery-button";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
