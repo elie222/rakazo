@@ -157,8 +157,9 @@ export function moneySpending(
     total: money(total),
     change: comparable
       ? {
-          // iOS ignores the number format's own sign option.
-          percent: `${change > 0 ? "+" : ""}${new Intl.NumberFormat(locale, {
+          // iOS ignores the number format's own sign option. The left-to-right mark keeps the plus
+          // in front in Arabic and Hebrew, as that option does.
+          percent: `${change > 0 ? "\u200E+" : ""}${new Intl.NumberFormat(locale, {
             style: "percent",
             maximumFractionDigits: 1,
           }).format(change)}`,

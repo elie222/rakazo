@@ -82,7 +82,7 @@ describe("moneySpending", () => {
       range: "Nov 1 – Nov 30",
       total: "$1,076.00",
       pending: "$12.50",
-      change: { percent: "+7.6%", from: "Oct" },
+      change: { percent: "\u200E+7.6%", from: "Oct" },
     });
     expect(spending(periods, 1)).toMatchObject({
       label: "October",
@@ -91,7 +91,6 @@ describe("moneySpending", () => {
   });
 
   it.each([
-    [1076, "+7.6%"],
     [924, "-7.6%"],
     [1000, "0%"],
     [1000.1, "0%"],
