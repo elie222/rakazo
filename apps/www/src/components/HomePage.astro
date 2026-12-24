@@ -7,7 +7,6 @@ import ProductHuntBadge from "./ProductHuntBadge.astro";
 import GetStartedActions from "./GetStartedActions.astro";
 import Header from "./Header.astro";
 import { LandingBotAvatar } from "./LandingBotAvatar";
-import HomeCustomPitch from "./HomeCustomPitch.astro";
 import HomeServices from "./HomeServices.astro";
 import PhoneMockup from "./PhoneMockup.astro";
 import { ProductDemo } from "./ProductDemo";
@@ -165,16 +164,9 @@ const structuredData = homeStructuredData({
           copy={copy.hero}
           placement="hero"
           githubLabel={copy.openSource.starOnGithub}
-        />
-        <AgentSetup copy={copy.hero} />
-        {/* The services page is English only, so other languages get one translated line. */}
-        {locale === "en" ? (
-          <HomeCustomPitch />
-        ) : (
-          <a class="hero__services" href="/services/" data-attr="hero-services">
-            {copy.hero.doneForYou}
-          </a>
-        )}
+        >
+          <AgentSetup copy={copy.hero} />
+        </GetStartedActions>
       </section>
 
       <section id="demo">
@@ -613,18 +605,4 @@ const structuredData = homeStructuredData({
 </script>
 
 <style>
-  .hero__services {
-    display: inline-block;
-    margin-top: 10px;
-    color: var(--muted);
-    font-size: 14px;
-    text-decoration: underline;
-    text-decoration-color: var(--line-2);
-    text-underline-offset: 4px;
-  }
-
-  .hero__services:hover,
-  .hero__services:focus-visible {
-    color: var(--blue);
-  }
 </style>
