@@ -81,8 +81,8 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   );
   const deviceAccess = loadDeviceAccess(hold, records, connected);
   void bestEffort("prepare device access", deviceAccess);
-  const thread = await history;
-  timing.stage("turn_context");
+  // Model setup only needs records and run.started; start it before awaiting history so
+  // model checks overlap with history loading and decryption.
   const modelPromise = timing.measure("model_start", () =>
     startTurnModel(hold, { saved, records }),
   );
@@ -90,6 +90,8 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
     "start turn model",
     modelPromise.then((started) => started?.recordModelWrite),
   );
+  const thread = await history;
+  timing.stage("turn_context");
   const turnContext = await loadTurnContext(hold, { records, connected, thread, timing });
   timing.stage("model");
   const model = await modelPromise;
@@ -140,6 +142,7 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
     saved,
     records,
     connected,
+    thread,
     turnContext,
     model,
     computer,

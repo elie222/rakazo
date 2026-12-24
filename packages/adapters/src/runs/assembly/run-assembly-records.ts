@@ -305,14 +305,50 @@ export async function loadRunRecords(
           earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
         }
       : undefined;
+  const historyPromise = threadPromise.then((loadedThread) =>
+    parts.timing.measure("history_load", () =>
+      measureContentRead(parts.timing.historyRead, async () => {
+        const compactedCursor = compactedHistoryCursor(loadedThread, {
+          routine: Boolean(historyRoutine),
+          groupTurn: Boolean(historyGroupTurn),
+          inbound: Boolean(inboundSources?.length),
+        });
+        const readHistory = (afterSeq?: number) =>
+          loadRunHistory(deps.prisma, run, historyLimit, historyGroupTurn, historyRoutine, {
+            includeToolHistory: mayReplayToolHistory,
+            inboundSources,
+            ...(afterSeq !== undefined ? { afterSeq } : {}),
+          });
+        const history = await readHistory(compactedCursor);
+        const rows = history.messages;
+        if (
+          compactedCursor === undefined ||
+          rows.length === historyLimit ||
+          (isContiguousAfterCursor(rows, compactedCursor) &&
+            (!run.sourceMessageId || rows.some((row) => row.id === run.sourceMessageId)))
+        ) {
+          parts.timing.historyRows(rows.length);
+          return history;
+        }
+        // Fall back to the full legacy window if the uncompacted range has a gap or predates the
+        // current source message, matching selectCompactedHistory.
+        const full = await readHistory();
+        parts.timing.historyRows(full.messages.length);
+        return full;
+      }),
+    ),
+  );
+  const messagesPromise = historyPromise.then((history) => history.messages);
+  // Observed early so an error before readThreadHistory never becomes an unhandled rejection.
+  void bestEffort("load run history", messagesPromise);
   const [
+    inboundHistory,
     policy,
     _organizationPolicy,
     sourceMessage,
     bot,
     runUser,
     thread,
-    { messages, firstSiblingSeq, inboundDelivery },
     peerMessage,
     task,
     { storedConnections, agentSkills },
@@ -326,6 +362,8 @@ export async function loadRunRecords(
     runLoginRedactions,
     runCodeRedactions,
   ] = await Promise.all([
+    // Only inbound runs need delivery boundaries before loading shared memory.
+    inboundSources?.length ? historyPromise : undefined,
     readSpacePolicy(deps.prisma, run.spaceId),
     // Warm the read cache alongside spacePolicy so connector discovery avoids a serial hop.
     typeof deps.prisma.space?.findUniqueOrThrow === "function"
@@ -349,36 +387,6 @@ export async function loadRunRecords(
         () => ({ ok: false as const, value: null }),
       ),
     threadPromise,
-    threadPromise.then((loadedThread) =>
-      parts.timing.measure("history_load", () =>
-        measureContentRead(parts.timing.historyRead, async () => {
-          const compactedCursor = compactedHistoryCursor(loadedThread, {
-            routine: Boolean(historyRoutine),
-            groupTurn: Boolean(historyGroupTurn),
-            inbound: Boolean(inboundSources?.length),
-          });
-          const readHistory = (afterSeq?: number) =>
-            loadRunHistory(deps.prisma, run, historyLimit, historyGroupTurn, historyRoutine, {
-              includeToolHistory: mayReplayToolHistory,
-              inboundSources,
-              ...(afterSeq !== undefined ? { afterSeq } : {}),
-            });
-          const history = await readHistory(compactedCursor);
-          const rows = history.messages;
-          if (
-            compactedCursor === undefined ||
-            rows.length === historyLimit ||
-            (isContiguousAfterCursor(rows, compactedCursor) &&
-              (!run.sourceMessageId || rows.some((row) => row.id === run.sourceMessageId)))
-          ) {
-            return history;
-          }
-          // Fall back to the full legacy window if the uncompacted range has a gap or predates the
-          // current source message, matching selectCompactedHistory.
-          return readHistory();
-        }),
-      ),
-    ),
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
       : Promise.resolve(undefined),
@@ -407,7 +415,6 @@ export async function loadRunRecords(
           where: { id: bot.userId },
           select: { labs: true },
         });
-  parts.timing.historyRows(messages.length);
   // Timer ticks and manual snapshots never append watch data, even when they quote its marker.
   const routineInstructions =
     run.trigger !== "routine"
@@ -461,24 +468,13 @@ export async function loadRunRecords(
       ? { routineId: run.routineId, spaceId: run.spaceId, botId: run.botId, userId: run.userId }
       : undefined;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
-    fromUser: messages.find((message) => message.id === run.sourceMessageId)?.role === "user",
+    fromUser: sourceMessage?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
   });
   const effectiveLabs = resolveLabs(owner?.labs, deps.deploymentLabs);
   const ticketBoardEnabled = hasLab(effectiveLabs, "board");
   const calendarEnabled = hasLab(effectiveLabs, "calendar");
   const collectionsEnabled = hasLab(effectiveLabs, "collections");
-  const historySearchBeforeSeq =
-    contextStrategy !== "current" && conversationRun.sourceMessageId
-      ? (messages.find((message) => message.id === conversationRun.sourceMessageId)?.seq ??
-        (
-          await deps.prisma.message.findUnique({
-            where: { id: conversationRun.sourceMessageId, threadId: conversationThread.id },
-            select: { seq: true },
-          })
-        )?.seq ??
-        conversationThread.nextMessageSeq)
-      : conversationThread.nextMessageSeq;
   // Encoded forms too: read_file redacts with these values before any shell command runs.
   // Read here only to hide the values and to tell the model the variables' names: no
   // command has them yet, so nothing is recorded as used until the shell tool sends one.
@@ -552,9 +548,10 @@ export async function loadRunRecords(
     unknownChannelSourceId,
     bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
-    messages,
-    firstSiblingSeq,
-    inboundDelivery,
+    messages: messagesPromise,
+    firstSiblingSeq: inboundHistory?.firstSiblingSeq,
+    inboundDelivery: inboundHistory?.inboundDelivery,
+    contextStrategy,
     peerMessage,
     task,
     storedConnections: storedConnections.filter((row) =>
@@ -576,7 +573,6 @@ export async function loadRunRecords(
     ticketBoardEnabled,
     calendarEnabled,
     collectionsEnabled,
-    historySearchBeforeSeq,
     agentEnvironmentInstruction,
     shellProxyInstruction,
     modelChoice,

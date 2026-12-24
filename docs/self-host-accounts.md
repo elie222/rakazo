@@ -545,9 +545,9 @@ linking in account settings. Matching provider and account emails do not implici
 historical provider verification does not prove current control of a mailbox hosted elsewhere.
 The exception is a mailbox the provider hosts (Gmail or the signed-in Workspace domain for Google,
 Apple's own mailboxes and relay addresses for Apple): signing in there joins an existing account
-with the same address once that account's email is verified. An account with a server admin grant
-is never joined this way: sign in to it and link the provider in account settings, before turning
-password sign-in off.
+with the same address once that account's email is verified. An account with a server admin grant,
+or a first account whose address is not confirmed yet, is never joined this way: sign in to it and
+link the provider in account settings, before turning password sign-in off.
 
 Linking requires the provider's verified email to match the verified Rakazo email. A different
 provider address, including Apple's Hide My Email relay address, cannot be linked to that account.

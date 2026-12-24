@@ -250,12 +250,11 @@ it.each([undefined, 2])(
             ticketBoardEnabled: true,
             task: { prompt: "Review RAK-1" },
             bot: { id: "bot" },
-            messages: [],
             thread: { id: "chat" },
             conversationThread: {},
           },
           connected: {},
-          thread: { compactedHistory: { history: [] }, threadContext: {} },
+          thread: { messages: [], compactedHistory: { history: [] }, threadContext: {} },
         } as unknown as Parameters<typeof loadTurnContext>[1],
       );
     if (firstSiblingSeq == null) expect(ticketContext).toContain("sibling comment");

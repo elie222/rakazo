@@ -79,6 +79,7 @@ export async function createRunContext(
     saved: SavedTurn;
     records: RunRecords;
     connected: ConnectedRun;
+    thread: ThreadHistory;
     turnContext: TurnContext;
     model: StartedTurnModel;
     computer: PreparedRunComputer;
@@ -112,7 +113,6 @@ export async function createRunContext(
   const {
     bot,
     channelId,
-    historySearchBeforeSeq,
     nonOwnerChatRun,
     peerMessage,
     privateMemberUserId,
@@ -120,6 +120,7 @@ export async function createRunContext(
     thread,
     conversationThread,
   } = parts.records;
+  const { historySearchBeforeSeq } = parts.thread;
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
   const { allowSilentEmptyRun, emptyResponseText, groupReplyOptional } = parts.turnContext;
@@ -459,7 +460,7 @@ export async function buildTurnPrompt(
             deps.prisma,
             run,
             history,
-            parts.records.messages,
+            parts.thread.messages,
             Boolean(speakers),
           ),
         )
@@ -499,7 +500,7 @@ export async function buildTurnPrompt(
           deps.prisma,
           thread.id,
           run.sourceMessageId,
-          run.trigger === "user" ? parts.records.messages : undefined,
+          run.trigger === "user" ? parts.thread.messages : undefined,
         ),
         parts.records.bot.userId === run.userId
           ? parts.records.ownerTimeZone

@@ -5813,6 +5813,49 @@ describe("user_computer_shell", () => {
     expect(f.effects.map((effect) => effect.status)).toEqual(["completed", "completed"]);
   });
 
+  it("asks for each command, one at a time, once the organization turns off permanent approvals", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    const executed = () => requests.filter(({ request }) => request.method === "execute").length;
+    f.setCalls([call("hostname")]);
+    await f.run();
+    f.effects[0]!.status = "approved";
+    await f.run();
+    expect(executed()).toBe(1);
+
+    f.prisma.space.findUniqueOrThrow.mockResolvedValue({
+      organization: {
+        allowNeverAsk: true,
+        allowPermanentApprovals: false,
+        allowPersonalPlugins: true,
+      },
+    });
+    f.setCalls([call("uptime", "call-2")]);
+    await f.run();
+    expect(executed()).toBe(1);
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
+    expect(f.pauseRunForInput).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        blocks: [
+          expect.objectContaining({
+            actions: [
+              { id: "allow", label: "Allow once" },
+              { id: "deny", label: "Deny" },
+            ],
+          }),
+        ],
+      }),
+    );
+
+    f.effects[1]!.status = "approved";
+    await f.run();
+    expect(executed()).toBe(2);
+    f.setCalls([call("whoami", "call-3")]);
+    await f.run();
+    expect(executed()).toBe(2);
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(3);
+  });
+
   it("asks again after the computer is removed and paired again", async () => {
     const { gateway } = devices();
     const f = fixture({ ...ownRun, userDevices: gateway });
