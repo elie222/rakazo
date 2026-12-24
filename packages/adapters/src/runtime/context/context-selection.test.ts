@@ -297,6 +297,30 @@ describe("bounded context selection", () => {
     expect(new Set(starts).size).toBeLessThanOrEqual(5);
     expect(starts.every((start) => /[05]$/.test(start))).toBe(true);
   });
+  it("snaps forward to the next anchor when the previous anchor exceeds the earlier budget", () => {
+    // Large messages where extending backward to the prior anchor exceeds earlier.tokens.
+    const body = "detail ".repeat(40);
+    const starts: string[] = [];
+    for (let length = 20; length < 32; length += 1) {
+      const history = Array.from({ length }, (_, index) => user(`exchange ${index} ${body}`));
+      const kept = selectContext(history, {
+        budget,
+        strategy: "retrieval",
+        recentExchanges: 2,
+        earlier: {
+          before: length - 1,
+          tokens: 600,
+          anchor: (message) => /^exchange \d*[048] /.test(String(message.content)),
+        },
+      }).messages;
+      expect(kept).toEqual(history.slice(-kept.length));
+      // Must never drop the required recent 2 exchanges.
+      expect(kept.length).toBeGreaterThanOrEqual(2);
+      starts.push(String(kept[0]!.content).split(" ").slice(0, 2).join(" "));
+    }
+    expect(starts.every((start) => /^exchange \d*[048]$/.test(start))).toBe(true);
+    expect(new Set(starts).size).toBeLessThanOrEqual(4);
+  });
   it("retains a warm useful prefix when budget allows, cold selection performs no summary work", () => {
     const history = Array.from({ length: 20 }, (_, index) => user(`exchange ${index}`));
     expect(
