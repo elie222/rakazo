@@ -102,7 +102,6 @@ function usePicture(
   const key = view && JSON.stringify(view);
   const last = useRef(shown);
   last.current = shown;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the camera matters only with its view.
   useEffect(() => {
     if (!key) return;
     // The picture on screen is of this view, so of these places too.
