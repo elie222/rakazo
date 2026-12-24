@@ -108,7 +108,8 @@ export function useTranscriptView({
       : shownBotThreadId(active?.id, activeSnapshot, active?.threadId),
     transcript,
     artifactTarget,
-    composerRunning: currentRuns.some((run) => isActive(run.status)),
+    composerRunning:
+      currentRuns.some((run) => isActive(run.status)) || activeSnapshot?.delegatedWork === true,
     resolveBot,
     resolveMemberName,
     /** What the transcript draws from the open chat's snapshot. */

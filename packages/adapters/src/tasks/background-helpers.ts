@@ -51,7 +51,7 @@ export const HELPER_RUN_LIMITS = { contextBudgetTokens: 128_000, wrapUpAfterTool
 // Stop only settles a card, so it brings no job queue.
 type HelperDeps = Pick<ExecutorDeps, "prisma"> & {
   events: Pick<ExecutorDeps["events"], "notify">;
-  jobs?: ExecutorDeps["jobs"];
+  jobs?: Pick<ExecutorDeps["jobs"], "enqueue">;
 };
 type HelperBlock = Extract<MessageBlock, { kind: "subagent" }>;
 

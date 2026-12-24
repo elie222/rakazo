@@ -150,7 +150,8 @@ function createDeps(
         ...(data as object),
       })),
     },
-    run: { findUnique: vi.fn(async () => null) },
+    run: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
+    cloudAgent: { findMany: vi.fn(async () => []) },
   };
   const members = overrides.members ?? [];
   const linkCodes: Array<Record<string, unknown>> = overrides.linkCode ? [overrides.linkCode] : [];
@@ -215,7 +216,9 @@ function createDeps(
     },
     run: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => runs.get(where.id) ?? null),
+      findMany: vi.fn(async () => []),
     },
+    cloudAgent: { findMany: vi.fn(async () => []) },
     message: {
       findMany: vi.fn(async ({ where }: { where: { runId: string } }) =>
         botReplies.filter((reply) => reply.runId === where.runId).map(({ id }) => ({ id })),

@@ -26,6 +26,9 @@ import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 
+/** A handoff message's key: this, then the id of the run that handed on. */
+export const GROUP_HANDOFF_KEY_PREFIX = "group-handoff:";
+
 /** A heading, list, quote, table or code fence renders only at the start of a line. */
 const MARKDOWN_BLOCK_START = /^(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|\||```|~~~)/;
 
@@ -113,7 +116,7 @@ export async function handoffToGroupBot(
     }
 
     // A group stage has one owner; an outside turn can send several independent tasks.
-    const deliveryKey = `group-handoff:${inGroup ? run.id : (input.deliveryKey ?? run.id)}`;
+    const deliveryKey = `${GROUP_HANDOFF_KEY_PREFIX}${inGroup ? run.id : (input.deliveryKey ?? run.id)}`;
     const existing = await tx.message.findUnique({
       where: { threadId_clientNonce: { threadId: targetThreadId, clientNonce: deliveryKey } },
       select: {

@@ -1,3 +1,4 @@
+import { hasDelegatedWork } from "@rakazo/adapters";
 import type { ThreadSnapshot } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -158,6 +159,15 @@ export async function threadSnapshot(
           last,
           run: currentRun ? await mapRunWithRetryEligibility(tx, currentRun, viewerId) : null,
           activeRuns: [...activeRuns, ...helperQuestionRuns],
+          delegatedWork: Boolean(
+            viewerId &&
+              !activeRuns.length &&
+              (await hasDelegatedWork(
+                tx,
+                { spaceId: target.bot.spaceId, userId: viewerId },
+                target.threadId,
+              )),
+          ),
           liveEvents,
           shared,
           computer,
@@ -174,13 +184,16 @@ export async function threadSnapshot(
       olderCursor: core.messagePage.olderCursor,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
+      delegatedWork: core.delegatedWork,
       computer: toComputerStatus(target.botId, core.computer, core.work, core.shared, viewerId),
     };
   }
 
   const core = await deps.prisma.$transaction(
     async (tx) => {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
+      const [thread] = await tx.$queryRaw<
+        Array<{ spaceId: string }>
+      >`SELECT "spaceId" FROM threads WHERE id = ${target.threadId} FOR SHARE`;
       const [messagePage, last, activeRuns, [terminalRun], memberStatuses] = await Promise.all([
         loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
         tx.event.findFirst({
@@ -249,6 +262,16 @@ export async function threadSnapshot(
                 target.memberBotIds.includes(terminalRun.botId) ? viewerId : undefined,
               )
             : null,
+        delegatedWork: Boolean(
+          viewerId &&
+            thread &&
+            !activeRuns.length &&
+            (await hasDelegatedWork(
+              tx,
+              { spaceId: thread.spaceId, userId: viewerId },
+              target.threadId,
+            )),
+        ),
         liveEvents,
         memberStatuses,
       };
@@ -271,6 +294,7 @@ export async function threadSnapshot(
     run: groupRunHeadline(primaryActiveRuns, core.failedRun),
     latestTerminal: core.latestTerminal,
     activeRuns,
+    delegatedWork: core.delegatedWork,
   };
 }
 

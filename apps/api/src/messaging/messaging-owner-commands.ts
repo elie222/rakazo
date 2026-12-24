@@ -2,6 +2,7 @@ import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
 import {
   cancelThreadRuns,
   finishThreadStop,
+  hasDelegatedWork,
   linkedChatThread,
   ownerStopKey,
   STOPPED_BY_MESSAGE_NOTE,
@@ -94,8 +95,9 @@ export async function stopOwnerWork(
       { idempotencyKey: key, kind: "dm", identityId: identity.id, body: "Nothing is running." },
     ]);
     if (receipt.length === 0) return null;
-    const stop = await cancelThreadRuns(identity, target, { botId: identity.botId })(tx);
-    if (stop.runIds.length) {
+    const delegated = await hasDelegatedWork(tx, identity, thread.id);
+    const stop = await cancelThreadRuns(identity, target, { botId: identity.botId, delegated })(tx);
+    if (stop.runIds.length || delegated) {
       await tx.messagingOutbound.update({
         where: { id: receipt[0]! },
         data: { body: STOPPED_BY_MESSAGE_NOTE },
@@ -104,7 +106,7 @@ export async function stopOwnerWork(
     return stop;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   await deps.delivery.send([{ identityId: identity.id }]);
-  if (stop?.runIds.length) await finishThreadStop(deps, identity, target, stop);
+  if (stop) await finishThreadStop(deps, identity, target, stop);
 }
 
 /** The newest message this line sent the person, as it stood when their reply arrived. */

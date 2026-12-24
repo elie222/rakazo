@@ -1,22 +1,32 @@
-import type { SandboxProvider } from "@rakazo/adapter-kit";
+import type { JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, parseMessagingCommand, runStatusSources } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  BOT_MESSAGE_MAX_HOPS,
+  parseMessagingCommand,
+  runStatusSources,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   cancelRunsInTransaction,
   clearEndedRunState,
   conversationRunsWhere,
+  createPendingSteeringRun,
   createThreadMessageInTransaction,
   expireComputerExecutionLeases,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   transientRunEventsWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { enqueueCloudAgent } from "../../cloud-agents/cloud-agent-service.js";
 import { screenLeaseIdForRun } from "../../computers/computer-execution-lease.js";
 import { cancelComputerRunWork } from "../../computers/computer-idle.js";
 import { toComputerRef } from "../../computers/screens/computer-support.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import { wakeRun } from "../wakeups/wake-run.js";
+import type { DelegationSource } from "./delegated-work.js";
+import { findDelegatedWork } from "./delegated-work.js";
 
 type StopTarget =
   | { kind: "bot"; botId: string; threadId: string }
@@ -41,8 +51,15 @@ export function stoppedRoutineNote(routineName: string) {
   return `Stopped the routine "${routineName}".`;
 }
 
-/** A helper card's message, or the specific run selected in the routines list. */
-type StopScope = string | { routineId: string; runId: string };
+/** A helper card's message, the run selected in the routines list, or work handed on to this chat. */
+type StopScope = string | { routineId: string; runId: string } | { delegatedRunIds: string[] };
+
+type StopDeps = {
+  prisma: PrismaClient;
+  sandbox: SandboxProvider;
+  events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
+  jobs: Pick<JobPublisher, "enqueue">;
+};
 
 const stopRunSelect = {
   id: true,
@@ -58,11 +75,7 @@ const stopRunSelect = {
 } as const;
 
 export async function stopThreadRuns(
-  deps: {
-    prisma: PrismaClient;
-    sandbox: SandboxProvider;
-    events: ThreadEvents;
-  },
+  deps: StopDeps,
   actor: Actor,
   target: StopTarget,
   scope?: StopScope,
@@ -77,13 +90,14 @@ export async function stopThreadRuns(
 /**
  * Stop's database half, run in the caller's transaction: cancels the thread's active runs, and
  * the background helpers it started, and clears its pending steering under the thread lock.
- * `note` says so in the chat when anything was cancelled. A scope limits Stop to the named
- * helper or routine run. Call finishThreadStop after commit.
+ * `note` says so in the chat when anything was cancelled, or when only delegated work is left. A
+ * scope limits Stop to the named helper or runs. Call finishThreadStop after commit, which stops
+ * the work these runs handed on.
  */
 export function cancelThreadRuns(
   actor: Pick<Actor, "spaceId">,
   target: StopTarget,
-  note?: { botId: string },
+  note?: { botId: string; delegated?: boolean },
   scope?: StopScope,
 ) {
   // Background helpers this chat started work in threads of their own.
@@ -92,22 +106,24 @@ export function cancelThreadRuns(
     sourceMessage: { threadId: target.threadId },
   };
   const helperMessageId = typeof scope === "string" ? scope : undefined;
-  const routineRun = typeof scope === "object" ? scope : undefined;
+  const namedRuns = typeof scope === "object" ? scope : undefined;
+  const delegated = namedRuns && "delegatedRunIds" in namedRuns;
   const work = helperMessageId
     ? { ...helpers, sourceMessageId: helperMessageId }
-    : routineRun
+    : namedRuns
       ? {
           spaceId: actor.spaceId,
           threadId: target.threadId,
-          id: routineRun.runId,
-          routineId: routineRun.routineId,
+          ...("delegatedRunIds" in namedRuns
+            ? { id: { in: namedRuns.delegatedRunIds } }
+            : { id: namedRuns.runId, routineId: namedRuns.routineId }),
         }
       : conversationRunsWhere(target.threadId);
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
     const where = { ...work, status: runStatusSources("cancelled") };
     const stoppedAt = new Date();
-    const cancelled = routineRun
+    const cancelled = namedRuns
       ? await cancelRunsInTransaction(
           tx,
           await tx.run.findMany({ where, select: stopRunSelect }),
@@ -119,7 +135,7 @@ export function cancelThreadRuns(
           select: stopRunSelect,
         });
     const ids = cancelled.map((run) => run.id);
-    if (!routineRun) await clearEndedRunState(tx, ids);
+    if (!namedRuns) await clearEndedRunState(tx, ids);
     if (!scope) {
       await tx.steeringMessage.deleteMany({
         where: {
@@ -127,6 +143,22 @@ export function cancelThreadRuns(
           message: { threadId: target.threadId },
         },
       });
+    }
+    // Someone may have written to this chat while the delegated run held it: their turn is next.
+    const continuationRunIds: string[] = [];
+    if (delegated) {
+      await tx.steeringMessage.updateMany({
+        where: { runId: { in: ids }, claimedAt: null },
+        data: { runId: null },
+      });
+      for (const botId of new Set(cancelled.map((run) => run.botId))) {
+        const next = await createPendingSteeringRun(tx, {
+          spaceId: actor.spaceId,
+          threadId: target.threadId,
+          botId,
+        });
+        if (next) continuationRunIds.push(next);
+      }
     }
     // Snapshot teardown coordinates before commit. Once cancellation becomes
     // visible, a worker can release its lease immediately; a later lookup would
@@ -176,7 +208,7 @@ export function cancelThreadRuns(
     ];
     const notes = [
       ...routineNotes,
-      ...(note && cancelled.some((run) => !named(run))
+      ...(note && (note.delegated || cancelled.some((run) => !named(run)))
         ? [{ botId: note.botId, text: STOPPED_BY_MESSAGE_NOTE }]
         : []),
     ];
@@ -206,6 +238,8 @@ export function cancelThreadRuns(
       });
     }
     return {
+      source: scope ? { runIds: ids } : { threadId: target.threadId, before: stoppedAt },
+      continuationRunIds,
       runIds: ids,
       computers,
       leases,
@@ -215,22 +249,72 @@ export function cancelThreadRuns(
   };
 }
 
-/** Stop's after-commit half: wakes subscribers, settles stopped helpers' cards, and tears down the cancelled runs' computer work. */
+type Stopped = Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>;
+
+/** Stop's after-commit half: settles the stopped chat and stops the work its runs handed on. */
 export async function finishThreadStop(
-  deps: {
-    prisma: PrismaClient;
-    sandbox: SandboxProvider;
-    events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
-  },
+  deps: StopDeps,
   actor: Pick<Actor, "spaceId" | "userId">,
   target: { threadId: string },
-  {
-    runIds,
-    computers,
-    leases,
-    eventSeq,
-    stoppedHelpers,
-  }: Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>,
+  stop: Stopped,
+) {
+  await Promise.all([
+    settleStoppedRuns(deps, actor, target, stop),
+    stopDelegatedWork(deps, actor, {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      ...stop.source,
+    }),
+  ]);
+}
+
+/**
+ * Cancels what the source's runs handed to other bots and coding agents. One chat is locked at a
+ * time, so it never waits on a delivery that locks two. Work handed on or answered meanwhile is
+ * found by the next pass.
+ */
+async function stopDelegatedWork(
+  deps: StopDeps,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  source: DelegationSource,
+) {
+  for (let pass = 0; pass < BOT_MESSAGE_MAX_HOPS; pass++) {
+    const { runs, agents } = await findDelegatedWork(deps.prisma, source);
+    if (!runs.length && !agents.length) return;
+    for (const { id, generation } of agents) {
+      // Its card still settles, but a cancelled agent has no news to wake its bot for.
+      await deps.prisma.cloudAgent.updateMany({
+        where: { id, generation, status: "running" },
+        data: {
+          cancelRequested: true,
+          wakeGeneration: generation,
+          version: { increment: 1 },
+          nextPollAt: new Date(),
+        },
+      });
+      await enqueueCloudAgent(deps, id);
+    }
+    for (const threadId of new Set(runs.map((run) => run.threadId))) {
+      const delegated = runs.filter((run) => run.threadId === threadId);
+      const target = { kind: "bot" as const, botId: delegated[0]!.botId, threadId };
+      const stop = await deps.prisma.$transaction(
+        cancelThreadRuns(actor, target, undefined, {
+          delegatedRunIds: delegated.map((run) => run.id),
+        }),
+        THREAD_LOCK_TRANSACTION_OPTIONS,
+      );
+      await settleStoppedRuns(deps, actor, target, stop);
+      for (const runId of stop.continuationRunIds) await wakeRun(deps.jobs, runId);
+    }
+  }
+}
+
+/** Wakes subscribers, settles stopped helpers' cards, and tears down the cancelled runs' computer work. */
+async function settleStoppedRuns(
+  deps: StopDeps,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  target: { threadId: string },
+  { runIds, computers, leases, eventSeq, stoppedHelpers }: Stopped,
 ) {
   if (eventSeq !== null) {
     // The events are durable; subscribers refetch from their persisted cursor.
@@ -284,5 +368,6 @@ export async function finishThreadStop(
       await deps.sandbox.releaseScreen?.(ref, context).catch(() => undefined);
     }),
   );
-  await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
+  if (runIds.length > 0)
+    await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
 }

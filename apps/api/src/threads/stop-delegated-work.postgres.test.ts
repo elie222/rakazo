@@ -1,0 +1,274 @@
+import { randomUUID } from "node:crypto";
+import type { JobPublisher } from "@rakazo/adapter-kit";
+import {
+  CursorCloudAgentEmulator,
+  CursorCloudAgentProvider,
+  cancelThreadRuns,
+  executeCloudAgentTool,
+  finishThreadStop,
+  handoffToGroupBot,
+  messageBot,
+  pollCloudAgent,
+  stopThreadRuns,
+} from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  asSystem,
+  createDb,
+  provisionMessagingIdentity,
+  runAsSystem,
+  runAsTenant,
+} from "@rakazo/db";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { sendThreadMessage } from "./thread-dispatch.js";
+import { threadSnapshot } from "./thread-snapshot.js";
+import { resolveThreadTarget } from "./thread-target.js";
+
+const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
+
+type Chat = { botId: string; threadId: string; name: string };
+
+describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () => {
+  let prisma: PrismaClient;
+  let system: PrismaClient;
+  let close: () => Promise<void>;
+  let actor: Actor;
+  let first: Chat;
+  let second: Chat;
+  let third: Chat;
+  const enqueue = vi.fn(async () => undefined);
+  const deps = () => ({
+    prisma,
+    jobs: { enqueue } as unknown as JobPublisher,
+    events: { notify: vi.fn(async () => undefined) } as never,
+    sandbox: {} as never,
+  });
+
+  beforeAll(() => {
+    const db = createDb(process.env.DATABASE_URL!);
+    prisma = db.prisma;
+    system = asSystem(prisma);
+    close = async () => {
+      await prisma.$disconnect();
+      await db.pool.end();
+    };
+  });
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    const identity = await runAsSystem("test fixture", () =>
+      provisionMessagingIdentity(prisma, { provider: "test", address: `stop-${randomUUID()}` }),
+    );
+    actor = { spaceId: identity.spaceId, userId: identity.userId } as Actor;
+    await system.bot.update({ where: { id: identity.botId }, data: { name: "First" } });
+    first = { botId: identity.botId, threadId: identity.threadId, name: "First" };
+    const peer = async (name: string): Promise<Chat> => {
+      const bot = await system.bot.create({
+        data: { ...actor, name, color: "primary", thread: { create: { ...actor } } },
+        include: { thread: true },
+      });
+      return { botId: bot.id, threadId: bot.thread!.id, name };
+    };
+    second = await peer("Second");
+    third = await peer("Third");
+  });
+  afterEach(async () => {
+    await system.cloudAgent.deleteMany({ where: { spaceId: actor.spaceId } });
+    await system.messagingIdentity.deleteMany({ where: { userId: actor.userId } });
+    await system.organization.deleteMany({ where: { id: actor.spaceId } });
+    await system.user.deleteMany({ where: { id: actor.userId } });
+  });
+  afterAll(() => close?.());
+
+  /** A bot at work in its chat on what someone asked there. */
+  async function asked(chat: Chat, data: Record<string, unknown> = {}) {
+    const scope = { ...actor, botId: chat.botId, threadId: chat.threadId };
+    const task = await system.task.create({ data: { ...scope, prompt: "Work", status: "queued" } });
+    return system.run.create({
+      data: { ...scope, taskId: task.id, status: "running", trigger: "user", ...data },
+    });
+  }
+  type Run = Awaited<ReturnType<typeof asked>>;
+  const end = (run: Run) =>
+    system.run.update({ where: { id: run.id }, data: { status: "completed" } });
+  const status = async (run: Run) =>
+    (await system.run.findUniqueOrThrow({ where: { id: run.id } })).status;
+
+  /** The run one bot's message starts in another bot's chat, already at work. */
+  async function message(from: Chat, run: Run, to: Chat, intent: "request" | "result" = "request") {
+    const sent = await runAsSystem("bot at work", () =>
+      messageBot(
+        deps(),
+        run,
+        { id: from.botId, name: from.name },
+        {
+          bot_id: to.botId,
+          message: "Please look",
+          intent,
+          deliveryKey: `${run.id}:${randomUUID()}`,
+        },
+      ),
+    );
+    expect(sent).toMatchObject({ ok: true });
+    const next = await system.run.findFirstOrThrow({
+      where: { threadId: to.threadId, trigger: "bot_message" },
+      orderBy: { createdAt: "desc" },
+    });
+    return system.run.update({ where: { id: next.id }, data: { status: "running" } });
+  }
+  const target = (chat: Chat) => resolveThreadTarget(prisma, actor, { botId: chat.botId });
+  const stop = (chat: Chat) =>
+    runAsTenant(actor, async () => stopThreadRuns(deps(), actor, await target(chat)));
+  const send = (chat: Chat, text: string) =>
+    runAsTenant(actor, async () =>
+      sendThreadMessage(deps(), actor, await target(chat), { text, clientNonce: randomUUID() }),
+    );
+  const offersStop = (chat: Chat) =>
+    runAsTenant(
+      actor,
+      async () =>
+        (await threadSnapshot({ prisma }, await target(chat), actor.userId)).delegatedWork,
+    );
+
+  it("stops work two bots away once the first bot only waits, and no one else's", async () => {
+    const run = await asked(first);
+    const other = await message(first, await asked(first, { userId: "another-person" }), second);
+    const handed = await message(first, run, second);
+    const handedAgain = await message(second, handed, third);
+    const direct = await asked(second);
+    const fromThird = await message(third, await asked(third), second);
+    await system.run.updateMany({
+      where: { OR: [{ threadId: first.threadId }, { id: handed.id }] },
+      data: { status: "completed" },
+    });
+    expect(await offersStop(first)).toBe(true);
+
+    await send(first, "stop");
+
+    expect(await status(handedAgain)).toBe("cancelled");
+    for (const kept of [other, direct, fromThird]) expect(await status(kept)).toBe("running");
+    expect(
+      await system.event.findFirst({
+        where: { threadId: third.threadId, runId: handedAgain.id, type: "run.cancelled" },
+      }),
+    ).not.toBeNull();
+    expect(await system.run.count({ where: { threadId: first.threadId, status: "queued" } })).toBe(
+      0,
+    );
+    expect(await offersStop(first)).toBe(false);
+  });
+
+  it("leaves the asking bot's own work alone when the bot that answered is stopped", async () => {
+    const asker = await asked(second);
+    const answering = await message(second, asker, first);
+    const answer = await message(first, answering, second, "result");
+    await stop(first);
+    expect(await status(answering)).toBe("cancelled");
+    expect(await status(answer)).toBe("running");
+  });
+
+  it("follows a group handoff and what a helper handed on", async () => {
+    const run = await asked(first);
+    const group = await system.chatGroup.create({
+      data: {
+        ...actor,
+        name: "Group",
+        members: { create: [{ botId: first.botId }, { botId: third.botId }] },
+        thread: { create: { ...actor } },
+      },
+    });
+    const handoff = await runAsSystem("bot at work", () =>
+      handoffToGroupBot(deps(), run, group.id, {
+        bot_id: third.botId,
+        message: "Your stage",
+        deliveryKey: `${run.id}:message_group:1`,
+      }),
+    );
+    if (!("runId" in handoff)) throw new Error("Handoff refused");
+    const helperThread = await system.thread.create({
+      data: { ...actor, helperBotId: first.botId },
+    });
+    const helper = await asked(
+      { ...first, threadId: helperThread.id },
+      { trigger: BACKGROUND_HELPER_TRIGGER, delegatedFromRunId: run.id },
+    );
+    const fromHelper = await message(first, helper, second);
+    await stop(first);
+    for (const id of [handoff.runId, helper.id, fromHelper.id])
+      expect((await system.run.findUniqueOrThrow({ where: { id } })).status).toBe("cancelled");
+  });
+
+  it("cancels a coding agent without waking its bot", async () => {
+    const run = await asked(first);
+    const handed = await message(first, run, second);
+    const wire = new CursorCloudAgentEmulator();
+    const cloud = {
+      ...deps(),
+      cloudAgent: {
+        key: `stop:${actor.spaceId}`,
+        spaceId: actor.spaceId,
+        provider: new CursorCloudAgentProvider({ apiKey: "fake-key", fetch: wire.fetch }),
+      },
+    };
+    const launched = await runAsSystem("bot at work", () =>
+      executeCloudAgentTool(
+        cloud,
+        {
+          ...actor,
+          botId: second.botId,
+          operationId: `${handed.id}:cloud_agent_launch:1`,
+          traceId: "test",
+          signal: new AbortController().signal,
+        },
+        handed,
+        "cloud_agent_launch",
+        { prompt: "Add README", repository: "https://github.com/example/demo" },
+      ),
+    );
+    if (!("id" in launched)) throw new Error("Launch refused");
+    const poll = () =>
+      runAsSystem("cloud agent poll job", () => pollCloudAgent(cloud, { agentId: launched.id }));
+    await poll();
+    await Promise.all([end(run), end(handed)]);
+    expect(await offersStop(first)).toBe(true);
+
+    await stop(first);
+    await poll();
+
+    expect(await system.cloudAgent.findUniqueOrThrow({ where: { id: launched.id } })).toMatchObject(
+      {
+        status: "cancelled",
+      },
+    );
+    expect(await system.run.count({ where: { ...actor, trigger: "cloud_agent" } })).toBe(0);
+  });
+
+  it("gives a person waiting in the other chat their turn", async () => {
+    const run = await asked(first);
+    const handed = await message(first, run, second);
+    await send(second, "What about my question?");
+    await stop(first);
+    expect(await status(handed)).toBe("cancelled");
+    const turn = await system.run.findFirstOrThrow({
+      where: { threadId: second.threadId, trigger: "follow_up", status: "queued" },
+    });
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: expect.objectContaining({ runId: turn.id }) }),
+    );
+  });
+
+  it("cancels an answer's turn that slips in, and keeps a request made after Stop", async () => {
+    const run = await asked(first);
+    const handed = await message(first, run, second);
+    await runAsTenant(actor, async () => {
+      const chat = await target(first);
+      const stopped = await prisma.$transaction(cancelThreadRuns(actor, chat));
+      const late = await message(second, handed, first, "result");
+      const next = await message(first, await asked(first), third);
+      await finishThreadStop(deps(), actor, chat, stopped);
+      expect(await status(late)).toBe("cancelled");
+      expect(await status(next)).toBe("running");
+    });
+  });
+});
