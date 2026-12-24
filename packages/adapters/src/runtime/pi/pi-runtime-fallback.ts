@@ -405,9 +405,13 @@ export function fallbackAwareModelStream(
       const requestedThinking =
         target.config.thinkingLevel ??
         (runsRequestModel ? (options?.reasoning ?? state.request.model.thinkingLevel) : undefined);
+      const keepThinkingOff =
+        requestedThinking === "off" &&
+        active.model.thinkingLevelMap?.off !== null &&
+        thinkingLevelMap?.off === null;
       const thinkingLevel =
         thinkingOverride ??
-        (target.model.reasoning ? thinkingLevelFor(target.model, requestedThinking) : "off");
+        (keepThinkingOff ? "off" : thinkingLevelFor(target.model, requestedThinking));
       const sentTarget = outputBudget ? withOutputBudget(target, outputBudget) : target;
       const sentMaxTokens = resolveCompletionMaxTokens(
         sentTarget.model.maxTokens,
@@ -447,7 +451,7 @@ export function fallbackAwareModelStream(
           // With backups the switch replaces the SDK's retry, so a hung model is not waited on twice.
           state.request.fallbackModels?.length
             ? { ...attemptOptions, apiKey, reasoning, maxRetries: 0 }
-            : thinkingOverride
+            : thinkingOverride || thinkingLevelMap
               ? { ...attemptOptions, reasoning }
               : attemptOptions,
         );
@@ -596,6 +600,8 @@ export function fallbackAwareModelStream(
                 ? acceptedReasoningEfforts(target.model, event.error.errorMessage)
                 : undefined;
             if (narrowedThinking) {
+              // Responses defaults to "none" unless the map explicitly suppresses it.
+              if (thinkingLevel === "off" && !narrowedThinking.off) narrowedThinking.off = null;
               state.thinkingLevelMaps ??= new Map();
               state.thinkingLevelMaps.set(connectionKey, narrowedThinking);
               // A refused effort is otherwise rounded up, back to the one that ran out of room.
