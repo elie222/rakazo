@@ -168,6 +168,11 @@ password recovery uses that address.
 Public signups remain closed. The first account has its own workspace and is a
 [server admin](#server-admin-setup), so it can open **Admin** without running the admin CLI. Anyone
 who can run the command above already has that access.
+If the server has no [deployment model](./self-host-models.md#deployment-model), onboarding then asks
+you to connect a model, which only your account uses. To give everyone a model, open
+`/admin/defaults` at the server's address first and
+[set the default](./self-host-models.md#default-for-everyone). When you return to the app, onboarding
+continues.
 Open setup in a browser, then use the same account to sign in on desktop or mobile.
 
 ## Installations without email
@@ -611,6 +616,9 @@ stays on the same domain. They are off when password sign-in is disabled for SSO
 deployments. On web, a browser offers them where it has a platform authenticator. The macOS
 desktop app uses the system passkey sheet, which only serves the domain the release is
 associated with (`app.rakazo.com`), so it hides passkeys for other servers.
+
+Adding a passkey and signing in with one both need a fingerprint, face or PIN check. A security
+key without a PIN is refused until you set one on it.
 
 Native apps can use a domain's passkeys only when the domain vouches for them and the app was
 built for that domain. The iOS app's associated domain comes from `EXPO_PUBLIC_API_URL` at build
