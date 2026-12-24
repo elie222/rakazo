@@ -399,7 +399,10 @@ it("signs in with an emailed code when the password is blank", async () => {
     data: { success: true },
     error: null,
   } as never);
-  vi.mocked(authClient.signIn.emailOtp).mockResolvedValue({ data: {}, error: null } as never);
+  vi.mocked(authClient.signIn.emailOtp).mockResolvedValue({
+    data: { user: { id: "user-1" } },
+    error: null,
+  } as never);
   await render();
   await enter(host.querySelector('input[name="email"]'), " person@example.com ");
   expect(host.querySelector('button[type="submit"]')!.textContent).toBe("Continue");
@@ -441,7 +444,7 @@ it("names a new account and keeps the email when going back from the code", asyn
       data: null,
       error: { code: "INVALID_OTP", message: "Invalid OTP", status: 400, statusText: "" },
     } as never)
-    .mockResolvedValueOnce({ data: {}, error: null } as never);
+    .mockResolvedValueOnce({ data: { user: { id: "user-1" } }, error: null } as never);
   await render("up");
   await enter(host.querySelector('input[name="name"]'), "Ada");
   await enter(host.querySelector('input[name="email"]'), "ada@example.com");
