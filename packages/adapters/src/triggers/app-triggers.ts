@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type {
   AdapterContext,
   AppTriggerProvider,
@@ -36,6 +36,7 @@ function isGreaterCursor(next: string, current: string | null): boolean {
 
 export class AppTriggerService {
   private readonly encryption: EncryptedSecretStore;
+  private readonly oauthStateKey: Buffer;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -47,6 +48,9 @@ export class AppTriggerService {
     },
   ) {
     this.encryption = new EncryptedSecretStore(options.encryptionKey);
+    this.oauthStateKey = createHmac("sha256", options.encryptionKey)
+      .update("rakazo:app-trigger-oauth-state:v1")
+      .digest();
   }
 
   private now(): number {
@@ -93,25 +97,71 @@ export class AppTriggerService {
     });
   }
 
+  private signOAuthState(payload: {
+    spaceId: string;
+    userId: string;
+    provider: string;
+    exp: number;
+  }): string {
+    const encoded = Buffer.from(
+      JSON.stringify({ ...payload, nonce: randomBytes(12).toString("base64url") }),
+      "utf8",
+    ).toString("base64url");
+    const sig = createHmac("sha256", this.oauthStateKey).update(encoded).digest("base64url");
+    return `${encoded}.${sig}`;
+  }
+
+  private verifyOAuthState(
+    state: string,
+  ): { spaceId: string; userId: string; provider: string; exp: number } | null {
+    const parts = state.split(".");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+    const [encoded, sig] = parts;
+    const expected = createHmac("sha256", this.oauthStateKey).update(encoded).digest("base64url");
+    const sigBuf = Buffer.from(sig, "utf8");
+    const expBuf = Buffer.from(expected, "utf8");
+    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as Record<
+        string,
+        unknown
+      >;
+      if (
+        typeof parsed.spaceId !== "string" ||
+        !parsed.spaceId ||
+        typeof parsed.userId !== "string" ||
+        !parsed.userId ||
+        typeof parsed.provider !== "string" ||
+        !parsed.provider ||
+        typeof parsed.exp !== "number" ||
+        parsed.exp < this.now()
+      ) {
+        return null;
+      }
+      return {
+        spaceId: parsed.spaceId,
+        userId: parsed.userId,
+        provider: parsed.provider,
+        exp: parsed.exp,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async beginOAuth(
     actor: { spaceId: string; userId: string },
-    input: { provider: string; redirectUri: string; sessionId?: string | null },
+    input: { provider: string; redirectUri: string },
   ): Promise<{ authorizationUrl: string; state: string }> {
     const provider = this.registry.get(input.provider);
     if (!provider?.buildOAuthUrl) {
       throw new ClientError("NOT_FOUND", `Trigger provider "${input.provider}" is not available.`);
     }
-    const state = randomBytes(24).toString("base64url");
-    const expiresAt = new Date(this.now() + OAUTH_STATE_TTL_MS);
-    await this.prisma.externalTriggerAuthorization.create({
-      data: {
-        id: state,
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        provider: input.provider,
-        sessionId: input.sessionId ?? null,
-        expiresAt,
-      },
+    const state = this.signOAuthState({
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      provider: input.provider,
+      exp: this.now() + OAUTH_STATE_TTL_MS,
     });
     return {
       authorizationUrl: provider.buildOAuthUrl({ state, redirectUri: input.redirectUri }),
@@ -126,32 +176,20 @@ export class AppTriggerService {
       state: string;
       code: string;
       redirectUri: string;
-      sessionId?: string | null;
     },
   ) {
     const provider = this.registry.get(input.provider);
     if (!provider?.exchangeOAuthCode) {
       throw new ClientError("NOT_FOUND", `Trigger provider "${input.provider}" is not available.`);
     }
-    const authRow = await this.prisma.externalTriggerAuthorization.findUnique({
-      where: { id: input.state },
-    });
+    const verified = this.verifyOAuthState(input.state);
     if (
-      !authRow ||
-      authRow.spaceId !== actor.spaceId ||
-      authRow.userId !== actor.userId ||
-      authRow.provider !== input.provider ||
-      authRow.expiresAt.getTime() < this.now() ||
-      (authRow.sessionId && input.sessionId && authRow.sessionId !== input.sessionId)
+      !verified ||
+      verified.spaceId !== actor.spaceId ||
+      verified.userId !== actor.userId ||
+      verified.provider !== input.provider
     ) {
       throw new ClientError("BAD_REQUEST", "Invalid or expired authorization state.");
-    }
-    // Consume one-time state before exchanging code to prevent replay.
-    const deleted = await this.prisma.externalTriggerAuthorization.deleteMany({
-      where: { id: input.state },
-    });
-    if (deleted.count === 0) {
-      throw new ClientError("BAD_REQUEST", "Authorization state already used.");
     }
     const exchanged = await provider.exchangeOAuthCode({
       code: input.code,
@@ -198,7 +236,7 @@ export class AppTriggerService {
 
   /**
    * Complete an OAuth callback initiated from a browser redirect where the chosen Space header is
-   * absent. Resolves the initiating Space from the saved state and verifies Space membership.
+   * absent. Resolves the initiating Space from the signed state and verifies Space membership.
    */
   async completeOAuthFromBrowser(
     userId: string,
@@ -209,28 +247,20 @@ export class AppTriggerService {
       redirectUri: string;
     },
   ) {
-    const authRow = await runAsSystem("app trigger browser oauth lookup", async () => {
-      const row = await this.prisma.externalTriggerAuthorization.findUnique({
-        where: { id: input.state },
-      });
-      if (
-        !row ||
-        row.userId !== userId ||
-        row.provider !== input.provider ||
-        row.expiresAt.getTime() < this.now()
-      ) {
-        throw new ClientError("BAD_REQUEST", "Invalid or expired authorization state.");
-      }
-      const membership = await this.prisma.spaceMember.findFirst({
-        where: { spaceId: row.spaceId, userId },
+    const verified = this.verifyOAuthState(input.state);
+    if (!verified || verified.userId !== userId || verified.provider !== input.provider) {
+      throw new ClientError("BAD_REQUEST", "Invalid or expired authorization state.");
+    }
+    const membership = await runAsSystem("app trigger browser oauth membership", () =>
+      this.prisma.spaceMember.findFirst({
+        where: { spaceId: verified.spaceId, userId },
         select: { id: true },
-      });
-      if (!membership) {
-        throw new ClientError("FORBIDDEN", "You no longer have access to this Space.");
-      }
-      return row;
-    });
-    const actor = { spaceId: authRow.spaceId, userId };
+      }),
+    );
+    if (!membership) {
+      throw new ClientError("FORBIDDEN", "You no longer have access to this Space.");
+    }
+    const actor = { spaceId: verified.spaceId, userId };
     return runAsTenant(actor, () => this.completeOAuth(actor, input));
   }
 

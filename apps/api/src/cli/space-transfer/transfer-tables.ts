@@ -286,9 +286,6 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     ],
   },
   external_triggers: bySpace,
-  external_trigger_authorizations: {
-    skip: "short-lived OAuth state rows expire on their own",
-  },
 
   // Left behind
   dev_sandboxes: {

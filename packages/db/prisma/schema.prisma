@@ -4407,16 +4407,3 @@ model ExternalTrigger {
   @@index([provider, app, event, externalId])
   @@map("external_triggers")
 }
-
-/// One-time OAuth state row for direct trigger provider account connections.
-model ExternalTriggerAuthorization {
-  id        String   @id
-  spaceId   String
-  userId    String
-  provider  String
-  sessionId String?
-  expiresAt DateTime
-
-  @@index([expiresAt])
-  @@map("external_trigger_authorizations")
-}

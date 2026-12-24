@@ -27,7 +27,7 @@ type AppTriggerWebhookDeps = Pick<WebhookDeps, "prisma" | "events" | "jobs"> & {
 };
 
 const OAuthCompleteBodySchema = z.object({
-  state: z.string().trim().min(1).max(256),
+  state: z.string().trim().min(1).max(512),
   code: z.string().trim().min(1).max(8192),
 });
 
@@ -189,7 +189,7 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
     c.header("Referrer-Policy", "no-referrer");
     const provider = c.req.param("provider")?.trim();
     const { state, code, error } = c.req.query();
-    if (!provider || !state || state.length > 256 || (code && code.length > 8192)) {
+    if (!provider || !state || state.length > 512 || (code && code.length > 8192)) {
       return c.text("Invalid trigger authorization.", 400);
     }
     if (error || !code) return c.redirect("/app?triggerError=denied", 303);

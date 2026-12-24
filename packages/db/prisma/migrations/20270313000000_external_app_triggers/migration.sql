@@ -44,23 +44,8 @@ CREATE INDEX "external_triggers_status_expiresAt_idx"
 CREATE INDEX "external_triggers_provider_app_event_externalId_idx"
     ON "external_triggers"("provider", "app", "event", "externalId");
 
-CREATE TABLE "external_trigger_authorizations" (
-    "id" TEXT NOT NULL,
-    "spaceId" TEXT NOT NULL REFERENCES "spaces"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-    "userId" TEXT NOT NULL REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-    "provider" TEXT NOT NULL,
-    "sessionId" TEXT,
-    "expiresAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "external_trigger_authorizations_pkey" PRIMARY KEY ("id")
-);
-
-CREATE INDEX "external_trigger_authorizations_expiresAt_idx"
-    ON "external_trigger_authorizations"("expiresAt");
-
 ALTER TABLE "external_trigger_accounts" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "external_triggers" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "external_trigger_authorizations" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "external_trigger_accounts_tenant" ON "external_trigger_accounts"
     USING ("spaceId" = current_setting('app.space_id', true) AND "userId" = current_setting('app.user_id', true));
@@ -70,9 +55,4 @@ CREATE POLICY "external_trigger_accounts_system" ON "external_trigger_accounts"
 CREATE POLICY "external_triggers_tenant" ON "external_triggers"
     USING ("spaceId" = current_setting('app.space_id', true) AND "userId" = current_setting('app.user_id', true));
 CREATE POLICY "external_triggers_system" ON "external_triggers"
-    USING ((SELECT app_rls_bypass()));
-
-CREATE POLICY "external_trigger_authorizations_tenant" ON "external_trigger_authorizations"
-    USING ("spaceId" = current_setting('app.space_id', true) AND "userId" = current_setting('app.user_id', true));
-CREATE POLICY "external_trigger_authorizations_system" ON "external_trigger_authorizations"
     USING ((SELECT app_rls_bypass()));

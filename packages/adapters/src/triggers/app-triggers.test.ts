@@ -266,8 +266,9 @@ describe("AppTriggerService", () => {
     expect(deleteMany).toHaveBeenCalledTimes(1);
   });
 
-  it("completes browser OAuth callbacks in the initiating Space after checking membership", async () => {
+  it("completes browser OAuth callbacks in the initiating Space using signed state", async () => {
     const provider = fakeProvider({
+      buildOAuthUrl: vi.fn(({ state }) => `https://accounts.example.test/auth?state=${state}`),
       exchangeOAuthCode: vi.fn(async () => ({
         externalAccountId: "alice@example.test",
         label: "alice@example.test",
@@ -283,17 +284,6 @@ describe("AppTriggerService", () => {
       label: "alice@example.test",
     }));
     const prisma = {
-      externalTriggerAuthorization: {
-        findUnique: vi.fn(async () => ({
-          id: "state-1",
-          spaceId: "space-other",
-          userId: "user-1",
-          provider: "gmail",
-          sessionId: null,
-          expiresAt: new Date(Date.now() + 60_000),
-        })),
-        deleteMany: vi.fn(async () => ({ count: 1 })),
-      },
       spaceMember: {
         findFirst: vi.fn(async () => ({ id: "member-1" })),
       },
@@ -305,9 +295,17 @@ describe("AppTriggerService", () => {
       apiOrigin: "https://api.example.test",
     });
 
+    const { state } = await service.beginOAuth(
+      { spaceId: "space-other", userId: "user-1" },
+      {
+        provider: "gmail",
+        redirectUri: "https://api.example.test/api/v1/triggers/gmail/oauth/callback",
+      },
+    );
+
     const result = await service.completeOAuthFromBrowser("user-1", {
       provider: "gmail",
-      state: "state-1",
+      state,
       code: "code-1",
       redirectUri: "https://api.example.test/api/v1/triggers/gmail/oauth/callback",
     });
@@ -321,5 +319,15 @@ describe("AppTriggerService", () => {
         create: expect.objectContaining({ spaceId: "space-other", userId: "user-1" }),
       }),
     );
+
+    // Tampered state is rejected
+    await expect(
+      service.completeOAuthFromBrowser("user-1", {
+        provider: "gmail",
+        state: `${state}x`,
+        code: "code-1",
+        redirectUri: "https://api.example.test/api/v1/triggers/gmail/oauth/callback",
+      }),
+    ).rejects.toThrow("Invalid or expired authorization state.");
   });
 });
