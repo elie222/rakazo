@@ -3,7 +3,13 @@ import type { LoginField, ProviderCatalogItem } from "@rakazo/contracts";
 /** A provider answer the client could not use. Its message never quotes the answer. */
 export class CredentialProviderError extends Error {
   constructor(
-    readonly reason: "refused" | "unavailable" | "invalid" | "not_allowed" | "too_many_items",
+    readonly reason:
+      | "refused"
+      | "unavailable"
+      | "invalid"
+      | "not_allowed"
+      | "too_large"
+      | "too_many_items",
   ) {
     super(`Credential provider ${reason}`);
     this.name = "CredentialProviderError";
