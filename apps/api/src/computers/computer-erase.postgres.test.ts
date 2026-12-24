@@ -2,7 +2,12 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createRouterClient } from "@orpc/server";
-import type { AdapterContext, PortableFile, RemoteDiskProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ObjectStorage,
+  PortableFile,
+  RemoteDiskProvider,
+} from "@rakazo/adapter-kit";
 import type { LocalAgentHomeStore as HomeStore } from "@rakazo/adapters";
 import {
   checkpointComputerWorkspace,
@@ -10,6 +15,7 @@ import {
   LocalAgentHomeStore,
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
+  PrismaRemoteDiskHomeRecords,
   RemoteDiskAgentHomeStore,
   toComputerRef,
 } from "@rakazo/adapters";
@@ -24,8 +30,6 @@ import {
   LocalKeyProvider,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { PrismaRemoteDiskHomeRecords } from "../../../../packages/adapters/src/storage/home-remote-disk.js";
-import { MemoryObjectStorage } from "../../../../packages/adapters/src/storage/object-storage.test-support.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 
@@ -69,7 +73,7 @@ describePostgres("erase computer (PostgreSQL)", () => {
       return { home, otherHost: home, pause: undefined };
     },
     object: () => {
-      const storage = new MemoryObjectStorage();
+      const storage = memoryBucket();
       const keys = ring();
       const host = () =>
         new ObjectAgentHomeStore(
@@ -215,6 +219,16 @@ describePostgres("erase computer (PostgreSQL)", () => {
         expectedComputerId: team.id,
       });
       expect(status.state).toBe("stopped");
+      // Payloads are encrypted at rest, so they are compared after the read.
+      const announced = await system.event.findMany({
+        where: { botId: { in: [bots.scout.id, bots.atlas.id] }, type: "computer.status" },
+      });
+      expect(
+        announced
+          .filter(({ payload }) => (payload as { status: string }).status === "suspended")
+          .map(({ botId }) => botId)
+          .sort(),
+      ).toEqual([bots.scout.id, bots.atlas.id].sort());
       expect(await row(team.id)).toMatchObject({
         providerRef: null,
         homeStorageId: null,
@@ -358,9 +372,12 @@ describePostgres("erase computer (PostgreSQL)", () => {
     await as(member).erase(own);
     expect((await row(own.expectedComputerId)).providerRef).toBeNull();
 
-    await system.computer.update({ where: { id: dedicated.id }, data: { kind: "desktop" } });
-    expect(await as(owner).status({ botId: bots.solo.id })).not.toHaveProperty("eraseBots");
-    await expect(as(owner).erase(solo)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // Neither machine can be replaced, so an erase would leave sign-ins behind.
+    for (const kind of ["desktop", "wuying"]) {
+      await system.computer.update({ where: { id: dedicated.id }, data: { kind } });
+      expect(await as(owner).status({ botId: bots.solo.id })).not.toHaveProperty("eraseBots");
+      await expect(as(owner).erase(solo)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
     expect(await system.computer.count({ where: { spaceId: id } })).toBe(3);
   });
 
@@ -440,6 +457,29 @@ function pauseOnce<T extends object, K extends keyof T & string>(target: T, meth
     return original(...args);
   };
   return { started: started.promise, release: () => released.resolve() };
+}
+
+function memoryBucket(): ObjectStorage {
+  const objects = new Map<string, Buffer>();
+  return {
+    put: async (key, body) => {
+      const parts: Uint8Array[] = [];
+      for await (const part of body) parts.push(part);
+      objects.set(key, Buffer.concat(parts));
+    },
+    async *get(key) {
+      const bytes = objects.get(key);
+      if (!bytes) throw new Error(`No object ${key}`);
+      yield bytes;
+    },
+    async *list(prefix) {
+      for (const [key, bytes] of objects)
+        if (key.startsWith(prefix)) yield { key, lastModified: new Date(), size: bytes.length };
+    },
+    delete: async (keys) => {
+      for (const key of keys) objects.delete(key);
+    },
+  };
 }
 
 function memoryDisk() {

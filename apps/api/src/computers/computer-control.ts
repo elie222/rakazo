@@ -264,8 +264,8 @@ async function erasableComputerBots(
 ): Promise<string[] | null> {
   const { computer } = bot;
   if (!computer) return null;
-  const { runsOnUserMachine, unavailable } = sandboxKindCapabilities(computer.kind);
-  if (runsOnUserMachine || unavailable) return null;
+  // Without a machine to replace, sign-ins and files outside the bot's folder would remain.
+  if (!sandboxKindCapabilities(computer.kind).inPlaceUpdate) return null;
   if (computer.scope === "team") {
     if (!(await isSpaceOwner(prisma, actor))) return null;
     const bots = await prisma.bot.findMany({

@@ -430,7 +430,10 @@ export * from "./storage/home.js";
 export type { HomeCacheOptions } from "./storage/home-cache-lock.js";
 export { exportLocalHome } from "./storage/home-object.js";
 export * from "./storage/home-object-store.js";
-export { RemoteDiskAgentHomeStore } from "./storage/home-remote-disk.js";
+export {
+  PrismaRemoteDiskHomeRecords,
+  RemoteDiskAgentHomeStore,
+} from "./storage/home-remote-disk.js";
 export * from "./storage/home-sweep.js";
 export { EMPTY_SAVED_HOME } from "./storage/home-versions.js";
 export { ObjectStorageUnavailableError } from "./storage/object-storage-common.js";

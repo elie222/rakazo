@@ -17,7 +17,7 @@ import {
   runsOnComputer,
   spaceTakesWork,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
 import { EMPTY_SAVED_HOME } from "../storage/home-versions.js";
 import {
@@ -31,6 +31,7 @@ import {
   failedReplacementState,
   needsOriginalDisk,
 } from "./computer-recovery.js";
+import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
 import {
@@ -412,6 +413,11 @@ export async function retireComputer(
     });
     phase = "stopped";
     await recordComputerRunEnd(deps.prisma, existing, "replaced");
+    if (mode === "erase")
+      await bestEffort(
+        "announce erased computer",
+        announceComputerStatus(deps, existing, "suspended"),
+      );
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
   } catch (error) {
     const failedState = failedReplacementState(previousState, phase, retained);

@@ -40,7 +40,7 @@ export function computerRecoveryMessage(update: ComputerUpdate) {
 /** What erasing a computer deletes, naming every bot that uses it. */
 export function eraseComputerWarning(bots: string[], locale: string) {
   const names = nameList(bots, locale);
-  return t`The files and website sign-ins of ${names} are permanently deleted. Chats stay.`;
+  return t`This permanently deletes everything on the computer used by ${names}, including website sign-ins and files left by bots that used it before. Chats stay.`;
 }
 
 export function tierComputerDescription(offer: NonNullable<BillingStatus["byokTiers"]>[number]) {

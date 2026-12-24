@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Alert } from "react-native";
 import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
+import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../../lib/computers/computer";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsRow } from "../settings/settings-group";
@@ -19,7 +20,7 @@ export function useComputerEraseRows(botId: string | undefined): ReactElement[] 
   const erase = useSave({
     target: spaceId ? { scope: "space", spaceId } : undefined,
     save: (input: { botId: string; expectedComputerId: string }, send) =>
-      send("computer/erase", input),
+      send("computer/erase", input, { timeoutMs: COMPUTER_LIFECYCLE_TIMEOUT_MS }),
     stale: ({ botId }) => [
       read.queryKey,
       rpcQuery("computer/homeVersions", { botId }, spaceId).queryKey,
