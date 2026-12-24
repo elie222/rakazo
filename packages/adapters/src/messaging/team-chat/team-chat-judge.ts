@@ -164,10 +164,12 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge, Ro
     const text = await this.ask(
       { ...bot, id: botId, spaceId, userId },
       "routine event check failed",
-      () => ({
-        prompt: renderRoutineEventCheckPrompt(input.description, input.event),
+      (ownerTimeZone) => ({
+        prompt: renderRoutineEventCheckPrompt(input.description, input.event, ownerTimeZone),
         instructions: ROUTINE_EVENT_CHECK_INSTRUCTIONS,
       }),
+      // A webhook's sender waits for this answer, so the model does not think first.
+      { signal: input.signal, thinkingLevel: "off" },
     );
     return parseModelJson(text ?? "", z.object({ fits: z.boolean() }))?.fits;
   }
@@ -180,6 +182,7 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge, Ro
       prompt: string;
       instructions: string;
     },
+    options: { signal?: AbortSignal; thinkingLevel?: "off" } = {},
   ): Promise<string | undefined> {
     const secretsToRedact: string[] = [];
     try {
@@ -226,7 +229,9 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge, Ro
           instructions,
           history: [],
           tools: [],
-          model: resolved.model,
+          model: options.thinkingLevel
+            ? { ...resolved.model, thinkingLevel: options.thinkingLevel }
+            : resolved.model,
         },
         {
           operationId: judgeId,
@@ -234,7 +239,7 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge, Ro
           spaceId: bot.spaceId,
           userId: bot.userId,
           botId: bot.id,
-          signal: AbortSignal.timeout(this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+          signal: options.signal ?? AbortSignal.timeout(this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
         },
       )) {
         if (event.type === "done" && event.text) text = event.text;

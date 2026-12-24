@@ -647,10 +647,99 @@ describe("inbound webhook HTTP route", () => {
       owner: { botId: "bot-1", spaceId: "ws-1", userId: "user-1" },
       description: "a customer complaint",
       event: expect.stringContaining("where is my order?"),
+      signal: expect.any(AbortSignal),
     });
     expect(unsure.started).toHaveBeenCalledOnce();
+    // The run hears that nobody judged its event, and what to judge it by.
+    expect(unsure.started.mock.calls[0]?.[0].prompt).toMatch(
+      /check of this event gave no answer.*"[^"]+": a customer complaint.*Inbound webhook payload:/s,
+    );
+    expect((await deliver(described, true)).started.mock.calls[0]?.[0].prompt).not.toContain(
+      "gave no answer",
+    );
     // This database cannot save the skip, so dropping the event would hide it from its owner.
     expect((await deliver(described, false)).started).toHaveBeenCalledOnce();
+  });
+
+  it("starts and answers for a plain routine while another's check is still running", async () => {
+    const described = {
+      ...WEBHOOK_ROUTINE,
+      id: "described",
+      name: "Complaints",
+      eventFilters: { webhook: { description: "a customer complaint" } },
+    };
+    const deps = createDeps({ routines: [WEBHOOK_ROUTINE, described] });
+    const answer = deferred<boolean>();
+    const fits = vi.fn(() => answer.promise);
+    const response = await mount({ ...deps, eventJudge: { fits } }).request(
+      "/api/v1/bots/bot-1/webhook",
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET}`, "idempotency-key": "delivery-1" },
+        body: "My order never came",
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(deps.sendUserMessage).toHaveBeenCalledOnce();
+    expect(deps.sendUserMessage.mock.calls[0]?.[0].prompt).not.toContain("Complaints");
+
+    await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+    answer.resolve(true);
+    await vi.waitFor(() => expect(deps.sendUserMessage).toHaveBeenCalledTimes(2));
+    const [plain, checked] = deps.sendUserMessage.mock.calls.map(([sent]) => sent);
+    expect(checked.prompt).toContain('Run routine "Complaints"');
+    expect(checked.prompt).not.toContain(`Run routine "${WEBHOOK_ROUTINE.name}"`);
+    // Its own key, so a resend can still start one when only the other started before.
+    expect(checked.clientNonce).not.toBe(plain.clientNonce);
+  });
+
+  it("answers the sender within 5 seconds when the check does not", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      expect(ms).toBeLessThan(5_000);
+      return AbortSignal.abort(new DOMException("Too slow", "TimeoutError"));
+    });
+    try {
+      const deps = createDeps({
+        routines: [
+          { ...WEBHOOK_ROUTINE, eventFilters: { webhook: { description: "a complaint" } } },
+        ],
+      });
+      const eventJudge = { fits: () => new Promise<boolean>(() => {}) };
+      const response = await mount({ ...deps, eventJudge }).request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET}` },
+        body: "ticket",
+      });
+      expect(response.status).toBe(200);
+      expect(deps.sendUserMessage).toHaveBeenCalledOnce();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it("checks the whole of a delivery, with a form's fields decoded", async () => {
+    const deps = createDeps({
+      routines: [{ ...WEBHOOK_ROUTINE, eventFilters: { webhook: { description: "a complaint" } } }],
+    });
+    const fits = vi.fn(async (_question: { event: string }) => true);
+    const body = new URLSearchParams([
+      ["Filler", "x".repeat(41_000)],
+      ["Media", "one"],
+      ["Media", "two"],
+      ["Body", "मेरा ऑर्डर नहीं आया"],
+    ]);
+    await mount({ ...deps, eventJudge: { fits } }).request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${SECRET}`,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: body.toString(),
+    });
+    expect(JSON.parse(fits.mock.calls[0]![0].event)).toMatchObject({
+      Media: ["one", "two"],
+      Body: "मेरा ऑर्डर नहीं आया",
+    });
   });
 
   it.each([

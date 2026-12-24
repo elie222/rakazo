@@ -119,6 +119,22 @@ function formBody(raw: string, contentType: string | undefined): URLSearchParams
     : undefined;
 }
 
+/** A delivery's fields as they mean, a form's decoded, for a check of what the event is. */
+export function readableWebhookPayload(
+  raw: string,
+  contentType: string | undefined,
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  const form = formBody(raw, contentType);
+  if (!form) return payload;
+  return Object.fromEntries(
+    [...new Set(form.keys())].map((key) => {
+      const values = form.getAll(key);
+      return [key, values.length > 1 ? values : values[0]];
+    }),
+  );
+}
+
 /**
  * A webhook delivery as a routine's condition reads it: its text as `webhookMatchText` gives it,
  * and its fields as dotted paths into the body or as form keys.
@@ -376,6 +392,8 @@ export async function deliverWebhookEvent(
       thinkingLevel: string | null;
     }>;
     source: InboundSource;
+    /** Said to the run between its routines and the event. */
+    note?: string;
     idempotencyKey?: string;
     /** Messaging wakes share the live chat thread; keep a separate webhook run. */
     allowParallelRun?: boolean;
@@ -398,6 +416,7 @@ export async function deliverWebhookEvent(
         ? [
             ...routines.map(inboundRoutineBlock),
             "",
+            ...(input.note ? [input.note, ""] : []),
             input.source === "github"
               ? "Inbound GitHub event metadata:"
               : input.source === "messaging"

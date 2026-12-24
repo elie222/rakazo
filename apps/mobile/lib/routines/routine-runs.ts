@@ -1,4 +1,9 @@
-import type { RoutineHistory, RoutineRun, RoutineRunCursor } from "@rakazo/contracts";
+import type {
+  RoutineHistory,
+  RoutineRun,
+  RoutineRunCursor,
+  RoutineSkippedEvents,
+} from "@rakazo/contracts";
 import { mergeRoutineRunPages, routineHistoryPage } from "@rakazo/core";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useFocusEffect, useIsFocused } from "expo-router";
@@ -30,12 +35,42 @@ export function useRoutineRuns(routineId: string) {
   useSpaceChanges("runs", refetch, useIsFocused() && Boolean(routineId));
   return {
     runs: query.data ? mergeRoutineRunPages(query.data.pages) : null,
-    skippedEvents: query.data?.pages[0]?.skippedEvents ?? [],
     failed: query.isError,
     hasOlder: query.hasNextPage,
     loadingOlder: query.isFetchingNextPage,
     loadOlder: () => void query.fetchNextPage(),
     retry: () => void refetch(),
+  };
+}
+
+/** The events a routine's description skipped, read as its runs are; none on an older server. */
+export function useSkippedEvents(routineId: string) {
+  const query = useInfiniteQuery(
+    {
+      queryKey: rpcQuery("routines/skippedEvents", { routineId }).queryKey,
+      queryFn: (context) =>
+        rpcQuery("routines/skippedEvents", {
+          routineId,
+          ...(context.pageParam ? { before: context.pageParam } : {}),
+        }).queryFn(context as never) as Promise<RoutineSkippedEvents>,
+      initialPageParam: null as RoutineRunCursor | null,
+      getNextPageParam: (page: RoutineSkippedEvents) => page.nextCursor,
+      enabled: false,
+    },
+    queryClient,
+  );
+  const { refetch } = query;
+  useFocusEffect(
+    useCallback(() => {
+      if (routineId) void refetch();
+    }, [routineId, refetch]),
+  );
+  useSpaceChanges("runs", refetch, useIsFocused() && Boolean(routineId));
+  return {
+    events: query.data?.pages.flatMap((page) => page.events) ?? [],
+    hasOlder: query.hasNextPage,
+    loadingOlder: query.isFetchingNextPage,
+    loadOlder: () => void query.fetchNextPage(),
   };
 }
 

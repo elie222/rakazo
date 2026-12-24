@@ -1,10 +1,15 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { AppTriggerService } from "@rakazo/adapters";
-import { routinesFittingEvent, storedRoutinesStartedBy } from "@rakazo/adapters";
+import {
+  routinesFittingEvent,
+  splitDescribedRoutines,
+  storedRoutinesStartedBy,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
 import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
@@ -17,6 +22,7 @@ import {
   inboundOwner,
   loadWebhookTarget,
   parseWebhookPayload,
+  readableWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
   webhookDeliveryResponse,
   webhookRoutineEvent,
@@ -122,28 +128,47 @@ export function mountWebhookHttpRoutes(
       "webhook",
       webhookRoutineEvent(raw, contentType, payload),
     );
-    const webhookRoutines = await routinesFittingEvent(
-      deps,
-      inboundOwner(target),
-      matched,
-      { source: "webhook", key: idempotencyKey, text: JSON.stringify(payload) },
-      INBOUND_ROUTINE_MAX,
-    );
-    if (webhookRoutines.length === 0) {
+    if (matched.length === 0) {
       return c.json({ ok: true, ignored: true });
     }
-    const eventPrompt = formatWebhookPrompt(payload);
+    const { plain, described } = splitDescribedRoutines(matched, "webhook");
+    const delivery = {
+      prompt: formatWebhookPrompt(payload),
+      source: "webhook" as const,
+      ownerChat: true,
+    };
+    const startFitting = async () => {
+      const fitting = await routinesFittingEvent(
+        deps,
+        inboundOwner(target),
+        described,
+        {
+          source: "webhook",
+          key: idempotencyKey,
+          payload: readableWebhookPayload(raw, contentType, payload),
+        },
+        INBOUND_ROUTINE_MAX,
+      );
+      return fitting.routines.length
+        ? deliverWebhookEvent(deps, target, { ...delivery, ...fitting })
+        : { ok: true as const, ignored: true as const };
+    };
+    if (!plain.length) return webhookDeliveryResponse(c, startFitting());
 
-    return webhookDeliveryResponse(
+    const response = await webhookDeliveryResponse(
       c,
       deliverWebhookEvent(deps, target, {
-        prompt: eventPrompt,
-        routines: webhookRoutines,
-        source: "webhook",
+        ...delivery,
+        routines: plain.slice(0, INBOUND_ROUTINE_MAX),
         idempotencyKey,
-        ownerChat: true,
       }),
     );
+    // Routines without a description already started: a sender kept waiting for the others' check
+    // could send the event again and start them twice.
+    if (response.ok && described.length) {
+      void bestEffort("start described routines", startFitting());
+    }
+    return response;
   });
 
   mountGithubWebhookRoute(app, deps, secretCache);

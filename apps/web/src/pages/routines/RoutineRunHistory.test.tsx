@@ -467,17 +467,3 @@ it("cannot cancel a run update by loading older runs during the refresh", async 
     await view.close();
   }
 });
-
-it("shows events that started nothing, on a routine that has never run", async () => {
-  routines.history.mockResolvedValue({
-    ...page([]),
-    skippedEvents: [{ id: "event-1", text: "Lunch on Friday?", at: "2026-01-02T12:00:00Z" }],
-  });
-  const view = await mounted();
-  try {
-    await view.settled(() => expect(view.container.textContent).toContain("Lunch on Friday?"));
-    expect(view.container.querySelector('[data-testid="routine-run-history"]')).toBeNull();
-  } finally {
-    await view.close();
-  }
-});

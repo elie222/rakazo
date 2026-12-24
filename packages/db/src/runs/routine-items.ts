@@ -1,6 +1,6 @@
 import { createHmac, hkdfSync } from "node:crypto";
-import type { MessageBlock } from "@rakazo/contracts";
-import { ROUTINE_SKIPPED_EVENTS_MAX } from "@rakazo/contracts";
+import type { MessageBlock, RoutineRunCursor, RoutineSkippedEvents } from "@rakazo/contracts";
+import { ROUTINE_HISTORY_PAGE_SIZE } from "@rakazo/contracts";
 import { sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { runAsSystem } from "../database/row-security.js";
@@ -21,6 +21,9 @@ export type RoutineItemScope = {
   spaceId: string;
   botId: string;
 };
+
+/** Keeps skipped events apart from remembered items, whose id is only a digest. */
+const SKIPPED_EVENT_ID_PREFIX = "event:";
 
 const cutoff = (now: Date) => new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 const itemId = (indexKey: Uint8Array, routineId: string, key: string) =>
@@ -58,7 +61,7 @@ export async function readRoutineItems(
       spaceId: scope.spaceId,
       userId: scope.userId,
       routine: routineWhere(scope),
-      unmatchedEvent: false,
+      NOT: { id: { startsWith: SKIPPED_EVENT_ID_PREFIX } },
       decidedAt: { gt: cutoff(now) },
       ...(keys && indexKey
         ? { id: { in: keys.map((key) => itemId(indexKey, scope.routineId, key)) } }
@@ -77,9 +80,10 @@ export async function readRoutineItems(
 
 type SkippedEventScope = Omit<RoutineItemScope, "botId">;
 
-const SKIPPED_EVENT_TEXT_MAX = 200;
+/** Long enough to reach the message behind an event's ids and metadata. */
+const SKIPPED_EVENT_TEXT_MAX = 4_000;
 const skippedEventId = (indexKey: Uint8Array, routineId: string, key: string) =>
-  itemId(indexKey, routineId, `event\0${key}`);
+  `${SKIPPED_EVENT_ID_PREFIX}${itemId(indexKey, routineId, key)}`;
 
 /** Whether the routine already skipped this event. */
 export async function skippedEventBefore(
@@ -106,38 +110,57 @@ export async function recordSkippedEvent(
 ) {
   const indexKey = await routineItemIndexKey(db, spaceId, true);
   if (!indexKey) throw new Error("Routine item index key is unavailable");
+  const text = event.text.trim();
   await db.routineItem.createMany({
     data: {
       id: skippedEventId(indexKey, routineId, event.key),
       routineId,
       spaceId,
       userId,
-      itemKey: sliceWellFormed(event.text.replace(/\s+/g, " ").trim(), SKIPPED_EVENT_TEXT_MAX),
+      itemKey:
+        text.length > SKIPPED_EVENT_TEXT_MAX
+          ? `${sliceWellFormed(text, SKIPPED_EVENT_TEXT_MAX)}…`
+          : text,
       decision: "skipped",
-      unmatchedEvent: true,
       decidedAt: now,
     },
     skipDuplicates: true,
   });
 }
 
-/** The latest events the routine skipped, for its owner. */
+/** A page of the events the routine skipped, newest first, for its owner. */
 export async function listSkippedEvents(
   db: PrismaClient,
   { routineId, spaceId, userId }: SkippedEventScope,
   now: Date,
-) {
+  before?: RoutineRunCursor,
+): Promise<RoutineSkippedEvents> {
+  const at = before && new Date(before.createdAt);
   const rows = await db.routineItem.findMany({
-    where: { routineId, spaceId, userId, unmatchedEvent: true, decidedAt: { gt: cutoff(now) } },
+    where: {
+      routineId,
+      spaceId,
+      userId,
+      id: { startsWith: SKIPPED_EVENT_ID_PREFIX },
+      decidedAt: { gt: cutoff(now) },
+      ...(before
+        ? { OR: [{ decidedAt: { lt: at } }, { decidedAt: at, id: { gt: before.id } }] }
+        : {}),
+    },
     orderBy: [{ decidedAt: "desc" }, { id: "asc" }],
-    take: ROUTINE_SKIPPED_EVENTS_MAX,
+    take: ROUTINE_HISTORY_PAGE_SIZE + 1,
     select: { id: true, itemKey: true, decidedAt: true },
   });
-  return rows.map(({ id, itemKey, decidedAt }) => ({
+  const events = rows.slice(0, ROUTINE_HISTORY_PAGE_SIZE).map(({ id, itemKey, decidedAt }) => ({
     id,
     text: itemKey,
     at: decidedAt.toISOString(),
   }));
+  const last = events.at(-1);
+  return {
+    events,
+    nextCursor: rows.length > events.length && last ? { id: last.id, createdAt: last.at } : null,
+  };
 }
 
 type PreparedRoutineItems = { indexKey: Uint8Array; notes: readonly RoutineItemNote[] };

@@ -17,7 +17,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, X } from "lucide-react";
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { useIdentityConfirmation } from "../../components/account/ConfirmIdentityDialog";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -32,6 +32,7 @@ import {
 import { PanelHeader } from "../shell/panel-header";
 import { RoutineRunHistory } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
+import { RoutineSkippedEvents } from "./RoutineSkippedEvents";
 import { RoutineOwnerNote } from "./routine-editor/access-note";
 import { AddTriggerMenu } from "./routine-editor/add-trigger-menu";
 import {
@@ -520,7 +521,12 @@ export function RoutineEditor({
         </p>
       ) : null}
 
-      {editing ? <RoutineRunHistory key={editing.id} routineId={editing.id} /> : null}
+      {editing ? (
+        <Fragment key={editing.id}>
+          <RoutineSkippedEvents routineId={editing.id} />
+          <RoutineRunHistory routineId={editing.id} />
+        </Fragment>
+      ) : null}
       {identityDialog}
       <ConfirmDialog
         open={leaving !== null}

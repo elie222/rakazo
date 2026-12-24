@@ -2188,8 +2188,6 @@ model RoutineItem {
   userId    String
   itemKey   String
   decision  RoutineItemDecision
-  /// An event that did not fit the routine's description; `itemKey` is the start of its text.
-  unmatchedEvent Boolean @default(false)
   decidedAt DateTime
 
   @@index([routineId, decidedAt(sort: Desc), id])

@@ -323,16 +323,13 @@ export function routinesRoutes(ctx: RouterContext) {
           routines: views.filter((routine) => routine.botId === bot.id),
         }));
       }),
-      history: authed.routines.history.handler(async ({ context, input }) => {
-        const { actor } = context;
-        const { routineId, before, limit } = input;
-        const history = await listRoutineRuns(deps.prisma, actor, routineId, before, limit);
-        if (before) return history;
-        const scope = { routineId, spaceId: actor.spaceId, userId: actor.userId };
-        return {
-          ...history,
-          skippedEvents: await listSkippedEvents(deps.prisma, scope, new Date()),
-        };
+      history: authed.routines.history.handler(async ({ context, input }) =>
+        listRoutineRuns(deps.prisma, context.actor, input.routineId, input.before, input.limit),
+      ),
+      skippedEvents: authed.routines.skippedEvents.handler(async ({ context, input }) => {
+        const { spaceId, userId } = context.actor;
+        const scope = { routineId: input.routineId, spaceId, userId };
+        return listSkippedEvents(deps.prisma, scope, new Date(), input.before);
       }),
       list: authed.routines.list.handler(async ({ context, input }) => {
         const { actor } = context;
