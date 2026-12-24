@@ -1,5 +1,5 @@
 import { ph } from "@lingui/core/macro";
-import { useProviderLoginDraft } from "@rakazo/chat-ui/settings";
+import { useProviderGrant, useProviderLoginDraft } from "@rakazo/chat-ui/settings";
 /**
  * The sheets of Settings → Vault's credential providers. They load only once one opens, so a
  * deployment without a provider never loads them.
@@ -7,7 +7,12 @@ import { useProviderLoginDraft } from "@rakazo/chat-ui/settings";
 
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
-import type { CredentialProviderConnection, ProviderLogin } from "@rakazo/contracts";
+import type {
+  CredentialProviderConnection,
+  ProviderGrant,
+  ProviderLogin,
+  ProviderSharing,
+} from "@rakazo/contracts";
 import { isIdentityConfirmationRequired, neverAnswered } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -18,6 +23,7 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { accountRpcQuery, targetRpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { syncedText } from "../../lib/vault/credential-providers";
@@ -79,8 +85,13 @@ export function ConnectionSheet({
 
   const action = useSave({
     target: ACCOUNT_SETTINGS,
-    save: async (kind: "pair" | "refresh" | "disconnect", send) => {
-      if (kind === "refresh") await send("credentialProviders/sync", { connectionId });
+    save: async (kind: "pair" | "refresh" | "disconnect" | ProviderGrant, send) => {
+      if (typeof kind === "object")
+        await withIdentityConfirmation(() =>
+          send("credentialProviders/sync", { connectionId, grant: kind }, { timeoutMs: 60_000 }),
+        );
+      if (kind === "refresh")
+        await send("credentialProviders/sync", { connectionId }, { timeoutMs: 60_000 });
       if (kind === "disconnect") await send("credentialProviders/disconnect", { connectionId });
       if (kind !== "pair") return null;
       const { pairing } = await withIdentityConfirmation(() =>
@@ -128,7 +139,9 @@ export function ConnectionSheet({
       contentContainerStyle={styles.content}
       leading={<NativeActionButton label={t`Done`} onPress={onClose} prominence="plain" />}
       trailing={
-        connection.allowed && connection.paired ? (
+        connection.allowed &&
+        connection.paired &&
+        !(connection.sharing && "selected" in connection.sharing) ? (
           // Pairing again is rare, so it waits in a menu once the provider is paired.
           <MenuView
             colorScheme={colorScheme}
@@ -176,6 +189,13 @@ export function ConnectionSheet({
           )}
         </SettingsGroup>
       ) : null}
+      {connection.allowed && connection.paired && connection.sharing ? (
+        <SharedCollection
+          sharing={connection.sharing}
+          busy={busy}
+          onShare={(grant) => action.run(grant)}
+        />
+      ) : null}
       <SettingsGroup>
         <SettingsRow
           key="disconnect"
@@ -188,6 +208,106 @@ export function ConnectionSheet({
       </SettingsGroup>
       {identityDialog}
     </FormModalSheet>
+  );
+}
+
+function SharedCollection({
+  sharing,
+  busy,
+  onShare,
+}: {
+  sharing: ProviderSharing;
+  busy: boolean;
+  onShare: (grant: ProviderGrant) => void;
+}) {
+  const { t } = useLingui();
+  const roster = useScreenQuery(accountRpcQuery("vault/bots"));
+  const { collectionId, setPicked, access, setAccess, bots, grant, names } = useProviderGrant(
+    sharing,
+    roster.data,
+  );
+  if ("selected" in sharing)
+    return (
+      <SettingsGroup>
+        <SettingsRow
+          title={sharing.selected.name}
+          detail={sharing.bots === "any" ? t`All bots` : names || t`Chosen bots`}
+        />
+      </SettingsGroup>
+    );
+  if (!sharing.choices.length)
+    return (
+      <SettingsGroup>
+        <SettingsRow title={t`No collections available`} />
+      </SettingsGroup>
+    );
+  return (
+    <SettingsGroup>
+      <MenuPicker
+        label={t`Collection`}
+        placeholder={t`Choose a collection`}
+        value={collectionId ?? ""}
+        choices={sharing.choices.map(({ id, name }) => ({ key: id, label: name }))}
+        disabled={busy}
+        onChange={setPicked}
+      />
+      {bots.length ? (
+        <SettingsRow
+          title={t`All bots`}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: access.allBots }}
+          disabled={busy}
+          onPress={() => setAccess({ ...access, allBots: !access.allBots })}
+          trailing={
+            access.allBots ? <NativeSymbol ios="checkmark" android="checkmark" size={16} /> : null
+          }
+        />
+      ) : (
+        <SettingsRow
+          title={
+            roster.isPending
+              ? t`Loading…`
+              : roster.error
+                ? errorText(roster.error)
+                : t`No bots available`
+          }
+        />
+      )}
+      {!access.allBots
+        ? bots.map((bot) => {
+            const checked = access.botIds.includes(bot.id);
+            return (
+              <SettingsRow
+                key={bot.id}
+                title={bot.name}
+                detail={bot.spaceName}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked }}
+                disabled={busy}
+                onPress={() =>
+                  setAccess({
+                    allBots: false,
+                    botIds: checked
+                      ? access.botIds.filter((id) => id !== bot.id)
+                      : [...access.botIds, bot.id],
+                  })
+                }
+                trailing={
+                  checked ? <NativeSymbol ios="checkmark" android="checkmark" size={16} /> : null
+                }
+              />
+            );
+          })
+        : null}
+      <SettingsRow
+        accessibilityRole="button"
+        title={t`Share logins`}
+        tinted
+        disabled={busy || !grant}
+        dimmed={busy || !grant}
+        onPress={() => grant && onShare(grant)}
+      />
+    </SettingsGroup>
   );
 }
 
@@ -448,7 +568,8 @@ export function NewProviderLoginSheet({
   });
   const refreshing = useSave({
     target,
-    save: (connectionId: string, send) => send("credentialProviders/sync", { connectionId }),
+    save: (connectionId: string, send) =>
+      send("credentialProviders/sync", { connectionId }, { timeoutMs: 60_000 }),
     stale: [statusKey()],
   });
   const busy = creating.pending || refreshing.pending;

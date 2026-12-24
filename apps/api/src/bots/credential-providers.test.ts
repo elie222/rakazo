@@ -48,7 +48,12 @@ function setup(options: { confirmed?: boolean; origins?: string } = {}) {
   prisma.spaceMember = {
     ...(prisma.spaceMember as object),
     findMany: vi.fn(async () => [
-      { userId: "user_a", member: { user: { name: "Dana", email: "user@example.test" } } },
+      {
+        userId: "user_a",
+        spaceId: actor.spaceId,
+        space: { name: "Work" },
+        member: { user: { name: "Dana", email: "user@example.test" } },
+      },
     ]),
   };
   prisma.bot = {
@@ -148,6 +153,62 @@ describe("credential provider settings", () => {
     expect(
       await loadConnection({ prisma: db.prisma, secretStore: secrets }, "user_a", created.id),
     ).toBeUndefined();
+  });
+
+  it("requires confirmation and a listed collection, then verifies the gateway granted exactly that scope", async () => {
+    const origin = "http://127.0.0.1:8080";
+    const { client, db, secrets, confirmation } = setup({
+      confirmed: true,
+      origins: `${origin}@user_a`,
+    });
+    const store = { prisma: db.prisma, secretStore: secrets };
+    const rpc = client.credentialProviders;
+    const { id: connectionId } = await rpc.connect({ label: "Home", origin });
+    await rpc.createPairing({ connectionId });
+    const stored = (await loadConnection(store, actor.userId, connectionId))!;
+    const choice = { id: "work", name: "Work" };
+    const advertised = {
+      sharing: { choices: [choice] } as unknown,
+      fields: [],
+      key: Buffer.from(stored.key!, "base64url"),
+      connectionId,
+      userId: actor.userId,
+    };
+    const provider = await fakeCredentialProvider(advertised);
+    closers.push(provider.close);
+    await saveConnection(store, actor, { ...stored, origin: provider.origin });
+    vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${provider.origin}@user_a`);
+    expect((await rpc.sync({ connectionId })).sharing).toEqual(advertised.sharing);
+    const grant = { collectionId: choice.id, bots: ["bot-1"] };
+    confirmation.confirmed = false;
+    await expect(rpc.sync({ connectionId, grant })).rejects.toMatchObject({
+      code: IDENTITY_CONFIRMATION_REQUIRED,
+    });
+    confirmation.confirmed = true;
+    await expect(
+      rpc.sync({ connectionId, grant: { ...grant, collectionId: "private" } }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      rpc.sync({ connectionId, grant: { ...grant, bots: ["bot-other-space"] } }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(provider.control.requests).toBe(1);
+    advertised.sharing = { selected: choice, bots: "any" };
+    await expect(rpc.sync({ connectionId, grant })).rejects.toMatchObject({
+      code: "UNPROCESSABLE_CONTENT",
+    });
+    // A refresh cannot silently accept a broader grant than the user requested.
+    await expect(rpc.sync({ connectionId })).rejects.toMatchObject({
+      code: "PROVIDER_UNREACHABLE",
+    });
+    expect((await rpc.status()).connections[0]?.sharing).toEqual({ choices: [choice] });
+    advertised.sharing = { selected: choice, bots: grant.bots };
+    expect((await rpc.sync({ connectionId, grant })).sharing).toEqual(advertised.sharing);
+    const requests = provider.control.requests;
+    expect((await rpc.sync({ connectionId, grant })).sharing).toEqual(advertised.sharing);
+    expect(provider.control.requests).toBe(requests);
+    await expect(
+      rpc.sync({ connectionId, grant: { ...grant, bots: "any" } }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
   it("reads the provider's items and saves a login from one of its sites", async () => {

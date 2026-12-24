@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import type { SettingsScope } from "../settings-scope.js";
 import { settingsScopeInput } from "../settings-scope.js";
 
 /**
@@ -93,6 +94,24 @@ export function itemHttpsSites(urls: readonly string[]): string[] {
   return [...new Set(sites)];
 }
 
+/** Before sharing, the provider lists only collection names. A grant is read-only. */
+const Collection = z.object({ id: ProviderItemId, name: z.string().trim().min(1).max(200) });
+const CollectionBots = z.union([
+  z.literal("any"),
+  z
+    .array(ProviderItemId)
+    .min(1)
+    .max(100)
+    .transform((ids) => [...new Set(ids)].sort()),
+]);
+export const ProviderSharing = z.union([
+  z.object({ choices: z.array(Collection).max(500) }).strict(),
+  z.object({ selected: Collection, bots: CollectionBots }).strict(),
+]);
+export type ProviderSharing = z.infer<typeof ProviderSharing>;
+const ProviderGrant = z.object({ collectionId: ProviderItemId, bots: CollectionBots }).strict();
+export type ProviderGrant = z.infer<typeof ProviderGrant>;
+
 export const CredentialProviderConnection = z.object({
   id: ProviderConnectionId,
   label: z.string(),
@@ -103,9 +122,21 @@ export const CredentialProviderConnection = z.object({
   allowed: z.boolean(),
   createdAt: z.string(),
   syncedAt: z.string().nullable(),
+  sharing: ProviderSharing.optional(),
   items: z.array(ProviderCatalogItem),
 });
 export type CredentialProviderConnection = z.infer<typeof CredentialProviderConnection>;
+
+/** Shared collections belong to the account vault, and offer logins only after a grant. */
+export function providerLoginSources(
+  connections: CredentialProviderConnection[],
+  scope: SettingsScope,
+) {
+  return connections.filter(
+    ({ allowed, paired, sharing }) =>
+      allowed && paired && (!sharing || (scope === "account" && "selected" in sharing)),
+  );
+}
 
 /** Whether a sync failed because a paired provider that was never read did not answer. */
 export function neverAnswered(
@@ -176,7 +207,9 @@ export const credentialProvidersContract = {
   /** Makes a new key; the string is returned once, for the provider's pair command. */
   createPairing: oc.input(connectionInput).output(z.object({ pairing: z.string() })),
   /** Reads the provider's items again. */
-  sync: oc.input(connectionInput).output(CredentialProviderConnection),
+  sync: oc
+    .input(connectionInput.extend({ grant: ProviderGrant.optional() }))
+    .output(CredentialProviderConnection),
   /** Forgets the connection and its items; its logins stop filling. */
   disconnect: oc.input(connectionInput).output(ok),
   logins: oc.input(settingsScopeInput.optional()).output(z.array(ProviderLogin)),

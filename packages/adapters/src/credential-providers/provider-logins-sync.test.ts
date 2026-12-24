@@ -3,7 +3,13 @@ import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contra
 import { encodeExternalLoginReference, encodeLoginSecret } from "@rakazo/contracts";
 import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { listVaultItems, storeBotSecret } from "../secrets/bot-secrets.js";
+import {
+  findSiteLogins,
+  forgetBotSecret,
+  listBotSecrets,
+  listVaultItems,
+  storeBotSecret,
+} from "../secrets/bot-secrets.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 import {
   catalogKind,
@@ -142,6 +148,45 @@ async function relist(
 }
 
 describe("provider logins mirrored from the provider's items", () => {
+  it("keeps a collection out of separate vaults and hidden from other bots, even in a new Space", async () => {
+    const { db, deps, saveProviderLogin } = setup();
+    const id = await listed(deps, []);
+    // A login kept across pairing may already refer to the same item, with unchanged fields.
+    const reference: ExternalLoginReference = { v: 1, connection: id, item: OTHER, fields };
+    await saveProviderLogin("mine", reference, "Mine");
+    const find = deps.prisma.vaultCredential.findMany as unknown as Mock;
+    const read = find.getMockImplementation()!;
+    find.mockImplementationOnce(async (args) => {
+      const rows = await read(args);
+      await saveProviderLogin("mine", reference, "Renamed during sync");
+      return rows;
+    });
+    const allowed = { ...scope, botId: "bot-1" };
+    const other = { ...scope, botId: "bot-2", spaceId: "new-space" };
+    await saveCatalog(
+      deps,
+      scope,
+      (await loadConnection(deps, scope.userId, id))!,
+      [item(ITEM, "Bank", [SITE]), item(OTHER, "Other", [SITE])],
+      lease,
+      false,
+      { selected: { id: "work", name: "Work" }, bots: [allowed.botId] },
+    );
+    await mirrorProviderLogins(deps, scope);
+    expect(await listVaultItems(deps.prisma, deps.secretStore, scope)).toMatchObject([
+      { name: "bank", allBots: false, botIds: [allowed.botId] },
+      { name: "mine", title: "Renamed during sync", allBots: false, botIds: [allowed.botId] },
+    ]);
+    expect(await listBotSecrets(deps.prisma, deps.secretStore, other)).toEqual([]);
+    expect(await findSiteLogins(deps.prisma, other, SITE)).toEqual([]);
+    expect(await forgetBotSecret(deps.prisma, other, "bank")).toEqual({ removed: false });
+    expect(await forgetBotSecret(deps.prisma, other, "mine")).toEqual({ removed: false });
+    expect(await findSiteLogins(deps.prisma, allowed, SITE)).toHaveLength(2);
+    db.useOwnVault(scope.spaceId);
+    await mirrorProviderLogins(deps, scope);
+    expect(await listVaultItems(deps.prisma, deps.secretStore, scope)).toEqual([]);
+  });
+
   it("are made for each item with an HTTPS site, and never take an item's name", async () => {
     const { deps, logins } = setup();
     await storeBotSecret({

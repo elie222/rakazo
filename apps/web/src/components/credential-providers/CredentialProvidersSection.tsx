@@ -1,7 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useProviderGrant } from "@rakazo/chat-ui/settings";
 import type {
   CredentialProviderConnection,
   CredentialProvidersStatus,
+  ProviderGrant,
+  ProviderSharing,
   SettingsScope,
 } from "@rakazo/contracts";
 import {
@@ -21,14 +24,16 @@ import {
   OptionSelect,
   SectionHeading,
 } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, MoreHorizontal, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
-import { useSave } from "../../lib/query/query";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { AgentAccessControl } from "../integrations/agent-access";
 import { useCredentialProviders, useProviderCache } from "./queries";
 
 /**
@@ -43,12 +48,14 @@ export function CredentialProvidersSection({ scope }: { scope: SettingsScope }) 
 }
 
 type Action =
+  | { kind: "share"; connection: CredentialProviderConnection; grant: ProviderGrant }
   | { kind: "connect"; label: string; origin: string }
   | { kind: "pair" | "refresh" | "disconnect"; connection: CredentialProviderConnection };
 
 function Providers({ status }: { status: CredentialProvidersStatus }) {
   const { t } = useLingui();
   const cache = useProviderCache();
+  const queries = useSpaceQueries();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const [adding, setAdding] = useState(false);
   // Shown once, never cached or stored; it goes when the section does.
@@ -65,6 +72,12 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
         return { connection: await credentialProviders.connect({ label, origin }) };
       }
       const connectionId = input.connection.id;
+      if (input.kind === "share")
+        return {
+          connection: await withIdentityConfirmation(() =>
+            credentialProviders.sync({ connectionId, grant: input.grant }),
+          ),
+        };
       if (input.kind === "refresh")
         return { connection: await credentialProviders.sync({ connectionId }) };
       if (input.kind === "disconnect") {
@@ -76,7 +89,12 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
       );
       return { pairing: created.pairing };
     },
-    stale: (input) => (input.kind === "pair" || input.kind === "disconnect" ? [cache.root] : []),
+    stale: (input) =>
+      input.kind === "share"
+        ? [cache.root, queries.vault.list.key()]
+        : input.kind === "pair" || input.kind === "disconnect"
+          ? [cache.root]
+          : [],
     onSaved: async (saved, input) => {
       if (saved.connection) await cache.connection(saved.connection);
       if (input.kind === "connect") setAdding(false);
@@ -140,6 +158,7 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
           onPair={() => action.run({ kind: "pair", connection })}
           onPairingDone={() => setPairing(null)}
           onRefresh={() => action.run({ kind: "refresh", connection })}
+          onShare={(grant) => action.run({ kind: "share", connection, grant })}
           onDisconnect={() => {
             action.reset();
             setDisconnecting(connection);
@@ -241,6 +260,7 @@ function ConnectionCard({
   onPair,
   onPairingDone,
   onRefresh,
+  onShare,
   onDisconnect,
 }: {
   connection: CredentialProviderConnection;
@@ -249,6 +269,7 @@ function ConnectionCard({
   onPair: () => void;
   onPairingDone: () => void;
   onRefresh: () => void;
+  onShare: (grant: ProviderGrant) => void;
   onDisconnect: () => void;
 }) {
   const { t } = useLingui();
@@ -312,7 +333,9 @@ function ConnectionCard({
             <MoreHorizontal />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-auto min-w-44">
-            {connection.allowed && connection.paired ? (
+            {connection.allowed &&
+            connection.paired &&
+            !(connection.sharing && "selected" in connection.sharing) ? (
               <DropdownMenuItem data-testid="credential-provider-pair-again" onClick={onPair}>
                 <Trans>Pair</Trans>
               </DropdownMenuItem>
@@ -327,7 +350,79 @@ function ConnectionCard({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {connection.allowed && connection.paired && connection.sharing && !pairing ? (
+        <SharedCollection sharing={connection.sharing} busy={busy} onShare={onShare} />
+      ) : null}
       {pairing ? <PairingString key={pairing} text={pairing} onDone={onPairingDone} /> : null}
+    </div>
+  );
+}
+
+function SharedCollection({
+  sharing,
+  busy,
+  onShare,
+}: {
+  sharing: ProviderSharing;
+  busy: boolean;
+  onShare: (grant: ProviderGrant) => void;
+}) {
+  const { t } = useLingui();
+  const roster = useQuery(useSpaceQueries().vault.bots.queryOptions());
+  const { collectionId, setPicked, access, setAccess, bots, grant, names } = useProviderGrant(
+    sharing,
+    roster.data,
+  );
+  return (
+    <div className="flex flex-col gap-2 border-t border-border px-3.5 py-2.5 text-body-sm">
+      {"selected" in sharing ? (
+        <p className="break-words">
+          {sharing.selected.name}
+          <span className="block text-muted-foreground">
+            {sharing.bots === "any" ? t`All bots` : names || t`Chosen bots`}
+          </span>
+        </p>
+      ) : !sharing.choices.length ? (
+        <Trans>No collections available</Trans>
+      ) : (
+        <>
+          <OptionSelect
+            aria-label={t`Collection`}
+            placeholder={t`Choose a collection`}
+            value={collectionId ?? null}
+            options={sharing.choices.map(({ id, name }) => ({ value: id, label: name }))}
+            disabled={busy}
+            onValueChange={setPicked}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {bots.length ? (
+              <AgentAccessControl
+                withOneBot
+                bots={bots}
+                access={access}
+                onChange={setAccess}
+                disabled={busy}
+              />
+            ) : (
+              <span className="text-muted-foreground">
+                {roster.isPending
+                  ? t`Loading…`
+                  : roster.error
+                    ? errorText(roster.error)
+                    : t`No bots available`}
+              </span>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy || !grant}
+              onClick={() => grant && onShare(grant)}
+            >
+              <Trans>Share logins</Trans>
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

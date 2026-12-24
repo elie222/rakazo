@@ -1,7 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ProviderCatalogItem } from "@rakazo/contracts";
-import { ProviderCatalogItem as CatalogItemSchema, ProviderConnectionId } from "@rakazo/contracts";
+import {
+  ProviderCatalogItem as CatalogItemSchema,
+  ProviderConnectionId,
+  ProviderSharing,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld } from "@rakazo/db";
@@ -47,6 +51,7 @@ const StoredCatalog = z.object({
   /** When the provider was last asked, answered or not. */
   triedAt: z.string(),
   items: z.array(CatalogItemSchema),
+  sharing: ProviderSharing.optional(),
   /** The provider takes new logins (POST /v1/save). */
   saves: z.literal(true).optional(),
 });
@@ -257,6 +262,7 @@ export async function saveCatalog(
   items: ProviderCatalogItem[],
   lease: ProviderLease,
   saves = false,
+  sharing?: ProviderSharing,
 ): Promise<StoredCatalog> {
   const now = new Date().toISOString();
   const catalog: StoredCatalog = {
@@ -265,6 +271,7 @@ export async function saveCatalog(
     triedAt: now,
     items,
     ...(saves && { saves: true as const }),
+    ...(sharing && { sharing }),
   };
   await writeRow(deps, scope, catalogKind(connection.id), catalog, { lease });
   return catalog;
@@ -287,6 +294,7 @@ export async function saveCatalogFailure(
       syncedAt: saved?.syncedAt ?? null,
       triedAt: new Date().toISOString(),
       items: saved?.items ?? [],
+      ...(saved?.sharing && { sharing: saved.sharing }),
       ...(saved?.saves && { saves: true as const }),
     },
     { lease },

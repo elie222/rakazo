@@ -20,6 +20,8 @@ import { readBodyCapped } from "../web/web-ssrf.js";
 
 const RESPONSE_MAX_BYTES = 64 * 1024;
 const TIMEOUT_MS = 10_000;
+// Enumerating a catalog or rechecking a collection may need several local CLI calls.
+const COLLECTION_TIMEOUT_MS = 20_000;
 const EMPTY_SHA256 = createHash("sha256").update("").digest("hex");
 
 /** One paired provider as the client uses it. `key` is the 32-byte master key. */
@@ -204,7 +206,9 @@ export function credentialProviderOriginsFor(
 
 /** A provider answer the client could not use. Its message never quotes the answer. */
 export class CredentialProviderError extends Error {
-  constructor(readonly reason: "refused" | "unavailable" | "invalid" | "not_allowed") {
+  constructor(
+    readonly reason: "refused" | "unavailable" | "invalid" | "not_allowed" | "too_large",
+  ) {
     super(`Credential provider ${reason}`);
     this.name = "CredentialProviderError";
   }
@@ -246,12 +250,17 @@ export async function callCredentialProvider(
   pairing: ProviderPairing,
   request: {
     method: "GET" | "POST";
-    path: "/v1/health" | "/v1/catalog" | "/v1/fill" | "/v1/code" | "/v1/save";
+    path: "/v1/health" | "/v1/catalog" | "/v1/collection" | "/v1/fill" | "/v1/code" | "/v1/save";
     /** A body made from the request's nonce, for a value sealed to this request alone. */
     body?: string | ((nonce: string) => string);
     payload?: Omit<PayloadScope, "connectionId" | "nonce">;
   },
-  options: { fetch?: typeof fetch; signal?: AbortSignal; now?: () => number } = {},
+  options: {
+    fetch?: typeof fetch;
+    signal?: AbortSignal;
+    now?: () => number;
+    collection?: boolean;
+  } = {},
 ): Promise<string | undefined> {
   const started = performance.now();
   const nonce = randomBytes(16).toString("base64url");
@@ -270,7 +279,11 @@ export async function callCredentialProvider(
   let status: number | undefined;
   let outcome: string | undefined;
   try {
-    const signal = deadlineSignal(TIMEOUT_MS, options.signal);
+    const timeout =
+      options.collection || request.payload?.kind === "catalog"
+        ? COLLECTION_TIMEOUT_MS
+        : TIMEOUT_MS;
+    const signal = deadlineSignal(timeout, options.signal);
     const response = await (options.fetch ?? fetch)(`${pairing.origin}${request.path}`, {
       method: request.method,
       headers,
@@ -281,6 +294,15 @@ export async function callCredentialProvider(
     });
     status = response.status;
     const bytes = Buffer.from(await readBodyCapped(response, RESPONSE_MAX_BYTES, signal));
+    if (
+      status === 413 &&
+      request.payload?.kind === "catalog" &&
+      sameHex(
+        response.headers.get("x-ecp-sig") ?? "",
+        signProviderResponse(pairing.key, nonce, status, bytes),
+      )
+    )
+      throw new CredentialProviderError("too_large");
     if (status !== 200) {
       throw new CredentialProviderError(status === 403 ? "refused" : "unavailable");
     }

@@ -19,6 +19,8 @@ export type AccessRule = {
   bots: "any" | string[];
   mode: "ro" | "rw";
   collections?: string[];
+  /** Guided sharing binds the collection to its organization. */
+  organizationId?: string;
   sites?: string[];
   saveOrganizationId?: string;
   saveCollectionId?: string;
@@ -28,13 +30,15 @@ export type GatewayConfig = {
   rules: AccessRule[];
 };
 
-type BwUri = { uri?: string | null };
+type BwUri = { uri?: string | null; match?: number | null };
 type BwCustomField = { name?: string | null; value?: string | null; type?: number };
 export type BwItem = {
   id: string;
   type: number;
   name?: string | null;
   deletedDate?: string | null;
+  archivedDate?: string | null;
+  reprompt?: number;
   organizationId?: string | null;
   collectionIds?: string[] | null;
   login?: {
@@ -343,7 +347,7 @@ export function runBw(
 }
 
 /** Reads the CLI's JSON without letting a parse failure quote what it read. */
-function parseBwJson<T>(raw: string, what: string): T {
+export function parseBwJson<T>(raw: string, what: string): T {
   try {
     return JSON.parse(raw) as T;
   } catch {
@@ -401,12 +405,15 @@ export function splitItemId(
 function itemHttpsOrigins(item: BwItem): string[] {
   const uris = item.login?.uris ?? [];
   const origins = uris
+    // The protocol can narrow domain (0) and host (1) to an origin. It cannot honor
+    // "starts with", "exact", a regular expression or "never".
+    .filter((entry) => entry?.match == null || entry.match === 0 || entry.match === 1)
     .map((entry) => (typeof entry?.uri === "string" ? siteOrigin(entry.uri) : ""))
     .filter((origin) => origin.startsWith("https://"));
   return [...new Set(origins)];
 }
 
-export function extractFields(item: BwItem): Field[] {
+export function extractFields(item: BwItem, standardOnly = false): Field[] {
   const fields: Field[] = [];
   const seenLabels = new Set<string>();
   const add = (label: string, value: string, hidden: boolean) => {
@@ -425,6 +432,7 @@ export function extractFields(item: BwItem): Field[] {
   if (typeof item.login?.password === "string" && item.login.password.length > 0) {
     add("Password", item.login.password, true);
   }
+  if (standardOnly) return fields;
   for (const custom of item.fields ?? []) {
     if (custom.type !== 0 && custom.type !== 1) continue;
     if (typeof custom.name !== "string" || typeof custom.value !== "string") continue;
@@ -434,9 +442,14 @@ export function extractFields(item: BwItem): Field[] {
 }
 
 function itemMatchesCollections(item: BwItem, rule: AccessRule): boolean {
+  if (
+    rule.organizationId &&
+    (item.organizationId !== rule.organizationId || item.reprompt || item.archivedDate)
+  )
+    return false;
   if (!rule.collections) return true;
   const itemCols = item.collectionIds ?? [];
-  return itemCols.some((col) => rule.collections!.includes(col));
+  return Array.isArray(itemCols) && itemCols.some((col) => rule.collections!.includes(col));
 }
 
 export function ruleAllowsSite(rule: AccessRule, origin: string): boolean {
@@ -494,14 +507,20 @@ export async function buildCatalog(
     revision: number;
     code?: true;
   };
-  // One account's slow CLI must not spend every other account's time: the caller allows ten
-  // seconds for the whole catalog.
+  // All accounts share the catalog request deadline.
   const perAccount = await Promise.all(
     config.accounts.map(async (account): Promise<CatalogItem[]> => {
       const accountRules = config.rules.filter((rule) => rule.account === account.id);
       if (!accountRules.length) return [];
       await maybeSyncAccount(bwBin, configPath, account, syncIntervalMs);
-      const raw = await runBw(bwBin, configPath, account, ["list", "items"]);
+      const collection = accountRules[0]?.organizationId
+        ? accountRules[0].collections?.[0]
+        : undefined;
+      const raw = await runBw(bwBin, configPath, account, [
+        "list",
+        "items",
+        ...(collection ? ["--collectionid", collection] : []),
+      ]);
       const items = parseBwJson<BwItem[]>(raw, `${account.id}'s items`);
       // An empty catalog makes Rakazo drop the account's mirrored logins, so odd output must fail.
       if (!Array.isArray(items))
@@ -516,7 +535,9 @@ export async function buildCatalog(
           matchingRules.some((rule) => ruleAllowsSite(rule, origin)),
         );
         if (!allowedOrigins.length) continue;
-        const fields = extractFields(item).map(({ label, hidden }) => ({ label, hidden }));
+        const fields = extractFields(item, Boolean(matchingRules[0]?.organizationId)).map(
+          ({ label, hidden }) => ({ label, hidden }),
+        );
         if (!fields.length) continue;
         const id = namespaceItemId(account.id, item.id);
         if (!ID.test(id)) continue;
