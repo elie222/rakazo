@@ -537,6 +537,7 @@ it("closes the HTML preview dialog when Escape comes from the sandboxed viewer",
   expect(dialog).not.toBeNull();
   const iframe = dialog?.querySelector("iframe");
   expect(iframe).not.toBeNull();
+  expect(iframe?.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
   iframe?.focus();
   await act(async () => {
     window.dispatchEvent(
