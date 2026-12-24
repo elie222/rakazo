@@ -665,7 +665,6 @@ export async function selectRunTools(
     calendarEnabled,
     collectionsEnabled,
     unknownChannelSourceId,
-    ownerComputerRoutine,
     privateMemberUserId,
   } = parts.records;
   const { connectedPlugins, semanticMemory } = parts.connected;
@@ -708,8 +707,8 @@ export async function selectRunTools(
     teamChatCapabilities,
     createBotsAllowed,
   ] = await Promise.all([
-    // Groups use their own roster. Owner-computer routines cannot read or message other bots.
-    conversationThread.groupId || ownerComputerRoutine
+    // Groups use their own roster.
+    conversationThread.groupId
       ? []
       : deps.prisma.bot.findMany({
           where: {
@@ -751,7 +750,6 @@ export async function selectRunTools(
       ...phoneAccess,
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,
-      ownPromptOnly: ownerComputerRoutine,
       routineItemsEnabled: Boolean(parts.records.routineItems),
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
       teamChatCapabilities,
@@ -801,7 +799,6 @@ export async function selectRunTools(
     // creator's, and a connected agent's messages run as them, so only their runs may
     // open, approve or use one.
     ...(run.userId === bot.userId &&
-    !ownerComputerRoutine &&
     !privateMemberUserId &&
     offersAgentConnectionTools({
       hasMessagingIdentity,
@@ -815,14 +812,10 @@ export async function selectRunTools(
     trigger: run.trigger,
     clientNonce: run.clientNonce,
   });
-  // Connector and MCP results are other services' text, which a routine with its owner's computer
-  // never reads (see selectBuiltinToolsForRun's ownPromptOnly).
-  const exposedConnectorTools = ownerComputerRoutine
-    ? []
-    : discovered.flatMap((tool) => {
-        const name = dispatchToolName(tool);
-        return name ? [{ ...tool, name }] : [];
-      });
+  const exposedConnectorTools = discovered.flatMap((tool) => {
+    const name = dispatchToolName(tool);
+    return name ? [{ ...tool, name }] : [];
+  });
   const strategicConnectorTools = filterStrategicInitiativeTools(exposedConnectorTools, {
     trigger: run.trigger,
     clientNonce: run.clientNonce,

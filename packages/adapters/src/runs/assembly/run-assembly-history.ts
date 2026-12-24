@@ -325,16 +325,13 @@ export async function loadTurnContext(
     messages,
     messagingChannelRun,
     nonOwnerChatRun,
-    ownerComputerRoutine,
     peerMessage,
     routineInstructions,
     task,
     thread,
     ticketBoardEnabled,
   } = parts.records;
-  // Memory, the scratchpad and tickets hold text other runs and members wrote, which a routine
-  // with its owner's computer never reads. Split deliveries also exclude sibling writes.
-  const savedContextHidden = nonOwnerChatRun || ownerComputerRoutine;
+  const savedContextHidden = nonOwnerChatRun;
   const sharedContextHidden = savedContextHidden || parts.records.firstSiblingSeq != null;
   // Expand only the saved instructions. A watch's event data cannot select skills.
   const routinePrompt = task.routinePromptSnapshot
@@ -401,7 +398,6 @@ export async function loadTurnContext(
   const compacted = thread.historyCompactedUpToSeq != null;
   const recallPromise =
     threadContext.includeSemanticRecall &&
-    !ownerComputerRoutine &&
     semanticMemory &&
     memoryScope &&
     capabilities?.recallOnRequestOnly !== true &&

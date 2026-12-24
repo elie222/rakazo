@@ -2,6 +2,7 @@ import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import { FakeSandboxProvider } from "@rakazo/adapters";
 import { deferred } from "@rakazo/core/test-async";
 import { bootstrapUserSpace, runAsSystem } from "@rakazo/db";
@@ -46,6 +47,7 @@ function cookiesFrom(response: Response) {
 describe.skipIf(!databaseUrl)("first-account setup", () => {
   let dataDir: string | undefined;
   let handles: Awaited<ReturnType<typeof createApp>>;
+  const sent: TransactionalEmail[] = [];
 
   beforeAll(async () => {
     dataDir = await mkdtemp(join(tmpdir(), "rakazo-first-account-"));
@@ -54,6 +56,17 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
       dataDir,
       firstAccountSetup: true,
       breachedPasswordCheck: true,
+      email: {
+        describe: () => ({
+          id: "offline-email",
+          contractVersion: "1",
+          adapterVersion: "1",
+          capabilities: { transactional: true },
+        }),
+        send: async (message) => {
+          sent.push(message);
+        },
+      },
       social: {
         providers: [
           {
@@ -82,6 +95,7 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
+    sent.length = 0;
     await runAsSystem("reset first-account fixtures", async () => {
       await handles.prisma.user.deleteMany({
         where: {
@@ -121,6 +135,19 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
 
   function claim(token: string, credentials = account) {
     return post("first-account", { ...credentials, token });
+  }
+
+  function createVerifiedAccount(email: string) {
+    return runAsSystem("create an ordinary verified account", async () => {
+      const user = await handles.prisma.user.create({
+        data: { id: randomUUID(), name: "Fixture", email, emailVerified: true },
+      });
+      await bootstrapUserSpace(handles.prisma, user);
+    });
+  }
+
+  function sentCode() {
+    return sent.map(({ text }) => text.match(/\b\d{6}\b/)?.[0]).find(Boolean)!;
   }
 
   /** Completes a provider round trip and returns where it lands. */
@@ -279,12 +306,7 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
   it("adds a provider to the first account only when its owner links it", async () => {
     const credentials = { email: hostedEmail, password };
     expect((await claim(await issueToken(), credentials)).status).toBe(204);
-    await runAsSystem("create an ordinary verified account", async () => {
-      const user = await handles.prisma.user.create({
-        data: { id: randomUUID(), name: "Fixture", email: otherHostedEmail, emailVerified: true },
-      });
-      await bootstrapUserSpace(handles.prisma, user);
-    });
+    await createVerifiedAccount(otherHostedEmail);
 
     expect(await useProvider("sign-in/social", otherHostedEmail)).toBe("/app");
     expect(await useProvider("sign-in/social", hostedEmail)).toContain("error=account_not_linked");
@@ -292,6 +314,66 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     const session = cookiesFrom(await post("sign-in/email", credentials));
     expect(await useProvider("link-social", hostedEmail, session)).toBe("/app");
     expect(await useProvider("sign-in/social", hostedEmail)).toBe("/app");
+  });
+
+  it("sends the first account no sign-in email until its owner confirms the address", async () => {
+    expect((await claim(await issueToken())).status).toBe(204);
+    await createVerifiedAccount(otherEmail);
+    const requestEmails = (email: string, cookie = "") =>
+      Promise.all(
+        [
+          post("request-password-reset", { email }, cookie),
+          post("email-otp/send-verification-otp", { email, type: "sign-in" }, cookie),
+        ].map(async (pending) => {
+          const response = await pending;
+          return { status: response.status, body: await response.json() };
+        }),
+      );
+    const signInWithCode = (email: string, otp: string, cookie = "") =>
+      post("sign-in/email-otp", { email, otp }, cookie);
+    const { id } = await runAsSystem("read the first account", () =>
+      handles.prisma.user.findUniqueOrThrow({ where: { email: account.email } }),
+    );
+    const usableSecrets = () =>
+      handles.prisma.verification.count({
+        where: { OR: [{ value: id }, { identifier: `sign-in-otp-${account.email}` }] },
+      });
+
+    // An ordinary account still gets both, and its session does not count as the first account's.
+    await requestEmails(otherEmail);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    const otherSession = cookiesFrom(await signInWithCode(otherEmail, sentCode()));
+    const unknown = await requestEmails("nobody@example.test");
+    expect(await requestEmails(account.email)).toEqual(unknown);
+    expect(await requestEmails(account.email, otherSession)).toEqual(unknown);
+    expect(await usableSecrets()).toBe(0);
+    expect(sent.map(({ to }) => to)).toEqual([otherEmail, otherEmail]);
+
+    // The owner asks for a code while signed in, and only that session can use it.
+    sent.length = 0;
+    const session = cookiesFrom(await post("sign-in/email", account));
+    await requestEmails(account.email, session);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    const code = sentCode();
+    const refused = await signInWithCode(account.email, code);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: "INVALID_OTP" });
+    expect((await signInWithCode(account.email, code, otherSession)).status).toBe(400);
+    const malformed = async (email: string) => (await post("sign-in/email-otp", { email })).json();
+    expect(await malformed(account.email)).toEqual(await malformed(otherEmail));
+    await post("sign-out", {}, otherSession);
+    const signedOut = await post(
+      "email-otp/send-verification-otp",
+      { email: account.email, type: "sign-in" },
+      otherSession,
+    );
+    expect(signedOut.headers.getSetCookie()).toEqual([]);
+    expect((await signInWithCode(account.email, code, session)).status).toBe(200);
+
+    sent.length = 0;
+    await requestEmails(account.email);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect((await signInWithCode(account.email, sentCode())).status).toBe(200);
   });
 
   it("records the new account's signup in the audit log", async () => {

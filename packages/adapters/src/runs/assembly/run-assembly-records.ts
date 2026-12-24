@@ -242,9 +242,8 @@ export async function loadRunRecords(
   // so the run reads only the message that woke it and gets no history tools.
   const unknownChannelSourceId =
     messagingChannelRun && !channelId ? messagingSource?.id : undefined;
-  // A routine the owner let use their computer reads only its own prompt.
   const ownerComputerRoutine = await routineRunUsesOwnerComputer(deps.prisma, run);
-  const historyReach = ownerComputerRoutine ? "none" : runHistoryReach(run);
+  const historyReach = runHistoryReach(run);
   // Skip fetching and decrypting toolHistory whenever the trigger or channel already rules out replay.
   const mayReplayToolHistory = runReplaysToolHistory(run.trigger, {
     fromUser: true,
@@ -299,11 +298,7 @@ export async function loadRunRecords(
         loadRunHistory(
           deps.prisma,
           run,
-          ownerComputerRoutine
-            ? 0
-            : historyReach === "recent"
-              ? ROUTINE_RECENT_MESSAGES
-              : LEGACY_HISTORY_WINDOW_SIZE,
+          historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : LEGACY_HISTORY_WINDOW_SIZE,
           run.trigger === BACKGROUND_HELPER_TRIGGER
             ? undefined
             : channelId
@@ -393,8 +388,6 @@ export async function loadRunRecords(
     run.trigger === "routine" &&
     run.routineId &&
     run.routine?.rememberItems &&
-    !run.routine.computerPromptHash &&
-    !ownerComputerRoutine &&
     !nonOwnerChatRun &&
     tracksRoutineItemsIn(conversationThread, run.botId)
       ? { routineId: run.routineId, spaceId: run.spaceId, botId: run.botId, userId: run.userId }
@@ -610,9 +603,7 @@ export async function connectRun(
       ),
     );
 
-  // Neither turn exposes connectors to the model.
-  const connector =
-    run.trigger === "created" || parts.records.ownerComputerRoutine ? undefined : deps.connector;
+  const connector = run.trigger === "created" ? undefined : deps.connector;
   const discoveredPromise = connector
     ? parts.timing.measure("connector_discovery", () =>
         connector.discoverTools({
