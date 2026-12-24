@@ -3,7 +3,6 @@ import { ANDROID_APP_STORE_URL } from "@rakazo/contracts/client-build";
 import AgentSetup from "./AgentSetup.astro";
 import Button from "./Button.astro";
 import Footer from "./Footer.astro";
-import ProductHuntBadge from "./ProductHuntBadge.astro";
 import GetStartedActions from "./GetStartedActions.astro";
 import Header from "./Header.astro";
 import { LandingBotAvatar } from "./LandingBotAvatar";
@@ -154,7 +153,6 @@ const structuredData = homeStructuredData({
       </script>
 
       <section class="hero">
-        <ProductHuntBadge class="hero__badge" />
         <h1>{copy.hero.heading}</h1>
         <p class="lead">
           {copy.hero.lead}
@@ -163,9 +161,10 @@ const structuredData = homeStructuredData({
           class="hero__actions"
           copy={copy.hero}
           placement="hero"
-          githubLabel={copy.openSource.starOnGithub}
-        />
-        <AgentSetup copy={copy.hero} />
+          github={false}
+        >
+          <AgentSetup copy={copy.hero} />
+        </GetStartedActions>
       </section>
 
       <section id="demo">

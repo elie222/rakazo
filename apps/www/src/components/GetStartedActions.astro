@@ -15,10 +15,11 @@ type Props = {
   desktop?: boolean;
   /** PostHog `data-attr` prefix that tells this placement apart from others. */
   placement: string;
-  githubLabel?: string;
+  /** Off where the slot holds the second action. */
+  github?: boolean;
 };
 
-const { class: className, copy, desktop, placement, githubLabel = copy.viewOnGithub } =
+const { class: className, copy, desktop, placement, github = true } =
   Astro.props;
 
 // `data-show` lists the platforms (set on <html> by the HomePage script) that see each action.
@@ -47,14 +48,17 @@ const githubPlatforms = ["ios", "android", "web", "mac", "windows", "linux"]
       </a>
     ))
   }
-  <a
-    class="button button--secondary"
-    href={GITHUB_URL}
-    target="_blank"
-    rel="noopener"
-    data-show={githubPlatforms}
-    data-attr={`${placement}-github`}
-  >
-    {githubLabel}
-  </a>
+  {github && (
+    <a
+      class="button button--secondary"
+      href={GITHUB_URL}
+      target="_blank"
+      rel="noopener"
+      data-show={githubPlatforms}
+      data-attr={`${placement}-github`}
+    >
+      {copy.viewOnGithub}
+    </a>
+  )}
+  <slot />
 </div>

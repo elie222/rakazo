@@ -79,12 +79,10 @@ function isCurrent(href: string): boolean {
   </div>
   <div class="site-header__right">
     <slot />
-    {section && (
-      <a class="star-pill" href={GITHUB_URL} target="_blank" rel="noopener" aria-label={copy.github} data-attr="header-github">
-        <span aria-hidden="true">★</span>
-        <span>{starsLabel}</span>
-      </a>
-    )}
+    <a class={section ? "star-pill" : "star-link"} href={GITHUB_URL} target="_blank" rel="noopener" aria-label={copy.github} data-attr="header-github">
+      <span aria-hidden="true">★</span>
+      <span>{starsLabel}</span>
+    </a>
     <a class="button button--small site-header__contact" href="/contact/" data-attr="header-contact">
       <span class="site-header__team" aria-hidden="true">
         {TEAM_PHOTOS.map((photo) => <img src={photo} alt="" width="28" height="28" />)}
@@ -93,7 +91,7 @@ function isCurrent(href: string): boolean {
       <span class={customLabel && "site-header__short"}>{CONTACT_LABEL[locale]}</span>
     </a>
     <div class="site-header__cta">
-      <a class="button button--primary button--small" href={APP_URL}>
+      <a class:list={["button button--small", isCurrent(homeHref) ? "button--secondary" : "button--primary"]} href={APP_URL}>
         {copy.getStarted}
       </a>
     </div>
@@ -122,15 +120,6 @@ function isCurrent(href: string): boolean {
       </nav>
     </details>
   </div>
-  {!section && (
-    <div class="star-ribbon">
-      <a href={GITHUB_URL} target="_blank" rel="noopener" aria-label={copy.github} data-attr="header-github">
-        <span class="star-ribbon__star" aria-hidden="true">★</span>
-        {starsLabel}
-        <span class="star-ribbon__site">GitHub</span>
-      </a>
-    </div>
-  )}
 </header>
 
 <script>
@@ -231,8 +220,9 @@ function isCurrent(href: string): boolean {
   .site-header__contact {
     gap: 8px;
     padding-inline: 8px 15px;
-    border-color: var(--line-2);
-    background: linear-gradient(110deg, var(--amber-soft), var(--surface) 55%, var(--blue-soft-2));
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
     color: var(--ink);
     white-space: nowrap;
   }
@@ -261,78 +251,27 @@ function isCurrent(href: string): boolean {
   }
 
   @media (max-width: 1279px) {
-    .site-header__custom,
-    .star-ribbon {
+    .site-header__custom {
       display: none;
     }
   }
 
-  /* Folded across the page corner, outside the header's row. --fold is the center line's distance from
-     the corner along each edge; it stays small enough to clear the header buttons at every width. */
-  .star-ribbon {
-    --fold: 60px;
-    --tilt: 45deg;
-    position: absolute;
-    top: 0;
-    inset-inline-end: 0;
-    z-index: 5;
-    width: 130px;
-    height: 130px;
-    overflow: hidden;
-    pointer-events: none;
-  }
-
-  .star-ribbon:dir(rtl) {
-    --tilt: -45deg;
-  }
-
-  .star-ribbon a {
-    position: absolute;
-    top: calc(var(--fold) / 2 - 12px);
-    inset-inline-end: calc(var(--fold) / 2 - 100px);
+  .star-link {
     display: flex;
     gap: 5px;
     align-items: center;
-    justify-content: center;
-    width: 200px;
-    height: 24px;
-    background: var(--ink);
-    color: #fff;
-    font-size: 13px;
-    font-weight: 500;
-    pointer-events: auto;
-    transform: rotate(var(--tilt));
-    transition: background 160ms ease;
+    color: var(--muted);
+    font-size: 15px;
+    white-space: nowrap;
   }
 
-  .star-ribbon a:hover {
-    background: #000;
+  .star-link:hover {
+    color: var(--ink);
   }
 
-  .star-ribbon a:focus-visible {
-    outline-offset: -4px;
-  }
-
-  .star-ribbon__star {
-    color: #fbbf24;
-  }
-
-  .star-ribbon__site {
-    display: none;
-  }
-
-  @media (min-width: 1420px) {
-    .star-ribbon {
-      --fold: 100px;
-    }
-
-    .star-ribbon a {
-      top: calc(var(--fold) / 2 - 14px);
-      height: 28px;
-    }
-
-    .star-ribbon__site {
-      display: inline;
+  @media (max-width: 1365px) {
+    .star-link {
+      display: none;
     }
   }
 
