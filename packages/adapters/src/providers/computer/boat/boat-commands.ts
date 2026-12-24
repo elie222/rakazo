@@ -12,7 +12,12 @@ import type { BoatSandboxSdk } from "./boat-client.js";
 import { BOAT_GONE_CHECK_TIMEOUT_MS, nextPoll } from "./boat-client.js";
 import type { BoatCommandResult } from "./boat-command-result.js";
 import { commandFailure, systemDamaged } from "./boat-command-result.js";
-import { BoatApiError, boatCwdMissing, boatSdk } from "./boat-errors.js";
+import {
+  BoatApiError,
+  boatCwdMissing,
+  boatFilesystemDisconnected,
+  boatSdk,
+} from "./boat-errors.js";
 import { archiveSpace, USE_MEMORY } from "./boat-export-parts.js";
 import { removeLeftoversCommand } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
@@ -133,8 +138,9 @@ export class BoatCommands {
       }
       return { ...result, timedOut: true };
     } catch (error) {
-      if (cwd === undefined && boatCwdMissing(error)) {
-        // Without a requested cwd, Boat runs in the machine's home directory; it is gone.
+      if ((cwd === undefined && boatCwdMissing(error)) || boatFilesystemDisconnected(error)) {
+        // Without a requested cwd, Boat runs in the machine's home directory; a missing home
+        // or ENOTCONN from Boat's runner means the sandbox mount is gone or broken.
         await this.reportDamaged(id, error);
       }
       // A detached command outlives a follow that failed, so it is stopped too.

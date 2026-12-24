@@ -1834,6 +1834,36 @@ describe("BoatSandboxProvider", () => {
     expect(command).toHaveBeenCalledTimes(3);
   });
 
+  it("reports disconnected Boat filesystem mounts (ENOTCONN and prepare disk errors) as damaged", async () => {
+    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(() =>
+      Promise.reject(
+        boatError(
+          400,
+          "sandbox_direct_failed",
+          "ENOTCONN: socket is not connected, mkdir '/home/user/.ascii/processes'",
+        ),
+      ),
+    );
+    const { provider, computer } = await boat();
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+    await expect(
+      drain(provider.execute(computer, { argv: ["ls"] }, context)),
+    ).rejects.toBeInstanceOf(SandboxDamagedError);
+
+    vi.spyOn(FakeBoatApi.prototype, "command").mockResolvedValue({
+      ok: true,
+      type: "command.finished",
+      success: false,
+      exitCode: 1,
+      stdout: "",
+      stderr:
+        "mkdir: cannot create directory '/home/user/rakazo-home': Transport endpoint is not connected",
+      timedOut: false,
+    });
+    const { provider: provider2, computer: computer2 } = await boat();
+    await expect(provider2.prepare(computer2, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+  });
+
   it.each(["cancelled", "data_expired"])(
     "records the final state before replacing a %s sandbox",
     async (reason) => {

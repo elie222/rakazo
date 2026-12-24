@@ -40,6 +40,15 @@ export function boatCwdMissing(error: unknown): boolean {
   );
 }
 
+/** Boat's sandbox filesystem mount disconnected, so its runner cannot start commands. */
+export function boatFilesystemDisconnected(error: unknown): boolean {
+  return (
+    error instanceof BoatApiError &&
+    error.code === "sandbox_direct_failed" &&
+    /\bENOTCONN\b/i.test(error.message)
+  );
+}
+
 export function boatResumeInProgress(error: unknown): boolean {
   return (
     error instanceof BoatApiError &&
