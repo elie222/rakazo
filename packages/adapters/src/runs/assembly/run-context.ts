@@ -395,6 +395,8 @@ export interface RunContext {
   deps: ExecutorDeps;
   providers: RunProviders;
   run: Run;
+  /** The model this attempt's turn started with; `run.modelId` can still be the earlier record of an unpinned run. */
+  turnModelId: string | undefined;
   runId: string;
   workerId: string;
   fence: number;

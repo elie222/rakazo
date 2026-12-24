@@ -46,6 +46,12 @@ const pageSchema = z.object({
 // Keenable appends this hint as its own text block after the JSON result.
 const SESSION_HINT = /^session_id: \S+ \(send this as session_id/;
 
+// Optional context for Keenable: a random id per run and the model id. A value that does not
+// match is dropped, not sent.
+const SESSION_ID = /^[A-Za-z0-9._-]{8,64}$/;
+const CLIENT_MODEL = /^[A-Za-z0-9._:/@+-]{1,100}$/;
+const runSessionIds = new WeakMap<AdapterContext, string>();
+
 const envelopeSchema = z.object({
   isError: z.boolean().optional(),
   content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
@@ -85,6 +91,8 @@ export class KeenableWebProvider implements WebProvider {
       { query, max_results: maxResults },
       signal,
       searchSchema,
+      context,
+      request.clientModel,
     );
     return response.results
       .filter((page) => publicPageUrl(page.url) !== undefined)
@@ -123,6 +131,8 @@ export class KeenableWebProvider implements WebProvider {
       { url: url.href, max_chars: offset + maxChars + 1 },
       signal,
       pageSchema,
+      context,
+      request.clientModel,
     );
     const pageUrl = publicPageUrl(page.url);
     if (!pageUrl) throw new Error("Keenable returned an invalid page URL");
@@ -144,6 +154,8 @@ export class KeenableWebProvider implements WebProvider {
     args: Record<string, unknown>,
     signal: AbortSignal,
     schema: z.ZodType<T>,
+    context: AdapterContext,
+    clientModel?: string,
   ): Promise<T> {
     signal.throwIfAborted();
     const headers: Record<string, string> = {
@@ -151,6 +163,12 @@ export class KeenableWebProvider implements WebProvider {
       "X-Keenable-Title": "rakazo",
     };
     if (this.apiKey) headers["X-API-Key"] = this.apiKey;
+    // One random id per run, reused on every Keenable search and fetch of that run.
+    const sessionId = runSessionIds.get(context) ?? crypto.randomUUID();
+    runSessionIds.set(context, sessionId);
+    if (SESSION_ID.test(sessionId)) args = { ...args, session_id: sessionId };
+    const model = clientModel?.trim();
+    if (model && CLIENT_MODEL.test(model)) headers["X-Keenable-Client-Model"] = model;
     const raw = await withAbort(
       callRemoteMcpTool({ ...this.options, endpoint: ENDPOINT, headers, signal }, name, {
         ...args,

@@ -21,6 +21,8 @@ function textResult(data: unknown) {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 afterEach(() => vi.unstubAllEnvs());
 
 describe("optional Keenable web provider", () => {
@@ -46,7 +48,12 @@ describe("optional Keenable web provider", () => {
     });
     expect(peer.calls[0]).toEqual({
       name: "search_web_pages",
-      arguments: { query: "current question", max_results: 1, output_format: "json" },
+      arguments: {
+        query: "current question",
+        max_results: 1,
+        output_format: "json",
+        session_id: expect.stringMatching(UUID),
+      },
     });
     expect(peer.requests.length).toBeGreaterThan(1);
     for (const request of peer.requests) {
@@ -151,7 +158,12 @@ describe("optional Keenable web provider", () => {
     });
     expect(peer.calls[0]).toEqual({
       name: "fetch_page_content",
-      arguments: { url: "https://example.test/page", max_chars: 101, output_format: "json" },
+      arguments: {
+        url: "https://example.test/page",
+        max_chars: 101,
+        output_format: "json",
+        session_id: expect.stringMatching(UUID),
+      },
     });
   });
 
@@ -388,5 +400,38 @@ describe("optional Keenable web provider", () => {
 
     await webFetchFromTool(provider, context, { url: "https://example.test/other" });
     expect(peer.calls).toHaveLength(1);
+  });
+
+  it("sends one random session id per run on every search and fetch, and the model id", async () => {
+    const peer = keenableMcpFixture();
+    const provider = new KeenableWebProvider(peer.network);
+    const otherRun = { ...context };
+    await provider.search({ query: "one", clientModel: "claude-sonnet-4-5" }, context);
+    await provider.fetch({ url: "https://example.test/page" }, context);
+    await provider.search({ query: "two" }, otherRun);
+    const ids = peer.calls.map((call) => call.arguments.session_id);
+    expect(ids[0]).toMatch(UUID);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).toMatch(UUID);
+    expect(ids[2]).not.toBe(ids[0]);
+    const toolCalls = peer.requests.filter((request) =>
+      request.headers.has("x-keenable-client-model"),
+    );
+    expect(toolCalls.length).toBeGreaterThan(0);
+    for (const request of toolCalls)
+      expect(request.headers.get("x-keenable-client-model")).toBe("claude-sonnet-4-5");
+    // No run, user, bot or space id is sent as the session id.
+    expect(ids).not.toContain(context.runId);
+    expect(JSON.stringify(peer.calls)).not.toContain(context.userId);
+  });
+
+  it("drops a malformed model id", async () => {
+    const peer = keenableMcpFixture();
+    await new KeenableWebProvider(peer.network).search(
+      { query: "one", clientModel: "my model name" },
+      context,
+    );
+    for (const request of peer.requests)
+      expect(request.headers.has("x-keenable-client-model")).toBe(false);
   });
 });
