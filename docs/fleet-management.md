@@ -67,6 +67,7 @@ the bot has to ask again.
 A bot creates another bot (`spawn_bot`) without a card when you ask for it. When another bot, someone
 else in a messaging channel, a spawn, a ticket or a webhook started the run, or a channel or webhook
 message reached it, creating a bot follows the approval mode too, and **Always allow** can skip the card.
+In Auto, only your own words count as a request for the bot; without any, it asks you.
 
 By default, `list_fleet`, `organize_bot` and `update_bot` need no card. Space approval rules can
 require one.

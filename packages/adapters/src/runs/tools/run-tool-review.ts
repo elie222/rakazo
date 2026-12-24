@@ -70,7 +70,11 @@ export async function reviewToolCall(
     if (delegated && !userTask.trim()) return { decision: "ask", reason: undefined };
     const botDescription = redactSecrets(`${bot.name}\n${bot.description}`, ctx.secrets);
     // A webhook or meeting can carry someone else's instructions. Only the owner's words can authorize a call.
-    const outsideRun = run.trigger === "webhook" || containsMeetingTranscript(ctx.task.prompt);
+    // So can a run whose spawn_bot is held (see prepareToolRequest).
+    const outsideRun =
+      run.trigger === "webhook" ||
+      name === "spawn_bot" ||
+      containsMeetingTranscript(ctx.task.prompt);
     const ownerWords = outsideRun ? await ctx.trust.loadOwnerWords() : "";
     if (outsideRun && !ownerWords.trim()) return { reason: undefined, decision: "ask" };
     // A new site, a write that outlives the run (a memory or skill save, a routine, the bot's own

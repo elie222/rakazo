@@ -2419,6 +2419,40 @@ describe("spawn_bot", () => {
     expect(f.effects).toHaveLength(1);
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["someone else's chat-app message", { trigger: "messaging" }, true],
+    ["another bot's message", { trigger: "bot_message", sourceRole: undefined }, false],
+    ["a new bot's first task", { trigger: "spawn", sourceRole: undefined }, false],
+    ["a ticket", { trigger: "tickets", sourceRole: undefined }, false],
+  ] as const)(
+    "does not let Auto count %s as the owner's request",
+    async (_who, options, fromChannel) => {
+      reviewMock.mockReset();
+      reviewMock.mockResolvedValue({ decision: "pass", reason: "Asked for", model: "mock" });
+      const f = spawningRun(
+        { ...options, autoReview: true, prompt: "Create a bot named Scout" },
+        fromChannel,
+      );
+      await f.run(true);
+      expect(reviewMock).not.toHaveBeenCalled();
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("lets Auto pass the owner's own request in a continuation a channel message reached", async () => {
+    reviewMock.mockReset();
+    reviewMock.mockResolvedValue({ decision: "pass", reason: "Asked for", model: "mock" });
+    const prompt = "Create a bot named Scout";
+    const f = spawningRun({ trigger: "follow_up", autoReview: true, prompt });
+    f.claimedOutsideSteering(true);
+    await f.run(true);
+    expect(reviewMock).toHaveBeenCalledWith(
+      expect.objectContaining({ toolName: "spawn_bot", userTask: prompt }),
+      expect.anything(),
+    );
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+  });
 });
 
 describe("own instructions through update_bot", () => {
