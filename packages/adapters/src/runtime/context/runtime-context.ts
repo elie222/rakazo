@@ -598,7 +598,11 @@ export function createRuntimeContextPolicy(
       recentToolResults.add(index);
       wholeResultTokens += tokens;
     }
-    const keptWhole = verbatimToolResults(messages, request.verbatimMcpServers);
+    const keptWhole = verbatimToolResults(
+      messages,
+      request.verbatimMcpServers,
+      request.verbatimManagedResults,
+    );
     const shortenOlderResults = (keepRecent: boolean) =>
       messages.map((message, index) => {
         if (
@@ -618,6 +622,7 @@ export function createRuntimeContextPolicy(
       protectedIndexes,
       leadingUserTokens: reserveOpening ? 0 : openingTokens,
       verbatimMcpServers: request.verbatimMcpServers,
+      verbatimManagedResults: request.verbatimManagedResults,
       toolResultRecoveryNotice: options.toolResultRecoveryNotice,
       cacheWarmth: predictedCache,
       recentExchanges:

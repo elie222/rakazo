@@ -46,6 +46,8 @@ export interface ExecutorDeps {
   maxUploadSizeBytes?: number;
   maxAttachmentsPerMessage?: number;
   contextStrategy?: AgentContextStrategy;
+  /** Keep native Composio tool results whole in runs (COMPOSIO_VERBATIM_RESULTS). */
+  composioVerbatimResults?: boolean;
   prisma: PrismaClient;
   events: ThreadEvents;
   runtime: AgentRuntime;

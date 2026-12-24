@@ -88,6 +88,25 @@ it("bounds replayed JSON while leaving live results and stored history intact", 
   expect(rebuilt).toBe(source);
 });
 
+it("keeps replayed native Composio results whole only when the deployment opts in", () => {
+  const source = JSON.stringify({ body: "Synthetic mail. ".repeat(2_000) });
+  const message = {
+    role: "toolResult",
+    toolName: "COMPOSIO_GMAIL_FETCH_EMAILS",
+    toolCallId: "mail",
+    content: [{ type: "text", text: source }],
+    timestamp: 0,
+    isError: false,
+    rakazoHistory: true,
+  } as Context["messages"][number];
+  const context = { messages: [message] };
+  const recovery = new ToolResultRecovery();
+  expect(projectReplayedToolResults(context, recovery, 1, undefined, true)).toEqual(context);
+  const bounded = projectReplayedToolResults(context, recovery, 1, undefined, false);
+  expect(bounded.messages[0]).not.toEqual(message);
+  expect(JSON.stringify(bounded.messages[0])).not.toContain("Synthetic mail. Synthetic mail.");
+});
+
 const recoveryPage = (text: string) =>
   JSON.stringify({ untrusted: true, text, offset: 0, nextOffset: text.length });
 

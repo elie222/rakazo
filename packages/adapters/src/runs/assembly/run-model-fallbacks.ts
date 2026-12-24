@@ -69,6 +69,7 @@ export async function loadModelFallbacks(
   const activeModel = { "model.provider": runModelProvider, "model.id": runModelId };
   return {
     verbatimMcpServers,
+    verbatimManagedResults: deps.composioVerbatimResults === true,
     fallbackModels,
     fallbackKey,
     fallbackModelKeys,

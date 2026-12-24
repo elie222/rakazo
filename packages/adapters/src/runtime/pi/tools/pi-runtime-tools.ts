@@ -20,7 +20,7 @@ import {
 } from "../../../approvals/approval-effect.js";
 import type { FinishedShellCommand } from "../../../computers/sandbox/shell-command-stream.js";
 import { liftMcpResultImages } from "../../../mcp/mcp-result-images.js";
-import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
+import { isVerbatimToolResult } from "../../../mcp/verbatim-mcp-result.js";
 import { WRAP_UP_SKIPPED_TOOL_RESULT } from "../../../runs/assembly/continuation.prompt.js";
 import { NO_RESPONSE } from "../../../runs/assembly/silent-reply.js";
 import { providerToolCallId } from "../../../runs/turn/tool-call-ids.js";
@@ -401,7 +401,12 @@ function toAgentTool(
           const args = (params ?? {}) as Record<string, unknown>;
           const keepToolResultWhole = (name: string, callArgs: Record<string, unknown>) =>
             VERBATIM_TOOL_RESULTS.has(name) ||
-            isVerbatimMcpResult(name, callArgs, host.request.verbatimMcpServers);
+            isVerbatimToolResult(
+              name,
+              callArgs,
+              host.request.verbatimMcpServers,
+              host.request.verbatimManagedResults,
+            );
           recordPiTelemetryContent(span, "pi.agent.tool.arguments", args);
           const rawCallId =
             providerToolCallId(host.providerToolCallIds, toolCallId) ||
@@ -623,6 +628,7 @@ function toAgentTool(
                         args,
                         host.request.verbatimMcpServers,
                         handling,
+                        host.request.verbatimManagedResults,
                       ),
                     },
                     ...lifted.images,

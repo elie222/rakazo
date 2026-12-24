@@ -205,6 +205,8 @@ export interface AgentRunRequest {
    * (`mcp__<slug>__<tool>`); catalog calls match `ids` (`<server id>:<tool>`).
    */
   verbatimMcpServers?: { ids: readonly string[]; slugs: readonly string[] };
+  /** Keep results of tools from the deployment's managed connector catalog whole. */
+  verbatimManagedResults?: boolean;
   /** Exclusive workflow cost bucket; retrieval tool turns are detected for answer calls. */
   usageOperationKind?: UsageOperationKind;
   /** Distinguishes user turns from automatic work in cache measurements. */

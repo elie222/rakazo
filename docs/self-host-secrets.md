@@ -86,6 +86,7 @@ From `.env.images.example` (images installer). Leave blank if unused:
 | `OPENROUTER_API_KEY`                                                      | Deployment-wide OpenRouter models                                                                   |
 | `TYPESAFE_API_KEY`                                                        | Optional TypeSafe Jev Auto Review verifier (`RAKAZO_AUTO_REVIEW_PROVIDER=jev`)                      |
 | `COMPOSIO_API_KEY`                                                        | Composio managed catalog                                                                            |
+| `COMPOSIO_VERBATIM_RESULTS`                                               | `true` keeps native Composio tool results whole instead of shortening them                          |
 | `DIGITALOCEAN_ACTION_GATEWAY_TOKEN`                                       | DigitalOcean Action Gateway managed catalog; defaults to `DIGITALOCEAN_TOKEN`                       |
 | `MCP_OAUTH_DEFAULT_CLIENTS`                                               | Fallback for the MCP OAuth clients set in Admin → Server defaults (holds secrets)                   |
 | `E2B_API_KEY` / `DAYTONA_API_KEY` / `BOAT_API_KEY` / `DIGITALOCEAN_TOKEN` | Remote computers when `SANDBOX_PROVIDER` is not `docker`                                            |

@@ -268,7 +268,9 @@ space or owner mismatch that keeps the server's tools from that bot.
 ## Apps and connectors
 
 To offer a larger managed app catalog in Integrations, set a [Composio](https://composio.dev)
-Platform project key as `COMPOSIO_API_KEY` on the API and worker. Pipedream is another managed
+Platform project key as `COMPOSIO_API_KEY` on the API and worker. Set
+`COMPOSIO_VERBATIM_RESULTS=true` on both services to keep native Composio tool results whole
+instead of shortening long ones. Pipedream is another managed
 connector provider. Set `PIPEDREAM_CLIENT_ID`, `PIPEDREAM_CLIENT_SECRET`, `PIPEDREAM_PROJECT_ID`
 and `PIPEDREAM_ENVIRONMENT` (`development` or `production`) on both services. DigitalOcean Action
 Gateway is a third: it uses `DIGITALOCEAN_TOKEN`, the token

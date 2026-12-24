@@ -11,6 +11,25 @@ describe("serializeToolResult", () => {
   };
 
   it.each(["current", "retrieval"] as const)(
+    "keeps a large native Composio result whole when the deployment opts in (%s strategy)",
+    (strategy) => {
+      const mail = { subject: "Long thread", body: "x".repeat(20_000) };
+      const whole = serializeToolResult(
+        mail,
+        strategy,
+        "COMPOSIO_GMAIL_FETCH_EMAILS",
+        {},
+        undefined,
+        undefined,
+        true,
+      );
+      expect(JSON.parse(whole)).toEqual(mail);
+      const shortened = serializeToolResult(mail, strategy, "COMPOSIO_GMAIL_FETCH_EMAILS", {});
+      expect(shortened.length).toBeLessThan(20_000);
+    },
+  );
+
+  it.each(["current", "retrieval"] as const)(
     "returns a large skill read verbatim with the %s strategy",
     (strategy) => {
       const text = serializeToolResult(skill, strategy, "skill_read", { name: skill.name });

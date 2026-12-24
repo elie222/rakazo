@@ -6,6 +6,26 @@ import { GROUP_SEPARATORS } from "../tools/lazy-tool-catalog.js";
 export type VerbatimMcpServers = NonNullable<AgentRunRequest["verbatimMcpServers"]>;
 
 const CATALOG_EXECUTE = catalogExecuteToolName("mcp");
+/** Native Composio tools share this prefix; see providers/integration/composio/composio-reads.ts. */
+const COMPOSIO_TOOL_PREFIX = "COMPOSIO_";
+
+/** Matches the native Composio connector's tools when a deployment opts into whole results. */
+export function isVerbatimComposioResult(
+  name: string | undefined,
+  enabled: boolean | undefined,
+): boolean {
+  return Boolean(enabled && name?.startsWith(COMPOSIO_TOOL_PREFIX));
+}
+
+/** Every tool call whose result must stay whole, regardless of size. */
+export function isVerbatimToolResult(
+  name: string | undefined,
+  args: unknown,
+  servers: VerbatimMcpServers | undefined,
+  composio: boolean | undefined,
+): boolean {
+  return isVerbatimMcpResult(name, args, servers) || isVerbatimComposioResult(name, composio);
+}
 
 export function toolCallIdentity(
   call: unknown,

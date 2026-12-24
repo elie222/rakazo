@@ -9,7 +9,7 @@ import {
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "@rakazo/core";
 import type { VerbatimMcpServers } from "../../mcp/verbatim-mcp-result.js";
-import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
+import { isVerbatimToolResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
 import {
   SECRET_PAGE_GET_ONLY_NOTE,
   SECRET_PAGE_READ_ON_NOTE,
@@ -72,6 +72,8 @@ export interface ContextSelectionOptions {
   truncateToolResults?: boolean;
   /** Servers that asked to keep tool results whole. Those results are never cut. */
   verbatimMcpServers?: VerbatimMcpServers;
+  /** Keeps native Composio tool results whole too. */
+  verbatimManagedResults?: boolean;
 }
 const CONTEXT_OVERFLOW_ERRORS = {
   instructions_and_tools: MODEL_CONTEXT_TOO_SMALL_ERROR,
@@ -854,7 +856,14 @@ export function selectContext<T extends ContextMessage>(
               )
             : undefined;
           const call = toolCallIdentity(nativeCall, message.toolName);
-          if (isVerbatimMcpResult(call.name, call.arguments, options.verbatimMcpServers)) {
+          if (
+            isVerbatimToolResult(
+              call.name,
+              call.arguments,
+              options.verbatimMcpServers,
+              options.verbatimManagedResults,
+            )
+          ) {
             keptVerbatimWhole = true;
             return message;
           }
@@ -888,7 +897,11 @@ export function selectContext<T extends ContextMessage>(
       }
       if (keptVerbatimWhole) {
         // Throws the generic error when shortening the kept results would not make it fit either.
-        selectContext(messages, { ...options, verbatimMcpServers: undefined });
+        selectContext(messages, {
+          ...options,
+          verbatimMcpServers: undefined,
+          verbatimManagedResults: undefined,
+        });
         throw overflowError("whole_tool_result", selected);
       }
     }
