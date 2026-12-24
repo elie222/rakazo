@@ -51,7 +51,7 @@ type ComputerOverlayProps = {
   onRefreshTeaching: () => Promise<void>;
   onComputerRestarted?: () => Promise<void>;
   chatShown?: boolean;
-  /** Left out where the screen is too narrow for both. */
+  /** Left out while recording, and where the screen is too narrow for both. */
   onToggleChat?: () => void;
   onClose: () => void;
 };

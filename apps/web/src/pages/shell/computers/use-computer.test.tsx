@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { ComputerStatus } from "@rakazo/contracts";
+import type { Bot, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import { SCREEN_RECONNECT_STABLE_MS } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -842,6 +842,52 @@ it("closes on an Escape in the chat only while the chat is covered, and when ano
   expect(state.computerOpen).toBe(false);
   await act(async () => state.setComputerOpen(true));
   await escapeInChat();
+  expect(state.computerOpen).toBe(false);
+});
+
+it("closes on the first Escape after a button in the chat opened the computer", async () => {
+  const bot = { id: "bot-1" } as Bot;
+  const rpc = { computer: { boot: () => new Promise(() => {}) } } as never;
+  function Controls() {
+    state = useComputerState({ rpc, panel: null, activeId: bot.id, activeBotId });
+    const { openComputer } = useComputerControls({
+      rpc,
+      state,
+      panel: null,
+      active: bot,
+      bots: [bot],
+      botsRef: { current: [bot] },
+      activeBotId,
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return (
+      <main data-beside-computer>
+        <button type="button" onClick={() => void openComputer()} />
+      </main>
+    );
+  }
+  await act(async () => root.render(<Controls />));
+  const button = container.querySelector("button")!;
+  // The chat was pressed last when the computer closed before.
+  await act(async () => state.setComputerOpen(true));
+  button.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+  await act(async () => state.setComputerOpen(false));
+  await act(async () => {
+    button.focus();
+    button.click();
+  });
+  expect(state.computerOpen).toBe(true);
+  await act(async () => {
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
   expect(state.computerOpen).toBe(false);
 });
 

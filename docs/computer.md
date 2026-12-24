@@ -11,7 +11,7 @@ full-window view, or **Wake** if the computer is asleep. The computer also start
 it and goes to sleep when idle. In the full-window view, choose **Save screenshot** to download a
 picture of what the screen shows right now, such as a code or an error you want to keep.
 Choose **Show chat** there to keep the chat open beside the screen, and **Hide chat** to give the
-screen the whole window again.
+screen the whole window again. The chat is hidden while you record a task.
 
 On mobile, tap the bot's name at the top of its chat to open its profile, then tap **Computer**.
 

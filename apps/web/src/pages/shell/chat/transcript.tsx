@@ -74,6 +74,7 @@ import { isHandoff, messageFrame } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { useFollowedWidth } from "./use-followed-width";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
 
@@ -526,6 +527,8 @@ export const Transcript = memo(function Transcript({
     element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
   }, [scrollRef]);
 
+  const followedWidth = useFollowedWidth(scrollRef, following, snapToEnd);
+
   const jumpToLatest = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -775,7 +778,11 @@ export const Transcript = memo(function Transcript({
                 autoScrolling.current = false;
                 setAutoScrollFallback(null);
               }
-            } else if (!autoScrolling.current) {
+            } else if (
+              !autoScrolling.current &&
+              // The browser moved this one for a new width; useFollowedWidth follows it.
+              event.currentTarget.clientWidth === followedWidth.current
+            ) {
               following.current = false;
             }
           }}

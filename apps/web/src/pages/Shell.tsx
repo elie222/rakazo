@@ -216,7 +216,16 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   );
   const computerState = useComputerState({ rpc, panel, activeId: active?.id, activeBotId });
   const { computerOpen, setComputerOpen, commitComputer } = computerState;
-  const computerChat = useComputerChat(computerState, active, bots, isMobileSidebar, setPanel);
+  // Until this visit's read lands, a bot shows the skills it had last time.
+  const activeTaughtSkills = !active
+    ? []
+    : thread.taughtSkillsBotId === active.id
+      ? thread.taughtSkills
+      : (queryClient.getQueryData(queries.skills.list.queryKey({ input: { botId: active.id } })) ??
+        []);
+  const recordingSkill = activeTaughtSkills.find((skill) => skill.status === "recording") ?? null;
+  const chatFits = !isMobileSidebar && !recordingSkill;
+  const computerChat = useComputerChat(computerState, active, bots, chatFits, setPanel);
   const { chatBesideComputer, openPanel } = computerChat;
   useReportedUiLocale(rpc, bootstrapMe?.locale);
   const dialogs = useShellDialogs();
@@ -318,14 +327,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     chatConnections,
     messagingProviders,
   });
-  // Until this visit's read lands, a bot shows the skills it had last time.
-  const activeTaughtSkills = !active
-    ? []
-    : thread.taughtSkillsBotId === active.id
-      ? thread.taughtSkills
-      : (queryClient.getQueryData(queries.skills.list.queryKey({ input: { botId: active.id } })) ??
-        []);
-  const recordingSkill = activeTaughtSkills.find((skill) => skill.status === "recording") ?? null;
   const modelShortcuts = useComposerModelShortcuts({
     botId: inGroup ? undefined : active?.id,
     enabled: chatPreferences.composerModelPicker && !recordingSkill,
@@ -484,7 +485,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     onUpgrade: () => openSettings("billing"),
     onSendError: (message) => composer.setSendError(message),
   });
-  const { computerBot } = computerControls;
   const composerOptions = {
     rpc,
     queries,
@@ -973,9 +973,9 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         dictation={Boolean(bootstrapMe?.phoneCallsEnabled)}
         modelPicker={chatPreferences.composerModelPicker}
       />
-      {computerOpen && computerBot ? (
+      {computerOpen && computerControls.computerBot ? (
         <ComputerOverlay
-          {...computerControls.overlayProps(computerBot)}
+          {...computerControls.overlayProps(computerControls.computerBot)}
           {...computerChat.toggleProps}
           recordingSkill={recordingSkill}
           teachBusy={teachBusy}

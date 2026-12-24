@@ -101,40 +101,6 @@ it("leaves an Escape inside an open dialog to the dialog", async () => {
   container.remove();
 });
 
-it("keeps keys pressed in the chat beside the computer, or in a menu, out of the demo", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  await act(async () => {
-    root.render(
-      <>
-        <main data-beside-computer />
-        <div role="menu" />
-        <button type="button">Hide chat</button>
-        <TeachCaptureOverlay botId="bot-1" skill={skill} enabled />
-      </>,
-    );
-  });
-  const press = (target: Element, key: string) =>
-    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-  const click = (target: Element) =>
-    target.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 1 }));
-  // Plain chat text takes no focus, so the key lands on the page.
-  click(container.querySelector("main")!);
-  press(document.body, "a");
-  press(container.querySelector('[role="menu"]')!, "ArrowDown");
-  // Calls run in order, so a recorded key would be sent before this Escape.
-  const hideChat = container.querySelector("button")!;
-  hideChat.focus();
-  click(container.querySelector('[data-testid="teach-capture-overlay"]')!);
-  press(document.activeElement!, "Escape");
-  await vi.waitFor(() => expect(computerInput).toHaveBeenCalledWith(escapeInput));
-  expect(computerInput).toHaveBeenCalledTimes(1);
-  act(() => root.unmount());
-  container.remove();
-});
-
 it("sends a wheel scroll with the screen point it was made at", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
