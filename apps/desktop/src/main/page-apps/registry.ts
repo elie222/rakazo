@@ -48,7 +48,7 @@ export async function readRegistry(
   });
 }
 
-export async function writeRegistry(userDataDir: string, apps: readonly InstalledPageApp[]) {
+async function writeRegistry(userDataDir: string, apps: readonly InstalledPageApp[]) {
   const file = path.join(userDataDir, REGISTRY_FILE);
   const next = `${file}.${process.pid}.tmp`;
   await writeFile(next, `${JSON.stringify({ apps }, null, 2)}\n`, { mode: 0o600 });
