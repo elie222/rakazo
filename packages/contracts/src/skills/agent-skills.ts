@@ -142,6 +142,8 @@ export const AgentSkillEditSchema = z.object({
   undone: z.boolean(),
   /** The bot's latest change, while nothing has replaced its text since. */
   canToggle: z.boolean(),
+  /** Changed lines left out of `lines` because the edit is long. */
+  hiddenChanges: z.number().int(),
   /** Changed lines with a few around them; a gap stands for the lines left out. */
   lines: z.array(z.object({ kind: z.enum(["same", "added", "removed", "gap"]), text: z.string() })),
 });

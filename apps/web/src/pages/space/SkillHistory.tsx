@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { AgentSkillEdit } from "@rakazo/contracts";
 import {
   Button,
@@ -78,6 +78,15 @@ export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () 
             {edit.undone ? (
               <span>
                 <Trans>Rolled back</Trans>
+              </span>
+            ) : null}
+            {edit.hiddenChanges ? (
+              <span>
+                <Plural
+                  value={edit.hiddenChanges}
+                  one="# changed line not shown"
+                  other="# changed lines not shown"
+                />
               </span>
             ) : null}
           </div>

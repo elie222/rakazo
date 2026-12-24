@@ -525,6 +525,7 @@ it("shows the rolled back text in the skill screen underneath", async () => {
           createdAt: new Date(0).toISOString(),
           undone,
           canToggle: true,
+          hiddenChanges: 2,
           lines: [{ kind: "added", text: "after" }],
         },
       ];
@@ -541,6 +542,7 @@ it("shows the rolled back text in the skill screen underneath", async () => {
   await settle();
   await type(`${own.content}x`);
   await type(own.content);
+  expect(container.textContent).toContain("2 changed lines not shown");
   await act(async () => button("Roll back").click());
   await settle();
   expect(mocks.rpc).toHaveBeenCalledWith(

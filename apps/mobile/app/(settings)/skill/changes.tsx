@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillEdit } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
@@ -69,6 +70,11 @@ function SkillChanges({ id }: { id: string }) {
             <Text style={styles.path}>{edit.path ?? "SKILL.md"}</Text>
             <Text style={styles.fact}>{formatActivityRelativeTime(edit.createdAt)}</Text>
             {edit.undone ? <Text style={styles.fact}>{t`Rolled back`}</Text> : null}
+            {edit.hiddenChanges ? (
+              <Text style={styles.fact}>
+                {t`${plural(edit.hiddenChanges, { one: "# changed line not shown", other: "# changed lines not shown" })}`}
+              </Text>
+            ) : null}
           </View>
           <View style={styles.lines}>
             {edit.lines.map((line, index) => (

@@ -618,7 +618,7 @@ export function createAgentSkillsService(
         canToggle:
           edit.id === latestByBot &&
           textAt(skill, edit.path) === (edit.undone ? edit.before : edit.after),
-        lines: diffSkillLines(edit.before, edit.after),
+        ...diffSkillLines(edit.before, edit.after),
       }));
     },
 

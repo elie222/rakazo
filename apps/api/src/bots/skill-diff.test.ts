@@ -6,7 +6,7 @@ const numbered = (count: number) => Array.from({ length: count }, (_, n) => `lin
 it("shows a few lines around each change and one gap for the rest", () => {
   const before = numbered(20);
   const after = before.with(10, "changed");
-  expect(diffSkillLines(before.join("\n"), after.join("\n"))).toEqual([
+  expect(diffSkillLines(before.join("\n"), after.join("\n")).lines).toEqual([
     { kind: "gap", text: "" },
     ...["line 7", "line 8", "line 9"].map((text) => ({ kind: "same", text })),
     { kind: "removed", text: "line 10" },
@@ -17,14 +17,14 @@ it("shows a few lines around each change and one gap for the rest", () => {
 });
 
 it("shows an added file as added lines and a removed one as removed lines", () => {
-  expect(diffSkillLines(null, "a")).toEqual([{ kind: "added", text: "a" }]);
-  expect(diffSkillLines("a", null)).toEqual([{ kind: "removed", text: "a" }]);
+  expect(diffSkillLines(null, "a").lines).toEqual([{ kind: "added", text: "a" }]);
+  expect(diffSkillLines("a", null).lines).toEqual([{ kind: "removed", text: "a" }]);
 });
 
 it("shows only the changed lines when they are far apart in a long text", () => {
   const before = numbered(3000);
   const after = before.with(10, "first").with(2900, "second");
-  const lines = diffSkillLines(before.join("\n"), after.join("\n"));
+  const { lines } = diffSkillLines(before.join("\n"), after.join("\n"));
   expect(lines.filter((line) => line.kind === "added" || line.kind === "removed")).toEqual([
     { kind: "removed", text: "line 10" },
     { kind: "added", text: "first" },
@@ -33,11 +33,27 @@ it("shows only the changed lines when they are far apart in a long text", () => 
   ]);
 });
 
-it("shows every line of a long rewrite", () => {
+it("shows both sides of a long rewrite and counts the changed lines left out", () => {
   const before = numbered(1000);
   const after = before.map((line) => `new ${line}`);
-  expect(diffSkillLines(before.join("\n"), after.join("\n"))).toEqual([
-    ...before.map((text) => ({ kind: "removed", text })),
-    ...after.map((text) => ({ kind: "added", text })),
+  expect(diffSkillLines(before.join("\n"), after.join("\n"))).toEqual({
+    lines: [
+      ...before.slice(0, 100).map((text) => ({ kind: "removed", text })),
+      { kind: "gap", text: "" },
+      ...after.slice(0, 100).map((text) => ({ kind: "added", text })),
+      { kind: "gap", text: "" },
+    ],
+    hiddenChanges: 1800,
+  });
+  const added = diffSkillLines(null, numbered(200).join("\n"));
+  expect(added).toMatchObject({ hiddenChanges: 0, lines: { length: 200 } });
+});
+
+it("shows only the changed line when the line endings differ", () => {
+  expect(diffSkillLines("a\r\nb\r\n", "a\nc\n").lines).toEqual([
+    { kind: "same", text: "a" },
+    { kind: "removed", text: "b" },
+    { kind: "added", text: "c" },
+    { kind: "same", text: "" },
   ]);
 });

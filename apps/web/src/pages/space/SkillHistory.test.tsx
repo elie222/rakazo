@@ -54,6 +54,7 @@ const edit: AgentSkillEdit = {
   createdAt: new Date(0).toISOString(),
   undone: false,
   canToggle: true,
+  hiddenChanges: 2,
   lines: [{ kind: "added", text: "two" }],
 };
 
@@ -99,6 +100,7 @@ async function press(label: string) {
 const editor = () => container.querySelector("textarea")!;
 async function rollBack() {
   await press("See edit history");
+  expect(container.textContent).toContain("2 changed lines not shown");
   await press("Roll back");
   expect(api.setEditUndone.mock.calls[0]?.[0]).toEqual({
     skillId: "skill-1",
