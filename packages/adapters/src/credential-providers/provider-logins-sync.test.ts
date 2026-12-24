@@ -13,6 +13,7 @@ import {
   loadConnection,
   mirrorKind,
   saveCatalog,
+  saveCatalogFailure,
   saveConnection,
 } from "./credential-provider-store.js";
 import { findProviderLogin } from "./external-login-use.js";
@@ -352,13 +353,29 @@ describe("provider logins mirrored from the provider's items", () => {
     expect((await logins()).map((login) => login.title)).toEqual(["Bank", "Shop"]);
   });
 
+  it("notify open vaults even when the disconnected provider had no logins", async () => {
+    const { deps, publishSpaceChange } = setup();
+    const id = await listed(deps, []);
+    await deleteProviderRows(deps, scope.userId, [connectionKind(id), catalogKind(id)]);
+    await forgetConnectionLogins(deps, scope, id);
+    expect(publishSpaceChange.mock.calls).toEqual([[`vault:${scope.userId}`, "vault"]]);
+  });
+
   it("are removed from the vault on disconnect, so a new connection makes no copies", async () => {
     const { deps, logins, saveProviderLogin } = setup();
     const items = [item(ITEM, "Bank", [SITE])];
     const first = await listed(deps, items);
     await mirrorProviderLogins(deps, scope);
     await saveProviderLogin("mine", { v: 1, connection: first, item: ITEM, fields }, "Mine");
+    const pending = (await loadConnection(deps, scope.userId, first))!;
     await deleteProviderRows(deps, scope.userId, [connectionKind(first), catalogKind(first)]);
+    // Neither outcome of a late refresh may restore a disconnected vault's catalog.
+    await expect(saveCatalog(deps, scope, pending, items, lease)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(saveCatalogFailure(deps, scope, pending, lease)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
     await forgetConnectionLogins(deps, scope, first);
     expect((await logins()).map((login) => login.name)).toEqual(["mine"]);
     const second = await listed(deps, items);
