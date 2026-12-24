@@ -61,6 +61,7 @@ describe("built-in tool bridge", () => {
       "read_file",
       "read_history",
       "remember",
+      "request_secret",
       "request_takeover",
       "run_subagent",
       "schedule_list",
@@ -78,7 +79,7 @@ describe("built-in tool bridge", () => {
       ownerChat,
       hostFor(async () => ({ ok: true })),
     ).map(({ name, description, parameters }) => ({ name, description, parameters }));
-    expect(Buffer.byteLength(JSON.stringify(definitions))).toBeLessThanOrEqual(16_000);
+    expect(Buffer.byteLength(JSON.stringify(definitions))).toBeLessThanOrEqual(20_000);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "diagnose",
@@ -88,7 +89,6 @@ describe("built-in tool bridge", () => {
         "generate_secret",
         "scratchpad_add",
         "schedule_create",
-        "request_secret",
         "update_bot",
         "update_preferences",
         "stop_subagent",
