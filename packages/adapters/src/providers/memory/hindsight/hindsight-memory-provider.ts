@@ -28,6 +28,7 @@ import type { ResolveHostname } from "../../../network/network-address.js";
 import type { HindsightConnectionConfig, HindsightWriteResponse } from "./hindsight-client.js";
 import {
   appendHindsightSession,
+  checkHindsightWork,
   deleteHindsightDocument,
   deleteHindsightSession,
   HINDSIGHT_CLOUD_BASE_URL,
@@ -139,6 +140,7 @@ interface HindsightOptions {
   recallBanks: string[];
   retainConversations: boolean;
   useSessions?: boolean;
+  liveThoughts?: boolean;
   /** Off: the bot recalls only through its memory tools. */
   autoRecall: boolean;
   recallBudget: string;
@@ -209,6 +211,7 @@ function parseHindsightConnection(
       retainConversations: settings.retainConversations !== "false",
       useSessions: settings.retainConversations !== "false" && settings.useSessions === "true",
       autoRecall: settings.autoRecall !== "false",
+      liveThoughts: settings.autoRecall !== "false" && settings.liveThoughts === "true",
       recallBudget,
       recallFacts: settings.recallFacts === "true",
       skipUnrelated: settings.skipUnrelated === "true",
@@ -258,6 +261,7 @@ export async function prepareHindsightConnection(
       ...(recallBanks.length ? { recallBanks: recallBanks.join(",") } : {}),
       ...(retainConversations ? {} : { retainConversations: "false" }),
       ...(parsed.useSessions ? { useSessions: "true" } : {}),
+      ...(parsed.liveThoughts ? { liveThoughts: "true" } : {}),
       ...(autoRecall ? {} : { autoRecall: "false" }),
       ...(recallBudget === DEFAULT_RECALL_BUDGET ? {} : { recallBudget }),
       ...(recallFacts ? { recallFacts: "true" } : {}),
@@ -405,6 +409,7 @@ async function operationDone(
 export class HindsightMemoryProvider implements SemanticMemoryProvider {
   readonly connectionIdentity?: string;
   readonly conversationStorage: "turn" | "session";
+  readonly checkWork?: SemanticMemoryProvider["checkWork"];
   private readonly stateKey: string;
   private readonly localHost?: LocalServiceHost;
   readonly retainConversation?: (
@@ -429,9 +434,38 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
         connection.resolveHostname,
       );
     }
+    if (options.liveThoughts && options.autoRecall) {
+      this.checkWork = async (id, botId, input, context) => {
+        const connection = await this.connectionForRequest(context.signal);
+        if (!connection.ok) return connection;
+        return checkHindsightWork(
+          connection.value,
+          ownBank(context.spaceId, botId),
+          id,
+          input,
+          context.signal,
+        );
+      };
+    }
     if (options.retainConversations) {
       this.retainConversation = (request, context) => this.retainTurn(request, context);
     }
+  }
+
+  async clearWorkCheck(
+    id: string,
+    botId: string,
+    context: AdapterContext,
+  ): Promise<SemanticMemoryResponse> {
+    const connection = await this.connectionForRequest(context.signal);
+    if (!connection.ok) return connection;
+    const result = await deleteHindsightSession(
+      connection.value,
+      ownBank(context.spaceId, botId),
+      `check-${id}`,
+      context.signal,
+    );
+    return result.ok ? { ok: true, value: undefined } : result;
   }
 
   /** Local hosts are checked and pinned before the first request, then reused. */

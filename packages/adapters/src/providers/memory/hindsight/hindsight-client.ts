@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { MemoryCheckInput } from "@rakazo/adapter-kit";
 import { memoryHttpRequest } from "../../../memory/memory-http.js";
 import type { LocalServiceConnection } from "../../../network/local-service-endpoint.js";
 import { fetchLocalService } from "../../../network/local-service-endpoint.js";
@@ -101,6 +102,52 @@ function sessionPath(bank: string, session: string): string {
   // Session ids have a 256-character ceiling, shorter than legacy document ids.
   const id = session.length <= 256 ? session : createHash("sha256").update(session).digest("hex");
   return `${bankPath(bank)}/sessions/${encodeURIComponent(id)}`;
+}
+
+/** This session never becomes a document. Empty appends fetch notes without recording work. */
+export async function checkHindsightWork(
+  config: HindsightConnectionConfig,
+  bank: string,
+  id: string,
+  input: MemoryCheckInput | undefined,
+  signal: AbortSignal,
+): Promise<HindsightResponse<{ note?: string; checking: boolean }>> {
+  const body = input
+    ? {
+        session: { thoughts: true, document: false, index_tool_output: false },
+        messages: [
+          { id, role: "user", content: input.request },
+          ...input.tools.flatMap(({ name, failed }, index) => {
+            const call = `${id}-${index}`;
+            return [
+              {
+                id: call,
+                role: "assistant",
+                tool_calls: [{ id: call, type: "function", function: { name, arguments: {} } }],
+              },
+              {
+                id: `${call}-result`,
+                role: "tool",
+                tool_call_id: call,
+                is_error: failed,
+                content: failed ? "Failed" : "Succeeded",
+              },
+            ];
+          }),
+        ],
+      }
+    : {};
+  const result = await hindsightRequest(config, sessionPath(bank, `check-${id}`), body, {
+    signal,
+    readJson: true,
+  });
+  if (!result.ok) return result;
+  const data = result.value as { thoughts?: unknown; checking?: unknown } | null;
+  if (!Array.isArray(data?.thoughts) || typeof data.checking !== "boolean")
+    return { ok: false, error: INVALID };
+  const note = data.thoughts[0]?.text;
+  if (note !== undefined && typeof note !== "string") return { ok: false, error: INVALID };
+  return { ok: true, value: { note, checking: data.checking } };
 }
 
 /** Only a missing Sessions route permits a second write through the older retain API. */

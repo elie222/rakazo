@@ -68,6 +68,14 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   document text storage for extraction. If the endpoint returns 404 or 405, Rakazo falls back to
   per-turn saves.
 
+  **Live thoughts** is a separate opt-in under **Recall automatically**. In direct chats the
+  built-in runtime can ask the bot's own bank for one reminder while it works. It sends a
+  redacted excerpt of the request and up to eight tool names and outcomes from the first
+  batch, never arguments or results. The temporary session does not extract memories. Rakazo
+  requests deletion after the check or cancellation, with a backup for interrupted writes.
+  Disconnecting or replacing the connection can prevent cleanup. Fast runs may finish before
+  a reminder arrives. Group chats and external runtimes do not send these checks.
+
   Turns are delivered right after a reply commits, with Graphile Worker backing up failed
   deliveries up to 16 times. Clearing the chat, changing its memory scope, switching between
   per-turn and session storage, or replacing the connection stops pending retries. If the provider

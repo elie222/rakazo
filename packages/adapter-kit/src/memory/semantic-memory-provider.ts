@@ -11,6 +11,11 @@ import type {
   SemanticMemorySaveRequest,
 } from "./memory.js";
 
+export interface MemoryCheckInput {
+  request: string;
+  tools: { name: string; failed: boolean }[];
+}
+
 /** Optional semantic memory. Durable Markdown memory remains owned by MemoryStore. */
 export interface SemanticMemoryProvider {
   readonly indexNotes?: boolean;
@@ -32,6 +37,18 @@ export interface SemanticMemoryProvider {
     request: SemanticMemoryPurgeHistoryRequest,
     context: AdapterContext,
   ): Promise<SemanticMemoryResponse & { recheck?: true }>;
+  /** A temporary check against the bot's own memories. Omit input to collect a pending result. */
+  checkWork?(
+    id: string,
+    botId: string,
+    input: MemoryCheckInput | undefined,
+    context: AdapterContext,
+  ): Promise<SemanticMemoryResponse<{ note?: string; checking: boolean }>>;
+  clearWorkCheck?(
+    id: string,
+    botId: string,
+    context: AdapterContext,
+  ): Promise<SemanticMemoryResponse>;
   /** Optional durable forget. Providers without a forget verb omit this. */
   forget?(
     request: SemanticMemoryForgetRequest,

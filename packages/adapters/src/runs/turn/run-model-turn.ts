@@ -15,6 +15,7 @@ import {
   saveRunTurnCheckpoint,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { liveMemory } from "../../memory/live-memory.js";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -480,6 +481,9 @@ function modelTurnRequest(
           },
         }
       : {}),
+    liveMemory: turn.thread.threadContext.includeSemanticRecall
+      ? liveMemory(ctx, currentTurnMessage)
+      : undefined,
     onToolCompleted: (completion) => {
       if (effects.restoredPending?.executionId === completion.executionId)
         effects.restoredPending = undefined;

@@ -701,6 +701,18 @@ export class PiAgentRuntime implements AgentRuntime {
             if (turn.toolResults.length > 0 && !signal.aborted) {
               const next = budget.afterTools();
               if (next?.action === "end") return next;
+              request.liveMemory?.afterTools(
+                turn.toolResults.map((result) => ({
+                  name: result.toolName,
+                  failed: result.isError,
+                })),
+                signal,
+              );
+              // Keep the note with untrusted tool output in the append-only model context.
+              // It must never become user steering or start a new turn.
+              const note = request.liveMemory?.take();
+              const last = turn.toolResults.at(-1);
+              if (last && note) last.content = [...last.content, { type: "text", text: note }];
               const content = next?.content ?? host.checklist?.reminder(host.toolCallBudget.count);
               if (content) agent.steer({ role: "user", content, timestamp: Date.now() });
             }
@@ -818,6 +830,7 @@ export class PiAgentRuntime implements AgentRuntime {
             await agent.waitForIdle();
           } finally {
             signal.removeEventListener("abort", onAbort);
+            request.liveMemory?.close();
           }
         }
         // A continuation that failed or stopped early still hands over what it wrote.
