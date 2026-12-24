@@ -188,8 +188,12 @@ export async function gateToolCall(
   const approvalToolNames = batch?.actions.length
     ? batch.actions
     : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
+  // Anyone in a meeting may have asked for a meeting run's writes, so a person approves each.
+  const meetingWrite =
+    Boolean(ctx.tools.meetingActions) &&
+    (name === "send_email" || (name === "workspace_calendar" && args.action === "create"));
   const explicitApproval =
-    toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
+    toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true || meetingWrite;
   const { toolDiscoveryRead, declaredReadOnlyFor, vettedReadFor } = await connectorReads(
     ctx,
     connectorCall,

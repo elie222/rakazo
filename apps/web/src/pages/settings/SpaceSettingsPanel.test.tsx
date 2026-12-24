@@ -46,7 +46,10 @@ vi.mock("./SpaceSettingOverrides", () => ({
 vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
   SpaceMembersSettings: () => <div data-testid="space-members-settings" />,
 }));
-vi.mock("./SpacePolicySettings", () => ({ SpacePolicySettings: () => null }));
+vi.mock("./SpacePolicySettings", () => ({
+  MeetingActionSettings: () => null,
+  SpacePolicySettings: () => null,
+}));
 
 const client = vi.hoisted(() => ({
   spaceSettings: { browser: vi.fn(async () => null) },

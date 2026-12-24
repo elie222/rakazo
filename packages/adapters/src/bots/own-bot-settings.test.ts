@@ -158,6 +158,7 @@ describe("readOwnBotSettings", () => {
           membersCreateBots: true,
           restrictTools: false,
           allowedTools: [],
+          meetingActions: [],
         }),
       },
     });
@@ -351,6 +352,7 @@ describe("prepareOwnBotSettings", () => {
           membersCreateBots: true,
           restrictTools: false,
           allowedTools: [],
+          meetingActions: [],
         }),
       },
     });

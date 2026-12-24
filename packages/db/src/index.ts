@@ -110,10 +110,12 @@ export * from "./threads/approval-locks.js";
 export * from "./threads/chat-alerts.js";
 export * from "./threads/code-mode.js";
 export {
+  ChangeLatch,
   eventsAfter,
   followThreadEvents,
   notifyRealtime,
   observeThreadChanges,
+  threadTopic,
 } from "./threads/event-stream.js";
 export * from "./threads/events.js";
 export * from "./threads/message-blocks.js";

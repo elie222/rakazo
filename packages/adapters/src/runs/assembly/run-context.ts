@@ -16,6 +16,7 @@ import type {
 import type {
   AttachmentImageMimeType,
   ComputerMode,
+  MeetingAction,
   MessageBlock,
   ReplyMode,
   ToolStepCall,
@@ -367,6 +368,8 @@ export interface RunTools {
   disabled: Set<string>;
   connectedPlugins: ReturnType<typeof selectRunConnections>;
   approvedReplays: ApprovedEffectReplayQueue;
+  /** Set when meeting speech started the run: it may use only what these allow. */
+  meetingActions?: readonly MeetingAction[];
 }
 
 export type RunTrust = ReturnType<typeof createRunTrustLoaders> & {

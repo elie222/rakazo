@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SpacePolicy } from "@rakazo/contracts";
-import { parseModelOptionKey, spacePolicySettings } from "@rakazo/core";
+import { meetingActionSettings, parseModelOptionKey, spacePolicySettings } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { meetingActionLabel } from "@rakazo/i18n/meeting";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SettingsGroup, SettingsSwitchRow } from "../../components/settings/SettingsRows";
@@ -97,6 +98,44 @@ export function SpacePolicySettings({ spaceId }: { spaceId: string }) {
           </SettingsGroup>
         ) : null}
       </SettingsSwitchRow>
+    </SettingsGroup>
+  );
+}
+
+/**
+ * What bots may do for someone who addresses them by voice in a meeting. Shown to the Space's
+ * owners while meetings are on; anyone in a meeting can ask, so each starts off.
+ */
+export function MeetingActionSettings() {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
+  const view = useQuery(queries.spacePolicy.get.queryOptions()).data;
+  const meetingsEnabled = useQuery(queries.me.queryOptions()).data?.meetingsEnabled;
+  const save = useSave({
+    save: async (next: SpacePolicy, rpc) => {
+      const saved = await rpc.spacePolicy.save(next);
+      await writeSaved(queryClient, queries.spacePolicy.get.queryKey(), () => saved);
+    },
+    failed: t`Something went wrong. Try again.`,
+  });
+  const settings = meetingActionSettings(view);
+  if (!settings || !meetingsEnabled) return null;
+
+  return (
+    <SettingsGroup title={t`When asked in a meeting`} data-testid="space-meeting-actions">
+      {settings.actions.map((action) => (
+        <SettingsSwitchRow
+          key={action}
+          label={meetingActionLabel(action)}
+          checked={settings.allowed(action)}
+          disabled={save.pending}
+          onCheckedChange={(on) => save.run(settings.allow(action, on))}
+        />
+      ))}
+      <p className="mt-2 text-body-sm text-muted-foreground">
+        {t`Anyone in the meeting can ask. Emails and new events wait for your approval in the chat.`}
+      </p>
     </SettingsGroup>
   );
 }

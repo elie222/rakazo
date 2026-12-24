@@ -14,6 +14,7 @@ import {
   filterModelChoices,
   groupModelChoices,
   latestModelChoices,
+  meetingActionSettings,
   pickCatalogModelId,
   popularModelProvidersFirst,
   resolveSelectableModelId,
@@ -988,6 +989,7 @@ it("shows a Space's policies to its owner once shared or limited, and saves whol
     model: null,
     membersCreateBots: true,
     allowedTools: null,
+    meetingActions: [],
     canEdit: true,
     tools: [
       { key: "app:github", kind: "app" as const, name: "GitHub" },
@@ -1002,6 +1004,7 @@ it("shows a Space's policies to its owner once shared or limited, and saves whol
     model: null,
     membersCreateBots: false,
     allowedTools: null,
+    meetingActions: [],
   });
 
   const shared = settings({}, 2)!;
@@ -1011,6 +1014,7 @@ it("shows a Space's policies to its owner once shared or limited, and saves whol
     model: null,
     membersCreateBots: false,
     allowedTools: null,
+    meetingActions: [],
   });
 
   const limited = settings({ allowedTools: ["app:github"] }, 2)!;
@@ -1020,6 +1024,28 @@ it("shows a Space's policies to its owner once shared or limited, and saves whol
   expect(limited.allowTool("app:github", true).allowedTools).toEqual(["app:github"]);
   expect(limited.allowTool("app:github", false).allowedTools).toEqual([]);
   expect(limited.limitTools(false).allowedTools).toBeNull();
+});
+
+it("meetingActionSettings lets only an owner allow meeting actions, keeping the rest", () => {
+  const view = {
+    model: null,
+    membersCreateBots: true,
+    allowedTools: ["app:github"],
+    meetingActions: ["web_search" as const],
+    canEdit: true,
+  };
+  expect(meetingActionSettings({ ...view, canEdit: false })).toBeNull();
+  const settings = meetingActionSettings(view)!;
+  expect(settings.allowed("web_search")).toBe(true);
+  expect(settings.allowed("send_email")).toBe(false);
+  // Saved in the canonical order, other limits untouched.
+  expect(settings.allow("read_calendar", true)).toEqual({
+    model: null,
+    membersCreateBots: true,
+    allowedTools: ["app:github"],
+    meetingActions: ["read_calendar", "web_search"],
+  });
+  expect(settings.allow("web_search", false).meetingActions).toEqual([]);
 });
 
 describe("connectionForModelChoice", () => {

@@ -280,6 +280,7 @@ export async function createRunContext(
       disabled: disabledBuiltinTools,
       connectedPlugins,
       approvedReplays: approvedEffectReplays,
+      meetingActions: parts.tools.meetingActions,
       routineItems: tools.some(({ name }) => name === ROUTINE_ITEMS_TOOL)
         ? parts.records.routineItems
         : undefined,

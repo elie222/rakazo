@@ -1,4 +1,4 @@
-import type { MeetingCalendarOccurrence, MeetingStatus } from "@rakazo/contracts";
+import type { MeetingAction, MeetingCalendarOccurrence, MeetingStatus } from "@rakazo/contracts";
 
 export const meetingStatusMessages = {
   scheduled: /* i18n */ { id: "Scheduled", message: "Scheduled" },
@@ -11,6 +11,18 @@ export const meetingStatusMessages = {
   failed: /* i18n */ { id: "Meeting failed", message: "Meeting failed" },
   ended: /* i18n */ { id: "Meeting ended", message: "Meeting ended" },
 } satisfies Record<MeetingStatus, { id: string; message: string }>;
+
+/** What a bot may do when addressed by voice in a meeting, as a Space's owner turns it on. */
+export const meetingActionMessages = {
+  read_calendar: /* i18n */ { id: "Read calendar", message: "Read calendar" },
+  create_calendar_event: /* i18n */ {
+    id: "Create calendar events",
+    message: "Create calendar events",
+  },
+  web_search: /* i18n */ { id: "Search the web", message: "Search the web" },
+  recall_memory: /* i18n */ { id: "Recall memory", message: "Recall memory" },
+  send_email: /* i18n */ { id: "Send email", message: "Send email" },
+} satisfies Record<MeetingAction, { id: string; message: string }>;
 
 const calendarStatus = {
   anotherBot: /* i18n */ { id: "Another bot", message: "Another bot" },

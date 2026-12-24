@@ -43,6 +43,7 @@ describe("member limits", () => {
     model: { provider: "openrouter", modelId: "model-a" },
     membersCreateBots: false,
     allowedTools: [],
+    meetingActions: [],
   };
 
   it("hold a member to every limit", () => {

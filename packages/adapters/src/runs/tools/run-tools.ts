@@ -19,6 +19,7 @@ import {
 } from "../../credential-proxy/credential-proxy-tools.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { meetingCallRefusal } from "../../meetings/meeting-actions.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
 import {
   meetingTranscriptArgs,
@@ -163,6 +164,8 @@ export async function applyTool(
   observer?: AgentToolExecutionObserver,
 ) {
   ctx.state.toolStarted = true;
+  // Meeting speech is offered neither update_bot nor app connections: its calls skip both.
+  if (ctx.tools.meetingActions) return dispatchTool(ctx, name, args, executionId, observer);
   // Resolve before approval and effect recording. A remote server is a write even
   // though asking to sign in to a catalog app only posts a card.
   if (
@@ -364,6 +367,15 @@ async function dispatchTimedTool(
   }
   if (ctx.tools.disabled.has(name)) {
     return refuse(refusal("tool_disabled", "This tool is disabled for this bot."));
+  }
+  // Meeting speech may run only what the Space allows for meetings, whatever name the runtime
+  // emits. Its run is offered no catalog or connector tool.
+  const meetingActions = ctx.tools.meetingActions;
+  if (meetingActions) {
+    const refused = ctx.tools.offered.some((tool) => tool.name === name)
+      ? meetingCallRefusal(meetingActions, name, args)
+      : `${name} is not available in this run.`;
+    if (refused) return refuse(refusal("meeting_action_not_allowed", refused));
   }
   // Only offered tools reach the model, but a runtime can still emit any name, and a connector
   // tool named like a local one still runs the local handler.

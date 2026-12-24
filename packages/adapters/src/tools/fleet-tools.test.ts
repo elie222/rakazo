@@ -115,6 +115,7 @@ function fakeFleet(input: {
               membersCreateBots: true,
               restrictTools: false,
               allowedTools: [],
+              meetingActions: [],
             }
           : null,
       ),

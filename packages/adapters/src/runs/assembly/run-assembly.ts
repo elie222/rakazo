@@ -2,6 +2,7 @@ import { withReadCache } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveRunMediaSources } from "../../media/media-sources.js";
 import { hostedMediaWithinAllowance } from "../../media/media-usage.js";
+import { meetingRunTools } from "../../meetings/meeting-actions.js";
 import { isMeetingChat, recentChatMeetings } from "../../meetings/meeting-chat.js";
 import { recentMeetingContext } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
@@ -101,15 +102,19 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
     auxiliary,
   ]);
   timing.stage("tools");
-  const tools = await selectRunTools(services, hold, {
-    media,
-    saved,
-    records,
-    connected,
-    turnContext,
-    capabilities,
-    meetingTranscriptsAvailable: meetings.some(({ status }) => status === "ready"),
-  });
+  const tools = await meetingRunTools(
+    hold.deps.prisma,
+    hold.run,
+    await selectRunTools(services, hold, {
+      media,
+      saved,
+      records,
+      connected,
+      turnContext,
+      capabilities,
+      meetingTranscriptsAvailable: meetings.some(({ status }) => status === "ready"),
+    }),
+  );
   timing.stage("computer_instructions");
   const computerInstructions = await loadComputerInstructions(hold, {
     records,
