@@ -58,8 +58,11 @@ export const ATTACHMENT_ARCHIVE_MIME_TYPES = [
   "application/x-7z-compressed",
 ] as const;
 
+const ATTACHMENT_MODEL_MIME_TYPES = ["model/stl", "model/gltf-binary", "model/obj"] as const;
+
 export const ATTACHMENT_FILE_MIME_TYPES = [
   ...ATTACHMENT_AUDIO_MIME_TYPES,
+  ...ATTACHMENT_MODEL_MIME_TYPES,
   "video/mp4",
   "video/quicktime",
   "video/3gpp",
@@ -118,6 +121,10 @@ export function artifactPreviewKind(mimeType: string): ArtifactPreviewKind {
 
 export function isAttachmentAudioMimeType(mimeType: string): boolean {
   return (ATTACHMENT_AUDIO_MIME_TYPES as readonly string[]).includes(mimeType);
+}
+
+export function isAttachmentModelMimeType(mimeType: string): boolean {
+  return (ATTACHMENT_MODEL_MIME_TYPES as readonly string[]).includes(mimeType);
 }
 
 export function isAttachmentArchiveMimeType(mimeType: string): boolean {

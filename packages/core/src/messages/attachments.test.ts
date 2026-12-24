@@ -256,6 +256,22 @@ describe("attachment helpers", () => {
     expect(artifactTypeLabel("application/epub+zip")).toBe("EPUB");
   });
 
+  it("types 3D files by name, whatever type was reported", () => {
+    const models = { stl: "model/stl", glb: "model/gltf-binary", obj: "model/obj" };
+    for (const [extension, mimeType] of Object.entries(models)) {
+      for (const reported of [
+        "",
+        "text/plain",
+        "application/octet-stream",
+        "application/vnd.ms-pki.stl",
+        "application/x-tgif",
+        "model/x.stl-binary",
+      ])
+        expect(inferAttachmentMimeType(`Part.${extension.toUpperCase()}`, reported)).toBe(mimeType);
+      expect(attachmentExtensionForMimeType(mimeType)).toBe(`.${extension}`);
+    }
+  });
+
   it("stores an Office file under its type's own extension", () => {
     const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     expect(attachmentStoredName("Invoice.docm", docx)).toBe("Invoice.docx");

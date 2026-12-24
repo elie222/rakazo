@@ -98,7 +98,7 @@ export function useImageMarkup(source: ImageMarkupSource) {
       sendNonce.current ??= newClientId();
       return sendNonce.current;
     },
-    /** Makes the marked copy, then posts it with the picture and the notes. */
+    /** Makes the marked copy, then posts it with the picture and the notes, ending in `detail`. */
     async send(
       clientNonce: string,
       request: {
@@ -106,9 +106,10 @@ export function useImageMarkup(source: ImageMarkupSource) {
         send: (input: RpcInput<"threads/send">) => Promise<unknown>;
         remove: (input: RpcInput<"artifacts/remove">) => Promise<unknown>;
       },
+      detail = "",
     ) {
       markedNonce.current ??= newClientId();
-      const message = imageMarkupMessage(notes);
+      const message = `${imageMarkupMessage(notes)}${detail}`;
       // As a composer send: a bot that has since switched between shared and private chats refuses it.
       const shown = {
         ...source.target,

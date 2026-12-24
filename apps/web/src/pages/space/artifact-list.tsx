@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Artifact, Bot } from "@rakazo/contracts";
+import { isAttachmentModelMimeType } from "@rakazo/contracts";
 import { artifactTypeLabel } from "@rakazo/core";
 import { BotAvatar, Button, Checkbox, cn, Label, Spinner } from "@rakazo/ui-web";
 import { Trash2 } from "lucide-react";
@@ -390,6 +391,11 @@ function ArtifactMimeIcon({ mimeType, small }: { mimeType: string; small?: boole
         <>
           <polyline points="8 6 2 12 8 18" />
           <polyline points="16 6 22 12 16 18" />
+        </>
+      ) : isAttachmentModelMimeType(mimeType) ? (
+        <>
+          <path d="M12 2 3 7v10l9 5 9-5V7z" />
+          <path d="m3 7 9 5 9-5M12 12v10" />
         </>
       ) : (
         <>

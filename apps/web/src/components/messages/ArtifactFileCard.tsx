@@ -2,7 +2,11 @@ import { i18n } from "@lingui/core";
 import { ph, t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
+import {
+  artifactPreviewKind,
+  isAttachmentAudioMimeType,
+  isAttachmentModelMimeType,
+} from "@rakazo/contracts";
 import { fileSizeParts } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
@@ -14,7 +18,7 @@ import {
   DialogTitle,
   Spinner,
 } from "@rakazo/ui-web";
-import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
+import { Box, Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
 import type { RefObject } from "react";
 import { Suspense, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { speechRate } from "../../lib/calls/speech-rate-preference";
@@ -42,12 +46,19 @@ const TextArtifactPreview = lazyComponent(() =>
   import("./TextArtifactPreview").then((module) => module.TextArtifactPreview),
 );
 
+const ModelViewer = lazyComponent(() =>
+  import("./ModelViewer").then((module) => module.ModelViewer),
+);
+
 type ArtifactFileCardProps = {
   target: ArtifactTarget;
   artifactId: string;
   name: string;
   mimeType: string;
   size: number;
+  /** The chat and stored message the file is shown in, where a pin on a model is sent. */
+  threadId?: string;
+  messageId?: string;
 };
 
 function isTextPreview(mimeType: string) {
@@ -56,7 +67,11 @@ function isTextPreview(mimeType: string) {
 }
 
 function isPreviewable(mimeType: string) {
-  return isTextPreview(mimeType) || artifactPreviewKind(mimeType) === "pdf";
+  return (
+    isTextPreview(mimeType) ||
+    artifactPreviewKind(mimeType) === "pdf" ||
+    isAttachmentModelMimeType(mimeType)
+  );
 }
 
 export function ArtifactFileCard(props: ArtifactFileCardProps) {
@@ -140,6 +155,8 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-muted text-foreground">
               {props.mimeType === "text/html" ? (
                 <Code2 size={21} strokeWidth={1.8} />
+              ) : isAttachmentModelMimeType(props.mimeType) ? (
+                <Box size={21} strokeWidth={1.8} />
               ) : (
                 <FileText size={21} strokeWidth={1.8} />
               )}
@@ -193,6 +210,8 @@ function FilePreview({
   artifactId,
   name,
   mimeType,
+  threadId,
+  messageId,
   closeButtonRef,
   onClose,
 }: ArtifactFileCardProps & {
@@ -320,6 +339,15 @@ function FilePreview({
           <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
         ) : kind === "pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
+        ) : isAttachmentModelMimeType(mimeType) ? (
+          <Suspense fallback={loadingPreview}>
+            <ModelViewer
+              bytes={state.bytes}
+              mimeType={mimeType}
+              source={messageId ? { target, artifactId, name, threadId, messageId } : undefined}
+              onSent={onClose}
+            />
+          </Suspense>
         ) : state.text !== undefined && kind === "text" ? (
           <Suspense fallback={loadingPreview}>
             <TextArtifactPreview text={state.text} name={name} />

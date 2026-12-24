@@ -10,6 +10,7 @@ import {
   attachmentSizeLabel,
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
+  isAttachmentModelMimeType,
   isStepScreenshotMimeType,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
@@ -54,7 +55,9 @@ function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string 
   const inferredType = inferAttachmentMimeType(name, mimeType);
   const resolved =
     inferredType &&
-    (isAttachmentArchiveMimeType(inferredType) || isAttachmentAudioMimeType(inferredType))
+    (isAttachmentArchiveMimeType(inferredType) ||
+      isAttachmentAudioMimeType(inferredType) ||
+      isAttachmentModelMimeType(inferredType))
       ? inferredType
       : mimeType;
   validateAttachmentMimeType(resolved);

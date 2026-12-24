@@ -754,6 +754,10 @@ export const MessageView = memo(function MessageView({
                   name={block.name}
                   mimeType={block.mimeType}
                   size={block.size}
+                  {...(("sideThreadId" in artifactTarget && artifactTarget.sideThreadId) ||
+                  message.id.startsWith("progress:")
+                    ? {}
+                    : { threadId: message.threadId, messageId: message.id })}
                 />
               </div>
             );

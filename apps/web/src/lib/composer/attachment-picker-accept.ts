@@ -19,5 +19,8 @@ export function attachmentPickerAccept(userAgent: string): string {
     ".docx",
     ".pptx",
     ".epub",
+    ".stl",
+    ".glb",
+    ".obj",
   ].join(",");
 }
