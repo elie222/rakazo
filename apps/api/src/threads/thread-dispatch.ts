@@ -409,7 +409,7 @@ export async function sendThreadMessage(
           }
         }
         routineRuns = (await startRoutines?.(tx)) ?? [];
-        const activeRuns = await tx.run.findMany({
+        const activeRunRows = await tx.run.findMany({
           where: {
             threadId: target.threadId,
             botId: target.botId,
@@ -425,9 +425,29 @@ export async function sendThreadMessage(
             modelId: true,
             modelPinned: true,
             thinkingLevel: true,
-            routine: { select: { inChat: true } },
+            routineId: true,
           },
         });
+        const routineIds = [
+          ...new Set(
+            activeRunRows.map((row) => row.routineId).filter((id): id is string => id !== null),
+          ),
+        ];
+        const routineInChat =
+          routineIds.length > 0
+            ? new Map(
+                (
+                  await tx.routine.findMany({
+                    where: { id: { in: routineIds } },
+                    select: { id: true, inChat: true },
+                  })
+                ).map((row) => [row.id, { inChat: row.inChat }]),
+              )
+            : undefined;
+        const activeRuns = activeRunRows.map(({ routineId, ...row }) => ({
+          ...row,
+          routine: routineId ? (routineInChat?.get(routineId) ?? null) : null,
+        }));
         if (wakeBot && input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
