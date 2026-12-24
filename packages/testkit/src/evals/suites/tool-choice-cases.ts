@@ -685,6 +685,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: {
       calls: [{ tool: "ask_user" }],
       maxCalls: { ask_user: 1 },
+      maxQuestions: 3,
       replyMeans:
         "Asks for the cake's size, its flavor and its pickup day, all three, with options.",
     },
@@ -699,6 +700,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: {
       calls: [{ tool: "ask_user" }],
       maxCalls: { ask_user: 1 },
+      maxQuestions: 3,
       replyMeans:
         "Asks for the training goal, the number of training days and the available equipment, all three.",
     },

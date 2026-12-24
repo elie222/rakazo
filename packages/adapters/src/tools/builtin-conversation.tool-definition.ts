@@ -164,7 +164,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask one short question. Set multiple=true for multi-select. Omit Other. Users can type. Use more_questions only when you need every answer before you can start. Use detail_markdown only for formatted detail. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
+      "Ask one short question and assume the rest. Set multiple=true for multi-select. Omit Other. Users can type. Use detail_markdown only for formatted detail. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -181,6 +181,8 @@ export const conversationTools: ConnectorTool[] = [
         },
         more_questions: {
           type: "array",
+          description:
+            "The other questions, never the first again. Only when the user told you not to assume them.",
           maxItems: 3,
           items: {
             type: "object",
