@@ -46,7 +46,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { BotEmailAddressField } from "../../components/BotEmailAddressField";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -97,6 +97,7 @@ export function MailPage() {
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(null);
   const [folder, setFolder] = useState<MailFolderView>("inbox");
   const [selectedLabelId, setSelectedLabelId] = useState<string | null>(null);
+  const mailboxSelectId = useId();
   const [search, setSearch] = useState("");
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selectedThreadMailboxId, setSelectedThreadMailboxId] = useState<string | null>(null);
@@ -152,6 +153,19 @@ export function MailPage() {
   const emailDomain = emailAddressesQuery.data?.domain ?? null;
   const activeMailbox = selectedMailbox(mailboxes, selectedMailboxId);
   const activeMailboxId = activeMailbox?.id ?? null;
+
+  function selectMailbox(id: string | null) {
+    setSelectedMailboxId(id);
+    setSelectedLabelId(null);
+    setSelectedThreadId(null);
+    setSelectedThreadMailboxId(null);
+    setFocusedIndex(0);
+  }
+
+  // Keep the default selection through reorders, and reset the reader if it disappears.
+  if (mailboxesQuery.isSuccess && selectedMailboxId !== activeMailboxId) {
+    selectMailbox(activeMailboxId);
+  }
 
   const labelsQuery = useQuery({
     ...queries.mail.labels.list.queryOptions({
@@ -467,18 +481,14 @@ export function MailPage() {
           {mailboxes.length > 1 ? (
             <div className="px-3 pb-3">
               <Field>
-                <FieldLabel>
+                <FieldLabel htmlFor={mailboxSelectId}>
                   <Trans>Mailbox</Trans>
                 </FieldLabel>
                 <OptionSelect
+                  id={mailboxSelectId}
                   size="sm"
                   value={activeMailboxId ?? ""}
-                  onValueChange={(value) => {
-                    setSelectedMailboxId(value);
-                    setSelectedLabelId(null);
-                    setSelectedThreadId(null);
-                    setFocusedIndex(0);
-                  }}
+                  onValueChange={selectMailbox}
                   options={mailboxes.map((m) => ({
                     value: m.id,
                     label: `${m.displayName} (${m.address})`,

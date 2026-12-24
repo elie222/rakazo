@@ -26,6 +26,11 @@ export function botReadsIn(botId: string, spaceId = selectedSpaceId() ?? undefin
   return {
     /** Writes saved fields into those reads. */
     patch(patch: Partial<Bot>) {
+      // A pre-save read could otherwise overwrite this field while device sync is pending.
+      void queryClient.cancelQueries({
+        queryKey,
+        predicate: (query) => query.state.data !== undefined,
+      });
       queryClient.setQueriesData<Bot>(
         { queryKey },
         (current) => current && { ...current, ...patch },

@@ -80,6 +80,7 @@ import {
   holdsComputerControl,
   holdsExpectedComputerControl,
   keepComputerAwake,
+  lostMachine,
   otherActiveRunOnComputer,
   recordUnavailableSandbox,
   releaseComputerControl,
@@ -308,11 +309,7 @@ export function computerRoutes(ctx: RouterContext) {
           },
           data: { state: "suspending" },
         });
-        if (claimed.count !== 1) {
-          throw new ORPCError("CONFLICT", {
-            message: "Computer is busy",
-          });
-        }
+        if (claimed.count !== 1) throw new ORPCError("CONFLICT", { message: "Computer is busy" });
         const otherRun = await otherActiveRunOnComputer(deps.prisma, bot.computer.id, bot.id);
         if (otherRun) {
           await deps.prisma.computer.updateMany({
@@ -336,10 +333,10 @@ export function computerRoutes(ctx: RouterContext) {
             const ref = toComputerRef(bot.computer);
             try {
               if (paused) {
-                // It was saved when it went down and its provider keeps the disk, so a save would
-                // only wake it.
+                // It was saved when it went down or its provider kept the disk, so a save would only
+                // wake it.
                 stopping = true;
-                await deps.sandbox.stop(ref, ctx);
+                await deps.sandbox.stop(ref, ctx, { keepUnsaved: true });
               } else {
                 paused =
                   (await checkpointAndStopComputer(deps, bot.computer, ref, ctx, () => {
@@ -365,7 +362,10 @@ export function computerRoutes(ctx: RouterContext) {
                     ...stoppedComputer({ machine: "kept", control: "keep" }),
                     ...controlAfterPause(controlLeaseId),
                   }
-                : stoppedComputer({ machine: gone ? "gone" : "kept", control: "release" }),
+                : stoppedComputer({
+                    machine: gone ? await lostMachine(deps.prisma, bot.computer) : "kept",
+                    control: "release",
+                  }),
           });
           if (stopped.count !== 1) return computerStatus(deps, context.actor, input.botId);
           await recordComputerRunEnd(

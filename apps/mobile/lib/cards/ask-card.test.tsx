@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { LoginFieldInput } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { CSSProperties, ReactNode } from "react";
@@ -49,12 +49,14 @@ vi.mock("react-native", async () => {
       children,
       onPress,
       disabled,
+      accessibilityRole,
       accessibilityState,
     }: {
       children?: ReactNode;
       onPress?: () => void;
       disabled?: boolean;
-      accessibilityState?: { selected?: boolean };
+      accessibilityRole?: string;
+      accessibilityState?: { selected?: boolean; checked?: boolean };
     }) =>
       createElement(
         "button",
@@ -62,6 +64,8 @@ vi.mock("react-native", async () => {
           type: "button",
           onClick: onPress,
           disabled,
+          role: accessibilityRole,
+          "aria-checked": accessibilityState?.checked,
           "data-row": "true",
           "data-selected": accessibilityState?.selected?.toString(),
         },
@@ -753,7 +757,7 @@ it.each([undefined, "pending", "answered"] as const)(
 );
 
 it("submits each approval choice with Allow once as the only primary action", async () => {
-  const onAnswer = vi.fn(async (_answer: string) => undefined);
+  const onAnswer = vi.fn(async (_answer: CardAnswer["answer"]) => undefined);
   await act(async () =>
     root.render(
       <AskActions
@@ -776,6 +780,50 @@ it("submits each approval choice with Allow once as the only primary action", as
     "secondary",
   ]);
   expect(actions.map((button) => button.getAttribute("data-selected"))).toEqual([null, null, null]);
+});
+
+it("lets people toggle several answers before sending once", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  await act(async () =>
+    root.render(
+      <AskActions
+        approval={false}
+        multiple
+        actions={[
+          { id: "a", label: "First" },
+          { id: "b", label: "Second" },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  const buttons = container.querySelectorAll("button");
+  for (const index of [0, 1]) await act(async () => buttons[index]!.click());
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
+  expect(onAnswer).not.toHaveBeenCalled();
+  await act(async () => buttons[2]!.click());
+  expect(buttons[3]!.disabled).toBe(true);
+  await act(async () => buttons[2]!.click());
+  await act(async () => buttons[3]!.click());
+  expect(onAnswer.mock.calls).toEqual([[{ selectedIds: ["a", "b"] }]]);
+
+  // A plain-string answer on a multi-select card renders without a letter badge.
+  await act(async () =>
+    root.render(
+      <AskActions
+        approval={false}
+        multiple
+        actions={[
+          { id: "a", label: "First" },
+          { id: "b", label: "Second" },
+        ]}
+        selectedAnswer="Custom reply"
+        disabled
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  expect(container.textContent).toBe("Custom reply");
 });
 
 it("only marks question options selected after an answer exists, and keeps just the chosen one", async () => {

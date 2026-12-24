@@ -161,9 +161,18 @@ If your hosting panel has a terminal for the `api` container, run
 Open the link in your browser and set your email and password. The link grants permission to create
 the first account. Keep it private and out of shared logs. It expires after 15 minutes. Running the
 command again replaces the previous link. Setup closes permanently after the account is created.
+Check the address before you submit it: setup uses it as typed and sends nothing to confirm it. If it
+is wrong, [create another account](#installations-without-email) from the server, make that one a
+[server admin](#server-admin-setup) and delete the first. Do this before you configure email, because
+password recovery uses that address.
 Public signups remain closed. The first account has its own workspace and is a
 [server admin](#server-admin-setup), so it can open **Admin** without running the admin CLI. Anyone
 who can run the command above already has that access.
+If the server has no [deployment model](./self-host-models.md#deployment-model), onboarding then asks
+you to connect a model, which only your account uses. To give everyone a model, open
+`/admin/defaults` at the server's address first and
+[set the default](./self-host-models.md#default-for-everyone). When you return to the app, onboarding
+continues.
 Open setup in a browser, then use the same account to sign in on desktop or mobile.
 
 ## Installations without email
@@ -526,7 +535,9 @@ linking in account settings. Matching provider and account emails do not implici
 historical provider verification does not prove current control of a mailbox hosted elsewhere.
 The exception is a mailbox the provider hosts (Gmail or the signed-in Workspace domain for Google,
 Apple's own mailboxes and relay addresses for Apple): signing in there joins an existing account
-with the same address once that account's email is verified.
+with the same address once that account's email is verified. An account with a server admin grant
+is never joined this way: sign in to it and link the provider in account settings, before turning
+password sign-in off.
 
 Linking requires the provider's verified email to match the verified Rakazo email. A different
 provider address, including Apple's Hide My Email relay address, cannot be linked to that account.
@@ -626,6 +637,9 @@ PASSKEY_APPLE_APP_IDS=ABCDE12345.com.rakazo.app,ABCDE12345.dev.rakazo.desktop
 # Android: SHA-256 fingerprints of the app signing certificates, comma-separated.
 # Served as /.well-known/assetlinks.json and accepted as passkey origins.
 PASSKEY_ANDROID_CERT_SHA256=AA:BB:...:FF
+# Android: the app's package. Set it only when you build the app under your own package;
+# defaults to com.rakazo.app.
+PASSKEY_ANDROID_PACKAGE=org.example.chat
 ```
 
 Until a platform's setting is set, the native app on that platform hides passkeys for this

@@ -19,6 +19,7 @@ import {
 import {
   hasRoutineEvents,
   routineEventsView,
+  routineSubscriptionWriteData,
   storedRoutineEvents,
   withStoredWatchFilter,
 } from "../../routines/routine-triggers.js";
@@ -405,7 +406,7 @@ export async function updateScheduleFromTool(
   // The owner is part of the write, so a routine that changed hands since the read is left alone.
   // A name or prompt edit writes only those fields, so a run claimed meanwhile keeps its advance;
   // a timing edit applies only if no run advanced the routine since the read.
-  const { count } = await deps.prisma.routine.updateMany({
+  const change = {
     where: {
       ...scope,
       userId: existing.userId,
@@ -432,10 +433,21 @@ export async function updateScheduleFromTool(
       ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
       ...(watchChanged && savedWatch ? { watch: savedWatch as Prisma.InputJsonValue } : {}),
       ...(edit.eventChanged ? { watchState: Prisma.DbNull } : {}),
-      ...(eventsChanged ? events : {}),
+      ...(eventsChanged ? routineSubscriptionWriteData(events) : {}),
       ...(endChanged ? { endsAt } : {}),
     },
-  });
+  } satisfies Prisma.RoutineUpdateManyArgs;
+  // A later resume must never lose its wake to a pause still publishing its change.
+  const { count } = timingChanged
+    ? await deps.prisma.$transaction(async (tx) => {
+        const updated = await tx.routine.updateMany(change);
+        if (!updated.count) return updated;
+        if (active && nextRunAt)
+          await deps.jobs.enqueueIn(tx, routineWakeupJob(existing.id, nextRunAt));
+        else if (existing.active) await deps.jobs.cancelIn(tx, routineJobKey(existing.id));
+        return updated;
+      })
+    : await deps.prisma.routine.updateMany(change);
   if (count === 0) {
     return {
       error:
@@ -446,10 +458,6 @@ export async function updateScheduleFromTool(
   }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
 
-  if (timingChanged) {
-    if (active && nextRunAt) await deps.jobs.enqueue(routineWakeupJob(existing.id, nextRunAt));
-    else if (existing.active) await deps.jobs.cancel(routineJobKey(existing.id));
-  }
   try {
     await deps.events.append({
       spaceId: input.spaceId,

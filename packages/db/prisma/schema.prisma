@@ -80,7 +80,7 @@ model User {
   streamReplies                Boolean?
   shortReplies                 Boolean                      @default(true)
   unifiedInbox                 Boolean                       @default(true)
-  notificationSounds           Boolean                       @default(false)
+  notificationSounds           Boolean                       @default(true)
   /// Chat links leave the app without the external-link prompt.
   openLinksWithoutPrompt       Boolean                       @default(true)
   /// IANA timezone such as "Pacific/Auckland". Null until set; bots then get UTC only.
@@ -118,7 +118,7 @@ model User {
   computerSize                String?
   /// Operator-set recorded hosted model usage ceiling, including pending reservations.
   modelCreditCapMicros        BigInt?
-  botEmailOwnerApprovals Boolean @default(false)
+  botEmailOwnerApprovals Boolean @default(true)
   botEmailDailyLimit          Int                          @default(10)
   /// Allows replies to authenticated incoming senders; never arbitrary outbound recipients.
   botEmailRepliesEnabled      Boolean                      @default(false)
@@ -1304,6 +1304,8 @@ model UserModelCredential {
   provider    String
   label       String
   secretId    String
+  /// The secretId whose pre-expiry warning notification was already sent, so each sign-in notifies at most once.
+  signInExpiryNotifiedSecretId String?
   supportsImages Boolean              @default(false)
   createdAt   DateTime               @default(now())
   updatedAt   DateTime               @updatedAt
@@ -1638,7 +1640,8 @@ model Thread {
 }
 
 /// One member's personal state for a chat: how far they've read, and whether they've snoozed
-/// it. Named for its first use (reads). No row means caught up and not snoozed.
+/// or muted it. Named for its first use (reads). No row means caught up, not snoozed, and
+/// muted only if a bot's own notification setting is off.
 /// Leaving the Space deletes it with the membership.
 model ThreadRead {
   threadId    String
@@ -1651,6 +1654,9 @@ model ThreadRead {
   lastReadSeq Int         @default(-1)
   /// Hidden from this member's chat list until then; once past, the chat shows as woken until opened.
   snoozedUntil DateTime?
+  /// No pushes or alerts for news here. Null until the member chooses: then a bot's chat follows
+  /// its `notifyOnFinish`, and a group is not muted.
+  muted        Boolean?
 
   @@id([threadId, userId])
   @@index([spaceId, userId])
@@ -2139,6 +2145,8 @@ model Routine {
   emailSenders   String?
   /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
   eventFilters   Json      @default("{}")
+  /// Canonical event subscriptions (`RoutineSubscriptionsSchema`).
+  subscriptions  Json      @default("[]")
   spaceEvents    Json      @default("[]")
   modelProvider  String?
   modelId        String?
@@ -2891,6 +2899,10 @@ model Page {
   icon           String?
   iconColor      String?
   visibility     String        @default("private")
+  /// "view" or "edit" for everyone in the Space, beside the people granted; only with visibility "people".
+  spaceAccess    String?
+  /// The first version Space members may see, as firstVersion is for a grant.
+  spaceFirstVersion Int?
   shareTokenHash String?       @unique
   /// The link token itself, sealed in the secret store so the owner can copy the link again.
   shareSecretId  String?       @unique
@@ -3081,6 +3093,8 @@ model PageGrant {
   /// Retains the binding when the account is deleted. It takes a fresh grant to share the address again.
   bound          Boolean @default(false)
   firstVersion   Int
+  /// "view", or "edit" to change records in the lists the page connects to, where the page allows it.
+  access         String  @default("view")
 
   @@unique([pageId, recipientEmail])
   @@index([userId, pageId])

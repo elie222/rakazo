@@ -76,6 +76,7 @@ import {
   googleEmailVerified,
   isBuiltinAuthorizationURL,
   requestProviderId,
+  socialLinkRefusal,
   socialTrustedOrigins,
 } from "./social.js";
 import { socialCallbackProtection } from "./social-callback-protection.js";
@@ -455,14 +456,9 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           return;
         }
         if (builtinSocial) {
-          // A verified provider email may join an account whose address is already verified.
-          if (source.action === "link-account") {
-            if (!verified) return { error: "unable_to_link_account" };
-            const target = await ctx.context.internalAdapter.findUserById(String(user.id));
-            if (!target?.emailVerified) return { error: "unable_to_link_account" };
-            if (target.email.toLowerCase() !== email) return { error: "email_does_not_match" };
-          }
-          return;
+          if (source.action !== "link-account") return;
+          const requested = Boolean((await getOAuthState())?.link);
+          return socialLinkRefusal(prisma, String(user.id), { email, verified, requested });
         }
         if (source.action === "link-account") {
           if (!verified) return { error: "unable_to_link_account" };
@@ -878,7 +874,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                 userId: session.userId,
                 ip: session.ipAddress,
                 userAgent: session.userAgent,
-                metadata: { via: ctx?.path ?? null },
+                metadata: { via: ctx?.path ?? null, providerId: requestProviderId(ctx) },
               });
             }
             const context =

@@ -579,6 +579,7 @@ describe("send_email", () => {
       ownerEmail?: string;
       dailyLimit?: number;
       repliesEnabled?: boolean;
+      ownerApprovals?: boolean;
       allowedRecipients?: string[];
       verified?: boolean;
       deactivated?: boolean;
@@ -627,6 +628,7 @@ describe("send_email", () => {
         deactivatedAt: options.deactivated ? new Date() : null,
         botEmailDailyLimit: options.dailyLimit ?? 10,
         botEmailRepliesEnabled: options.repliesEnabled ?? false,
+        botEmailOwnerApprovals: options.ownerApprovals ?? false,
         botEmailAllowedRecipients: options.allowedRecipients ?? [],
       }),
     };
@@ -636,7 +638,12 @@ describe("send_email", () => {
         email: { send },
         prisma: {
           $transaction: async (fn: (tx: unknown) => unknown) =>
-            fn({ $queryRaw: async () => [], botEmailSend, user }),
+            fn({
+              $queryRaw: async () => [],
+              botEmailSend,
+              user,
+              botEmailAddress: { findUnique: async () => null },
+            }),
           botEmailSend,
           botEmailAddress: { findUnique: async () => ({ name: "scout" }) },
           botEmailMessage: {
@@ -998,8 +1005,14 @@ describe("send_email", () => {
     expect(
       (await call({ to: "other@example.test", subject: "Hi", text: "Hello" }, "other-effect"))
         .error,
-    ).toContain("isn't approved");
+    ).toContain("External recipient approvals are disabled for this account");
     expect(send).toHaveBeenCalledOnce();
+    const withApprovals = sendRun({ ownerApprovals: true });
+    const blockedError = (
+      await withApprovals.call({ to: "other@example.test", subject: "Hi", text: "Hello" })
+    ).error;
+    expect(blockedError).toContain("isn't approved");
+    expect(blockedError).not.toContain("External recipient approvals are disabled");
   });
 
   it("counts CC recipients and lets the operator raise, lower, or pause the account allowance", async () => {

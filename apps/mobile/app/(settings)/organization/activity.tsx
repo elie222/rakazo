@@ -3,7 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { AuditEventFilter } from "@rakazo/contracts";
 import { AUDIT_OUTCOMES } from "@rakazo/contracts";
 import type { AuditFilterDraft } from "@rakazo/core";
-import { auditFilter, localDateKey } from "@rakazo/core";
+import { auditFilter, auditRoleChange, localDateKey } from "@rakazo/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
 import { useState } from "react";
@@ -149,6 +149,7 @@ function ActivityPage() {
                 detail={[
                   event.actorLabel || event.actorType,
                   event.targetLabel,
+                  auditRoleChange(event),
                   event.spaceName,
                   new Date(event.createdAt).toLocaleString(i18n.locale),
                 ]

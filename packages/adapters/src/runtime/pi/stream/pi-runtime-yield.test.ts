@@ -118,6 +118,26 @@ beforeEach(() => {
 });
 
 describe("a turn whose process starts stopping", () => {
+  it("verifies the resumed main request when a computer model is available", async () => {
+    const input = request(new AbortController(), "a");
+    input.model.cacheCapabilities = { scope: "account", retentionMs: 300_000, minimumTokens: 1 };
+    input.contextStrategy = "retrieval";
+    input.computerModel = { provider: "test", id: "computer", apiKey: "fake-key" };
+    script(["a", undefined]);
+    const yielded = (await run(input)).find((event) => event.type === "yielded");
+    const decisions: unknown[] = [];
+    const runtime = new PiAgentRuntime({
+      onContextDecision: (decision) => decisions.push(decision.turnReuse),
+    });
+    for await (const event of runtime.run(
+      { ...input, yieldSignal: undefined, turnCheckpoint: yielded?.checkpoint },
+      {},
+    )) {
+      expect(event.type).not.toBe("error");
+    }
+    expect(decisions[0]).toMatchObject({ resumed: true, reason: "matched" });
+  });
+
   it("hands back after the step in flight, and resumes with the next model call", async () => {
     const stopping = new AbortController();
     const input = request(stopping, "a");
@@ -244,36 +264,50 @@ describe("a turn whose process starts stopping", () => {
     expect(JSON.stringify(nextCall.messages.at(-1))).toContain("stdout:\\nbuilt");
   });
 
-  it("does not repeat a mid-turn message the saved turn already holds", async () => {
-    const stopping = new AbortController();
-    const input = request(stopping, "b");
-    const steering = {
-      id: "steer-1",
-      messageId: "message-1",
-      text: "Also check c",
-      origin: "user",
-    };
-    // Claimed rows stay tied to the run, so every later claim of a fresh attempt returns them.
-    let claims = 0;
-    input.claimSteering = vi.fn(async () => (++claims === 2 ? [steering as never] : []));
-    script(["a", "b", undefined]);
+  it.each([false, true])(
+    "only clears saved checklist notes for new steering (new message: %s)",
+    async (redirect) => {
+      const stopping = new AbortController();
+      const input = request(stopping, "b");
+      const steering = {
+        id: "steer-1",
+        messageId: "message-1",
+        text: "Also check c",
+        origin: "user" as const,
+      };
+      // Claimed rows stay tied to the run, so every later claim of a fresh attempt returns them.
+      let claims = 0;
+      input.claimSteering = vi.fn(async () => (++claims === 2 ? [steering] : []));
+      input.checklist = true;
+      script(["a", "b", "c"]);
 
-    const events = await run(input);
-    const yielded = events.find((event) => event.type === "yielded");
-    expect(yielded).toBeDefined();
+      const events = await run(input);
+      const yielded = events.find((event) => event.type === "yielded");
+      if (!yielded) throw new Error("Expected handback");
+      const saved = JSON.parse(yielded.checkpoint);
+      const items = [{ text: "Check c", status: "pending" }];
+      saved.checklist.items = items;
+      const claimed = redirect
+        ? [steering, { ...steering, id: "steer-2", messageId: "message-2", text: "Only check d" }]
+        : [steering];
 
-    await run({
-      ...request(new AbortController()),
-      runId: input.runId,
-      turnCheckpoint: yielded?.type === "yielded" ? yielded.checkpoint : undefined,
-      claimSteering: vi.fn(async (seen: string[]) => (seen.length ? [] : [steering as never])),
-    });
-    const nextCall = fake.stream.mock.calls[2]![1] as Context;
-    const mentions = nextCall.messages.filter((message) =>
-      JSON.stringify(message.content).includes("Also check c"),
-    );
-    expect(mentions).toHaveLength(1);
-  });
+      const resumed = await run({
+        ...request(new AbortController(), "c"),
+        checklist: true,
+        runId: input.runId,
+        turnCheckpoint: JSON.stringify(saved),
+        claimSteering: vi.fn(async (seen: string[]) => (seen.length ? [] : claimed)),
+      });
+      const again = resumed.find((event) => event.type === "yielded");
+      if (!again) throw new Error("Expected second handback");
+      expect(JSON.parse(again.checkpoint).checklist.items).toEqual(redirect ? [] : items);
+      const nextCall = fake.stream.mock.calls[2]![1] as Context;
+      const mentions = nextCall.messages.filter((message) =>
+        JSON.stringify(message.content).includes("Also check c"),
+      );
+      expect(mentions).toHaveLength(1);
+    },
+  );
 
   it("counts the saved turn's tool calls toward the per-turn limit on another process", async () => {
     vi.stubEnv("MAX_TOOL_CALLS_PER_TURN", "3");

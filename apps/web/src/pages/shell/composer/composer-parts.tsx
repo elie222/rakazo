@@ -4,6 +4,7 @@ import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
 import {
+  Activity,
   ArrowUp,
   AudioLines,
   Box,
@@ -303,6 +304,12 @@ export function SlashPicker({
         </button>
       ))}
       {actions.map((action, actionIndex) => {
+        const Icon =
+          action.id === "diagnose"
+            ? Activity
+            : action.id === "side-chat"
+              ? MessagesSquare
+              : Settings;
         const label = slashActionLabel(action.id);
         const index = skills.length + actionIndex;
         return (
@@ -320,15 +327,7 @@ export function SlashPicker({
               index === activeIndex ? "bg-accent" : ""
             }`}
           >
-            {action.id === "side-chat" ? (
-              <MessagesSquare
-                size={16}
-                strokeWidth={1.7}
-                className="shrink-0 text-muted-foreground"
-              />
-            ) : (
-              <Settings size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
-            )}
+            <Icon size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
             <span className="text-body text-foreground">{label}</span>
           </button>
         );
@@ -439,7 +438,7 @@ export function ComposerActions({
   secondRow: string;
   talk: ReturnType<typeof useHoldToTalk>;
   running: boolean;
-  voiceCall?: { open: () => void; ready: boolean; active: boolean };
+  voiceCall?: { open: () => void; ready: boolean; loading?: boolean; active: boolean };
   showTalk: boolean | "voice";
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
@@ -492,7 +491,13 @@ export function ComposerActions({
                 aria-label={callLabel}
                 data-testid="call-button"
                 data-voice-ready={voiceCall.ready ? "" : undefined}
-                disabled={sending || stopping || Boolean(talk.recording) || talk.transcribing}
+                disabled={
+                  voiceCall.loading ||
+                  sending ||
+                  stopping ||
+                  Boolean(talk.recording) ||
+                  talk.transcribing
+                }
                 onClick={voiceCall.open}
                 style={sendStyle}
                 className={sendClassName}

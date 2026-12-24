@@ -157,7 +157,7 @@ function ModelSettingsForm(route: ModelRoute) {
     },
     onFailed: (err) => announce({ error: errorText(err, t`Could not save model settings`) }),
   });
-  const pending = change.pending;
+  const pending = change.pending || reading;
 
   const entry = loaded?.entry;
   const title = connectedModelLabel(loaded?.credential, modelId, entry);

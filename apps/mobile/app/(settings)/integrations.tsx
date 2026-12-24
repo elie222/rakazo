@@ -429,9 +429,9 @@ export default function Integrations() {
     placeholder: t`Search apps`,
     shown: !adding,
     onChange: (value) => {
+      setQuery(value);
       if (value === query) return;
       closeDetail();
-      setQuery(value);
       setVisibleCount(CONNECTION_CATALOG_PAGE_SIZE);
       setPluginCount(PLUGIN_PAGE_SIZE);
     },

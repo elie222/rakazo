@@ -45,6 +45,7 @@ export async function createReplyState(
   deps: ExecutorDeps,
   run: Run,
   secrets: string[],
+  freshChat = false,
 ): Promise<ReplyState> {
   const reply: ReplyState = {
     assembled: "",
@@ -79,6 +80,7 @@ export async function createReplyState(
     assistantTurnBreakPending: false,
     redactor: createStreamingRedactor(secrets),
   };
+  if (freshChat) return reply;
   const priorProgress = await deps.prisma.message.findMany({
     where: { runId: run.id, role: "bot" },
     orderBy: { seq: "asc" },
@@ -114,8 +116,8 @@ export function canPublishDurableProgress(reply: ReplyState) {
 export function canPostUnwatchedUpdate(ctx: RunContext) {
   const { trigger } = ctx.run;
   return (
-    runAllowsSilentEmpty(trigger) &&
-    !isConversationalRun(trigger) &&
+    (trigger === "bot_message" ||
+      (runAllowsSilentEmpty(trigger) && !isConversationalRun(trigger))) &&
     midTurnProgressBudgetAllows(progressSinceBudgetStart(ctx.state.reply), Infinity)
   );
 }
@@ -162,7 +164,7 @@ function nextProgressNonce(ctx: RunContext) {
 export async function publishInterimMessage(ctx: RunContext, text: string, markUnread?: boolean) {
   const { deps, run } = ctx;
   const { reply } = ctx.state;
-  await publishMessage(
+  const message = await publishMessage(
     deps,
     run,
     "bot",
@@ -181,6 +183,7 @@ export async function publishInterimMessage(ctx: RunContext, text: string, markU
       delivery.reportFailure("messaging progress delivery error", error);
     });
   }
+  return message;
 }
 
 /** Whether text written before a step may be posted as an interim message at all. */
@@ -266,12 +269,6 @@ export function holdsTransientProgress(ctx: Pick<RunContext, "run" | "allowSilen
 export async function flushProgress(ctx: RunContext) {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
-  // Short replies arrive whole through message_user or finalization. A token
-  // stream here would show unfinished text before we know if it is a tool note.
-  if (ctx.replyMode === "messages") {
-    reply.pendingProgress = "";
-    return;
-  }
   // Routines and webhook deliveries may finish silently. Do not leak narration or a
   // partial silence sentinel before the final outcome is known.
   if (
@@ -281,18 +278,19 @@ export async function flushProgress(ctx: RunContext) {
     progressHeldForSilence(ctx)
   )
     return;
+  // Live calls speak text marked as shown. In messages mode it may still turn out to be a tool note.
+  const shown = ctx.replyMode === "chat" ? { shown: true as const } : {};
   await deps.events.append({
     spaceId: run.spaceId,
     threadId: thread.id,
     botId: bot.id,
     type: "thread.progress",
     runId,
-    // Live calls speak chat text marked as shown.
     // The first flush replaces the "working…" placeholder outright — a delta here
     // would otherwise get appended straight onto it with no separator.
     payload: reply.hasStreamedText
-      ? { delta: reply.pendingProgress, streaming: true, shown: true }
-      : { text: reply.pendingProgress, streaming: true, shown: true },
+      ? { delta: reply.pendingProgress, streaming: true, ...shown }
+      : { text: reply.pendingProgress, streaming: true, ...shown },
   });
   reply.hasStreamedText = true;
   reply.pendingProgress = "";

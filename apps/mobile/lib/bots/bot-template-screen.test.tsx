@@ -250,7 +250,9 @@ it("says in an alert why a bot was not created or loaded, and offers the action 
   await render();
   await act(async () => action().click());
   await settle();
+  template.botId = null;
   await get.finish(new Error("Server said no"));
+  expect(action().textContent).toBe("Create bot");
   expect(mocks.alert.mock.lastCall).toEqual(["Could not load bot", "Server said no"]);
   expect(action().getAttribute("aria-busy")).toBe("false");
   expectNothingOpened();

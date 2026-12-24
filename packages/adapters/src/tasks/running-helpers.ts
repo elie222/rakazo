@@ -20,20 +20,22 @@ export async function runningHelpers(
   prisma: PrismaClient,
   chat: { threadId: string; botId: string },
 ): Promise<{ id: string; name: string; task: string }[]> {
-  const runs = await prisma.run.findMany({
+  const messages = await prisma.message.findMany({
     where: {
-      botId: chat.botId,
-      trigger: BACKGROUND_HELPER_TRIGGER,
-      status: { in: [...ACTIVE_RUN_STATUSES] },
-      sourceMessage: { threadId: chat.threadId },
+      threadId: chat.threadId,
+      sourceRuns: {
+        some: {
+          botId: chat.botId,
+          trigger: BACKGROUND_HELPER_TRIGGER,
+          status: { in: [...ACTIVE_RUN_STATUSES] },
+        },
+      },
     },
-    orderBy: { createdAt: "asc" },
-    select: { sourceMessage: { select: { id: true, blocks: true } } },
+    orderBy: { seq: "asc" },
+    select: { id: true, blocks: true },
   });
-  return runs.flatMap(({ sourceMessage }) => {
-    const card =
-      sourceMessage &&
-      storedMessageBlocks(sourceMessage).find((block) => block.kind === "subagent");
+  return messages.flatMap((sourceMessage) => {
+    const card = storedMessageBlocks(sourceMessage).find((block) => block.kind === "subagent");
     return card ? [{ id: sourceMessage.id, name: card.name, task: card.task }] : [];
   });
 }

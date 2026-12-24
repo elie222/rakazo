@@ -33,7 +33,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { offerComposerText } from "../../lib/composer/composer-offer";
+import { ComposerOfferContext } from "../../lib/composer/composer-offer";
 import { useMobileTokens } from "../../lib/native/native";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
@@ -47,29 +47,27 @@ const CARD_MAX_WIDTH = 280;
 export function ProductsBlockView({
   items,
   actionProps,
-  target,
   cart: { messageId, offset },
 }: {
   items: readonly ProductItem[];
   actionProps: MessageActionProps;
-  /** The chat whose composer an item's purchase or a sold-out item's restock watch is offered to. */
-  target: { botId: string } | { groupId: string };
   cart: { messageId: string; offset: number };
 }) {
   const { t } = useLingui();
-  const readOnly = useThreadReadOnly();
+  const offerText = useContext(ComposerOfferContext);
+  const readOnly = useThreadReadOnly() || !offerText;
   const cartItems = useContext(ThreadCartContext);
   const onBuy = readOnly
     ? undefined
     : (item: ProductItem) => {
         const text = productBuyText(item);
-        if (text) offerComposerText("botId" in target ? target.botId : target.groupId, text);
+        if (text) offerText(text);
       };
   const onNotifyRestock = readOnly
     ? undefined
     : (item: ProductItem) => {
         const text = restockNotifyText(item);
-        if (text) offerComposerText("botId" in target ? target.botId : target.groupId, text);
+        if (text) offerText(text);
       };
   const tokens = useMobileTokens();
   const { width: screenWidth } = useWindowDimensions();

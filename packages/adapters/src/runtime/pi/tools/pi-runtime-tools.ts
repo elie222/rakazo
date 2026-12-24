@@ -45,10 +45,12 @@ import {
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
+import type { RunChecklist } from "./checklist.js";
+import { checklistTool } from "./checklist.tool-definition.js";
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
-import { normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
+import { canonicalTools, normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
 import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
@@ -97,10 +99,31 @@ function supportsResultRecovery(tool: ConnectorTool) {
 }
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
+  return prepareAgentTools(toolDefs, host).tools;
+}
+
+export function prepareAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost) {
   const { listed, deferred } = partitionTools(toolDefs);
   if (toolDefs.some(supportsResultRecovery))
     host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
   const named = namedAgentTools(listed, deferred, host.request.botId);
+  if (host.checklist) {
+    if ([...named, ...deferred].some((tool) => tool.name === checklistTool.name))
+      host.checklist = undefined;
+    else named.push({ tool: checklistTool, name: checklistTool.name });
+  }
+  return {
+    tools: bindAgentTools(host, listed, deferred, named),
+    definitions: definitionMap(deferred, named),
+  };
+}
+
+function bindAgentTools(
+  host: ToolHost,
+  listed: readonly ConnectorTool[],
+  deferred: ConnectorTool[],
+  named: ReturnType<typeof namedAgentTools>,
+): AgentTool[] {
   const listedByExposedName = named.map(({ tool, name }) => ({ ...tool, name }));
   const tools = named.map(({ tool, name }) =>
     toAgentTool(tool, host, name, { deferred, listed: listedByExposedName }),
@@ -110,7 +133,12 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
   if (!bridge && code < 0) return tools;
   const runnable = new Map(
     [...tools, ...deferred.map((tool) => toAgentTool(tool, host, tool.name, { viaUseTool: true }))]
-      .filter((tool) => tool !== tools[code] && isBridgeTarget(tool.name))
+      .filter(
+        (tool) =>
+          tool !== tools[code] &&
+          !(host.checklist && tool.name === checklistTool.name) &&
+          isBridgeTarget(tool.name),
+      )
       .map((tool) => [tool.name, tool]),
   );
   // A connector's held-back tools run through its catalog, as find_tool found them.
@@ -157,9 +185,16 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
 /** Each tool's definition under the name the model calls it, as toAgentTools exposes it. */
 export function agentToolDefinitions(toolDefs: readonly ConnectorTool[], botId: string) {
   const { listed, deferred } = partitionTools(toolDefs);
+  return definitionMap(deferred, namedAgentTools(listed, deferred, botId));
+}
+
+function definitionMap(
+  deferred: readonly ConnectorTool[],
+  named: ReturnType<typeof namedAgentTools>,
+) {
   return new Map([
     ...deferred.map((tool) => [tool.name, tool] as const),
-    ...namedAgentTools(listed, deferred, botId).map(({ tool, name }) => [name, tool] as const),
+    ...named.map(({ tool, name }) => [name, tool] as const),
   ]);
 }
 
@@ -169,39 +204,7 @@ export function namedAgentTools(
   deferred: readonly ConnectorTool[],
   botId: string,
 ) {
-  // Registration order is incidental. Canonicalize before allocating collision suffixes
-  // so both provider-visible names and JSON schema serialization stay stable.
-  const canonicalJson = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonicalJson);
-    if (value && typeof value === "object") {
-      return Object.fromEntries(
-        Object.entries(value)
-          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-          .map(([key, item]) => [key, canonicalJson(item)]),
-      );
-    }
-    return value;
-  };
-  const ordered = toolDefs
-    .map((tool) => ({
-      tool: {
-        ...tool,
-        inputSchema: canonicalJson(tool.inputSchema) as Record<string, unknown>,
-      },
-      key: JSON.stringify(canonicalJson(tool)),
-    }))
-    .sort((a, b) =>
-      a.tool.name < b.tool.name
-        ? -1
-        : a.tool.name > b.tool.name
-          ? 1
-          : a.key < b.key
-            ? -1
-            : a.key > b.key
-              ? 1
-              : 0,
-    )
-    .map(({ tool }) => tool);
+  const ordered = canonicalTools(toolDefs);
   // The notice must name the local reader even if a connector claims that name.
   if (toolDefs.some(supportsResultRecovery) || deferred.some(supportsResultRecovery))
     ordered.unshift(readToolResult);
@@ -264,7 +267,9 @@ function toAgentTool(
     name: exposedName,
     label: tool.name,
     description: tool.description,
-    ...(runsInOrder(tool) ? { executionMode: "sequential" as const } : {}),
+    ...(tool === checklistTool || runsInOrder(tool)
+      ? { executionMode: "sequential" as const }
+      : {}),
     parameters: parametersFor(tool),
     prepareArguments: (args: unknown) => {
       const raw = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
@@ -291,6 +296,7 @@ function toAgentTool(
             ? { detail: redactedAskUserDetail(raw.detail, host.request.secrets) }
             : {}),
           // Opted in by the bot: only a literal true renders the detail as Markdown.
+          ...(raw.multiple === true ? { multiple: true as const } : {}),
           ...(raw.detail_markdown === true ? { detail_markdown: true as const } : {}),
           // Keep a missing/invalid options value as-is so schema minItems can reject it;
           // coercing to [] would look like a valid empty list upstream.
@@ -436,6 +442,14 @@ function toAgentTool(
           let failure: unknown;
           try {
             result = await (async () => {
+              if (tool === checklistTool && host.checklist) {
+                const details = host.checklist.update(
+                  args,
+                  host.request.secrets ?? [],
+                  host.toolCallBudget.count,
+                );
+                return { content: [{ type: "text", text: JSON.stringify(details) }], details };
+              }
               if (tool.name === READ_TOOL_RESULT && !tool.route && host.toolResultRecovery) {
                 return {
                   content: [{ type: "text", text: host.toolResultRecovery.read(args) }],
@@ -501,6 +515,7 @@ function toAgentTool(
                     ? { detail: args.detail }
                     : {}),
                   ...(args.detail_markdown === true ? { detailMarkdown: true as const } : {}),
+                  ...(args.multiple === true ? { multiple: true as const } : {}),
                   actions: options.map((label, index) => ({
                     id: `choice-${index + 1}`,
                     label,
@@ -563,6 +578,7 @@ function toAgentTool(
                 };
               }
               if (host.request.executeTool) {
+                if (!tool.readOnly) host.checklist?.recordAction(exposedName);
                 const result = await host.request.executeTool(
                   tool.name,
                   args,
@@ -731,6 +747,7 @@ export interface EventQueue {
 }
 
 export interface ToolHost {
+  checklist?: RunChecklist;
   context?: Partial<AdapterContext>;
   modelFetch?: typeof globalThis.fetch;
   onContextDecision?: PiAgentRuntimeOptions["onContextDecision"];

@@ -2,6 +2,7 @@
 
 import type { ComputerStatus, ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
 import { runThreadSubscription } from "@rakazo/core";
+import { fetchFresh } from "@rakazo/core/query";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -25,8 +26,12 @@ function syncInput({
   refreshBots = vi.fn(async () => {}),
   commitSnapshot,
   bot = { status: "idle", threadStatus: "idle" },
+  groupMuted = false,
+  notifyBrowserForEvent = vi.fn(),
 }: {
   inGroup: boolean;
+  groupMuted?: boolean;
+  notifyBrowserForEvent?: () => void;
   get: (input: unknown, options?: { signal?: AbortSignal }) => Promise<ThreadSnapshot>;
   refreshBots?: () => Promise<void>;
   commitSnapshot: (next: ThreadSnapshot | null) => void;
@@ -67,7 +72,7 @@ function syncInput({
       isOwnAnswer: vi.fn(() => false),
     },
     active: inGroup ? undefined : { id: "bot-1", name: "Bot", ...bot },
-    activeGroup: inGroup ? { id: "group-1", name: "Group" } : undefined,
+    activeGroup: inGroup ? { id: "group-1", name: "Group", muted: groupMuted } : undefined,
     inGroup,
     groupId: inGroup ? "group-1" : undefined,
     activeBotId: ref(inGroup ? undefined : "bot-1"),
@@ -75,7 +80,7 @@ function syncInput({
     botsRef: ref([]),
     searchParamsRef: ref(new URLSearchParams()),
     refreshBots,
-    notifyBrowserForEvent: vi.fn(),
+    notifyBrowserForEvent,
   } as unknown as Parameters<typeof useThreadSync>[0];
 }
 
@@ -213,6 +218,63 @@ it.each([false, true])(
     expect(subscription.signal.aborted).toBe(true);
   },
 );
+
+it("keeps a muted group's news out of browser alerts, and follows an unmute", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const snapshot = {
+    threadId: "thread-1",
+    cursor: 1,
+    messages: [],
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const get = vi.fn(() => new Promise<ThreadSnapshot>(() => undefined));
+  const notify = vi.fn();
+  const muted = syncInput({
+    inGroup: true,
+    groupMuted: true,
+    get,
+    commitSnapshot: vi.fn(),
+    notifyBrowserForEvent: notify,
+  });
+  function Probe({ input }: { input: ReturnType<typeof syncInput> }) {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe, { input: muted })));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+  subscription.onEvent({ type: "run.completed", payload: {} } as ProductEvent, snapshot);
+  expect(muted.notifyBrowserForEvent).toHaveBeenCalledWith(
+    expect.anything(),
+    "thread-1",
+    1,
+    true,
+    "Group",
+    false,
+    "group-1",
+  );
+
+  // The same subscription follows a later unmute, since its effect does not rebuild.
+  const unmuted = syncInput({
+    inGroup: true,
+    groupMuted: false,
+    get,
+    commitSnapshot: vi.fn(),
+    notifyBrowserForEvent: notify,
+  });
+  await act(async () => root.render(createElement(Probe, { input: unmuted })));
+  subscription.onEvent({ type: "run.completed", payload: {} } as ProductEvent, snapshot);
+  expect(unmuted.notifyBrowserForEvent).toHaveBeenLastCalledWith(
+    expect.anything(),
+    "thread-1",
+    1,
+    true,
+    "Group",
+    true,
+    "group-1",
+  );
+  act(() => root.unmount());
+});
 
 it.each([
   { type: "thread.meta", payload: { retryQueued: true } },
@@ -1192,3 +1254,28 @@ it.each([true, false])(
     act(() => root.unmount());
   },
 );
+
+it("reads the skills of a chat that came with the first load, without reading the chat again", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(runThreadSubscription).mockClear();
+  const primed = { botId: "bot-1", threadId: "thread-1", cursor: 1 } as ThreadSnapshot;
+  const recording = [{ id: "skill-1", status: "recording" }];
+  const get = vi.fn();
+  const input = syncInput({ inGroup: false, get, commitSnapshot: vi.fn() });
+  input.thread.bootstrappedThread.current = primed as never;
+  vi.mocked(fetchFresh).mockResolvedValueOnce(recording);
+
+  function Probe() {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+  await expect(vi.mocked(runThreadSubscription).mock.calls[0]![0].loadInitial()).resolves.toBe(
+    primed,
+  );
+  await vi.waitFor(() => expect(input.thread.setTaughtSkills).toHaveBeenCalledWith(recording));
+  expect(input.thread.setTaughtSkillsBotId).toHaveBeenCalledWith("bot-1");
+  expect(get).not.toHaveBeenCalled();
+  act(() => root.unmount());
+});

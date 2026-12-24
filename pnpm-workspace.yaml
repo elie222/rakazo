@@ -101,6 +101,7 @@ patchedDependencies:
   node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
   react-native@0.88.2: patches/react-native@0.88.2.patch
   react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
+  zod@4.6.7: patches/zod@4.6.7.patch
 
 # Dependency install scripts run only when listed true. The false entries are
 # no-ops on supported Node versions or optional native speedups with JS fallbacks.

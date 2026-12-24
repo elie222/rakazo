@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
+import type { PageAccessLevel, PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
 import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
 import type { PageSelection } from "@rakazo/core";
 import { pageReviewContent } from "@rakazo/core";
@@ -23,6 +23,7 @@ import {
   pageAskChat,
   useMedia,
   usePageDocument,
+  usePageLists,
   usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
@@ -78,6 +79,7 @@ export default function OpenPage({
     page.data?.abilities.includes("ask") === true &&
     pageAskChat(page.data) !== null;
   const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
+  const lists = usePageLists(rpc, pageId === null ? undefined : page.data);
   // Keep the iframe document unchanged while it animates out after browser Back.
   // Loading a new srcdoc during Back can consume the Forward history entry.
   const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
@@ -96,6 +98,7 @@ export default function OpenPage({
     true,
     canRunRoutine,
     routineVersion,
+    true,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(
@@ -160,8 +163,8 @@ export default function OpenPage({
     queries.pages.get.queryKey({ input: { pageId: shownId } }),
   );
   const visibility = useSave({
-    save: (visibility: PageVisibility, rpc) =>
-      rpc.pages.setVisibility({ pageId: shownId, visibility }),
+    save: (input: { visibility: PageVisibility; spaceAccess?: PageAccessLevel }, rpc) =>
+      rpc.pages.setVisibility({ pageId: shownId, ...input }),
     stale: [...reads, queries.pageReviews.grants.key()],
     onFailed: reconcile,
   });
@@ -249,6 +252,7 @@ export default function OpenPage({
       onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
       routineVersion={routineVersion}
       onSource={readSource}
+      lists={lists}
       onComment={
         data && pageId
           ? (selection) => {
@@ -303,6 +307,7 @@ export default function OpenPage({
               title={data.title}
               owner={data.owner}
               visibility={shownVisibility}
+              sharing={link.isError ? undefined : link.data?.sharing}
               shareUrl={
                 !link.isError && link.data?.visibility === shownVisibility
                   ? (link.data?.shareUrl ?? null)
@@ -314,6 +319,7 @@ export default function OpenPage({
                 shareOpen ? (
                   <PagePeople
                     pageId={shownId}
+                    editable={link.data?.sharing?.editable === true}
                     url={
                       link.data?.visibility === "people" && !link.isError
                         ? link.data.shareUrl
@@ -326,10 +332,9 @@ export default function OpenPage({
               error={
                 visibility.error ? t`Could not change who can view this page. Try again.` : null
               }
-              onVisibilityChange={(next) => {
-                if (pageId && next !== shownVisibility && !visibility.pending) {
-                  visibility.run(next);
-                }
+              onVisibilityChange={(next, spaceAccess) => {
+                if (pageId && !visibility.pending)
+                  visibility.run({ visibility: next, spaceAccess });
               }}
             />
             <PageCommentsPopover

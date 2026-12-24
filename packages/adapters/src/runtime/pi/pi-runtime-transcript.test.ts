@@ -9,11 +9,12 @@ import {
 } from "../../runs/assembly/run-instructions.prompt.js";
 import {
   historyReplaysOutsideContent,
-  historyToolResults,
   keptTurnTranscript,
+  newestHistoryResults,
 } from "../../runs/turn/tool-step-calls.js";
 import type { TurnDiagnostic } from "../context/turn-cache.js";
 import { turnCacheMiss } from "../context/turn-cache.js";
+import { AnthropicCache } from "./anthropic-cache.test-support.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { HISTORY_ASSISTANT, NO_USAGE, toHistory } from "./pi-runtime-history.js";
 import { captureTurnTranscript, readTurnTranscript } from "./pi-runtime-transcript.js";
@@ -296,7 +297,7 @@ describe("Pi turn transcript", () => {
           (count, message) => count + (Array.isArray(message.content) ? message.content.length : 1),
           0,
         );
-      expect(added).toBeLessThanOrEqual(20);
+      expect(added).toBeLessThan(20);
     }
   });
 
@@ -323,6 +324,28 @@ describe("Pi turn transcript", () => {
         if (i > 0) expect(queued.diagnostics[i]?.reason).toMatch(/^(matched|retained)$/);
         expect(calls, `provider requests for turn ${i}`).toEqual(sequential.bodies[i]);
       }
+    },
+  );
+
+  it.each(["available", "removed", "tool"] as const)(
+    "keeps a queued %s image turn after the reply it saw",
+    async (picture) => {
+      const turns = [
+        { ask: "First", steps: ["Ready."] },
+        {
+          ask: "Inspect",
+          picture,
+          steps: picture === "tool" ? [[{ id: "toolu_image", file: "x" }], "Blue."] : ["Blue."],
+        },
+        { ask: "Next", steps: ["Done."] },
+        { ask: "Follow up", steps: ["Ready."] },
+      ];
+      const sequential = await conversation(turns);
+      const queued = await conversation(
+        turns.map((turn, i) => (i === 1 || i === 2 ? { ...turn, queuedBefore: 0 } : turn)),
+      );
+      expect(queued.diagnostics[2]).toMatchObject({ historyPrefix: true, reason: "matched" });
+      expect(queued.bodies.slice(2)).toEqual(sequential.bodies.slice(2));
     },
   );
 
@@ -381,6 +404,55 @@ describe("Pi turn transcript", () => {
     expect(diagnostics[1]?.reason).toBe("matched");
   });
 
+  it.each(["available", "removed", "tool"] as const)(
+    "reads through the reply before an image (%s) and lowers total input cost",
+    async (picture) => {
+      const { bodies } = await conversation(
+        [
+          {
+            ask: "Summarize.",
+            steps: [[{ id: "toolu_first", file: "a" }], "Summary. ".repeat(1200)],
+          },
+          {
+            ask: "Check this.",
+            queuedBefore: 0,
+            picture,
+            steps: picture === "tool" ? [[{ id: "toolu_shot", file: "x" }], "Blue."] : ["Blue."],
+          },
+          { ask: "Continue.", steps: ["Done."] },
+        ],
+        8000,
+      );
+      // Control uses the SDK's final marker alone. Both runs send exactly the same media.
+      function replay(control: boolean) {
+        const cache = new AnthropicCache({
+          minimum: 1024,
+          tokens: (blocks) => Math.ceil(Buffer.byteLength(JSON.stringify(blocks)) / 4),
+          rates: { input: 3, read: 0.3, write: 3.75, longWrite: 6 },
+        });
+        return bodies.flatMap((calls, i) =>
+          calls.map((body) => {
+            const wire = structuredClone(body);
+            if (control) {
+              for (const m of wire.messages) {
+                if (m.role !== "assistant" || !Array.isArray(m.content)) continue;
+                for (const b of m.content) delete b.cache_control;
+              }
+            }
+            return cache.request(wire, i * 60000, "test");
+          }),
+        );
+      }
+      const baseline = replay(true);
+      const actual = replay(false);
+      const follow = actual.at(-1)!;
+      expect(follow.read).toBeGreaterThan(baseline.at(-1)!.read + 2000);
+      expect(follow.write).toBeLessThan(256);
+      expect(follow.uncached).toBe(0);
+      const cost = (calls: typeof actual) => calls.reduce((sum, row) => sum + row.cost, 0);
+      expect(cost(actual)).toBeLessThan(cost(baseline));
+    },
+  );
   it.each(["available", "removed"] as const)(
     "verifies history before an image while replaying only available media (%s)",
     async (picture) => {
@@ -395,7 +467,7 @@ describe("Pi turn transcript", () => {
       const record = history[3]!.transcript;
       expect(record).toBeDefined();
       expect(record).not.toMatch(/iVBOR|Inspect the picture|Blue/);
-      expect(diagnostics.at(-1)).toMatchObject({ imagePrefix: true, reason: "matched" });
+      expect(diagnostics.at(-1)).toMatchObject({ historyPrefix: true, reason: "matched" });
       expect(content(follow.slice(0, original.length - 1))).toBe(content(original.slice(0, -1)));
       expect(content(follow).includes("iVBORw0KGgo=")).toBe(picture === "available");
       for (const part of ["Inspect the picture.", "Blue.", "What color?"])
@@ -416,7 +488,7 @@ describe("Pi turn transcript", () => {
     expect(content(bodies[2]![0]!.messages)).not.toMatch(/iVBOR|Private screenshot text/);
     expect(diagnostics.at(-1)).toMatchObject({
       reason: "digest",
-      imagePrefix: true,
+      historyPrefix: true,
       systemChanged: true,
     });
     const segments = [
@@ -427,7 +499,7 @@ describe("Pi turn transcript", () => {
       },
     ];
     const fallback = [{ ...history[3]!, segments }];
-    expect(historyToolResults(fallback)).toEqual(["Authorized summary"]);
+    expect([...newestHistoryResults(fallback)]).toEqual(["Authorized summary"]);
     expect(historyReplaysOutsideContent(fallback)).toBe(true);
   });
 
@@ -449,7 +521,7 @@ describe("Pi turn transcript", () => {
       const prefix = bodies.at(-2)![0]!.messages.slice(0, -1);
       const follow = bodies.at(-1)![0]!.messages;
       expect(diagnostics.at(-1)).toMatchObject({
-        imagePrefix: true,
+        historyPrefix: true,
         reason: "retained",
         ageMs: 90_000,
       });
@@ -837,7 +909,7 @@ describe("stored turn safety", () => {
         transcript: turn("fetch_page", "Page text"),
       },
     ];
-    expect(historyToolResults(history)).toEqual(["Page text"]);
+    expect([...newestHistoryResults(history)]).toEqual(["Page text"]);
     expect(historyReplaysOutsideContent(history)).toBe(true);
   });
 
@@ -1018,6 +1090,27 @@ it("falls back to compact history instead of retaining generated or requested sc
       ],
     };
     expect(captureTurnTranscript([prompt, call], reply, [])).toBeUndefined();
+    const previous = { ...prompt, rakazoMessageId: "previous" };
+    const digest = "1".repeat(64);
+    const prefix = "2".repeat(64);
+    const record = captureTurnTranscript([previous, prompt, call], reply, ["current"], "current", {
+      startedAt: 1,
+      count: 3,
+      digest,
+      shortened: [2],
+      diagnostics: {
+        route: digest,
+        system: digest,
+        tools: digest,
+        history: digest,
+        latest: { count: 2, digest, prefix },
+      },
+    });
+    expect(JSON.parse(record!)).toEqual({
+      version: 2,
+      promptId: "current",
+      cache: { startedAt: 1, count: 1, digest: prefix, shortened: [] },
+    });
   }
 });
 

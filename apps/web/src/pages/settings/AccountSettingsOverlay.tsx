@@ -143,7 +143,8 @@ export function GeneralSettingsPanels({
   }
 
   const [accountSecurity, setAccountSecurity] = useState<AccountSecurity | null>(null);
-  const [locale, setLocale] = useState<UiLocale>(() => getActiveUiLocale());
+  const [pendingLocale, setPendingLocale] = useState<UiLocale | null>(null);
+  const locale = pendingLocale ?? getActiveUiLocale();
   const localeRequestRef = useRef(0);
   const sidebarDensity = botsSidebarDensityPreference.use();
   const sidebarDensityLabelId = useId();
@@ -223,10 +224,10 @@ export function GeneralSettingsPanels({
   function chooseLocale(next: UiLocale) {
     if (next === locale) return;
     const requestId = ++localeRequestRef.current;
-    setLocale(next);
-    void setUiLocale(next).then((activated) => {
+    setPendingLocale(next);
+    void setUiLocale(next).then(() => {
       if (requestId !== localeRequestRef.current) return;
-      setLocale(activated);
+      setPendingLocale(null);
     });
   }
 
@@ -482,7 +483,7 @@ export function GeneralSettingsPanels({
       {desktopBridge() && me?.chatPreferences?.notificationSounds !== undefined ? (
         <SettingsGroup title={<Trans>Notifications</Trans>}>
           <SettingsSwitchRow
-            label={<Trans>Sound for alerts that need attention</Trans>}
+            label={<Trans>Notification sounds</Trans>}
             checked={me.chatPreferences.notificationSounds}
             disabled={chatSaveDisabled}
             onCheckedChange={(notificationSounds) => chatSave.run({ notificationSounds })}

@@ -6,7 +6,7 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -104,6 +104,7 @@ vi.mock("./pages/Shell", () => ({
 vi.mock("./pages/space/Artifacts", () => ({ ArtifactsPage: () => <div>Artifacts page</div> }));
 
 import { App } from "./App";
+import { useIncomingCalls } from "./components/call/use-incoming-calls";
 import { endCall, getSnapshot, startCall } from "./lib/calls/call-session";
 
 let container: HTMLDivElement;
@@ -222,6 +223,26 @@ const ringing = (callId: string, spaceId = "space-1") =>
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     },
   }) as IncomingBotCall;
+
+it.each([undefined, "space-2"])("drops prior rings on the first commit for %s", async (spaceId) => {
+  const commits: IncomingBotCall[][] = [];
+  function Probe({ scope }: { scope?: string }) {
+    const calls = useIncomingCalls(scope);
+    useLayoutEffect(() => {
+      commits.push(calls);
+    });
+    return null;
+  }
+
+  await act(async () => root.render(<Probe scope="space-1" />));
+  const call = ringing("call-1");
+  await act(async () => pushCalls([call]));
+  expect(commits.at(-1)).toEqual([call]);
+
+  commits.length = 0;
+  await act(async () => root.render(<Probe scope={spaceId} />));
+  expect(commits[0]).toEqual([]);
+});
 
 it("rings for an incoming call on a page outside the shell", async () => {
   await render("/app/artifacts");

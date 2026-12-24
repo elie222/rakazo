@@ -133,4 +133,35 @@ describe("useColumnDrag", () => {
     const card = host.querySelector<HTMLButtonElement>("[data-card='card-1']")!;
     expect(card.draggable).toBe(false);
   });
+
+  it.each(["done", undefined])(
+    "ends the drag when the source column changes to %s",
+    async (column) => {
+      const onMove = vi.fn();
+      const items = [{ id: "a", column: "open" }];
+      const render = async (rows: Item[]) => {
+        await act(async () => root.render(<TestBoard items={rows} onMove={onMove} />));
+      };
+      await render(items);
+      const card = host.querySelector<HTMLElement>("[data-card='a']")!;
+      const done = host.querySelector<HTMLElement>("[data-column='done']")!;
+      const transfer = makeDataTransfer();
+      await act(async () => {
+        card.dispatchEvent(dragEvent("dragstart", transfer));
+      });
+      await act(async () => {
+        done.dispatchEvent(dragEvent("dragover", transfer));
+      });
+      expect(done.dataset.dropTarget).toBe("true");
+
+      await render(column ? [{ id: "a", column }] : []);
+      // The original button no longer bubbles dragend to the React root.
+      await act(async () => {
+        card.dispatchEvent(dragEvent("dragend", transfer));
+      });
+      await render(items);
+      expect(done.dataset.dropTarget).toBe("false");
+      expect(onMove).not.toHaveBeenCalled();
+    },
+  );
 });

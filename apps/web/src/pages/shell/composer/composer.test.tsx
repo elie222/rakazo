@@ -3,7 +3,11 @@
 import { i18n } from "@lingui/core";
 import type { AgentSkillCatalogEntry, BillingStatus, ThreadMessage } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
-import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@rakazo/core";
+import {
+  MODEL_REQUIRED_SEND_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
+  resolveComposerSendPlan,
+} from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ComponentProps } from "react";
@@ -125,6 +129,8 @@ it("switches between voice chat and sending text or attachments without hiding d
   expect(send()).toBeNull();
   act(() => call()?.click());
   expect(open).toHaveBeenCalledOnce();
+  rerenderComposer({ voiceCall: { open, ready: false, loading: true, active: false } });
+  expect(call()?.disabled).toBe(true);
   type(field, "hello");
   expect(call()).toBeNull();
   expect(send()?.disabled).toBe(false);
@@ -298,6 +304,27 @@ it.each([
 
   rerenderComposer({ sendError: "Could not send the message." });
   expect(container?.querySelector('[data-testid="composer-error-action"]')).toBeNull();
+});
+
+it("names the expired sign-in, then offers the reply again once it is renewed", () => {
+  const onSignIn = vi.fn();
+  renderComposer(async () => true, {
+    runError: MODEL_SIGN_IN_EXPIRED_ERROR,
+    runErrorId: "failed-run",
+    onRetryRun: vi.fn(),
+    modelSignIn: { name: "Claude subscription", renewed: false, onSignIn },
+  });
+  const find = (id: string) =>
+    container?.querySelector<HTMLButtonElement>(`[data-testid="composer-error${id}"]`);
+  expect(find("")?.textContent).toContain("Your Claude subscription sign-in expired.");
+  expect(find("-action")?.textContent).toBe("Sign in again");
+  expect(find("-retry")).toBeNull();
+  act(() => find("-action")?.click());
+  expect(onSignIn).toHaveBeenCalledOnce();
+
+  rerenderComposer({ modelSignIn: { name: null, renewed: true, onSignIn } });
+  expect(find("-action")).toBeNull();
+  expect(find("-retry")?.textContent).toBe("Try again");
 });
 
 it.each([
@@ -3281,4 +3308,27 @@ it("keeps page citations as separate editable chips until one chat send succeeds
   await act(async () => {});
   expect(onSend.mock.calls[1]?.[0]).toBe(onSend.mock.calls[0]?.[0]);
   expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(0);
+});
+
+it("renews the nonce on reopening a draft quoted while its send was pending", async () => {
+  const pending = deferred<boolean>();
+  const send = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(true);
+  const { session, textarea } = renderWithOpenPage(send);
+  act(() => session.dock.set({ page: null }));
+  type(textarea, "Revise this");
+  pressEnter(textarea);
+  act(() => session.dock.set({ page: { id: "p1", title: "Plan" } }));
+  act(() => {
+    session.offerCitation({ anchor: { section: "Schedule" }, text: "Monday" });
+  });
+  act(() => session.dock.set({ page: null }));
+  await act(async () => pending.reject(new Error("offline")));
+  act(() => root?.unmount());
+  container?.remove();
+  const reopened = renderComposer(send);
+  pressEnter(reopened);
+  await act(async () => {});
+  expect(send.mock.calls[0]?.[0]).toBe("Revise this");
+  expect(send.mock.calls[1]?.[0]).toContain("Monday");
+  expect(send.mock.calls[1]?.[2]).not.toBe(send.mock.calls[0]?.[2]);
 });

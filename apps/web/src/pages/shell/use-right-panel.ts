@@ -141,7 +141,7 @@ export function useRightPanelRestore({
 
   useEffect(() => {
     if (!panelStorageKey) return;
-    if (observedPanelKey.current !== panelStorageKey) {
+    if (observedPanelKey.current !== panelStorageKey || pendingExplicitPanel.current) {
       observedPanelKey.current = panelStorageKey;
       if (pendingExplicitPanel.current || explicitPanelTarget.current === panelStorageKey) {
         pendingExplicitPanel.current = false;
@@ -161,7 +161,10 @@ export function useRightPanelRestore({
       pendingPanelRestore.current = null;
       return;
     }
-    if (saved.panel === "routine" && saved.routineId && routinesBotId !== activeId) return;
+    if (saved.panel === "routine" && saved.routineId && routinesBotId !== activeId) {
+      setPanelState(null);
+      return;
+    }
     let next = saved.panel;
     if (next === "routine") {
       const routine = saved.routineId

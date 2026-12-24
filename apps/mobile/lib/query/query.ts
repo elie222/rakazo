@@ -6,6 +6,8 @@ import {
   refreshQueriesAfterInFlight,
   refreshQueriesAfterSignal,
 } from "@rakazo/core";
+import type { SaveCacheWriter } from "@rakazo/core/query";
+import { applySaveWrites } from "@rakazo/core/query";
 import type { DataTag, Query, QueryFilters, QueryFunction, QueryKey } from "@tanstack/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import type { ApiRequestContext, RpcArgs } from "../api/api";
@@ -222,7 +224,12 @@ export function useSave<Input = void, Saved = unknown>(options: {
    * or the account, as `accountRpcQuery` and `targetRpcQuery` read it.
    */
   target?: SettingsTarget;
-  stale?: readonly QueryKey[];
+  /**
+   * Writes the saved result into cached reads before any `stale` invalidation runs, canceling
+   * older in-flight reads of each updated key first and running even after unmount or scope switch.
+   */
+  write?: (saved: Saved, input: Input, set: SaveCacheWriter) => unknown;
+  stale?: readonly QueryKey[] | ((input: Input) => readonly QueryKey[]);
   onSaved?: (saved: Saved, input: Input) => unknown;
   /** For an alert or undoing an optimistic change; `error` is for showing the failure inline. */
   onFailed?: (error: Error, input: Input) => unknown;
@@ -233,7 +240,7 @@ export function useSave<Input = void, Saved = unknown>(options: {
   const account = target?.scope === "account";
   const namedSpace = target?.scope === "space" ? target.spaceId : undefined;
   const scopeKey = () => (account ? sessionScope() : spaceScope(namedSpace)).join("\n");
-  const { save, stale = [] } = options;
+  const { save, write, stale = [] } = options;
   return useScopedSave<Input, Saved, { key: string }>({
     ...options,
     scopeNow: () => ({ key: scopeKey() }),
@@ -253,7 +260,11 @@ export function useSave<Input = void, Saved = unknown>(options: {
         return sendWith(requestContext)(proc, body, sendOptions);
       };
       const saved = await save(input, send);
-      await Promise.all(stale.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      if (write) await applySaveWrites(queryClient, write, saved, input);
+      const reads = typeof stale === "function" ? stale(input) : stale;
+      await Promise.allSettled(
+        reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
       return saved;
     },
   });

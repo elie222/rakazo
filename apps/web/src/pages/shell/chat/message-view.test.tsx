@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
+import { userMentionTargets } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -127,7 +128,7 @@ function renderMessage(
 it("shows known prompt chips without changing user text or splitting links", () => {
   const text = "/dream\n@Writer請看 @Unknown and https://example.org/@Writer";
   renderView("user", [{ kind: "text", text }], {
-    mentionTargets: [{ kind: "bot", id: "writer", name: "Writer" }],
+    composerTargets: [{ kind: "group", id: "writer", name: "Writer" }],
     agentSkills: [{ name: "dream" }],
   });
   expect(container.querySelector('[data-testid="sent-skill"]')?.textContent).toBe("/dream");
@@ -140,7 +141,7 @@ it("shows known prompt chips without changing user text or splitting links", () 
 it("keeps decorative glyphs out of copied and quoted mentions", () => {
   const text = "@Team @everyone";
   renderView("user", [{ kind: "text", text }], {
-    mentionTargets: [
+    composerTargets: [
       { kind: "group", id: "team", name: "Team" },
       { kind: "everyone", id: "everyone", name: "everyone" },
     ],
@@ -346,9 +347,10 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
 }
 
 it("names someone else's message", () => {
-  renderAuthored(authored);
+  const { bubble } = renderAuthored(authored);
 
-  expect(container.textContent).toBe("AnaBook the table");
+  expect(container.textContent).toBe("AAnaBook the table");
+  expect(bubble.style.backgroundColor).not.toBe("");
 });
 
 function actionsLabel() {
@@ -549,4 +551,44 @@ it("shows a point capture only as the app icon in the point panel, without hover
   expect(container.textContent).toContain("mine.png");
   expect(container.querySelector('[aria-label="Files"]')).not.toBeNull();
   expect(actions()).toBeNull();
+});
+
+it("opens a direct chat mention but keeps the same name in a URL and email literal", () => {
+  const onOpenBot = vi.fn();
+  renderView(
+    "user",
+    [{ kind: "text", text: "https://example.test/@Coder team@Coder.test ask @Coder!" }],
+    {
+      onOpenBot,
+      mentionTargets: (text) =>
+        userMentionTargets([], text, [{ id: "coder", name: "Coder", color: "orange" }]),
+    },
+  );
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
+  const chips = [...bubble.querySelectorAll("button")].filter(
+    (button) => button.textContent === "@Coder",
+  );
+  expect(chips).toHaveLength(1);
+  act(() => chips[0]!.click());
+  expect(onOpenBot).toHaveBeenCalledWith("coder");
+});
+
+it("switches a formatted message back to its complete source and back again", async () => {
+  const text = "**Update** ~~[Read more](https://example.test/news?q=1)~~\n\n> Draft";
+  renderView("user", [{ kind: "text", text }]);
+  const bubble = () => container.querySelector('[data-testid="message-user-bubble"]')!;
+  expect(bubble().querySelector("strong")?.textContent).toBe("Update");
+  expect(bubble().querySelector("a s")?.textContent).toContain("example.test");
+  expect(bubble().querySelector("em")?.textContent).toBe("Draft");
+  async function choose(label: string) {
+    await openMore();
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (entry) => entry.textContent === label,
+    );
+    await act(async () => item!.click());
+  }
+  await choose("Show original");
+  expect(bubble().textContent).toBe(text);
+  await choose("Show formatted");
+  expect(bubble().querySelector("strong")?.textContent).toBe("Update");
 });

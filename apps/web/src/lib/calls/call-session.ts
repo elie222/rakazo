@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import type { CardAnswer, ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   CALL_ECHO_GUARD_MS,
   callClientNonce,
@@ -10,6 +10,7 @@ import {
   createCallThreadGuard,
   createInterimBargeIn,
   errorStatus,
+  failedCallTurn,
   isApprovalAskBlock,
   isCallBargeIn,
   isChatMovedError,
@@ -27,6 +28,7 @@ import {
   spokenMemory,
   withBotSpeech,
 } from "@rakazo/core";
+import { callFailureSpeech } from "@rakazo/i18n/voice";
 import { toast } from "@rakazo/ui-web";
 import { useSyncExternalStore } from "react";
 import {
@@ -131,6 +133,7 @@ let awaitingReply = false;
 /** The run whose approval card the caller was sent to answer on screen. */
 let approvalRunId: string | null = null;
 let awaitedRunId: string | null = null;
+let followUpRunId: string | undefined;
 const finishedRunIds = new Set<string>();
 /** Counting down an interim phrase heard over the reply, before it counts as cutting in. */
 const interim = createInterimBargeIn(() => {
@@ -260,7 +263,7 @@ export function startCall(call: StartCallOptions): void {
       }
       if (heard.status === "listening") {
         set({ heard: pendingCallSecretAsk(thread) ? "" : heard.transcript });
-        watchInterim(heard.transcript);
+        if (state.phase === "speaking") interim.hear(heard.transcript);
       } else interim.clear();
       if (heard.error) {
         if (heard.status === "idle") micOpen = false;
@@ -313,7 +316,8 @@ export function startCall(call: StartCallOptions): void {
     }, neverStarted);
   else startAudio();
   function startAudio() {
-    if (call.realtime && typeof WebSocket !== "undefined") {
+    const hasSocket = typeof WebSocket !== "undefined";
+    if (call.realtime && (hasSocket || call.realtimeOnly)) {
       liveMode = true;
       liveOnly = call.realtimeOnly === true;
       // Already picked up, so it connects rather than rings.
@@ -338,6 +342,7 @@ export function startCall(call: StartCallOptions): void {
         subscribeLegacyAudio();
         openTurns(state.connectedAt ?? undefined, reason);
       };
+      if (!hasSocket) return fallback();
       const spaceId = callSpaceId;
       const connect = () =>
         import("./live-voice-client.js")
@@ -393,8 +398,8 @@ export function prepareCallAudio(): void {
 export function endCall(): void {
   // Hanging up while the call still connects is the user's own end to it.
   settleAnswered(true);
-  // A caller hang-up closes the call server-side, which files the marker and the wrap-up
-  // run. The bot's own end_call already did that, so only tell the server when it did not.
+  // A caller hang-up closes the call server-side, which files the marker.
+  // The bot's own end_call already did that, so only tell the server when it did not.
   if (state && ending.current.kind !== "bot_ended") {
     const { botId, connectedAt } = state;
     const closingCallId = callId;
@@ -653,7 +658,7 @@ function speakFarewell(payload: Record<string, unknown>) {
   void (afterReply ? speaker.queue(farewell, options) : speaker.speak(farewell, options));
 }
 
-export async function answerCallApproval(approval: CallApproval, answer: string) {
+export async function answerCallApproval(approval: CallApproval, answer: CardAnswer["answer"]) {
   if (!identity || state?.approval !== approval) throw new Error(t`Could not submit this answer`);
   const { botId } = state;
   const { runId, messageId } = approval;
@@ -816,6 +821,7 @@ async function handleTranscript(text: string) {
     return;
   }
   approvalRunId = null;
+  followUpRunId = turn.kind === "follow_up" ? thread?.run?.id : undefined;
   awaitedRunId = turn.kind === "answer" ? turn.runId : null;
   awaitingReply = true;
   set({ heard: text, phase: "thinking", exchanges: [...exchanges, { role: "user", text }] });
@@ -862,21 +868,7 @@ async function handleTranscript(text: string) {
   }
 }
 
-/**
- * Interim results are the only signal that arrives while the caller is still talking.
- * A qualifying phrase that stands for INTERIM_BARGE_IN_MS stops the audio at once; the
- * dictation session keeps running, so its silence window finishes the utterance and
- * handleTranscript sends it as the next turn.
- */
-function watchInterim(text: string) {
-  if (state?.phase !== "speaking") return;
-  interim.hear(text);
-}
-
-/**
- * Speak the bot's reply to the caller's latest turn. A call never speaks tool activity: the
- * card's phase indicator is the only feedback, so nothing talks over the caller.
- */
+/** Speak the latest reply, leaving tool activity to the call card. */
 function reactToThread() {
   // Nothing is spoken before the call picks up, during a live realtime session, or over the bot's opening.
   if (!state || liveMode || state.phase === "ringing" || openingPending) return;
@@ -941,11 +933,20 @@ function reactToThread() {
       finishTurnWithoutReply();
     }
   }
-  if (awaitingReply && replyRunId && finishedRunIds.has(replyRunId)) {
+  const failed = failedCallTurn(thread, callId, replyRunId, followUpRunId);
+  if (awaitingReply && (failed || (replyRunId && finishedRunIds.has(replyRunId)))) {
     awaitingReply = false;
     approvalRunId = null;
     awaitedRunId = null;
-    set({ caption: errorText(thread?.run?.id === replyRunId ? thread.run.error : undefined) });
+    if (failed) {
+      const text = callFailureSpeech(failed.error);
+      streamRunId = null;
+      spokenMemory.remember(text);
+      set({ heard: "", caption: text, exchanges: withBotSpeech(state.exchanges, text, false) });
+      void speaker.speak(text, { botId, callId, spaceId: callSpaceId, deviceVoice });
+      return;
+    }
+    set({ caption: errorText(undefined) });
     finishTurnWithoutReply();
   }
 }

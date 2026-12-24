@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@rakazo/adapter-kit";
-import { APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX } from "@rakazo/core";
+import { APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX, GROUP_HANDOFF_NONCE_PREFIX } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -10,13 +10,17 @@ import {
   createPendingSteeringRun,
   createThreadMessage,
   finalizeRun,
+  finishQueryTiming,
   provisionMessagingIdentity,
   runAsSystem,
+  withQueryTiming,
 } from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { handoffToGroupBot } from "../../bots/group-handoff.js";
 import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { CHAT_WAIT_MS, holdRunForChat, startRunsWaitingOnChat } from "./chat-wait.js";
+import { CHAT_WAIT_MS, holdRunForChat, startNextRunWaitingOnChat } from "./chat-wait.js";
+import { findContinuableRun } from "./run-attempt.js";
 import { claimRun } from "./run-lifecycle.js";
 
 const url = process.env.DATABASE_URL;
@@ -109,6 +113,26 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       data: { ...identity, name: "Digest", prompt: "Send the digest", crons: [], watch, inChat },
     });
   }
+
+  it("admits a fresh chat with only the run, source timestamp and membership reads", async () => {
+    const queued = await createRun({ trigger: "user", status: "queued" });
+    const source = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      authorUserId: identity.userId,
+      blocks: [{ kind: "text", text: "Hello" }],
+    });
+    await system.run.update({ where: { id: queued.id }, data: { sourceMessageId: source.id } });
+    await withQueryTiming(async () => {
+      const run = await findContinuableRun(deps, vi.fn(), queued.id);
+      expect(run).toMatchObject({
+        id: queued.id,
+        sourceMessage: { createdAt: source.createdAt },
+        routine: null,
+      });
+      expect(finishQueryTiming()?.["run.setup_driver_calls"]).toBeLessThanOrEqual(3);
+    });
+  });
 
   it.each(["routine", "bot_message"])(
     "starts a %s run at once in a quiet chat",
@@ -363,6 +387,173 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     }
   });
 
+  it("delivers one next stage after the original group turn ends when a steered sender races a fresh sender", async () => {
+    const { spaceId, userId, botId } = identity;
+    const senders = await Promise.all(
+      ["Writer", "Editor"].map((name) =>
+        system.bot.create({ data: { spaceId, userId, color: "ink", name } }),
+      ),
+    );
+    const group = await system.chatGroup.create({
+      data: {
+        spaceId,
+        userId,
+        name: "Team",
+        members: { create: [botId, ...senders.map((b) => b.id)].map((botId) => ({ botId })) },
+      },
+    });
+    const { id: threadId } = await system.thread.create({
+      data: { spaceId, userId, groupId: group.id },
+    });
+    const tagged = await createThreadMessage(system, {
+      threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "@Writer start the draft" }],
+    });
+    const { id: sourceMessageId } = await createThreadMessage(system, {
+      threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "Draft and fact-check" }],
+    });
+    async function memberTurn(botId: string, messageId = sourceMessageId) {
+      const member = { spaceId, userId, botId, threadId };
+      const task = await system.task.create({
+        data: { ...member, prompt: "work", status: "running" },
+      });
+      return system.run.create({
+        data: {
+          ...member,
+          taskId: task.id,
+          sourceMessageId: messageId,
+          trigger: "user",
+          groupReplyOptional: messageId === sourceMessageId,
+          status: "running",
+          startedAt: new Date(),
+        },
+      });
+    }
+    const working = await memberTurn(botId);
+    const writer = await memberTurn(senders[0]!.id, tagged.id);
+    await system.steeringMessage.create({
+      data: {
+        messageId: sourceMessageId,
+        botId: writer.botId,
+        userId,
+        runId: writer.id,
+        claimedAt: new Date(),
+      },
+    });
+    const sources = [writer, await memberTurn(senders[1]!.id)];
+    const send = (source: typeof working) =>
+      handoffToGroupBot(deps, source, group.id, { bot_id: botId, message: "Check the draft" });
+    const results = await Promise.all(sources.map(send));
+    expect(results.filter((result) => "error" in result)).toHaveLength(1);
+    const where = { threadId, botId, trigger: "follow_up" };
+    const [waiting] = await system.run.findMany({ where, include: { routine: true } });
+    expect(await claimRun(deps, waiting!, "worker-2")).toBeUndefined();
+    await system.run.update({ where: { id: working.id }, data: { status: "waiting_input" } });
+    expect(await claimRun(deps, waiting!, "worker-2")).toBeUndefined();
+    await holdRunForChat(deps, waiting!);
+    expect(jobs.at(-1)?.availableAt).toBeDefined();
+    jobs = [];
+    await system.run.update({ where: { id: working.id }, data: { status: "completed" } });
+    await startNextRunWaitingOnChat(deps, working);
+    expect(jobs.map((job) => job.payload)).toEqual([
+      expect.objectContaining({ runId: waiting!.id }),
+    ]);
+    expect(await claimRun(deps, waiting!, "worker-2")).toBeDefined();
+    await system.run.update({ where: { id: waiting!.id }, data: { status: "running" } });
+    const recipient = sources[results.findIndex((result) => "error" in result)]!;
+    await system.run.update({ where: { id: recipient.id }, data: { status: "waiting_input" } });
+    const next = await handoffToGroupBot(deps, waiting!, group.id, {
+      bot_id: recipient.botId,
+      message: "Revise the draft",
+    });
+    if ("error" in next) throw new Error(next.error);
+    const revision = await system.run.findUniqueOrThrow({ where: { id: next.runId } });
+    expect(await claimRun(deps, revision, "worker-3")).toBeUndefined();
+    await system.run.update({ where: { id: waiting!.id }, data: { status: "completed" } });
+    await Promise.all(sources.map(send));
+    await system.run.update({ where: { id: recipient.id }, data: { status: "completed" } });
+    expect(await claimRun(deps, revision, "worker-3")).toBeDefined();
+    expect(await system.run.count({ where })).toBe(1);
+    expect(await system.message.count({ where: { threadId, role: "bot" } })).toBe(2);
+
+    // A new stage may return to the first recipient after the draft changes.
+    await system.run.update({ where: { id: revision.id }, data: { status: "running" } });
+    const recheck = await handoffToGroupBot(deps, revision, group.id, {
+      bot_id: botId,
+      message: "Check the revised draft",
+    });
+    expect(recheck).toMatchObject({ ok: true, botId });
+    expect(await system.run.count({ where })).toBe(2);
+  });
+
+  it("merges the same next stage from two handoff chains of different lengths", async () => {
+    const { spaceId, userId, botId } = identity;
+    const group = await system.chatGroup.create({ data: { spaceId, userId, name: "Review" } });
+    const { id: threadId } = await system.thread.create({
+      data: { spaceId, userId, groupId: group.id },
+    });
+    await system.chatGroupMember.create({ data: { groupId: group.id, botId } });
+    const request = await createThreadMessage(system, {
+      threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "Review both drafts" }],
+    });
+    for (const hop of [2, 1]) {
+      const sender = await system.bot.create({
+        data: { spaceId, userId, name: `Writer ${hop}`, color: "ink" },
+      });
+      await system.chatGroupMember.create({ data: { groupId: group.id, botId: sender.id } });
+      const source = await createThreadMessage(system, {
+        threadId,
+        role: "bot",
+        botId,
+        blocks: [{ kind: "handoff", fromBotId: botId, toBotId: sender.id, text: "Draft", hop }],
+      });
+      const member = { spaceId, userId, threadId, botId: sender.id };
+      const task = await system.task.create({
+        data: { ...member, prompt: "Draft", status: "running" },
+      });
+      const run = await system.run.create({
+        data: {
+          ...member,
+          taskId: task.id,
+          trigger: "follow_up",
+          status: "running",
+          sourceMessageId: source.id,
+          clientNonce: `${GROUP_HANDOFF_NONCE_PREFIX}${request.id}:${sender.id}:1`,
+        },
+      });
+      await handoffToGroupBot(deps, run, group.id, {
+        bot_id: botId,
+        message: "Review both drafts",
+      });
+    }
+    const reviews = await system.run.findMany({
+      where: { threadId, botId },
+      include: { sourceMessage: true },
+    });
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]?.sourceMessage?.blocks).toMatchObject([{ kind: "handoff", hop: 3 }]);
+  });
+
+  it("waits for a question from an earlier handoff of this request only", async () => {
+    const stage = (request: string, hop: number, status: string) =>
+      createRun({
+        trigger: "follow_up",
+        status,
+        clientNonce: `${GROUP_HANDOFF_NONCE_PREFIX}${request}:${identity.botId}:${hop}`,
+      });
+    await stage("request-other", 1, "waiting_input");
+    const question = await stage("request", 1, "waiting_input");
+    const later = await stage("request", 3, "queued");
+    expect(await claimRun(deps, later, "worker-2")).toBeUndefined();
+    await system.run.update({ where: { id: question.id }, data: { status: "completed" } });
+    expect(await claimRun(deps, later, "worker-2")).toBeDefined();
+  });
+
   it.each(["routine", "bot_message", "follow_up"])(
     "waits for the chat's working run, then starts a %s run when that run lets go",
     async (trigger) => {
@@ -390,7 +581,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       });
       jobs = [];
       await system.run.update({ where: { id: working.id }, data: { status: "completed" } });
-      await startRunsWaitingOnChat(deps, working);
+      await startNextRunWaitingOnChat(deps, working);
       expect(jobs.map((job) => job.payload)).toEqual([
         expect.objectContaining({ runId: waiting.id }),
       ]);
@@ -418,7 +609,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     expect(await claimRun(deps, waiting, "worker-2")).toBeUndefined();
 
     await system.run.update({ where: { id: working.id }, data: { status: "completed" } });
-    await startRunsWaitingOnChat(deps, working);
+    await startNextRunWaitingOnChat(deps, working);
     await holdRunForChat(deps, waiting);
 
     expect(jobs.map((job) => [job.payload, job.availableAt])).toEqual([
@@ -450,6 +641,65 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     expect(await claimRun(deps, second!, "worker-2")).toBeUndefined();
     expect(await claimRun(deps, first!, "worker-2")).toBeDefined();
     expect(await claimRun(deps, third!, "worker-2")).toBeUndefined();
+  });
+
+  it.each(["before load", "before claim", "former member"])(
+    "passes the turn on when the selected run is cancelled (%s)",
+    async (when) => {
+      const first = await createRun({
+        trigger: "routine",
+        status: "queued",
+        userId: when === "former member" ? `${identity.userId}-other` : identity.userId,
+      });
+      const next = await createRun({ trigger: "bot_message", status: "queued" });
+      await system.run.update({
+        where: { id: next.id },
+        data: { wakeAt: new Date(Date.now() + CHAT_WAIT_MS) },
+      });
+      if (when !== "former member") {
+        await system.run.update({ where: { id: first.id }, data: { status: "cancelled" } });
+      }
+      if (when === "before claim") {
+        expect(await claimRun(deps, first, "worker")).toBeUndefined();
+        await holdRunForChat(deps, first);
+      } else {
+        expect(await findContinuableRun(deps, vi.fn(), first.id)).toBeUndefined();
+      }
+      expect(jobs.map((job) => [job.payload, job.availableAt])).toEqual([
+        [expect.objectContaining({ runId: next.id }), undefined],
+      ]);
+    },
+  );
+
+  it("wakes only the oldest waiting run each time the chat frees", async () => {
+    const working = await createRun({ trigger: "user", status: "running", startedAt: new Date() });
+    const waiting = [];
+    for (const ageMs of [3_000, 2_000, 1_000]) {
+      const run = await createRun({
+        trigger: "bot_message",
+        status: "queued",
+        createdAt: new Date(Date.now() - ageMs),
+      });
+      await system.run.update({
+        where: { id: run.id },
+        data: { wakeAt: new Date(Date.now() + CHAT_WAIT_MS) },
+      });
+      waiting.push(run);
+    }
+
+    let ending = working;
+    for (const next of waiting) {
+      jobs = [];
+      await system.run.update({ where: { id: ending.id }, data: { status: "completed" } });
+      await startNextRunWaitingOnChat(deps, ending);
+      expect(jobs.map((job) => [job.payload, job.availableAt])).toEqual([
+        [expect.objectContaining({ runId: next.id }), undefined],
+      ]);
+      // The job publisher makes the woken run due; this double does not.
+      await system.run.update({ where: { id: next.id }, data: { wakeAt: null } });
+      expect(await claimRun(deps, next, "worker-2")).toBeDefined();
+      ending = next;
+    }
   });
 
   it("keeps another bot's message waiting for a turn of its own instead of handing it over", async () => {
@@ -488,7 +738,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       data: { wakeAt: new Date(Date.now() + 60_000) },
     });
 
-    await startRunsWaitingOnChat(deps, working);
+    await startNextRunWaitingOnChat(deps, working);
 
     expect(jobs).toEqual([]);
   });

@@ -1,10 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
-import { MAX_REPLY_QUOTES, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput, MessageReaction } from "@rakazo/contracts";
+import {
+  FEEDBACK_ISSUE_URL,
+  MAX_REPLY_QUOTES,
+  THREAD_MESSAGE_TEXT_MAX_LENGTH,
+} from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
 import {
   applyThreadSendReceipt,
   attachmentsForThread,
+  isDiagnoseCommand,
   newClientId,
   pageReply,
   prepareSendReply,
@@ -31,6 +36,7 @@ import { cancelFocusPrompt } from "../../notifications/focus-prompt";
 import { resumeLiveNotifications } from "../../notifications/live-notifications";
 import { startWorkActivity } from "../../notifications/work-activity";
 import { takePageReply } from "../../pages/pages";
+import { openExternalUrl } from "../../platform/open-url";
 import type { ThreadListScroll } from "../scroll/thread-list-scroll";
 import { answerThreadMessage } from "../thread-answer";
 import type { ThreadHistory } from "../thread-history";
@@ -170,23 +176,76 @@ export function useThreadSend({
       ),
     );
   }
-  // An app card in this chat offers its text straight into the open composer.
-  useEffect(() => {
-    if (!threadKey) return;
-    return subscribeComposerOffer(threadKey, (text) => {
+  const offerText = useCallback(
+    (text: string) => {
       const handle = composerRef.current;
       if (handle?.dictationPending) {
         Alert.alert(t`Finish dictation before adding to the draft.`);
         return;
       }
       handle?.addReply(text);
-    });
-  }, [threadKey, t]);
+    },
+    [t],
+  );
+  useEffect(() => {
+    if (threadKey) return subscribeComposerOffer(threadKey, offerText);
+  }, [threadKey, offerText]);
   const composerEmptied = useCallback(() => {
     replyPage.current = null;
   }, []);
 
+  async function diagnose() {
+    const origin = currentSessionGeneration();
+    const space = selectedSpaceId();
+    const stillInChat = () =>
+      origin === currentSessionGeneration() &&
+      space === selectedSpaceId() &&
+      isCurrentTarget(botId, groupId);
+    try {
+      const report = await rpc("threads/diagnose", {
+        ...(groupId ? { groupId } : { botId, sideThreadId }),
+        expectedThreadId: sideThreadId ?? history.snapRef.current?.threadId,
+        messageId: replyTarget?.id,
+      });
+      if (!stillInChat()) return;
+      if (!report) {
+        Alert.alert(t`No reply to diagnose`);
+        return;
+      }
+      Alert.alert(t`Reply diagnostics`, report, [
+        { text: t`Close`, style: "cancel" },
+        {
+          text: t`Copy report`,
+          onPress: async () => {
+            try {
+              const clipboard = await import("expo-clipboard");
+              if (await clipboard.setStringAsync(report)) {
+                Alert.alert(t`Copied`, undefined, [
+                  { text: t`Close`, style: "cancel" },
+                  {
+                    text: t`Open a GitHub issue`,
+                    onPress: () => void openExternalUrl(FEEDBACK_ISSUE_URL),
+                  },
+                ]);
+                return;
+              }
+            } catch {
+              // The OS may refuse clipboard access.
+            }
+            Alert.alert(t`Copy failed`);
+          },
+        },
+      ]);
+    } catch (error) {
+      if (stillInChat()) Alert.alert(errorText(error, t`Could not load diagnostics`));
+    }
+  }
+
   function runSlashAction(action: SlashActionId) {
+    if (action === "diagnose") {
+      void diagnose();
+      return;
+    }
     if (action === "side-chat") {
       void startSideChat?.("");
       return;
@@ -228,6 +287,11 @@ export function useThreadSend({
     const initialThreadId = shownThreadId();
     // The chat the attachments were picked for, never another chat of the same bot.
     const attachments = attachmentsForThread(pendingAttachments, attachmentKey);
+    if (isDiagnoseCommand(submitted.promptText) && !attachments.length) {
+      composerRef.current?.reset();
+      void diagnose();
+      return;
+    }
     const question =
       initialBotTarget && !sideThreadId ? sideChatQuestion(submitted.promptText) : null;
     if (question !== null) {
@@ -411,7 +475,7 @@ export function useThreadSend({
   const answer = useCallback(
     (
       message: MobileMessage,
-      answer: string,
+      answer: CardAnswer["answer"],
       fields?: readonly LoginFieldInput[],
       dismiss?: boolean,
       remember?: false,
@@ -463,6 +527,7 @@ export function useThreadSend({
 
   return {
     composerRef,
+    offerText,
     checkoutComposer(threadId: string) {
       const handle = composerRef.current;
       const snap = history.snapRef.current;

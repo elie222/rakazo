@@ -105,7 +105,7 @@ dbTests("own-key trial across organizations", () => {
     const billing = createBillingService({
       prisma,
       provider,
-      store: new GooglePlayBillingProvider(play.config()),
+      stores: [new GooglePlayBillingProvider(play.config())],
       webOrigin: "https://example.test",
     });
     return { billing, play };
