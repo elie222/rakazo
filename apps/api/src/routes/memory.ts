@@ -287,7 +287,12 @@ export function memoryRoutes(ctx: RouterContext) {
         const config = await readMemoryProviderConfig(deps, context.actor, input?.scope);
         if (!config || !input?.scope) return config;
         const missedTurns = await missedMemoryTurns(deps, context.actor, input.scope);
-        return missedTurns ? { ...config, missedTurns } : config;
+        if (!missedTurns) return config;
+        // A concurrent edit must not pair one connection's label with another's consent token.
+        const latest = await readMemoryProviderConfig(deps, context.actor, input.scope);
+        return latest?.connectionVersion === config.connectionVersion
+          ? { ...config, missedTurns }
+          : latest;
       }),
       resendMissedTurns: authed.memory.resendMissedTurns.handler(({ context, input }) =>
         resendMissedTurns(deps, context.actor, input),
