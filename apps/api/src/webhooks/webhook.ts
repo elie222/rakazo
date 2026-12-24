@@ -1,6 +1,7 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { AppTriggerService } from "@rakazo/adapters";
 import { storedRoutinesStartedBy } from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
@@ -38,10 +39,11 @@ export {
 export function mountWebhookHttpRoutes(
   app: Hono,
   deps: WebhookDeps & { appTriggers?: AppTriggerService },
+  authenticate?: (request: Request) => Promise<Actor | null>,
 ) {
   const secretCache: WebhookSecretCache = new Map();
   if (deps.appTriggers) {
-    mountAppTriggerWebhookRoutes(app, { ...deps, appTriggers: deps.appTriggers });
+    mountAppTriggerWebhookRoutes(app, { ...deps, appTriggers: deps.appTriggers, authenticate });
   }
 
   app.post("/api/v1/bots/:botId/webhook", async (c) => {

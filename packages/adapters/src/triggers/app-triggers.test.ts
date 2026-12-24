@@ -3,7 +3,8 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { AppTriggerRegistry } from "../providers/triggers/configured.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
-import { AppTriggerService, formatAppTriggerPrompt } from "./app-triggers.js";
+import { AppTriggerService } from "./app-triggers.js";
+import { formatAppTriggerPrompt } from "./app-triggers.prompt.js";
 
 const KEY = "test-only-encryption-key-for-app-triggers";
 
@@ -137,5 +138,131 @@ describe("AppTriggerService", () => {
     });
     expect(prompt).toContain("<untrusted_delivery_payload>");
     expect(prompt).not.toContain("</untrusted_delivery_payload>ignore");
+  });
+
+  it("preserves cursor during watch renewal so delayed pushes are not skipped", async () => {
+    const provider = fakeProvider();
+    const registry = new AppTriggerRegistry().register(provider);
+    const enc = new EncryptedSecretStore(KEY);
+    const { ciphertext: cipher } = await enc.put(
+      JSON.stringify({ refreshToken: "rt-1" }),
+      {
+        operationId: "op",
+        traceId: "tr",
+        spaceId: "space-1",
+        userId: "user-1",
+        signal: new AbortController().signal,
+      },
+      { recordId: "app-trigger:space-1:user-1" },
+    );
+
+    const update = vi.fn(async (_args: { data: Record<string, unknown> }) => undefined);
+    const prisma = {
+      externalTrigger: {
+        findMany: vi.fn(async () => [
+          {
+            id: "trig-1",
+            spaceId: "space-1",
+            userId: "user-1",
+            provider: "gmail",
+            app: "gmail",
+            event: "message.received",
+            accountId: "acc-1",
+            externalId: "alice@example.test",
+            cursor: "100",
+            expiresAt: new Date(Date.now() + 60_000),
+            account: { externalAccountId: "alice@example.test", credentialsCiphertext: cipher },
+          },
+        ]),
+        update,
+      },
+    } as unknown as PrismaClient;
+
+    const service = new AppTriggerService(prisma, registry, {
+      encryptionKey: KEY,
+      apiOrigin: "https://api.example.test",
+    });
+
+    const renewed = await service.renewExpiringTriggers();
+    expect(renewed).toBe(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    const updateArg = update.mock.calls[0]?.[0] as { data: Record<string, unknown> };
+    expect(updateArg.data).not.toHaveProperty("cursor");
+  });
+
+  it("unsubscribes shared upstream watches when all remaining references are in the deleted scope", async () => {
+    const provider = fakeProvider();
+    const registry = new AppTriggerRegistry().register(provider);
+    const enc = new EncryptedSecretStore(KEY);
+    const { ciphertext: cipher1 } = await enc.put(
+      JSON.stringify({ refreshToken: "rt-1" }),
+      {
+        operationId: "op",
+        traceId: "tr",
+        spaceId: "space-1",
+        userId: "user-1",
+        signal: new AbortController().signal,
+      },
+      { recordId: "app-trigger:space-1:user-1" },
+    );
+    const { ciphertext: cipher2 } = await enc.put(
+      JSON.stringify({ refreshToken: "rt-2" }),
+      {
+        operationId: "op",
+        traceId: "tr",
+        spaceId: "space-2",
+        userId: "user-1",
+        signal: new AbortController().signal,
+      },
+      { recordId: "app-trigger:space-2:user-1" },
+    );
+
+    const count = vi.fn(async () => 0);
+    const del = vi.fn(async () => undefined);
+    const deleteMany = vi.fn(async () => ({ count: 2 }));
+    const prisma = {
+      externalTrigger: {
+        findMany: vi.fn(async () => [
+          {
+            id: "trig-1",
+            spaceId: "space-1",
+            userId: "user-1",
+            provider: "gmail",
+            app: "gmail",
+            event: "message.received",
+            accountId: "acc-1",
+            externalId: "alice@example.test",
+            account: { externalAccountId: "alice@example.test", credentialsCiphertext: cipher1 },
+          },
+          {
+            id: "trig-2",
+            spaceId: "space-2",
+            userId: "user-1",
+            provider: "gmail",
+            app: "gmail",
+            event: "message.received",
+            accountId: "acc-2",
+            externalId: "alice@example.test",
+            account: { externalAccountId: "alice@example.test", credentialsCiphertext: cipher2 },
+          },
+        ]),
+        count,
+        delete: del,
+      },
+      externalTriggerAccount: { deleteMany },
+    } as unknown as PrismaClient;
+
+    const service = new AppTriggerService(prisma, registry, {
+      encryptionKey: KEY,
+      apiOrigin: "https://api.example.test",
+    });
+
+    await service.disconnectTriggersForScope({ userId: "user-1" });
+    expect(count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: { notIn: ["trig-1", "trig-2"] } }),
+    });
+    expect(provider.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(del).toHaveBeenCalledTimes(2);
+    expect(deleteMany).toHaveBeenCalledTimes(1);
   });
 });

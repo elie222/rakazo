@@ -48,11 +48,14 @@ export function gmailTriggerConfigFromEnv(env: {
   const pubsubTopic = env.GMAIL_PUBSUB_TOPIC?.trim();
   const pushServiceAccount = env.GMAIL_PUBSUB_SERVICE_ACCOUNT?.trim();
   if (!clientId || !clientSecret || !pubsubTopic || !pushServiceAccount) return undefined;
-  const pushAudience =
-    env.GMAIL_PUBSUB_AUDIENCE?.trim() ||
-    (env.API_URL?.trim()
-      ? `${env.API_URL.trim().replace(/\/+$/, "")}/api/v1/triggers/webhook/gmail`
-      : "");
+  let pushAudience = env.GMAIL_PUBSUB_AUDIENCE?.trim() ?? "";
+  if (!pushAudience && env.API_URL?.trim()) {
+    try {
+      pushAudience = new URL("/api/v1/triggers/webhook/gmail", env.API_URL.trim()).toString();
+    } catch {
+      return undefined;
+    }
+  }
   if (!pushAudience) return undefined;
   return {
     clientId,
@@ -122,6 +125,7 @@ const historyListSchema = z.object({
       }),
     )
     .optional(),
+  nextPageToken: z.string().optional(),
   historyId: z
     .union([z.string(), z.number()])
     .transform((v) => String(v))
@@ -320,90 +324,104 @@ export class GmailTriggerProvider implements AppTriggerProvider {
         continue;
       }
       const accessToken = await this.refreshAccessToken(account.credentials);
-      const historyUrl = new URL(`${GMAIL_API_BASE}/history`);
-      historyUrl.searchParams.set("startHistoryId", account.cursor);
-      historyUrl.searchParams.set("historyTypes", "messageAdded");
-      historyUrl.searchParams.set("labelId", "INBOX");
-      const historyRes = await this.http(historyUrl.toString(), {
-        headers: { authorization: `Bearer ${accessToken}` },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      if (historyRes.status === 404) {
-        await historyRes.body?.cancel();
+      const seenIds = new Set<string>();
+      let processedCursor = account.cursor;
+      let hitCap = false;
+      let pageToken: string | undefined;
+      let latestHistoryId: string | undefined;
+      let expired = false;
+
+      do {
+        const historyUrl = new URL(`${GMAIL_API_BASE}/history`);
+        historyUrl.searchParams.set("startHistoryId", account.cursor);
+        historyUrl.searchParams.set("historyTypes", "messageAdded");
+        historyUrl.searchParams.set("labelId", "INBOX");
+        if (pageToken) historyUrl.searchParams.set("pageToken", pageToken);
+        const historyRes = await this.http(historyUrl.toString(), {
+          headers: { authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        if (historyRes.status === 404) {
+          await historyRes.body?.cancel();
+          expired = true;
+          break;
+        }
+        if (!historyRes.ok) {
+          await historyRes.body?.cancel();
+          throw new Error(`Gmail history.list failed (${historyRes.status})`);
+        }
+        const history = historyListSchema.parse(await historyRes.json());
+        latestHistoryId = history.historyId ?? latestHistoryId;
+
+        for (const entry of history.history ?? []) {
+          for (const added of entry.messagesAdded ?? []) {
+            const msg = added.message;
+            if (seenIds.has(msg.id)) continue;
+            if (msg.labelIds && !msg.labelIds.includes("INBOX")) continue;
+            if (seenIds.size >= MAX_MESSAGES_PER_PUSH) {
+              hitCap = true;
+              break;
+            }
+            seenIds.add(msg.id);
+            const meta = await this.fetchMessageMetadata(accessToken, msg.id);
+            if (!meta) continue;
+            const headers = meta.payload?.headers;
+            const from = headerValue(headers, "From");
+            const to = headerValue(headers, "To");
+            const subject = headerValue(headers, "Subject");
+            const date = headerValue(headers, "Date");
+            const messageIdHeader = headerValue(headers, "Message-ID");
+            const labels = meta.labelIds ?? [];
+            const snippet = meta.snippet ?? "";
+            events.push({
+              provider: "gmail",
+              app: "gmail",
+              event: "message.received",
+              accountId: account.accountId,
+              spaceId: account.spaceId,
+              userId: account.userId,
+              idempotencyKey: `gmail:${account.accountId}:${meta.id}`,
+              fields: {
+                from,
+                to,
+                subject,
+                labels,
+              },
+              payload: {
+                id: meta.id,
+                threadId: meta.threadId ?? null,
+                messageId: messageIdHeader || null,
+                from,
+                to,
+                subject,
+                date,
+                labels,
+                snippet,
+              },
+              summaryText: [
+                `From: ${from}`,
+                to ? `To: ${to}` : "",
+                `Subject: ${subject}`,
+                snippet ? `Snippet: ${snippet}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n"),
+            });
+          }
+          if (hitCap) break;
+          processedCursor = entry.id;
+        }
+        pageToken = hitCap ? undefined : history.nextPageToken;
+      } while (pageToken);
+
+      if (expired) {
         // History expired; reset cursor to incoming historyId without replaying the whole inbox.
         cursorUpdates.push({ accountId: account.accountId, cursor: incomingHistoryId });
         continue;
       }
-      if (!historyRes.ok) {
-        await historyRes.body?.cancel();
-        throw new Error(`Gmail history.list failed (${historyRes.status})`);
-      }
-      const history = historyListSchema.parse(await historyRes.json());
-      const seenIds = new Set<string>();
-      let processedCursor = account.cursor;
-      let hitCap = false;
 
-      for (const entry of history.history ?? []) {
-        for (const added of entry.messagesAdded ?? []) {
-          const msg = added.message;
-          if (seenIds.has(msg.id)) continue;
-          if (msg.labelIds && !msg.labelIds.includes("INBOX")) continue;
-          if (seenIds.size >= MAX_MESSAGES_PER_PUSH) {
-            hitCap = true;
-            break;
-          }
-          seenIds.add(msg.id);
-          const meta = await this.fetchMessageMetadata(accessToken, msg.id);
-          if (!meta) continue;
-          const headers = meta.payload?.headers;
-          const from = headerValue(headers, "From");
-          const to = headerValue(headers, "To");
-          const subject = headerValue(headers, "Subject");
-          const date = headerValue(headers, "Date");
-          const messageIdHeader = headerValue(headers, "Message-ID");
-          const labels = meta.labelIds ?? [];
-          const snippet = meta.snippet ?? "";
-          events.push({
-            provider: "gmail",
-            app: "gmail",
-            event: "message.received",
-            accountId: account.accountId,
-            spaceId: account.spaceId,
-            userId: account.userId,
-            idempotencyKey: `gmail:${account.accountId}:${meta.id}`,
-            fields: {
-              from,
-              to,
-              subject,
-              labels,
-            },
-            payload: {
-              id: meta.id,
-              threadId: meta.threadId ?? null,
-              messageId: messageIdHeader || null,
-              from,
-              to,
-              subject,
-              date,
-              labels,
-              snippet,
-            },
-            summaryText: [
-              `From: ${from}`,
-              to ? `To: ${to}` : "",
-              `Subject: ${subject}`,
-              snippet ? `Snippet: ${snippet}` : "",
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          });
-        }
-        if (hitCap) break;
-        processedCursor = entry.id;
-      }
-
-      // Only advance to incomingHistoryId when the full batch fit under MAX_MESSAGES_PER_PUSH.
-      const nextCursor = hitCap ? processedCursor : (history.historyId ?? incomingHistoryId);
+      // Only advance to incomingHistoryId when every page fit under MAX_MESSAGES_PER_PUSH.
+      const nextCursor = hitCap ? processedCursor : (latestHistoryId ?? incomingHistoryId);
       cursorUpdates.push({ accountId: account.accountId, cursor: nextCursor });
     }
 

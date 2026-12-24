@@ -319,6 +319,7 @@ async function main() {
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
       reconcileAppTriggers: appTriggers
         ? async () => {
+            await appTriggers.reconcileMissingTriggers();
             const now = Date.now();
             if (now - lastTriggerRenewAt < 6 * 60 * 60 * 1000) return;
             lastTriggerRenewAt = now;

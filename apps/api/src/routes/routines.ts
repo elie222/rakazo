@@ -29,7 +29,12 @@ import {
   wakeRun,
   watchBinding,
 } from "@rakazo/adapters";
-import type { Actor, PageRoutineAction, RoutineWatch } from "@rakazo/contracts";
+import type {
+  Actor,
+  PageRoutineAction,
+  RoutineSubscription,
+  RoutineWatch,
+} from "@rakazo/contracts";
 import {
   botAllowsUserComputer,
   canonicalPiProviderId,
@@ -117,6 +122,32 @@ async function readMcpEvents<T>(read: () => Promise<T>): Promise<T> {
       throw new ClientError("SERVICE_UNAVAILABLE", "Could not read MCP events. Try again.");
     if (error instanceof McpEventRequestError) throw new ClientError("BAD_REQUEST", error.message);
     throw error;
+  }
+}
+
+async function assertAppTriggerSubscriptions(
+  deps: RouterContext["deps"],
+  actor: Actor,
+  subscriptions: readonly RoutineSubscription[] | undefined,
+): Promise<void> {
+  const appSubs = subscriptions?.filter((sub) => sub.kind === "app") ?? [];
+  if (appSubs.length === 0) return;
+  for (const sub of appSubs) {
+    if (deps.appTriggers && !deps.appTriggers.getProvider(sub.provider)) {
+      throw new ClientError("BAD_REQUEST", "This app trigger provider is not configured.");
+    }
+  }
+  const accountIds = [...new Set(appSubs.map((sub) => sub.accountId))];
+  const accounts = await deps.prisma.externalTriggerAccount.findMany({
+    where: { spaceId: actor.spaceId, userId: actor.userId, id: { in: accountIds } },
+    select: { id: true, provider: true, app: true },
+  });
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  for (const sub of appSubs) {
+    const account = byId.get(sub.accountId);
+    if (!account || account.provider !== sub.provider || account.app !== sub.app) {
+      throw new ClientError("BAD_REQUEST", "Connected trigger account not found for this app.");
+    }
   }
 }
 
@@ -365,6 +396,7 @@ export function routinesRoutes(ctx: RouterContext) {
         if (events.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
+        await assertAppTriggerSubscriptions(deps, context.actor, events.subscriptions);
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
@@ -478,6 +510,9 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         if (emailSenders && emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
+        }
+        if (input.subscriptions !== undefined) {
+          await assertAppTriggerSubscriptions(deps, context.actor, input.subscriptions);
         }
         const triggers = {
           webhookEnabled,
