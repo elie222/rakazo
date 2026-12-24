@@ -56,8 +56,30 @@ describe("pageTextLines", () => {
     ["text after a hidden void element", "<p>A<input hidden><br hidden>B</p>", ["A", "B"]],
     ["items after a hidden one left unclosed", "<ul><li hidden>A<li>B<li>C</ul>", ["B", "C"]],
     ["text after a hidden last item left unclosed", "<ul><li hidden>A</ul><p>B</p>", ["B"]],
-    ["no list inside a hidden item", "<li hidden><ul><li>A<li>B</ul>C</li><li>D</li>", ["D"]],
-    ["a block after an unclosed hidden paragraph", "<p hidden>A <b>B</b><div>C</div>", ["C"]],
+    [
+      "no list inside a hidden item",
+      "<ul><li hidden><ul><li>A<li>B</ul>C</li><li>D</li></ul>",
+      ["D"],
+    ],
+    ["a block after an unclosed hidden paragraph", "<p hidden>A <b>B</b>C<div>D</div>", ["D"]],
+    ["no button in a hidden paragraph", "<p hidden><button>A</button>B</p>C", ["C"]],
+    [
+      "text after a hidden option left unclosed",
+      "<select><option hidden>Choose</select><p>Visible</p>",
+      ["Visible"],
+    ],
+    ["a definition after its unclosed hidden term", "<dl><dt hidden>A<dd>B</dl>", ["B"]],
+    ["a cell after an unclosed hidden heading", "<table><tr><th hidden>A<td>B</tr></table>", ["B"]],
+    [
+      "no text after a table in a hidden cell",
+      "<td hidden>A<table><tr><td>B</table>C</td><td>D</td>",
+      ["D"],
+    ],
+    [
+      "text whose last inline display shows it",
+      '<p style="display:none;display:block">A</p>',
+      ["A"],
+    ],
     ["nothing past an unclosed script", "<p>Text</p><script>let a", ["Text"]],
   ])("keeps %s", (_name, html, expected) => {
     expect(pageTextLines(html)).toEqual(expected);

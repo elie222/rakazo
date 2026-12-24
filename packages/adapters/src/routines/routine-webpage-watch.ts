@@ -13,10 +13,21 @@ import { compareReading, sha256 } from "./routine-watch-reading.js";
 const RAW_TAGS = new Set(["script", "style", "title"]);
 /** Other elements whose content a reader never sees on the page. */
 const HIDDEN_TAGS = new Set(["noscript", "svg", "template"]);
-/** Elements whose end tag may be left out, so what follows can end them. */
-const OPTIONAL_END_TAGS = new Set(["p", "li", "dt", "dd", "tr", "td", "th", "option"]);
-/** Elements whose own items never end an item around them. */
-const LIST_TAGS = ["ul", "ol", "dl", "table"];
+/** Elements whose end tag may be left out, with the tags that end them by opening. */
+const ENDED_BY: Record<string, string[]> = {
+  p: "address article aside blockquote center details dialog div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol p pre search section summary table ul".split(
+    " ",
+  ),
+  li: ["li"],
+  option: ["option", "optgroup"],
+  dt: ["dt", "dd"],
+  dd: ["dt", "dd"],
+  tr: ["tr", "tbody", "tfoot"],
+  td: ["td", "th", "tr", "tbody", "tfoot"],
+  th: ["td", "th", "tr", "tbody", "tfoot"],
+};
+/** Elements whose content never ends an element around them. */
+const SCOPE_TAGS = ["ul", "ol", "menu", "dl", "table", "button", "svg", "template"];
 /** Elements that continue the line they are in; any other starts a new one. */
 const INLINE_TAGS = new Set(
   "a abbr b bdi bdo cite code data del dfn em font i img ins kbd label mark q s samp small span strong sub sup time tt u var wbr".split(
@@ -100,21 +111,24 @@ type HiddenElement = { name: string; open: Map<string, number> };
 
 /** Whether a tag ends a hidden element that left out its end tag, so the rest is still read. */
 function impliesEnd({ name, open }: HiddenElement, tag: string, closes: boolean): boolean {
-  if (!OPTIONAL_END_TAGS.has(name)) return false;
-  // Nothing of this name is open inside, so an element around the hidden one is closing.
-  if (closes) return true;
-  if (name === "p") return !INLINE_TAGS.has(tag) && !HIDDEN_TAGS.has(tag) && !VOID_TAGS.has(tag);
-  return tag === name && LIST_TAGS.every((list) => !open.get(list));
+  if (!Object.hasOwn(ENDED_BY, name)) return false;
+  // A block closing that did not open inside is around the hidden element.
+  if (closes) return !INLINE_TAGS.has(tag);
+  return ENDED_BY[name]!.includes(tag) && SCOPE_TAGS.every((scope) => !open.get(scope));
 }
 
 /** Whether a tag's own attributes hide its element; a stylesheet's rules are not read. */
 function isHidden(tag: string): boolean {
   const attributes = tagAttributes(tag);
+  if (attributes.has("hidden")) return true;
   const style = attributes.get("style")?.toLowerCase().replace(/\s+/g, "") ?? "";
+  // The last value of a property is the one that counts.
+  const values = new Map(
+    style.split(";").map((rule) => [rule.split(":", 1)[0], rule.slice(rule.indexOf(":") + 1)]),
+  );
   return (
-    attributes.has("hidden") ||
-    style.includes("display:none") ||
-    style.includes("visibility:hidden")
+    Boolean(values.get("display")?.startsWith("none")) ||
+    Boolean(values.get("visibility")?.startsWith("hidden"))
   );
 }
 
