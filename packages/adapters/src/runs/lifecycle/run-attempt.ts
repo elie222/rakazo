@@ -206,7 +206,17 @@ type ClaimedRun = NonNullable<Awaited<ReturnType<typeof claimRun>>> & {
 /** Undefined when the run went back to waiting for its computer, or a newer claim owns it. */
 async function startClaimedAttempt(
   deps: ExecutorDeps,
-  { run, runId, workerId, fence, current, takeover, stampedStartedAt }: ClaimedRun,
+  {
+    run,
+    runId,
+    workerId,
+    fence,
+    current,
+    takeover,
+    stampedStartedAt,
+    computerSwitching,
+    precreatedAttempt,
+  }: ClaimedRun,
 ) {
   const { resumeCheckpoint, heldForTakeover, takeoverResume } = takeover;
   // Only takeover resumes need the computer before model work starts.
@@ -214,12 +224,18 @@ async function startClaimedAttempt(
   const [leaseTarget] = await Promise.all([
     needsComputerNow
       ? runComputerTarget(deps.prisma, run)
-      : deps.prisma.bot
-          .findUniqueOrThrow({
-            where: { id: run.botId },
-            select: { computerSwitching: true },
-          })
-          .then(({ computerSwitching }) => ({ computerSwitching, computerId: null, scope: null })),
+      : computerSwitching !== undefined
+        ? Promise.resolve({ computerSwitching, computerId: null, scope: null })
+        : deps.prisma.bot
+            .findUniqueOrThrow({
+              where: { id: run.botId },
+              select: { computerSwitching: true },
+            })
+            .then(({ computerSwitching: switching }) => ({
+              computerSwitching: switching,
+              computerId: null,
+              scope: null,
+            })),
     deps.events.publishSpaceChange?.(run.spaceId, "runs"),
   ]);
   if (!leaseTarget.computerId && needsComputerNow) throw new Error("Bot has no computer");
@@ -329,9 +345,11 @@ async function startClaimedAttempt(
     getLogger().info("run.execution_started", {
       ...(run.createdAt ? runTimingFields({ ...run, startedAt: executionStartedAt }) : {}),
     });
-    attempt = await deps.prisma.attempt.create({
-      data: { runId, fence, status: "running" },
-    });
+    attempt =
+      precreatedAttempt ??
+      (await deps.prisma.attempt.create({
+        data: { runId, fence, status: "running" },
+      }));
   } catch (error) {
     await bestEffort(
       "release computer execution lease",
