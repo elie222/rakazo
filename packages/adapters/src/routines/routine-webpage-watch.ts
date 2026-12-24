@@ -4,13 +4,17 @@ import { flatProductText } from "@rakazo/core";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { decodeWebText } from "../web/web-ssrf.js";
 import { fetchWatchedPage } from "./routine-page-fetch.js";
-import { closingTag, tagEnd, tagName } from "./routine-restock-page.js";
+import { closingTag, tagAttributes, tagEnd, tagName, VOID_TAGS } from "./routine-restock-page.js";
 import { webpageDetail } from "./routine-watch.prompt.js";
 import { RoutineWatchError } from "./routine-watch-errors.js";
 import { compareReading, sha256 } from "./routine-watch-reading.js";
 
-/** Elements whose content a reader never sees on the page. */
-const HIDDEN_TAGS = new Set(["script", "style", "noscript", "svg", "template", "title"]);
+/** Elements a reader never sees whose content is text rather than tags. */
+const RAW_TAGS = new Set(["script", "style", "title"]);
+/** Other elements whose content a reader never sees on the page. */
+const HIDDEN_TAGS = new Set(["noscript", "svg", "template"]);
+/** Elements whose end tag may be left out, so the next of the same name ends them. */
+const OPTIONAL_END_TAGS = new Set(["p", "li", "dt", "dd", "tr", "td", "th", "option"]);
 /** Elements that continue the line they are in; any other starts a new one. */
 const INLINE_TAGS = new Set(
   "a abbr b bdi bdo cite code data del dfn em font i img ins kbd label mark q s samp small span strong sub sup time tt u var wbr".split(
@@ -29,12 +33,15 @@ export function pageTextLines(html: string): string[] {
   const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
   let text = "";
   let preformatted = false;
+  let hidden: { name: string; depth: number } | undefined;
   let at = 0;
   while (at < html.length) {
     const found = lower.indexOf("<", at);
     const open = found === -1 ? html.length : found;
-    const chunk = html.slice(at, open);
-    text += preformatted ? chunk : chunk.replace(/\s+/g, " ");
+    if (!hidden) {
+      const chunk = html.slice(at, open);
+      text += preformatted ? chunk : chunk.replace(/\s+/g, " ");
+    }
     if (open === html.length) break;
     if (lower.startsWith("<!--", open)) {
       const close = lower.indexOf("-->", open + 2);
@@ -43,7 +50,7 @@ export function pageTextLines(html: string): string[] {
       continue;
     }
     if (!/[a-z/!?]/.test(lower[open + 1] ?? "")) {
-      text += "<";
+      if (!hidden) text += "<";
       at = open + 1;
       continue;
     }
@@ -53,15 +60,45 @@ export function pageTextLines(html: string): string[] {
     if (end === -1) break;
     const name = tagName(lower, nameAt, end);
     at = end + 1;
-    if (HIDDEN_TAGS.has(name)) {
-      if (closes || (name === "svg" && html[end - 1] === "/")) continue;
+    if (RAW_TAGS.has(name)) {
+      if (closes) continue;
       at = closingTag(lower, name, at);
       if (at === -1) break;
-    } else if (CELL_TAGS.has(name)) text += " ";
+      continue;
+    }
+    const opens = !closes && !(name === "svg" && html[end - 1] === "/");
+    if (hidden) {
+      if (name !== hidden.name) continue;
+      if (!opens || !OPTIONAL_END_TAGS.has(name)) {
+        if (closes) hidden.depth -= 1;
+        else if (opens) hidden.depth += 1;
+        if (!hidden.depth) hidden = undefined;
+        continue;
+      }
+      hidden = undefined;
+    }
+    const unseen = HIDDEN_TAGS.has(name);
+    if (opens && !VOID_TAGS.has(name) && (unseen || isHidden(html.slice(nameAt, end)))) {
+      hidden = { name, depth: 1 };
+      continue;
+    }
+    if (unseen) continue;
+    if (CELL_TAGS.has(name)) text += " ";
     else if (!INLINE_TAGS.has(name)) text += "\n";
     if (name === "pre") preformatted = !closes;
   }
   return textLines(decodeHtmlEntities(text));
+}
+
+/** Whether a tag's own attributes hide its element; a stylesheet's rules are not read. */
+function isHidden(tag: string): boolean {
+  const attributes = tagAttributes(tag);
+  const style = attributes.get("style")?.toLowerCase().replace(/\s+/g, "") ?? "";
+  return (
+    attributes.has("hidden") ||
+    style.includes("display:none") ||
+    style.includes("visibility:hidden")
+  );
 }
 
 const textLines = (text: string) => text.split("\n").flatMap((line) => flatProductText(line) ?? []);

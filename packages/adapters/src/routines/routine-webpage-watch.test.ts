@@ -48,6 +48,12 @@ describe("pageTextLines", () => {
       "<title>T</title><noscript>N</noscript><svg><text>S</text></svg><template>X</template>",
       [],
     ],
+    [
+      "nothing in hidden elements, however nested",
+      '<div hidden>A<div>B</div>C</div><p style="display: none">D</p><template><template>E</template>F</template><p>Text</p>',
+      ["Text"],
+    ],
+    ["items after a hidden one left unclosed", "<ul><li hidden>A<li>B<li>C</ul>", ["B", "C"]],
     ["nothing past an unclosed script", "<p>Text</p><script>let a", ["Text"]],
   ])("keeps %s", (_name, html, expected) => {
     expect(pageTextLines(html)).toEqual(expected);
@@ -70,6 +76,12 @@ describe("web page checks", () => {
       "<h1>Alerts</h1><p>None</p>",
       "<h1>Alerts</h1><p>Flood Advisory until 7 PM</p>",
       "Added:\n- Flood Advisory until 7 PM\nRemoved:\n- None",
+    ],
+    [
+      "a slot that is no longer hidden",
+      "<p>Slots</p><div hidden>10:00</div>",
+      "<p>Slots</p><div>10:00</div>",
+      "Added:\n- 10:00",
     ],
     ["a price drop", "<p>$249</p>", "<p>$199</p>", "Added:\n- $199\nRemoved:\n- $249"],
     [

@@ -73,7 +73,7 @@ const ITEM_PROPS = new Set([
   "url",
 ]);
 const RELATED_PROPS = new Set(["isrelatedto", "issimilarto"]);
-const VOID_TAGS = new Set([
+export const VOID_TAGS = new Set([
   "area",
   "base",
   "br",
@@ -839,7 +839,7 @@ export function tagName(lower: string, from: number, end: number): string {
   return lower.slice(from, index);
 }
 
-function tagAttributes(tag: string): Map<string, string> {
+export function tagAttributes(tag: string): Map<string, string> {
   const attributes = new Map<string, string>();
   let index = 0;
   while (index < tag.length && !isSpace(tag[index]) && tag[index] !== "/") index += 1;
