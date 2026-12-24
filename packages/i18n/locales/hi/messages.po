@@ -1342,10 +1342,15 @@ msgstr "एक्सेसरी"
 #: apps/mobile/components/inbox/inbox-header.tsx
 #: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Account"
 msgstr "खाता"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "{name} के खाते की कार्रवाइयाँ"
 
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
@@ -2001,8 +2006,8 @@ msgstr "सभी मौजूदा और भविष्य के टूल 
 msgid "Allow clicks and typing."
 msgstr "क्लिक और टाइपिंग की अनुमति दें।"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "अलग-अलग स्पेस के बॉट्स के बीच बातचीत की अनुमति दें"
 
@@ -2409,6 +2414,11 @@ msgstr "API टोकन"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API URL"
 msgstr "API URL"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "App event"
+msgstr "ऐप इवेंट"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/app-icon.tsx
@@ -3979,6 +3989,10 @@ msgstr "एक मान चुनें"
 msgid "Choose a voice for calls"
 msgstr "कॉल के लिए आवाज़ चुनें"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose account"
+msgstr "खाता चुनें"
+
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
 msgstr "एक इवेंट चुनें"
@@ -4010,6 +4024,10 @@ msgstr "बैकअप चुनें"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose bot exports"
 msgstr "बॉट एक्सपोर्ट चुनें"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose event"
+msgstr "इवेंट चुनें"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4341,6 +4359,11 @@ msgstr "इस रन के लिए Code Mode"
 msgid "Coffee"
 msgstr "कॉफ़ी"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "संक्षिप्त करें"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -4596,7 +4619,9 @@ msgstr "कनेक्ट करें"
 
 #. placeholder {0}: data.calendarLabel
 #. placeholder {0}: list.data.calendarLabel
+#. placeholder {0}: provider.name
 #: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connect {0}"
 msgstr "{0} कनेक्ट करें"
@@ -4650,6 +4675,10 @@ msgstr "पहले आवाज़ प्रोवाइडर कनेक्
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Connect a voice provider that transcribes, or turn off automatic language detection in Voice settings."
 msgstr "ट्रांसक्राइब करने वाला आवाज़ प्रोवाइडर कनेक्ट करें, या आवाज़ सेटिंग्स में अपने-आप भाषा पहचान बंद करें।"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Connect an account and choose an app event before saving."
+msgstr "सेव करने से पहले एक खाता कनेक्ट करें और एक ऐप इवेंट चुनें।"
 
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
@@ -5011,7 +5040,6 @@ msgstr "{name} कॉपी करें"
 msgid "Copy checkout link"
 msgstr "चेकआउट लिंक कॉपी करें"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -7354,8 +7382,8 @@ msgstr "बॉट अवतार अनुकूलित करें"
 msgid "Daily"
 msgstr "रोज़"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "अधूरे काम पर रोज़ पूछें"
 
@@ -8177,6 +8205,10 @@ msgstr "डुप्लिकेट"
 msgid "e.g. Work"
 msgstr "जैसे, काम"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each app event can only be added once."
+msgstr "हर ऐप इवेंट केवल एक बार जोड़ा जा सकता है।"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Each member gets their own chat and computer."
@@ -8573,6 +8605,7 @@ msgstr "त्रुटि"
 msgid "Escape"
 msgstr "Escape"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event"
 msgstr "इवेंट"
@@ -8588,6 +8621,10 @@ msgstr "इवेंट आर्ग्युमेंट JSON होने च�
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event filters (JSON)"
 msgstr "इवेंट फ़िल्टर (JSON)"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Event name"
+msgstr "इवेंट का नाम"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -8709,10 +8746,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "बाहर रखा गया"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "विस्तृत करें"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -10878,8 +10917,8 @@ msgstr "MCP सर्वर प्रबंधित करें"
 msgid "Manage model"
 msgstr "मॉडल प्रबंधित करें"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "अन्य बॉट प्रबंधित करें"
 
@@ -11461,6 +11500,7 @@ msgstr "और प्रोवाइडर"
 msgid "Morning briefing"
 msgstr "सुबह की ब्रीफ़िंग"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11492,6 +11532,7 @@ msgstr "इनबॉक्स में ले जाएँ"
 msgid "Move to inbox (e)"
 msgstr "इनबॉक्स में ले जाएँ (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11920,6 +11961,10 @@ msgstr "कोई जवाब नहीं"
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "API कुंजी की ज़रूरत नहीं। AI उपयोग शामिल है।"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "No app accounts connected yet."
+msgstr "अभी तक कोई ऐप खाता कनेक्ट नहीं है।"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -13402,8 +13447,9 @@ msgstr "लंबित"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "जिन लोगों के साथ आप शेयर करते हैं, वे इस पेज पर आपकी सूचियाँ देखते हैं: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "अनुमतियाँ"
 
@@ -13839,8 +13885,10 @@ msgstr "सुरक्षित इनपुट"
 msgid "Protected sign-in is unavailable."
 msgstr "सुरक्षित साइन-इन उपलब्ध नहीं है।"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "प्रोटोकॉल"
 
@@ -14481,6 +14529,10 @@ msgstr "एक्सेस हटाएँ?"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Remove an item before checking out."
 msgstr "चेकआउट करने से पहले कोई आइटम हटाएँ।"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Remove app event"
+msgstr "ऐप इवेंट हटाएँ"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -18009,6 +18061,11 @@ msgstr "यह मॉडल चित्र नहीं पढ़ सकता�
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "यह मॉडल अस्थायी रूप से उपलब्ध नहीं है। {time} के बाद फिर कोशिश करें।"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "इस मॉडल की कॉन्टेक्स्ट विंडो बहुत छोटी है। कोई दूसरा मॉडल चुनें।"
 
@@ -19068,7 +19125,9 @@ msgid "Use main model"
 msgstr "मुख्य मॉडल का उपयोग करें"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "मेरे कंप्यूटर का उपयोग करें"
 

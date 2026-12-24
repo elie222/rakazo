@@ -1337,10 +1337,15 @@ msgstr "Аксесуар"
 #: apps/mobile/components/inbox/inbox-header.tsx
 #: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Account"
 msgstr "Обліковий запис"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "Дії з обліковим записом для {name}"
 
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
@@ -1996,8 +2001,8 @@ msgstr "Дозволити всі поточні й майбутні інстр�
 msgid "Allow clicks and typing."
 msgstr "Дозволити кліки та введення тексту."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "Дозволити спілкування ботів між просторами"
 
@@ -2404,6 +2409,11 @@ msgstr "Токен API"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API URL"
 msgstr "URL API"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "App event"
+msgstr "Подія застосунку"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/app-icon.tsx
@@ -3974,6 +3984,10 @@ msgstr "Виберіть значення"
 msgid "Choose a voice for calls"
 msgstr "Виберіть голос для викликів"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose account"
+msgstr "Виберіть обліковий запис"
+
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
 msgstr "Виберіть подію"
@@ -4005,6 +4019,10 @@ msgstr "Вибрати резервну копію"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose bot exports"
 msgstr "Виберіть експорти ботів"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose event"
+msgstr "Виберіть подію"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4336,6 +4354,11 @@ msgstr "Режим коду для цього запуску"
 msgid "Coffee"
 msgstr "Кава"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "Згорнути"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -4591,7 +4614,9 @@ msgstr "Під'єднати"
 
 #. placeholder {0}: data.calendarLabel
 #. placeholder {0}: list.data.calendarLabel
+#. placeholder {0}: provider.name
 #: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connect {0}"
 msgstr "Під'єднати {0}"
@@ -4645,6 +4670,10 @@ msgstr "Спершу під'єднайте постачальника голос
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Connect a voice provider that transcribes, or turn off automatic language detection in Voice settings."
 msgstr "Під'єднайте постачальника голосу з транскрипцією або вимкніть автоматичне визначення мови в налаштуваннях голосу."
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Connect an account and choose an app event before saving."
+msgstr "Перед збереженням під'єднайте обліковий запис і виберіть подію застосунку."
 
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
@@ -5006,7 +5035,6 @@ msgstr "Копіювати {name}"
 msgid "Copy checkout link"
 msgstr "Копіювати посилання на оформлення замовлення"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -7349,8 +7377,8 @@ msgstr "Налаштувати аватар бота"
 msgid "Daily"
 msgstr "Щодня"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "Щоденні перевірки незавершеної роботи"
 
@@ -8172,6 +8200,10 @@ msgstr "Дублювати"
 msgid "e.g. Work"
 msgstr "наприклад, Робота"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each app event can only be added once."
+msgstr "Кожну подію застосунку можна додати лише один раз."
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Each member gets their own chat and computer."
@@ -8568,6 +8600,7 @@ msgstr "Помилка"
 msgid "Escape"
 msgstr "Вийти"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event"
 msgstr "Подія"
@@ -8583,6 +8616,10 @@ msgstr "Аргументи події мають бути JSON"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event filters (JSON)"
 msgstr "Фільтри подій (JSON)"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Event name"
+msgstr "Назва події"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -8704,10 +8741,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "Виключено"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "Розгорнути"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -10873,8 +10912,8 @@ msgstr "Керувати серверами MCP"
 msgid "Manage model"
 msgstr "Керувати моделлю"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "Керувати іншими ботами"
 
@@ -11456,6 +11495,7 @@ msgstr "Інші постачальники"
 msgid "Morning briefing"
 msgstr "Ранкове зведення"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11487,6 +11527,7 @@ msgstr "Перемістити до вхідних"
 msgid "Move to inbox (e)"
 msgstr "Перемістити до вхідних (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11915,6 +11956,10 @@ msgstr "Немає відповіді"
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "Ключ API не потрібен. Використання AI включено."
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "No app accounts connected yet."
+msgstr "Облікових записів застосунків ще не під'єднано."
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -13397,8 +13442,9 @@ msgstr "Очікує"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "Люди, з якими ви ділитеся, бачать ваші списки на цій сторінці: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "Дозволи"
 
@@ -13834,8 +13880,10 @@ msgstr "Захищене введення"
 msgid "Protected sign-in is unavailable."
 msgstr "Захищений вхід недоступний."
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "Протокол"
 
@@ -14476,6 +14524,10 @@ msgstr "Відкликати доступ?"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Remove an item before checking out."
 msgstr "Вилучіть позицію, перш ніж оформлювати замовлення."
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Remove app event"
+msgstr "Видалити подію застосунку"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -18004,6 +18056,11 @@ msgstr "Ця модель не читає зображення. Виберіть
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "Ця модель тимчасово недоступна. Спробуйте ще раз після {time}."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "Вікно контексту цієї моделі замале. Виберіть іншу модель."
 
@@ -19063,7 +19120,9 @@ msgid "Use main model"
 msgstr "Використати основну модель"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "Використати мій комп'ютер"
 

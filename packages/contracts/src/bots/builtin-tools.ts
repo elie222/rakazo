@@ -145,6 +145,34 @@ export const BUILTIN_TOOL_NAMES = [
   "message_agent",
 ] as const;
 
+const USER_COMPUTER_TOOL_NAMES = [
+  "user_computer_list",
+  "user_computer_shell",
+  "user_computer_observe",
+  "user_computer_act",
+] as const;
+
+const userComputerToolNameSet: ReadonlySet<string> = new Set(USER_COMPUTER_TOOL_NAMES);
+
+export function isUserComputerToolName(name: string): boolean {
+  return userComputerToolNameSet.has(name);
+}
+
+/** Whether a bot's own Permissions allow it to reach the owner's computer. */
+export function botAllowsUserComputer(disabledBuiltinTools?: readonly string[]): boolean {
+  if (!disabledBuiltinTools?.length) return true;
+  return !disabledBuiltinTools.includes("user_computer_shell");
+}
+
+/** Return `disabledBuiltinTools` with the bot's computer permission set to `allowed`. */
+export function withBotUserComputer(
+  disabledBuiltinTools: readonly string[] | undefined,
+  allowed: boolean,
+): string[] {
+  const rest = (disabledBuiltinTools ?? []).filter((name) => !userComputerToolNameSet.has(name));
+  return allowed ? rest : [...rest, ...USER_COMPUTER_TOOL_NAMES];
+}
+
 export const BuiltinToolNameSchema = z.enum(BUILTIN_TOOL_NAMES);
 export type BuiltinToolName = z.infer<typeof BuiltinToolNameSchema>;
 

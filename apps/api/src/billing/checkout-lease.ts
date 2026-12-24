@@ -13,7 +13,7 @@ import {
 const CHECKOUT_LEASE_MS = 120_000;
 const CHECKOUT_LEASE_POLL_MS = 250;
 /** Another checkout, cancellation or plan change holds the organization's billing right now. */
-export class BillingBusyError extends ClientError {
+class BillingBusyError extends ClientError {
   constructor(options?: ErrorOptions) {
     super("CONFLICT", "Billing is busy; try again shortly", "CONFLICT", options);
     this.name = "BillingBusyError";

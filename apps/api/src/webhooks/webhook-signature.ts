@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /** How far a signed delivery's timestamp may sit from the server clock, either way. */
-export const WEBHOOK_SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
+const WEBHOOK_SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
 
 interface SignedDeliveryHeaders {
   id: string | undefined;

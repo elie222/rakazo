@@ -1,11 +1,14 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import type { AppTriggerService } from "@rakazo/adapters";
 import { storedRoutinesStartedBy } from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
 import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
+import { mountAppTriggerWebhookRoutes } from "../triggers/trigger-webhook.js";
 import { mountGithubWebhookRoute } from "./github-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
@@ -23,21 +26,26 @@ export {
   formatUntrustedDeliveryPayload,
   formatWebhookPrompt,
 } from "../messaging/inbound-delivery.prompt.js";
+export { createAppTriggerService } from "../triggers/trigger-webhook.js";
 export {
   formatGithubEventPrompt,
-  githubEventName,
   hasValidGithubSignature,
 } from "./github-webhook.js";
 export {
   WEBHOOK_MAX_BODY_BYTES,
   WEBHOOK_SECRET_KIND,
   type WebhookDeps,
-  type WebhookEvents,
-  type WebhookTarget,
 } from "./webhook-inbound.js";
 
-export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
+export function mountWebhookHttpRoutes(
+  app: Hono,
+  deps: WebhookDeps & { appTriggers?: AppTriggerService },
+  authenticate?: (request: Request) => Promise<Actor | null>,
+) {
   const secretCache: WebhookSecretCache = new Map();
+  if (deps.appTriggers) {
+    mountAppTriggerWebhookRoutes(app, { ...deps, appTriggers: deps.appTriggers, authenticate });
+  }
 
   app.post("/api/v1/bots/:botId/webhook", async (c) => {
     const unauthorized = () => c.json({ error: "Unauthorized" }, 401);

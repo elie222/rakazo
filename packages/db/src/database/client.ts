@@ -15,6 +15,10 @@ import {
   PgSpaceKeyStore,
 } from "../encryption/content-keys.js";
 import { PrismaClient } from "../generated/prisma/client.js";
+import {
+  withDeploymentConfigCache,
+  withDeploymentConfigTransactionTracking,
+} from "./deployment-config-cache.js";
 import { beginDriverCall } from "./query-timing.js";
 import {
   currentDbContext,
@@ -186,10 +190,11 @@ export function createDb(
   const adapter = withAdapterQuerySuccess(new PrismaPg(pool), options.onQuerySuccess);
   // A transaction waits for a connection as long as any other query does. Prisma's 2s
   // default failed runs whenever a busy pool took a few seconds to free a connection.
-  const client = new PrismaClient({
+  const rawClient = new PrismaClient({
     adapter,
     transactionOptions: { maxWait: CHECKOUT_TIMEOUT_MS },
   });
+  const client = withDeploymentConfigCache(rawClient, connectionString);
   // Row-level security rewrites findUnique through the client it wraps, which must
   // include content encryption. Prisma runs query callbacks in registration order,
   // so text sanitization runs before sending the final write arguments to Postgres.
@@ -199,7 +204,7 @@ export function createDb(
       rlsBypassKey(connectionString),
     ),
   );
-  return { prisma, pool, contentKeys };
+  return { prisma: withDeploymentConfigTransactionTracking(prisma), pool, contentKeys };
 }
 
 type AdapterQueryable = Pick<Awaited<ReturnType<PrismaPg["connect"]>>, "queryRaw" | "executeRaw">;

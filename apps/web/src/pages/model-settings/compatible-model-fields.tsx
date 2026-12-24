@@ -35,6 +35,8 @@ export function CompatibleModelFields({
   headerRows,
   setHeaderRows,
   savedHeaderEndpointMatches,
+  sessionAffinity,
+  setSessionAffinity,
   credential,
   apiProtocol,
   baseUrl,
@@ -63,6 +65,8 @@ export function CompatibleModelFields({
   | "headerRows"
   | "setHeaderRows"
   | "savedHeaderEndpointMatches"
+  | "sessionAffinity"
+  | "setSessionAffinity"
   | "credential"
   | "apiProtocol"
   | "baseUrl"
@@ -117,6 +121,7 @@ export function CompatibleModelFields({
             id="model-base-url"
             value={baseUrl}
             onChange={(event) => updateBaseUrl(event.target.value)}
+            onBlur={() => updateBaseUrl(baseUrl)}
             aria-label={t`OpenAI-compatible server URL`}
             placeholder="http://127.0.0.1:8000/v1"
             autoComplete="off"
@@ -264,6 +269,17 @@ export function CompatibleModelFields({
             />
           </Field>
 
+          <Label className="mt-4 font-normal text-foreground">
+            <Checkbox
+              checked={sessionAffinity}
+              disabled={busy}
+              onCheckedChange={(checked) => {
+                setSessionAffinity(checked);
+                setError(null);
+              }}
+            />
+            <Trans>Send a stable session ID per chat</Trans>
+          </Label>
           <ModelHeadersEditor
             rows={headerRows}
             savedNames={savedHeaderEndpointMatches ? credential?.headerNames : []}

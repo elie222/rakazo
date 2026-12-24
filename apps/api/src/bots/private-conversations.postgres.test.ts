@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import { routineJobKey } from "@rakazo/adapter-kit";
 import {
-  botsWithEventRoutines,
   cancelScheduleFromTool,
   loadUserIncomingCalls,
   MAX_ACTIVE_ROUTINES_PER_BOT,
@@ -1022,7 +1021,6 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
 
     await runAsTenant(actor(alice), async () => {
       expect(await db.routine.count({ where: { botId: limitBotId } })).toBe(0);
-      expect(await botsWithEventRoutines(db, [limitBotId])).toEqual(new Set([limitBotId]));
       expect(
         await scheduleCreateError(
           { prisma: db },
