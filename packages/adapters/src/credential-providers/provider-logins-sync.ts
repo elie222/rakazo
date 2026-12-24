@@ -36,7 +36,7 @@ import type {
   StoredConnection,
 } from "./credential-provider-store.js";
 import {
-  connectionKey,
+  credentialProviderAuth,
   listConnections,
   loadCatalog,
   loadConnection,
@@ -162,32 +162,38 @@ async function readCatalog(
     )
       throw new ClientError("BAD_REQUEST", "Refresh items and choose an available collection.");
   } else if (saved?.syncedAt && Date.parse(saved.syncedAt) >= started) return saved;
-  const key = connectionKey(connection);
-  if (!key) throw new CredentialProviderError("not_allowed");
+  const auth = credentialProviderAuth(connection);
+  if (!auth) throw new CredentialProviderError("not_allowed");
   let listed: ReturnType<typeof parseProviderCatalog>;
   try {
-    const opened = await callCredentialProvider(
-      { connectionId: connection.id, userId: scope.userId, origin: connection.origin, key },
-      {
-        ...(grant
-          ? {
-              method: "POST" as const,
-              path: "/v1/collection" as const,
-              body: JSON.stringify(grant),
-            }
-          : { method: "GET" as const, path: "/v1/catalog" as const }),
-        payload: { kind: "catalog", itemId: "", origin: "" },
-      },
-      { signal: lease.signal },
-    );
-    listed = parseProviderCatalog(opened);
-    // Only an explicit grant can turn discovery into a selection. A refresh
-    // must not adopt a broader selection after a failed or unanswered POST.
-    if (
-      (saved?.sharing && !listed.sharing) ||
-      !isDeepStrictEqual(selectedGrant(listed.sharing), grant ?? selectedGrant(saved?.sharing))
-    )
-      throw new CredentialProviderError("invalid");
+    if (auth.provider) {
+      const items = await auth.provider.catalog(auth.access, saved?.items ?? [], lease.signal);
+      listed = { items, saves: false };
+    } else {
+      const { key } = auth;
+      const opened = await callCredentialProvider(
+        { connectionId: connection.id, userId: scope.userId, origin: connection.origin, key },
+        {
+          ...(grant
+            ? {
+                method: "POST" as const,
+                path: "/v1/collection" as const,
+                body: JSON.stringify(grant),
+              }
+            : { method: "GET" as const, path: "/v1/catalog" as const }),
+          payload: { kind: "catalog", itemId: "", origin: "" },
+        },
+        { signal: lease.signal },
+      );
+      listed = parseProviderCatalog(opened);
+      // Only an explicit grant can turn discovery into a selection. A refresh
+      // must not adopt a broader selection after a failed or unanswered POST.
+      if (
+        (saved?.sharing && !listed.sharing) ||
+        !isDeepStrictEqual(selectedGrant(listed.sharing), grant ?? selectedGrant(saved?.sharing))
+      )
+        throw new CredentialProviderError("invalid");
+    }
   } catch (error) {
     // Saved for every process, so a provider that is down is not asked again on each read.
     await bestEffort(
@@ -204,8 +210,10 @@ async function readCatalog(
         "UNPROCESSABLE_CONTENT",
         "Retry sharing with the same collection and bots.",
       );
+    if (connection.access && !saved) await vaultChanged(deps, scope.userId);
     throw new ProviderUnreachableError(
       error instanceof CredentialProviderError ? error.reason : "invalid",
+      Boolean(connection.access),
     );
   }
   const catalog = await saveCatalog(
@@ -264,7 +272,7 @@ export async function refreshProviderLogins(
 
 /** The connections whose saved lists are mirrored: paired, and allowed for the person now. */
 const mirrored = (origins: readonly string[]) => (connection: StoredConnection) =>
-  Boolean(connectionKey(connection)) && origins.includes(connection.origin);
+  Boolean(credentialProviderAuth(connection)) && origins.includes(connection.origin);
 
 /**
  * Brings the vault `scope` reads up to date with every saved provider list. Reads only the saved
@@ -532,11 +540,10 @@ export async function forgetConnectionLogins(
     where: { userId: scope.userId },
     select: providerLoginFields,
   });
-  let removed = false;
   for (const login of await providerLogins(deps, rows, { skipUnreadable: true }))
     if (login.reference.connection === connectionId && login.reference.auto)
-      removed = (await forgetMirroredLogin(deps.prisma, scope, login)) || removed;
-  if (removed) await vaultChanged(deps, scope.userId);
+      await forgetMirroredLogin(deps.prisma, scope, login);
+  await vaultChanged(deps, scope.userId);
 }
 
 /**

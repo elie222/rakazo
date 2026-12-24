@@ -1,5 +1,9 @@
 import { ph } from "@lingui/core/macro";
-import { useProviderGrant, useProviderLoginDraft } from "@rakazo/chat-ui/settings";
+import {
+  useProviderConnectDraft,
+  useProviderGrant,
+  useProviderLoginDraft,
+} from "@rakazo/chat-ui/settings";
 /**
  * The sheets of Settings → Vault's credential providers. They load only once one opens, so a
  * deployment without a provider never loads them.
@@ -9,6 +13,8 @@ import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type {
   CredentialProviderConnection,
+  CredentialProvidersStatus,
+  ProviderConnectInput,
   ProviderGrant,
   ProviderLogin,
   ProviderSharing,
@@ -33,6 +39,9 @@ import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
 import { useIdentityConfirmation } from "./confirm-identity";
+
+// A large vault can take 25 seconds to read before the server mirrors its logins.
+const catalogRequest = { timeoutMs: 60_000 };
 
 /** The reads a provider change makes out of date. */
 const statusKey = () => accountRpcQuery("credentialProviders/status").queryKey;
@@ -88,10 +97,10 @@ export function ConnectionSheet({
     save: async (kind: "pair" | "refresh" | "disconnect" | ProviderGrant, send) => {
       if (typeof kind === "object")
         await withIdentityConfirmation(() =>
-          send("credentialProviders/sync", { connectionId, grant: kind }, { timeoutMs: 60_000 }),
+          send("credentialProviders/sync", { connectionId, grant: kind }, catalogRequest),
         );
       if (kind === "refresh")
-        await send("credentialProviders/sync", { connectionId }, { timeoutMs: 60_000 });
+        await send("credentialProviders/sync", { connectionId }, catalogRequest);
       if (kind === "disconnect") await send("credentialProviders/disconnect", { connectionId });
       if (kind !== "pair") return null;
       const { pairing } = await withIdentityConfirmation(() =>
@@ -120,7 +129,9 @@ export function ConnectionSheet({
   const disconnect = () =>
     Alert.alert(
       t`Disconnect ${ph({ name: connection.label })}?`,
-      t`Its logins stop filling. Also run your provider's unpair command.`,
+      connection.tokenAuth
+        ? t`Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager.`
+        : t`Its logins stop filling. Also run your provider's unpair command.`,
       [
         { text: t`Cancel`, style: "cancel" },
         {
@@ -141,6 +152,7 @@ export function ConnectionSheet({
       trailing={
         connection.allowed &&
         connection.paired &&
+        !connection.tokenAuth &&
         !(connection.sharing && "selected" in connection.sharing) ? (
           // Pairing again is rare, so it waits in a menu once the provider is paired.
           <MenuView
@@ -313,30 +325,41 @@ function SharedCollection({
 
 export function ConnectSheet({
   origins,
+  tokenProviders,
   onClose,
   onConnected,
 }: {
   origins: string[];
+  tokenProviders?: CredentialProvidersStatus["tokenProviders"];
   onClose: () => void;
   onConnected: () => void;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const [name, setName] = useState("");
-  const [origin, setOrigin] = useState(origins[0] ?? "");
-  const ready = name.trim().length > 0 && origin.length > 0;
+  const { options, choice, pick, tokenAuth, text, setText, input } = useProviderConnectDraft({
+    origins,
+    tokenProviders,
+  });
+  const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
+  const ready = Boolean(input);
+  const label = tokenAuth ? t`Service account token` : t`Name`;
+  const providerLabel = tokenProviders?.length ? t`Provider` : t`Address`;
   const connecting = useSave({
     target: ACCOUNT_SETTINGS,
-    save: (input: { label: string; origin: string }, send) =>
-      send("credentialProviders/connect", input),
-    stale: [statusKey()],
+    sensitive: true,
+    save: (input: ProviderConnectInput, send) =>
+      withIdentityConfirmation(() => send("credentialProviders/connect", input, catalogRequest)),
+    stale: [statusKey(), loginsKey(ACCOUNT_SETTINGS)],
     onSaved: onConnected,
     closesScreen: true,
   });
   const busy = connecting.pending;
-  const error = connecting.error ? errorText(connecting.error) : null;
+  const error =
+    connecting.error && !isIdentityConfirmationRequired(connecting.error)
+      ? errorText(connecting.error)
+      : null;
   const connect = () => {
-    if (ready) connecting.run({ label: name.trim(), origin });
+    if (input) connecting.run(input);
   };
 
   return (
@@ -364,30 +387,42 @@ export function ConnectSheet({
         />
       }
     >
-      <SettingsGroup>
-        <SettingsInputRow
-          key="name"
-          accessibilityLabel={t`Name`}
-          placeholder={t`Name`}
-          autoFocus
-          maxLength={64}
-          editable={!busy}
-          value={name}
-          onChangeText={setName}
-          onSubmitEditing={() => connect()}
-        />
-        {origins.length > 1 ? (
+      <SettingsGroup
+        footer={
+          tokenAuth
+            ? t`Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault.`
+            : undefined
+        }
+      >
+        {options.length > 1 ? (
           <MenuPicker
             key="origin"
-            label={t`Address`}
-            choices={origins.map((entry) => ({ key: entry, label: entry }))}
-            value={origin}
-            onChange={setOrigin}
+            label={providerLabel}
+            choices={options.map(({ value, label }) => ({ key: value, label }))}
+            value={choice?.value ?? ""}
+            onChange={pick}
+            disabled={busy}
           />
         ) : (
-          <SettingsRow key="origin" title={t`Address`} value={origin} />
+          <SettingsRow key="origin" title={providerLabel} value={choice?.label} />
         )}
+        <SettingsInputRow
+          key={tokenAuth ? "token" : "name"}
+          accessibilityLabel={label}
+          placeholder={label}
+          secureTextEntry={tokenAuth}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          autoFocus
+          maxLength={tokenAuth ? 8192 : 64}
+          editable={!busy}
+          value={text}
+          onChangeText={setText}
+          onSubmitEditing={() => connect()}
+        />
       </SettingsGroup>
+      {identityDialog}
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
@@ -569,7 +604,7 @@ export function NewProviderLoginSheet({
   const refreshing = useSave({
     target,
     save: (connectionId: string, send) =>
-      send("credentialProviders/sync", { connectionId }, { timeoutMs: 60_000 }),
+      send("credentialProviders/sync", { connectionId }, catalogRequest),
     stale: [statusKey()],
   });
   const busy = creating.pending || refreshing.pending;

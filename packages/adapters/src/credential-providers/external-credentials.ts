@@ -10,7 +10,11 @@ import {
 import { PROVIDER_UNREACHABLE } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { vaultProvider } from "../providers/credential/configured.js";
 import { readBodyCapped } from "../web/web-ssrf.js";
+import { CredentialProviderError } from "./vault-provider.js";
+
+export { CredentialProviderError } from "./vault-provider.js";
 
 /**
  * Client of the external credential provider protocol, version 1 (docs/external-credentials.md):
@@ -186,7 +190,8 @@ export function credentialProviderOriginsFor(
   for (const entry of (value ?? "").split(/[\s,]+/).filter(Boolean)) {
     const at = entry.lastIndexOf("@");
     const bound = at > entry.indexOf("://") + 2;
-    const origin = canonicalProviderOrigin(bound ? entry.slice(0, at) : entry);
+    const name = bound ? entry.slice(0, at) : entry;
+    const origin = vaultProvider(name)?.id ?? canonicalProviderOrigin(name);
     if (!origin) {
       getLogger().warn("credential provider origin ignored");
       continue;
@@ -204,22 +209,20 @@ export function credentialProviderOriginsFor(
   return [...origins];
 }
 
-/** A provider answer the client could not use. Its message never quotes the answer. */
-export class CredentialProviderError extends Error {
-  constructor(
-    readonly reason: "refused" | "unavailable" | "invalid" | "not_allowed" | "too_large",
-  ) {
-    super(`Credential provider ${reason}`);
-    this.name = "CredentialProviderError";
-  }
-}
-
 /** The provider could not be read: down, not paired, or its answer was not a catalog. */
 export class ProviderUnreachableError extends ClientError {
-  constructor(readonly reason: CredentialProviderError["reason"]) {
+  constructor(
+    readonly reason: CredentialProviderError["reason"],
+    tokenAuth = false,
+  ) {
     super(
-      "SERVICE_UNAVAILABLE",
-      "The provider didn't answer. Check that it is running and paired.",
+      // A direct vault read failed, but the client can still reach this server.
+      tokenAuth ? "UNPROCESSABLE_CONTENT" : "SERVICE_UNAVAILABLE",
+      reason === "too_many_items"
+        ? "Use a vault with at most 500 website logins."
+        : tokenAuth
+          ? "The vault could not be read. Check the service account token and try again."
+          : "The provider didn't answer. Check that it is running and paired.",
       PROVIDER_UNREACHABLE,
     );
     this.name = "ProviderUnreachableError";

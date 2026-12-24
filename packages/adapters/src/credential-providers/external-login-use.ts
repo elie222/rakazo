@@ -20,9 +20,12 @@ import type { ToolRequest } from "../runs/tools/run-tool-request.js";
 import type { BotSecretScope } from "../secrets/bot-secrets.js";
 import { findBotSecret, findRunLogin, VaultItemRefusedError } from "../secrets/bot-secrets.js";
 import { openVaultValue } from "../secrets/vault/vault-values.js";
-import type { ProviderStoreDeps } from "./credential-provider-store.js";
-import { connectionKey, loadCatalog, loadConnection } from "./credential-provider-store.js";
-import type { ProviderPairing } from "./external-credentials.js";
+import type { ProviderStoreDeps, StoredConnection } from "./credential-provider-store.js";
+import {
+  credentialProviderAuth,
+  loadCatalog,
+  loadConnection,
+} from "./credential-provider-store.js";
 import {
   CredentialProviderError,
   callCredentialProvider,
@@ -97,17 +100,24 @@ function storeDeps(ctx: RunContext): ProviderStoreDeps {
 
 type Refusal = { error: string; result: string };
 
-/** The pairing authorized for this run, or why this login cannot be filled. */
+/** The provider auth authorized for this run, or why this login cannot be filled. */
 async function providerFillAccess(
   ctx: RunContext,
   reference: ExternalLoginReference,
   executionId: string,
-): Promise<Refusal | { pairing: ProviderPairing; collection: boolean }> {
+): Promise<
+  | Refusal
+  | {
+      connection: StoredConnection;
+      auth: NonNullable<ReturnType<typeof credentialProviderAuth>>;
+      collection: boolean;
+    }
+> {
   const { run } = ctx;
   const connection = await loadConnection(storeDeps(ctx), run.userId, reference.connection);
   const refuse = (result: string, error = PROVIDER_FILL_FAILED) => ({ error, result });
-  const key = connection && connectionKey(connection);
-  if (!connection || !key || !credentialProviderOriginsFor(run.userId).includes(connection.origin))
+  const auth = connection && credentialProviderAuth(connection);
+  if (!connection || !auth || !credentialProviderOriginsFor(run.userId).includes(connection.origin))
     return refuse("not_connected");
   if (isSubagentToolExecution(executionId)) return refuse("helper", HELPER_CANNOT_FILL);
   const sharing = (await loadCatalog(storeDeps(ctx), run.userId, connection))?.sharing;
@@ -118,10 +128,7 @@ async function providerFillAccess(
       (await settingsTarget(ctx.deps.prisma, run, "credentials")) !== "account")
   )
     return refuse("not_allowed");
-  return {
-    pairing: { connectionId: connection.id, userId: run.userId, origin: connection.origin, key },
-    collection: Boolean(sharing),
-  };
+  return { connection, auth, collection: Boolean(sharing) };
 }
 
 type ReaderDeps = { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> };
@@ -300,24 +307,39 @@ async function askProvider<T>(
   const requestId = randomBytes(16).toString("base64url");
   let answer: T;
   try {
-    const opened = await callCredentialProvider(
-      before.pairing,
-      {
-        method: "POST",
-        path: ask.path,
-        body: JSON.stringify({
-          requestId,
+    if (before.auth.provider) {
+      const result = await before.auth.provider.read(
+        before.auth.access,
+        { kind: ask.kind, itemId: reference.item, origin },
+        ctx.context.signal,
+      );
+      answer = ask.schema.parse({ ...result, itemId: reference.item, origin, requestId });
+    } else {
+      const { key } = before.auth;
+      const opened = await callCredentialProvider(
+        {
+          connectionId: before.connection.id,
           userId: run.userId,
-          botId: bot.id,
-          runId: run.id,
-          itemId: reference.item,
-          origin,
-        }),
-        payload: { kind: ask.kind, itemId: reference.item, origin },
-      },
-      { signal: ctx.context.signal, collection: before.collection },
-    );
-    answer = ask.schema.parse(JSON.parse(opened ?? ""));
+          origin: before.connection.origin,
+          key,
+        },
+        {
+          method: "POST",
+          path: ask.path,
+          body: JSON.stringify({
+            requestId,
+            userId: run.userId,
+            botId: bot.id,
+            runId: run.id,
+            itemId: reference.item,
+            origin,
+          }),
+          payload: { kind: ask.kind, itemId: reference.item, origin },
+        },
+        { signal: ctx.context.signal, collection: before.collection },
+      );
+      answer = ask.schema.parse(JSON.parse(opened ?? ""));
+    }
   } catch (error) {
     ctx.context.signal.throwIfAborted();
     await event(error instanceof CredentialProviderError ? error.reason : "invalid");
@@ -330,7 +352,10 @@ async function askProvider<T>(
   // A disconnect or a new pairing invalidates even an answer already in flight.
   const after = await access();
   if ("error" in after) return { error: after.error };
-  if (!isDeepStrictEqual(before.pairing, after.pairing)) {
+  if (
+    before.connection.origin !== after.connection.origin ||
+    !isDeepStrictEqual(before.auth, after.auth)
+  ) {
     await event("not_connected");
     return { error: PROVIDER_FILL_FAILED };
   }

@@ -118,6 +118,8 @@ export const CredentialProviderConnection = z.object({
   origin: z.string(),
   /** A pairing string was made; the provider may still not have it. */
   paired: z.boolean(),
+  tokenAuth: z.literal(true).optional(),
+  initialSyncFailed: z.literal(true).optional(),
   /** The deployment still names this provider for this person; fills fail closed otherwise. */
   allowed: z.boolean(),
   createdAt: z.string(),
@@ -140,10 +142,11 @@ export function providerLoginSources(
 
 /** Whether a sync failed because a paired provider that was never read did not answer. */
 export function neverAnswered(
-  connection: Pick<CredentialProviderConnection, "paired" | "syncedAt">,
+  connection: Pick<CredentialProviderConnection, "paired" | "syncedAt" | "tokenAuth">,
   error: unknown,
 ): boolean {
   return (
+    !connection.tokenAuth &&
     connection.paired &&
     !connection.syncedAt &&
     typeof error === "object" &&
@@ -158,6 +161,7 @@ export const CredentialProvidersStatus = z.object({
   available: z.boolean(),
   /** Provider addresses this person may connect. */
   origins: z.array(z.string()),
+  tokenProviders: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
   connections: z.array(CredentialProviderConnection),
 });
 export type CredentialProvidersStatus = z.infer<typeof CredentialProvidersStatus>;
@@ -190,6 +194,12 @@ export const ProviderLoginInput = settingsScopeInput.extend({
 });
 export type ProviderLoginInput = z.infer<typeof ProviderLoginInput>;
 
+export const ProviderConnectInput = z.union([
+  z.object({ label: z.string().trim().min(1).max(64), origin: z.string().max(2048) }).strict(),
+  z.object({ origin: z.string().max(64), token: z.string().trim().min(1).max(8192) }).strict(),
+]);
+export type ProviderConnectInput = z.infer<typeof ProviderConnectInput>;
+
 const connectionInput = z.object({ connectionId: ProviderConnectionId }).strict();
 const ok = z.object({ ok: z.literal(true) });
 
@@ -199,11 +209,7 @@ const ok = z.object({ ok: z.literal(true) });
  */
 export const credentialProvidersContract = {
   status: oc.output(CredentialProvidersStatus),
-  connect: oc
-    .input(
-      z.object({ label: z.string().trim().min(1).max(64), origin: z.string().max(2048) }).strict(),
-    )
-    .output(CredentialProviderConnection),
+  connect: oc.input(ProviderConnectInput).output(CredentialProviderConnection),
   /** Makes a new key; the string is returned once, for the provider's pair command. */
   createPairing: oc.input(connectionInput).output(z.object({ pairing: z.string() })),
   /** Reads the provider's items again. */

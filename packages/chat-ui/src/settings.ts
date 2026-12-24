@@ -1,5 +1,7 @@
 import type {
   CredentialProviderConnection,
+  CredentialProvidersStatus,
+  ProviderConnectInput,
   ProviderGrant,
   ProviderSharing,
   RpcOutput,
@@ -78,6 +80,43 @@ export function useNewBotLook(spaceId: string | undefined, targetBots: readonly 
     pickLook(color: string, picked?: string) {
       userPickedLook.current = true;
       setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
+    },
+  };
+}
+
+export function useProviderConnectDraft({
+  origins,
+  tokenProviders = [],
+}: Pick<CredentialProvidersStatus, "origins" | "tokenProviders">) {
+  const options = [
+    ...tokenProviders.map(({ id, label }) => ({ value: id, label })),
+    ...origins.map((value) => ({ value, label: value })),
+  ];
+  const [picked, setPicked] = useState("");
+  const choice = options.find((option) => option.value === picked) ?? options[0];
+  const origin = choice?.value ?? "";
+  const tokenAuth = tokenProviders.some((entry) => entry.id === origin);
+  // A token must never become a gateway name, even if the allowed providers change mid-edit.
+  const [draft, setDraft] = useState({ origin, text: "" });
+  const text = draft.origin === origin ? draft.text : "";
+  const input: ProviderConnectInput | undefined =
+    origin && text.trim()
+      ? tokenAuth
+        ? { origin, token: text.trim() }
+        : { origin, label: text.trim() }
+      : undefined;
+  return {
+    options,
+    choice,
+    tokenAuth,
+    input,
+    text,
+    setText: (text: string) => setDraft({ origin, text }),
+    pick(value: string) {
+      setPicked(value);
+      if (tokenAuth || tokenProviders.some((entry) => entry.id === value))
+        setDraft({ origin: value, text: "" });
+      else setDraft({ origin: value, text });
     },
   };
 }
