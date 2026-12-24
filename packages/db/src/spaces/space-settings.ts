@@ -2,7 +2,7 @@ import type { SettingsScope, SpaceSetting } from "@rakazo/contracts";
 import { SpaceSettingSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
-import { cachedRead, hasReadCache } from "../database/read-cache.js";
+import { cachedRead } from "../database/read-cache.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 
 type Scope = { userId: string; spaceId: string };
@@ -47,10 +47,6 @@ export async function settingsTarget(
   requested?: SettingsScope,
 ): Promise<SettingsScope> {
   if (requested) return requested;
-  if (hasReadCache() && typeof prisma.spaceSettingOverride.findMany === "function") {
-    const overrides = await spaceSettingOverrides(prisma, scope);
-    return overrides.includes(setting) ? "space" : "account";
-  }
   return cachedRead(
     prisma,
     `settingsTarget:${scope.spaceId}:${scope.userId}:${setting}`,
