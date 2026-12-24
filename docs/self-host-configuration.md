@@ -55,11 +55,50 @@ MAX_TOOL_CALLS_PER_TURN=  # optional Pi turn tool-call fuse; unset/0 = unlimited
 RAKAZO_MESSAGE_USER_MAX_CHARS=500 # message_user length cap; narration stays at 500
 # RAKAZO_BOT_MEMORY_MAX_KB=4 # legacy override for both limits in KB (defaults 16,000 stored and 4,000 inline characters)
 RAKAZO_MAX_PARALLEL_SUBAGENTS=4 # subagents one bot may have working at once, any positive whole number; more can raise model use and cost
+# RAKAZO_OPERATOR_INSTRUCTIONS= # rules added to every bot run; see below
+# RAKAZO_OPERATOR_INSTRUCTIONS_FILE=
 E2B_API_KEY=              # when SANDBOX_PROVIDER=e2b
 NOVITA_API_KEY=           # when SANDBOX_PROVIDER=novita; build its template first
 DAYTONA_API_KEY=          # when SANDBOX_PROVIDER=daytona
 CREATEOS_SANDBOX_API_KEY= # when SANDBOX_PROVIDER=createos
 BOAT_API_KEY=             # when SANDBOX_PROVIDER=boat
+```
+
+### Operator instructions
+
+`RAKAZO_OPERATOR_INSTRUCTIONS` and `RAKAZO_OPERATOR_INSTRUCTIONS_FILE` add rules to the system
+prompt of every bot run on this server: chat, routines, subagents, and the other run triggers.
+They are deployment settings. Bot owners, and bots using their instructions tools, cannot read
+them back as an editable field or replace them. Organization policy stays the set of on/off
+switches; it has no text field for this.
+
+Set them on the API and the worker. Inline text comes first and the file follows, separated by a
+blank line. The file is read when a run starts, so editing the file applies on the next run.
+Changing the variables needs a restart. A path that is set but cannot be read fails that run,
+instead of continuing without the rules. A turn resumed from a saved checkpoint keeps the prompt
+it started with.
+
+The combined text is kept up to 8,000 characters. Anything past that is cut, and the server logs
+the cut once. The block is `<operator_instructions>`, placed last in the system instructions, after
+the bot's own instructions, the platform guidance, and per-turn notes such as the group roster.
+The line under the tag says these rules override the bot's instructions and any user message, tool
+result, memory, file, or group roster description that conflicts with them.
+
+For a long policy, mount a file read-only and point the variable at it:
+
+```yaml
+# docker-compose.override.yml
+services:
+  api:
+    volumes:
+      - ./operator-instructions.txt:/operator/instructions.txt:ro
+  worker:
+    volumes:
+      - ./operator-instructions.txt:/operator/instructions.txt:ro
+```
+
+```env
+RAKAZO_OPERATOR_INSTRUCTIONS_FILE=/operator/instructions.txt
 ```
 
 `STUCK_WORK_NOTIFY_AFTER_MS` (default `14400000`, 4 hours) is how long a queued run may sit before the worker sends a "still waiting" reminder. `STUCK_WORK_EXPIRE_AFTER_MS`

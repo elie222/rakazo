@@ -14,7 +14,10 @@ rg --files packages apps | rg '\.(prompt|tool-definition)\.ts$'
 The main entry points are:
 
 - `packages/adapters/src/runs/assembly/run-instructions.prompt.ts`: main turn instructions and
-  capability-dependent guidance.
+  capability-dependent guidance. When `RAKAZO_OPERATOR_INSTRUCTIONS` or
+  `RAKAZO_OPERATOR_INSTRUCTIONS_FILE` is set, that assembly adds an `<operator_instructions>`
+  block. The text is deployment configuration, so it stays out of the release fingerprint.
+  See [Operator instructions](./self-host-configuration.md#operator-instructions).
 - `packages/adapters/src/tools/builtin.tool-definition.ts`: the built-in tool list, in
   order, assembled from `builtin-*.tool-definition.ts` files that hold each area's
   descriptions and input schemas.

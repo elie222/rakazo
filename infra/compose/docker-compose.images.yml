@@ -75,6 +75,9 @@ x-app-environment: &app-environment # Runtime
   RAKAZO_EMBEDDING_BASE_URL:
   RAKAZO_EMBEDDING_API_KEY:
   RAKAZO_MAX_PARALLEL_SUBAGENTS:
+  # Optional rules added to every bot run (docs/self-host-configuration.md#operator-instructions).
+  RAKAZO_OPERATOR_INSTRUCTIONS:
+  RAKAZO_OPERATOR_INSTRUCTIONS_FILE:
   TEACH_RECORDING_TTL_MS:
   STUCK_WORK_NOTIFY_AFTER_MS:
   STUCK_WORK_EXPIRE_AFTER_MS:
