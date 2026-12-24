@@ -427,6 +427,8 @@ export async function botRulesOutrank(
   { botId, ...scope }: Scope & { botId: string },
   { site, tools }: StandingApproval,
 ) {
+  // Held until the answer commits, so a bot rule cannot be saved between this read and the write.
+  await lockSpaceSettings(tx, scope);
   const rules = (await listApprovalRules(tx, scope, { botId })) as ActionApprovalRule[];
   const matchKind = site ? "site" : "tool";
   return (site ? [site] : tools).some(

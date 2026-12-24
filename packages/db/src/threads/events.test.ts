@@ -3401,8 +3401,9 @@ describe("answerRunInput approvals", () => {
   });
 
   async function answerScopedApproval(answer: string, emailRecipients?: string[], botAsk?: string) {
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "thread-1" }]);
     const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      $queryRaw: queryRaw,
       message: {
         findFirst: vi.fn().mockResolvedValue({
           id: "message-1",
@@ -3449,8 +3450,11 @@ describe("answerRunInput approvals", () => {
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       botActionApprovalRule: {
+        // Seen only under the lock every rule write takes, so none can land after this read.
         findMany: async () =>
-          botAsk ? [{ effect: "require_approval", matchKind: "tool", matchValue: botAsk }] : [],
+          botAsk && queryRaw.mock.calls.some(([sql]) => String(sql).includes("space_members"))
+            ? [{ effect: "require_approval", matchKind: "tool", matchValue: botAsk }]
+            : [],
       },
       userActionApprovalRule: {
         findMany: vi.fn().mockResolvedValue([]),
