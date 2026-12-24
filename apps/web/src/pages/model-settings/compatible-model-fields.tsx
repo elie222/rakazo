@@ -34,6 +34,8 @@ export function CompatibleModelFields({
   headerRows,
   setHeaderRows,
   savedHeaderEndpointMatches,
+  sessionAffinity,
+  setSessionAffinity,
   credential,
   apiProtocol,
   baseUrl,
@@ -62,6 +64,8 @@ export function CompatibleModelFields({
   | "headerRows"
   | "setHeaderRows"
   | "savedHeaderEndpointMatches"
+  | "sessionAffinity"
+  | "setSessionAffinity"
   | "credential"
   | "apiProtocol"
   | "baseUrl"
@@ -267,6 +271,17 @@ export function CompatibleModelFields({
             />
           </Field>
 
+          <Label className="mt-4 font-normal text-foreground">
+            <Checkbox
+              checked={sessionAffinity}
+              disabled={busy}
+              onCheckedChange={(checked) => {
+                setSessionAffinity(checked);
+                setError(null);
+              }}
+            />
+            <Trans>Send a stable session ID per chat</Trans>
+          </Label>
           <ModelHeadersEditor
             rows={headerRows}
             savedNames={savedHeaderEndpointMatches ? credential?.headerNames : []}
