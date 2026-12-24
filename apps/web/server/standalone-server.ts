@@ -13,6 +13,7 @@ import { pipeline } from "node:stream/promises";
 import tls from "node:tls";
 import { pathToFileURL } from "node:url";
 import { createServiceLogger } from "@rakazo/logging";
+import { apiAgent, connectToApi } from "./api-connection.js";
 import { forwardsToApi, hostAllowed } from "./api-proxy.js";
 import { appendForwardedFor } from "./forwarded-for.js";
 import { CONTENT_TYPES } from "./missing-asset.js";
@@ -102,7 +103,7 @@ function apiTarget(api: string) {
 function forwardRequests(api: string): Middleware {
   const target = apiTarget(api);
   const transport = target.secure ? https : http;
-  const agent = new transport.Agent({ keepAlive: true });
+  const agent = apiAgent(new URL(api), { keepAlive: true });
   return (req, res, next) => {
     if (!forwardsToApi(req.url)) return next();
     const upstream = transport.request(
@@ -138,9 +139,6 @@ function forwardRequests(api: string): Middleware {
 
 function forwardUpgrade(api: string, req: IncomingMessage, socket: Duplex, head: Buffer): void {
   const target = apiTarget(api);
-  const upstream = target.secure
-    ? tls.connect({ host: target.hostname, port: target.port, servername: target.hostname })
-    : net.connect(target.port, target.hostname);
   const headers = [
     ...withoutHopHeaders(req.rawHeaders, ["host", "x-forwarded-for"]),
     "Host",
@@ -154,16 +152,27 @@ function forwardUpgrade(api: string, req: IncomingMessage, socket: Duplex, head:
   for (let index = 0; index < headers.length; index += 2) {
     lines.push(`${headers[index]}: ${headers[index + 1]}`);
   }
-  upstream.once(target.secure ? "secureConnect" : "connect", () => {
-    upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
-    if (head.length) upstream.write(head);
-    socket.pipe(upstream);
-    upstream.pipe(socket);
-  });
-  upstream.on("error", () => socket.destroy());
-  socket.on("error", () => upstream.destroy());
-  upstream.once("close", () => socket.destroy());
-  socket.once("close", () => upstream.destroy());
+  socket.on("error", () => socket.destroy());
+  connectToApi(
+    () =>
+      target.secure
+        ? tls.connect({ host: target.hostname, port: target.port, servername: target.hostname })
+        : net.connect(target.port, target.hostname),
+    (error, upstream) => {
+      if (error || socket.destroyed) {
+        upstream.destroy();
+        socket.destroy();
+        return;
+      }
+      upstream.on("error", () => socket.destroy());
+      upstream.once("close", () => socket.destroy());
+      socket.once("close", () => upstream.destroy());
+      upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
+      if (head.length) upstream.write(head);
+      socket.pipe(upstream);
+      upstream.pipe(socket);
+    },
+  );
 }
 
 export function createWebServer(root: string, env: NodeJS.ProcessEnv): http.Server {
