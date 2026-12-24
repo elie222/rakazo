@@ -876,13 +876,44 @@ describePostgres("row-level security (PostgreSQL)", () => {
             ),
           ).rejects.toThrow(/row-level security/);
         }
-        // New code can still enforce the restrictions and read the rows itself.
+        // v1 binaries enforce policy and limits, but must not see providerBotIds-restricted rows.
+        await owner.prisma.vaultCredential.create({
+          data: {
+            id: vaultId("provider-bots"),
+            userId: a.userId,
+            name: vaultId("provider-bots"),
+            origin: "https://example.test",
+            auth: {},
+            ciphertext: "fake-provider-restricted",
+            providerBotIds: ["bot-1"],
+          },
+        });
         await client.query("SELECT set_config('app.vault_access_version', '1', false)");
         expect((await read(vaultId("off"))).rowCount).toBe(1);
         expect((await runs()).rowCount).toBe(kinds.length);
+        expect((await read(vaultId("provider-bots"))).rows).toEqual([]);
+        expect(
+          (
+            await client.query(
+              `UPDATE vault_credentials SET ciphertext = 'fake-overwrite' WHERE id = $1 RETURNING id`,
+              [vaultId("provider-bots")],
+            )
+          ).rowCount,
+        ).toBe(0);
+        expect(
+          (
+            await client.query("DELETE FROM vault_credentials WHERE id = $1 RETURNING id", [
+              vaultId("provider-bots"),
+            ])
+          ).rowCount,
+        ).toBe(0);
+        // v2 binaries enforce providerBotIds and can read all rows.
+        await client.query("SELECT set_config('app.vault_access_version', '2', false)");
+        expect((await read(vaultId("provider-bots"))).rowCount).toBe(1);
+        expect((await runs()).rowCount).toBe(kinds.length);
         await client.query("RESET app.vault_access_version");
         await owner.prisma.vaultCredential.deleteMany({
-          where: { id: { in: ["off", "ask", "allow"].map(vaultId) } },
+          where: { id: { in: ["off", "ask", "allow", "provider-bots"].map(vaultId) } },
         });
         expect((await runs()).rowCount).toBe(kinds.length);
         expect(

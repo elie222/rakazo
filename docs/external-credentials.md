@@ -45,8 +45,7 @@ multiple accounts and read-write rules, see
 - **Share logins** appears when the provider offers collections. Choose a collection and its
   bots in the account vault. The first grant requires recent identity confirmation. Until then
   only collection names are shown. This applies only to Spaces using the account vault.
-  Disconnect and unpair to change the grant. Before enabling this mode, upgrade the API
-  and all workers so they enforce the bot list on vault reads.
+  Disconnect and unpair to change the grant.
 - **Disconnect** forgets the connection and its catalog, and removes the logins made from its
   catalog from the person's vaults. Run the provider's unpair command too.
 - **Vault → New → Login from _provider_**: one catalog item and one of its HTTPS sites, for a
