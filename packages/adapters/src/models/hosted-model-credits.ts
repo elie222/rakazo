@@ -1,6 +1,6 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { GUEST_ROLE, organizationForMember, personalModelIn } from "@rakazo/db";
+import { memberModelCredits, personalModelIn } from "@rakazo/db";
 import { approvedModelCreditOffering, modelCreditOfferings } from "../model-credits/offerings.js";
 import { availableModelCreditOfferings } from "../model-credits/routing.js";
 import type { CatalogReads } from "../runtime/pi/models/pi-live-catalog.js";
@@ -24,25 +24,7 @@ export async function hasHostedModelCredits(
       : deployment.provider !== provider)
   )
     return false;
-  const space = await prisma.space.findFirst({
-    where: {
-      id: scope.spaceId,
-      organization: { members: { some: { userId: scope.userId, role: { not: GUEST_ROLE } } } },
-    },
-    select: {
-      organization: { select: { modelCredits: { select: { mode: true, balanceMicros: true } } } },
-    },
-  });
-  // A guest in someone's shared Space is paid for by their own organization.
-  const guestPayer = space ? null : await organizationForMember(prisma, scope);
-  const credits = space
-    ? space.organization.modelCredits
-    : guestPayer
-      ? await prisma.modelCreditAccount.findUnique({
-          where: { organizationId: guestPayer.organizationId },
-          select: { mode: true, balanceMicros: true },
-        })
-      : null;
+  const credits = await memberModelCredits(prisma, scope);
   if (credits?.mode !== "credits" && (!credits || credits.balanceMicros <= 0n)) return false;
   if (allowPersonal) return true;
   return !(await prisma.userModelCredential.findFirst({

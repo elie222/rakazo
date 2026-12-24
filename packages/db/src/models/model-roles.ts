@@ -16,6 +16,7 @@ import {
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { cachedRead } from "../database/read-cache.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
@@ -108,8 +109,14 @@ export async function appliedModelRole(
   role: StoredRole,
   requested?: SettingsScope,
 ): Promise<ModelRoleSettings> {
-  const target = await modelRoleTarget(prisma, scope, requested);
-  return visibleModelRole(prisma, target, role);
+  return cachedRead(
+    prisma,
+    `appliedModelRole:${scope.spaceId}:${scope.userId}:${role}:${requested ?? ""}`,
+    async () => {
+      const target = await modelRoleTarget(prisma, scope, requested);
+      return visibleModelRole(prisma, target, role);
+    },
+  );
 }
 
 function visibleChoices(target: ModelRoleTarget) {

@@ -1,3 +1,4 @@
+import { withReadCache } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveRunMediaSources } from "../../media/media-sources.js";
 import { hostedMediaWithinAllowance } from "../../media/media-usage.js";
@@ -29,7 +30,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
   const timing = assemblyTiming();
   let outcome = "failed";
   try {
-    const result = await assemble(services, hold, timing);
+    const result = await withReadCache(() => assemble(services, hold, timing));
     outcome = result ? "ready" : "stopped";
     return result;
   } finally {

@@ -4,6 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   claimFirstGrantSpend,
   creditAccount,
+  memberBillingSummary,
   organizationForMember,
   recordModelCreditReceipt,
   reserveModelCredits,
@@ -34,9 +35,24 @@ export async function hostedModelCreditObserver(
   scope: { userId: string; spaceId: string },
   analytics?: ProductAnalytics,
 ): Promise<ModelCallObserver> {
-  const membership = await organizationForMember(prisma, scope);
+  const summary =
+    typeof prisma.$queryRaw === "function" && typeof prisma.$connect === "function"
+      ? await memberBillingSummary(prisma, scope)
+      : undefined;
+  const membership =
+    summary !== undefined
+      ? summary
+        ? { organizationId: summary.organizationId, isOwner: summary.isOwner }
+        : null
+      : await organizationForMember(prisma, scope);
   if (!membership) throw new ModelCreditAccountUnavailableError();
-  const account = await creditAccount(prisma, membership.organizationId);
+  const account = summary?.hasCreditAccount
+    ? {
+        mode: summary.creditMode,
+        balanceMicros: summary.balanceMicros,
+        grantSpentAt: summary.grantSpentAt,
+      }
+    : await creditAccount(prisma, membership.organizationId);
   if (account.mode !== "credits" && account.balanceMicros <= 0n)
     throw new HostedModelCreditsRequiredError(HOSTED_MODEL_CREDITS_REQUIRED_ERROR);
   // Only an own-key plan's balance can be a grant; checked until its first spend is recorded.

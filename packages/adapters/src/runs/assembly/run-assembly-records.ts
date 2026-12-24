@@ -258,7 +258,8 @@ export async function loadRunRecords(
   const [
     policy,
     sourceMessage,
-    { bot, owner },
+    bot,
+    runUser,
     thread,
     { messages, firstSiblingSeq, inboundDelivery },
     peerMessage,
@@ -276,18 +277,19 @@ export async function loadRunRecords(
   ] = await Promise.all([
     readSpacePolicy(deps.prisma, run.spaceId),
     loadRunSourceMessage(hold),
-    deps.prisma.bot
-      .findUniqueOrThrow({
-        where: { id: run.botId },
-        include: { computer: true },
+    deps.prisma.bot.findUniqueOrThrow({
+      where: { id: run.botId },
+      include: { computer: true },
+    }),
+    deps.prisma.user
+      .findUnique({
+        where: { id: run.userId },
+        select: { labs: true, timezone: true },
       })
-      .then(async (bot) => ({
-        bot,
-        owner: await deps.prisma.user.findUnique({
-          where: { id: bot.userId },
-          select: { labs: true, timezone: bot.userId === run.userId },
-        }),
-      })),
+      .then(
+        (value) => ({ ok: true as const, value }),
+        () => ({ ok: false as const, value: null }),
+      ),
     deps.prisma.thread.findUniqueOrThrow({
       where: { id: run.threadId },
       // Two members are enough to tell a shared Space from a personal one.
@@ -339,6 +341,13 @@ export async function loadRunRecords(
     isFreshChat(hold) ? [] : loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     isFreshChat(hold) ? [] : loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
+  const owner: { labs: string[]; timezone?: string | null } | null =
+    bot.userId === run.userId && runUser.ok
+      ? runUser.value
+      : await deps.prisma.user.findUnique({
+          where: { id: bot.userId },
+          select: { labs: true },
+        });
   parts.timing.historyRows(messages.length);
   // Timer ticks and manual snapshots never append watch data, even when they quote its marker.
   const routineInstructions =
