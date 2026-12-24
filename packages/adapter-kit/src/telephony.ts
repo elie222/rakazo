@@ -30,8 +30,12 @@ export interface PhoneCallObservation {
 /** Where a user being rung into a live call stands: picked up, pressed a key to join, or done. */
 export type PhoneJoinStep = "answered" | "accepted" | "finished";
 
-/** What happens next: ask for a key press, join them, end that leg, or resume a media stream. */
-export type PhoneJoinReply = { ask: string } | "join" | "hang_up" | PhoneStreamTarget;
+/** What happens next: ask for a key press, join them, end that leg, or speak and resume a stream. */
+export type PhoneJoinReply =
+  | { ask: string }
+  | "join"
+  | "hang_up"
+  | (PhoneStreamTarget & { say: string });
 
 /** One message from a call's media socket, in provider-neutral form. */
 export type PhoneMediaEvent =

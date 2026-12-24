@@ -53,13 +53,15 @@ export function mountPhoneCallWebhooks(app: Hono, service: PhoneCallService) {
     const raw = await readBoundedBody(c.req.raw, 64 * 1024);
     if (raw === null) return c.body(null, 413);
     const callId = c.req.query("call") ?? "";
+    const onHold = c.req.query("hold") === "1";
     const step = service.telephony.readJoinStep(
-      phoneTakeoverUrl(service, callId),
+      phoneTakeoverUrl(service, callId, onHold),
       raw,
       c.req.raw.headers,
     );
     if (step === "invalid") return c.body(null, 401);
-    const answer = service.telephony.joinResponse(await phoneTakeoverStep(service, callId, step));
+    const reply = await phoneTakeoverStep(service, callId, step, onHold);
+    const answer = service.telephony.joinResponse(reply);
     return c.body(answer.body, 200, { "content-type": answer.contentType });
   });
   app.post(PHONE_CALL_ROUTES.inbound, async (c) => {

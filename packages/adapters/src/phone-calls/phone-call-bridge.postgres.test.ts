@@ -887,7 +887,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     // Dialing the user replaces the stream.
     socket.receive({ event: "stop" });
     await bridge.drain();
-    const reply = await phoneTakeoverStep(calls, callId, "finished");
+    const reply = await phoneTakeoverStep(calls, callId, "finished", false);
     if (typeof reply === "string" || !("url" in reply)) throw new Error("The AI was not resumed");
     const next = makeBridge();
     const replacement = new FakeSocket();
@@ -902,6 +902,36 @@ postgres("phone call bridge (PostgreSQL)", () => {
     replacement.receive({ event: "stop" });
     await next.drain();
   });
+
+  it.each(["wait_on_hold", "person_answered", "end_call"])(
+    "keeps the agent on when it uses %s before a refused takeover",
+    async (name) => {
+      const { bridge, calls, started, callId, run, socket } = await connect();
+      const session = await started();
+      const ringing = deferred();
+      const refuse = deferred();
+      vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
+        ringing.resolve();
+        await refuse.promise;
+        throw new Error("refused");
+      });
+      const taken = takeOverPhoneCall(calls, run, callId, "415 555 0123");
+      const refused = expect(taken).rejects.toMatchObject({ code: "CONFLICT" });
+      await ringing.promise;
+      const use = (id: string) =>
+        session.emit({ type: "tool_call", callId: id, name, arguments: "{}" });
+      use("early");
+      await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+      expect(session.toolResults[0]?.output).toMatch(/again/);
+      expect(socket.closedWith).toBeUndefined();
+      refuse.resolve();
+      await refused;
+      use("retry");
+      await vi.waitFor(() => expect(session.toolResults).toHaveLength(2));
+      expect(session.toolResults[1]?.output).not.toMatch(/Could not/);
+      await bridge.drain();
+    },
+  );
 
   it("keeps the lease through the final transcript batch after redirect", async () => {
     const { run, bridge, calls, callId, socket, started } = await connect();

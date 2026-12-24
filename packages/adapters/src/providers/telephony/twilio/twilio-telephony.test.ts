@@ -146,7 +146,10 @@ describe("TwilioTelephonyProvider", () => {
     expect(twilio.joinResponse({ ask: "Press 1" }).body).toMatch(/<\/Gather><Hangup\/>/);
     expect(twilio.joinResponse("join").body).not.toContain("Hangup");
     expect(twilio.joinResponse("hang_up").body).toContain("<Hangup/>");
-    expect(twilio.joinResponse(stream).body).toContain("<Connect><Stream");
+    // The far end hears that the assistant is back before the stream resumes.
+    expect(twilio.joinResponse({ ...stream, say: "Back & ready" }).body).toContain(
+      "<Response><Say>Back &amp; ready</Say><Connect><Stream",
+    );
   });
 
   it("treats hanging up an ended call as done", async () => {

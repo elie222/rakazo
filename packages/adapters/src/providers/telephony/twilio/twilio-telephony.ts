@@ -180,7 +180,7 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
     // A document that ends without hanging up connects the two sides.
     if (reply === "join") return twimlResponse("<Response/>");
     if (reply === "hang_up") return twimlResponse("<Response><Hangup/></Response>");
-    if ("url" in reply) return twimlResponse(streamTwiml(reply));
+    if ("url" in reply) return twimlResponse(streamTwiml(reply, reply.say));
     // The key press posts back to the same URL. Voicemail presses none and is hung up.
     return twimlResponse(
       `<Response><Gather numDigits="1" timeout="10"><Say loop="2">${escapeXml(reply.ask)}</Say></Gather><Hangup/></Response>`,
@@ -273,7 +273,7 @@ function twimlResponse(twiml: string) {
   return { contentType: "text/xml", body: `<?xml version="1.0" encoding="UTF-8"?>${twiml}` };
 }
 
-function streamTwiml({ url, parameters }: PhoneStreamTarget) {
+function streamTwiml({ url, parameters }: PhoneStreamTarget, say?: string) {
   const target = new URL(url);
   if (target.protocol !== "wss:" || target.search || target.hash) {
     throw new Error("A phone media stream needs a wss URL without a query string");
@@ -281,7 +281,8 @@ function streamTwiml({ url, parameters }: PhoneStreamTarget) {
   const values = Object.entries(parameters)
     .map(([name, value]) => `<Parameter name="${escapeXml(name)}" value="${escapeXml(value)}"/>`)
     .join("");
-  return `<Response><Connect><Stream url="${escapeXml(url)}">${values}</Stream></Connect></Response>`;
+  const spoken = say ? `<Say>${escapeXml(say)}</Say>` : "";
+  return `<Response>${spoken}<Connect><Stream url="${escapeXml(url)}">${values}</Stream></Connect></Response>`;
 }
 
 function escapeXml(value: string) {
