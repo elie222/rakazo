@@ -1,4 +1,4 @@
-import type { Bot, Routine } from "@rakazo/contracts";
+import type { Bot, ComputerStatus, Routine } from "@rakazo/contracts";
 import {
   foldPeerReplies,
   jumpTargetId,
@@ -13,7 +13,6 @@ import type { SetURLSearchParams } from "react-router-dom";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { queryClient } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
-import type { ComputerState } from "../computers/use-computer";
 import type { Panel } from "../right-panel-state";
 import type { ThreadState } from "./use-thread-state";
 
@@ -27,7 +26,7 @@ export function useMessageJump({
   rpc,
   queries,
   thread,
-  computerState: { commitComputer, computerOpenRef },
+  commitComputer,
   transcript,
   active,
   inGroup,
@@ -44,7 +43,7 @@ export function useMessageJump({
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
   thread: ThreadState;
-  computerState: Pick<ComputerState, "commitComputer" | "computerOpenRef">;
+  commitComputer: (next: ComputerStatus | null) => void;
   transcript: ReturnType<typeof foldPeerReplies>;
   active: Bot | undefined;
   inGroup: boolean;
@@ -142,9 +141,8 @@ export function useMessageJump({
         : null;
     if (targetInPage) initiallyScrolledThread.current = page.threadId;
     commitSnapshot(opened?.snapshot ?? snap);
-    // An open computer keeps its own status newer than this read.
-    if (!computerOpenRef.current) commitComputer((threadTarget.botId && snap.computer) || null);
     if (threadTarget.botId) {
+      commitComputer(snap.computer ?? null);
       // Don't block parent-scroll on routines metadata; a list failure must not abort the jump.
       void fetchFresh(
         queryClient,
@@ -158,6 +156,7 @@ export function useMessageJump({
         })
         .catch(() => undefined);
     } else {
+      commitComputer(null);
       setRoutines([]);
       setRoutinesBotId(null);
     }

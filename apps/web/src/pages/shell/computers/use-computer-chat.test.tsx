@@ -1,17 +1,13 @@
 // @vitest-environment jsdom
 
-import type { Bot, Group } from "@rakazo/contracts";
+import type { Bot } from "@rakazo/contracts";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useComputerChat, usePanelBehindComputer } from "./use-computer-chat";
 
-const bot = { id: "bot-1" } as Bot;
-const setComputerOpen = vi.fn();
-const setPanel = vi.fn();
 let root: Root;
-let chat: ReturnType<typeof useComputerChat>;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -20,54 +16,55 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
-  setComputerOpen.mockClear();
-  setPanel.mockClear();
+  document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
 
-it("shows only a chat that has the computer's bot, and only where there is room", () => {
-  const group = (botId: string) => ({ id: "group", members: [{ botId }] }) as Group;
-  const Shell = () => {
-    chat = useComputerChat(props.open, bot, props.shown, props.room);
+it("offers only the direct chat with the computer's bot, even once switched on", () => {
+  const bot = { id: "bot-1" } as Bot;
+  let chat!: ReturnType<typeof useComputerChat>;
+  function Shell(props: { computer?: Bot; chat?: Bot; room?: boolean }) {
+    chat = useComputerChat(props.computer, props.chat, props.room ?? true);
     return null;
-  };
-  let props = { open: true, shown: bot as Bot | Group, room: true };
-  const show = (next: Partial<typeof props>) => {
-    props = { open: true, shown: bot, room: true, ...next };
-    act(() => root.render(<Shell />));
-  };
-  show({});
-  expect(chat.beside).toBe(false);
-  act(() => chat.overlayProps.onToggleChat?.());
-  expect(chat.beside).toBe(true);
-  show({ shown: group("bot-1") });
-  expect(chat.beside).toBe(true);
-  for (const next of [{ shown: group("bot-2") }, { room: false }]) {
-    show(next);
-    // The overlay leaves no room, and the message box left behind it stops taking keys.
-    expect(chat.overlayProps).toEqual({ chatShown: false, onToggleChat: undefined });
-    expect(chat.displaced).toBe(true);
   }
-  show({ open: false });
-  expect(chat).toMatchObject({ beside: false, displaced: false });
-  show({});
-  expect(chat.beside).toBe(true);
+  act(() => root.render(<Shell computer={bot} chat={bot} />));
+  act(() => chat.overlayProps.onToggleChat?.());
+  expect(chat).toMatchObject({ beside: true, covered: false });
+  // A group has no direct chat, and a narrow window or a recording leaves no room.
+  for (const props of [{ computer: bot }, { computer: bot, chat: bot, room: false }]) {
+    act(() => root.render(<Shell {...props} />));
+    expect(chat.overlayProps).toEqual({ chatShown: false, onToggleChat: undefined });
+    expect(chat.covered).toBe(true);
+  }
+  // The computer's bot was archived, so nothing covers the group chat.
+  act(() => root.render(<Shell />));
+  expect(chat).toMatchObject({ beside: false, covered: false });
 });
 
-it("treats a panel behind the computer as closed, and leaves the computer to open one", () => {
+it("keeps the computer open when a panel opens late, while its screen or a recording has the keyboard", () => {
+  const setComputerOpen = vi.fn();
+  const setPanel = vi.fn();
   let behind!: ReturnType<typeof usePanelBehindComputer>;
   function Shell() {
     behind = usePanelBehindComputer(
-      { panel: "settings", setPanel },
+      { panel: null, setPanel },
       { computerOpen: true, setComputerOpen },
     );
     return null;
   }
   act(() => root.render(<Shell />));
-  expect(behind.topPanel).toBeNull();
-  behind.setPanel(null);
+  document.body.innerHTML = "<main data-beside-computer><textarea></textarea></main><iframe>";
+  document.querySelector("iframe")!.focus();
+  behind.setPanel("side-chat");
   expect(setComputerOpen).not.toHaveBeenCalled();
-  behind.setPanel("settings");
-  expect(setComputerOpen).toHaveBeenCalledWith(false);
-  expect(setPanel.mock.calls).toEqual([[null], ["settings"]]);
+
+  document.querySelector("textarea")!.focus();
+  behind.setPanel("side-chat");
+  expect(setComputerOpen).toHaveBeenCalledExactlyOnceWith(false);
+
+  setComputerOpen.mockClear();
+  document.querySelector("main")!.remove();
+  behind.setPanel("side-chat");
+  expect(setComputerOpen).not.toHaveBeenCalled();
+  expect(setPanel).toHaveBeenCalledTimes(3);
 });

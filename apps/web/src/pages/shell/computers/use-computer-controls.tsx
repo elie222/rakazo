@@ -322,7 +322,11 @@ export function useComputerControls({
       event.repeat ||
       event.defaultPrevented ||
       isComposingKey(event) ||
-      hasOpenDismissOverlay(document)
+      hasOpenDismissOverlay(document) ||
+      // The chat's own Escape. A field it closed is already out of the page, so its path tells.
+      event
+        .composedPath()
+        .some((node) => node instanceof HTMLElement && node.dataset.besideComputer)
     ) {
       return;
     }

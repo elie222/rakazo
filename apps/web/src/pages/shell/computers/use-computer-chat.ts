@@ -1,17 +1,21 @@
-import type { Bot, Group } from "@rakazo/contracts";
+import type { Bot } from "@rakazo/contracts";
 import { useCallback, useState } from "react";
 import type { Panel } from "../right-panel-state";
 import type { RightPanel } from "../use-right-panel";
 import type { ComputerState } from "./use-computer";
 
-/** The side panel sits behind the fullscreen computer, so opening one leaves the computer. */
+/** The side panel sits behind the fullscreen computer, so opening one from the chat leaves it. */
 export function usePanelBehindComputer(
   { panel, setPanel }: Pick<RightPanel, "panel" | "setPanel">,
   { computerOpen, setComputerOpen }: Pick<ComputerState, "computerOpen" | "setComputerOpen">,
 ) {
   const openPanel = useCallback(
     (next: Panel) => {
-      if (next) setComputerOpen(false);
+      // One that opens late must not turn typing meant for the screen into a chat message.
+      const inChat =
+        document.querySelector("[data-beside-computer]") &&
+        document.activeElement?.tagName !== "IFRAME";
+      if (next && inChat) setComputerOpen(false);
       setPanel(next);
     },
     [setComputerOpen, setPanel],
@@ -19,26 +23,19 @@ export function usePanelBehindComputer(
   return { topPanel: computerOpen ? null : panel, setPanel: openPanel };
 }
 
-/** Whether the open chat shows beside the fullscreen computer of a bot in it. */
+/** Whether the open direct chat shows beside the fullscreen computer of its bot. */
 export function useComputerChat(
-  computerOpen: boolean,
-  computerBot: Bot | undefined,
-  chat: Bot | Group | undefined,
+  openComputerBot: Bot | undefined,
+  chatBot: Bot | undefined,
   roomForBoth: boolean,
 ) {
   const [wanted, setWanted] = useState(false);
-  const hasBot =
-    chat && "members" in chat
-      ? chat.members.some((member) => member.botId === computerBot?.id)
-      : chat?.id === computerBot?.id;
-  const available = computerOpen && roomForBoth && hasBot;
-  const beside = available && wanted;
+  const available = roomForBoth && openComputerBot && openComputerBot.id === chatBot?.id;
+  const beside = Boolean(available && wanted);
   return {
     beside,
     /** Behind the computer. */
-    covered: computerOpen && !beside,
-    /** It was wanted beside the computer but lost its place, maybe with its message box focused. */
-    displaced: computerOpen && !beside && wanted,
+    covered: Boolean(openComputerBot) && !beside,
     overlayProps: {
       chatShown: beside,
       onToggleChat: available ? () => setWanted(!wanted) : undefined,

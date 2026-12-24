@@ -450,7 +450,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     rpc,
     queries,
     thread,
-    computerState,
+    commitComputer,
     transcript,
     active,
     inGroup,
@@ -483,7 +483,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   });
   const { computerBot } = computerControls;
   const chatFits = !isMobileSidebar && !recordingSkill;
-  const computerChat = useComputerChat(computerOpen, computerBot, activeGroup ?? active, chatFits);
+  const computerChat = useComputerChat(computerOpen ? computerBot : undefined, active, chatFits);
   const composerOptions = {
     rpc,
     queries,
@@ -826,7 +826,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         cartThreadId={view.shownThreadId}
         onJumpToMessage={jumpToReplyMessage}
         drawerOpen={mobileSidebarOpen}
-        covered={computerChat.displaced || (rightPanel.panelCoversChat && !computerChat.beside)}
+        covered={computerChat.covered || (rightPanel.panelCoversChat && !computerChat.beside)}
         besideComputer={computerChat.beside}
         findOpen={findOpen}
         findInputRef={findInputRef}
