@@ -794,7 +794,7 @@ describe("a stopping process's runs", () => {
         seen.push(await cachedRead(db, "k", load));
         if (seen.length === 1) await firstTurn.promise;
       },
-    } as BackgroundJobHandlers);
+    } as unknown as BackgroundJobHandlers);
 
     await withReadCache(async () => {
       expect(await cachedRead(db, "k", load)).toBe("v1");
