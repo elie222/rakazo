@@ -1342,10 +1342,15 @@ msgstr "配饰"
 #: apps/mobile/components/inbox/inbox-header.tsx
 #: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Account"
 msgstr "账户"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "{name} 的账户操作"
 
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
@@ -2409,6 +2414,11 @@ msgstr "API 令牌"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API URL"
 msgstr "API URL"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "App event"
+msgstr "应用事件"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/app-icon.tsx
@@ -3979,6 +3989,10 @@ msgstr "选择值"
 msgid "Choose a voice for calls"
 msgstr "选择通话声音"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose account"
+msgstr "选择账户"
+
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
 msgstr "选择事件"
@@ -4010,6 +4024,10 @@ msgstr "选择备份"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose bot exports"
 msgstr "选择 Bot 导出文件"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose event"
+msgstr "选择事件"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4341,6 +4359,11 @@ msgstr "本次运行的代码模式"
 msgid "Coffee"
 msgstr "咖啡"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "折叠"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -4596,7 +4619,9 @@ msgstr "连接"
 
 #. placeholder {0}: data.calendarLabel
 #. placeholder {0}: list.data.calendarLabel
+#. placeholder {0}: provider.name
 #: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connect {0}"
 msgstr "连接 {0}"
@@ -4650,6 +4675,10 @@ msgstr "请先连接语音提供商。"
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Connect a voice provider that transcribes, or turn off automatic language detection in Voice settings."
 msgstr "请连接支持转写的语音提供商，或在语音设置中关闭自动语言检测。"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Connect an account and choose an app event before saving."
+msgstr "保存前请先连接账户并选择应用事件。"
 
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
@@ -8176,6 +8205,10 @@ msgstr "复制"
 msgid "e.g. Work"
 msgstr "例如：工作"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each app event can only be added once."
+msgstr "每个应用事件只能添加一次。"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Each member gets their own chat and computer."
@@ -8572,6 +8605,7 @@ msgstr "出错"
 msgid "Escape"
 msgstr "Esc"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event"
 msgstr "事件"
@@ -8587,6 +8621,10 @@ msgstr "事件参数必须是 JSON"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event filters (JSON)"
 msgstr "事件筛选器（JSON）"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Event name"
+msgstr "事件名称"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -8708,10 +8746,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "已排除"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "展开"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -11460,6 +11500,7 @@ msgstr "更多提供商"
 msgid "Morning briefing"
 msgstr "晨间简报"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11491,6 +11532,7 @@ msgstr "移至收件箱"
 msgid "Move to inbox (e)"
 msgstr "移至收件箱 (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11919,6 +11961,10 @@ msgstr "无人接听"
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "无需 API 密钥，已含 AI 用量。"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "No app accounts connected yet."
+msgstr "尚未连接任何应用账户。"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -14481,6 +14527,10 @@ msgstr "移除访问权限？"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Remove an item before checking out."
 msgstr "结账前，请先移除一件商品。"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Remove app event"
+msgstr "移除应用事件"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -18006,6 +18056,11 @@ msgstr "此模型无法读取图片。请选择支持图片的模型。"
 #: packages/i18n/src/user-error.ts
 msgid "This model cannot read images. Choose a model that supports images."
 msgstr "此模型无法读取图片。请选择支持图片的模型。"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "此模型暂时不可用。请在 {time} 之后重试。"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

@@ -1,7 +1,12 @@
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { enabledMcpServerIn, usableMcpServerIn } from "@rakazo/db";
+import {
+  enabledMcpServerIn,
+  hasReadCache,
+  loadUsableBotMcpServers,
+  usableMcpServerIn,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
   CloudAgentActor,
@@ -40,26 +45,45 @@ export class T3CodeConnections implements UserCloudAgents {
     botIds,
     ...actor
   }: CloudAgentActor & { botIds?: string[] }): Promise<CloudAgentConnection[]> {
-    const servers = await this.prisma.mcpServer.findMany({
-      where: {
-        secretId: { not: null },
-        AND: [
-          await this.usable(actor),
-          // The same per-agent access the server's own tools follow.
-          ...(botIds
-            ? [
-                {
-                  OR: [
-                    { allBots: true },
-                    { assignments: { some: { botId: { in: botIds }, spaceId: actor.spaceId } } },
-                  ],
-                },
-              ]
-            : []),
-        ],
-      },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    });
+    const servers =
+      botIds?.length === 1 && hasReadCache() && typeof this.prisma.$connect === "function"
+        ? (
+            await loadUsableBotMcpServers(this.prisma, {
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+              botId: botIds[0]!,
+            })
+          ).servers
+            .filter((server) => server.secretId != null && server.endpoint != null)
+            .sort(
+              (left, right) =>
+                left.createdAt.getTime() - right.createdAt.getTime() ||
+                left.id.localeCompare(right.id),
+            )
+        : await this.prisma.mcpServer.findMany({
+            where: {
+              secretId: { not: null },
+              AND: [
+                await this.usable(actor),
+                // The same per-agent access the server's own tools follow.
+                ...(botIds
+                  ? [
+                      {
+                        OR: [
+                          { allBots: true },
+                          {
+                            assignments: {
+                              some: { botId: { in: botIds }, spaceId: actor.spaceId },
+                            },
+                          },
+                        ],
+                      },
+                    ]
+                  : []),
+              ],
+            },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          });
     // Each check reads a stored login, so the servers are read together, not one after another.
     const found = await Promise.all(
       servers.map(async (server) => {

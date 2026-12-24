@@ -333,13 +333,6 @@ export function createInboxStyles() {
       ...typeScale.caption,
       fontVariant: ["tabular-nums"],
     },
-    sectionHeading: {
-      color: native.secondaryLabel,
-      ...typeScale.secondary,
-      paddingHorizontal: 16,
-      paddingTop: 12,
-      paddingBottom: 4,
-    },
     activitySection: {
       marginBottom: 4,
       paddingBottom: 4,

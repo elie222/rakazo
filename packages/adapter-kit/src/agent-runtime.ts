@@ -223,8 +223,19 @@ export interface AgentRunRequest {
    */
   promptSpeaker?: string;
   instructions: string;
+  /**
+   * Character length of the leading shared-platform prefix of `instructions`, before per-bot,
+   * per-space and per-chat blocks. Providers with explicit cache breakpoints can mark this
+   * boundary so the shared prefix stays warm across users.
+   */
+  staticInstructionsLength?: number;
   /** Fingerprints of dynamic instructions for cache diagnostics. Never sent to the model. */
   instructionDigests?: Record<string, string>;
+  /**
+   * Request 1-hour Anthropic prompt-cache retention when the model supports it and the
+   * connection has not set an explicit retention mode (for routines whose next run is 6–55m away).
+   */
+  preferLongAnthropicCache?: boolean;
   history: Array<{
     id?: string;
     createdAt?: string;

@@ -11,6 +11,7 @@ import type {
   RoutineWatch,
 } from "@rakazo/contracts";
 import {
+  AppTriggerRoutineSubscriptionSchema,
   filtersForActiveTriggers,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_FIELD_VALUES_MAX,
@@ -75,6 +76,7 @@ export function captureRoutineCreated(
 export const EMAIL_NOT_RECEIVED = "This server doesn't receive email.";
 
 type SpaceEventSub = Extract<RoutineSubscription, { kind: "event" }>;
+type AppEventSub = Extract<RoutineSubscription, { kind: "app" }>;
 
 /** The events besides its timing that start a routine, as the routine row stores them. */
 export type RoutineEvents = {
@@ -86,6 +88,8 @@ export type RoutineEvents = {
   eventFilters: RoutineEventFilters;
   /** Canonical Space event subscriptions (`kind: "event"`). */
   eventSubscriptions?: SpaceEventSub[];
+  /** Canonical external app push trigger subscriptions (`kind: "app"`). */
+  appSubscriptions?: AppEventSub[];
 };
 
 export const NO_ROUTINE_EVENTS: RoutineEvents = {
@@ -98,7 +102,7 @@ export const NO_ROUTINE_EVENTS: RoutineEvents = {
 
 type StoredRoutineEvents = Omit<
   RoutineEvents,
-  "emailSenders" | "eventFilters" | "eventSubscriptions"
+  "emailSenders" | "eventFilters" | "eventSubscriptions" | "appSubscriptions"
 > & {
   id: string;
   emailSenders: string | null;
@@ -131,9 +135,24 @@ function storedSpaceEvents(subscriptions: unknown): SpaceEventSub[] {
   return parsed.success ? parsed.data.filter((sub) => sub.kind === "event") : [];
 }
 
+function storedAppEvents(subscriptions: unknown): AppEventSub[] {
+  if (!subscriptions) return [];
+  const parsed = RoutineSubscriptionsSchema.safeParse(subscriptions);
+  return parsed.success ? parsed.data.filter((sub) => sub.kind === "app") : [];
+}
+
+function storedNonLegacySubscriptions(subscriptions: unknown) {
+  if (!subscriptions) return [];
+  const parsed = RoutineSubscriptionsSchema.safeParse(subscriptions);
+  return parsed.success
+    ? parsed.data.filter((sub) => sub.kind === "event" || sub.kind === "app")
+    : [];
+}
+
 export function hasRoutineEvents(
   events: Omit<StoredRoutineEvents, "id" | "eventFilters"> & {
     eventSubscriptions?: SpaceEventSub[];
+    appSubscriptions?: AppEventSub[];
   },
 ): boolean {
   return Boolean(
@@ -142,7 +161,8 @@ export function hasRoutineEvents(
       events.messageProvider ||
       events.emailSenders ||
       (events.eventSubscriptions && events.eventSubscriptions.length > 0) ||
-      storedSpaceEvents(events.subscriptions).length > 0,
+      (events.appSubscriptions && events.appSubscriptions.length > 0) ||
+      storedNonLegacySubscriptions(events.subscriptions).length > 0,
   );
 }
 
@@ -156,6 +176,7 @@ export function routineSubscriptionWriteData(events: RoutineEvents) {
     subscriptions: [
       ...subscriptionsFromLegacyRoutine(events),
       ...(events.eventSubscriptions ?? []),
+      ...(events.appSubscriptions ?? []),
     ],
     webhookEnabled: events.webhookEnabled,
     githubEnabled: events.githubEnabled,
@@ -187,6 +208,7 @@ export function storedRoutineEvents(row: StoredRoutineEvents): RoutineEvents {
       "reject",
     ),
     eventSubscriptions: storedSpaceEvents(row.subscriptions),
+    appSubscriptions: storedAppEvents(row.subscriptions),
   };
 }
 
@@ -305,9 +327,25 @@ function formatSpaceEventView(events: SpaceEventSub[]) {
   return formatted.length === 1 ? formatted[0] : formatted;
 }
 
+function formatAppEventView(apps: AppEventSub[]) {
+  const formatted = apps.map((sub) => ({
+    provider: sub.provider,
+    app: sub.app,
+    event: sub.event,
+    accountId: sub.accountId,
+    ...(sub.contains ? { contains: sub.contains } : {}),
+    ...(sub.where ? { where: sub.where } : {}),
+  }));
+  return formatted.length === 1 ? formatted[0] : formatted;
+}
+
 /** A routine's events as a bot reads and writes them (`on`); absent ones are left out. */
 export function routineEventsView(
-  row: Omit<StoredRoutineEvents, "id"> & { id?: string; eventSubscriptions?: SpaceEventSub[] },
+  row: Omit<StoredRoutineEvents, "id"> & {
+    id?: string;
+    eventSubscriptions?: SpaceEventSub[];
+    appSubscriptions?: AppEventSub[];
+  },
   filters = readJsonColumn(
     RoutineEventFiltersSchema,
     row.eventFilters,
@@ -317,6 +355,7 @@ export function routineEventsView(
 ) {
   const email = RoutineEmailSendersSchema.safeParse(row.emailSenders).data;
   const eventSubscriptions = row.eventSubscriptions ?? storedSpaceEvents(row.subscriptions);
+  const appSubscriptions = row.appSubscriptions ?? storedAppEvents(row.subscriptions);
   return {
     ...(row.webhookEnabled ? { webhook: withFilter(true, undefined, filters.webhook) } : {}),
     ...(row.githubEnabled ? { git: withFilter(true, undefined, filters.git) } : {}),
@@ -325,6 +364,7 @@ export function routineEventsView(
       : {}),
     ...(email ? { email: withFilter(email, "senders", filters.email) } : {}),
     ...(eventSubscriptions.length ? { event: formatSpaceEventView(eventSubscriptions) } : {}),
+    ...(appSubscriptions.length ? { app: formatAppEventView(appSubscriptions) } : {}),
   };
 }
 
@@ -395,6 +435,7 @@ type ToolEvents = {
   email: RoutineEmailSenders | null;
   filters: RoutineEventFilters;
   spaceEvents?: SpaceEventSub[];
+  appEvents?: AppEventSub[];
 };
 
 const CONTAINS_ERROR = `contains is up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases, each at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters.`;
@@ -515,10 +556,10 @@ export function toolEventsFromArg(
   }
   const given = raw as Record<string, unknown>;
   const unknown = Object.keys(given).filter(
-    (key) => !["webhook", "git", "chat", "email", "event"].includes(key),
+    (key) => !["webhook", "git", "chat", "email", "event", "app"].includes(key),
   );
   if (unknown.length)
-    return { error: `on takes webhook, git, chat, email or event, not ${unknown[0]}.` };
+    return { error: `on takes webhook, git, chat, email, event or app, not ${unknown[0]}.` };
   const filters: RoutineEventFilters = {};
   const fields: Record<string, unknown> = {};
   for (const [name, key] of [
@@ -561,6 +602,46 @@ export function toolEventsFromArg(
       spaceEvents.push({ kind: "event", topic: parsedTopic.data, ...filter });
     }
   }
+  const appEvents: AppEventSub[] = [];
+  if (given.app !== undefined && given.app !== null && given.app !== "") {
+    const items = Array.isArray(given.app) ? given.app : [given.app];
+    const seenApps = new Set<string>();
+    for (const item of items) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        return {
+          error: 'on.app must be {"provider":"...","app":"...","event":"...","accountId":"..."}.',
+        };
+      }
+      const obj = item as Record<string, unknown>;
+      const badKey = Object.keys(obj).find(
+        (k) => !["provider", "app", "event", "accountId", "contains", "where"].includes(k),
+      );
+      if (badKey) {
+        return {
+          error: `on.app takes provider, app, event, accountId, contains or where, not ${badKey}.`,
+        };
+      }
+      const cond = toolCondition(obj, "webhook", "on.app");
+      if ("error" in cond) return cond;
+      const parsedApp = AppTriggerRoutineSubscriptionSchema.safeParse({
+        kind: "app",
+        provider: obj.provider,
+        app: obj.app,
+        event: obj.event,
+        accountId: obj.accountId,
+        ...cond.filter,
+      });
+      if (!parsedApp.success) {
+        return {
+          error: parsedApp.error.issues[0]?.message ?? "Invalid app trigger subscription.",
+        };
+      }
+      const dedupeKey = `${parsedApp.data.provider}:${parsedApp.data.app}:${parsedApp.data.event}:${parsedApp.data.accountId}`;
+      if (seenApps.has(dedupeKey)) continue;
+      seenApps.add(dedupeKey);
+      appEvents.push(parsedApp.data);
+    }
+  }
   const flag = (key: "webhook" | "git") => {
     const field = fields[key];
     if (field === undefined || field === null || field === "") return false;
@@ -591,7 +672,15 @@ export function toolEventsFromArg(
   for (const name of ["webhook", "git", "chat", "email"] as const) {
     if (!on[name]) delete filters[name];
   }
-  return { ok: true, on: { ...on, filters, ...(spaceEvents.length ? { spaceEvents } : {}) } };
+  return {
+    ok: true,
+    on: {
+      ...on,
+      filters,
+      ...(spaceEvents.length ? { spaceEvents } : {}),
+      ...(appEvents.length ? { appEvents } : {}),
+    },
+  };
 }
 
 /** A chat app's name is a word or two; anything longer is not one. */
@@ -609,13 +698,14 @@ export function canonicalToolEvents(
   if (value === undefined || value === null || value === "") return { ok: true, on: undefined };
   const parsed = toolEventsFromArg(value);
   if ("error" in parsed) return parsed;
-  const { webhook, git, chat, email, filters, spaceEvents = [] } = parsed.on;
+  const { webhook, git, chat, email, filters, spaceEvents = [], appEvents = [] } = parsed.on;
   const on = {
     ...(webhook ? { webhook: withFilter(true, undefined, filters.webhook) } : {}),
     ...(git ? { git: withFilter(true, undefined, filters.git) } : {}),
     ...(chat ? { chat: withFilter(chat, "app", filters.chat) } : {}),
     ...(email ? { email: withFilter(email, "senders", filters.email) } : {}),
     ...(spaceEvents.length ? { event: formatSpaceEventView(spaceEvents) } : {}),
+    ...(appEvents.length ? { app: formatAppEventView(appEvents) } : {}),
   };
   return { ok: true, on };
 }
@@ -625,8 +715,8 @@ export function asksRoutineEvents(value: unknown): boolean {
   if (value === undefined || value === null || value === "") return false;
   const parsed = toolEventsFromArg(value);
   if ("error" in parsed) return false;
-  const { webhook, git, chat, email, spaceEvents = [] } = parsed.on;
-  return Boolean(webhook || git || chat || email || spaceEvents.length > 0);
+  const { webhook, git, chat, email, spaceEvents = [], appEvents = [] } = parsed.on;
+  return Boolean(webhook || git || chat || email || spaceEvents.length > 0 || appEvents.length > 0);
 }
 
 /**
@@ -637,12 +727,17 @@ export function asksRoutineEvents(value: unknown): boolean {
  * mail and the bot an address, as the routine editor requires.
  */
 export async function resolveRoutineEvents(
-  deps: { prisma: PrismaClient; inboundEmailDomain?: string | undefined },
-  bot: { id: string; userId: string },
+  deps: {
+    prisma: PrismaClient;
+    inboundEmailDomain?: string | undefined;
+    appTriggers?: { getProvider(id: string): unknown };
+  },
+  bot: { id: string; userId: string; spaceId?: string },
   userId: string,
   on: ToolEvents,
 ): Promise<{ ok: true; events: RoutineEvents } | { error: string }> {
   const spaceEvents = on.spaceEvents ?? [];
+  const appEvents = on.appEvents ?? [];
   const events: RoutineEvents = {
     webhookEnabled: on.webhook,
     githubEnabled: on.git,
@@ -650,8 +745,16 @@ export async function resolveRoutineEvents(
     emailSenders: on.email,
     eventFilters: on.filters,
     ...(spaceEvents.length ? { eventSubscriptions: spaceEvents } : {}),
+    ...(appEvents.length ? { appSubscriptions: appEvents } : {}),
   };
-  if (!on.webhook && !on.git && !on.chat && !on.email && spaceEvents.length === 0) {
+  if (
+    !on.webhook &&
+    !on.git &&
+    !on.chat &&
+    !on.email &&
+    spaceEvents.length === 0 &&
+    appEvents.length === 0
+  ) {
     return { ok: true, events };
   }
   if (bot.userId !== userId) {
@@ -677,9 +780,37 @@ export async function resolveRoutineEvents(
     const error = await emailTriggerError(deps.prisma, deps.inboundEmailDomain, bot.id);
     if (error) return { error };
   }
+  if (appEvents.length > 0) {
+    for (const sub of appEvents) {
+      if (deps.appTriggers && !deps.appTriggers.getProvider(sub.provider)) {
+        return {
+          error: `App trigger provider "${sub.provider}" is not configured on this server.`,
+        };
+      }
+    }
+    if (typeof deps.prisma.externalTriggerAccount?.findMany === "function") {
+      const accountIds = [...new Set(appEvents.map((sub) => sub.accountId))];
+      const accounts = await deps.prisma.externalTriggerAccount.findMany({
+        where: {
+          ...(bot.spaceId ? { spaceId: bot.spaceId } : {}),
+          userId,
+          id: { in: accountIds },
+        },
+        select: { id: true, provider: true, app: true },
+      });
+      const byId = new Map(accounts.map((a) => [a.id, a]));
+      for (const sub of appEvents) {
+        const account = byId.get(sub.accountId);
+        if (!account || account.provider !== sub.provider || account.app !== sub.app) {
+          return { error: "Connected trigger account not found for this app." };
+        }
+      }
+    }
+  }
   const combined = RoutineSubscriptionsSchema.safeParse([
     ...subscriptionsFromLegacyRoutine(events),
     ...spaceEvents,
+    ...appEvents,
   ]);
   if (!combined.success) {
     return {

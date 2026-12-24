@@ -4,7 +4,7 @@ import { isRecord } from "@rakazo/core";
 import { promptCacheDeclaredOff } from "../models/pi-local-provider-id.js";
 import { cacheGateway } from "./pi-cache-observation.js";
 
-function usesAnthropicMarkers(model: Pick<Model<Api>, "api" | "compat">) {
+export function usesAnthropicMarkers(model: Pick<Model<Api>, "api" | "compat">) {
   const compat = model.compat;
   return (
     model.api === "anthropic-messages" ||
@@ -50,6 +50,22 @@ export function observedCacheWindowMs(model: Model<Api>) {
       return 10 * 60_000;
   }
   return 300_000;
+}
+
+/** Select 1h Anthropic retention for eligible routines without overriding explicit connection settings. */
+export function effectivePiCacheRetention(
+  model: Pick<Model<Api>, "api" | "compat">,
+  requested: SimpleStreamOptions["cacheRetention"],
+  preferLongAnthropicCache?: boolean,
+): SimpleStreamOptions["cacheRetention"] {
+  if (requested !== undefined) return requested;
+  if (!preferLongAnthropicCache || !usesAnthropicMarkers(model)) return undefined;
+  const compat = model.compat;
+  const longRetention =
+    compat && "supportsLongCacheRetention" in compat
+      ? compat.supportsLongCacheRetention
+      : undefined;
+  return longRetention === false ? undefined : "long";
 }
 
 /** Validate the installed adapter's protocol seam, never infer capabilities from a model name.
@@ -125,16 +141,76 @@ export function markBeforePrompt(body: unknown) {
     prompt.content.some((b: unknown) => isRecord(b) && b.type === "tool_result")
   )
     return body;
-  const count = (parts: unknown) =>
-    Array.isArray(parts) ? parts.filter((b) => b?.cache_control).length : 0;
-  const used =
-    count(body.tools) +
-    count(body.system) +
-    body.messages.reduce((n, m) => n + count(m.content), 0);
+  const used = countAnthropicMarkers(body);
   if (used >= 4) return body;
   const marked = {
     ...reply,
     content: [...reply.content.slice(0, -1), { ...last, cache_control: marker }],
   };
   return { ...body, messages: body.messages.with(index - 1, marked) };
+}
+
+function countBlockMarkers(parts: unknown): number {
+  return Array.isArray(parts) ? parts.filter((b) => isRecord(b) && b.cache_control).length : 0;
+}
+
+function countAnthropicMarkers(body: Record<string, unknown>): number {
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  return (
+    countBlockMarkers(body.tools) +
+    countBlockMarkers(body.system) +
+    messages.reduce<number>((n, m) => n + (isRecord(m) ? countBlockMarkers(m.content) : 0), 0)
+  );
+}
+
+function splitMarkedSystemBlocks(
+  blocks: unknown[],
+  staticLength: number,
+  spareMarker: boolean,
+): unknown[] | undefined {
+  const index = blocks.findLastIndex(
+    (b) =>
+      isRecord(b) &&
+      b.type === "text" &&
+      typeof b.text === "string" &&
+      b.text.length > staticLength &&
+      isRecord(b.cache_control) &&
+      b.cache_control.type === "ephemeral",
+  );
+  if (index < 0) return undefined;
+  const block = blocks[index] as { type: "text"; text: string; cache_control: unknown };
+  const staticBlock = {
+    type: "text",
+    text: block.text.slice(0, staticLength),
+    cache_control: block.cache_control,
+  };
+  const scopedBlock = {
+    type: "text",
+    text: block.text.slice(staticLength),
+    ...(spareMarker ? { cache_control: block.cache_control } : {}),
+  };
+  return [...blocks.slice(0, index), staticBlock, scopedBlock, ...blocks.slice(index + 1)];
+}
+
+/**
+ * Split the marked system prompt at the shared/per-bot boundary so Anthropic explicit-breakpoint
+ * caches reuse the shared platform prefix across users and bots. Keeps total breakpoints <= 4:
+ * the shared prefix always gets a marker, and the per-bot tail keeps a marker only when a spare
+ * breakpoint remains (for example on a cold first turn where markBeforePrompt did not fire).
+ */
+export function markStaticSystemPrefix(body: unknown, staticLength: number | undefined): unknown {
+  if (!staticLength || staticLength <= 0 || !isRecord(body) || body.cache_control) return body;
+  const spareMarker = countAnthropicMarkers(body) < 4;
+  if (Array.isArray(body.system)) {
+    const system = splitMarkedSystemBlocks(body.system, staticLength, spareMarker);
+    return system ? { ...body, system } : body;
+  }
+  if (Array.isArray(body.messages)) {
+    const first = body.messages[0];
+    if (isRecord(first) && first.role === "system" && Array.isArray(first.content)) {
+      const content = splitMarkedSystemBlocks(first.content, staticLength, spareMarker);
+      if (content) return { ...body, messages: body.messages.with(0, { ...first, content }) };
+    }
+  }
+  return body;
 }

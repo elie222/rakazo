@@ -109,7 +109,9 @@ different rules, open its settings and choose **Customize** next to **Approvals*
 
 Owners and admins can turn off **Allow Never ask mode** or **Allow permanent approvals** in
 **Settings → Organization → Policies**. In that organization's spaces, a saved Never ask mode
-then acts as Ask, or saved Always allow rules stop applying, respectively. Turn off both to
-prevent either shortcut. Auto review, Ask and Block rules still apply. Personal settings stay
-intact for other organizations. Changes apply to subsequent tool checks, including in routines,
-and do not interrupt actions already underway.
+then acts as Ask, or saved Always allow rules stop applying, respectively. Without permanent
+approvals, bots in Ask or Auto chats also ask before every command or screen action on a person's
+own computer, even one allowed earlier for the space. Turn off both to prevent either shortcut.
+Auto review, Ask and Block rules still apply. Personal settings stay intact for other
+organizations. Changes apply to subsequent tool checks, including in routines, and do not
+interrupt actions already underway.
