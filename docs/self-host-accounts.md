@@ -168,6 +168,11 @@ password recovery uses that address.
 Public signups remain closed. The first account has its own workspace and is a
 [server admin](#server-admin-setup), so it can open **Admin** without running the admin CLI. Anyone
 who can run the command above already has that access.
+If the server has no [deployment model](./self-host-models.md#deployment-model), onboarding then asks
+you to connect a model, which only your account uses. To give everyone a model, open
+`/admin/defaults` at the server's address first and
+[set the default](./self-host-models.md#default-for-everyone). When you return to the app, onboarding
+continues.
 Open setup in a browser, then use the same account to sign in on desktop or mobile.
 
 ## Installations without email
