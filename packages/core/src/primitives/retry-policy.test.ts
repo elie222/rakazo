@@ -42,6 +42,7 @@ describe("retry policy", () => {
     expect(parseRetryAfter("Thu, 22 Oct 2026 10:00:05 GMT", now)).toBe(5_000);
     expect(parseRetryAfter("Thu, 22 Oct 2026 09:00:00 GMT", now)).toBe(0);
     expect(parseRetryAfter("999999", now)).toBe(MAX_RETRY_AFTER_MS);
+    expect(parseRetryAfter("32.5", now)).toBeUndefined();
     expect(parseRetryAfter("soon", now)).toBeUndefined();
     expect(parseRetryAfter(null, now)).toBeUndefined();
   });

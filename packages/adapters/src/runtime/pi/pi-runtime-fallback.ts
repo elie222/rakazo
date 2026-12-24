@@ -637,9 +637,13 @@ export function fallbackAwareModelStream(
                 isModelCredentialRejected(event.error))
             ) {
               const reason = terminalEvent.error.errorMessage ?? "Model request failed.";
+              // A new rate window supersedes the one we already waited out.
+              const reset = status === 429 ? providerRateLimitResetAt(reason) : undefined;
               if (
                 runsRequestModel &&
-                (requiresDifferentModel || state.primaryFailure === undefined)
+                (requiresDifferentModel ||
+                  reset !== undefined ||
+                  state.primaryFailure === undefined)
               )
                 state.primaryFailure = sanitizeProviderError(target.config.provider, reason);
               const switched = await switchToNext(target);
@@ -667,7 +671,6 @@ export function fallbackAwareModelStream(
                 }
                 // A rate window can outlast this call even when it resets within the hour.
                 const now = Date.now();
-                const reset = status === 429 ? providerRateLimitResetAt(reason, now) : undefined;
                 const delay = Math.max(backoff ?? 0, (reset ?? now) - now);
                 if (backoff !== undefined && now - startedAt + delay < timeoutMs) {
                   retries += 1;
@@ -688,7 +691,7 @@ export function fallbackAwareModelStream(
                     break;
                   }
                 }
-                terminalEvent = firstRetryableError;
+                if (reset === undefined) terminalEvent = firstRetryableError;
               }
             }
             const cutText = lastPartial ? assistantText(lastPartial) : "";
