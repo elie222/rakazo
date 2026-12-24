@@ -71,7 +71,7 @@ import type { McpSecretMaterial } from "./mcp-material.js";
 import { legacyMcpArgs } from "./mcp-material.js";
 
 /** Who is looking: their Space, the organization they manage there, and this deployment's OAuth callback URL. */
-export type McpViewer = {
+type McpViewer = {
   spaceId: string;
   managedOrganizationId: string | null;
   oauthRedirectUri: string;

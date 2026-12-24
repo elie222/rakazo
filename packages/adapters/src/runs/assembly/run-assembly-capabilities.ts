@@ -231,13 +231,25 @@ export async function startTurnModel(
   runSecrets.push(...resolved.redact);
   // A pin stays as it was created. Unpinned runs still record the model they
   // used; modelPinned is what keeps that record from becoming the next choice.
-  if (!run.modelPinned) {
-    await deps.prisma.run.updateMany({
-      where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-      data: { modelProvider: runModelProvider, modelId: runModelId },
-    });
-  }
-  return { scripted, backups, runModelProvider, runModelId, credential, thinkingLevel, resolved };
+  // Start the write now and await it before opening the model stream so it overlaps later reads.
+  const recordModelWrite: Promise<void> = !run.modelPinned
+    ? deps.prisma.run
+        .updateMany({
+          where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
+          data: { modelProvider: runModelProvider, modelId: runModelId },
+        })
+        .then(() => undefined)
+    : Promise.resolve();
+  return {
+    scripted,
+    backups,
+    runModelProvider,
+    runModelId,
+    credential,
+    thinkingLevel,
+    resolved,
+    recordModelWrite,
+  };
 }
 
 export type StartedTurnModel = NonNullable<Awaited<ReturnType<typeof startTurnModel>>>;
@@ -454,6 +466,55 @@ export async function prepareRunComputer(
 
 export type PreparedRunComputer = Awaited<ReturnType<typeof prepareRunComputer>>;
 
+type PreloadedRunMetadata = {
+  hasMessagingIdentity: boolean;
+  emailName: { name: string } | null;
+  teammates: Array<{ id: string; name: string; description: string }>;
+  otherGroups: Array<{ id: string }>;
+};
+
+export async function preloadRunMetadata(
+  hold: RunHold,
+  records: RunRecords,
+): Promise<PreloadedRunMetadata> {
+  const { deps, run } = hold;
+  const { bot, conversationThread, privateMemberUserId } = records;
+  const [hasMessagingIdentity, emailName, teammates, otherGroups] = await Promise.all([
+    deps.messaging?.hasIdentity(bot, privateMemberUserId) ?? false,
+    deps.inboundEmailDomain
+      ? deps.prisma.botEmailAddress.findUnique({
+          where: { botId: bot.id },
+          select: { name: true },
+        })
+      : null,
+    conversationThread.groupId
+      ? []
+      : deps.prisma.bot.findMany({
+          where: {
+            spaceId: run.spaceId,
+            archivedAt: null,
+            id: { not: bot.id },
+            thread: { isNot: null },
+          },
+          select: { id: true, name: true, description: true },
+          orderBy: { createdAt: "asc" },
+          take: BOT_DIRECTORY_LIMIT,
+        }),
+    deps.prisma.chatGroup.findMany({
+      where: {
+        spaceId: run.spaceId,
+        archivedAt: null,
+        thread: { isNot: null },
+        members: { some: { botId: bot.id } },
+        ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
+      },
+      select: { id: true },
+      take: 1,
+    }),
+  ]);
+  return { hasMessagingIdentity, emailName, teammates, otherGroups };
+}
+
 export async function resolveRunCapabilities(
   services: RunExecutorServices,
   hold: RunHold,
@@ -464,6 +525,7 @@ export async function resolveRunCapabilities(
     thread: ThreadHistory;
     model: StartedTurnModel;
     computer: PreparedRunComputer;
+    preloaded?: PreloadedRunMetadata;
   },
 ) {
   const { browser } = services;
@@ -485,7 +547,9 @@ export async function resolveRunCapabilities(
           Boolean(people),
         )
       : undefined,
-    deps.messaging?.hasIdentity(bot, parts.records.privateMemberUserId) ?? false,
+    parts.preloaded
+      ? parts.preloaded.hasMessagingIdentity
+      : (deps.messaging?.hasIdentity(bot, parts.records.privateMemberUserId) ?? false),
     deps.paymentWallet
       ? paymentWalletConnected(
           {
@@ -497,12 +561,14 @@ export async function resolveRunCapabilities(
           run.userId,
         )
       : false,
-    deps.inboundEmailDomain
-      ? deps.prisma.botEmailAddress.findUnique({
-          where: { botId: bot.id },
-          select: { name: true },
-        })
-      : null,
+    parts.preloaded
+      ? parts.preloaded.emailName
+      : deps.inboundEmailDomain
+        ? deps.prisma.botEmailAddress.findUnique({
+            where: { botId: bot.id },
+            select: { name: true },
+          })
+        : null,
   ]);
   // Only a turn in the app can carry a request to connect one.
   const chatApps =
@@ -648,6 +714,7 @@ export async function selectRunTools(
     capabilities: RunCapabilities;
     meetingTranscriptsAvailable?: boolean;
     media: RunMediaSources;
+    preloaded?: PreloadedRunMetadata;
   },
 ) {
   const { contextStrategy, paidServices, credentialProxy } = services;
@@ -708,31 +775,35 @@ export async function selectRunTools(
     createBotsAllowed,
   ] = await Promise.all([
     // Groups use their own roster.
-    conversationThread.groupId
-      ? []
-      : deps.prisma.bot.findMany({
+    parts.preloaded
+      ? parts.preloaded.teammates
+      : conversationThread.groupId
+        ? []
+        : deps.prisma.bot.findMany({
+            where: {
+              spaceId: run.spaceId,
+              archivedAt: null,
+              id: { not: bot.id },
+              thread: { isNot: null },
+            },
+            select: { id: true, name: true, description: true },
+            orderBy: { createdAt: "asc" },
+            take: BOT_DIRECTORY_LIMIT,
+          }),
+    // Another group the bot belongs to, which message_group can post into.
+    parts.preloaded
+      ? parts.preloaded.otherGroups
+      : deps.prisma.chatGroup.findMany({
           where: {
             spaceId: run.spaceId,
             archivedAt: null,
-            id: { not: bot.id },
             thread: { isNot: null },
+            members: { some: { botId: bot.id } },
+            ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
           },
-          select: { id: true, name: true, description: true },
-          orderBy: { createdAt: "asc" },
-          take: BOT_DIRECTORY_LIMIT,
+          select: { id: true },
+          take: 1,
         }),
-    // Another group the bot belongs to, which message_group can post into.
-    deps.prisma.chatGroup.findMany({
-      where: {
-        spaceId: run.spaceId,
-        archivedAt: null,
-        thread: { isNot: null },
-        members: { some: { botId: bot.id } },
-        ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
-      },
-      select: { id: true },
-      take: 1,
-    }),
     computerAvailable
       ? devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
       : undefined,

@@ -84,11 +84,11 @@ describe("userComputerGate", () => {
     ).resolves.toBe("ask");
   });
 
-  it("judges routine computer calls in Auto mode when a reviewer is configured, and allows them in Never ask", async () => {
+  it("judges routine computer calls in Auto mode when a reviewer is configured, asks in Ask or unconfigured Auto even with prior chat approval, and allows in Never ask", async () => {
     const ctx = {
       deps: {
         userDevices: { pairedSince: async () => new Date(0) },
-        prisma: { externalEffect: { findFirst: async () => null } },
+        prisma: { externalEffect: { findFirst: async () => ({ id: "prior-chat-approval" }) } },
       },
       run: { spaceId: "space-1", userId: "user-1", trigger: "routine" },
     } as unknown as RunContext;
@@ -96,11 +96,14 @@ describe("userComputerGate", () => {
       userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "auto", true),
     ).resolves.toBe("judge");
     await expect(
-      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "never", true),
-    ).resolves.toBe("allow");
+      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "auto", false),
+    ).resolves.toBe("ask");
     await expect(
       userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "ask", true),
     ).resolves.toBe("ask");
+    await expect(
+      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "never", true),
+    ).resolves.toBe("allow");
   });
 });
 
