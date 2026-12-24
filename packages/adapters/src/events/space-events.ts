@@ -21,6 +21,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
+import { currentBotMessageHop } from "../messaging/bot-messages.js";
 import { inboundRoutineModelPin } from "../models/model-selection.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -62,7 +63,7 @@ export async function emitSpaceEvent(
     botId: string;
     botName: string;
     userId: string;
-    hop?: number;
+    sourceMessageId?: string | null;
   },
   input: {
     topic: unknown;
@@ -71,7 +72,8 @@ export async function emitSpaceEvent(
     secrets: readonly string[];
   },
 ): Promise<EmitSpaceEventResult> {
-  const nextHop = nextBotMessageHop(sender.hop);
+  const currentHop = await currentBotMessageHop(deps.prisma, sender.sourceMessageId);
+  const nextHop = nextBotMessageHop(currentHop);
   if (botMessageHopExhausted(nextHop)) {
     return { ok: false, error: "Event chain limit reached; nothing was emitted." };
   }

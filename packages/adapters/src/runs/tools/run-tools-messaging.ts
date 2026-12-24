@@ -442,7 +442,7 @@ export const messagingTools: ToolHandlers = {
         botId: bot.id,
         botName: bot.name,
         userId: run.userId,
-        hop: ctx.source.hop,
+        sourceMessageId: run.sourceMessageId,
       },
       {
         topic: call.args.topic,

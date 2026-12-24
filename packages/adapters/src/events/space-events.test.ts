@@ -2,12 +2,17 @@ import { BOT_MESSAGE_MAX_HOPS, messageDeliveryHop } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { emitSpaceEvent, formatSpaceEventPrompt } from "./space-events.js";
 
-function fakeDeps(routines: Array<Record<string, unknown>> = []) {
+function fakeDeps(routines: Array<Record<string, unknown>> = [], sourceHop?: number) {
   const jobs = { enqueue: vi.fn(async () => undefined) };
   const prisma = {
     space: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
     routine: { findMany: vi.fn(async () => routines) },
-    message: { findFirst: vi.fn(async () => null) },
+    message: {
+      findFirst: vi.fn(async () => null),
+      findUnique: vi.fn(async () =>
+        sourceHop !== undefined ? { blocks: [{ kind: "delivery", hop: sourceHop }] } : null,
+      ),
+    },
     thread: { findFirst: vi.fn(async () => null) },
   };
   return { prisma, jobs, events: {} } as unknown as Parameters<typeof emitSpaceEvent>[0];
@@ -19,20 +24,20 @@ describe("emitSpaceEvent", () => {
     botId: "bot-sender",
     botName: "Monitor",
     userId: "user-1",
-    hop: 0,
+    sourceMessageId: null as string | null,
   };
 
   it("allows multi-hop emissions up to BOT_MESSAGE_MAX_HOPS and refuses past the cap", async () => {
     const allowed = await emitSpaceEvent(
-      fakeDeps([]),
-      { ...sender, hop: BOT_MESSAGE_MAX_HOPS - 1 },
+      fakeDeps([], BOT_MESSAGE_MAX_HOPS - 1),
+      { ...sender, sourceMessageId: "msg-1" },
       { topic: "server.cpu.high", data: { cpu: 94 }, deliveryKey: "k1", secrets: [] },
     );
     expect(allowed).toEqual({ ok: true, topic: "server.cpu.high" });
 
     const refused = await emitSpaceEvent(
-      fakeDeps([]),
-      { ...sender, hop: BOT_MESSAGE_MAX_HOPS },
+      fakeDeps([], BOT_MESSAGE_MAX_HOPS),
+      { ...sender, sourceMessageId: "msg-2" },
       { topic: "server.cpu.high", data: { cpu: 94 }, deliveryKey: "k2", secrets: [] },
     );
     expect(refused).toEqual({

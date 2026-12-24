@@ -6,7 +6,6 @@ import {
   formatSkillsCatalogInstruction,
   HELPER_RESULT_TRIGGER,
   isLiveCallClientNonce,
-  messageDeliveryHop,
   promptInvokesSkill,
   redactSecrets,
   renderBotDirectory,
@@ -253,7 +252,6 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
-      hop: messageDeliveryHop(parts.records.sourceBlocks ?? []),
     },
     computer: {
       stored: storedComputer,
