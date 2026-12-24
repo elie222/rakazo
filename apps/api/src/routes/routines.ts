@@ -786,25 +786,24 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(endChanged ? { endsAt } : {}),
             },
           });
-        const write =
-          typeof computerPromptHash === "string"
-            ? deps.prisma.$transaction(async (tx) => {
-                // Pairing checked again under the lock a device change takes, so a computer
-                // paired or unpaired since the check above can't leave this approval standing.
-                await lockOwnerComputerApproval(tx, existing.userId);
-                if (!(await deps.userDevices?.pairedSince(existing.userId))) {
-                  throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
-                }
-                // The table's trigger clears an approval left unchanged by a rename; this
-                // update approves the routine afresh, so it starts from none.
-                await tx.$executeRaw`UPDATE "routines" SET "computerPromptHash" = NULL WHERE "id" = ${existing.id}`;
-                return writeRoutine(tx);
-              })
-            : saveInboundTrigger(
-                deps.prisma,
-                active && hasRoutineEvents(triggers) ? { ...existing, modelProvider } : null,
-                writeRoutine,
-              );
+        const approvingComputer = typeof computerPromptHash === "string";
+        const write = saveInboundTrigger(
+          deps.prisma,
+          active && hasRoutineEvents(triggers) ? { ...existing, modelProvider } : null,
+          async (tx) => {
+            if (approvingComputer) {
+              // Recheck pairing under the device-change lock before recording approval.
+              await lockOwnerComputerApproval(tx, existing.userId);
+              if (!(await deps.userDevices?.pairedSince(existing.userId))) {
+                throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
+              }
+              // The rename trigger clears unchanged approvals, so approve afresh from none.
+              await tx.$executeRaw`UPDATE "routines" SET "computerPromptHash" = NULL WHERE "id" = ${existing.id}`;
+            }
+            return writeRoutine(tx);
+          },
+          approvingComputer,
+        );
         const row = await write.catch(async (error: unknown) => {
           if (isRecordNotFound(error)) {
             if (

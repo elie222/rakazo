@@ -89,7 +89,16 @@ function harness({
       steps.push(sql.join("").includes("computerPromptHash") ? "clear" : "lock");
       return 1;
     }),
+    $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+      sql.join("").includes("FOR SHARE OF b") ? [{ modelProvider: "antigravity-cli" }] : [],
+    ),
+    spacePolicy: { findUnique: async () => null },
     spaceMember: {
+      findUnique: async () => ({
+        organizationModelConnectionId: "connection-1",
+        organizationModelProvider: "openai-compatible",
+        organizationModelId: "shared",
+      }),
       findMany: vi.fn(async () => [
         { userId: "user-1", member: { user: { name: "Riley", email: "r@example.test" } } },
       ]),
@@ -151,6 +160,30 @@ describe("Use my computer", () => {
     await h.client.routines.update({ routineId: "routine-1", useComputer: false });
     expect(h.saved.at(-1)?.computerPromptHash).toBeNull();
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "rejects webhook activation with computer approval if the bot switched to a personal model",
+    async () => {
+      const h = harness({ webhookEnabled: true });
+      h.row.active = false;
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        await expect(
+          h.client.routines.update({
+            routineId: h.row.id,
+            active: true,
+            prompt: h.row.prompt,
+            useComputer: true,
+          }),
+        ).rejects.toThrow("Choose a different model");
+        expect(h.steps).toContain("paired?");
+        expect(h.steps).not.toContain("clear");
+        expect(h.saved).toEqual([]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("checks pairing again under the device-change lock, so an unpairing meanwhile wins", async () => {
     const h = harness();
