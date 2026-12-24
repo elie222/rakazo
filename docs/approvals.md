@@ -58,10 +58,11 @@ while the conversation holds no tool result, page, email or another bot's messag
 routine, a webhook or another bot's message; otherwise change it in **Settings → Approvals**.
 
 To trust one bot more or less than the others, open its settings and add **Approval rules** there.
-Pick **Every site** to let a research bot read any page without asking, or a tool to allow, ask
-about or block. These rules are yours alone, even on a bot you share, and add to the ones in
-**Settings → Approvals**. A block in either place wins, then the rule for the more specific target,
-then the bot's own rule. So a site you chose to be asked about still asks.
+Pick **Every site** to let a research bot fetch pages from any site without asking, or a tool to
+allow, ask about or block. These rules are yours alone, even on a bot you share, and add to the ones
+in **Settings → Approvals**. A block in either place wins, then the rule for the more specific
+target, then the bot's own rule. So a site you chose to be asked about still asks. Duplicating a bot
+copies your rules for it; a bot it creates gets only the ones that ask or block.
 
 To stop one bot from ever using a tool, open the bot's settings, expand **Advanced**, and use
 **Disable a tool** under **Tools**.

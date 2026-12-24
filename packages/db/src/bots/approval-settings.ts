@@ -6,7 +6,12 @@ import {
   ScopedBatchAction,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
-import { approvalRuleTargetKey, ClientError, toolAllowsStandingApproval } from "@rakazo/core";
+import {
+  approvalRuleTargetKey,
+  botRulesDecide,
+  ClientError,
+  toolAllowsStandingApproval,
+} from "@rakazo/core";
 import * as z from "zod";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -169,6 +174,26 @@ export async function listRunApprovalRules(
   return [...rules, ...forBot.map((rule) => ({ ...rule, forBot: true }))] as Array<
     ActionApprovalRule & { id: string }
   >;
+}
+
+/** Gives a new bot the member's rules for another, or only those that ask or block. */
+export async function copyBotApprovalRules(
+  tx: Pick<Prisma.TransactionClient, "botActionApprovalRule">,
+  scope: Scope,
+  from: string,
+  to: string,
+  stricterOnly = false,
+) {
+  const rules = await tx.botActionApprovalRule.findMany({
+    where: {
+      ...botRules(scope, { botId: from }),
+      ...(stricterOnly ? { effect: { not: "always_allow" } } : {}),
+    },
+    select: { effect: true, matchKind: true, matchValue: true },
+  });
+  await tx.botActionApprovalRule.createMany({
+    data: rules.map((rule) => ({ ...rule, ...botRules(scope, { botId: to }) })),
+  });
 }
 
 /**
@@ -391,13 +416,33 @@ export async function saveAutoReviewPreference(
   }
 }
 
+type StandingApproval = {
+  site: string | undefined;
+  tools: NonNullable<ReturnType<typeof storedBatchActions>>;
+};
+
+/** Whether the bot's own rules would still decide something this Always allow covers. */
+export async function botRulesOutrank(
+  tx: ConfirmationsTx,
+  { botId, ...scope }: Scope & { botId: string },
+  { site, tools }: StandingApproval,
+) {
+  const rules = (await listApprovalRules(tx, scope, { botId })) as ActionApprovalRule[];
+  const matchKind = site ? "site" : "tool";
+  return (site ? [site] : tools).some(
+    (matchValue) =>
+      typeof matchValue === "string" &&
+      botRulesDecide(rules, [{ effect: "always_allow", matchKind, matchValue }], {
+        matchKind,
+        matchValue,
+      }),
+  );
+}
+
 export async function saveStandingApprovals(
   tx: ConfirmationsTx,
   scope: Scope,
-  standingApproval: {
-    site: string | undefined;
-    tools: NonNullable<ReturnType<typeof storedBatchActions>>;
-  },
+  standingApproval: StandingApproval,
 ) {
   const { site, tools } = standingApproval;
   // Saved where the member's confirmations apply in this Space: the account or its override.

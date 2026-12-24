@@ -47,6 +47,7 @@ import {
 } from "../threads/thread-listing.js";
 import type { ThreadReadState } from "../threads/thread-reads.js";
 import { mutedFor, readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
+import { copyBotApprovalRules } from "./approval-settings.js";
 import {
   botAccessOf,
   canEditBotRecord,
@@ -783,6 +784,9 @@ export function createRepos(
               content: initialBotMemory(input.name),
             },
           });
+          if (input.parentBotId) {
+            await copyBotApprovalRules(tx, actor, input.parentBotId, created.id, true);
+          }
           await input.seed?.(tx, created.id);
           return tx.bot.findFirstOrThrow({
             where: { id: created.id },

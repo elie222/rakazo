@@ -362,6 +362,39 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     expect(await system.botActionApprovalRule.count({ where: { botId } })).toBe(0);
   });
 
+  it("copies the member's own approval rules to a duplicate, and only stricter ones to a child", async () => {
+    const { botId } = await seedBot(`bot-copy-rules-${suffix}`);
+    const row = { spaceId: spaceA, botId, matchKind: "tool" };
+    await system.botActionApprovalRule.createMany({
+      data: [
+        { ...row, userId: alice, effect: "deny", matchValue: "shell" },
+        { ...row, userId: alice, effect: "always_allow", matchValue: "send_email" },
+        { ...row, userId: bob, effect: "deny", matchValue: "write_file" },
+      ],
+    });
+    const rulesOf = async (id: string) =>
+      (await system.botActionApprovalRule.findMany({ where: { botId: id } }))
+        .map(
+          (rule) =>
+            `${rule.userId === alice ? "alice" : "other"} ${rule.effect} ${rule.matchValue}`,
+        )
+        .sort();
+
+    const copy = await runAsTenant(actor(alice), () => as(alice).bots.duplicate({ botId }));
+    expect(await rulesOf(copy.id)).toEqual(["alice always_allow send_email", "alice deny shell"]);
+
+    const child = await runAsTenant(actor(alice), () =>
+      createRepos(db).createBot(actor(alice), {
+        name: "Child",
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+        parentBotId: botId,
+      }),
+    );
+    expect(await rulesOf(child.id)).toEqual(["alice deny shell"]);
+  });
+
   it("enforces group-chat (including archived), Team Computer, and bot-to-bot rules", async () => {
     const { botId: b1 } = await seedBot(`bot-grp1-${suffix}`);
     const { botId: b2 } = await seedBot(`bot-grp2-${suffix}`);

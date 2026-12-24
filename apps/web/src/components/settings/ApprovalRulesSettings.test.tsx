@@ -180,6 +180,22 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
   }
 });
 
+it("says why one bot's Ask rule waits in Never ask", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  rpcMock.approvalRules.list.mockResolvedValue([]);
+  rpcMock.autoReview.get.mockResolvedValue({ ...settings, mode: "never", skipApprovals: true });
+  const { container, root } = await render({ botId: "bot-1" });
+  try {
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("Only Block rules apply in Never ask."),
+    );
+    await act(async () => root.unmount());
+  } finally {
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("allows one bot every site without touching the mode or another scope", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const scope = { botId: "bot-1" };

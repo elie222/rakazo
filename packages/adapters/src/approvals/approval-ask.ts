@@ -75,7 +75,7 @@ export type ApprovalCardOptions = {
   batch?: ToolBatch;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
-  /** This bot's own rules that made it ask. The rule Always allow saves may not outrank them. */
+  /** This bot's own rules that made it ask. What Always allow saves may not outrank them. */
   botAsks?: ActionApprovalRule[];
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
@@ -105,11 +105,10 @@ function approvalAskBlock(
   const onceOnly =
     !toolAllowsStandingApproval(toolName) ||
     Boolean(options?.onceOnly) ||
-    // Allowing one site still outranks a wider Ask. An email card saves recipients, not a rule.
-    (!options?.emailPreview &&
-      Boolean(
-        options?.botAsks?.some((rule) => !fetchSite || rule.matchValue.toLowerCase() === fetchSite),
-      ));
+    // Allowing one site still outranks a wider Ask.
+    Boolean(
+      options?.botAsks?.some((rule) => !fetchSite || rule.matchValue.toLowerCase() === fetchSite),
+    );
   if (toolName === "send_email" && options?.emailPreview) {
     const { blocked, to, cc, subject, text } = options.emailPreview;
     return {

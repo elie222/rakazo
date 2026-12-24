@@ -1,3 +1,4 @@
+import type { ActionApprovalRule } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { composioOutgoingDraft } from "../providers/integration/composio/composio-batch.js";
 import {
@@ -141,8 +142,8 @@ describe("buildApprovalAskBlock", () => {
       subject: "Report",
       text: "Done",
     };
-    const card = (onceOnly: boolean) =>
-      buildApprovalAskBlock("effect", "send_email", {}, [], { emailPreview, onceOnly });
+    const card = (onceOnly: boolean, botAsks: ActionApprovalRule[] = []) =>
+      buildApprovalAskBlock("effect", "send_email", {}, [], { emailPreview, onceOnly, botAsks });
     expect(card(false)).toMatchObject({
       emailRecipients: emailPreview.blocked,
       actions: [
@@ -152,6 +153,13 @@ describe("buildApprovalAskBlock", () => {
       ],
     });
     expect(card(true)).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
+    // The bot's own Ask rule would keep asking about the saved addresses.
+    const ask = {
+      effect: "require_approval",
+      matchKind: "tool",
+      matchValue: "send_email",
+    } as const;
+    expect(card(false, [ask])).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
   });
   it("previews a subject-only email with the recipient alias", () => {
     const outgoingDraft = {

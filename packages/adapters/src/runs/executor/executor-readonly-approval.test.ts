@@ -7289,6 +7289,17 @@ describe("one bot's own rules", () => {
     },
   );
 
+  it("say which block is the bot's own when the account blocks the tool too", async () => {
+    const block = { effect: "deny", matchKind: "tool", matchValue: "demo_get_item" } as const;
+    const f = fixture({ rules: [block], botRules: [block] });
+    await f.run();
+    expect(f.results[0]).toEqual({
+      error: expect.stringContaining(
+        'by the saved rules "Demo get item", "Demo get item" (in this bot\'s settings).',
+      ),
+    });
+  });
+
   it("offer no Always allow for a tool the bot must ask about", async () => {
     const ask = { effect: "require_approval", matchKind: "tool", matchValue: "demo_get_item" };
     for (const [source, always] of [
@@ -7374,6 +7385,39 @@ describe("suggest_approval_rule", () => {
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
     expect(JSON.stringify(f.results[0])).toContain("rule for this bot alone");
   });
+
+  it.each([
+    ["block", "always_allow", { site: "example.com" }, "Block “example.com”?"],
+    ["ask", "always_allow", { site: "example.com" }, "Always ask before “example.com”?"],
+    ["remove", "always_allow", { site: "example.com" }, "Remove your rule for “example.com”?"],
+    ["allow", "require_approval", { site: "example.com" }, "Always allow “example.com”?"],
+    ["block", "require_approval", { tool: "web_fetch" }, "Block “Web fetch”?"],
+  ] as const)(
+    "offers to %s where this bot's %s for every site does not stand in the way",
+    async (change, effect, target, text) => {
+      const f = fixture({
+        name: "suggest_approval_rule",
+        builtin: true,
+        rules: (change === "remove"
+          ? [
+              {
+                id: "ask",
+                effect: "require_approval",
+                matchKind: "site",
+                matchValue: "example.com",
+              },
+            ]
+          : []) as never,
+        botRules: [{ id: "own", effect, matchKind: "site", matchValue: "*" }] as never,
+      });
+      f.setCalls([{ args: { change, ...target }, executionId: "call-1" }]);
+      await f.run();
+      expect(pausedCard(f)).toMatchObject({ text });
+      expect(String(pausedCard(f)?.detail)).toContain(
+        change === "remove" ? "Now: your rule asks first" : "Now: your rule for this bot alone",
+      );
+    },
+  );
 
   it("saves nothing when a rule for this bot was added after the card was shown", async () => {
     const botRules: ActionApprovalRule[] = [];

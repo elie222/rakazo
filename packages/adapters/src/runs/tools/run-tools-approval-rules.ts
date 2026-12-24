@@ -1,23 +1,20 @@
-import type { ActionApprovalRule } from "@rakazo/contracts";
 import {
-  ANY_SITE_RULE_VALUE,
   APPROVAL_RULES_CHANGED,
   BUILTIN_TOOL_NAMES,
   EffectiveApprovalTargetSchema,
 } from "@rakazo/contracts";
-import type { ActionApprovalRule as RunRule } from "@rakazo/core";
+import type { ActionApprovalRule } from "@rakazo/core";
 import {
   approvalModeFromPreference,
   approvalRuleApplies,
   approvalRuleEffectChoices,
   approvalRuleLabel,
   appToolApprovalKey,
+  botRulesDecide,
   CARD_TITLE_ESCAPED_CHARACTERS,
   ClientError,
   connectorToolApprovalIdentity,
   redactSecrets,
-  resolveActionApprovalDetail,
-  SITE_SENDING_TOOLS,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
@@ -25,7 +22,6 @@ import {
   accountPreferencesChangesScope,
   findAutoReviewPreference,
   listApprovalRules,
-  listRunApprovalRules,
   lockAccountApprovals,
   lockApprovalRule,
   lockSpaceSettings,
@@ -177,40 +173,6 @@ function currentEffect(rules: ReadonlyArray<{ effect: string }>): Effect | "defa
   return effects.reduce((now, effect) => (LOOSENESS[effect] < LOOSENESS[now] ? effect : now));
 }
 
-/** Whether this bot's own rules decide the target, now or once `changed` replaces the `shown` rules. */
-async function botRuleDecides(
-  prisma: Parameters<typeof listRunApprovalRules>[0],
-  { run, bot }: Pick<RunContext, "run" | "bot">,
-  target: { matchKind: "tool" | "site"; matchValue: string; names: readonly string[] },
-  shown: ReadonlyArray<{ id: string }>,
-  effect: Effect | null,
-) {
-  const { matchKind, matchValue, names } = target;
-  const rules = await listRunApprovalRules(prisma, {
-    userId: run.userId,
-    spaceId: run.spaceId,
-    botId: bot.id,
-  });
-  const replaced = new Set(shown.map((rule) => rule.id));
-  const changed = [
-    ...rules.filter((rule) => !replaced.has(rule.id)),
-    ...(effect ? [{ effect, matchKind, matchValue }] : []),
-  ];
-  const [toolName = matchValue, ...toolAliases] = matchKind === "tool" ? names : ["web_fetch"];
-  const site =
-    matchKind === "site"
-      ? matchValue
-      : SITE_SENDING_TOOLS.has(toolName)
-        ? ANY_SITE_RULE_VALUE
-        : undefined;
-  const source = (candidates: RunRule[]) =>
-    resolveActionApprovalDetail({ toolName, toolAliases, site, rules: candidates }).source;
-  return [rules, changed].some(
-    (candidates: RunRule[]) =>
-      source(candidates) !== source(candidates.filter((rule) => !rule.forBot)),
-  );
-}
-
 /**
  * Checks a proposed rule change and builds its card. The change waits for the person who started
  * the run, in every mode; this refuses what the card should never offer.
@@ -285,7 +247,11 @@ export async function prepareApprovalRuleSuggestion(
       code: "approval_rule_shared_name",
       error: `The user's rule for ${label} also covers other apps' actions with that name. Tell them to change it in Settings → Approvals.`,
     };
-  if (await botRuleDecides(deps.prisma, ctx, { matchKind, matchValue, names }, shown, effect))
+  const botRules = (await listApprovalRules(deps.prisma, scope, {
+    botId: ctx.bot.id,
+  })) as ActionApprovalRule[];
+  const ruleTarget = { matchKind, matchValue, names } as const;
+  if (effect && botRulesDecide(botRules, [{ effect, matchKind, matchValue }], ruleTarget))
     return {
       code: "approval_rule_bot_rule",
       error: `The user has a rule for this bot alone that decides ${label}, so this change would not do what its card says. Tell them to change it under Approval rules in this bot's settings.`,
@@ -317,7 +283,7 @@ export async function prepareApprovalRuleSuggestion(
     summary: {
       title: cardTitle(change, label),
       lines: [
-        `Now: ${NOW[now]}`,
+        `Now: ${botRulesDecide(botRules, shown as ActionApprovalRule[], ruleTarget) ? "your rule for this bot alone decides" : NOW[now]}`,
         target.scope === "account"
           ? "Applies to: your bots in every Space that follows your account approvals"
           : "Applies to: your bots in this Space",
@@ -367,7 +333,15 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
         (effect ? !approvalRuleApplies("never", effect) : currentEffect(current) !== "deny")
       )
         throw new ApprovalRulesChangedError();
-      if (await botRuleDecides(tx, ctx, { matchKind, matchValue, names }, current, effect))
+      const botRules = await listApprovalRules(tx, scope, { botId: ctx.bot.id });
+      if (
+        effect &&
+        botRulesDecide(botRules as ActionApprovalRule[], [{ effect, matchKind, matchValue }], {
+          matchKind,
+          matchValue,
+          names,
+        })
+      )
         throw new ApprovalRulesChangedError();
       if (effect)
         await saveApprovalRule(tx, scope, { effect, matchKind, matchValue }, undefined, target);

@@ -835,15 +835,13 @@ export async function gateToolCall(
 function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalForTools>): string {
   const labels = decisiveActionApprovalRules(resolved).map((rule) => {
     const value = rule.matchValue.trim().replace(/\s+/g, " ");
-    return JSON.stringify(
-      approvalRuleLabel(
-        rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
-      ),
+    const label = approvalRuleLabel(
+      rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
     );
+    return `${JSON.stringify(label)}${rule.forBot ? " (in this bot's settings)" : ""}`;
   });
   if (labels.length === 0) return "";
-  const where = resolved.decisiveRules.some((rule) => rule.forBot) ? " in this bot's settings" : "";
-  return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}${where}`;
+  return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
 }
 
 function createToolCall(
