@@ -2001,8 +2001,8 @@ msgstr "Autoriser tous les outils actuels et futurs"
 msgid "Allow clicks and typing."
 msgstr "Autoriser les clics et la saisie."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "Autoriser la communication entre bots de différents espaces"
 
@@ -7354,8 +7354,8 @@ msgstr "Personnaliser l'avatar du bot"
 msgid "Daily"
 msgstr "Quotidienne"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "Suivi quotidien du travail inachevé"
 
@@ -10878,8 +10878,8 @@ msgstr "Gérer les serveurs MCP"
 msgid "Manage model"
 msgstr "Gérer le modèle"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "Gérer les autres bots"
 
@@ -13402,8 +13402,9 @@ msgstr "En attente"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "Les personnes avec qui vous partagez voient vos listes sur cette page : {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "Autorisations"
 
@@ -19068,7 +19069,9 @@ msgid "Use main model"
 msgstr "Utiliser le modèle principal"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "Utiliser mon ordinateur"
 

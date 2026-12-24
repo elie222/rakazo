@@ -1995,8 +1995,8 @@ msgstr "อนุญาตเครื่องมือทั้งหมดท
 msgid "Allow clicks and typing."
 msgstr "อนุญาตการคลิกและการพิมพ์"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "อนุญาตให้บอทสื่อสารข้ามสเปซ"
 
@@ -7348,8 +7348,8 @@ msgstr "ปรับแต่งอวตารของบอท"
 msgid "Daily"
 msgstr "รายวัน"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "ตรวจสอบงานที่ยังไม่เสร็จทุกวัน"
 
@@ -10872,8 +10872,8 @@ msgstr "จัดการเซิร์ฟเวอร์ MCP"
 msgid "Manage model"
 msgstr "จัดการโมเดล"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "จัดการบอทอื่น"
 
@@ -13396,8 +13396,9 @@ msgstr "รอดำเนินการ"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "คนที่คุณแชร์ด้วยจะเห็นรายการของคุณในหน้านี้: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "สิทธิ์"
 
@@ -19062,7 +19063,9 @@ msgid "Use main model"
 msgstr "ใช้โมเดลหลัก"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "ใช้คอมพิวเตอร์ของฉัน"
 

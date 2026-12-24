@@ -1995,8 +1995,8 @@ msgstr "Izinkan semua alat saat ini dan mendatang"
 msgid "Allow clicks and typing."
 msgstr "Izinkan klik dan pengetikan."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "Izinkan komunikasi bot antar-ruang"
 
@@ -7348,8 +7348,8 @@ msgstr "Sesuaikan avatar bot"
 msgid "Daily"
 msgstr "Harian"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "Check-in harian untuk pekerjaan yang belum selesai"
 
@@ -10872,8 +10872,8 @@ msgstr "Kelola server MCP"
 msgid "Manage model"
 msgstr "Kelola model"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "Kelola bot lain"
 
@@ -13396,8 +13396,9 @@ msgstr "Tertunda"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "Orang yang Anda bagikan akan melihat daftar Anda di halaman ini: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "Izin"
 
@@ -19062,7 +19063,9 @@ msgid "Use main model"
 msgstr "Gunakan model utama"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "Gunakan komputer saya"
 
