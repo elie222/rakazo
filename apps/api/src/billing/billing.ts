@@ -552,9 +552,17 @@ export function createBillingService(deps: {
       // Choosing credits must see the balance left after any lapsed monthly credits expire.
       if (funding === "credits") await expireModelCredits(prisma, organizationId);
       const account = await creditAccount(prisma, organizationId);
-      // Until checkout funds the account, keep the current plan and any pending checkout.
-      if (funding === "credits" && account.balanceMicros <= 0n) return { ok: true };
       const subscription = await billingAccountForOrganization(prisma, organizationId);
+      const subscribed = subscribedByokPrice(subscription);
+      const unified =
+        hasBillingAccess(subscription?.status ?? null) &&
+        !subscription?.creditAmountCents &&
+        Boolean(
+          subscribed && isUnifiedPlanPrice(subscribed.tier, subscribed.interval, subscribed.cents),
+        );
+      // Until checkout funds the account, keep the current plan and any pending checkout.
+      // Unified plans already include AI usage alongside own keys under `byok` mode.
+      if (funding === "credits" && (account.balanceMicros <= 0n || unified)) return { ok: true };
       if (
         funding === "byok" &&
         subscription?.creditAmountCents &&
