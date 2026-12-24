@@ -251,6 +251,7 @@ describe("tickRoutineWatch", () => {
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
+        botActionApprovalRule: { findMany: async () => [] },
         userActionApprovalRule: { findMany: vi.fn(async () => []) },
         bot: {
           findUnique: vi.fn(async () => ({
@@ -944,6 +945,7 @@ describe("tool results", () => {
           spacePolicy: { findUnique: async () => null },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
           actionApprovalRule: { findMany: vi.fn(async () => []) },
+          botActionApprovalRule: { findMany: async () => [] },
           userActionApprovalRule: { findMany: vi.fn(async () => []) },
         },
         connector: {
@@ -2336,6 +2338,7 @@ describe("watch tool guard", () => {
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
+        botActionApprovalRule: { findMany: async () => [] },
         userActionApprovalRule: { findMany: vi.fn(async () => rules) },
       },
       connector: {
@@ -2543,6 +2546,7 @@ describe("watch tool guard", () => {
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
+        botActionApprovalRule: { findMany: async () => [] },
         userActionApprovalRule: { findMany: vi.fn(async () => []) },
         capabilityInstall: {
           findMany: vi.fn().mockResolvedValue([install]),
@@ -2647,6 +2651,7 @@ it("loads authorized connection context for discovery, creation validation and c
       },
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       actionApprovalRule: { findMany: vi.fn(async () => []) },
+      botActionApprovalRule: { findMany: async () => [] },
       userActionApprovalRule: { findMany: vi.fn(async () => rules) },
     },
     connector: { discoverTools, execute },

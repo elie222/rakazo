@@ -7,6 +7,7 @@ import {
   ActionApprovalRuleSchema,
   ActionAutoReviewSettingsSchema,
   ApprovalModeSchema,
+  ApprovalRuleScopeSchema,
   EffectiveApprovalTargetSchema,
   parseConnectionToolRuleValue,
 } from "./approvals.js";
@@ -91,6 +92,9 @@ const approvalWriteInput = settingsScopeInput.extend({
   /** When supplied, edit only if this copy still applies in the same Space. */
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
 });
+
+const approvalRuleScopeInput = z.object({ scope: ApprovalRuleScopeSchema.optional() });
+const approvalRuleWriteInput = approvalWriteInput.extend(approvalRuleScopeInput.shape);
 
 const AppPermissionToolSchema = z.object({
   name: z.string(),
@@ -478,7 +482,7 @@ export const integrationsRpc = {
     },
   },
   approvalRules: {
-    list: oc.input(settingsScopeInput.optional()).output(z.array(ActionApprovalRuleSchema)),
+    list: oc.input(approvalRuleScopeInput.optional()).output(z.array(ActionApprovalRuleSchema)),
     effective: oc.input(z.object({})).output(
       z.object({
         target: EffectiveApprovalTargetSchema,
@@ -488,7 +492,7 @@ export const integrationsRpc = {
     ),
     set: oc
       .input(
-        approvalWriteInput
+        approvalRuleWriteInput
           .extend({
             effect: z.enum(["always_allow", "require_approval", "deny"]),
             matchKind: z.enum(["tool", "connector", "site", "connection_tool"]),
@@ -502,7 +506,7 @@ export const integrationsRpc = {
       )
       .output(ActionApprovalRuleSchema),
     remove: oc
-      .input(approvalWriteInput.extend({ id: Id }))
+      .input(approvalRuleWriteInput.extend({ id: Id }))
       .output(z.object({ ok: z.literal(true) })),
   },
   /**

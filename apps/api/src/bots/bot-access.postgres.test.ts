@@ -14,6 +14,7 @@ import {
   crossSpaceCommunicationAllowed,
   getBotAccess,
   IsolationError,
+  listRunApprovalRules,
   removeSpaceMember,
   runAsTenant,
   setBotAccess,
@@ -273,6 +274,16 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       ],
       skipDuplicates: true,
     });
+    await system.botActionApprovalRule.create({
+      data: {
+        spaceId: spaceA,
+        botId,
+        userId: tempUser,
+        effect: "always_allow",
+        matchKind: "site",
+        matchValue: "*",
+      },
+    });
     await runAsTenant(actor(alice, spaceA), () =>
       setBotAccess(db, actor(alice, spaceA), {
         botId,
@@ -289,7 +300,66 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     );
     const remaining = await system.botMember.findMany({ where: { botId } });
     expect(remaining.map((r) => r.userId)).toEqual([carol]);
+    expect(await system.botActionApprovalRule.count({ where: { userId: tempUser } })).toBe(0);
     await system.user.deleteMany({ where: { id: tempUser } });
+  });
+
+  it("keeps each member's approval rules for a shared bot to that member and that bot", async () => {
+    const { botId } = await seedBot(`bot-rules-${suffix}`);
+    const { botId: otherBot } = await seedBot(`bot-rules-other-${suffix}`);
+    const { approvalRules: bobs } = as(bob);
+    const { approvalRules: carols } = as(carol);
+    const everySite = { matchKind: "site", matchValue: "*" } as const;
+    const runRules = (userId: string, id = botId) =>
+      runAsTenant(actor(userId), () =>
+        listRunApprovalRules(db, { userId, spaceId: spaceA, botId: id }),
+      );
+
+    // A double submit and a change of mind each leave one rule.
+    await runAsTenant(actor(bob), async () => {
+      await Promise.all(
+        [1, 2].map(() => bobs.set({ scope: { botId }, effect: "require_approval", ...everySite })),
+      );
+      await bobs.set({ scope: { botId }, effect: "always_allow", ...everySite });
+    });
+    const [rule, ...others] = await runRules(bob);
+    expect(rule).toMatchObject({ effect: "always_allow", forBot: true });
+    expect(others).toEqual([]);
+    expect(await runRules(bob, otherBot)).toEqual([]);
+    expect(await runRules(carol)).toEqual([]);
+    expect(await runAsTenant(actor(bob), () => bobs.list({ scope: "account" }))).toEqual([]);
+
+    // Another member neither sees nor removes it; nor does removing it through another bot work.
+    await runAsTenant(actor(carol), async () => {
+      expect(await carols.list({ scope: { botId } })).toEqual([]);
+      await carols.remove({ scope: { botId }, id: rule!.id });
+    });
+    await runAsTenant(actor(bob), () => bobs.remove({ scope: { botId: otherBot }, id: rule!.id }));
+    expect(await runRules(bob)).toHaveLength(1);
+
+    // Someone the bot is not shared with, or acting in another Space, cannot reach its rules.
+    await runAsTenant(actor(alice), () =>
+      setBotAccess(db, actor(alice), {
+        botId,
+        access: "selected",
+        members: [{ userId: bob, role: "user" }],
+      }),
+    );
+    for (const [userId, spaceId] of [
+      [carol, spaceA],
+      [bob, spaceB],
+    ] as const) {
+      const { approvalRules } = as(userId, spaceId);
+      await runAsTenant(actor(userId, spaceId), async () => {
+        await expect(approvalRules.list({ scope: { botId } })).rejects.toThrow();
+        await expect(
+          approvalRules.set({ scope: { botId }, effect: "always_allow", ...everySite }),
+        ).rejects.toThrow();
+      });
+    }
+
+    await system.bot.delete({ where: { id: botId } });
+    expect(await system.botActionApprovalRule.count({ where: { botId } })).toBe(0);
   });
 
   it("enforces group-chat (including archived), Team Computer, and bot-to-bot rules", async () => {

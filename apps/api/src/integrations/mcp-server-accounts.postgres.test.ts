@@ -485,6 +485,21 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         },
       });
 
+      const botRule = { spaceId: actor.spaceId, botId: botIds[0]!, userId: actor.userId };
+      const membership = { spaceId: actor.spaceId, userId: actor.userId };
+      if (!(await prisma.spaceMember.findFirst({ where: membership })))
+        await prisma.spaceMember.create({
+          data: { id: randomUUID(), organizationId, createdAt: new Date(), ...membership },
+        });
+      await prisma.botActionApprovalRule.createMany({
+        data: ["deny", "always_allow"].map((effect) => ({
+          ...botRule,
+          effect,
+          matchKind: "tool",
+          matchValue: `mcp__gmail__${effect}`,
+        })),
+      });
+
       const work = await rpc.mcp.servers.addAccount({
         id: gmail.id,
         name: "Work",
@@ -507,6 +522,11 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         where: { createdByUserId: actor.userId, matchValue: "mcp__gmail-work__send_email" },
       });
       expect(rules).toMatchObject([{ effect: "require_approval", spaceId: actor.spaceId }]);
+      expect(
+        await prisma.botActionApprovalRule.findMany({
+          where: { matchValue: { startsWith: "mcp__gmail-work__" } },
+        }),
+      ).toMatchObject([{ ...botRule, effect: "deny" }]);
       // An account of an account would read as "Gmail (Work) (Home)"; it belongs to the server.
       await expect(rpc.mcp.servers.addAccount({ id: work.id, name: "Home" })).rejects.toThrow(
         "This MCP server cannot have other accounts.",

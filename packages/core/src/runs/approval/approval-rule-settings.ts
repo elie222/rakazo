@@ -203,8 +203,13 @@ export function withSavedApprovalRule(
   ];
 }
 
-/** A built-in tool a person can add a rule for. */
-export type ApprovalRuleChoice = { matchKind: "tool"; matchValue: string; label: string };
+/** A built-in tool, or every site for one bot, that a person can add a rule for. */
+export type ApprovalRuleChoice = { matchKind: "tool" | "site"; matchValue: string; label: string };
+
+/** What a picked rule starts as. A new site already asks, so a site is picked to allow it. */
+export function newApprovalRuleEffect(choice: ApprovalRuleChoice): ActionApprovalRule["effect"] {
+  return choice.matchKind === "site" ? "always_allow" : "require_approval";
+}
 
 /**
  * What the rule picker lists: every built-in tool that has no rule yet, by name. Apps are left out:

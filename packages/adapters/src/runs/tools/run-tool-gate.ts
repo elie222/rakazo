@@ -737,6 +737,7 @@ export async function gateToolCall(
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions.
     onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
+    botAsks: decisiveActionApprovalRules(approvalResolved).filter((rule) => rule.forBot),
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
@@ -841,7 +842,8 @@ function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalFor
     );
   });
   if (labels.length === 0) return "";
-  return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
+  const where = resolved.decisiveRules.some((rule) => rule.forBot) ? " in this bot's settings" : "";
+  return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}${where}`;
 }
 
 function createToolCall(

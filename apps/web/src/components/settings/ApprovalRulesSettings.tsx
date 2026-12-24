@@ -4,19 +4,19 @@ import type {
   ActionApprovalRule,
   ActionAutoReviewSettings,
   ApprovalMode,
-  SettingsScope,
+  ApprovalRuleScope,
 } from "@rakazo/contracts";
 import type { ApprovalRuleChoice } from "@rakazo/core";
 import {
   APPROVAL_RULE_EFFECTS,
   approvalRuleApplies,
-  approvalRuleChoices,
   approvalRuleEffectChoices,
   approvalRulePath,
+  newApprovalRuleEffect,
   withSavedApprovalRule,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { approvalRuleTitle } from "@rakazo/i18n/approval-action";
+import { approvalRulePickerChoices, approvalRuleTitle } from "@rakazo/i18n/approval-action";
 import {
   Button,
   Command,
@@ -47,14 +47,19 @@ type Change =
   | { kind: "rule"; rule: Pick<ActionApprovalRule, "effect" | "matchKind" | "matchValue"> }
   | { kind: "remove"; rule: ActionApprovalRule };
 
-/** Approvals for the account, or for the bound Space when it customizes them. */
-export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
+/**
+ * Approvals for the account, or for the bound Space when it customizes them. For one bot, only the
+ * member's own rules for it: the mode stays the one that applies in the Space.
+ */
+export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
+  const forBot = typeof scope === "object";
   const input = { scope };
+  const modeInput = forBot ? {} : { scope };
   const rulesQuery = useQuery(queries.approvalRules.list.queryOptions({ input }));
-  const autoReviewQuery = useQuery(queries.autoReview.get.queryOptions({ input }));
+  const autoReviewQuery = useQuery(queries.autoReview.get.queryOptions({ input: modeInput }));
   const rules = rulesQuery.data ?? [];
   const autoReview = autoReviewQuery.data ?? null;
   const loading = rulesQuery.isPending || autoReviewQuery.isPending;
@@ -68,7 +73,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
     onFailed: (error, next: Change) => toast.error(errorText(error, failures[next.kind])),
     save: async (next: Change, rpc) => {
       if (next.kind === "mode") {
-        return setAutoReview(await rpc.autoReview.set({ scope, mode: next.mode }));
+        return setAutoReview(await rpc.autoReview.set({ ...modeInput, mode: next.mode }));
       }
       if (next.kind === "rule") return putRule(next.rule, rpc);
       await rpc.approvalRules.remove({ scope, id: next.rule.id });
@@ -92,7 +97,11 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
   }
 
   function setAutoReview(next: ActionAutoReviewSettings) {
-    return writeSaved(queryClient, queries.autoReview.get.queryKey({ input }), () => next);
+    return writeSaved(
+      queryClient,
+      queries.autoReview.get.queryKey({ input: modeInput }),
+      () => next,
+    );
   }
 
   async function putRule(
@@ -128,56 +137,62 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
 
   return (
     <div data-testid="approval-settings" className="space-y-8">
-      <SettingsGroup>
-        <SettingsRow
-          label={<Trans>Mode</Trans>}
-          control={
-            <ToggleGroup
-              aria-label={t`Mode`}
-              data-testid="approval-mode"
-              value={autoReview ? [autoReview.mode] : []}
-              onValueChange={([next]) => {
-                if (next && next !== autoReview?.mode)
-                  change.run({ kind: "mode", mode: next as ApprovalMode });
-              }}
-              disabled={loading || saving || !autoReview}
-              spacing={1}
-              variant="segmented"
-              size="sm"
-            >
-              {modes.map(({ mode, label }) => (
-                <ToggleGroupItem key={mode} value={mode}>
-                  {label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          }
-        >
-          {modeDetail ? (
-            <p className="mt-1 text-body-sm text-muted-foreground">{modeDetail}</p>
-          ) : null}
-        </SettingsRow>
-      </SettingsGroup>
+      {forBot ? null : (
+        <SettingsGroup>
+          <SettingsRow
+            label={<Trans>Mode</Trans>}
+            control={
+              <ToggleGroup
+                aria-label={t`Mode`}
+                data-testid="approval-mode"
+                value={autoReview ? [autoReview.mode] : []}
+                onValueChange={([next]) => {
+                  if (next && next !== autoReview?.mode)
+                    change.run({ kind: "mode", mode: next as ApprovalMode });
+                }}
+                disabled={loading || saving || !autoReview}
+                spacing={1}
+                variant="segmented"
+                size="sm"
+              >
+                {modes.map(({ mode, label }) => (
+                  <ToggleGroupItem key={mode} value={mode}>
+                    {label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            }
+          >
+            {modeDetail ? (
+              <p className="mt-1 text-body-sm text-muted-foreground">{modeDetail}</p>
+            ) : null}
+          </SettingsRow>
+        </SettingsGroup>
+      )}
       {/* Spending is the person's own across every Space, so it is set with the account's approvals. */}
       {scope === "account" ? <SpendingLimitSettings /> : null}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <SectionHeading variant="heading">
-            <Trans>Rules</Trans>
+          <SectionHeading variant={forBot ? "label" : "heading"}>
+            {forBot ? <Trans>Approval rules</Trans> : <Trans>Rules</Trans>}
           </SectionHeading>
           <AddRulePicker
-            choices={approvalRuleChoices(rules)}
+            choices={approvalRulePickerChoices(rules, forBot)}
             disabled={loading || Boolean(loadFailed) || saving}
             // An app or tool that already has a rule is not offered, so a pick always adds one.
-            onPick={({ matchKind, matchValue }) =>
+            onPick={(choice) =>
               change.run({
                 kind: "rule",
-                rule: { effect: "require_approval", matchKind, matchValue },
+                rule: {
+                  effect: newApprovalRuleEffect(choice),
+                  matchKind: choice.matchKind,
+                  matchValue: choice.matchValue,
+                },
               })
             }
           />
         </div>
-        <div className="space-y-6">
+        <div className={forBot ? "space-y-2" : "space-y-6"}>
           {groups.map(({ effect, title }) => {
             const matching = rules.filter((rule) => rule.effect === effect);
             if (matching.length === 0) return null;
@@ -189,7 +204,10 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
                 data-unused={unused || undefined}
                 className={unused ? "opacity-50" : undefined}
               >
-                <SettingsGroup title={title} data-testid={`approval-rules-${effect}`}>
+                <SettingsGroup
+                  title={forBot ? undefined : title}
+                  data-testid={`approval-rules-${effect}`}
+                >
                   {matching.map((rule) => {
                     const path = approvalRulePath(rule);
                     return (

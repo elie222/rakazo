@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, openBotSettings, signup } from "../helpers/helpers";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  openBotSettings,
+  rpc,
+  signup,
+} from "../helpers/helpers";
 
 test("bot settings shows Permissions with Use my computer and persists toggling it", async ({
   page,
@@ -31,4 +37,32 @@ test("bot settings shows Permissions with Use my computer and persists toggling 
   await page.reload();
   await openBotSettings(page);
   await expect(useComputer).not.toBeChecked();
+});
+
+test("a bot's own approval rules allow it every site and stay out of the account's", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `bot-rules-${Date.now()}@rakazo.test`, "password12", "Tester");
+  await completeOnboarding(page);
+  await openBotSettings(page);
+
+  const rules = page.getByTestId("bot-settings").getByTestId("approval-settings");
+  await rules.getByRole("button", { name: "Add rule" }).click();
+  await captureScreenshot(page, testInfo, "bot-approval-rule-picker");
+  await page.getByRole("option", { name: "Every site" }).click();
+  const allowed = rules.getByTestId("approval-rules-always_allow");
+  await expect(allowed).toContainText("Every site");
+  await rules.getByRole("button", { name: "Add rule" }).click();
+  await page.getByRole("option", { name: "Create space" }).click();
+  await expect(rules.getByTestId("approval-rules-require_approval")).toContainText("Create space");
+  await allowed.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "bot-approval-rules-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await captureScreenshot(page, testInfo, "bot-approval-rules-dark");
+
+  await page.reload();
+  await openBotSettings(page);
+  await expect(allowed).toContainText("Every site");
+  expect(await rpc(page, "approvalRules/list", { scope: "account" })).toEqual([]);
 });

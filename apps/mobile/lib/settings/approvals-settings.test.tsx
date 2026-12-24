@@ -21,6 +21,7 @@ type Rule = {
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   spaceId: undefined as string | undefined,
+  botId: undefined as string | undefined,
   selectedSpace: "space-selected",
   settings: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: false },
   rules: [] as Rule[],
@@ -58,7 +59,7 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
-  useLocalSearchParams: () => ({ spaceId: state.spaceId }),
+  useLocalSearchParams: () => ({ spaceId: state.spaceId, botId: state.botId }),
   useNavigation: () => ({
     setOptions: (options: {
       unstable_headerRightItems?: () => typeof state.headerItems;
@@ -216,6 +217,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   queryClient.clear();
   state.spaceId = undefined;
+  state.botId = undefined;
   state.selectedSpace = "space-selected";
   state.settings = { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: false };
   state.rules = [];
@@ -334,6 +336,30 @@ it("edits a Space's own copy when opened with one", async () => {
     pathname: "/approval-rule-add",
     params: { spaceId: "space-1" },
   });
+});
+
+it("edits only one bot's rules when opened with one, and can allow it every site", async () => {
+  state.spaceId = "space-1";
+  state.botId = "bot-1";
+  const scope = { botId: "bot-1" };
+  await render();
+  const spaceContext = { signal: expect.any(AbortSignal), ...pinnedTo("space-1") };
+  expect(state.rpc.mock.calls).toEqual([
+    ["approvalRules/list", { scope }, spaceContext],
+    ["autoReview/get", {}, spaceContext],
+  ]);
+  await act(async () => state.headerItems.find((item) => item.label === "Add rule")!.onPress());
+  expect(state.router.push).toHaveBeenCalledWith({
+    pathname: "/approval-rule-add",
+    params: { spaceId: "space-1", botId: "bot-1" },
+  });
+  await renderPicker();
+  await press(tool("Every site"));
+  expect(state.rpc).toHaveBeenCalledWith(
+    "approvalRules/set",
+    { scope, effect: "always_allow", matchKind: "site", matchValue: "*" },
+    pinnedTo("space-1"),
+  );
 });
 
 function retry() {

@@ -42,6 +42,7 @@ it("requires the caller's private bot, a matching app grant and no block on eith
         where.userId === owner && where.conversationMode === "private" ? { id: "bot" } : null,
     },
     spaceSettingOverride: { findUnique: async () => null },
+    botActionApprovalRule: { findMany: async () => [] },
     userActionApprovalRule: { findMany: async () => rules },
     externalEffect: {
       findMany,

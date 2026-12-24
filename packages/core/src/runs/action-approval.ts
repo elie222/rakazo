@@ -131,10 +131,11 @@ const COMPOUND_CONNECTOR_ACTION_PATTERN = /[_-](and|or|then)[_-]/i;
 const EMAIL_CONNECTOR_SLUGS = new Set(["gmail", "outlook", "microsoft_outlook"]);
 const PURCHASE_CONNECTOR_SLUGS = new Set(["stripe", "shopify", "paypal", "square"]);
 
+/** `forBot` marks a rule saved for this bot alone, which wins between equally specific rules. */
 export type ActionApprovalRule = Pick<
   StoredActionApprovalRule,
   "effect" | "matchKind" | "matchValue"
->;
+> & { forBot?: boolean };
 
 export function connectorKindFromToolName(toolName: string, connectorKinds: string[] = []): string {
   const normalizedTool = toolName.toLowerCase();
@@ -579,12 +580,10 @@ export function siteAlwaysAllowed(
   site: string,
   toolName?: string,
 ): boolean {
-  return rules.some(
-    (rule) =>
-      rule.effect === "always_allow" &&
-      rule.matchKind === "site" &&
-      siteRuleCovers(rule, site, toolName),
+  const deciding = decidingRules(
+    rules.filter((rule) => rule.matchKind === "site" && siteRuleCovers(rule, site, toolName)),
   );
+  return deciding.length > 0 && deciding.every((rule) => rule.effect === "always_allow");
 }
 
 function categoryMatches(
@@ -663,6 +662,15 @@ function ruleSpecificity(rule: ActionApprovalRule): number {
   }
 }
 
+/** The most specific of the matching rules; between equals the bot's own win, except over a block. */
+function decidingRules(matching: ActionApprovalRule[]): ActionApprovalRule[] {
+  const highestSpecificity = Math.max(...matching.map(ruleSpecificity));
+  const winners = matching.filter((rule) => ruleSpecificity(rule) === highestSpecificity);
+  return winners.some((rule) => rule.forBot)
+    ? winners.filter((rule) => rule.forBot || rule.effect === "deny")
+    : winners;
+}
+
 export type ActionApprovalSource =
   | "require_approval"
   | "always_allow"
@@ -692,7 +700,7 @@ export function decisiveActionApprovalRules(
 /**
  * Deterministic rule resolution. A block always wins, so a narrower allow cannot punch through it.
  * Otherwise the most specific rule decides, and `site`, the destination of an outbound fetch,
- * beats a rule for the tool.
+ * beats a rule for the tool. Between equally specific rules, the bot's own decides.
  */
 export function resolveActionApprovalDetail(input: {
   toolName: string;
@@ -752,9 +760,9 @@ export function resolveActionApprovalDetail(input: {
       decisiveRules: staleAllows,
     };
   }
-  const highestSpecificity = Math.max(...matchingRules.map(ruleSpecificity));
-  const winners = matchingRules.filter((rule) => ruleSpecificity(rule) === highestSpecificity);
-  const askingRules = winners.filter((rule) => rule.effect === "require_approval");
+  const askingRules = decidingRules(matchingRules).filter(
+    (rule) => rule.effect === "require_approval",
+  );
   if (askingRules.length > 0) {
     return {
       decision: "ask",

@@ -28,19 +28,23 @@ type RuleAction = ActionApprovalRule["effect"] | "remove";
 /**
  * The apps, tools and sites allowed, asked about or blocked, grouped by which. Rules come from
  * approval cards or are picked from a list; the approval mode itself is a row in settings. Opened
- * with a Space, it edits that Space's override instead of the account's.
+ * with a Space, it edits that Space's override instead of the account's; with a bot too, only the
+ * member's own rules for that bot.
  */
 export default function ApprovalRules() {
-  const { spaceId } = useLocalSearchParams<{ spaceId?: string }>();
+  const { spaceId, botId } = useLocalSearchParams<{ spaceId?: string; botId?: string }>();
   const target = useMemo(() => settingsTarget(spaceId), [spaceId]);
-  const scope = target.scope;
+  const scope = botId ? { botId } : target.scope;
   const { t } = useLingui();
   const router = useRouter();
   const colorScheme = useResolvedAppearance();
   const styles = useThemedStyles(createStyles);
   const rulesRead = targetRpcQuery(target, "approvalRules/list", { scope });
   const rulesQuery = useQuery(rulesRead, queryClient);
-  const modeQuery = useQuery(targetRpcQuery(target, "autoReview/get", { scope }), queryClient);
+  const modeQuery = useQuery(
+    targetRpcQuery(target, "autoReview/get", botId ? {} : { scope: target.scope }),
+    queryClient,
+  );
   // Null until the first load lands.
   const rules = rulesQuery.data ?? null;
   // The approval mode, which decides which rules apply. Dims only once a fresh read confirms it,
@@ -101,7 +105,7 @@ export default function ApprovalRules() {
           onPress: () =>
             router.push({
               pathname: "/approval-rule-add",
-              params: target.scope === "space" ? { spaceId: target.spaceId } : {},
+              params: { ...(spaceId ? { spaceId } : {}), ...(botId ? { botId } : {}) },
             }),
         }
       : null,

@@ -284,6 +284,7 @@ async function runTurn({
       agentSkill: { findMany: vi.fn(async () => []) },
       $queryRaw: vi.fn(async () => []),
       externalEffect: { findMany: vi.fn(async () => []) },
+      botActionApprovalRule: { findMany: async () => [] },
       userActionApprovalRule: { findMany: vi.fn(async () => []) },
       userActionAutoReviewPreference: { findUnique: vi.fn(async () => null) },
       artifact: { findMany: vi.fn(async () => []) },

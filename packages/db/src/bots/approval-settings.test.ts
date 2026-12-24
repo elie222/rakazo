@@ -4,6 +4,7 @@ import type { PrismaClient } from "../database/client.js";
 import {
   findAutoReviewPreference,
   listApprovalRules,
+  listRunApprovalRules,
   removeApprovalRule,
   saveApprovalRule,
   saveAutoReviewPreference,
@@ -23,6 +24,7 @@ function confirmationsClient({ overridden = false, restricted = false } = {}) {
   const tables = {
     actionApprovalRule: table(),
     userActionApprovalRule: table(),
+    botActionApprovalRule: table(),
     actionAutoReviewPreference: table(),
     userActionAutoReviewPreference: table(),
   };
@@ -68,6 +70,34 @@ describe("approval rules", () => {
       expect(preferences.upsert).not.toHaveBeenCalled();
     },
   );
+
+  it("add one bot's rules to the copy that applies, within the organization's limits", async () => {
+    const account = { id: "account", ...rule, effect: "deny" };
+    const forBot = [
+      { id: "allow", ...rule },
+      { id: "ask", ...rule, matchValue: "delete", effect: "require_approval" },
+    ];
+    for (const restricted of [false, true]) {
+      const client = confirmationsClient({ restricted });
+      client.userActionApprovalRule.findMany.mockResolvedValue([account]);
+      client.botActionApprovalRule.findMany.mockResolvedValue(forBot);
+      await expect(
+        listRunApprovalRules(client.prisma, { ...scope, botId: "bot" }),
+      ).resolves.toEqual([
+        account,
+        ...forBot.slice(restricted ? 1 : 0).map((row) => ({ ...row, forBot: true })),
+      ]);
+      expect(client.botActionApprovalRule.findMany).toHaveBeenCalledWith({
+        where: { ...scope, botId: "bot" },
+        orderBy: { createdAt: "asc" },
+      });
+    }
+    const client = confirmationsClient({ restricted: true });
+    await expect(
+      saveApprovalRule(client.prisma, scope, rule, { botId: "bot" }),
+    ).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    expect(client.botActionApprovalRule.upsert).not.toHaveBeenCalled();
+  });
 
   it("follow the account when the Space has no override", async () => {
     const client = confirmationsClient();

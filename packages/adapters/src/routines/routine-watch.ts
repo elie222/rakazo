@@ -21,7 +21,6 @@ import {
   RoutineWatchSchema,
   RoutineWatchStateSchema,
 } from "@rakazo/contracts";
-import type { ActionApprovalRule } from "@rakazo/core";
 import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
@@ -36,7 +35,7 @@ import {
   createThreadMessageInTransaction,
   isPrivateBot,
   JsonColumnMismatchError,
-  listApprovalRules,
+  listRunApprovalRules,
   PRIVATE_CHAT_COMPUTER_OFF,
   parseComputerMode,
   reportJsonColumnOnce,
@@ -651,10 +650,11 @@ async function readTool(
     ),
     readOnly: declaredRead(resolved.tool),
     vettedRead: !resolved.tool.batch && resolved.tool.readOnlyVetted === true,
-    rules: (await listApprovalRules(deps.prisma, {
+    rules: await listRunApprovalRules(deps.prisma, {
       userId: routine.userId,
       spaceId: routine.spaceId,
-    })) as ActionApprovalRule[],
+      botId: routine.botId,
+    }),
   });
   if (refusal) throw new RoutineWatchError(refusal);
   if (scheduledAt && !previousId && !routeKey && (installId || currentKey)) {
