@@ -7380,6 +7380,21 @@ describe("suggest_approval_rule", () => {
     expect(JSON.stringify(f.results.at(-1))).toContain("blocked");
   });
 
+  it.each([
+    ["ask", 0],
+    ["block", 1],
+  ])("asked to %s a tool the bot has its own Allow for, shows %i cards", async (change, cards) => {
+    const f = fixture({
+      name: "suggest_approval_rule",
+      builtin: true,
+      botRules: [{ effect: "always_allow", matchKind: "tool", matchValue: "shell" }],
+    });
+    f.setCalls([{ args: { change, tool: "shell" }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(cards);
+    if (!cards) expect(JSON.stringify(f.results[0])).toContain("in this bot's settings");
+  });
+
   it("removes the rule the card showed", async () => {
     const rules = [
       { id: "rule-1", effect: "always_allow", matchKind: "tool", matchValue: "shell" },

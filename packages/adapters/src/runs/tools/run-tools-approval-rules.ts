@@ -239,6 +239,16 @@ export async function prepareApprovalRuleSuggestion(
   const { target, rules, preference } = await readEffectiveApprovalRules(deps.prisma, scope);
   const shown = rulesFor(rules, matchKind, names);
   const label = approvalRuleLabel({ effect: effect ?? "deny", matchKind, matchValue });
+  // The bot follows its own rule, so changing the account's would not do what the card says. A
+  // block still wins.
+  if (change !== "block") {
+    const own = await listApprovalRules(deps.prisma, scope, { botId: ctx.bot.id });
+    if (rulesFor(own, matchKind, names).length > 0)
+      return {
+        code: "approval_rule_bot_rule",
+        error: `The user has a rule for ${label} for this bot alone. Tell them to change it under Approval rules in this bot's settings.`,
+      };
+  }
   // A rule under the action's plain name also covers any other app's action of that name, so
   // changing it here would change more than the card shows.
   if (shown.some((rule) => rule.matchValue.toLowerCase() !== matchValue.toLowerCase()))
