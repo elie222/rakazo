@@ -26,6 +26,8 @@ import {
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
+  teamChatRunClientNonce,
+  teamChatRunFromOwner,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
@@ -189,6 +191,66 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       transcript: Boolean(recorded.threadMessageId),
       backup: await job(teamChatEngageJobKey(recorded.id)),
     }).toEqual({ status: "running", continued: true, transcript: true, backup: undefined });
+  });
+
+  it("answers a Teams mention once in its own thread, as its owner only for its owner", async () => {
+    const teams = () =>
+      new TeamChatBridge({
+        prisma: system,
+        teamChat: teamChat(),
+        jobs,
+        providerId: "teams",
+        botId: identity.botId,
+      });
+    const room = { workspaceId: "tenant-1", conversationKey: `19:${randomUUID()}@thread.tacv2` };
+    const inThread = (thread: string, senderId: string) =>
+      message({
+        ...room,
+        senderId,
+        conversationId: `teams:${thread}:service`,
+        replyThreadId: `teams:${thread}:service`,
+      });
+    // The bot's owner linked their own Teams account; the other sender is a colleague.
+    await system.messagingIdentity.updateMany({
+      where: { address },
+      data: { provider: "teams" },
+    });
+    try {
+      const asked = inThread("thread-1", "29:colleague");
+      const deliveries = await runAsSystem("teams repeat", () =>
+        Promise.all([teams().receive(asked), teams().receive(asked)]),
+      );
+      const newer = await runAsSystem("teams newer", () =>
+        teams().receive(inThread("thread-2", address)),
+      );
+      const answered = await row(deliveries[0]!.externalMessageId);
+      expect(deliveries[1]!.externalMessageId).toBe(answered.id);
+      expect(await system.run.count({ where: { threadId: deliveries[0]!.threadId } })).toBe(2);
+
+      const fromOwner = (eventId: string) =>
+        runAsSystem("check teams sender", () =>
+          teamChatRunFromOwner(system, {
+            externalConversationId: answered.externalConversationId,
+            sourceClientNonce: teamChatRunClientNonce("teams", eventId),
+          }),
+        );
+      expect(await fromOwner(asked.eventId)).toBe(false);
+      expect(await fromOwner((await row(newer.externalMessageId)).providerEventId)).toBe(true);
+
+      await reply(deliveries[0]!.threadId, answered.runId!, "All set.");
+      await system.run.update({ where: { id: answered.runId! }, data: { status: "completed" } });
+      const { delivery, sent } = replies();
+      await Promise.all([
+        delivery().deliverRun(answered.runId!),
+        delivery().deliverRun(answered.runId!),
+      ]);
+      expect(sent).toEqual([{ threadId: "teams:thread-1:service", body: "All set." }]);
+    } finally {
+      await system.messagingIdentity.updateMany({
+        where: { address },
+        data: { provider: "email" },
+      });
+    }
   });
 
   it("seals both the live mention and the earlier messages it brings in", async () => {

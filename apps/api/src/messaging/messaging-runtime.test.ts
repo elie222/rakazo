@@ -8,6 +8,7 @@ import {
   startMessagingRuntime,
   workspaceChannelBot,
 } from "./messaging-runtime.js";
+import { TeamChatBridge } from "./team-chat-bridge.js";
 
 const directMessages = vi.hoisted(() => ({
   handle: vi.fn(async () => undefined),
@@ -239,6 +240,67 @@ describe("startMessagingRuntime", () => {
     expect(directMessages.handle).not.toHaveBeenCalled();
 
     await runtime.stop();
+  });
+
+  it("answers Teams rooms as the server's channel bot, and drops them when there is none", async () => {
+    directMessages.handle.mockClear();
+    const receive = vi.spyOn(TeamChatBridge.prototype, "receive");
+    vi.spyOn(TeamChatBridge.prototype, "paused").mockResolvedValue(false);
+    const providers: string[] = [];
+    receive.mockImplementation(async function (this: TeamChatBridge) {
+      providers.push(this.providerId);
+      return {} as never;
+    });
+    try {
+      for (const teamChatBotId of [undefined, "bot-1"]) {
+        let onInbound: ((event: unknown) => Promise<void>) | undefined;
+        const runtime = await startMessagingRuntime({
+          app: new Hono(),
+          prisma: {
+            messagingIdentity: { findUnique: async () => null },
+            messagingChannel: { findUnique: async () => null },
+          } as never,
+          events: {} as never,
+          jobs: {} as never,
+          sandbox: {} as never,
+          secrets: {} as never,
+          artifacts: {} as never,
+          env: { maxUploadSizeBytes: 10, messagingOpenSignup: false, teamChatBotId } as never,
+          messaging: {
+            onInbound: (sink: typeof onInbound) => {
+              onInbound = sink;
+            },
+            platforms: () => [],
+            describePlatform: () => ({ provider: "teams", capabilities: { teamRooms: true } }),
+          } as never,
+          messagingInstallations: undefined,
+          delivery: {} as never,
+          teamChat: {} as never,
+        });
+        await onInbound?.({
+          type: "message",
+          provider: "teams",
+          handle: "1700000000001",
+          threadId: "teams:room:service",
+          isDirect: false,
+          from: "29:sender",
+          fromLabel: "Ada",
+          channelName: null,
+          participants: [],
+          workspaceId: "tenant-1",
+          conversationKey: "19:room",
+          kind: "mention",
+          content: "hello",
+          mediaUrl: null,
+        });
+        expect(providers).toEqual(teamChatBotId ? ["teams"] : []);
+        await runtime.stop();
+      }
+      // Neither goes to personal group linking, which would post an introduction in the room.
+      expect(directMessages.handle).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });
 

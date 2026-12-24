@@ -615,7 +615,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       !reply?.silent &&
       run.status === "completed" &&
       !ambient &&
-      !this.teamChatReplyText(reply, run, provider, true) &&
+      !(await this.teamChatReplyText(reply, run, provider, true)) &&
       (await this.deps.prisma.messagingOutbound.count({
         where: {
           idempotencyKey: {
@@ -635,7 +635,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       run.status === "completed"
         ? reply?.silent || answeredByBroadcast
           ? ""
-          : this.teamChatReplyText(reply, run, provider, quiet)
+          : await this.teamChatReplyText(reply, run, provider, quiet)
         : ambient || isBusinessChat
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -668,14 +668,16 @@ export class MessagingDelivery extends MessagingOutboundQueue {
   }
 
   /**
-   * The requests a waiting team-chat run needs its owner to answer, each posted once in the thread
-   * its message came from with where the owner answers it in the app.
+   * The requests a waiting team-chat run needs its owner to answer, each posted once in its message's
+   * thread with where to answer it in the app; `teamRooms` get one line that the bot is waiting.
    */
   private async recordTeamChatAsks(run: {
     id: string;
     spaceId: string;
+    bot: { name: string };
     externalMessage: {
       id: string;
+      kind: string;
       runId: string | null;
       replyThreadId: string | null;
       externalConversation: { id: string; provider: string; conversationId: string };
@@ -686,7 +688,10 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     // External contacts in a Telegram Business chat must never see internal
     // owner approval prompts or Rakazo app URLs; those stay in the app.
     if (isTelegramBusinessConversation(conversation.conversationId)) return undefined;
-    const outbound = this.platformFor(conversation.provider)?.outbound;
+    const platform = await this.resolvePlatform(conversation.provider);
+    const inTeamRoom = platform?.capabilities.teamRooms;
+    if (inTeamRoom && message.kind === "ambient") return undefined;
+    const waitingLine = `${run.bot.name} is waiting for its owner's approval or answer in Rakazo.`;
     const threadId = resolveMessagingThreadId(conversation.conversationId, message.replyThreadId);
     const appUrl =
       this.deps.webOrigin &&
@@ -698,9 +703,10 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     });
     const rows = waiting.flatMap((reply) => {
       const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
-      const body = extractText(asks, new Set(), { asks: true, appUrl });
-      const key = `external-message:${message.id}:ask:${reply.id}`;
-      return (body ? splitOutboundBody(outbound, body) : []).map((part, index) => ({
+      const request = extractText(asks, new Set(), { asks: true, appUrl });
+      const body = request && inTeamRoom ? waitingLine : request;
+      const key = `external-message:${message.id}:ask${inTeamRoom ? "" : `:${reply.id}`}`;
+      return (body ? splitOutboundBody(platform?.outbound, body) : []).map((part, index) => ({
         idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
         kind: "team",
         threadId,
@@ -756,7 +762,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         ? isBusinessChat
           ? ""
           : `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
-        : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
+        : await this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
     const files = await this.teamChatFiles(reply, origin.externalConversation.provider);
     if (!body && files.length === 0) return undefined;
     const lane = {
@@ -816,14 +822,17 @@ export class MessagingDelivery extends MessagingOutboundQueue {
   }
 
   /** A team-chat reply's text with its pages linked where they open, then the cards it does not link. */
-  private teamChatReplyText(
+  private async teamChatReplyText(
     reply: TeamChatReply | undefined,
     run: { spaceId: string; bot: { name: string } },
     provider: string,
     allowSilence: boolean,
-  ): string {
+  ): Promise<string> {
     const blocks = reply?.blocks ?? [];
-    const link = this.pageLink(run.spaceId, this.platformFor(provider));
+    const platform = await this.resolvePlatform(provider);
+    const link = platform?.capabilities.teamRooms
+      ? undefined
+      : this.pageLink(run.spaceId, platform);
     const cards = extractText(reply?.pages ?? [], linkedPageIds([{ blocks }]), { pageLink: link });
     // A reply that only shows a page still sends it.
     const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));

@@ -16,6 +16,7 @@ import {
   withRollupHours,
   withSenderMode,
 } from "@rakazo/core";
+import { roomListeningNote } from "@rakazo/i18n/room-listening";
 import {
   Button,
   Field,
@@ -106,6 +107,7 @@ export function ExternalConversationSettings({
     { value: "mentions", label: t`Mentions only` },
   ];
   const effectiveMode = (ambientValue(mode) ?? bot.teamChatAmbientEnabled) ? "listen" : "mentions";
+  const listeningNote = roomListeningNote(conversation.provider, effectiveMode === "listen");
   const senderModeLabels: Record<AutomatedSenderPolicyMode, string> = {
     ignore: t`Ignore`,
     rollup: t`Group updates`,
@@ -172,6 +174,9 @@ export function ExternalConversationSettings({
           </SelectContent>
         </Select>
       </div>
+      {listeningNote ? (
+        <p className="mt-2 text-body-sm text-muted-foreground">{listeningNote}</p>
+      ) : null}
 
       <Field className="mt-6">
         <div className="flex min-h-7 items-center justify-between gap-3">

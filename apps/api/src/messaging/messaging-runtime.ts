@@ -268,7 +268,17 @@ export async function startMessagingRuntime({
       env.teamChatBotId &&
       prefersTeamChatSurface(event, env.teamChatBotId)
     ) {
-      await handleTeamChatInbound(bridgeFor(env.teamChatBotId), event);
+      await handleTeamChatInbound(bridgeFor(env.teamChatBotId, undefined, event.provider), event);
+      return;
+    }
+    if (
+      !event.isDirect &&
+      (await messaging.describePlatform?.(event.provider))?.capabilities.teamRooms
+    ) {
+      getLogger().warn("messaging inbound dropped", {
+        reason: "TEAM_CHAT_BOT_ID is not set",
+        provider: event.provider,
+      });
       return;
     }
     await inbound(event);

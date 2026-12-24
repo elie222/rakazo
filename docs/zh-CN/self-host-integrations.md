@@ -76,7 +76,7 @@ Rakazo 会在传入的 access token 快过期前刷新授权并重启进程，�
 
 ## 消息应用
 
-消息适配器是可选的。为你需要的平台配置凭据；用户在 **Settings → Messaging** 绑定自己的机器人。支持的私聊和群聊流程见[聊天应用](../messaging-apps.md)。Teams、WhatsApp、Feishu/Lark 和 Photon 仅支持私聊。Slack 频道使用工作区安装；Telegram 和 Sendblue iMessage 使用个人群聊绑定。
+消息适配器是可选的。为你需要的平台配置凭据；用户在 **Settings → Messaging** 绑定自己的机器人。支持的私聊和群聊流程见[聊天应用](../messaging-apps.md)。WhatsApp、Feishu/Lark 和 Photon 仅支持私聊。Teams 频道和群聊由服务器指定的机器人回复。Slack 频道使用工作区安装；Telegram 和 Sendblue iMessage 使用个人群聊绑定。
 
 每个平台只有在 API 和 worker 上拥有完整凭据集合时才启用。Webhook 地址是 `/api/v1/messaging/webhook/<provider>`。
 
@@ -87,7 +87,7 @@ Rakazo 会在传入的 access token 快过期前刷新授权并重启进程，�
 | Telegram                    | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET_TOKEN`；`TELEGRAM_GROUPS=off` 表示仅私聊；`TELEGRAM_BUSINESS_MODE=on` 启用 Telegram Business 模式                           |
 | iMessage（Photon）          | `PHOTON_PROJECT_ID`、`PHOTON_PROJECT_SECRET`；如用 webhook 而不是流，设置 `PHOTON_WEBHOOK_SECRET`；更多项目用 `PHOTON_PROJECT_ID_<NAME>` 和 `PHOTON_PROJECT_SECRET_<NAME>` |
 | Feishu/Lark                 | `LARK_APP_ID`、`LARK_APP_SECRET`、`LARK_VERIFICATION_TOKEN`；开启事件加密时用 `LARK_ENCRYPT_KEY`；`LARK_DOMAIN`（默认 `feishu`，或 `lark`）                                |
-| Microsoft Teams             | `TEAMS_APP_ID`、`TEAMS_APP_PASSWORD`、`TEAMS_APP_TENANT_ID`（单租户，仅私聊）                                                                                              |
+| Microsoft Teams             | `TEAMS_APP_ID`、`TEAMS_APP_PASSWORD`、`TEAMS_APP_TENANT_ID`（单租户）                                                                                                      |
 | Slack                       | 见下文                                                                                                                                                                     |
 
 ### WhatsApp Business Cloud
@@ -121,11 +121,13 @@ Photon 通过 API 的出站流接收消息，因此不需要公开 URL。如要�
 1. 在 Microsoft Entra ID 注册应用并创建 client secret。用该应用的 **Single Tenant** 身份创建 Azure Bot，然后启用其 Microsoft Teams channel。
 2. 在 API 和 worker 上设置 `TEAMS_APP_ID`、`TEAMS_APP_PASSWORD`（client secret **值**）和 `TEAMS_APP_TENANT_ID`。租户 ID 是拥有机器人注册的租户。
 3. 把机器人 messaging endpoint 设为 `https://your-domain.example/api/v1/messaging/webhook/teams`，必须可通过公网 HTTPS 访问。Microsoft JWT 校验保持开启。
-4. 在 Teams Developer Portal 创建 Teams 应用，使用已有机器人 app ID 和 `personal` scope。填写图标、网站、隐私政策和服务条款，验证并下载应用包。
+4. 在 Teams Developer Portal 创建 Teams 应用，使用已有机器人 app ID 和 `personal` scope；频道和群聊还需要 `team` 和 `groupChat`。填写图标、网站、隐私政策和服务条款，验证并下载应用包。
 5. 请 Microsoft 365 管理员把包上传到组织的 Teams app catalog，并允许目标用户使用。在 Teams 中安装 catalog 应用并打开其私聊。
 6. 在 Rakazo 的 **Settings → Messaging** 下选择机器人，选择 `teams`，并在 10 分钟内把代码私聊发给 Teams 应用。
 
-一个服务器注册服务多个个人绑定用户；它不会把部署绑定到一个 Rakazo 账号、Space 或机器人。回复使用每个用户的已绑定会话，服务器重启后也一样。不支持 Teams 频道、群聊和按用户地址发起新私聊。不需要 Microsoft Graph 历史权限。
+一个服务器注册服务多个个人绑定用户；它不会把部署绑定到一个 Rakazo 账号、Space 或机器人。回复使用每个用户的已绑定会话，服务器重启后也一样。不支持按用户地址发起新私聊。不需要 Microsoft Graph 历史权限。
+
+要在频道和群聊中回复，请在 API 上把 `TEAM_CHAT_BOT_ID` 设为负责所有房间的机器人 ID；未设置时会丢弃那里的消息。以后更改该 ID 不会迁移已有房间，新机器人不会在其中回复。Teams 默认只发送提及机器人的消息；要接收所有消息，请在应用包中添加 `ChannelMessage.Read.Group`（频道）和 `ChatMessage.Read.Chat`（群聊）权限，并由团队或群聊所有者在安装时同意。
 
 安装时的 **Permissions needed**，请在 Teams 管理中心检查应用对相关用户是否可用。Developer Portal 预览或个人包上传，还要检查实际分配给该用户的策略中的 **Teams apps → Setup policies → Upload custom apps**。单独的测试用户策略可以启用预览，而不改变组织默认值。变更可能需要几小时。管理员已发布到组织 catalog 时，请安装组织 catalog 版本；Developer Portal 预览是另一条上传路径。
 

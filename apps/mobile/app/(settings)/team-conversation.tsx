@@ -15,6 +15,7 @@ import {
   withRollupHours,
   withSenderMode,
 } from "@rakazo/core";
+import { roomListeningNote } from "@rakazo/i18n/room-listening";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useRef, useState } from "react";
@@ -145,7 +146,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      <SettingsGroup>
+      <SettingsGroup footer={roomListeningNote(conversation.provider, listening)}>
         {botChoices.length > 1 ? (
           <MenuPickerMenu
             label={t`Bot`}

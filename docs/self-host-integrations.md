@@ -341,7 +341,7 @@ Webhooks arrive at `/api/v1/messaging/webhook/<provider>`.
 | Telegram                    | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET_TOKEN`; `TELEGRAM_GROUPS=off` for direct chats only; `TELEGRAM_BUSINESS_MODE=on` for Telegram Business chats                                        |
 | iMessage (Photon)           | `PHOTON_PROJECT_ID`, `PHOTON_PROJECT_SECRET`; `PHOTON_WEBHOOK_SECRET` to receive by webhook instead of the stream; more projects as `PHOTON_PROJECT_ID_<NAME>` plus `PHOTON_PROJECT_SECRET_<NAME>` |
 | Feishu/Lark                 | `LARK_APP_ID`, `LARK_APP_SECRET`, `LARK_VERIFICATION_TOKEN`; `LARK_ENCRYPT_KEY` when event encryption is on; `LARK_DOMAIN` (`feishu`, the default, or `lark`)                                      |
-| Microsoft Teams             | `TEAMS_APP_ID`, `TEAMS_APP_PASSWORD`, `TEAMS_APP_TENANT_ID` (single-tenant, direct messages only)                                                                                                  |
+| Microsoft Teams             | `TEAMS_APP_ID`, `TEAMS_APP_PASSWORD`, `TEAMS_APP_TENANT_ID` (single-tenant)                                                                                                                        |
 | Slack                       | See below                                                                                                                                                                                          |
 
 ### WhatsApp Business Cloud
@@ -362,7 +362,7 @@ An extra bot named `<NAME>` (letters and digits) uses the provider
 `telegram-<name>` and the webhook `/api/v1/messaging/webhook/telegram-<name>`; see
 [settings with names you choose](./self-host-configuration.md#settings-with-names-you-choose).
 Telegram groups use personal group linking, like iMessage: each linked member approves their own
-bot, and the per-room listening settings belong to Slack team conversations only. In BotFather
+bot, and the per-room listening settings belong to Slack and Teams rooms only. In BotFather
 run `/setprivacy` on the bot and choose **Disable** (or make it a group admin), or the bot only
 receives group messages that mention it. Broadcast channel posts never start runs. Multiple bots
 can run side by side, allowing one person to link a different Rakazo bot through each.
@@ -406,8 +406,8 @@ Cross-company distribution has not been verified for this configuration.
    `https://your-domain.example/api/v1/messaging/webhook/teams`. It must be publicly reachable over
    HTTPS. Microsoft JWT verification remains enabled.
 4. In Developer Portal for Teams, create a Teams app with the existing bot's app ID and the
-   `personal` scope. Include the app's icons, website, privacy policy, and terms, then validate
-   and download the app package.
+   `personal` scope, plus `team` and `groupChat` for channels and group chats. Include the app's
+   icons, website, privacy policy, and terms, then validate and download the app package.
 5. Have a Microsoft 365 administrator upload the package to the organization's Teams app catalog
    and allow the app for its intended users. Install that catalog app in Teams and open its
    personal chat.
@@ -416,8 +416,19 @@ Cross-company distribution has not been verified for this configuration.
 
 One server registration serves individually linked users; it does not bind the deployment to one
 Rakazo account, space, or bot. Replies use each user's linked conversation, including after a
-server restart. Teams channels, group chats, and starting a new DM by user address are not
-supported. No Microsoft Graph history permissions are needed.
+server restart. Starting a new DM by user address is not supported. No Microsoft Graph history
+permissions are needed.
+
+To answer in channels and group chats, set `TEAM_CHAT_BOT_ID` on the API to the ID of the bot that
+answers in all of them; without it, messages there are dropped. Its owner sees each room under
+**Settings → Messaging**. Changing the ID later does not move existing rooms, and the new bot does
+not answer in them. The same variable selects the channel bot for a static Slack configuration.
+
+Teams sends the bot only messages that mention it. For **Every message**, also add the
+resource-specific permissions `ChannelMessage.Read.Group` (channels) and `ChatMessage.Read.Chat`
+(group chats) to the app package; a team or chat owner accepts them when installing the app. They
+also let the bot read earlier messages of a thread it is mentioned in. See Microsoft's
+[guide to receiving all messages](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/channel-messages-for-bots-and-agents).
 
 For **Permissions needed** during installation, check the app's availability for the affected
 user in Teams admin center. For a Developer Portal preview or personal package upload, also check
