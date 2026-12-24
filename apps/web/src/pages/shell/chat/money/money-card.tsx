@@ -46,8 +46,8 @@ const ICONS: Record<MoneyCategoryIcon, LucideIcon> = {
 // The fifth chart colour is red, which would read as a warning on the smaller categories.
 const PART_COLORS = chartStyle.series.slice(0, 4);
 const partColor = (part: number) => PART_COLORS[part] ?? "var(--muted-foreground)";
-const faded = (active: number | null, part: number) =>
-  cn("transition-opacity", active !== null && active !== part && "opacity-30");
+const faded = (active: number | null, index: number) =>
+  cn("transition-opacity", active !== null && active !== index && "opacity-30");
 
 type Spending = Extract<MoneyBlock["card"], { type: "spending" }>;
 
@@ -152,7 +152,11 @@ function SpendingDetails({ card, currency }: { card: Spending; currency: string 
           {arrow(t`Later spending`, ChevronRightIcon, back > 0, -1)}
         </div>
         <div className="relative mx-auto mt-3 size-52">
-          <Ring rows={shown.cardRows} active={active} className="size-full" />
+          <Ring
+            rows={shown.cardRows}
+            active={active && Math.min(active, PART_COLORS.length)}
+            className="size-full"
+          />
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <div className="text-heading3 font-semibold tabular-nums">{shown.total}</div>
             {shown.change && (
@@ -217,7 +221,7 @@ function CategoryRows({
 }: {
   rows: readonly MoneyCategoryRow[];
   active: number | null;
-  onActive: (part: number | null) => void;
+  onActive: (index: number | null) => void;
   percents?: boolean;
 }) {
   const { t } = useLingui();
@@ -228,9 +232,9 @@ function CategoryRows({
         return (
           <li
             key={index}
-            onPointerEnter={(event) => event.pointerType === "mouse" && onActive(part)}
+            onPointerEnter={(event) => event.pointerType === "mouse" && onActive(index)}
             onPointerLeave={() => onActive(null)}
-            className={cn("flex items-center gap-3 py-2.5 text-body-lg", faded(active, part))}
+            className={cn("flex items-center gap-3 py-2.5 text-body-lg", faded(active, index))}
           >
             <Icon
               className="size-4.5 shrink-0"

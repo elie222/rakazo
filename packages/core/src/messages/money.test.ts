@@ -90,6 +90,17 @@ describe("moneySpending", () => {
     });
   });
 
+  it.each([
+    [1076, "+7.6%"],
+    [924, "-7.6%"],
+    [1000, "0%"],
+    [1000.1, "0%"],
+    [999.9, "0%"],
+  ])("signs a change from 1000 to %d as %s", (amount, percent) => {
+    const later = { ...november, categories: [category("Rent", amount)] };
+    expect(spending([october, later]).change?.percent).toBe(percent);
+  });
+
   it.each<[string, Period, Period]>([
     ["an unfinished month", november, { ...november, from: "2026-12-01", to: "2026-12-24" }],
     ["months that do not touch", october, { ...november, from: "2026-12-01", to: "2026-12-31" }],
@@ -151,8 +162,8 @@ it("marks money coming in", () => {
       "en-US",
     ).rows,
   ).toEqual([
-    { name: "Example Shop", detail: "Card ··0002 · \u2068Nov 27\u2069", amount: "$5.00" },
-    { name: "Salary", detail: "\u2068Nov 28\u2069", amount: "+$900.00" },
+    { name: "Example Shop", detail: "Card ··0002 · \u2068Nov\u00A027\u2069", amount: "$5.00" },
+    { name: "Salary", detail: "\u2068Nov\u00A028\u2069", amount: "+$900.00" },
   ]);
 });
 

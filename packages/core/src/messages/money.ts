@@ -68,8 +68,8 @@ function transactionRows(
       name,
       detail: [
         [account, ending && `··${ending}`].filter(Boolean).join(" "),
-        // Isolated, so an Arabic month stays beside its day after a Latin account name.
-        `\u2068${shortDate(date, locale)}\u2069`,
+        // Isolated and unbroken, so the day stays beside its month, in Arabic too.
+        `\u2068${shortDate(date, locale).replace(/\s/g, "\u00A0")}\u2069`,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -146,6 +146,9 @@ export function moneySpending(
     isFullMonth(period) &&
     isFullMonth(earlier) &&
     nextDay(earlier.to) === period.from;
+  const change = comparable
+    ? Math.round(((total - earlierTotal) / earlierTotal) * 1000) / 1000 || 0
+    : 0;
   return {
     label: isFullMonth(period)
       ? dateText(period.from, locale, { month: "long" })
@@ -154,11 +157,11 @@ export function moneySpending(
     total: money(total),
     change: comparable
       ? {
-          percent: new Intl.NumberFormat(locale, {
+          // iOS ignores the number format's own sign option.
+          percent: `${change > 0 ? "+" : ""}${new Intl.NumberFormat(locale, {
             style: "percent",
             maximumFractionDigits: 1,
-            signDisplay: "exceptZero",
-          }).format((total - earlierTotal) / earlierTotal),
+          }).format(change)}`,
           from: dateText(earlier.from, locale, { month: "short" }),
         }
       : undefined,
