@@ -645,7 +645,7 @@ export async function saveTurnCheckpoint(
   if (reply) saved.reply = reply;
   if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
   if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
-  if (ctx.source.deferredDiscovery) saved.deferredDiscovery = true;
+  if (ctx.source?.deferredDiscovery) saved.deferredDiscovery = true;
   const blob = ctx.state.locationSecrets
     ? serializeTurnCheckpoint(saved, ctx.state.locationSecrets)
     : JSON.stringify(saved);

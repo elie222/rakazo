@@ -324,7 +324,7 @@ describe("turn checkpoint", () => {
           content: [
             { type: "toolCall" as const, id: "c1", name: "mcp__demo__echo", arguments: {} },
           ],
-        },
+        } as Message,
       ],
     };
     expect(
