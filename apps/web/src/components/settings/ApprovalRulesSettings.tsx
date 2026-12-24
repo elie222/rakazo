@@ -12,7 +12,6 @@ import {
   approvalRuleApplies,
   approvalRuleEffectChoices,
   approvalRulePath,
-  newApprovalRuleEffect,
   withSavedApprovalRule,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
@@ -47,16 +46,14 @@ type Change =
   | { kind: "rule"; rule: Pick<ActionApprovalRule, "effect" | "matchKind" | "matchValue"> }
   | { kind: "remove"; rule: ActionApprovalRule };
 
-/**
- * Approvals for the account, or for the bound Space when it customizes them. For one bot, only the
- * member's own rules for it: the mode stays the one that applies in the Space.
- */
+/** Approvals for the account, for the bound Space when it customizes them, or rules for one bot. */
 export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const forBot = typeof scope === "object";
   const input = { scope };
+  // A bot has no mode of its own; the one that applies in the Space decides which rules count.
   const modeInput = forBot ? {} : { scope };
   const rulesQuery = useQuery(queries.approvalRules.list.queryOptions({ input }));
   const autoReviewQuery = useQuery(queries.autoReview.get.queryOptions({ input: modeInput }));
@@ -173,31 +170,22 @@ export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
       {scope === "account" ? <SpendingLimitSettings /> : null}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <SectionHeading variant={forBot ? "label" : "heading"}>
+          <SectionHeading variant="heading">
             {forBot ? <Trans>Approval rules</Trans> : <Trans>Rules</Trans>}
           </SectionHeading>
           <AddRulePicker
             choices={approvalRulePickerChoices(rules, forBot)}
             disabled={loading || Boolean(loadFailed) || saving}
             // An app or tool that already has a rule is not offered, so a pick always adds one.
-            onPick={(choice) =>
+            onPick={({ matchKind, matchValue }) =>
               change.run({
                 kind: "rule",
-                rule: {
-                  effect: newApprovalRuleEffect(choice),
-                  matchKind: choice.matchKind,
-                  matchValue: choice.matchValue,
-                },
+                rule: { effect: "require_approval", matchKind, matchValue },
               })
             }
           />
         </div>
-        {forBot && autoReview?.mode === "never" ? (
-          <p className="text-body-sm text-muted-foreground">
-            <Trans>Only Block rules apply in Never ask.</Trans>
-          </p>
-        ) : null}
-        <div className={forBot ? "space-y-2" : "space-y-6"}>
+        <div className="space-y-6">
           {groups.map(({ effect, title }) => {
             const matching = rules.filter((rule) => rule.effect === effect);
             if (matching.length === 0) return null;
@@ -209,10 +197,7 @@ export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
                 data-unused={unused || undefined}
                 className={unused ? "opacity-50" : undefined}
               >
-                <SettingsGroup
-                  title={forBot ? undefined : title}
-                  data-testid={`approval-rules-${effect}`}
-                >
+                <SettingsGroup title={title} data-testid={`approval-rules-${effect}`}>
                   {matching.map((rule) => {
                     const path = approvalRulePath(rule);
                     return (

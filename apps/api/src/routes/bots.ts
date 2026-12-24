@@ -60,7 +60,6 @@ import {
   botProfileLabelsChanged,
   commitBotUpdate,
   conversationModeOf,
-  copyBotApprovalRules,
   deploymentModelChangesScope,
   distributeBot,
   getBotAccess,
@@ -388,7 +387,6 @@ export function botsRoutes(ctx: RouterContext) {
           disabledBuiltinTools: source.disabledBuiltinTools,
           replyMode: source.replyMode,
           conversationMode: conversationModeOf(source),
-          seed: (tx, to) => copyBotApprovalRules(tx, context.actor, source.id, to),
         });
         const assignments = await deps.prisma.botMcpServer.findMany({
           where: {

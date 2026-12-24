@@ -1,6 +1,7 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import type { LiveScreenTarget, ScreenApproval } from "@rakazo/contracts/voice-live";
+import type { ActionApprovalRule } from "@rakazo/core";
 import {
   ClientError,
   deadlineSignal,
@@ -140,7 +141,7 @@ export async function liveScreenApprovalId(
     return;
   const resolved = resolveActionApprovalForTools({
     tools: [...USER_COMPUTER_SCREEN_TOOLS].map((name) => ({ name })),
-    rules,
+    rules: rules as ActionApprovalRule[],
   });
   if (resolved.decision === "deny") return;
   // Standalone permission comes from the live desktop session, checked before opening audio.

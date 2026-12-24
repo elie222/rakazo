@@ -5,7 +5,6 @@ import type {
   ActionApprovalRule as StoredActionApprovalRule,
 } from "@rakazo/contracts";
 import {
-  ANY_SITE_RULE_VALUE,
   APPROVAL_RULES_CHANGED,
   BUILTIN_TOOL_NAMES,
   parseConnectionToolRuleValue,
@@ -13,32 +12,7 @@ import {
 import { humanizeToolName } from "../../messages/events.js";
 import { errorCode } from "../../primitives/user-error.js";
 import type { ActionApprovalRule, ApprovalMode } from "../action-approval.js";
-import {
-  connectorToolRequiresApproval,
-  resolveActionApprovalDetail,
-  SITE_SENDING_TOOLS,
-  toolAllowsStandingApproval,
-} from "../action-approval.js";
-
-/** Whether a bot's own rules decide a tool or site differently than `rules` do without them. */
-export function botRulesDecide(
-  botRules: readonly ActionApprovalRule[],
-  rules: readonly ActionApprovalRule[],
-  target: { matchKind: "tool" | "site"; matchValue: string; names?: readonly string[] },
-): boolean {
-  const { matchKind, matchValue, names = [matchValue] } = target;
-  const [toolName = matchValue, ...toolAliases] = matchKind === "tool" ? names : ["web_fetch"];
-  const site =
-    matchKind === "site"
-      ? matchValue
-      : SITE_SENDING_TOOLS.has(toolName)
-        ? ANY_SITE_RULE_VALUE
-        : undefined;
-  const source = (candidates: ActionApprovalRule[]) =>
-    resolveActionApprovalDetail({ toolName, toolAliases, site, rules: candidates }).source;
-  const own = botRules.map((rule) => ({ ...rule, forBot: true }));
-  return source([...rules, ...own]) !== source([...rules]);
-}
+import { connectorToolRequiresApproval, toolAllowsStandingApproval } from "../action-approval.js";
 
 /** The order rule lists group by: what goes through, what asks, what is refused. */
 export const APPROVAL_RULE_EFFECTS = ["always_allow", "require_approval", "deny"] as const;
@@ -231,11 +205,6 @@ export function withSavedApprovalRule(
 
 /** A built-in tool, or every site for one bot, that a person can add a rule for. */
 export type ApprovalRuleChoice = { matchKind: "tool" | "site"; matchValue: string; label: string };
-
-/** What a picked rule starts as. A new site already asks, so a site is picked to allow it. */
-export function newApprovalRuleEffect(choice: ApprovalRuleChoice): ActionApprovalRule["effect"] {
-  return choice.matchKind === "site" ? "always_allow" : "require_approval";
-}
 
 /**
  * What the rule picker lists: every built-in tool that has no rule yet, by name. Apps are left out:

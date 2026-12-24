@@ -31,7 +31,6 @@ import {
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
 import {
-  botRulesOutrank,
   currentBatchStandingApproval,
   saveStandingApprovals,
   storedBatchActions,
@@ -371,12 +370,9 @@ async function commitAnswerRunInput(
           reportJsonColumnOnce("Skipping standing approval for invalid batch actions", error.row);
         }
       }
-      const scope = { userId: run.userId, spaceId: input.spaceId, botId: run.botId };
-      // A legacy card, or one the bot's own rules changed under, can still acknowledge one call.
-      // Show what was actually approved.
-      if ((!site && tools.length === 0) || (await botRulesOutrank(tx, scope, { site, tools })))
-        approvalAnswer = "allow";
-      else standingApproval = { site, tools };
+      standingApproval = { site, tools };
+      // A legacy card can still acknowledge one call. Show what was actually approved.
+      if (!site && tools.length === 0) approvalAnswer = "allow";
     }
   }
 

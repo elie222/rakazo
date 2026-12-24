@@ -50,6 +50,7 @@ test("a bot's own approval rules allow it every site and stay out of the account
   await rules.getByRole("button", { name: "Add rule" }).click();
   await captureScreenshot(page, testInfo, "bot-approval-rule-picker");
   await page.getByRole("option", { name: "Every site" }).click();
+  await rules.getByRole("group", { name: "Every site" }).getByText("Allow").click();
   const allowed = rules.getByTestId("approval-rules-always_allow");
   await expect(allowed).toContainText("Every site");
   await rules.getByRole("button", { name: "Add rule" }).click();

@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { ActionApprovalRule, ToolApprovalValue } from "@rakazo/contracts";
 import { ALWAYS_ALLOW_BATCH_LABEL, ANY_SITE_RULE_VALUE } from "@rakazo/contracts";
-import type { AppPermissionTool, ApprovalRuleChoice } from "@rakazo/core";
+import type { AppPermissionTool } from "@rakazo/core";
 import {
   approvalRuleChoices,
   approvalRuleLabel,
@@ -25,16 +25,11 @@ export function allowEverySiteLabel(): string {
 }
 
 /** What the rule picker lists; a bot's own rules can also cover every site it reads. */
-export function approvalRulePickerChoices(
-  rules: readonly ActionApprovalRule[],
-  forBot: boolean,
-): ApprovalRuleChoice[] {
-  const everySite = { matchKind: "site" as const, matchValue: ANY_SITE_RULE_VALUE };
-  const taken = rules.some(
-    (rule) => rule.matchKind === "site" && rule.matchValue === ANY_SITE_RULE_VALUE,
-  );
+export function approvalRulePickerChoices(rules: readonly ActionApprovalRule[], forBot: boolean) {
+  const everySite = { matchKind: "site", matchValue: ANY_SITE_RULE_VALUE } as const;
+  const offered = forBot && !rules.some((rule) => rule.matchValue === ANY_SITE_RULE_VALUE);
   return [
-    ...(forBot && !taken ? [{ ...everySite, label: t`Every site` }] : []),
+    ...(offered ? [{ ...everySite, label: t`Every site` }] : []),
     ...approvalRuleChoices(rules),
   ];
 }

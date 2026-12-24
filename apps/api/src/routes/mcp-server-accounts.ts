@@ -133,9 +133,8 @@ export function accountSlug(parentSlug: string, label: string): string {
   return `${parent}-${own}`;
 }
 
-/** The member's approval rules for the parent's tools, in every Space, for one bot and
- * account-wide, also cover the account's tools of the same name, so a confirmation they asked for
- * still applies.
+/** The member's approval rules for the parent's tools, in every Space and account-wide, also
+ * cover the account's tools of the same name, so a confirmation they asked for still applies.
  * Only the stricter ones: an "always allow" was given for the parent's sign-in, not this one's. */
 async function copyToolRules(
   tx: Prisma.TransactionClient,
@@ -168,7 +167,7 @@ async function copyToolRules(
     matchKind: { in: ["tool", "connection_tool"] },
     effect: { not: "always_allow" },
   };
-  const [spaceRules, accountRules, botRules] = await Promise.all([
+  const [spaceRules, accountRules] = await Promise.all([
     tx.actionApprovalRule.findMany({
       where: { createdByUserId: userId, ...stricter },
       select: { ...select, spaceId: true, createdByUserId: true },
@@ -177,14 +176,9 @@ async function copyToolRules(
       where: { userId, ...stricter },
       select: { ...select, userId: true },
     }),
-    tx.botActionApprovalRule.findMany({
-      where: { userId, ...stricter },
-      select: { ...select, spaceId: true, botId: true, userId: true },
-    }),
   ]);
   await tx.actionApprovalRule.createMany({ data: renamed(spaceRules), skipDuplicates: true });
   await tx.userActionApprovalRule.createMany({ data: renamed(accountRules), skipDuplicates: true });
-  await tx.botActionApprovalRule.createMany({ data: renamed(botRules), skipDuplicates: true });
 }
 
 /** Another account of the member's own remote server: the same address, Spaces and bots, with

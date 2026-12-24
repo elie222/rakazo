@@ -71,32 +71,39 @@ describe("approval rules", () => {
     },
   );
 
-  it("add one bot's rules to the copy that applies, within the organization's limits", async () => {
-    const account = { id: "account", ...rule, effect: "deny" };
-    const forBot = [
-      { id: "allow", ...rule },
-      { id: "ask", ...rule, matchValue: "delete", effect: "require_approval" },
+  it("let a bot's rule replace the one for the same target, except a block", async () => {
+    const row = (id: string, effect: string, matchValue: string) => ({
+      ...rule,
+      id,
+      effect,
+      matchValue,
+    });
+    const account = [
+      row("blocked", "deny", "shell"),
+      row("asked", "require_approval", "send_email"),
+      row("allowed", "always_allow", "DELETE"),
+      row("other", "require_approval", "write_file"),
     ];
-    for (const restricted of [false, true]) {
+    const own = [
+      row("own-shell", "always_allow", "shell"),
+      row("own-email", "always_allow", "send_email"),
+      row("own-delete", "require_approval", "delete"),
+    ];
+    for (const [restricted, ids] of [
+      [false, ["blocked", "other", "own-shell", "own-email", "own-delete"]],
+      // Without permanent approvals no Allow counts, so the account's Ask stays.
+      [true, ["blocked", "asked", "other", "own-delete"]],
+    ] as const) {
       const client = confirmationsClient({ restricted });
-      client.userActionApprovalRule.findMany.mockResolvedValue([account]);
-      client.botActionApprovalRule.findMany.mockResolvedValue(forBot);
-      await expect(
-        listRunApprovalRules(client.prisma, { ...scope, botId: "bot" }),
-      ).resolves.toEqual([
-        account,
-        ...forBot.slice(restricted ? 1 : 0).map((row) => ({ ...row, forBot: true })),
-      ]);
-      expect(client.botActionApprovalRule.findMany).toHaveBeenCalledWith({
-        where: { ...scope, botId: "bot" },
-        orderBy: { createdAt: "asc" },
-      });
+      client.userActionApprovalRule.findMany.mockResolvedValue(account);
+      client.botActionApprovalRule.findMany.mockResolvedValue(own);
+      const rules = await listRunApprovalRules(client.prisma, { ...scope, botId: "bot" });
+      expect(rules.map(({ id }) => id)).toEqual(ids);
     }
     const client = confirmationsClient({ restricted: true });
     await expect(
       saveApprovalRule(client.prisma, scope, rule, { botId: "bot" }),
     ).rejects.toMatchObject({ kind: "FORBIDDEN" });
-    expect(client.botActionApprovalRule.upsert).not.toHaveBeenCalled();
   });
 
   it("follow the account when the Space has no override", async () => {

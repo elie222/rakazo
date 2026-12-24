@@ -1003,50 +1003,6 @@ describe("every-site rules", () => {
   });
 });
 
-describe("one bot's rules", () => {
-  const everySite = { matchKind: "site", matchValue: "*" } as const;
-  const oneSite = { matchKind: "site", matchValue: "example.com" } as const;
-  const fetching = { matchKind: "tool", matchValue: "web_fetch" } as const;
-  const decide = (...rules: ActionApprovalRule[]) =>
-    resolveActionApprovalDetail({ toolName: "web_fetch", site: "example.com", rules }).decision;
-
-  it("win over an equally specific account rule, whichever is stricter or listed first", () => {
-    for (const target of [everySite, oneSite, fetching]) {
-      const allow = { ...target, effect: "always_allow" } as const;
-      const ask = { ...target, effect: "require_approval" } as const;
-      expect(decide(ask, { ...allow, forBot: true })).toBe("allow");
-      expect(decide({ ...allow, forBot: true }, ask)).toBe("allow");
-      expect(decide(allow, { ...ask, forBot: true })).toBe("ask");
-    }
-    expect(
-      decide(
-        { ...fetching, effect: "require_approval" },
-        { ...everySite, effect: "always_allow", forBot: true },
-      ),
-    ).toBe("allow");
-  });
-
-  it("never pass a block, or an Ask for a more specific target", () => {
-    const allowAll = { ...everySite, effect: "always_allow", forBot: true } as const;
-    for (const target of [everySite, oneSite, fetching])
-      expect(decide({ ...target, effect: "deny" }, allowAll)).toBe("deny");
-    expect(decide({ ...oneSite, effect: "require_approval" }, allowAll)).toBe("ask");
-    expect(
-      decide({ ...oneSite, effect: "deny" }, { ...oneSite, effect: "always_allow", forBot: true }),
-    ).toBe("deny");
-  });
-
-  it("decide whether a site is new to the bot", () => {
-    const gate = (...rules: ActionApprovalRule[]) =>
-      outboundSiteGate({ site: "example.com", trusted: false, rules, toolName: "browser_act" });
-    const allow = { ...oneSite, effect: "always_allow" } as const;
-    const ask = { ...oneSite, effect: "require_approval" } as const;
-    expect(gate(allow, { ...ask, forBot: true })).toBe("new");
-    expect(gate(ask, { ...allow, forBot: true })).toBe("allow");
-    expect(gate({ ...oneSite, effect: "deny" }, { ...allow, forBot: true })).toBe("new");
-  });
-});
-
 describe("outboundSiteGate", () => {
   const siteRule: ActionApprovalRule = {
     effect: "always_allow",

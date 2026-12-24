@@ -13,11 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { StyleSheet, Text } from "react-native";
-import {
-  SettingsFooter,
-  SettingsGroup,
-  SettingsRow,
-} from "../../components/settings/settings-group";
+import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
@@ -109,7 +105,7 @@ export default function ApprovalRules() {
           onPress: () =>
             router.push({
               pathname: "/approval-rule-add",
-              params: { ...(spaceId ? { spaceId } : {}), ...(botId ? { botId } : {}) },
+              params: { ...(spaceId && { spaceId }), ...(botId && { botId }) },
             }),
         }
       : null,
@@ -140,9 +136,6 @@ export default function ApprovalRules() {
         <Text accessibilityRole="alert" style={styles.error}>
           {shownError}
         </Text>
-      ) : null}
-      {botId && mode === "never" ? (
-        <SettingsFooter>{t`Only Block rules apply in Never ask.`}</SettingsFooter>
       ) : null}
       {groups.map(({ effect, title: groupTitle }) => (
         <SettingsGroup key={effect} label={groupTitle}>

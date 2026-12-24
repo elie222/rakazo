@@ -338,7 +338,7 @@ it("edits a Space's own copy when opened with one", async () => {
   });
 });
 
-it("edits only one bot's rules when opened with one, and can allow it every site", async () => {
+it("edits only one bot's rules when opened with one, and can add every site", async () => {
   state.spaceId = "space-1";
   state.botId = "bot-1";
   const scope = { botId: "bot-1" };
@@ -357,17 +357,9 @@ it("edits only one bot's rules when opened with one, and can allow it every site
   await press(tool("Every site"));
   expect(state.rpc).toHaveBeenCalledWith(
     "approvalRules/set",
-    { scope, effect: "always_allow", matchKind: "site", matchValue: "*" },
+    { scope, effect: "require_approval", matchKind: "site", matchValue: "*" },
     pinnedTo("space-1"),
   );
-});
-
-it("says why one bot's Ask rule waits in Never ask", async () => {
-  state.spaceId = "space-1";
-  state.botId = "bot-1";
-  state.settings = { ...state.settings, mode: "never" };
-  await render();
-  expect(container.textContent).toContain("Only Block rules apply in Never ask.");
 });
 
 function retry() {

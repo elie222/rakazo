@@ -7,7 +7,6 @@ import {
   OutgoingDraft,
   TEAM_CHAT_RULES_MAX_LENGTH,
 } from "@rakazo/contracts";
-import type { ActionApprovalRule } from "@rakazo/core";
 import {
   batchActions,
   CARD_TITLE_ESCAPED_CHARACTERS,
@@ -75,8 +74,6 @@ export type ApprovalCardOptions = {
   batch?: ToolBatch;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
-  /** This bot's own rules that made it ask. What Always allow saves may not outrank them. */
-  botAsks?: ActionApprovalRule[];
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
 };
@@ -101,14 +98,7 @@ function approvalAskBlock(
   secrets: string[],
   options?: ApprovalCardOptions,
 ): Extract<MessageBlock, { kind: "ask" }> {
-  const fetchSite = webFetchSite(toolName, args);
-  const onceOnly =
-    !toolAllowsStandingApproval(toolName) ||
-    Boolean(options?.onceOnly) ||
-    // Allowing one site still outranks a wider Ask.
-    Boolean(
-      options?.botAsks?.some((rule) => !fetchSite || rule.matchValue.toLowerCase() === fetchSite),
-    );
+  const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
   if (toolName === "send_email" && options?.emailPreview) {
     const { blocked, to, cc, subject, text } = options.emailPreview;
     return {
@@ -291,6 +281,7 @@ function approvalAskBlock(
       ],
     };
   }
+  const fetchSite = webFetchSite(toolName, args);
   const batch = options?.batch;
   const scope = batch?.approvalScope;
   const scopedActions = batch && scope ? batchActions(batch, args).actions : [];
@@ -324,11 +315,7 @@ function approvalAskBlock(
     ...(fetchSite ? { site: fetchSite } : {}),
     // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
     // flag rather than an action, so apps that predate it keep showing the usual card.
-    ...(toolName === "web_fetch" &&
-    fetchSite &&
-    !onceOnly &&
-    !options?.botAsks?.length &&
-    fullScopeShown
+    ...(toolName === "web_fetch" && fetchSite && !onceOnly && fullScopeShown
       ? { anySite: true as const }
       : {}),
     status: "pending",

@@ -323,7 +323,7 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       await bobs.set({ scope: { botId }, effect: "always_allow", ...everySite });
     });
     const [rule, ...others] = await runRules(bob);
-    expect(rule).toMatchObject({ effect: "always_allow", forBot: true });
+    expect(rule).toMatchObject({ effect: "always_allow" });
     expect(others).toEqual([]);
     expect(await runRules(bob, otherBot)).toEqual([]);
     expect(await runRules(carol)).toEqual([]);
@@ -362,7 +362,7 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     expect(await system.botActionApprovalRule.count({ where: { botId } })).toBe(0);
   });
 
-  it("copies the member's own approval rules to a duplicate, and only stricter ones to a child", async () => {
+  it("gives a bot another bot creates only the member's rules that ask or block", async () => {
     const { botId } = await seedBot(`bot-copy-rules-${suffix}`);
     const row = { spaceId: spaceA, botId, matchKind: "tool" };
     await system.botActionApprovalRule.createMany({
@@ -372,17 +372,6 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
         { ...row, userId: bob, effect: "deny", matchValue: "write_file" },
       ],
     });
-    const rulesOf = async (id: string) =>
-      (await system.botActionApprovalRule.findMany({ where: { botId: id } }))
-        .map(
-          (rule) =>
-            `${rule.userId === alice ? "alice" : "other"} ${rule.effect} ${rule.matchValue}`,
-        )
-        .sort();
-
-    const copy = await runAsTenant(actor(alice), () => as(alice).bots.duplicate({ botId }));
-    expect(await rulesOf(copy.id)).toEqual(["alice always_allow send_email", "alice deny shell"]);
-
     const child = await runAsTenant(actor(alice), () =>
       createRepos(db).createBot(actor(alice), {
         name: "Child",
@@ -392,7 +381,9 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
         parentBotId: botId,
       }),
     );
-    expect(await rulesOf(child.id)).toEqual(["alice deny shell"]);
+    expect(
+      await system.botActionApprovalRule.findMany({ where: { botId: child.id } }),
+    ).toMatchObject([{ userId: alice, effect: "deny", matchValue: "shell" }]);
   });
 
   it("enforces group-chat (including archived), Team Computer, and bot-to-bot rules", async () => {

@@ -7249,67 +7249,33 @@ it("guides an addressless bot through setup before requesting send approval", as
 });
 
 describe("one bot's own rules", () => {
-  const card = (f: ReturnType<typeof fixture>) =>
-    (
-      f.pauseRunForInput.mock.calls as unknown as [
-        { blocks: { anySite?: boolean; actions: { id: string }[] }[] },
-      ][]
-    )[0]![0].blocks[0]!;
-  const fetchCall = [{ args: { url: "https://example.com/page" }, executionId: "call-1" }];
-  const everySite = { matchKind: "site", matchValue: "*" } as const;
-
-  it("let the bot read a site the account asks about", async () => {
-    const ask: ActionApprovalRule = { ...everySite, effect: "require_approval" };
-    for (const [botRules, asks] of [
-      [[], 1],
-      [[{ ...everySite, effect: "always_allow" }], 0],
-    ] as [ActionApprovalRule[], number][]) {
-      const f = fixture({ name: "web_fetch", builtin: true, rules: [ask], botRules });
-      f.setCalls(fetchCall);
-      await f.run();
-      expect(f.pauseRunForInput).toHaveBeenCalledTimes(asks);
-    }
+  const site = (matchValue: string, effect: ActionApprovalRule["effect"]): ActionApprovalRule => ({
+    matchKind: "site",
+    matchValue,
+    effect,
   });
-
   it.each([
-    ["the site", { matchKind: "site", matchValue: "example.com" }, false],
-    ["every site", everySite, true],
-  ] as const)(
-    "offer Always allow only where it would stop the asking about %s",
-    async (_name, target, always) => {
-      const f = fixture({
-        name: "web_fetch",
-        builtin: true,
-        botRules: [{ ...target, effect: "require_approval" }],
-      });
-      f.setCalls(fetchCall);
-      await f.run();
-      expect(card(f).actions.some((action) => action.id === "always")).toBe(always);
-      expect(card(f).anySite).toBeUndefined();
-    },
-  );
-
-  it("say which block is the bot's own when the account blocks the tool too", async () => {
-    const block = { effect: "deny", matchKind: "tool", matchValue: "demo_get_item" } as const;
-    const f = fixture({ rules: [block], botRules: [block] });
-    await f.run();
-    expect(f.results[0]).toEqual({
-      error: expect.stringContaining(
-        'by the saved rules "Demo get item", "Demo get item" (in this bot\'s settings).',
-      ),
+    ["read", "every site it may, over an account Ask", "require_approval", "*", "always_allow"],
+    [
+      "ask",
+      "about a site the account asks about",
+      "require_approval",
+      "example.com",
+      "always_allow",
+    ],
+    ["refuse", "what the account blocks", "deny", "*", "always_allow"],
+    ["refuse", "what the bot blocks", "always_allow", "*", "deny"],
+  ] as const)("%s %s", async (outcome, _what, account, target, own) => {
+    const f = fixture({
+      name: "web_fetch",
+      builtin: true,
+      rules: [site(target, account)],
+      botRules: [site("*", own)],
     });
-  });
-
-  it("offer no Always allow for a tool the bot must ask about", async () => {
-    const ask = { effect: "require_approval", matchKind: "tool", matchValue: "demo_get_item" };
-    for (const [source, always] of [
-      ["rules", true],
-      ["botRules", false],
-    ] as const) {
-      const f = fixture({ [source]: [ask] });
-      await f.run();
-      expect(card(f).actions.some((action) => action.id === "always")).toBe(always);
-    }
+    f.setCalls([{ args: { url: "https://example.com/page" }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(outcome === "ask" ? 1 : 0);
+    expect(JSON.stringify(f.results[0] ?? "").includes("is blocked")).toBe(outcome === "refuse");
   });
 });
 
@@ -7369,65 +7335,6 @@ describe("suggest_approval_rule", () => {
     await f.run();
     await apply(f, { command: "date" } as never);
     expect(JSON.stringify(f.results.at(-1))).toContain("blocked");
-  });
-
-  it.each([
-    ["allow", "require_approval"],
-    ["ask", "always_allow"],
-  ] as const)("refuses to %s what this bot's own rule decides", async (change, effect) => {
-    const f = fixture({
-      name: "suggest_approval_rule",
-      builtin: true,
-      botRules: [{ effect, matchKind: "tool", matchValue: "shell" }],
-    });
-    f.setCalls([{ args: { change, tool: "shell" }, executionId: "call-1" }]);
-    await f.run();
-    expect(f.pauseRunForInput).not.toHaveBeenCalled();
-    expect(JSON.stringify(f.results[0])).toContain("rule for this bot alone");
-  });
-
-  it.each([
-    ["block", "always_allow", { site: "example.com" }, "Block “example.com”?"],
-    ["ask", "always_allow", { site: "example.com" }, "Always ask before “example.com”?"],
-    ["remove", "always_allow", { site: "example.com" }, "Remove your rule for “example.com”?"],
-    ["allow", "require_approval", { site: "example.com" }, "Always allow “example.com”?"],
-    ["block", "require_approval", { tool: "web_fetch" }, "Block “Web fetch”?"],
-  ] as const)(
-    "offers to %s where this bot's %s for every site does not stand in the way",
-    async (change, effect, target, text) => {
-      const f = fixture({
-        name: "suggest_approval_rule",
-        builtin: true,
-        rules: (change === "remove"
-          ? [
-              {
-                id: "ask",
-                effect: "require_approval",
-                matchKind: "site",
-                matchValue: "example.com",
-              },
-            ]
-          : []) as never,
-        botRules: [{ id: "own", effect, matchKind: "site", matchValue: "*" }] as never,
-      });
-      f.setCalls([{ args: { change, ...target }, executionId: "call-1" }]);
-      await f.run();
-      expect(pausedCard(f)).toMatchObject({ text });
-      expect(String(pausedCard(f)?.detail)).toContain(
-        change === "remove" ? "Now: your rule asks first" : "Now: your rule for this bot alone",
-      );
-    },
-  );
-
-  it("saves nothing when a rule for this bot was added after the card was shown", async () => {
-    const botRules: ActionApprovalRule[] = [];
-    const f = fixture({ name: "suggest_approval_rule", builtin: true, botRules });
-    f.setCalls([{ args: { change: "ask", tool: "shell" }, executionId: "call-1" }]);
-    await f.run();
-    botRules.push({ effect: "always_allow", matchKind: "tool", matchValue: "shell" });
-    await apply(f);
-    expect(f.prisma.userActionApprovalRule.upsert).not.toHaveBeenCalled();
-    expect(JSON.stringify(f.results.at(-1))).toContain("changed after the card was shown");
   });
 
   it("removes the rule the card showed", async () => {

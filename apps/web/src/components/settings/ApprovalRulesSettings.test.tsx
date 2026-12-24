@@ -180,26 +180,10 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
   }
 });
 
-it("says why one bot's Ask rule waits in Never ask", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  rpcMock.approvalRules.list.mockResolvedValue([]);
-  rpcMock.autoReview.get.mockResolvedValue({ ...settings, mode: "never", skipApprovals: true });
-  const { container, root } = await render({ botId: "bot-1" });
-  try {
-    await vi.waitFor(() =>
-      expect(container.textContent).toContain("Only Block rules apply in Never ask."),
-    );
-    await act(async () => root.unmount());
-  } finally {
-    container.remove();
-    vi.unstubAllGlobals();
-  }
-});
-
-it("allows one bot every site without touching the mode or another scope", async () => {
+it("adds every site to one bot's own rules, without a mode", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const scope = { botId: "bot-1" };
-  const everySite = { effect: "always_allow", matchKind: "site", matchValue: "*" };
+  const everySite = { effect: "require_approval", matchKind: "site", matchValue: "*" };
   rpcMock.approvalRules.list.mockResolvedValue([]);
   rpcMock.approvalRules.set.mockResolvedValue({ id: "rule-1", createdAt: "", ...everySite });
   rpcMock.autoReview.get.mockResolvedValue(settings);
@@ -210,7 +194,9 @@ it("allows one bot every site without touching the mode or another scope", async
     await act(async () => button(container, "Every site")?.click());
     expect(rpcMock.approvalRules.set).toHaveBeenCalledExactlyOnceWith({ scope, ...everySite });
     await vi.waitFor(() =>
-      expect(container.querySelector(group("always_allow"))?.textContent).toContain("Every site"),
+      expect(container.querySelector(group("require_approval"))?.textContent).toContain(
+        "Every site",
+      ),
     );
     expect(pickerItems(container)).not.toContain("Every site");
     await act(async () => root.unmount());
