@@ -85,7 +85,7 @@ describe("model setup gate", () => {
       email: "user@rakazo.test",
       isDeploymentOwner: true,
     } satisfies Actor;
-    return { actor, handler: appHandler(deps) };
+    return { actor, deps, handler: appHandler(deps) };
   }
 
   async function call(handler: RouterHandler, actor: Actor, path: string, body: unknown) {
@@ -314,6 +314,68 @@ describe("model setup gate", () => {
       }),
     });
   });
+
+  it("saves and clears the account response timeout as its own preference", async () => {
+    const {
+      deps,
+      actor: testActor,
+      handler,
+    } = modelGateDeps({
+      agentRuntime: "scripted",
+    });
+    const user = {
+      email: "user@rakazo.test",
+      name: "Test User",
+      avatarStyle: "robot",
+      secrets: [],
+      modelResponseTimeoutMinutes: null as number | null,
+    };
+    const update = vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      Object.assign(user, data);
+      return user;
+    });
+    Object.assign(deps.prisma.user, {
+      findUniqueOrThrow: vi.fn(async () => user),
+      update,
+    });
+    const events = { publishSpaceChange: vi.fn(async () => undefined) };
+    Object.assign(deps, { events });
+    const callPreferences = async (body: unknown) => {
+      const response = await handle(
+        handler,
+        new Request("http://127.0.0.1/rpc/preferences/update", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ json: body }),
+        }),
+        { prefix: "/rpc", context: { actor: testActor } },
+      );
+      return response;
+    };
+    const saved = await callPreferences({ modelResponseTimeoutMinutes: 20 });
+    expect(saved.status).toBe(200);
+    await expect(saved.json()).resolves.toEqual({
+      json: expect.objectContaining({ modelResponseTimeoutMinutes: 20 }),
+    });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: testActor.userId },
+      data: { modelResponseTimeoutMinutes: 20 },
+    });
+    expect(events.publishSpaceChange).toHaveBeenCalledWith(
+      `preferences:${testActor.userId}`,
+      "preferences",
+    );
+
+    const cleared = await callPreferences({ modelResponseTimeoutMinutes: null });
+    expect(cleared.status).toBe(200);
+    await expect(cleared.json()).resolves.toEqual({
+      json: expect.objectContaining({ modelResponseTimeoutMinutes: null }),
+    });
+    expect(update).toHaveBeenLastCalledWith({
+      where: { id: testActor.userId },
+      data: { modelResponseTimeoutMinutes: null },
+    });
+  });
 });
 
 describe("model settings", () => {
@@ -377,6 +439,7 @@ describe("model settings", () => {
 
   function settingsDeps(stored: string, defaultModel = "served", provider = "zai") {
     let plaintext = stored;
+    const events = { publishSpaceChange: vi.fn(async () => undefined) };
     const tx = {
       spacePolicy: { findUnique: async () => null },
       $executeRaw: vi.fn(async () => 0),
@@ -386,12 +449,13 @@ describe("model settings", () => {
       },
     };
     const deps = {
+      events,
       prisma: {
         spacePolicy: { findUnique: async () => null },
         $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
         userModelCredential: {
-          findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
-            where.id === "connection-1"
+          findFirst: vi.fn(async ({ where }: { where: { id: string; userId: string } }) =>
+            where.id === "connection-1" && where.userId === actor.userId
               ? {
                   id: "connection-1",
                   secretId: "secret-1",
@@ -419,17 +483,24 @@ describe("model settings", () => {
       },
     } as unknown as RouterDeps;
     const handler = appHandler(deps);
-    const call = (body: unknown) =>
+    const call = (body: unknown, path = "models/saveModelSettings") =>
       handle(
         handler,
-        new Request("http://127.0.0.1/rpc/models/saveModelSettings", {
+        new Request(`http://127.0.0.1/rpc/${path}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ json: body }),
         }),
         { prefix: "/rpc", context: { actor } },
       );
-    return { deps, tx, call, stored: () => JSON.parse(plaintext) as Record<string, unknown> };
+    return {
+      deps,
+      events,
+      tx,
+      call,
+      stored: () => JSON.parse(plaintext) as Record<string, unknown>,
+      plaintext: () => plaintext,
+    };
   }
 
   it("reports a secret store outage as unavailable and keeps settings it could not read", async () => {
@@ -626,6 +697,91 @@ describe("model settings", () => {
         })
       ).status,
     ).toBe(400);
+  });
+
+  it("saves and clears a connection's response timeout and announces the change", async () => {
+    const { call, stored, tx, events } = settingsDeps(
+      JSON.stringify({
+        kind: "api_key",
+        key: "sk-synthetic-key",
+        maxTokens: 2_048,
+        responseTimeoutMinutes: 7,
+      }),
+    );
+    const saved = await call(
+      { credentialId: "connection-1", responseTimeoutMinutes: 5 },
+      "models/saveConnectionTimeout",
+    );
+    expect(saved.status).toBe(200);
+    await expect(saved.json()).resolves.toEqual({ json: { ok: true } });
+    expect(stored()).toEqual({
+      kind: "api_key",
+      key: "sk-synthetic-key",
+      maxTokens: 2_048,
+      responseTimeoutMinutes: 5,
+    });
+    expect(tx.secret.update).toHaveBeenCalledWith({
+      where: { id: "secret-1" },
+      data: {
+        ciphertext: "v2:sealed-again",
+        modelDisplay: {
+          version: expect.any(String),
+          kind: "api_key",
+          hasKey: true,
+          maxTokens: 2_048,
+          responseTimeoutMinutes: 5,
+        },
+      },
+    });
+    expect(events.publishSpaceChange).toHaveBeenCalledWith(
+      `preferences:${actor.userId}`,
+      "preferences",
+    );
+
+    const cleared = await call(
+      { credentialId: "connection-1", responseTimeoutMinutes: null },
+      "models/saveConnectionTimeout",
+    );
+    expect(cleared.status).toBe(200);
+    expect(stored()).toEqual({
+      kind: "api_key",
+      key: "sk-synthetic-key",
+      maxTokens: 2_048,
+    });
+  });
+
+  it("refuses another member's connection timeout save without reading its secret", async () => {
+    const { deps, call } = settingsDeps(
+      JSON.stringify({ kind: "api_key", key: "sk-synthetic-key" }),
+    );
+    const findFirst = vi.spyOn(deps.prisma.userModelCredential, "findFirst");
+    expect(
+      (
+        await call(
+          { credentialId: "connection-other", responseTimeoutMinutes: 5 },
+          "models/saveConnectionTimeout",
+        )
+      ).status,
+    ).toBe(404);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: "connection-other", userId: actor.userId },
+    });
+    expect(deps.secrets.put).not.toHaveBeenCalled();
+  });
+
+  it("saves a model's timeout without needing its other settings", async () => {
+    const { call, stored } = settingsDeps("sk-synthetic-key");
+    const response = await call({
+      credentialId: "connection-1",
+      modelId: "glm-5.3-flashx",
+      settings: { responseTimeoutMinutes: 15 },
+    });
+    expect(response.status).toBe(200);
+    expect(stored()).toEqual({
+      kind: "api_key",
+      key: "sk-synthetic-key",
+      models: { "glm-5.3-flashx": { responseTimeoutMinutes: 15 } },
+    });
   });
 });
 

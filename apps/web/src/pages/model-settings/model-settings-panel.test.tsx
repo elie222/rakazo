@@ -23,15 +23,38 @@ vi.mock("@rakazo/ui-web", () => ({
       {children}
     </div>
   ),
+  Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  FieldLabel: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+  OptionSelect: ({
+    value,
+    options,
+    onValueChange,
+  }: {
+    value: string;
+    options: { value: string; label: string }[];
+    onValueChange: (value: string) => void;
+  }) => (
+    <>
+      <output data-testid="response-timeout">
+        {options.find((option) => option.value === value)?.label}
+      </output>
+      <button type="button" onClick={() => onValueChange("20")}>
+        Pick 20
+      </button>
+    </>
+  ),
   ModelSettingsFields: ({
     maxTokens,
     onMaxTokensChange,
+    responseTimeout,
   }: {
     maxTokens: string;
     onMaxTokensChange: (value: string) => void;
+    responseTimeout?: ReactNode;
   }) => (
     <>
       <output>{maxTokens}</output>
+      {responseTimeout}
       <button type="button" onClick={() => onMaxTokensChange("2048")}>
         Edit
       </button>
@@ -63,11 +86,20 @@ const credential = {
   isDefault: true,
 } as ModelCredential;
 
-function Panel() {
+function Panel({
+  accountResponseTimeoutMinutes = null,
+}: {
+  accountResponseTimeoutMinutes?: number | null;
+} = {}) {
   const queries = useSpaceQueries();
   const saved = useQuery(queries.models.credentials.queryOptions()).data?.[0];
   return saved ? (
-    <ModelSettingsPanel credential={saved} modelId="model-1" entry={undefined} />
+    <ModelSettingsPanel
+      credential={saved}
+      modelId="model-1"
+      entry={undefined}
+      accountResponseTimeoutMinutes={accountResponseTimeoutMinutes}
+    />
   ) : null;
 }
 
@@ -110,4 +142,33 @@ it("keeps showing what was saved when reading the connections again fails", asyn
   expect(client.models.credentials).toHaveBeenCalledTimes(2);
   expect(host.querySelector("output")?.textContent).toBe("2048");
   expect(button("Save")).toBeUndefined();
+});
+
+it("shows only a model's own response timeout and leaves an inherited one out of a save", async () => {
+  client.models.credentials.mockResolvedValue([{ ...credential, responseTimeoutMinutes: 5 }]);
+  client.models.saveModelSettings.mockResolvedValue({ ok: true });
+  await act(async () => root.render(<Panel accountResponseTimeoutMinutes={10} />));
+
+  const timeout = () => host.querySelector('[data-testid="response-timeout"]');
+  await vi.waitFor(() => expect(timeout()?.textContent).toBe("Default (5 minutes)"));
+  await act(async () => button("Edit")?.click());
+  await act(async () => button("Save")?.click());
+  await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Saved"));
+
+  expect(client.models.saveModelSettings).toHaveBeenCalledWith({
+    credentialId: "connection-1",
+    modelId: "model-1",
+    settings: { images: false, maxTokens: 2048, reasoning: false },
+  });
+
+  await act(async () => button("Pick 20")?.click());
+  expect(timeout()?.textContent).toBe("20 minutes");
+  await act(async () => button("Save")?.click());
+  await vi.waitFor(() =>
+    expect(client.models.saveModelSettings).toHaveBeenLastCalledWith({
+      credentialId: "connection-1",
+      modelId: "model-1",
+      settings: { images: false, reasoning: false, responseTimeoutMinutes: 20 },
+    }),
+  );
 });

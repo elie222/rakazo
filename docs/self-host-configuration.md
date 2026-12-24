@@ -78,18 +78,20 @@ retries let long turns survive brief provider failures.
 
 Model timeouts are configurable in milliseconds. Invalid or out-of-range values retain their
 defaults. Longer timeouts can help when several bots share a local inference server that queues
-requests. For `RAKAZO_LOCAL_MODELS` servers and compatible model connections added in the app,
-these settings are the only limits Rakazo applies, and a stream that is cut off names why in the
-run's error details, such as `terminated (other side closed)`. Built-in providers still drop a
-response after 5 minutes without data, and a proxy or load balancer in between may cut off a
-silent stream sooner.
+requests. A response timeout chosen in the app, from 1 to 60 minutes, replaces both
+`MODEL_STREAM_TIMEOUT_MS` and `MODEL_STREAM_IDLE_TIMEOUT_MS` for that model: its own choice first,
+then its connection's, then the account's. These settings are the only limits Rakazo applies, and
+a stream that is cut off names why in the run's error details, such as
+`terminated (other side closed)`. A proxy or load balancer in between may cut off a silent stream
+sooner.
 
 - `MODEL_STREAM_TIMEOUT_MS` (default `120000`, range `1000`–`2147483647`) is the time budget
   for retrying the same model. It also controls the wait for response headers when using the
   OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral, Azure OpenAI,
   Google Gemini and Vertex AI. Google and Vertex share the remaining budget across attempts.
   Once headers arrive, this deadline no longer limits the response body.
-  Bedrock and some routed models use their own client timeouts.
+  Bedrock and some routed models use their own client timeouts unless a response timeout is
+  chosen in the app.
 - `MODEL_STREAM_IDLE_TIMEOUT_MS` (default `180000`, range `0`–`2147483647`) bounds how long
   a started response may remain silent. Set it to `0` to disable Rakazo's inactivity watchdog.
   Explicit request cancellation remains available. Disabling this protection can leave stalled

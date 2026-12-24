@@ -223,9 +223,54 @@ it("gives a hosted provider's connect the same longer wait per address", async (
     );
     await stream.result();
     expect(requests).toBe(1);
-    expect(agentOptions).toContainEqual(expect.objectContaining({ allowH2: false }));
+    expect(agentOptions).toContainEqual(
+      expect.objectContaining({ headersTimeout: 0, bodyTimeout: 0, allowH2: false }),
+    );
     expect(firstAttemptTimeout(spy)).toBeGreaterThan(
       net.getDefaultAutoSelectFamilyAttemptTimeout(),
+    );
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  }
+});
+
+it("still bounds a hosted provider's wait for response headers", async () => {
+  vi.stubEnv("MODEL_STREAM_TIMEOUT_MS", "1000");
+  vi.stubEnv("MODEL_STREAM_MAX_RETRIES", "0");
+  const server = createServer((request) => {
+    request.resume();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  const { reliableModelStream } = await import("./pi-runtime-stream.js");
+  const model: Model<Api> = {
+    provider: "openai",
+    api: "openai-completions",
+    id: "example-model",
+    name: "Fixture",
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 32_768,
+    maxTokens: 4_096,
+  };
+  try {
+    const stream = reliableModelStream(
+      builtinModels(),
+      model,
+      { messages: [{ role: "user", content: "Continue", timestamp: 0 }] },
+      { apiKey: "fake-key", maxRetries: 0 },
+      undefined,
+    );
+    const result = await stream.result();
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toMatch(/timed out/i);
+    expect(agentOptions).toContainEqual(
+      expect.objectContaining({ headersTimeout: 0, bodyTimeout: 0, allowH2: false }),
     );
   } finally {
     server.closeAllConnections();

@@ -472,6 +472,7 @@ export class PiAgentRuntime implements AgentRuntime {
                   target.config.cacheCapabilities?.retentionMode,
                   request.preferLongAnthropicCache,
                 ),
+                target.config.responseTimeoutMs,
                 () => request.onResponseStage?.("model_fetch"),
               ),
               setThinking,

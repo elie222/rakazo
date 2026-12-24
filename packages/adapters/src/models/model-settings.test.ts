@@ -66,6 +66,51 @@ describe("stored model settings", () => {
     expect(parseModelSecret(serializeModelSecret(stored))).toEqual(stored);
   });
 
+  it("keeps a response timeout on every kind of connection and drops invalid values", () => {
+    const compatible = {
+      kind: "openai_compatible" as const,
+      baseUrl: "https://models.example.test/v1",
+      responseTimeoutMinutes: 5,
+    };
+    const apiKey = { kind: "api_key" as const, key: KEY, responseTimeoutMinutes: 5 };
+    const cli = { kind: "cli" as const, responseTimeoutMinutes: 5 };
+    const oauthActive = { kind: "oauth" as const, credential: oauth, responseTimeoutMinutes: 5 };
+    const oauthRetired = {
+      kind: "oauth" as const,
+      reconnectRequired: true as const,
+      responseTimeoutMinutes: 5,
+    };
+    for (const secret of [compatible, apiKey, cli, oauthActive, oauthRetired]) {
+      const serialized = serializeModelSecret(secret);
+      expect(serialized).not.toBe(KEY);
+      expect(parseModelSecret(serialized)).toEqual(secret);
+    }
+    expect(serializeModelSecret({ ...apiKey, responseTimeoutMinutes: undefined })).toBe(KEY);
+    expect(serializeModelSecret({ ...oauthActive, responseTimeoutMinutes: undefined })).toBe(
+      JSON.stringify(oauth),
+    );
+    for (const invalid of [0, 61, 1.5, "5"])
+      expect(
+        parseModelSecret(JSON.stringify({ ...apiKey, responseTimeoutMinutes: invalid })),
+      ).toEqual({ kind: "api_key", key: KEY });
+  });
+
+  it("runs a model at its connection's timeout until it has its own", () => {
+    const connection = parseModelSecret(
+      JSON.stringify({ kind: "api_key", key: KEY, maxTokens: 2_048, responseTimeoutMinutes: 10 }),
+    );
+    const settings = (secret: typeof connection, modelId = LISTED_ONLY) =>
+      connectionModelSettings(secret, "zai", modelId);
+    expect(settings(connection)).toEqual({ maxTokens: 2_048, responseTimeoutMinutes: 10 });
+    const own = withModelSettings(connection, LISTED_ONLY, { responseTimeoutMinutes: 3 });
+    expect(settings(own)).toEqual({ responseTimeoutMinutes: 3 });
+    expect(settings(own, "other")).toEqual({ maxTokens: 2_048, responseTimeoutMinutes: 10 });
+    expect(settings(withModelSettings(own, LISTED_ONLY, { images: true }))).toEqual({
+      images: true,
+      responseTimeoutMinutes: 10,
+    });
+  });
+
   it("keep a plain key plain until a model has settings", () => {
     const secret = parseModelSecret(KEY);
     expect(serializeModelSecret(secret)).toBe(KEY);
@@ -79,16 +124,26 @@ describe("stored model settings", () => {
   });
 
   it("survive a sign-in refresh, retirement or replacement", () => {
-    const signedIn = withModelSettings(parseModelSecret(JSON.stringify(oauth)), LISTED_ONLY, {
-      reasoning: true,
-    });
+    const signedIn = withModelSettings(
+      parseModelSecret(
+        JSON.stringify({ kind: "oauth", credential: oauth, responseTimeoutMinutes: 7 }),
+      ),
+      LISTED_ONLY,
+      { reasoning: true },
+    );
     const kept = keptModelSettings(signedIn);
-    expect(kept).toEqual({ models: { [LISTED_ONLY]: { reasoning: true } } });
+    expect(kept).toEqual({
+      models: { [LISTED_ONLY]: { reasoning: true } },
+      responseTimeoutMinutes: 7,
+    });
     for (const next of [
       { kind: "oauth" as const, credential: { ...oauth, access: "rotated" }, ...kept },
       { kind: "oauth" as const, reconnectRequired: true as const, ...kept },
-    ])
-      expect(parseModelSecret(serializeModelSecret(next)).models).toEqual(kept.models);
+    ]) {
+      const saved = parseModelSecret(serializeModelSecret(next));
+      expect(saved.models).toEqual(kept.models);
+      expect(saved.responseTimeoutMinutes).toBe(7);
+    }
   });
 
   it("keeps selected models' settings across a URL change without forwarding credentials", () => {
@@ -193,7 +248,13 @@ describe("a token a run refreshed", () => {
   it("is saved under the settings lock onto the stored copy, keeping its model settings", async () => {
     const { persist, tx, stored } = store(
       serializeModelSecret(
-        withModelSettings(parseModelSecret(JSON.stringify(oauth)), LISTED_ONLY, { images: true }),
+        withModelSettings(
+          parseModelSecret(
+            JSON.stringify({ kind: "oauth", credential: oauth, responseTimeoutMinutes: 7 }),
+          ),
+          LISTED_ONLY,
+          { images: true },
+        ),
       ),
     );
     await persist({ type: "oauth", access: "rotated", refresh: "refresh-2", expires: 2 });
@@ -202,6 +263,7 @@ describe("a token a run refreshed", () => {
       kind: "oauth",
       credential: { access: "rotated", expires: 2 },
       models: { [LISTED_ONLY]: { images: true } },
+      responseTimeoutMinutes: 7,
     });
   });
 
@@ -217,7 +279,13 @@ describe("retiring a rejected sign-in", () => {
     const plaintexts = new Map<string, string>();
     const signedIn = (settings: object) =>
       serializeModelSecret(
-        withModelSettings(parseModelSecret(JSON.stringify(oauth)), LISTED_ONLY, settings),
+        withModelSettings(
+          parseModelSecret(
+            JSON.stringify({ kind: "oauth", credential: oauth, responseTimeoutMinutes: 7 }),
+          ),
+          LISTED_ONLY,
+          settings,
+        ),
       );
     plaintexts.set("first", signedIn({ images: true }));
     const row = { id: "secret-1", ciphertext: "first" };
@@ -263,7 +331,120 @@ describe("retiring a rejected sign-in", () => {
       kind: "oauth",
       reconnectRequired: true,
       models: { [LISTED_ONLY]: { images: true, reasoning: true } },
+      responseTimeoutMinutes: 7,
     });
+  });
+});
+
+describe("a connection's response timeout across reconnects", () => {
+  it("is kept by an API key, CLI, OAuth or same-server compatible reconnect", () => {
+    const apiKey = serializeModelSecret({
+      kind: "api_key",
+      key: KEY,
+      responseTimeoutMinutes: 5,
+    });
+    expect(
+      parseModelSecret(
+        buildModelConnectPlaintext({ provider: "zai", apiKey: "sk-replaced-key" }, apiKey),
+      ),
+    ).toEqual({ kind: "api_key", key: "sk-replaced-key", responseTimeoutMinutes: 5 });
+
+    const cli = serializeModelSecret({
+      kind: "cli",
+      enabledModelIds: ["served"],
+      responseTimeoutMinutes: 5,
+    });
+    expect(
+      parseModelSecret(
+        buildModelConnectPlaintext(
+          { provider: "antigravity-cli", cli: true, modelId: "served" },
+          cli,
+        ),
+      ),
+    ).toMatchObject({ kind: "cli", responseTimeoutMinutes: 5 });
+
+    const oauthSecret = serializeModelSecret({
+      kind: "oauth",
+      credential: oauth,
+      responseTimeoutMinutes: 5,
+    });
+    expect(
+      parseModelSecret(
+        buildModelConnectPlaintext({ provider: "openai-codex", maxTokens: 2_048 }, oauthSecret),
+      ),
+    ).toMatchObject({ kind: "oauth", credential: oauth, responseTimeoutMinutes: 5 });
+    const retired = serializeModelSecret({
+      kind: "oauth",
+      reconnectRequired: true,
+      responseTimeoutMinutes: 5,
+    });
+    expect(
+      parseModelSecret(
+        buildModelConnectPlaintext({ provider: "openai-codex", maxTokens: 2_048 }, retired),
+      ),
+    ).toMatchObject({ kind: "oauth", reconnectRequired: true, responseTimeoutMinutes: 5 });
+
+    const compatible = serializeModelSecret({
+      kind: "openai_compatible",
+      baseUrl: "https://models.example.test/v1",
+      enabledModelIds: ["served"],
+      responseTimeoutMinutes: 5,
+    });
+    expect(
+      parseModelSecret(
+        buildModelConnectPlaintext(
+          {
+            provider: "openai-compatible",
+            baseUrl: "https://models.example.test/v1",
+            modelId: "served",
+          },
+          compatible,
+        ),
+      ),
+    ).toMatchObject({ kind: "openai_compatible", responseTimeoutMinutes: 5 });
+  });
+
+  it("follows maxTokens for a compatible connection pointed at another server", () => {
+    const previous = serializeModelSecret({
+      kind: "openai_compatible",
+      baseUrl: "https://models.example.test/old",
+      enabledModelIds: ["served"],
+      responseTimeoutMinutes: 5,
+    });
+    const next = parseModelSecret(
+      buildModelConnectPlaintext(
+        {
+          provider: "openai-compatible",
+          baseUrl: "https://models.example.test/new",
+          modelId: "served",
+        },
+        previous,
+      ),
+    );
+    expect(next).not.toHaveProperty("responseTimeoutMinutes");
+  });
+
+  it("is shown on the connection the apps read for both DTO branches", () => {
+    const keyed = modelCredentialDto(
+      { id: "c1", provider: "zai", label: "Z.AI", isDefault: false },
+      serializeModelSecret({ kind: "api_key", key: KEY, responseTimeoutMinutes: 5 }),
+    );
+    expect(keyed.responseTimeoutMinutes).toBe(5);
+    const compatible = modelCredentialDto(
+      {
+        id: "c2",
+        provider: "openai-compatible",
+        label: "Server",
+        isDefault: false,
+        defaultModel: "served",
+      },
+      serializeModelSecret({
+        kind: "openai_compatible",
+        baseUrl: "https://models.example.test/v1",
+        responseTimeoutMinutes: 5,
+      }),
+    );
+    expect(compatible.responseTimeoutMinutes).toBe(5);
   });
 });
 

@@ -1,7 +1,8 @@
 import type { ModelSettings } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import { expect, it } from "vitest";
-import { serializeModelSecret } from "../../models/model-secret.js";
+import { describe, expect, it, vi } from "vitest";
+import { parseModelSecret, serializeModelSecret } from "../../models/model-secret.js";
+import { withModelSettings } from "../../models/model-settings.js";
 import { CodexCatalogCache } from "../../runtime/pi/models/pi-codex-catalog.js";
 import { resolveRuntimeModel, thinkingLevelFor } from "../../runtime/pi/pi-runtime-models.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -38,6 +39,7 @@ it("runs a model at its own level, else at the one its connection keeps for that
     const deps = {
       billingEnabled: false,
       prisma: {
+        user: { findUnique: async () => null },
         secret: { findFirst: async () => ({ id: credential.secretId, ciphertext: "sealed" }) },
       },
       secretStore: { load: async () => secret },
@@ -79,6 +81,7 @@ it("starts a statically allowed model while its cold account catalog is still lo
   const deps = {
     billingEnabled: false,
     prisma: {
+      user: { findUnique: async () => null },
       secret: { findFirst: async () => ({ id: credential.secretId, ciphertext: "sealed" }) },
     },
     secretStore: { load: async () => secret },
@@ -105,3 +108,242 @@ it("starts a statically allowed model while its cold account catalog is still lo
     pending.resolve(new Response('{"models":[]}'));
   }
 }, 2000);
+
+describe("response timeout resolution", () => {
+  const credential = {
+    id: "connection-fixture",
+    secretId: "secret-fixture",
+    provider: "openai-compatible",
+    defaultModel: "served",
+  };
+
+  async function resolvedTimeout(
+    secret: string,
+    accountMinutes: number | null,
+    modelId = "served",
+  ) {
+    const deps = {
+      billingEnabled: false,
+      prisma: {
+        user: {
+          findUnique: async ({ select }: { select: { modelResponseTimeoutMinutes: true } }) =>
+            select.modelResponseTimeoutMinutes
+              ? { modelResponseTimeoutMinutes: accountMinutes }
+              : null,
+        },
+        secret: {
+          findFirst: async () => ({ id: credential.secretId, ciphertext: "sealed" }),
+        },
+      },
+      secretStore: { load: async () => secret },
+    } as unknown as ExecutorDeps;
+    const key = await resolveModelKey(
+      deps,
+      "user",
+      "space",
+      credential,
+      credential.provider,
+      modelId,
+    );
+    return resolvedModelRunFields(key).responseTimeoutMs;
+  }
+
+  const timeoutSecret = (options: {
+    connection?: number;
+    models?: Record<string, ModelSettings>;
+  }) =>
+    serializeModelSecret({
+      kind: "openai_compatible",
+      apiKey: "fixture-key",
+      baseUrl: "https://models.example.com/v1",
+      enabledModelIds: ["served", "other"],
+      ...(options.connection !== undefined ? { responseTimeoutMinutes: options.connection } : {}),
+      ...(options.models ? { models: options.models } : {}),
+    });
+
+  it("prefers the model's timeout, then the connection's, then the account's", async () => {
+    const minute = 60_000;
+    expect(
+      await resolvedTimeout(
+        timeoutSecret({ connection: 5, models: { served: { responseTimeoutMinutes: 3 } } }),
+        10,
+      ),
+    ).toBe(3 * minute);
+    expect(await resolvedTimeout(timeoutSecret({ connection: 5 }), 10)).toBe(5 * minute);
+    expect(await resolvedTimeout(timeoutSecret({}), 10)).toBe(10 * minute);
+    expect(await resolvedTimeout(timeoutSecret({}), null)).toBeUndefined();
+  });
+
+  it("falls back one level when each timeout is cleared", async () => {
+    const minute = 60_000;
+    const withModel = parseModelSecret(
+      timeoutSecret({ connection: 5, models: { served: { responseTimeoutMinutes: 3 } } }),
+    );
+    const clearedModel = withModelSettings(withModel, "served", {});
+    expect(await resolvedTimeout(serializeModelSecret(clearedModel), 10)).toBe(5 * minute);
+    expect(await resolvedTimeout(timeoutSecret({}), 10)).toBe(10 * minute);
+    expect(await resolvedTimeout(timeoutSecret({}), null)).toBeUndefined();
+  });
+
+  it("fills the organization connection and deployment funding paths", async () => {
+    const minute = 60_000;
+    const organizationSecret = serializeModelSecret({
+      kind: "api_key",
+      key: "fake-org-key",
+      responseTimeoutMinutes: 4,
+    });
+    const organizationDeps = (secret: string, accountMinutes: number | null) =>
+      ({
+        billingEnabled: false,
+        prisma: {
+          user: {
+            findUnique: async () => ({ modelResponseTimeoutMinutes: accountMinutes }),
+          },
+          organizationModelConnection: {
+            findFirst: async () => ({
+              secretId: "org-secret",
+              ciphertext: "org-sealed",
+              supportsImages: false,
+            }),
+          },
+        },
+        secretStore: { load: async () => secret },
+      }) as unknown as ExecutorDeps;
+    const organization = await resolveModelKey(
+      organizationDeps(organizationSecret, 10),
+      "user",
+      "space",
+      null,
+      "anthropic",
+      "claude-sonnet-5",
+      undefined,
+      { connectionId: "organization:team" },
+    );
+    expect(resolvedModelRunFields(organization).responseTimeoutMs).toBe(4 * minute);
+    const inheritedOrganization = await resolveModelKey(
+      organizationDeps(JSON.stringify({ kind: "api_key", key: "fake-org-key" }), 10),
+      "user",
+      "space",
+      null,
+      "anthropic",
+      "claude-sonnet-5",
+      undefined,
+      { connectionId: "organization:team" },
+    );
+    expect(resolvedModelRunFields(inheritedOrganization).responseTimeoutMs).toBe(10 * minute);
+
+    vi.stubEnv("PI_DEFAULT_PROVIDER", "anthropic");
+    vi.stubEnv("PI_DEFAULT_MODEL", "claude-sonnet-5");
+    try {
+      const deploymentDeps = {
+        billingEnabled: false,
+        deploymentModelKey: "fake-deployment-key",
+        prisma: {
+          user: {
+            findUnique: async () => ({ modelResponseTimeoutMinutes: 10 }),
+          },
+        },
+      } as unknown as ExecutorDeps;
+      const deployment = await resolveModelKey(
+        deploymentDeps,
+        "user",
+        "space",
+        null,
+        "anthropic",
+        "claude-sonnet-5",
+      );
+      expect(resolvedModelRunFields(deployment).responseTimeoutMs).toBe(10 * minute);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("fills the hosted credits funding path from the connection or account", async () => {
+    const minute = 60_000;
+    const offering = {
+      id: "offering-example",
+      connectionId: "operator-connection",
+      provider: "anthropic",
+      modelId: "claude-sonnet-5",
+      price: { input: 1, output: 2, cacheRead: 0, cacheWrite: 1 },
+    };
+    vi.stubEnv(
+      "MODEL_CREDIT_OFFERINGS",
+      JSON.stringify({ defaultOfferingId: offering.id, offerings: [offering] }),
+    );
+    try {
+      const creditsDeps = (secret: string, accountMinutes: number | null) =>
+        ({
+          billingEnabled: true,
+          prisma: {
+            user: {
+              findUnique: async () => ({ modelResponseTimeoutMinutes: accountMinutes }),
+            },
+            userModelCredential: {
+              findUnique: async () => ({
+                id: offering.connectionId,
+                provider: offering.provider,
+                userId: "operator-example",
+                secretId: "operator-secret",
+              }),
+              findFirst: async () => null,
+            },
+            userModelPreference: { findFirst: async () => null },
+            space: {
+              findFirst: async () => ({
+                organization: { modelCredits: { mode: "credits", balanceMicros: 1_000_000n } },
+              }),
+              findUnique: async () => ({ organizationId: "organization-example" }),
+            },
+            member: { findUnique: async () => ({ role: "owner" }) },
+            modelCreditAccount: {
+              upsert: async () => ({
+                mode: "credits",
+                balanceMicros: 1_000_000n,
+                grantSpentAt: null,
+              }),
+            },
+            secret: {
+              findFirst: async () => ({
+                id: "operator-secret",
+                ciphertext: "operator-secret",
+              }),
+            },
+            organizationModelConnection: { findFirst: async () => null },
+          },
+          secretStore: { load: async () => secret },
+        }) as unknown as ExecutorDeps;
+      const connectionTimeout = await resolveModelKey(
+        creditsDeps(
+          serializeModelSecret({
+            kind: "api_key",
+            key: "fake-operator-key",
+            responseTimeoutMinutes: 4,
+          }),
+          10,
+        ),
+        "user",
+        "space",
+        null,
+        offering.provider,
+        offering.modelId,
+        undefined,
+        { creditOfferingId: offering.id },
+      );
+      expect(resolvedModelRunFields(connectionTimeout).responseTimeoutMs).toBe(4 * minute);
+      const inherited = await resolveModelKey(
+        creditsDeps(JSON.stringify({ kind: "api_key", key: "fake-operator-key" }), 10),
+        "user",
+        "space",
+        null,
+        offering.provider,
+        offering.modelId,
+        undefined,
+        { creditOfferingId: offering.id },
+      );
+      expect(resolvedModelRunFields(inherited).responseTimeoutMs).toBe(10 * minute);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

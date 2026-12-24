@@ -7,6 +7,7 @@ it("starts on the authorized organization key without hosted model access", asyn
   const load = vi.fn(async () => "fixture-organization-key");
   const deps = {
     prisma: {
+      user: { findUnique: async () => null },
       organizationModelConnection: {
         findFirst: async () => ({ secretId: "fixture", ciphertext: "sealed" }),
       },

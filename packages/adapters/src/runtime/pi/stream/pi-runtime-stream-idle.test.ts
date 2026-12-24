@@ -500,6 +500,171 @@ describe.each([codexModel, { provider: "openrouter", api: "openai-completions" }
       );
       expect(vi.getTimerCount()).toBe(0);
     });
+
+    it("uses the configured response timeout for the default header wait and idle bound", async () => {
+      vi.useFakeTimers();
+      vi.stubEnv("MODEL_STREAM_TIMEOUT_MS", "240000");
+      vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "240000");
+      const inner = new AssistantMessageEventStream();
+      const streamSimple = vi.fn(
+        (_model: Model<Api>, _context: Context, _options?: SimpleStreamOptions) => inner,
+      );
+      const guarded = reliableModelStream(
+        { streamSimple } as unknown as Models,
+        model,
+        context,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        5_000,
+      );
+      const options = streamSimple.mock.calls[0]?.[2];
+      expect(options?.timeoutMs).toBe(5_000);
+      expect(streamSimple.mock.calls[0]?.[2]).toMatchObject({ responseTimeoutMs: 5_000 });
+      const pending = guarded[Symbol.asyncIterator]().next();
+      inner.push({ type: "start", partial: assistantMessage() });
+      await pending;
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(options?.signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(options?.signal?.aborted).toBe(true);
+      expect(options?.signal?.reason).toMatchObject({
+        message: MODEL_STREAM_IDLE_TIMEOUT_MESSAGE,
+      });
+    });
+
+    it("keeps the full configured idle bound when the header wait is reduced", async () => {
+      vi.useFakeTimers();
+      vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "240000");
+      const inner = new AssistantMessageEventStream();
+      const streamSimple = vi.fn(
+        (_model: Model<Api>, _context: Context, _options?: SimpleStreamOptions) => inner,
+      );
+      const guarded = reliableModelStream(
+        { streamSimple } as unknown as Models,
+        model,
+        context,
+        { timeoutMs: 1_000 },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        5_000,
+      );
+      const options = streamSimple.mock.calls[0]?.[2];
+      expect(options?.timeoutMs).toBe(1_000);
+      const pending = guarded[Symbol.asyncIterator]().next();
+      inner.push({ type: "start", partial: assistantMessage() });
+      await pending;
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(options?.signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(options?.signal?.aborted).toBe(true);
+      expect(options?.signal?.reason).toMatchObject({
+        message: MODEL_STREAM_IDLE_TIMEOUT_MESSAGE,
+      });
+    });
+
+    it("bounds a stalled retryable error body by the configured response timeout", async () => {
+      vi.useFakeTimers();
+      vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "240000");
+      const inner = new AssistantMessageEventStream();
+      const streamSimple = vi.fn(
+        (_model: Model<Api>, _context: Context, _options?: SimpleStreamOptions) => inner,
+      );
+      const callerFetch = vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream({
+              pull: () => new Promise<void>(() => undefined),
+            }),
+            { status: 429, headers: { "retry-after": "30" } },
+          ),
+      );
+      reliableModelStream(
+        { streamSimple } as unknown as Models,
+        model,
+        context,
+        { fetch: callerFetch },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        5_000,
+      );
+      const options = streamSimple.mock.calls[0]![2]!;
+      const response = await options.fetch!("https://example.test/codex", {});
+      let settled = false;
+      const outcome = response.text().then(
+        () => {
+          settled = true;
+        },
+        (error: unknown) => {
+          settled = true;
+          return error;
+        },
+      );
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      await expect(outcome).resolves.toEqual(
+        expect.objectContaining({ message: MODEL_STREAM_IDLE_TIMEOUT_MESSAGE }),
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("gives each attempt its own header wait budget and disposes the timer at headers", async () => {
+      vi.useFakeTimers();
+      const inner = new AssistantMessageEventStream();
+      const streamSimple = vi.fn(
+        (_model: Model<Api>, _context: Context, _options?: SimpleStreamOptions) => inner,
+      );
+      const hang = async (_input: RequestInfo | URL, init?: RequestInit) => {
+        await new Promise<never>((_, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(init.signal?.reason ?? new Error("aborted")),
+            { once: true },
+          );
+        });
+        throw new Error("unreachable");
+      };
+      const transport = vi
+        .fn()
+        .mockImplementationOnce(hang)
+        .mockImplementationOnce(hang)
+        .mockImplementationOnce(async () => new Response("ok"));
+      reliableModelStream(
+        { streamSimple } as unknown as Models,
+        model,
+        context,
+        { fetch: transport, timeoutMs: 100 },
+        undefined,
+      );
+      const options = streamSimple.mock.calls[0]![2]!;
+      const first = options.fetch!("https://example.test/codex", {}).catch((error) => error);
+      await vi.advanceTimersByTimeAsync(100);
+      expect((await first).message).toBe("Model request timed out");
+
+      let secondSettled = false;
+      const second = options.fetch!("https://example.test/codex", {}).catch((error) => {
+        secondSettled = true;
+        return error;
+      });
+      await vi.advanceTimersByTimeAsync(99);
+      expect(secondSettled).toBe(false);
+      expect(transport).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await second).message).toBe("Model request timed out");
+
+      await options.fetch!("https://example.test/codex", {});
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(transport.mock.calls[2]?.[1]?.signal?.aborted).toBe(false);
+    });
   },
 );
 
@@ -560,6 +725,152 @@ describe.each(["google-generative-ai", "google-vertex"] as const)(
     );
   },
 );
+
+it("bounds Bedrock's wait for a first response only when a response timeout is set", async () => {
+  vi.useFakeTimers();
+  vi.stubEnv("MODEL_STREAM_TIMEOUT_MS", "1000");
+  vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "1000");
+  const bedrockModel = { provider: "amazon-bedrock", api: "bedrock-converse-stream" } as Model<Api>;
+  const unboundedInner = new AssistantMessageEventStream();
+  let unboundedSignal: AbortSignal | undefined;
+  const unbounded = reliableModelStream(
+    {
+      streamSimple: vi.fn(
+        (_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
+          unboundedSignal = options?.signal;
+          return unboundedInner;
+        },
+      ),
+    } as unknown as Models,
+    bedrockModel,
+    context,
+    undefined,
+    undefined,
+  );
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(unboundedSignal?.aborted).toBe(false);
+  const unboundedDone = assistantMessage();
+  unboundedInner.push({ type: "done", reason: "stop", message: unboundedDone });
+  unboundedInner.end(unboundedDone);
+  await unbounded.result();
+
+  const inner = new AssistantMessageEventStream();
+  const streamSimple = vi.fn(
+    (_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
+      options?.signal?.addEventListener(
+        "abort",
+        () => {
+          const failure = assistantMessage({
+            stopReason: "aborted",
+            errorMessage: "Request was aborted",
+          });
+          inner.push({ type: "error", reason: "aborted", error: failure });
+          inner.end(failure);
+        },
+        { once: true },
+      );
+      return inner;
+    },
+  );
+  const guarded = reliableModelStream(
+    { streamSimple } as unknown as Models,
+    bedrockModel,
+    context,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    5_000,
+  );
+  let settled = false;
+  const result = guarded.result().then((message) => {
+    settled = true;
+    return message;
+  });
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(settled).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(result).resolves.toMatchObject({
+    stopReason: "error",
+    errorMessage: "Model request timed out",
+  });
+});
+
+it("gives a Bedrock retry only what is left of its first-response budget", async () => {
+  vi.useFakeTimers();
+  let signal: AbortSignal | undefined;
+  reliableModelStream(
+    {
+      streamSimple: (_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
+        signal = options?.signal;
+        return new AssistantMessageEventStream();
+      },
+    } as unknown as Models,
+    { provider: "amazon-bedrock", api: "bedrock-converse-stream" } as Model<Api>,
+    context,
+    { timeoutMs: 1_000 },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    5_000,
+  );
+  await vi.advanceTimersByTimeAsync(999);
+  expect(signal?.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(signal?.aborted).toBe(true);
+});
+
+it("hands Bedrock from its first-response bound to the idle watchdog", async () => {
+  vi.useFakeTimers();
+  const bedrockModel = { provider: "amazon-bedrock", api: "bedrock-converse-stream" } as Model<Api>;
+  const inner = new AssistantMessageEventStream();
+  const streamSimple = vi.fn(
+    (_model: Model<Api>, _context: Context, options?: SimpleStreamOptions) => {
+      options?.signal?.addEventListener(
+        "abort",
+        () => {
+          const failure = assistantMessage({
+            stopReason: "aborted",
+            errorMessage: "Request was aborted",
+          });
+          inner.push({ type: "error", reason: "aborted", error: failure });
+          inner.end(failure);
+        },
+        { once: true },
+      );
+      return inner;
+    },
+  );
+  const guarded = reliableModelStream(
+    { streamSimple } as unknown as Models,
+    bedrockModel,
+    context,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    5_000,
+  );
+  const options = streamSimple.mock.calls[0]![2]!;
+  let settled = false;
+  const result = guarded.result().then((message) => {
+    settled = true;
+    return message;
+  });
+  await vi.advanceTimersByTimeAsync(4_000);
+  await options.onResponse?.({ status: 200, headers: {} }, bedrockModel);
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(settled).toBe(false);
+  expect(options.signal?.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(result).resolves.toMatchObject({
+    stopReason: "error",
+    errorMessage: MODEL_STREAM_IDLE_TIMEOUT_MESSAGE,
+  });
+});
 
 it.each(["google-generative-ai", "google-vertex"] as const)(
   "streams a reply through the real Pi %s provider with the default transport",

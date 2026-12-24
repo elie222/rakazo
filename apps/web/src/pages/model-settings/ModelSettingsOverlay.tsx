@@ -15,6 +15,7 @@ import {
   popularModelProvidersFirst,
 } from "@rakazo/core";
 import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
+import { responseTimeoutLabel } from "@rakazo/i18n/models/response-timeout";
 import { Button, Disclosure, FormActions, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Unplug, X } from "lucide-react";
@@ -25,9 +26,9 @@ import { StarterCreditRecoveryButton } from "../../components/models/StarterCred
 import { Notice } from "../../components/Notice";
 import { OverlayDialog } from "../../components/OverlayDialog";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
-import { SettingsCard } from "../../components/settings/SettingsRows";
+import { SettingsCard, SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import type { ModelCredential } from "../../lib/models/model-auth";
-import { useSpaceQueries } from "../../lib/query/query";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { CompatibleModelFields } from "./compatible-model-fields";
 import { CompatibleKeyInput, ConnectionControls } from "./connection-controls";
 import type { ModelRoleConnectIntent } from "./ModelRoleSettings";
@@ -37,6 +38,7 @@ import { ModelSettingsPanel } from "./model-settings-panel";
 import { ModelsInUse } from "./models-in-use";
 import { ProviderPage } from "./provider-page";
 import { ConnectionNameField, ProvidersSection } from "./providers-section";
+import { ResponseTimeoutSelect } from "./response-timeout-select";
 import type { ConnectableProvider } from "./role-model-picker";
 import { SpaceBotsModelButton } from "./space-bots-model";
 import { useModelSettings } from "./use-model-settings";
@@ -45,6 +47,29 @@ import { useModelSettings } from "./use-model-settings";
 type SettingsPage =
   | { kind: "provider"; credentialId: string }
   | { kind: "model"; credentialId: string; modelId: string; back: SettingsPage | null };
+
+/** The account-wide timeout, inherited by every connection and model that sets none. */
+function AccountResponseTimeoutRow({ value }: { value: number | null }) {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const save = useSave({
+    failed: t`Could not save response timeout`,
+    save: (minutes: number | null, client) =>
+      client.preferences.update({ modelResponseTimeoutMinutes: minutes }),
+    write: (saved, _input, set) => set(queries.me.queryKey(), () => saved),
+    stale: [queries.me.key()],
+  });
+  return (
+    <SettingsGroup className="mb-8" data-testid="account-response-timeout">
+      <SettingsRow
+        label={responseTimeoutLabel()}
+        control={
+          <ResponseTimeoutSelect value={value} onChange={save.run} disabled={save.pending} />
+        }
+      />
+    </SettingsGroup>
+  );
+}
 
 export function ModelSettingsOverlay({
   onClose,
@@ -518,15 +543,18 @@ export function ModelSettingsOverlay({
           ) : null}
           {!firstConnection && promoteComputerModel ? computerModelSection : null}
           {scope === "space" || firstConnection ? null : (
-            <ProvidersSection
-              credentials={credentials}
-              providers={allProviders}
-              name={connectionName}
-              disabled={busy}
-              onAdd={(next) => openConnection(next, null, null, "providers:add")}
-              onOpen={(entry) => openProvider(entry.id)}
-              panel={connectionAt === "providers:add" ? panelFor(true) : null}
-            />
+            <>
+              <ProvidersSection
+                credentials={credentials}
+                providers={allProviders}
+                name={connectionName}
+                disabled={busy}
+                onAdd={(next) => openConnection(next, null, null, "providers:add")}
+                onOpen={(entry) => openProvider(entry.id)}
+                panel={connectionAt === "providers:add" ? panelFor(true) : null}
+              />
+              <AccountResponseTimeoutRow value={me.modelResponseTimeoutMinutes ?? null} />
+            </>
           )}
           {!firstConnection && hasMoreModels ? (
             <Disclosure
@@ -623,6 +651,8 @@ export function ModelSettingsOverlay({
             connection={connectionPanel}
             footer={connectionFooter}
             models={providerModels(pageCredential)}
+            credential={pageCredential}
+            accountResponseTimeoutMinutes={me?.modelResponseTimeoutMinutes ?? null}
             onBack={() => {
               model.leaveForm();
               setPage(null);
@@ -651,6 +681,7 @@ export function ModelSettingsOverlay({
               credential={pageCredential}
               modelId={page.modelId}
               entry={catalogEntry(pageCredential.provider, page.modelId)}
+              accountResponseTimeoutMinutes={me?.modelResponseTimeoutMinutes ?? null}
             />
           </div>
         )}

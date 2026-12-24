@@ -5,6 +5,7 @@ import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { FEEDBACK_DESCRIPTION_MAX_LENGTH, FEEDBACK_KINDS } from "../bots/builtin-tools.js";
 import { Id } from "../ids.js";
 import { LabFeatureSchema } from "../labs.js";
+import { ResponseTimeoutMinutesSchema } from "../models/model-connections.js";
 import { botId } from "../rpc/inputs.js";
 import { SettingsScopeSchema } from "../settings-scope.js";
 import { ExportManifestSchema } from "./account-export.js";
@@ -122,6 +123,8 @@ export const accountRpc = {
             timezone: TimeZoneSchema.nullable().optional(),
             /** The language the app runs in, so emails can be written in it. */
             locale: AppLocaleSchema.optional(),
+            /** The account's response timeout in whole minutes; null clears it. */
+            modelResponseTimeoutMinutes: ResponseTimeoutMinutesSchema.nullable().optional(),
             /** Toggles one Labs feature without disturbing other stored lab keys. */
             labToggle: z.object({ feature: LabFeatureSchema, enabled: z.boolean() }).optional(),
             /** Marks one or more product changelog entries dismissed for this account. */
@@ -134,6 +137,7 @@ export const accountRpc = {
               input.chatPreferences !== undefined ||
               input.timezone !== undefined ||
               input.locale !== undefined ||
+              input.modelResponseTimeoutMinutes !== undefined ||
               input.labToggle !== undefined ||
               input.dismissChangelogIds !== undefined,
             { message: "Nothing to update" },

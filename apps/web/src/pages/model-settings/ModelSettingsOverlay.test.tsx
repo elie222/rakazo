@@ -30,6 +30,7 @@ const models = vi.hoisted(() => ({
   disconnectPreview: vi.fn(),
   rename: vi.fn(),
   saveModelSettings: vi.fn(),
+  saveConnectionTimeout: vi.fn(),
   setDefault: vi.fn(),
   probeOpenAiCompatible: vi.fn(),
   probeCli: vi.fn(),
@@ -41,12 +42,14 @@ const models = vi.hoisted(() => ({
 }));
 
 const autoReview = vi.hoisted(() => ({ get: vi.fn() }));
+const preferences = vi.hoisted(() => ({ update: vi.fn() }));
 
 vi.mock("../../lib/query/rpc", () => {
   const rpc = {
     analytics: { starterCreditRecovery: vi.fn(async () => ({ attempt: null })) },
     models,
     autoReview,
+    preferences,
     usage: { limits: vi.fn(async () => []) },
     bots: { list: vi.fn(async () => []), update: vi.fn() },
     me: vi.fn(),
@@ -488,14 +491,17 @@ function labeled(container: HTMLElement, text: string) {
   return (field ?? label?.querySelector('[role="checkbox"]') ?? null) as HTMLInputElement | null;
 }
 
-it("offers no model settings for a model the catalog describes", async () => {
+it("lists a model the catalog describes on its connection page and lets its settings open", async () => {
   models.list.mockResolvedValue([{ ...deepseekEntry, contextWindow: 128_000, maxTokens: 8_000 }]);
   models.credentials.mockResolvedValue([deepseekCredential]);
 
   const view = await renderSettings();
   try {
     await rowMenu("Manage provider");
-    expect(view.container.querySelector('[data-testid="model-provider-models"]')).toBeNull();
+    const rows = [
+      ...view.container.querySelectorAll('[data-testid="model-provider-models"] button'),
+    ].map((entry) => entry.textContent);
+    expect(rows).toEqual(["DeepSeek Chat"]);
     await click(view.container.querySelector('button[aria-label="Back"]'));
     await click(
       section("main").querySelector(
@@ -506,7 +512,7 @@ it("offers no model settings for a model the catalog describes", async () => {
       (entry) => entry.textContent,
     );
     expect(items).toContain("Manage provider");
-    expect(items).not.toContain("Manage model");
+    expect(items).toContain("Manage model");
   } finally {
     await view.unmount();
   }
@@ -1865,8 +1871,8 @@ it("opens a connection's page with its models, then a model's page, and goes bac
     const rows = [
       ...view.container.querySelectorAll('[data-testid="model-provider-models"] button'),
     ].map((entry) => entry.textContent);
-    // A catalog model is listed only once it has settings of its own, so they can be reset.
-    expect(rows).toEqual(["DeepSeek Reasoner"]);
+    // Every served model is listed so its own settings can be opened; customized ones lead.
+    expect(rows).toEqual(["DeepSeek Reasoner", "DeepSeek Chat"]);
     await click(buttons(view.container, "DeepSeek Reasoner")[0]);
     expect(titles(view.container)).toEqual(["DeepSeek Reasoner"]);
     expect(labeled(view.container, "Maximum output tokens")?.value).toBe("2048");
@@ -2351,5 +2357,108 @@ it("opens an initial provider's connection that expired since settings last show
     expect(buttons(view.container, "Sign in again")).toHaveLength(1);
   } finally {
     await view.unmount();
+  }
+});
+
+it("saves the account response timeout and clears it back to Default", async () => {
+  let saved: number | null = null;
+  const current = () => ({
+    ...account("deepseek", "deepseek-chat"),
+    modelResponseTimeoutMinutes: saved,
+  });
+  vi.mocked(rpc.me).mockImplementation(async () => current());
+  vi.mocked(rpc.preferences.update).mockImplementation(async (input) => {
+    if (input.modelResponseTimeoutMinutes !== undefined) saved = input.modelResponseTimeoutMinutes;
+    return current();
+  });
+  const view = await renderSettings();
+  try {
+    const select = () =>
+      view.container.querySelector<HTMLButtonElement>(
+        'button[role="combobox"][aria-label="Response timeout"]',
+      );
+    await vi.waitFor(() => expect(select()).not.toBeNull());
+    expect(select()?.textContent).toBe("Default");
+
+    await click(select());
+    await choose("5 minutes");
+    expect(rpc.preferences.update).toHaveBeenCalledWith({ modelResponseTimeoutMinutes: 5 });
+    await vi.waitFor(() => expect(select()?.textContent).toBe("5 minutes"));
+    await vi.waitFor(() => expect(select()?.disabled).toBe(false));
+
+    await click(select());
+    await choose("Default");
+    expect(rpc.preferences.update).toHaveBeenLastCalledWith({
+      modelResponseTimeoutMinutes: null,
+    });
+    await vi.waitFor(() => expect(select()?.textContent).toBe("Default"));
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("saves a connection's response timeout and names the account's minutes in Default", async () => {
+  vi.mocked(rpc.me).mockResolvedValue({
+    ...account("deepseek", "deepseek-chat"),
+    modelResponseTimeoutMinutes: 10,
+  });
+  let own: number | undefined;
+  models.credentials.mockImplementation(async () => [
+    {
+      ...deepseekCredential,
+      ...(own === undefined ? {} : { responseTimeoutMinutes: own }),
+    },
+  ]);
+  models.saveConnectionTimeout.mockImplementation(
+    async (input: { credentialId: string; responseTimeoutMinutes: number | null }) => {
+      own = input.responseTimeoutMinutes ?? undefined;
+      return { ok: true as const };
+    },
+  );
+  const view = await renderSettings();
+  try {
+    await manage();
+    const select = () =>
+      view.container.querySelector<HTMLButtonElement>(
+        'button[role="combobox"][aria-label="Response timeout"]',
+      );
+    await vi.waitFor(() => expect(select()?.textContent).toBe("Default (10 minutes)"));
+
+    await click(select());
+    await choose("3 minutes");
+    expect(models.saveConnectionTimeout).toHaveBeenCalledWith({
+      credentialId: "cred-deepseek",
+      responseTimeoutMinutes: 3,
+    });
+    await vi.waitFor(() => expect(select()?.textContent).toBe("3 minutes"));
+    await vi.waitFor(() => expect(select()?.disabled).toBe(false));
+
+    await click(select());
+    await choose("Default (10 minutes)");
+    expect(models.saveConnectionTimeout).toHaveBeenLastCalledWith({
+      credentialId: "cred-deepseek",
+      responseTimeoutMinutes: null,
+    });
+    await vi.waitFor(() => expect(select()?.textContent).toBe("Default (10 minutes)"));
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("hides the account response timeout in a Space's override view", async () => {
+  const accountView = await renderSettings();
+  try {
+    await vi.waitFor(() =>
+      expect(accountView.container.querySelector('[aria-label="Response timeout"]')).not.toBeNull(),
+    );
+  } finally {
+    await accountView.unmount();
+  }
+  const spaceView = await renderSettings(true, testQueryClient(), "space");
+  try {
+    await vi.waitFor(() => expect(section("main")).toBeDefined());
+    expect(spaceView.container.querySelector('[aria-label="Response timeout"]')).toBeNull();
+  } finally {
+    await spaceView.unmount();
   }
 });

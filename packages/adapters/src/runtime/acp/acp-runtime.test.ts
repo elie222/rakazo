@@ -297,6 +297,22 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/resume")).toHaveLength(0);
   });
 
+  it("bounds the ACP idle wait by the model's response timeout or the shared setting", async () => {
+    vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "60000");
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const withModelTimeout = request({ prompt: "unheard" });
+    withModelTimeout.model.responseTimeoutMs = 100;
+    expect((await collect(runtime, withModelTimeout)).error?.message).toContain(
+      "stopped responding",
+    );
+
+    vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "100");
+    const withSharedSetting = request({ prompt: "unheard" });
+    expect((await collect(runtime, withSharedSetting)).error?.message).toContain(
+      "stopped responding",
+    );
+  });
+
   it("continues the chat after cancellation once the CLI acknowledged the prompt", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const executeTool = vi.fn(async () => ({ ok: true }));

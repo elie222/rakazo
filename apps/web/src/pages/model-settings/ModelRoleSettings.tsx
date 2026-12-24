@@ -29,7 +29,6 @@ import {
   modelRoleListPatch,
   modelRolePrimaryPatch,
   modelRoleThinkingPatch,
-  modelSettingsEditable,
   modelThinkingLevels,
   organizationChoiceId,
   organizationChoiceKey,
@@ -674,9 +673,7 @@ export function ModelRoleSettings({
                       <DropdownMenuSeparator />
                     </>
                   ) : null}
-                  {connection &&
-                  onManageModel &&
-                  modelSettingsEditable(connection, entryFor(choice), choice.modelId) ? (
+                  {connection && onManageModel ? (
                     <DropdownMenuItem
                       onClick={() =>
                         onManageModel({

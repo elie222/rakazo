@@ -84,6 +84,7 @@ import {
   prepareModelReconnectSettings,
   requirePersonalModels,
   saveConnectionModelSettings,
+  saveConnectionTimeout,
   throwIfAborted,
 } from "../models/model-credentials.js";
 import type { RouterContext } from "./context.js";
@@ -776,6 +777,19 @@ export function modelsRoutes(ctx: RouterContext) {
         );
         return { ok: true as const };
       }),
+      saveConnectionTimeout: authed.models.saveConnectionTimeout.handler(
+        async ({ context, input }) => {
+          await requirePersonalModels(deps, context.actor);
+          await saveConnectionTimeout(deps, context.actor, input).catch((error: unknown) => {
+            throw secretStoreOutage(error);
+          });
+          await deps.events?.publishSpaceChange?.(
+            accountPreferencesChangesScope(context.actor.userId),
+            "preferences",
+          );
+          return { ok: true as const };
+        },
+      ),
       rename: authed.models.rename.handler(async ({ context, input }) => {
         const renamed = await deps.prisma.userModelCredential.updateMany({
           where: { id: input.credentialId, userId: context.actor.userId },

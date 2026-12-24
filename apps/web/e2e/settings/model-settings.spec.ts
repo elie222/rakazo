@@ -887,3 +887,71 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
   await expect(next).toBeDisabled();
   await captureScreenshot(page, testInfo, "onboarding-paste-code-sign-in");
 });
+
+test("sets response timeouts for the account, connection, and model", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `model-timeout-${Date.now()}@rakazo.test`, "password12", "Timeout Preview");
+  await completeOnboarding(page);
+  await openUserSettings(page, "models");
+
+  const accountTimeout = page.getByRole("combobox", { name: "Response timeout", exact: true });
+  await chooseOption(accountTimeout, "5 minutes");
+  await expect(accountTimeout).toHaveText("5 minutes");
+  await expect
+    .poll(
+      async () =>
+        (await rpc<{ modelResponseTimeoutMinutes?: number | null }>(page, "me", {}))
+          .modelResponseTimeoutMinutes,
+    )
+    .toBe(5);
+
+  const dialog = await openModelConnection(page, "OpenRouter");
+  await dialog.getByLabel("API key").fill("fake-timeout-api-key");
+  await dialog.getByRole("button", { name: "Connect API key", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await pickReopenedModel(page);
+  const credentials = await rpc<ModelCredential[]>(page, "models/credentials", {});
+  const connectionCredential = credentials.find((entry) => entry.provider === "openrouter");
+  if (!connectionCredential?.modelId) throw new Error("The OpenRouter connection was not saved");
+
+  const mainRow = page.getByTestId("model-role-main").getByTestId("model-role-row-1");
+  await mainRow.getByRole("button", { name: / options$/ }).click();
+  await page.getByRole("menuitem", { name: "Manage provider", exact: true }).click();
+  const connection = page.getByTestId("model-provider-page");
+  const connectionTimeout = connection.getByRole("combobox", {
+    name: "Response timeout",
+    exact: true,
+  });
+  await expect(connectionTimeout).toHaveText("Default (5 minutes)");
+  await chooseOption(connectionTimeout, "10 minutes");
+  await expect(connectionTimeout).toHaveText("10 minutes");
+  await expect
+    .poll(async () => {
+      const saved = await rpc<ModelCredential[]>(page, "models/credentials", {});
+      return saved.find((entry) => entry.id === connectionCredential.id)?.responseTimeoutMinutes;
+    })
+    .toBe(10);
+
+  await connection.getByRole("button", { name: "Back", exact: true }).click();
+  await mainRow.getByRole("button", { name: / options$/ }).click();
+  await page.getByRole("menuitem", { name: "Manage model", exact: true }).click();
+  const modelSettings = page.getByTestId("model-settings-page");
+  const modelTimeout = modelSettings.getByRole("combobox", {
+    name: "Response timeout",
+    exact: true,
+  });
+  await expect(modelTimeout).toHaveText("Default (10 minutes)");
+  await chooseOption(modelTimeout, "20 minutes");
+  await modelSettings.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const saved = await rpc<ModelCredential[]>(page, "models/credentials", {});
+      return saved.find((entry) => entry.id === connectionCredential.id)?.modelSettings?.[
+        connectionCredential.modelId!
+      ]?.responseTimeoutMinutes;
+    })
+    .toBe(20);
+  await captureScreenshot(page, testInfo, "model-response-timeout");
+});

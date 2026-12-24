@@ -11,7 +11,7 @@ import {
   sandboxKindCapabilities,
   selectConfiguredModel,
 } from "@rakazo/adapters";
-import type { Actor, Me } from "@rakazo/contracts";
+import type { AccountChatPreferencesPatch, Actor, Me } from "@rakazo/contracts";
 import {
   AccountChatPreferencesSchema,
   attachmentMaxBytes,
@@ -37,6 +37,23 @@ function hostCredentials(active: boolean, provider: string) {
     : { hostCredentialProvider: null, hostCredentialSource: null };
 }
 
+/** The user columns a preferences save writes, leaving omitted fields alone. */
+export function accountPreferenceUpdateData(input: {
+  locale?: string;
+  modelResponseTimeoutMinutes?: number | null;
+  botAvatarSet?: string;
+  chatPreferences?: AccountChatPreferencesPatch;
+}) {
+  return {
+    ...(input.locale === undefined ? {} : { locale: input.locale }),
+    ...(input.modelResponseTimeoutMinutes === undefined
+      ? {}
+      : { modelResponseTimeoutMinutes: input.modelResponseTimeoutMinutes }),
+    ...(input.botAvatarSet === undefined ? {} : { botAvatarSet: input.botAvatarSet }),
+    ...input.chatPreferences,
+  };
+}
+
 export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
   const admins = deps.env.adminEmails ?? [];
   const [user, setup, configured, meetingsEnabled] = await Promise.all([
@@ -47,6 +64,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
         name: true,
         timezone: true,
         locale: true,
+        modelResponseTimeoutMinutes: true,
         botAvatarSet: true,
         ...chatPreferencesSelect,
         shortReplies: true,
@@ -118,6 +136,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     chatPreferences: AccountChatPreferencesSchema.parse(user),
     timezone: user.timezone ?? null,
     locale: user.locale ?? null,
+    modelResponseTimeoutMinutes: user.modelResponseTimeoutMinutes ?? null,
     billingEnabled: Boolean(deps.billing),
     // Only billing deployments ask; self-hosted installs never see the survey.
     needsSignupSurvey: Boolean(deps.billing) && !user.signupSurvey,

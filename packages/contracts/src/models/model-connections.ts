@@ -16,6 +16,10 @@ export const MAX_MODEL_CONTEXT_WINDOW = 2_147_483_647;
  * limit must still leave room for input (`modelOutputLeavesInputRoom`).
  */
 export const MAX_MODEL_MAX_TOKENS = MAX_MODEL_CONTEXT_WINDOW;
+
+/** Response timeout is a whole number of minutes, from 1 to 60. */
+export const ResponseTimeoutMinutesSchema = z.number().int().min(1).max(60);
+
 export function parseModelMaxImagesPerPrompt(
   value: string,
   supportsImages = true,
@@ -89,6 +93,8 @@ export const ModelSettingsSchema = z
     maxImagesPerPrompt: z.number().int().min(1).max(1000).optional(),
     reasoning: z.boolean().optional(),
     thinkingLevel: ThinkingLevelSchema.optional(),
+    /** Overrides the connection's response timeout for this model. */
+    responseTimeoutMinutes: ResponseTimeoutMinutesSchema.optional(),
   })
   .refine((value) => modelOutputLeavesInputRoom(value.maxTokens, value.contextWindow), {
     message: "Maximum output tokens must leave room for input",
@@ -159,6 +165,8 @@ export const ModelCredentialSchema = z.object({
   reasoning: z.boolean().optional(),
   thinkingLevel: ThinkingLevelSchema.nullable().optional(),
   maxTokens: z.number().int().min(1).max(MAX_MODEL_MAX_TOKENS).optional(),
+  /** The connection's own timeout; models may override it. */
+  responseTimeoutMinutes: ResponseTimeoutMinutesSchema.optional(),
   supportsImages: z.boolean().optional(),
   maxImagesPerPrompt: z.number().int().min(1).max(1000).optional(),
   thinkingLevels: z.array(ThinkingLevelSchema).optional(),

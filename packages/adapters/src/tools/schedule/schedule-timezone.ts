@@ -55,6 +55,7 @@ export async function changeUserTimezone(
   timezone: string | null,
   other?: ChatPreferencesPatch & {
     locale?: string;
+    modelResponseTimeoutMinutes?: number | null;
     botAvatarSet?: string;
     labs?: string[];
     marketingEmailOptOutAt?: Date | null;
