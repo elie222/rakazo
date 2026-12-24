@@ -110,6 +110,12 @@ function setup(options: Partial<AuthEnv> = {}, hasMembership = true) {
           rows("user").find((row) => row.id === where.id) ?? null,
       ),
     },
+    verification: {
+      findFirst: vi.fn(
+        async ({ where }: { where: { identifier: string } }) =>
+          rows("verification").find((row) => row.identifier === where.identifier) ?? null,
+      ),
+    },
     scimUser: {
       findFirst: vi.fn(async ({ where }: { where: { userId: string } }) =>
         provisionedUsers.has(where.userId) ? { id: `scim-${where.userId}` } : null,
