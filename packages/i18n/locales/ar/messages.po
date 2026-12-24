@@ -2323,8 +2323,7 @@ msgstr "تمت الإجابة"
 msgid "Answered: {answer}"
 msgstr "تمت الإجابة: {answer}"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
@@ -3761,8 +3760,7 @@ msgstr "المحادثة"
 msgid "Chat actions"
 msgstr "إجراءات المحادثة"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Chat Completions"
 msgstr "Chat Completions"
 
@@ -7467,6 +7465,7 @@ msgstr "مرفوض"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
+#: packages/i18n/src/model-provider.ts
 msgid "Default"
 msgstr "افتراضي"
 
@@ -7477,6 +7476,7 @@ msgstr "افتراضي ({0})"
 
 #: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Default ({defaultLabel})"
 msgstr "افتراضي ({defaultLabel})"
 
@@ -13885,9 +13885,11 @@ msgstr "إدخال محمي"
 msgid "Protected sign-in is unavailable."
 msgstr "تسجيل الدخول المحمي غير متاح."
 
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "البروتوكول"
@@ -14919,8 +14921,7 @@ msgstr "حل"
 msgid "Resolved"
 msgstr "تم الحل"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Responses"
 msgstr "Responses"
 
@@ -15899,6 +15900,11 @@ msgstr "أرسل رسالة قبل بدء دردشة جانبية."
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "إرسال رمز جديد"
+
+#: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+msgid "Send a stable session ID per chat"
+msgstr "إرسال معرّف جلسة ثابت لكل محادثة"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -18666,8 +18672,8 @@ msgstr "حاول مرة أخرى."
 msgid "Try it"
 msgstr "جرّبه"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "جرّب برصيد Rakazo"

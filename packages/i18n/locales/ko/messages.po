@@ -2323,8 +2323,7 @@ msgstr "응답함"
 msgid "Answered: {answer}"
 msgstr "응답: {answer}"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
@@ -3761,8 +3760,7 @@ msgstr "채팅"
 msgid "Chat actions"
 msgstr "채팅 작업"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Chat Completions"
 msgstr "Chat Completions"
 
@@ -7467,6 +7465,7 @@ msgstr "거절됨"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
+#: packages/i18n/src/model-provider.ts
 msgid "Default"
 msgstr "기본값"
 
@@ -7477,6 +7476,7 @@ msgstr "기본값 ({0})"
 
 #: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Default ({defaultLabel})"
 msgstr "기본값({defaultLabel})"
 
@@ -13885,9 +13885,11 @@ msgstr "보호된 입력"
 msgid "Protected sign-in is unavailable."
 msgstr "보호된 로그인을 사용할 수 없습니다."
 
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "프로토콜"
@@ -14919,8 +14921,7 @@ msgstr "해결"
 msgid "Resolved"
 msgstr "해결됨"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Responses"
 msgstr "Responses"
 
@@ -15899,6 +15900,11 @@ msgstr "사이드 채팅을 시작하기 전에 메시지를 먼저 보내세요
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "새 코드 보내기"
+
+#: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+msgid "Send a stable session ID per chat"
+msgstr "채팅마다 고정된 세션 ID 보내기"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -18666,8 +18672,8 @@ msgstr "다시 시도하세요."
 msgid "Try it"
 msgstr "사용해 보기"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "Rakazo 크레딧으로 체험하기"

@@ -2317,8 +2317,7 @@ msgstr "Terjawab"
 msgid "Answered: {answer}"
 msgstr "Dijawab: {answer}"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
@@ -3755,8 +3754,7 @@ msgstr "Obrolan"
 msgid "Chat actions"
 msgstr "Tindakan obrolan"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Chat Completions"
 msgstr "Chat Completions"
 
@@ -7461,6 +7459,7 @@ msgstr "Ditolak"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
+#: packages/i18n/src/model-provider.ts
 msgid "Default"
 msgstr "Default"
 
@@ -7471,6 +7470,7 @@ msgstr "Default ({0})"
 
 #: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Default ({defaultLabel})"
 msgstr "Default ({defaultLabel})"
 
@@ -13879,9 +13879,11 @@ msgstr "Input terlindungi"
 msgid "Protected sign-in is unavailable."
 msgstr "Masuk terlindungi tidak tersedia."
 
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "Protokol"
@@ -14913,8 +14915,7 @@ msgstr "Selesaikan"
 msgid "Resolved"
 msgstr "Terselesaikan"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Responses"
 msgstr "Respons"
 
@@ -15893,6 +15894,11 @@ msgstr "Kirim pesan sebelum memulai obrolan samping."
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Kirim kode baru"
+
+#: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+msgid "Send a stable session ID per chat"
+msgstr "Kirim ID sesi yang stabil untuk setiap obrolan"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -18660,8 +18666,8 @@ msgstr "Coba lagi."
 msgid "Try it"
 msgstr "Coba"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "Coba dengan kredit Rakazo"

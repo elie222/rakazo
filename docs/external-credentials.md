@@ -1,11 +1,9 @@
 # External credential providers
 
-A deployment can let people fill website logins from a password manager they run themselves,
-without saving the passwords in Rakazo. A small gateway next to the password manager (the
-_provider_) answers signed requests over a private address. The vault keeps a _reference_ to one
-of the provider's items, and a fill fetches the item's fields for one `browser_act` call. Nothing
-of the value is stored, not even for the rest of the run. A provider can also make the item's
-authenticator codes from a key it keeps, which never leaves it.
+A deployment can let people fill website logins from [1Password](#1password) directly or from
+a gateway next to a password manager. Gateways answer signed requests over a private address.
+In both cases the Rakazo vault keeps a reference to each item. A fill fetches the item's
+current fields for one `browser_act` call. Rakazo never saves the login values or authenticator keys.
 
 The model uses the same `list_secrets` entry and `fill_secret` and `fill_code` steps as for any
 saved login. `list_secrets` shows `source: "provider"`, the field labels and, when the provider
@@ -14,18 +12,48 @@ makes the login's codes, `authenticatorCode: true`.
 ## Turning it on
 
 Set `RAKAZO_CREDENTIAL_PROVIDER_ORIGINS` on the API and the worker. Entries are separated by
-commas or spaces; each is an origin (`http://` or `https://`, no path), optionally bound to
-people with `@userId+userId`:
+commas or spaces. Each entry is a provider ID (`1password`) or a gateway origin
+(`http://` or `https://`, no path). Append `@userId+userId` to restrict an entry to specific people.
 
 ```
 RAKAZO_CREDENTIAL_PROVIDER_ORIGINS=http://host.docker.internal:8080@user-id-1
 ```
 
-Unset or empty hides the feature. People see it only when an entry names them (or names no one).
-Removing an entry stops every fill through it at once.
+Unset or empty disables new connections and fills. People can still disconnect a stored service
+account. Removing an entry stops every fill through it once the API and worker have restarted.
 
 Keep `MCP_STDIO_ENABLED` off on a deployment that uses a provider: stdio MCP servers run next to
-the worker, which holds the pairing keys.
+the worker, which holds pairing keys and service account tokens.
+
+## 1Password
+
+1. Add `1password` to the allowed providers on both services and restart them. For example,
+   `RAKAZO_CREDENTIAL_PROVIDER_ORIGINS=1password@user-id-1` enables it for one person.
+2. In 1Password, create a dedicated vault such as **Shared with Rakazo**. Move only website
+   logins your bots may use into it. The default Shared vault cannot be used with a service account.
+3. [Create a service account](https://www.1password.dev/service-accounts/get-started) with
+   **Read Items** on just that vault. Leave all other permissions off. Rakazo rejects tokens
+   that list zero or multiple vaults and only calls read operations. Check the permissions in
+   1Password since the vault list does not report write access.
+4. Open **Settings → Vault → Credential providers → Connect** in your account, choose **1Password**
+   if prompted, paste the service account token and confirm your identity. Use **Refresh items**
+   to see changes immediately. You can also wait for the next catalog read.
+5. To stop sharing, disconnect the provider and revoke its token in 1Password. To replace a token,
+   disconnect and reconnect with the new one.
+
+The API and worker use the 1Password SDK. The service account token and vault ID are encrypted
+with the account's provider connection. An initial sync inspects eligible Login items in memory
+to discover their built-in username and password fields and whether they have one supported
+authenticator key. Later syncs inspect only new or changed logins. The saved catalog contains
+titles, item IDs, HTTPS origins, field labels, code availability and revisions. Keep secrets
+out of titles. Use at most 500 active website logins per vault.
+
+Each fill checks that the item is still active and that the exact HTTPS origin still allows
+autofill. Save URLs with an explicit `https://` prefix. Sites marked **Never** are excluded. The adapter computes codes using Rakazo's
+authenticator support. Notes, custom fields, cards and other item types are excluded. New logins
+created by bots are never written to 1Password.
+
+## Gateways
 
 To try it without a password manager, run the example provider in
 [`examples/credential-provider-gateway`](../examples/credential-provider-gateway/README.md), which
@@ -33,7 +61,7 @@ serves practice logins from a file. To connect self-hosted Vaultwarden or Bitwar
 per-bot read-only or read-write rules, see
 [`examples/vaultwarden-credential-provider`](../examples/vaultwarden-credential-provider/README.md).
 
-## Settings
+## Gateway settings
 
 - **Credential providers → Connect**: a label and one of the allowed origins. At most two.
 - **Pair**: makes a new 32-byte key and shows the pairing string once
@@ -174,7 +202,7 @@ against the example gateway.
 
 ## Storage
 
-No table of its own: connections (`credential-provider:<id>`, with the key), catalogs (the items
+No table of its own: connections (`credential-provider:<id>`, with the pairing key or service account access), catalogs (the items
 the provider last listed, when it last answered and when it was last tried) and what each vault
 was last mirrored from are encrypted account-level rows in `secrets`.
 A provider login is a `vault_credentials` login whose encrypted value is `{"external":{...}}`: the

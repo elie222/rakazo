@@ -2323,8 +2323,7 @@ msgstr "Beantwoord"
 msgid "Answered: {answer}"
 msgstr "Beantwoord: {answer}"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
@@ -3761,8 +3760,7 @@ msgstr "Chat"
 msgid "Chat actions"
 msgstr "Chatacties"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Chat Completions"
 msgstr "Chat Completions"
 
@@ -7467,6 +7465,7 @@ msgstr "Geweigerd"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
+#: packages/i18n/src/model-provider.ts
 msgid "Default"
 msgstr "Standaard"
 
@@ -7477,6 +7476,7 @@ msgstr "Standaard ({0})"
 
 #: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Default ({defaultLabel})"
 msgstr "Standaard ({defaultLabel})"
 
@@ -13885,9 +13885,11 @@ msgstr "Beveiligde invoer"
 msgid "Protected sign-in is unavailable."
 msgstr "Beveiligd aanmelden is niet beschikbaar."
 
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "Protocol"
@@ -14919,8 +14921,7 @@ msgstr "Oplossen"
 msgid "Resolved"
 msgstr "Opgelost"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Responses"
 msgstr "Responses"
 
@@ -15899,6 +15900,11 @@ msgstr "Stuur een bericht voordat je een zijchat start."
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Nieuwe code versturen"
+
+#: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+msgid "Send a stable session ID per chat"
+msgstr "Stuur een vaste sessie-ID per chat mee"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -18666,8 +18672,8 @@ msgstr "Probeer het opnieuw."
 msgid "Try it"
 msgstr "Proberen"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "Proberen met Rakazo-tegoed"

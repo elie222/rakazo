@@ -488,6 +488,26 @@ describe("model settings", () => {
     });
   });
 
+  it("only lets compatible connections override a model's protocol", async () => {
+    const request = {
+      credentialId: "connection-1",
+      modelId: "served",
+      settings: { apiProtocol: "chat-completions" },
+    };
+    const builtin = settingsDeps("sk-synthetic-key");
+    expect((await builtin.call(request)).status).toBe(400);
+    expect(builtin.deps.secrets.put).not.toHaveBeenCalled();
+    const endpoint = {
+      kind: "openai_compatible",
+      baseUrl: "https://example.test/v1",
+      apiProtocol: "responses",
+      enabledModelIds: ["served"],
+    };
+    const compatible = settingsDeps(JSON.stringify(endpoint), "served", "openai-compatible");
+    expect((await compatible.call(request)).status).toBe(200);
+    expect(compatible.stored()).toEqual({ ...endpoint, models: { served: request.settings } });
+  });
+
   it("allows setting a manual contextWindow on an OpenRouter preset", async () => {
     const { call, stored } = settingsDeps("sk-synthetic-key", "served", "openrouter");
     const response = await call({

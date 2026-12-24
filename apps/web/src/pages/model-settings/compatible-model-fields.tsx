@@ -9,6 +9,7 @@ import {
   sameCompatibleModelEndpoint,
   toggleEnabledModelId,
 } from "@rakazo/core";
+import { modelProtocolChoices } from "@rakazo/i18n/model-provider";
 import {
   Button,
   Checkbox,
@@ -264,11 +265,7 @@ export function CompatibleModelFields({
                 setError(null);
               }}
               aria-label={t`Protocol`}
-              options={[
-                { value: "chat-completions", label: t`Chat Completions` },
-                { value: "responses", label: t`Responses` },
-                { value: "anthropic-messages", label: t`Anthropic Messages` },
-              ]}
+              options={modelProtocolChoices().map(({ key, label }) => ({ value: key, label }))}
             />
           </Field>
 

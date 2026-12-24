@@ -1,9 +1,44 @@
-import type { CredentialProviderConnection, RpcOutput } from "@rakazo/contracts";
+import type {
+  CredentialProviderConnection,
+  CredentialProvidersStatus,
+  MediaModelOption,
+  MediaModelsView,
+  ProviderConnectInput,
+  RpcOutput,
+} from "@rakazo/contracts";
 import { itemHttpsSites, parseCreditBudget } from "@rakazo/contracts";
 import type { ExistingBotLook } from "@rakazo/core";
 import { createMessagingLinkGuard, newBotLook, reseedBotLook } from "@rakazo/core";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTimeout } from "./hooks.js";
+
+/** A server's image model can be absent from its chat catalog. Only save the ID the owner enters. */
+export function useImageModelPicker(media: MediaModelsView | undefined, enterLabel: string) {
+  const [editing, setEditing] = useState<string>();
+  const [modelId, setModelId] = useState("");
+  const custom = media?.image.customConnections ?? [];
+  const connection = custom.find((entry) => entry.credentialId === editing);
+  const trimmed = modelId.trim();
+  const choice =
+    connection && trimmed ? { ...connection, modelId: trimmed, label: trimmed } : undefined;
+  const options: MediaModelOption[] = [
+    ...(media?.image.options ?? []),
+    ...custom.map((entry) => ({ ...entry, label: enterLabel, modelId: "" })),
+  ];
+  return {
+    options,
+    connection,
+    modelId,
+    setModelId,
+    choice,
+    edit(credentialId: string) {
+      const selected = media?.image.selected;
+      setModelId(selected?.credentialId === credentialId ? selected.modelId : "");
+      setEditing(credentialId);
+    },
+    close: () => setEditing(undefined),
+  };
+}
 
 type MessagingLink = RpcOutput<"messaging/link/start"> & {
   botId: string;
@@ -73,6 +108,43 @@ export function useNewBotLook(spaceId: string | undefined, targetBots: readonly 
     pickLook(color: string, picked?: string) {
       userPickedLook.current = true;
       setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
+    },
+  };
+}
+
+export function useProviderConnectDraft({
+  origins,
+  tokenProviders = [],
+}: Pick<CredentialProvidersStatus, "origins" | "tokenProviders">) {
+  const options = [
+    ...tokenProviders.map(({ id, label }) => ({ value: id, label })),
+    ...origins.map((value) => ({ value, label: value })),
+  ];
+  const [picked, setPicked] = useState("");
+  const choice = options.find((option) => option.value === picked) ?? options[0];
+  const origin = choice?.value ?? "";
+  const tokenAuth = tokenProviders.some((entry) => entry.id === origin);
+  // A token must never become a gateway name, even if the allowed providers change mid-edit.
+  const [draft, setDraft] = useState({ origin, text: "" });
+  const text = draft.origin === origin ? draft.text : "";
+  const input: ProviderConnectInput | undefined =
+    origin && text.trim()
+      ? tokenAuth
+        ? { origin, token: text.trim() }
+        : { origin, label: text.trim() }
+      : undefined;
+  return {
+    options,
+    choice,
+    tokenAuth,
+    input,
+    text,
+    setText: (text: string) => setDraft({ origin, text }),
+    pick(value: string) {
+      setPicked(value);
+      if (tokenAuth || tokenProviders.some((entry) => entry.id === value))
+        setDraft({ origin: value, text: "" });
+      else setDraft({ origin: value, text });
     },
   };
 }
