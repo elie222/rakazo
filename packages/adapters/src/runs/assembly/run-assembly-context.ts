@@ -256,6 +256,7 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
+      deferredDiscovery: parts.connected.deferredDiscovery,
     },
     computer: {
       stored: storedComputer,
@@ -309,6 +310,61 @@ export async function createRunContext(
   return ctx;
 }
 
+export async function loadPromptHistory(
+  hold: RunHold,
+  parts: {
+    timing: AssemblyTiming;
+    saved: SavedTurn;
+    records: RunRecords;
+    connected: ConnectedRun;
+    thread: ThreadHistory;
+    turnContext: TurnContext;
+    model: StartedTurnModel;
+    computer: PreparedRunComputer;
+  },
+) {
+  const { deps, run } = hold;
+  const { turnCheckpoint } = parts.saved;
+  const { context } = parts.connected;
+  const { speakers } = parts.thread;
+  const { currentTurnImages, currentTurnMessage, history, historyMessages } = parts.turnContext;
+  const { resolved } = parts.model;
+  const { modelSeesImages } = parts.computer;
+  const { timing } = parts;
+  const resumeHistory = turnCheckpoint
+    ? await timing.measure("prompt_checkpoint", () =>
+        checkpointAnswerHistory(
+          deps.prisma,
+          run,
+          history,
+          parts.thread.messages,
+          Boolean(speakers),
+        ),
+      )
+    : undefined;
+  const replayHistory = resumeHistory?.history ?? history;
+  // Keep markers in text-only prompts so the provider can accept the follow-up.
+  const historyWithImages = modelSeesImages
+    ? await withPromptImages(
+        deps,
+        replayHistory,
+        historyMessages,
+        context,
+        {
+          skipMessageId: currentTurnMessage?.id,
+          maxImages:
+            resolved.maxImagesPerPrompt === undefined
+              ? undefined
+              : Math.max(0, resolved.maxImagesPerPrompt - (currentTurnImages?.length ?? 0)),
+        },
+        timing,
+      )
+    : replayHistory;
+  return { resumeHistory, historyWithImages };
+}
+
+type LoadedPromptHistory = Awaited<ReturnType<typeof loadPromptHistory>>;
+
 export async function buildTurnPrompt(
   hold: RunHold,
   parts: {
@@ -324,6 +380,7 @@ export async function buildTurnPrompt(
     tools: SelectedRunTools;
     ctx: RunContext;
     preloaded?: { runningSubagents?: Awaited<ReturnType<typeof runningHelpers>> };
+    promptHistory?: Promise<LoadedPromptHistory>;
     meetingContext?: string;
   },
 ) {
@@ -333,7 +390,7 @@ export async function buildTurnPrompt(
   let { turnCheckpoint } = parts.saved;
   const { agentSkills, nonOwnerChatRun, savedSkills, task, thread, conversationThread } =
     parts.records;
-  const { connectedPlugins, context } = parts.connected;
+  const { connectedPlugins } = parts.connected;
   const { compactedHistory, people, speakers } = parts.thread;
   const {
     currentTurnImages,
@@ -343,8 +400,8 @@ export async function buildTurnPrompt(
     recalledMemories,
     turnBlocks,
   } = parts.turnContext;
-  const { resolved, runModelId, runModelProvider } = parts.model;
-  const { attachedFilesPrompt, modelSeesImages } = parts.computer;
+  const { runModelId, runModelProvider } = parts.model;
+  const { attachedFilesPrompt } = parts.computer;
   const {
     callClientNonceForRun,
     callEndRun,
@@ -453,44 +510,14 @@ export async function buildTurnPrompt(
         )
       : undefined;
   const { timing } = parts;
-  const loadHistory = async () => {
-    const resumeHistory = turnCheckpoint
-      ? await timing.measure("prompt_checkpoint", () =>
-          checkpointAnswerHistory(
-            deps.prisma,
-            run,
-            history,
-            parts.thread.messages,
-            Boolean(speakers),
-          ),
-        )
-      : undefined;
-    const replayHistory = resumeHistory?.history ?? history;
-    // Keep markers in text-only prompts so the provider can accept the follow-up.
-    const historyWithImages = modelSeesImages
-      ? await withPromptImages(
-          deps,
-          replayHistory,
-          historyMessages,
-          context,
-          {
-            skipMessageId: currentTurnMessage?.id,
-            maxImages:
-              resolved.maxImagesPerPrompt === undefined
-                ? undefined
-                : Math.max(0, resolved.maxImagesPerPrompt - (currentTurnImages?.length ?? 0)),
-          },
-          timing,
-        )
-      : replayHistory;
-    return { resumeHistory, historyWithImages };
-  };
   const [
     { resumeHistory, historyWithImages },
     groupDirectory,
     [replyContextRow, userTimeZone, routine, sharedSpaceNote, subagents, items, offer],
   ] = await Promise.all([
-    loadHistory(),
+    parts.promptHistory && Boolean(turnCheckpoint) === Boolean(parts.saved.turnCheckpoint)
+      ? parts.promptHistory
+      : loadPromptHistory(hold, { ...parts, saved: { ...parts.saved, turnCheckpoint } }),
     conversationThread.groupId || !parts.tools.hasOtherGroups
       ? undefined
       : timing.measure("prompt_directory", () => loadBotGroupDirectory(deps.prisma, run)),

@@ -17,7 +17,7 @@ import {
   selectRunTools,
   startTurnModel,
 } from "./run-assembly-capabilities.js";
-import { buildTurnPrompt, createRunContext } from "./run-assembly-context.js";
+import { buildTurnPrompt, createRunContext, loadPromptHistory } from "./run-assembly-context.js";
 import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
 import type { ConnectedRun } from "./run-assembly-records.js";
 import { connectRun, loadRunRecords, loadSavedTurn } from "./run-assembly-records.js";
@@ -98,6 +98,19 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   if (!model) return;
   timing.stage("computer");
   const computer = await prepareRunComputer(hold, { records, connected, turnContext, model });
+  // Recent turn images and checkpoint answers depend only on history, model, and computer vision;
+  // start loading them now so object-storage reads overlap with capability and tool setup.
+  const promptHistory = loadPromptHistory(hold, {
+    timing,
+    saved,
+    records,
+    connected,
+    thread,
+    turnContext,
+    model,
+    computer,
+  });
+  void bestEffort("load prompt history", promptHistory);
   timing.stage("capabilities_media");
   const preloaded = await preloadedMetadata;
   const [capabilities, [meetings, media]] = await Promise.all([
@@ -168,6 +181,7 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
         tools,
         ctx,
         preloaded,
+        promptHistory,
         meetingContext: recentMeetingContext(
           meetings,
           tools.tools.some(({ name }) => name === READ_MEETING_TRANSCRIPT),
