@@ -25,7 +25,7 @@ const TelegramDeploymentSchema = z.object({
   botToken: secretString,
   webhookSecret: secretString,
   groups: z.boolean().optional(),
-  business: z.boolean().optional(),
+  business: z.enum(["off", "on"]).optional(),
 });
 
 const SlackDeploymentSchema = z.object({
@@ -88,7 +88,7 @@ const telegramDeploymentCodec: DeploymentMessagingProviderCodec<
         telegramBotToken: config.botToken,
         telegramWebhookSecret: config.webhookSecret,
         telegramGroups: config.groups === false ? "off" : "on",
-        telegramBusiness: config.business ? "on" : "off",
+        telegramBusiness: config.business,
         telegramBots: [],
       },
       context,
@@ -243,6 +243,15 @@ const DEPLOYMENT_MESSAGING_UI_META: Record<
     fields: [
       { key: "botToken", label: "Bot token", secret: true, required: true },
       { key: "webhookSecret", label: "Webhook secret", secret: true, required: true },
+      {
+        key: "business",
+        label: "Business chats",
+        defaultValue: "off",
+        options: [
+          { value: "off", label: "Off" },
+          { value: "on", label: "On" },
+        ],
+      },
     ],
   },
   "linq-whatsapp": {

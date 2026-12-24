@@ -3,6 +3,7 @@ import type { AdapterContext, MessagingInboundEvent } from "@rakazo/adapter-kit"
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
+import { deploymentMessagingCodecs } from "../../../messaging/deployment-messaging-codecs.js";
 import type { MessagingEnvironmentValues } from "../../../messaging/messaging-platforms.js";
 import {
   messagingPlatformsFromEnv,
@@ -1122,7 +1123,7 @@ describe("Telegram redelivery", () => {
 });
 
 describe("Telegram Business", () => {
-  function createBusinessSurface(telegramBusiness?: string) {
+  function createBusinessSurface(telegramBusiness?: string, settings?: Record<string, unknown>) {
     const calls: { method: string; payload: Record<string, unknown> }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -1158,12 +1159,17 @@ describe("Telegram Business", () => {
         return Response.json({ ok: true, result: result[method] });
       }),
     );
+    const telegramSettings = deploymentMessagingCodecs.find(
+      ({ provider }) => provider === "telegram",
+    )!;
     const surface = new ChatSdkMessagingSurface(
-      messagingPlatformsFromEnv({
-        telegramBotToken: "test-token",
-        telegramWebhookSecret: "test-webhook-secret",
-        telegramBusiness,
-      }),
+      settings
+        ? [telegramSettings.mount(telegramSettings.parse(settings), {})]
+        : messagingPlatformsFromEnv({
+            telegramBotToken: "test-token",
+            telegramWebhookSecret: "test-webhook-secret",
+            telegramBusiness,
+          }),
     );
     const inbound: MessagingInboundEvent[] = [];
     surface.onInbound(async (event) => {
@@ -1214,6 +1220,19 @@ describe("Telegram Business", () => {
       business_connection_id: "bc-1",
       chat_id: "777",
     });
+  });
+
+  it("takes business chats when turned on in Telegram's settings", async () => {
+    const { inbound, deliver } = createBusinessSurface(undefined, {
+      provider: "telegram",
+      botToken: "test-token",
+      webhookSecret: "test-webhook-secret",
+      business: "on",
+    });
+
+    expect((await deliver({ id: 777, first_name: "Grace" }))?.status).toBe(200);
+
+    expect(inbound).toEqual([expect.objectContaining({ onBehalfOf: "555" })]);
   });
 
   it("leaves business chats alone unless turned on", async () => {
