@@ -23,11 +23,8 @@ import { listDefaultVoices } from "../../bots/own-bot-settings.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
 import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
-import { resolvePhoneTarget } from "../../devices/tools/phone-app-usage.js";
-import {
-  PHONE_APP_USAGE_TOOL,
-  phoneAppUsageArgs,
-} from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { preparePhoneUsage } from "../../devices/tools/phone-app-usage.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
@@ -503,11 +500,9 @@ export async function prepareToolRequest(
       return refusal("phone_unavailable", "The user's phone is not available in this run.");
     const refused = await ownerDeviceRefusal(ctx, "phone");
     if (refused) return refusal("phone_unavailable", refused);
-    const input = phoneAppUsageArgs.safeParse(args);
-    if (!input.success) return refusal("phone_args_invalid", input.error.issues[0]!.message);
-    const target = await resolvePhoneTarget(deps.prisma, owner, input.data.phone);
-    if ("error" in target) return refusal("phone_unavailable", target.error);
-    args = { ...input.data, phone: target.deviceId };
+    const prepared = await preparePhoneUsage(ctx, owner, args, nextApprovedTool === name);
+    if ("error" in prepared) return prepared;
+    args = prepared;
     request.effectRequest = args;
   }
   // The card shows and the effect stores the events in their short form, so padding can't hide one.
