@@ -238,7 +238,9 @@ export function cancelThreadRuns(
       });
     }
     return {
-      source: scope ? { runIds: ids } : { threadId: target.threadId, before: stoppedAt },
+      // Only an idle chat's Stop reaches back to work its earlier requests handed on.
+      source:
+        scope || ids.length ? { runIds: ids } : { threadId: target.threadId, before: stoppedAt },
       continuationRunIds,
       runIds: ids,
       computers,
@@ -271,16 +273,17 @@ export async function finishThreadStop(
 /**
  * Cancels what the source's runs handed to other bots and coding agents. One chat is locked at a
  * time, so it never waits on a delivery that locks two. Work handed on or answered meanwhile is
- * found by the next pass.
+ * found by the next pass. Slow computer cleanup waits until every chat is cancelled.
  */
 async function stopDelegatedWork(
   deps: StopDeps,
   actor: Pick<Actor, "spaceId" | "userId">,
   source: DelegationSource,
 ) {
+  const stopped: Array<{ threadId: string; stop: Stopped }> = [];
   for (let pass = 0; pass < BOT_MESSAGE_MAX_HOPS; pass++) {
     const { runs, agents } = await findDelegatedWork(deps.prisma, source);
-    if (!runs.length && !agents.length) return;
+    if (!runs.length && !agents.length) break;
     for (const { id, generation } of agents) {
       // Its card still settles, but a cancelled agent has no news to wake its bot for.
       await deps.prisma.cloudAgent.updateMany({
@@ -294,6 +297,7 @@ async function stopDelegatedWork(
       });
       await enqueueCloudAgent(deps, id);
     }
+    if (agents.length) await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
     for (const threadId of new Set(runs.map((run) => run.threadId))) {
       const delegated = runs.filter((run) => run.threadId === threadId);
       const target = { kind: "bot" as const, botId: delegated[0]!.botId, threadId };
@@ -303,10 +307,15 @@ async function stopDelegatedWork(
         }),
         THREAD_LOCK_TRANSACTION_OPTIONS,
       );
-      await settleStoppedRuns(deps, actor, target, stop);
-      for (const runId of stop.continuationRunIds) await wakeRun(deps.jobs, runId);
+      stopped.push({ threadId, stop });
     }
   }
+  await Promise.all(
+    stopped.map(async ({ threadId, stop }) => {
+      await settleStoppedRuns(deps, actor, { threadId }, stop);
+      for (const runId of stop.continuationRunIds) await wakeRun(deps.jobs, runId);
+    }),
+  );
 }
 
 /** Wakes subscribers, settles stopped helpers' cards, and tears down the cancelled runs' computer work. */

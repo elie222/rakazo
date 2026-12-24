@@ -48,6 +48,8 @@ export async function findDelegatedWork(db: Db, source: DelegationSource) {
   /** The run that handed this one its work. */
   const handedOnBy = async (run: LinkedRun): Promise<string | null | undefined> => {
     if (run.delegatedFromRunId) return run.delegatedFromRunId;
+    // A new bot's task is keyed `spawn:<the run that created the bot>:...`.
+    if (run.trigger === "spawn") return run.clientNonce?.split(":")[1];
     if (run.trigger === "cloud_agent") {
       const agent = await db.cloudAgent.findFirst({
         where: { ...mine, id: cloudAgentOfWakeRun(run.clientNonce) ?? "" },
@@ -85,7 +87,13 @@ export async function findDelegatedWork(db: Db, source: DelegationSource) {
       OR: [
         {
           trigger: {
-            in: ["bot_message", "cloud_agent", BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER],
+            in: [
+              "bot_message",
+              "cloud_agent",
+              "spawn",
+              BACKGROUND_HELPER_TRIGGER,
+              HELPER_RESULT_TRIGGER,
+            ],
           },
         },
         {

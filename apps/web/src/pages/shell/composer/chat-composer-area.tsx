@@ -219,6 +219,7 @@ export function ChatComposerArea({
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
         running={running}
+        delegatedWork={activeSnapshot?.delegatedWork}
         disabled={recordingSkill || pointProps?.disabled}
         pendingAttachments={composer.activePendingAttachments}
         attachmentNotice={composer.attachmentNotice}

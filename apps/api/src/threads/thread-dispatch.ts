@@ -380,6 +380,28 @@ export async function sendThreadMessage(
             run.userId === actor.userId,
         )?.id;
 
+      // A bare "stop" from the owner while work is active is the Stop button, not a reply.
+      const asksToStop = () => !routineRuns.length && !input.replyQuotes && isStopMessage(input);
+      const stopChat = async <Run extends { id: string }, Message>(
+        chat: Parameters<typeof cancelThreadRuns>[1],
+        botId: string,
+        run: Run | undefined,
+        message: Message,
+        payload: Record<string, unknown>,
+      ) => {
+        const runs = run ? [run] : [];
+        const event = await appendEventInTransaction(tx, {
+          spaceId: actor.spaceId,
+          threadId: chat.threadId,
+          botId,
+          type: "thread.message.created",
+          // The stopped run is the receipt a retry of this send replays.
+          payload: { ...payload, runIds: runs.map(({ id }) => id) },
+        });
+        const stop = await cancelThreadRuns(actor, chat, { botId, delegated: !run })(tx);
+        return { message, runs, routineRuns, eventSeq: event.seq, stop };
+      };
+
       if (target.kind === "bot") {
         const mentionTargets = splitMentionTargets(input.mentions);
         const { alertUserIds, wakeBot } = botChatRecipients(target.botId, mentionTargets);
@@ -427,13 +449,11 @@ export async function sendThreadMessage(
             sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
           ),
         ];
-        // A bare "stop" from the owner while work is active is the Stop button, not a reply.
-        const asksToStop =
-          wakeBot && !routineRuns.length && !input.replyQuotes && isStopMessage(input);
-        const delegated =
-          asksToStop && !activeRuns.length && (await hasDelegatedWork(tx, actor, target.threadId));
-        const stopping = asksToStop && (activeRuns.length > 0 || delegated);
-        const reserveSourceRun = wakeBot && activeRuns.length === 0 && !delegated;
+        const stopping =
+          wakeBot &&
+          asksToStop() &&
+          (activeRuns.length > 0 || (await hasDelegatedWork(tx, actor, target.threadId)));
+        const reserveSourceRun = wakeBot && activeRuns.length === 0 && !stopping;
         const message = await createThreadMessageInTransaction(
           tx,
           {
@@ -473,21 +493,11 @@ export async function sendThreadMessage(
           });
           return { message, alertUserIds, runs: [], routineRuns, eventSeq: event.seq };
         }
-        if (delegated) {
-          const event = await appendEventInTransaction(tx, {
-            spaceId: actor.spaceId,
-            threadId: target.threadId,
-            botId: target.botId,
-            type: "thread.message.created",
-            payload: { ...messagePayload, runIds: [] },
-          });
-          const stop = await cancelThreadRuns(actor, target, {
-            botId: target.botId,
-            delegated,
-          })(tx);
-          return { message, alertUserIds, runs: [], routineRuns, eventSeq: event.seq, stop };
+        if (stopping) {
+          const run = activeRuns.find((run) => steersMessageFrom(run, actor)) ?? activeRuns[0];
+          return stopChat(target, target.botId, run, message, messagePayload);
         }
-        if (input.noModel && !stopping) {
+        if (input.noModel) {
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
         }
         const answered: typeof activeRuns = [];
@@ -496,7 +506,6 @@ export async function sendThreadMessage(
         for (const run of activeRuns.filter(
           (run) =>
             !input.meetingTranscript &&
-            !stopping &&
             run.status === "waiting_input" &&
             run.userId === actor.userId,
         )) {
@@ -551,14 +560,12 @@ export async function sendThreadMessage(
               answered.some((run) => run.trigger === "created"),
           };
         }
-        const holdingRuns = stopping
-          ? activeRuns
-          : activeRuns.filter(
-              (run) =>
-                QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                !messageBypassesTakeoverWait(run, !input.meetingTranscript) &&
-                runHoldsChat(run),
-            );
+        const holdingRuns = activeRuns.filter(
+          (run) =>
+            QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
+            !messageBypassesTakeoverWait(run, !input.meetingTranscript) &&
+            runHoldsChat(run),
+        );
         const active =
           holdingRuns.find((run) => steersMessageFrom(run, actor)) ??
           holdingRuns.find(steersUserMessage) ??
@@ -586,17 +593,6 @@ export async function sendThreadMessage(
             runId: ownRunId ?? undefined,
             payload: messagePayload,
           });
-          if (stopping) {
-            const stop = await cancelThreadRuns(actor, target, { botId: target.botId })(tx);
-            return {
-              message,
-              alertUserIds,
-              runs: [active],
-              routineRuns,
-              eventSeq: event.seq,
-              stop,
-            };
-          }
           return { message, alertUserIds, runs: [active], routineRuns, eventSeq: event.seq };
         }
         const prompt = buildSendPrompt(
@@ -712,8 +708,8 @@ export async function sendThreadMessage(
       });
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
       // as in a bot's own chat.
-      const asksToStop = !routineRuns.length && !input.replyQuotes && isStopMessage(input);
-      const working = asksToStop
+      const stopping = asksToStop();
+      const working = stopping
         ? await tx.run.findFirst({
             where: {
               OR: [
@@ -728,39 +724,27 @@ export async function sendThreadMessage(
             select: { id: true, taskId: true, botId: true, status: true, userId: true },
           })
         : null;
-      const delegated =
-        asksToStop && !working && (await hasDelegatedWork(tx, actor, target.threadId));
-      const stoppingBotId = working?.botId ?? (delegated ? memberBotIds[0] : undefined);
-      if (stoppingBotId) {
-        const stoppedRuns = working ? [working] : [];
+      if (working || (stopping && (await hasDelegatedWork(tx, actor, target.threadId)))) {
         await touchGroupUpdatedAt(tx, target.groupId);
-        const event = await appendEventInTransaction(tx, {
-          spaceId: actor.spaceId,
-          threadId: target.threadId,
-          botId: stoppingBotId,
-          type: "thread.message.created",
-          payload: {
+        // Steering is cleared for the members locked above, not the earlier snapshot.
+        return stopChat(
+          { ...target, memberBotIds },
+          working?.botId ?? memberBotIds[0]!,
+          working ?? undefined,
+          message,
+          {
             messageId: message.id,
             seq: message.seq,
             role: "user",
             blocks,
             author,
             callId,
-            // The stopped run is the receipt a retry of this send replays.
-            runIds: stoppedRuns.map((run) => run.id),
             replyToMessageId,
             replyQuote,
             replyQuotes,
             replyPreview,
           },
-        });
-        // Steering is cleared for the members locked above, not the earlier snapshot.
-        const stop = await cancelThreadRuns(
-          actor,
-          { ...target, memberBotIds },
-          { botId: stoppingBotId, delegated },
-        )(tx);
-        return { message, runs: stoppedRuns, routineRuns, eventSeq: event.seq, stop };
+        );
       }
       if (input.noModel) {
         throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });

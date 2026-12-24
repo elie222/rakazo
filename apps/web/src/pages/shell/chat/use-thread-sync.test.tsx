@@ -8,6 +8,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "../../../lib/query/query";
+import { spaceChanged } from "../../../lib/query/space-changes";
 import { useComputerControls, useComputerState } from "../computers/use-computer";
 import { useThreadSync } from "./use-thread-sync";
 
@@ -1279,3 +1280,47 @@ it("reads the skills of a chat that came with the first load, without reading th
   expect(get).not.toHaveBeenCalled();
   act(() => root.unmount());
 });
+
+it.each([false, true])(
+  "re-reads a chat with delegated work on revisit and on runs signals until it ends, in a group: %s",
+  async (inGroup) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const waiting = {
+      threadId: "thread-1",
+      ...(inGroup ? { groupId: "group-1" } : { botId: "bot-1" }),
+      cursor: 42,
+      messages: [],
+      run: null,
+      delegatedWork: true,
+    } as unknown as ThreadSnapshot;
+    queryClient.setQueryData(["thread"], waiting);
+    const get = vi.fn(async () => waiting);
+    const input = syncInput({
+      inGroup,
+      get,
+      commitSnapshot: (next) => {
+        input.thread.snapshotRef.current = next;
+      },
+    });
+    const head = vi.fn(async () => ({ threadId: "thread-1", cursor: 42 }));
+    input.rpc = { threads: { get, head } } as never;
+    function Probe() {
+      useThreadSync(input);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+    await act(async () => {
+      await subscription.loadInitial();
+    });
+    expect(get).toHaveBeenCalledTimes(1);
+
+    get.mockResolvedValue({ ...waiting, delegatedWork: false });
+    await act(() => spaceChanged("runs"));
+    expect(get).toHaveBeenCalledTimes(2);
+    await act(() => spaceChanged("runs"));
+    expect(get).toHaveBeenCalledTimes(2);
+    act(() => root.unmount());
+  },
+);

@@ -84,6 +84,7 @@ const ComposerBody = memo(function Composer({
   artifactTarget,
   activeName,
   running,
+  delegatedWork = false,
   disabled,
   pendingAttachments,
   attachmentNotice,
@@ -132,6 +133,8 @@ const ComposerBody = memo(function Composer({
 }: Omit<ComposerErrorProps, "onSendAsFile" | "textareaRef"> & {
   activeName?: string;
   running: boolean;
+  /** Offers Stop in an idle chat. Escape stops only work in this chat. */
+  delegatedWork?: boolean;
   disabled?: boolean;
   pendingAttachments: PendingAttachment[];
   attachmentNotice: string | null;
@@ -967,7 +970,7 @@ const ComposerBody = memo(function Composer({
           actionsRef={composerActionsRef}
           secondRow={grid.secondRow}
           talk={talk}
-          running={running}
+          running={running || delegatedWork}
           showTalk={Boolean(phoneCallsEnabled) && (point && !draft.trim() ? "voice" : true)}
           voiceCall={!disabled && !canSend && !imeComposing ? voiceCall : undefined}
           talkDisabled={disabled || onCall}

@@ -9,10 +9,12 @@ import {
   handoffToGroupBot,
   messageBot,
   pollCloudAgent,
+  spawnBot,
   stopThreadRuns,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -22,6 +24,7 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { stopOwnerWork } from "../messaging/messaging-owner-commands.js";
 import { sendThreadMessage } from "./thread-dispatch.js";
 import { threadSnapshot } from "./thread-snapshot.js";
 import { resolveThreadTarget } from "./thread-target.js";
@@ -39,10 +42,11 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
   let second: Chat;
   let third: Chat;
   const enqueue = vi.fn(async () => undefined);
+  const publishSpaceChange = vi.fn(async () => undefined);
   const deps = () => ({
     prisma,
     jobs: { enqueue } as unknown as JobPublisher,
-    events: { notify: vi.fn(async () => undefined) } as never,
+    events: { notify: vi.fn(async () => undefined), publishSpaceChange } as never,
     sandbox: {} as never,
   });
 
@@ -168,7 +172,62 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await status(answer)).toBe("running");
   });
 
-  it("follows a group handoff and what a helper handed on", async () => {
+  it("stops only what the stopped reply handed on, and the rest once the chat is idle", async () => {
+    const earlier = await asked(first);
+    const fromEarlier = await message(first, earlier, second);
+    await end(earlier);
+    const fromReply = await message(first, await asked(first), third);
+
+    await stop(first);
+    expect(await status(fromReply)).toBe("cancelled");
+    expect(await status(fromEarlier)).toBe("running");
+    expect(await offersStop(first)).toBe(true);
+
+    await stop(first);
+    expect(await status(fromEarlier)).toBe("cancelled");
+  });
+
+  it("cancels every chat while a computer and the messaging service are slow", async () => {
+    const run = await asked(first);
+    const handed = await message(first, run, second);
+    const handedAgain = await message(second, handed, third);
+    const key = `slow-stop-${handed.id}`;
+    const computer = await system.computer.create({
+      data: { ...actor, scopeKey: key, homeKey: key, kind: "fake", providerRef: key },
+    });
+    const expiresAt = new Date(Date.now() + 60_000);
+    await system.computerExecutionLease.create({
+      data: { computerId: computer.id, botId: second.botId, runId: handed.id, expiresAt },
+    });
+    const slow = deferred<void>();
+    const cancelRunWork = vi.fn(() => slow.promise);
+    const recordIn = async (tx: PrismaClient, _to: unknown, [data]: [never]) => [
+      (await tx.messagingOutbound.create({ data })).id,
+    ];
+    const identity = await system.messagingIdentity.findFirstOrThrow({
+      where: { userId: actor.userId },
+    });
+    const stopping = runAsTenant(actor, () =>
+      stopOwnerWork(
+        {
+          ...deps(),
+          sandbox: { cancelRunWork },
+          delivery: { recordIn, send: () => slow.promise },
+        } as never,
+        identity,
+        { handle: key } as never,
+      ),
+    );
+    try {
+      await vi.waitFor(async () => expect(await status(handedAgain)).toBe("cancelled"));
+      await vi.waitFor(() => expect(cancelRunWork).toHaveBeenCalledOnce());
+    } finally {
+      slow.resolve();
+      await stopping;
+    }
+  });
+
+  it("follows a group handoff, a new bot's task and what a helper handed on", async () => {
     const run = await asked(first);
     const group = await system.chatGroup.create({
       data: {
@@ -194,8 +253,18 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
       { trigger: BACKGROUND_HELPER_TRIGGER, delegatedFromRunId: run.id },
     );
     const fromHelper = await message(first, helper, second);
+    const spawned = await runAsSystem("bot at work", () =>
+      spawnBot(deps(), {
+        spawnedBy: { id: first.botId, name: first.name, ...actor },
+        runId: run.id,
+        name: "Fourth",
+        prompt: "Research this",
+      }),
+    );
+    if (!("botId" in spawned)) throw new Error("Bot not created");
+    const task = await system.run.findFirstOrThrow({ where: { botId: spawned.botId } });
     await stop(first);
-    for (const id of [handoff.runId, helper.id, fromHelper.id])
+    for (const id of [handoff.runId, helper.id, fromHelper.id, task.id])
       expect((await system.run.findUniqueOrThrow({ where: { id } })).status).toBe("cancelled");
   });
 
@@ -234,6 +303,8 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await offersStop(first)).toBe(true);
 
     await stop(first);
+    // Other open copies of the chat re-read it on this signal.
+    expect(publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "runs");
     await poll();
 
     expect(await system.cloudAgent.findUniqueOrThrow({ where: { id: launched.id } })).toMatchObject(

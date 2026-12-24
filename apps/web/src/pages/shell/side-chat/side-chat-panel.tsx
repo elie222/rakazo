@@ -7,11 +7,14 @@ import {
   reduceThreadSnapshot,
   runThreadSubscription,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Spinner, toast } from "@rakazo/ui-web";
 import type { ComponentProps } from "react";
 import { useEffect, useRef, useState } from "react";
+import { runsChanges } from "../../../lib/query/space-changes";
 import { prependThreadMessagePage } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
+import { useEventListener } from "../../../lib/use-event-listener";
 import { Transcript } from "../chat/transcript";
 import { useThreadState } from "../chat/use-thread-state";
 import { useTranscriptView } from "../chat/use-transcript-view";
@@ -50,6 +53,9 @@ export function SideChatPanel({
   };
   const refreshThreadRef = useRef(refresh);
   refreshThreadRef.current = refresh;
+  useEventListener(runsChanges, "change", () => {
+    if (snapshotRef.current?.delegatedWork) void bestEffort("refresh delegated work", refresh());
+  });
   useEffect(() => {
     const abort = new AbortController();
     void runThreadSubscription({

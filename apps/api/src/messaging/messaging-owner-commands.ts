@@ -105,8 +105,11 @@ export async function stopOwnerWork(
     }
     return stop;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  await deps.delivery.send([{ identityId: identity.id }]);
-  if (stop) await finishThreadStop(deps, identity, target, stop);
+  // Neither a slow messaging service nor a slow computer holds up the other.
+  await Promise.all([
+    stop && finishThreadStop(deps, identity, target, stop),
+    deps.delivery.send([{ identityId: identity.id }]),
+  ]);
 }
 
 /** The newest message this line sent the person, as it stood when their reply arrived. */

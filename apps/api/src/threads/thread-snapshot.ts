@@ -159,15 +159,14 @@ export async function threadSnapshot(
           last,
           run: currentRun ? await mapRunWithRetryEligibility(tx, currentRun, viewerId) : null,
           activeRuns: [...activeRuns, ...helperQuestionRuns],
-          delegatedWork: Boolean(
-            viewerId &&
-              !activeRuns.length &&
-              (await hasDelegatedWork(
-                tx,
-                { spaceId: target.bot.spaceId, userId: viewerId },
-                target.threadId,
-              )),
-          ),
+          delegatedWork:
+            !!viewerId &&
+            !activeRuns.length &&
+            (await hasDelegatedWork(
+              tx,
+              { spaceId: target.bot.spaceId, userId: viewerId },
+              target.threadId,
+            )),
           liveEvents,
           shared,
           computer,
@@ -262,16 +261,15 @@ export async function threadSnapshot(
                 target.memberBotIds.includes(terminalRun.botId) ? viewerId : undefined,
               )
             : null,
-        delegatedWork: Boolean(
-          viewerId &&
-            thread &&
-            !activeRuns.length &&
-            (await hasDelegatedWork(
-              tx,
-              { spaceId: thread.spaceId, userId: viewerId },
-              target.threadId,
-            )),
-        ),
+        delegatedWork:
+          !!viewerId &&
+          !!thread &&
+          !activeRuns.length &&
+          (await hasDelegatedWork(
+            tx,
+            { spaceId: thread.spaceId, userId: viewerId },
+            target.threadId,
+          )),
         liveEvents,
         memberStatuses,
       };

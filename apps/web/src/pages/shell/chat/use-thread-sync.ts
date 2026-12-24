@@ -42,6 +42,7 @@ import { endReply } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { queryClient } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { runsChanges } from "../../../lib/query/space-changes";
 import {
   isComputerStatusEvent,
   prependThreadMessagePage,
@@ -502,7 +503,8 @@ export function useThreadSync({
     const cachedThread = pendingJump ? undefined : firstFrameThread(queries, seed, active);
     let paintedCached: ThreadSnapshot | undefined;
     if (cachedThread && snapshotRef.current?.botId !== active.id) {
-      paintedCached = cachedThread;
+      // Work handed on can end without moving this chat's cursor, so that copy is read again.
+      if (!cachedThread.delegatedWork) paintedCached = cachedThread;
       commitSnapshot(cachedThread);
     }
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
@@ -662,7 +664,7 @@ export function useThreadSync({
     const cachedThread = pendingJump ? undefined : queryClient.getQueryData(threadKey);
     let paintedCached: ThreadSnapshot | undefined;
     if (cachedThread && snapshotRef.current?.groupId !== groupId) {
-      paintedCached = cachedThread;
+      if (!cachedThread.delegatedWork) paintedCached = cachedThread;
       commitSnapshot(cachedThread);
     }
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
@@ -777,6 +779,10 @@ export function useThreadSync({
     if (!id) return;
     await refreshThreadRef.current(id);
   }, []);
+  useEventListener(runsChanges, "change", () => {
+    if (snapshotRef.current?.delegatedWork)
+      void bestEffort("refresh delegated work", refreshActiveThread());
+  });
 
   return {
     refreshThread,
