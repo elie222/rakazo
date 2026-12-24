@@ -15,10 +15,18 @@ ALTER POLICY vault_credentials_access_version ON "vault_credentials"
     )
   );
 
+-- Also fence provider catalogs from pre-v2 binaries so an older writer cannot strip `sharing`
+-- state during a rolling deploy; connection rows stay readable so existing unshared fills work.
 ALTER POLICY secrets_vault_access_version ON "secrets"
   USING (
-    "kind" NOT LIKE 'run-login:%' AND "kind" NOT LIKE 'run-code:%'
-    AND "kind" NOT LIKE 'run-code-spent:%' AND "kind" NOT LIKE 'run-secret:%'
-    OR current_setting('app.vault_access_version', true) IN ('1', '2')
-    OR app_vault_run_unrestricted("userId", "spaceId")
+    current_setting('app.vault_access_version', true) = '2'
+    OR (
+      "kind" NOT LIKE 'credential-provider-catalog:%'
+      AND (
+        "kind" NOT LIKE 'run-login:%' AND "kind" NOT LIKE 'run-code:%'
+        AND "kind" NOT LIKE 'run-code-spent:%' AND "kind" NOT LIKE 'run-secret:%'
+        OR current_setting('app.vault_access_version', true) = '1'
+        OR app_vault_run_unrestricted("userId", "spaceId")
+      )
+    )
   );
