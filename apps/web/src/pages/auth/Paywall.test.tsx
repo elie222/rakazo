@@ -110,24 +110,18 @@ async function renderPaywall(status: Record<string, unknown>) {
 
 it.each([
   {
-    name: "own key",
-    label: "Subscribe with your own AI",
+    name: "unified plan",
+    label: "Choose plan",
     status: { byokFreeUntil: null },
     call: pinned.selectFunding,
   },
   {
-    name: "own key with a free period",
-    label: "Subscribe with your own AI",
+    name: "unified plan with a free period",
+    label: "Choose plan",
     status: { byokFreeUntil: "2030-01-15T12:00:00.000Z" },
     call: pinned.checkout,
   },
-  {
-    name: "credits",
-    label: "Subscribe to AI included",
-    status: { byokFreeUntil: null },
-    call: pinned.purchaseCredits,
-  },
-])("sends the $name plan choice to the space whose prices it shows", async (variant) => {
+])("sends the $name choice to the space whose prices it shows", async (variant) => {
   vi.stubGlobal("rakazoDesktop", {});
   const page = await renderPaywall({
     funding: null,

@@ -1,6 +1,11 @@
 import type { BillingSubscriptionSnapshot, ProductAnalytics } from "@rakazo/adapter-kit";
 import type { BillingAccount, PrismaClient } from "@rakazo/db";
-import { grantModelCredit, modelCreditGrantId, organizationOwnerId } from "@rakazo/db";
+import {
+  ensureUnifiedPlanAllowance,
+  grantModelCredit,
+  modelCreditGrantId,
+  organizationOwnerId,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { subscriptionStarted } from "./byok-terms.js";
 
@@ -33,6 +38,9 @@ export async function activateByokPlan(
     },
     data: { mode: "byok", pendingCreditCheckout: false },
   });
+  if (live.status === "active" && !live.creditAmountCents && managedModelsAvailable !== false) {
+    await ensureUnifiedPlanAllowance(prisma, organizationId);
+  }
   if (!trial) return;
   // Avoid locking the wallet again on subsequent webhooks. The grant itself
   // serializes concurrent attempts and checks the current trial under lock.
