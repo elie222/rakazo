@@ -1,19 +1,15 @@
 ---
 import type { HomeCopy } from "../i18n/home";
 import { SETUP_PROMPT_URL } from "../site";
-import chatgptLogo from "./provider-logos/chatgpt.svg?raw";
-import claudeLogo from "./provider-logos/claude.svg?raw";
-import cursorLogo from "./provider-logos/cursor.svg?raw";
 
 type Props = { copy: Pick<HomeCopy["hero"], "setupWithAgent" | "copiedForAgent" | "copyFailed"> };
 
 const { copy } = Astro.props;
 const prompt = `Set up Rakazo for me. Follow the setup prompt at ${SETUP_PROMPT_URL}`;
-const AGENT_LOGOS = [claudeLogo, chatgptLogo, cursorLogo];
 ---
 
 <button
-  class="button button--secondary agent-setup"
+  class="agent-setup"
   type="button"
   data-agent-prompt={prompt}
   data-label={copy.setupWithAgent}
@@ -21,9 +17,6 @@ const AGENT_LOGOS = [claudeLogo, chatgptLogo, cursorLogo];
   data-failed={copy.copyFailed}
   data-attr="hero-agent-setup"
 >
-  <span class="agent-setup__agents" aria-hidden="true">
-    {AGENT_LOGOS.map((logo) => <span><Fragment set:html={logo} /></span>)}
-  </span>
   <span class="agent-setup__label" aria-live="polite">{copy.setupWithAgent}</span>
   <svg class="agent-setup__icon" viewBox="0 0 24 24" aria-hidden="true">
     <g><rect x="8" y="8" width="12" height="12" rx="2.5"></rect><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"></path></g>
@@ -55,22 +48,26 @@ const AGENT_LOGOS = [claudeLogo, chatgptLogo, cursorLogo];
 </script>
 
 <style>
+  /* Plain text, so the two buttons above stay the only ones. */
   .agent-setup {
+    display: inline-flex;
     gap: 9px;
-  }
-
-  /* One quiet color, so the logos don't compete with the primary button. */
-  .agent-setup__agents {
-    display: flex;
-    flex: none;
-    gap: 6px;
+    align-items: center;
+    margin-top: 12px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
     color: var(--muted);
-    font-size: 16px;
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+    transition: color 160ms ease;
   }
 
-  .agent-setup__agents > span {
-    display: grid;
-    place-items: center;
+  .agent-setup:hover,
+  .agent-setup.is-copied {
+    color: var(--ink);
   }
 
   .agent-setup__icon {

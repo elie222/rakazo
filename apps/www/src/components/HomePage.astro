@@ -161,10 +161,9 @@ const structuredData = homeStructuredData({
           class="hero__actions"
           copy={copy.hero}
           placement="hero"
-          github={false}
-        >
-          <AgentSetup copy={copy.hero} />
-        </GetStartedActions>
+          githubLabel={copy.openSource.starOnGithub}
+        />
+        <AgentSetup copy={copy.hero} />
       </section>
 
       <section id="demo">
