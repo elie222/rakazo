@@ -26,7 +26,7 @@ it("copies what its own page asks from the app's frame and answers whether it wo
   await act(async () => root.render(<PageFrame document="<p>x</p>" title="Board" interactive />));
   const frame = container.querySelector("iframe")!;
   // The page itself gets no clipboard: every copy comes through here, one per click.
-  expect(frame.hasAttribute("allow")).toBe(false);
+  expect(frame.getAttribute("allow")).toBe("fullscreen *");
   frame.focus();
   const answers = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
   const send = (data: unknown, source: Window | null = frame.contentWindow) =>
@@ -173,6 +173,20 @@ it("acts for a page only in an interactive frame, right after the person used th
   // The next click works again.
   await send({ type: "rakazo-page:reply", text: "Next", gesture: "k:again" });
   expect(replies).toEqual(["Ship it", "Next"]);
+
+  // A fullscreen page covers the app, so an action that goes on there leaves fullscreen first.
+  const exitFullscreen = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperties(document, {
+    fullscreenElement: { value: container.querySelector("iframe"), configurable: true },
+    exitFullscreen: { value: exitFullscreen, configurable: true },
+  });
+  await send({ type: "rakazo-page:copy", id: "f", text: "full", gesture: "k:full-copy" });
+  await send({ type: "rakazo-page:reply", text: "Used", gesture: "k:full-copy" });
+  expect(exitFullscreen).not.toHaveBeenCalled();
+  await send({ type: "rakazo-page:reply", text: "Full", gesture: "k:full-reply" });
+  expect(exitFullscreen).toHaveBeenCalledOnce();
+  Reflect.deleteProperty(document, "fullscreenElement");
+  Reflect.deleteProperty(document, "exitFullscreen");
 
   // A web link asks first, as a link in chat does.
   await send({ type: "rakazo-page:open-link", url: "https://example.com/x", gesture: "k:next" });

@@ -59,6 +59,7 @@ it("loads the shell from the network so it does not inherit the app's CSP", asyn
   expect(view.iframe.getAttribute("src")).toBe(HTML_VIEWER_PATH);
   expect(view.iframe.hasAttribute("srcdoc")).toBe(false);
   expect(view.iframe.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(view.iframe.hasAttribute("allow")).toBe(false);
   expect(view.iframe.getAttribute("referrerpolicy")).toBe("no-referrer");
 
   await view.cleanup();
@@ -113,7 +114,8 @@ it("scrolls a Page card without replacing its sandboxed document", async () => {
 
 it("keeps the nested preview opaque and blocks remote images, media and fonts", () => {
   const preview = shell.match(/<iframe id="preview"[^>]*>/)?.[0] ?? "";
-  expect(preview).toContain('sandbox="allow-scripts"');
+  expect(preview).toContain('sandbox="allow-scripts allow-pointer-lock"');
+  expect(preview).toContain('allow="fullscreen *"');
   expect(preview).toContain('referrerpolicy="no-referrer"');
   expect(preview).toContain(`csp="${PREVIEW_CSP}"`);
   expect(PREVIEW_CSP).toContain("img-src data:");
@@ -604,6 +606,10 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
     popoverOpen = true;
     await fire({ target: doc.body });
     popoverOpen = false;
+
+    Object.defineProperty(doc, "pointerLockElement", { value: doc.body, configurable: true });
+    await fire({ target: doc.body });
+    Reflect.deleteProperty(doc, "pointerLockElement");
 
     // Controls and overlays inside an open shadow root are detected via composedPath.
     const shadowHost = doc.createElement("div");

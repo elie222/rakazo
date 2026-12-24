@@ -19,6 +19,10 @@ function policyFixture(url = appUrl) {
     session,
     isDestroyed: vi.fn(() => false),
     getURL: vi.fn(() => url),
+    focusedFrame: {
+      url: "about:srcdoc",
+      parent: { url: new URL("/html-viewer.html", url).href },
+    },
   } as unknown as WebContents;
   let app: { webContents: WebContents; url: string } | null = { webContents: contents, url };
   const panel = { ...contents } as WebContents;
@@ -218,13 +222,24 @@ describe("desktop session permissions", () => {
     expect(policy.check(permission as Parameters<CheckHandler>[1])).toBe(false);
   });
 
-  it("lets only the app main frame request fullscreen", () => {
+  it("lets only the app main frame and a Page's frame request fullscreen", () => {
     const policy = policyFixture();
     expect(policy.request("fullscreen")).toBe(true);
     expect(policy.request("fullscreen", { requestingUrl: providerUrl })).toBe(false);
     expect(policy.request("fullscreen", { isMainFrame: false })).toBe(false);
+    const pageFrame = { isMainFrame: false, requestingUrl: "about:srcdoc" };
+    expect(policy.request("fullscreen", pageFrame)).toBe(true);
+    expect(policy.request("pointerLock", pageFrame)).toBe(true);
+    expect(policy.request("media", pageFrame)).toBe(false);
+    expect(policy.request("pointerLock", { isMainFrame: false })).toBe(false);
+    expect(policy.request("pointerLock")).toBe(false);
     const popup = { ...policy.contents, getURL: () => providerUrl } as WebContents;
     expect(policy.request("fullscreen", { requestingUrl: providerUrl }, popup)).toBe(false);
+    expect(policy.request("pointerLock", pageFrame, popup)).toBe(false);
+    const screen = { url: "about:srcdoc", parent: { url: new URL("/novnc/", appUrl).href } };
+    Object.assign(policy.contents, { focusedFrame: screen });
+    expect(policy.request("fullscreen", pageFrame)).toBe(false);
+    expect(policy.request("pointerLock", pageFrame)).toBe(false);
   });
 
   it("handles origin-only notification checks without allowing other capabilities", () => {
