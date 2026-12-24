@@ -1,10 +1,8 @@
 {
-  "apps/api/src/computers/computer-control.ts": 1,
   "apps/worker/src/index.ts": 1,
   "infra/sandboxes/supervisor/src/egress-probe.ts": 1,
   "infra/sandboxes/supervisor/src/readiness.ts": 2,
   "infra/sandboxes/supervisor/src/routes.ts": 2,
-  "packages/adapters/src/computers/computer-lifecycle.ts": 1,
   "packages/adapters/src/computers/screens/agent-desktop-host-screen.ts": 1,
   "packages/adapters/src/computers/screens/cua-host-screen.ts": 1,
   "packages/adapters/src/computers/screens/host-screen.ts": 1,

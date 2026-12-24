@@ -86,6 +86,10 @@ function input(overrides: Partial<DiagnosticsInput> = {}): DiagnosticsInput {
         botId: "bot_private_1",
         status: "succeeded",
         trigger: "message",
+        sourceMessage: null,
+        startedAt: null,
+        completedAt: null,
+        firstResponseAt: new Date("2026-10-02T00:05:00Z"),
         createdAt: new Date("2026-10-02T00:00:00Z"),
       },
     ],
@@ -120,7 +124,7 @@ describe("diagnostics report", () => {
       "| ok | … failed: spawn … ENOENT while calling … for … with … from … and … |",
     );
     expect(report).toContain(
-      `| ${opaque("run_private_1")} | ${opaque("bot_private_1")} | succeeded | message |`,
+      `| ${opaque("run_private_1")} | ${opaque("bot_private_1")} | succeeded | message | 2026-10-02T00:00:00.000Z | 0 | - | 300000 | - |`,
     );
   });
 

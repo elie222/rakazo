@@ -11,7 +11,8 @@ export const LIVE_VOICE_TOOLS: RealtimeVoiceTool[] = [
       properties: {
         request: {
           type: "string",
-          description: "Clear summary of what the user wants the bot to look up or do.",
+          description:
+            "Keep questions as questions. For capability checks request read-only verification, never the action itself.",
         },
       },
       required: ["request"],

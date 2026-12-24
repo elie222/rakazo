@@ -41,6 +41,7 @@ import type {
   RemoteDiskMount,
   SandboxCapabilities,
   SandboxDestroyOptions,
+  SandboxStopOptions,
   SandboxStopResult,
   ScreenRequest,
   ScreenSession,
@@ -64,16 +65,7 @@ import type {
   MemorySearchRequest,
   MemorySearchResult,
   MemorySnapshot,
-  SemanticMemoryCapabilities,
-  SemanticMemoryConversationRequest,
-  SemanticMemoryForgetRequest,
-  SemanticMemoryPurgeHistoryRequest,
-  SemanticMemoryRecallRequest,
-  SemanticMemoryReflectRequest,
-  SemanticMemoryResponse,
-  SemanticMemoryResult,
-  SemanticMemorySaveRequest,
-} from "./memory.js";
+} from "./memory/memory.js";
 import type {
   MessagingInboundEvent,
   MessagingInboundMessage,
@@ -167,6 +159,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        * reports it gone unless the caller first marks it for a verified restore.
        */
       savedAt?: Date;
+      /** The current disk is the only copy. Report its loss instead of creating a replacement. */
+      resumeOnly?: boolean;
       /** Before starting an older, healthy disk as a restore base, fence it from use and saves. */
       beginWorkspaceRestore?: () => Promise<void>;
       /**
@@ -307,7 +301,7 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   stop(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxStopOptions,
   ): Promise<SandboxStopResult>;
   /** Checks that the original provider connection can be resolved without starting the computer. */
   assertDestroyConnection?(computer: ComputerRef, signal: AbortSignal): Promise<void>;
@@ -398,6 +392,11 @@ export interface ManagedConnectorProvider
 }
 
 export interface MemoryStore {
+  /** Read the two shared prompt scopes together. Private member documents stay separate. */
+  readSharedContext?(
+    botId: string,
+    context: AdapterContext,
+  ): Promise<{ bot: MemorySnapshot; user: MemorySnapshot }>;
   describe(): AdapterDescriptor<MemoryCapabilities>;
   read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot>;
   search(request: MemorySearchRequest, context: AdapterContext): Promise<MemorySearchResult[]>;
@@ -414,50 +413,6 @@ export interface MemoryStore {
   ): Promise<MemoryRevision>;
 }
 
-/** Optional semantic memory. Durable Markdown memory remains owned by MemoryStore. */
-export interface SemanticMemoryProvider {
-  /** Required by retainConversation: an opaque version that changes with endpoint or credentials. */
-  readonly connectionIdentity?: string;
-  describe(): AdapterDescriptor<SemanticMemoryCapabilities>;
-  recall(
-    request: SemanticMemoryRecallRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<SemanticMemoryResult[]>>;
-  save(
-    request: SemanticMemorySaveRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse>;
-  purgeHistory(
-    request: SemanticMemoryPurgeHistoryRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse>;
-  /** Optional durable forget. Providers without a forget verb omit this. */
-  forget?(
-    request: SemanticMemoryForgetRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<{ id: string; expired: boolean; reason: string | null }>>;
-  /**
-   * Optional: learn from one finished turn of a bot's conversation. Resolves once the turn is
-   * submitted. `pending` is an opaque token while the provider is still storing it: poll
-   * `retainedConversationSettled` with it until settled, so a purgeHistory after that removes the
-   * turn. A provider that can return `pending` must implement `retainedConversationSettled`.
-   */
-  retainConversation?(
-    request: SemanticMemoryConversationRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<{ pending?: string }>>;
-  /** Optional: whether a turn `retainConversation` answered with `pending` is stored now. */
-  retainedConversationSettled?(
-    pending: string,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<{ settled: boolean }>>;
-  /** Optional: answer a question by reasoning over the bot's memory. */
-  reflect?(
-    request: SemanticMemoryReflectRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<string>>;
-}
-
 export interface AgentRuntime {
   describe(): AdapterDescriptor<AgentRuntimeCapabilities>;
   run(
@@ -472,8 +427,11 @@ export interface JobTransaction {
   $executeRawUnsafe(query: string, ...values: unknown[]): PromiseLike<unknown>;
 }
 
+/** A queue can offer to bring just this pending job forward until replaced or started. */
+export type OnJobScheduled = (advance: (at: Date) => Promise<void>) => void;
+
 export interface JobPublisher {
-  enqueue(job: BackgroundJob): Promise<void>;
+  enqueue(job: BackgroundJob, onScheduled?: OnJobScheduled): Promise<void>;
   /** Adds the job, or replaces the one with its key, as part of the caller's transaction. */
   enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void>;
   /** `enqueueIn` for many jobs in one statement; a key given twice keeps its last job. */
@@ -619,16 +577,23 @@ export interface RemoteDiskProvider {
   listOwnedDiskIds?(context: AdapterContext): AsyncIterable<{ diskId: string; createdAt?: Date }>;
 }
 
+export interface ListedObject {
+  key: string;
+  lastModified: Date;
+  /** Physical object length when provided by the listing. */
+  size?: number;
+}
+
 /**
  * A bucket of opaque objects on an S3-compatible service (or a test fake). Only the API and
  * worker hold one; sandboxes never receive its credentials or object URLs.
  */
 export interface ObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
-  put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
+  put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void>;
   /** Throws when the object does not exist. */
   get(key: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
-  list(prefix: string, signal?: AbortSignal): AsyncIterable<{ key: string; lastModified: Date }>;
+  list(prefix: string, signal?: AbortSignal): AsyncIterable<ListedObject>;
   /** Missing keys are not an error. */
   delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }
@@ -693,6 +658,9 @@ export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
   subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
+  /** Ordered, content-free change signals since a known checkpoint. Missing history requires a full refresh. */
+  changeCursor?(): string | undefined;
+  changesSince?(cursor: string): { topic: string; payload: string }[] | undefined;
   watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }

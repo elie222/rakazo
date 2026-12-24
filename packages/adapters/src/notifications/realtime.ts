@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { DATABASE_KEEPALIVE } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -5,6 +6,8 @@ import type { Notification } from "pg";
 import { Client } from "pg";
 
 const POSTGRES_CHANNEL = "rakazo_events";
+const isChange = (topic: string) =>
+  topic.startsWith("space-changes:") || topic.startsWith("organization-changes:");
 const MAX_NOTIFY_PAYLOAD_BYTES = 7_900;
 
 type Subscriber = (payload: string) => void;
@@ -40,6 +43,25 @@ export interface PostgresRealtimeOptions {
 }
 
 export class PostgresRealtimeFanout implements RealtimeFanout {
+  // LISTEN sees the same commit order on every replica, including topics with no local readers.
+  private readonly history = new Map<string, { topic: string; payload: string }>();
+  private cursor?: string;
+
+  changeCursor() {
+    return this.client ? this.cursor : undefined;
+  }
+
+  changesSince(cursor: string) {
+    if (!this.client || !this.history.has(cursor)) return undefined;
+    const changes = [];
+    let found = false;
+    for (const [id, change] of this.history) {
+      if (found) changes.push(change);
+      if (id === cursor) found = true;
+    }
+    return changes;
+  }
+
   private readonly connectionListeners = new Set<(connected: boolean) => void>();
   private readonly subscribers = new Map<string, Set<Subscriber>>();
   private readonly clientFactory: () => RealtimeListenerClient;
@@ -79,7 +101,11 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
   }
 
   async publish(topic: string, payload: string): Promise<void> {
-    const envelope = JSON.stringify({ topic, payload });
+    const envelope = JSON.stringify({
+      topic,
+      payload,
+      id: isChange(topic) ? randomUUID() : undefined,
+    });
     if (Buffer.byteLength(envelope, "utf8") > MAX_NOTIFY_PAYLOAD_BYTES) {
       throw new Error("Realtime signal exceeds the PostgreSQL NOTIFY payload limit");
     }
@@ -166,8 +192,20 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
   private handleNotification(notification: Notification): void {
     if (notification.channel !== POSTGRES_CHANNEL || !notification.payload) return;
     try {
-      const envelope = JSON.parse(notification.payload) as { topic?: unknown; payload?: unknown };
+      const envelope: {
+        topic?: unknown;
+        payload?: unknown;
+        id?: unknown;
+      } = JSON.parse(notification.payload);
       if (typeof envelope.topic !== "string" || typeof envelope.payload !== "string") return;
+      const { topic, payload, id } = envelope;
+      if (this.client && isChange(topic)) {
+        // Older publishers have no id. Their checkpoints work only on this listener.
+        const key = typeof id === "string" ? id : randomUUID();
+        this.history.set(key, { topic, payload });
+        if (this.history.size > 4096) this.history.delete(this.history.keys().next().value!);
+        this.cursor = key;
+      }
       const subscribers = this.subscribers.get(envelope.topic);
       if (!subscribers) return;
       notifySubscribers(subscribers, envelope.payload);
@@ -186,6 +224,8 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
     if (candidate === this.connectingClient) this.connectingClient = undefined;
     else if (candidate === this.client) {
       this.client = undefined;
+      this.history.clear();
+      this.cursor = undefined;
       notifySubscribers(this.connectionListeners, false);
     } else return;
     void this.disposeClient(candidate);

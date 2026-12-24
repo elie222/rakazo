@@ -92,6 +92,8 @@ export function openGoogleRealtimeSession(
   let partyTranscript = "";
   let interrupted = false;
   let awaitingCorrection = false;
+  // Gemini can answer the history turn itself. Microphone frames alone can be silence.
+  let awaitingCaller = !!request.initialHistory;
   let agentTranscript = "";
   let turn = 0;
 
@@ -200,6 +202,12 @@ export function openGoogleRealtimeSession(
           calls.get(id)?.controller?.abort();
           calls.delete(id);
         }
+        const content = msg.serverContent;
+        if (awaitingCaller && !content?.inputTranscription?.text?.trim()) {
+          if (content?.turnComplete) turn++;
+          return;
+        }
+        awaitingCaller = false;
         if (!awaitingCorrection && msg.toolCall?.functionCalls) {
           flushTranscript("party");
           for (const call of msg.toolCall.functionCalls) {
@@ -217,7 +225,6 @@ export function openGoogleRealtimeSession(
           }
         }
 
-        const content = msg.serverContent;
         if (!content) return;
 
         if (content.interrupted) {
@@ -293,12 +300,16 @@ export function openGoogleRealtimeSession(
         agentTranscript = "";
       },
       appendText: (text, respond) => {
-        if (respond) awaitingCorrection = false;
+        if (respond) {
+          awaitingCaller = false;
+          awaitingCorrection = false;
+        }
         return handle.send({
           clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: respond },
         });
       },
       instruct: (text) => {
+        awaitingCaller = false;
         handle.send({
           clientContent: {
             turns: [{ role: "user", parts: [{ text }] }],

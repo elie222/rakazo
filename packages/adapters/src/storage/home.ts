@@ -227,7 +227,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     }
   }
 
-  async *exportRoot(botId: string, signal: AbortSignal): AsyncGenerator<string> {
+  async *exportRoot(botId: string, signal: AbortSignal, _cachedOnly = false) {
     signal.throwIfAborted();
     await this.waitForBotWrite(botId);
     signal.throwIfAborted();

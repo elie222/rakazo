@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
 import {
+  compatibleModelLabel,
   isUnlistedCompatibleModel,
   offersFoundModels,
   sameCompatibleModelEndpoint,
@@ -41,6 +42,7 @@ type CompatibleEndpointFormProps = {
   onSelectModel: (modelId: string) => void;
   enabledModelIds: string[];
   setEnabledModelIds: Dispatch<SetStateAction<string[]>>;
+  probeLabels?: Record<string, string>;
   probeModels: string[];
   showAdvanced: boolean;
   onToggleAdvanced: () => void;
@@ -70,6 +72,7 @@ export function CompatibleEndpointForm({
   onSelectModel,
   enabledModelIds,
   setEnabledModelIds,
+  probeLabels,
   probeModels,
   showAdvanced,
   onToggleAdvanced,
@@ -79,6 +82,7 @@ export function CompatibleEndpointForm({
 }: CompatibleEndpointFormProps) {
   const styles = useThemedStyles(createModelsStyles);
   const { t } = useLingui();
+  const manual = t`Other model…`;
   const protocolChoices: { key: ModelApiProtocol; label: string }[] = [
     { key: "chat-completions", label: t`Chat Completions` },
     { key: "responses", label: t`Responses` },
@@ -119,7 +123,9 @@ export function CompatibleEndpointForm({
         <Text style={[styles.sectionTitle, { marginTop: 12 }]}>{t`Model`}</Text>
       )}
       {listed && !showModelPicker ? (
-        <Text style={styles.secondary}>{modelId || t`Choose a model`}</Text>
+        <Text style={styles.secondary}>
+          {compatibleModelLabel(probeLabels, modelId) || t`Choose a model`}
+        </Text>
       ) : null}
       {pickerOpen && search.showSearch ? (
         <ListSearchInput query={search.query} setQuery={search.setQuery} />
@@ -145,11 +151,11 @@ export function CompatibleEndpointForm({
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.modelLabel}>{entry}</Text>
+                <Text style={styles.modelLabel}>{compatibleModelLabel(probeLabels, entry)}</Text>
                 {entry === modelId ? <Checkmark /> : null}
               </Pressable>
               <NativeSwitch
-                accessibilityLabel={entry}
+                accessibilityLabel={compatibleModelLabel(probeLabels, entry)}
                 value={entry === modelId || enabledModelIds.includes(entry)}
                 onValueChange={(value) =>
                   setEnabledModelIds((current) => toggleEnabledModelId(current, entry, value))
@@ -174,7 +180,7 @@ export function CompatibleEndpointForm({
               pressed && styles.pressed,
             ]}
           >
-            <Text style={styles.modelLabel}>{t`Other model…`}</Text>
+            <Text style={styles.modelLabel}>{manual}</Text>
           </Pressable>
         </View>
       ) : null}

@@ -769,12 +769,12 @@ describe("skill prompt helpers", () => {
       ]),
     ).toBe(
       [
-        "Available skills (reusable how-to recipes, not account-specific routines):",
+        "Available skills (reusable how-to recipes):",
         "- Standup: Prepare standup notes",
         "- Review: Review a change",
         "When a skill matches the user's request, call skill_read for that name and follow it immediately instead of improvising.",
         "Users run a skill with /Name; a routine prompt that mentions @Name loads it at fire time.",
-        "Create a skill with skill_create when a multi-step task is worth repeating or when asked, then mention /Name. skill_update and skill_delete only change user-created skills.",
+        "Create, patch, or update user-created skills (and their supporting files) with skill_manage when a verified multi-step task is worth repeating, steps are outdated, or when asked, then mention /Name. skill_manage and skill_delete only change user-created skills.",
       ].join("\n"),
     );
     expect(formatSkillsCatalogInstruction([])).toBeUndefined();

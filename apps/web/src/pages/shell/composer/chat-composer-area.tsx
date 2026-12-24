@@ -7,17 +7,31 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
-import { chatThreadKey, messageAuthorName, shownBotThreadId, sideChatQuestion } from "@rakazo/core";
-import { toast } from "@rakazo/ui-web";
+import {
+  chatThreadKey,
+  isDiagnoseCommand,
+  messageAuthorName,
+  shownBotThreadId,
+  sideChatQuestion,
+} from "@rakazo/core";
+import { Button, toast } from "@rakazo/ui-web";
 import type { ComponentProps } from "react";
-import { useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { ErrorBoundary } from "../../../components/ErrorBoundary";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
+import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
-import { ComposerModelPicker } from "./composer-model-picker";
+import { DiagnoseReply } from "./diagnose-reply";
 import type { useComposerActions } from "./use-composer-actions";
+import { useModelSignInRecovery } from "./use-model-sign-in-recovery";
+
+const ComposerModelPicker = lazyComponent(() =>
+  import("./composer-model-picker").then((module) => module.ComposerModelPicker),
+);
 
 type ComposerProps = ComponentProps<typeof Composer>;
 
@@ -51,6 +65,7 @@ export function ChatComposerArea({
   openChatSettings,
   startSideChat,
   setPanel,
+  onDismissPanel,
   setModelFocusRequest,
 }: {
   composer: ReturnType<typeof useComposerActions>;
@@ -86,9 +101,19 @@ export function ChatComposerArea({
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   startSideChat?: (question: string, clientNonce?: string) => Promise<boolean>;
   setPanel: (panel: Panel) => void;
+  onDismissPanel?: ComposerProps["onDismissPanel"];
   setModelFocusRequest: (request: number) => void;
 }) {
   const { t } = useLingui();
+  const [diagnosing, setDiagnosing] = useState(false);
+  const lockedModel = useMemberLimits().model;
+  const failedRun = activeSnapshot?.run;
+  const modelSignIn = useModelSignInRecovery(
+    composer.displayedRunError,
+    // Only the run's owner can renew the sign-in it used.
+    failedRun?.userId === meId ? composer.displayedRunErrorId : null,
+    (provider) => openSettings("models", null, provider),
+  );
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   // A bot that moves this person between its shared and private chats leaves each its own draft.
   const point = composer.pointAsk;
@@ -108,7 +133,22 @@ export function ChatComposerArea({
       bot: t`Bot`,
     });
   const replyTargetName = replyTarget ? authorOf(replyTarget) : undefined;
+  const openModels = () => {
+    // A group's failed run belongs to one member; change that bot's model.
+    const failedBotId = inGroup && composer.displayedRunError ? activeSnapshot?.run?.botId : null;
+    if (active && !inGroup) {
+      setPanel("settings");
+      setModelFocusRequest(Date.now());
+    } else if (failedBotId) {
+      openChatSettings("bot", failedBotId);
+      setModelFocusRequest(Date.now());
+    } else openSettings("models");
+  };
   const sendMessage: ComposerProps["onSend"] = async (text, ...rest) => {
+    if (isDiagnoseCommand(text) && !composer.activePendingAttachments.length) {
+      setDiagnosing(true);
+      return true;
+    }
     const question = inGroup || !active ? null : sideChatQuestion(text);
     if (question === null) return composer.sendMessage(text, ...rest);
     if (!startSideChat) {
@@ -125,6 +165,18 @@ export function ChatComposerArea({
   return (
     // Let messages continue behind the composer's rounded top corners.
     <div className={point ? "relative" : "pointer-events-none relative z-30 -mt-7"}>
+      {diagnosing && (
+        <DiagnoseReply
+          target={{
+            ...(inGroup
+              ? { groupId }
+              : { botId: active?.id, sideThreadId: composer.sideThreadId ?? undefined }),
+            expectedThreadId: composer.sideThreadId ?? activeSnapshot?.threadId,
+            messageId: replyTarget?.id,
+          }}
+          onClose={() => setDiagnosing(false)}
+        />
+      )}
       {recordingSkill ? (
         <div className="pointer-events-auto bg-background px-6 pb-2 text-center text-body-sm text-destructive">
           <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
@@ -138,15 +190,31 @@ export function ChatComposerArea({
         enterToSend={enterToSend}
         sendColors={sendColors}
         modelPicker={
-          modelPicker && active && !inGroup && !point ? (
-            <ComposerModelPicker
-              bot={active}
-              disabled={recordingSkill}
-              {...modelPicker}
-              onConnect={() => openSettings("models")}
-              onConnectProvider={(provider) => openSettings("models", null, provider)}
-              onSaved={onBotSaved}
-            />
+          modelPicker && active && !inGroup && !point && !lockedModel ? (
+            <ErrorBoundary
+              fallback={
+                <Button
+                  type="button"
+                  variant="link"
+                  disabled={recordingSkill}
+                  onClick={openModels}
+                  className="h-auto p-0 text-label text-muted-foreground"
+                >
+                  {t`Change model`}
+                </Button>
+              }
+            >
+              <Suspense fallback={null}>
+                <ComposerModelPicker
+                  bot={active}
+                  disabled={recordingSkill}
+                  {...modelPicker}
+                  onConnect={() => openSettings("models")}
+                  onConnectProvider={(provider) => openSettings("models", null, provider)}
+                  onSaved={onBotSaved}
+                />
+              </Suspense>
+            </ErrorBoundary>
           ) : undefined
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
@@ -157,22 +225,12 @@ export function ChatComposerArea({
         sendError={composer.sendError}
         imageConfirmation={composer.imageConfirmation}
         onDraftEdited={composer.clearImageConfirmation}
-        onOpenModels={() => {
-          // A group's failed run belongs to one member; change that bot's model.
-          const failedBotId =
-            inGroup && composer.displayedRunError ? activeSnapshot?.run?.botId : null;
-          if (active && !inGroup) {
-            setPanel("settings");
-            setModelFocusRequest(Date.now());
-          } else if (failedBotId) {
-            openChatSettings("bot", failedBotId);
-            setModelFocusRequest(Date.now());
-          } else openSettings("models");
-        }}
+        onOpenModels={openModels}
         onOpenConnections={() => openSettings("models")}
         onOpenBilling={() => openSettings("billing")}
         runError={composer.displayedRunError}
         runErrorId={composer.displayedRunErrorId}
+        modelSignIn={modelSignIn}
         onRunErrorPresented={composer.handleRunErrorPresented}
         onDismissError={composer.dismissComposerError}
         onRetryRun={composer.retryRun}
@@ -183,6 +241,7 @@ export function ChatComposerArea({
         onRemoveAttachment={composer.removeAttachment}
         onSend={sendMessage}
         onStop={composer.stopRun}
+        onDismissPanel={onDismissPanel}
         phoneCallsEnabled={phoneCallsEnabled}
         voiceCall={point ? undefined : voiceCall}
         dictationTranscribe={dictationTranscribe}
@@ -201,6 +260,10 @@ export function ChatComposerArea({
         onSlashOpen={onSlashOpen}
         hiddenSlashActions={!startSideChat ? GROUP_HIDDEN_SLASH_ACTIONS : undefined}
         onSlashAction={(action) => {
+          if (action === "diagnose") {
+            setDiagnosing(true);
+            return;
+          }
           if (action === "side-chat") {
             void startSideChat?.("");
             return;

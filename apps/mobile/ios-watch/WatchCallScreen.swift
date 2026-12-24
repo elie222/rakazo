@@ -25,8 +25,11 @@ struct WatchCallScreen: View {
           VStack(spacing: 6) {
             WatchAvatar(bot: call.bot, size: request == nil ? 64 : 32)
             Text(call.bot.name).font(.headline).lineLimit(1)
-            Text(status).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-              .contentTransition(.opacity)
+            HStack(spacing: 6) {
+              if connecting && hearing { Text("Connecting…") }
+              Text(status).contentTransition(.opacity)
+            }
+            .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .contentShape(Rectangle())
@@ -34,6 +37,11 @@ struct WatchCallScreen: View {
         .buttonStyle(.plain)
         .allowsHitTesting(call.tapInterrupts)
         .watchPrimaryAction(call.tapInterrupts)
+        .overlay(alignment: .topTrailing) {
+          WatchVolume(call: call)
+            // Between the clock and a long name, when a request leaves little room.
+            .offset(y: -3)
+        }
         if let request, let prompt = request.prompt {
           Button(prompt.kind == .phone ? "Continue on iPhone" : prompt.title) { review(request) }
             .lineLimit(2)
@@ -59,14 +67,52 @@ struct WatchCallScreen: View {
     Label(name, systemImage: symbol).frame(width: 28, height: 28)
   }
 
+  private var connecting: Bool { call.phase == .connecting && !call.away }
+  /// The caller can already speak, and it goes out once the call connects.
+  private var hearing: Bool { call.hearing && !call.muted }
+
   private var status: LocalizedStringKey {
     if call.away { return "Reconnecting…" }
     switch call.phase {
-    case .connecting: return "Connecting…"
+    case .connecting: return hearing ? "Listening" : "Connecting…"
     case .listening: return call.muted ? "Muted" : "Listening"
     case .thinking: return "Thinking"
     case .speaking: return call.onlyTapInterrupts ? "Tap to interrupt" : "Speaking"
     }
+  }
+}
+
+/// Turns the bot up and down with the Digital Crown, and shows the level only meanwhile.
+private struct WatchVolume: View {
+  @Bindable var call: WatchCall
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @FocusState private var focused: Bool
+  @State private var turning = false
+
+  var body: some View {
+    Gauge(value: call.volume.level) {
+      Text("Volume")
+    } currentValueLabel: {
+      Image(systemName: "speaker.wave.3.fill", variableValue: call.volume.level)
+    }
+    .gaugeStyle(.accessoryCircularCapacity)
+    .tint(.white)
+    // VoiceOver finds only what is visible.
+    .opacity(turning || voiceOver ? 1 : 0)
+    .animation(turning ? .default : .default.delay(1), value: turning)
+    .accessibilityAdjustableAction { direction in
+      call.volume.level += direction == .increment ? WatchCallVolume.step : -WatchCallVolume.step
+    }
+    .focusable()
+    .focused($focused)
+    .digitalCrownRotation(
+      detent: $call.volume.level, from: WatchCallVolume.levels.lowerBound,
+      through: WatchCallVolume.levels.upperBound, by: WatchCallVolume.step, sensitivity: .low,
+      onChange: { _ in turning = true }, onIdle: { turning = false }
+    )
+    // The crown's own green bar would cover this one.
+    .scrollIndicators(.hidden)
+    .onAppear { focused = true }
   }
 }
 

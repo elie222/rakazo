@@ -1,10 +1,18 @@
 import type {
   CapabilityInstall,
   ConnectionCatalogItem,
+  McpServer,
   PluginMarketplaceEntry,
   PluginPart,
+  PluginPreview,
 } from "@rakazo/contracts";
-import { PLUGIN_CATEGORIES, PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
+import {
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+  PLUGIN_CATEGORIES,
+  PluginPartSchema,
+  PluginPreviewSchema,
+} from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
 export { PLUGIN_CATEGORIES } from "@rakazo/contracts";
@@ -579,6 +587,45 @@ export function pluginInstallIsReadOnly(
   return install?.manageable === false || (organization && !canShare);
 }
 
+export function pluginInstallDetails(
+  install: CapabilityInstall | undefined,
+  preview: PluginPreview | null,
+  allServers: readonly McpServer[],
+) {
+  const parts = install ? installedPluginParts(install.config) : [];
+  const parsed = install ? PluginPreviewSchema.safeParse(install.config) : null;
+  return {
+    parts,
+    detail: parsed?.success ? parsed.data : preview,
+    servers:
+      install && parts.includes("connector")
+        ? allServers.filter((server) => server.installId === install.id)
+        : [],
+    toggle(part: PluginPart, on: boolean) {
+      const remaining = parts.filter((value) => value !== part);
+      return on ? [...remaining, part] : remaining;
+    },
+  };
+}
+
+/** Only the first part installs the plugin. Later changes keep its pinned version. */
+export function pluginInstallInput(
+  preview: PluginPreview,
+  source: string,
+  organization: boolean,
+  parts: PluginPart[],
+) {
+  return {
+    kind: "plugin" as const,
+    name: preview.name,
+    source: preview.pinnedSource ?? source,
+    pluginDigest: preview.digest,
+    ...(organization ? { organization: true } : {}),
+    config: {},
+    pluginParts: parts,
+  };
+}
+
 export function installedPluginSelection(
   install: CapabilityInstall,
   entries: readonly PluginMarketplaceEntry[],
@@ -594,5 +641,28 @@ export function installedPluginSelection(
     site: entry ? (pluginSite(entry) ?? undefined) : undefined,
     installId: install.id,
     organization: install.organization,
+  };
+}
+
+export function pluginServerSetup(
+  server: McpServer,
+  preview: PluginPreview | null | undefined,
+  editingOAuthId: string | null,
+  noAuth: ReadonlySet<string>,
+) {
+  const state = mcpServerConnection(server);
+  const manageable = server.manageable !== false;
+  const needsClient = state === "needs_client";
+  return {
+    state,
+    needsClient,
+    showSetup: manageable && (needsClient || editingOAuthId === server.id),
+    showSignIn:
+      manageable && !needsClient && !noAuth.has(server.id) && mcpServerNeedsSignIn(server),
+    authorizationServer:
+      server.oauthAuthorizationServer ??
+      preview?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
+        ?.oauthAuthorizationServer ??
+      null,
   };
 }

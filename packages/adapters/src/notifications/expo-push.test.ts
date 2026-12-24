@@ -932,7 +932,7 @@ it("keeps urgent pushes silent by default without changing their delivery priori
   expect(sent[0]).not.toHaveProperty("sound");
 });
 
-it("requests a sound only for urgent pushes when the recipient opted in", async () => {
+it("requests a sound for all pushes when notification sounds are enabled", async () => {
   const tokens = new MemoryPushTokenStore();
   await tokens.save("user-1", "ExponentPushToken[test]");
   const { sent } = fakeExpo([]);
@@ -944,7 +944,19 @@ it("requests a sound only for urgent pushes when the recipient opted in", async 
   await push.send({ ...pushMessage, kind: "completion" }, notifyContext);
 
   expect(sent[0]).toHaveProperty("sound", "default");
-  expect(sent[1]).not.toHaveProperty("sound");
+  expect(sent[1]).toHaveProperty("sound", "default");
+});
+
+it("keeps a help notice marked as ordinary news at normal priority", async () => {
+  const tokens = new MemoryPushTokenStore();
+  await tokens.save("user-1", "ExponentPushToken[test]");
+  const { sent } = fakeExpo([]);
+  const push = new ExpoPushProvider(tokens, { notificationSounds: async () => true });
+
+  await push.send({ ...pushMessage, kind: "help", attention: false }, notifyContext);
+
+  expect(sent[0]).not.toHaveProperty("priority");
+  expect(sent[0]).toHaveProperty("sound", "default");
 });
 
 it("carries the sound choice in a data-only Android push", async () => {

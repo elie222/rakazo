@@ -100,7 +100,8 @@ export type McpConnectorOptions = {
   network?: RemoteTransportDependencies;
   /** Audit sink for failed discovery. Without it the log line stays the only trace. With
    * `notify`, an expired sign-in also leaves its authorization card in the run's chat. */
-  events?: Pick<ThreadEvents, "append"> & Partial<Pick<ThreadEvents, "notify">>;
+  events?: Pick<ThreadEvents, "append"> &
+    Partial<Pick<ThreadEvents, "notify" | "publishSpaceChange">>;
   allowPrivateEndpoint?: boolean;
   /** Where `npx` packages are installed; see `defaultMcpPackagesRoot`. */
   packagesDir?: string;
@@ -278,6 +279,7 @@ export class McpSessions {
       update.status,
       update.message ?? null,
       update.toolCount ?? null,
+      update.toolSucceeded ?? false,
       options.revision ?? null,
     ]);
     const last = this.healthWrites.get(serverId);

@@ -182,20 +182,33 @@ type GroupTargetInput = {
 
 /** Members a message names (chip, @Name or a word for everyone). Empty when it names nobody. */
 export function mentionedGroupBotIds(input: GroupTargetInput): string[] {
-  const membersById = new Map(input.members.map((member) => [member.id, member]));
-  const targetIds = new Set<string>();
+  return mentionedMembers(input).map((member) => member.id);
+}
+
+type GroupRecipients = GroupTargetInput & {
+  people?: GroupMemberRef[];
+  explicitPeople?: string[];
+};
+
+function mentionedMembers(input: GroupRecipients) {
+  const members = [...input.members, ...(input.people ?? [])];
+  const targets = new Set<GroupMemberRef>();
   const selectedNamePatterns: RegExp[] = [];
   const exactNamePattern = (name: string) => new RegExp(`^${escapeRegExp(name.trim())}$`, "iu");
 
-  for (const mentionId of input.explicitMentions ?? []) {
-    // Out-of-chat bots stay as @Name in the prompt; only members are woken here.
-    const member = membersById.get(mentionId);
-    if (!member) continue;
-    targetIds.add(member.id);
-    selectedNamePatterns.push(exactNamePattern(member.name));
+  function select(roster: GroupMemberRef[], ids: string[]) {
+    const byId = new Map(roster.map((member) => [member.id, member]));
+    for (const id of ids) {
+      const member = byId.get(id);
+      if (!member) continue;
+      targets.add(member);
+      selectedNamePatterns.push(exactNamePattern(member.name));
+    }
   }
+  select(input.members, input.explicitMentions ?? []);
+  select(input.people ?? [], input.explicitPeople ?? []);
 
-  const memberNames = input.members.map((member) => member.name);
+  const memberNames = members.map((member) => member.name);
   const everyone = everyoneWords(memberNames);
   // Read each mention once, with its longest name, so a full name cannot also wake its prefix.
   const mentions = groupMentionNames(input.text, memberNames);
@@ -205,24 +218,31 @@ export function mentionedGroupBotIds(input: GroupTargetInput): string[] {
   };
 
   if (everyone.some(isMentioned)) {
-    for (const member of input.members) targetIds.add(member.id);
+    for (const member of members) targets.add(member);
   } else {
-    for (const member of input.members) {
-      // The chip already identifies the intended bot for this name.
+    for (const member of members) {
+      // The chip already identifies the intended member for this name.
       const name = member.name.trim();
       if (isMentioned(name) && !selectedNamePatterns.some((pattern) => pattern.test(name))) {
-        targetIds.add(member.id);
+        targets.add(member);
       }
     }
   }
 
-  return [...targetIds];
+  return [...targets];
 }
 
 /** Explicit targets win over replies. Only an untargeted broadcast lets every member stay silent. */
-export function resolveGroupTargets(input: GroupTargetInput, replied?: string) {
-  const mentioned = mentionedGroupBotIds(input);
-  if (mentioned.length) return { botIds: mentioned, namesNobody: false };
+export function resolveGroupTargets(input: GroupRecipients, replied?: string) {
+  const mentioned = mentionedMembers(input);
+  if (mentioned.length) {
+    const people = new Set(input.people);
+    return {
+      botIds: mentioned.filter((member) => !people.has(member)).map((member) => member.id),
+      alertUserIds: mentioned.filter((member) => people.has(member)).map((member) => member.id),
+      namesNobody: false,
+    };
+  }
   if (replied && input.members.some((member) => member.id === replied))
     return { botIds: [replied], namesNobody: false };
   return { botIds: input.members.map((member) => member.id), namesNobody: true };

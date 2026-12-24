@@ -76,6 +76,7 @@ import {
   googleEmailVerified,
   isBuiltinAuthorizationURL,
   requestProviderId,
+  socialLinkRefusal,
   socialTrustedOrigins,
 } from "./social.js";
 import { socialCallbackProtection } from "./social-callback-protection.js";
@@ -259,8 +260,8 @@ export function authRateLimitOptions(
 }
 
 export function createAuth(prisma: PrismaClient, env: AuthEnv) {
-  if (env.passwordAuth === false && !env.oidc)
-    throw new Error("Password auth requires OIDC when disabled");
+  if (env.passwordAuth === false && !env.oidc && !env.social?.providers.length)
+    throw new Error("Disabling password auth requires OIDC, Google or Apple sign-in");
   // A failed lookup still sends the email, in the asking browser's language.
   const emailLocaleOf: EmailLocaleOf = async (account, headers) => {
     try {
@@ -276,9 +277,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     prisma,
     env.directoryProvisioning,
   );
-  // SSO-only deployments keep every email credential closed, codes included.
   const emailCodeSignIn = Boolean(env.email) && env.passwordAuth !== false;
-  // SSO-only deployments keep the identity provider as the only way in.
   const relyingParty =
     env.passwordAuth === false
       ? null
@@ -457,14 +456,9 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           return;
         }
         if (builtinSocial) {
-          // A verified provider email may join an account whose address is already verified.
-          if (source.action === "link-account") {
-            if (!verified) return { error: "unable_to_link_account" };
-            const target = await ctx.context.internalAdapter.findUserById(String(user.id));
-            if (!target?.emailVerified) return { error: "unable_to_link_account" };
-            if (target.email.toLowerCase() !== email) return { error: "email_does_not_match" };
-          }
-          return;
+          if (source.action !== "link-account") return;
+          const requested = Boolean((await getOAuthState())?.link);
+          return socialLinkRefusal(prisma, String(user.id), { email, verified, requested });
         }
         if (source.action === "link-account") {
           if (!verified) return { error: "unable_to_link_account" };
@@ -524,7 +518,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       socialCallbackProtection(),
       signedBearer,
       expo(),
-      // SSO-only deployments keep the identity provider as the only way in.
       ...(env.passwordAuth !== false
         ? [phonePairing(prisma, { enabled: env.phonePairingEnabled === true })]
         : []),
@@ -881,7 +874,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                 userId: session.userId,
                 ip: session.ipAddress,
                 userAgent: session.userAgent,
-                metadata: { via: ctx?.path ?? null },
+                metadata: { via: ctx?.path ?? null, providerId: requestProviderId(ctx) },
               });
             }
             const context =

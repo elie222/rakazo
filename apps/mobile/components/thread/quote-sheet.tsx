@@ -72,8 +72,6 @@ export function QuoteSheet({
             value={value}
             onChangeText={setValue}
             accessibilityLabel={t`Add a comment`}
-            placeholder={t`Add an optional comment…`}
-            placeholderTextColor={tokens.mutedForeground}
             style={{
               ...typeScale.body,
               color: tokens.foreground,

@@ -1,8 +1,10 @@
-import type { PageLiveBinding, PageWidgetLayout } from "@rakazo/contracts";
+import type { PageCollectionBinding, PageLiveBinding, PageWidgetLayout } from "@rakazo/contracts";
 import {
+  PAGE_COLLECTIONS_MAX,
   PAGE_LIVE_ARGS_MAX_BYTES,
   PAGE_LIVE_SOURCES_MAX,
   PAGE_SOURCE_ID_MAX_LENGTH,
+  PageCollectionBindingSchema,
   PageLiveBindingSchema,
   WidgetLayoutSchema,
 } from "@rakazo/contracts";
@@ -54,7 +56,8 @@ export function compilePageSource(source: string): string {
   ).code;
 }
 
-const SOURCES_PRAGMA = /^\uFEFF?\s*\/\*(?!\*)[ \t]*page-sources[ \t]*\r?\n([\s\S]*?)\*\//;
+const SOURCES_PRAGMA =
+  /^\uFEFF?\s*\/\*(?!\*)[ \t]*page-sources(?:[ \t]*\r?\n|[ \t]+(?=\{))([\s\S]*?)\*\//;
 
 const encoder = new TextEncoder();
 
@@ -72,11 +75,40 @@ function declaredObject(source: string): Record<string, unknown> | null {
     : null;
 }
 
-function liveOf(id: string, entry: unknown): PageLiveBinding | null {
-  if (!entry || typeof entry !== "object" || !Object.hasOwn(entry, "live")) return null;
+function checkSourceId(id: string) {
   if (id.length > PAGE_SOURCE_ID_MAX_LENGTH) {
     throw new Error(`Source id "${id.slice(0, 20)}…" is longer than ${PAGE_SOURCE_ID_MAX_LENGTH}.`);
   }
+}
+
+function collectionOf(id: string, entry: unknown): PageCollectionBinding | null {
+  if (!entry || typeof entry !== "object" || !Object.hasOwn(entry, "collection")) return null;
+  checkSourceId(id);
+  const parsed = PageCollectionBindingSchema.safeParse(entry);
+  if (!parsed.success) {
+    throw new Error(
+      `Source "${id}": a list source is {"collection": "<collection id>", "fields"?: [field ids], "allow"?: ["create", "update", "delete"]} and nothing else.`,
+    );
+  }
+  return parsed.data;
+}
+
+/** The lists a page connects to, by source id, checked for shape. Read back as live bindings are. */
+export function pageCollectionBindings(source: string): Record<string, PageCollectionBinding> {
+  const bindings: Record<string, PageCollectionBinding> = Object.create(null);
+  for (const [id, entry] of Object.entries(declaredObject(source) ?? {})) {
+    const binding = collectionOf(id, entry);
+    if (binding) bindings[id] = binding;
+  }
+  if (Object.keys(bindings).length > PAGE_COLLECTIONS_MAX) {
+    throw new Error(`A page connects to at most ${PAGE_COLLECTIONS_MAX} lists.`);
+  }
+  return bindings;
+}
+
+function liveOf(id: string, entry: unknown): PageLiveBinding | null {
+  if (!entry || typeof entry !== "object" || !Object.hasOwn(entry, "live")) return null;
+  checkSourceId(id);
   const parsed = PageLiveBindingSchema.safeParse((entry as { live: unknown }).live);
   if (!parsed.success) {
     throw new Error(
@@ -113,14 +145,17 @@ export function pageLiveBindings(source: string): Record<string, PageLiveBinding
  * A page may open with a comment declaring data sources: `/* page-sources` then a JSON object
  * of snapshots keyed by id. useSource reads them back. A source with `live` is also refreshed by
  * the host; the viewer code keeps only whether it is live and how often, never the tool or args.
+ * Of a list source it keeps only that it is one.
  */
 export function declaredSources(source: string): string {
   const declared = declaredObject(source);
   if (!declared) return "";
   pageWidget(source);
   const bindings = pageLiveBindings(source);
+  const collections = pageCollectionBindings(source);
   const visible = Object.fromEntries(
     Object.entries(declared).map(([id, entry]) => {
+      if (collections[id]) return [id, { collection: true }];
       const live = bindings[id];
       if (!live || !entry || typeof entry !== "object") return [id, entry];
       const { live: _live, ...rest } = entry as Record<string, unknown>;

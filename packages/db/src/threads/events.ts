@@ -64,6 +64,7 @@ import {
   followIncomingCallSignals,
   followThreadEvents,
   mapProductEvent,
+  notifyAppendedEvent,
   notifyCommittedEvent,
   notifyRealtime,
 } from "./event-stream.js";
@@ -205,6 +206,9 @@ export type FinalizeRunInput = FinalizeRunBase &
         /** Steps may carry their tool and kept calls; they are stored apart from the blocks. */
         blocks: MessageBlock[];
         markUnread?: boolean;
+        /** Only an explicit false permits team-chat files. Older completions lack this decision. */
+        explicitSilence?: boolean;
+        enqueueWorkspaceSave?: (tx: Prisma.TransactionClient) => Promise<void>;
         routineScript?: string;
         routineItemNotes?: readonly RoutineItemNote[];
         /** The runtime's record of the turn as sent, kept with the reply's tool history. */
@@ -351,7 +355,7 @@ export async function clearThread(
       data: { nextMessageSeq: { increment: 0 } },
       select: { nextMessageSeq: true, historyCompactionGeneration: true, userId: true },
     });
-    await clearThreadReads(tx, input.threadId);
+    await clearThreadReads(tx, input.threadId, thread.nextMessageSeq);
     const { threadIds, activeRuns } = await runsForChatClear(tx, input);
     const now = new Date();
     const runIds = (await cancelRunsInTransaction(tx, activeRuns, now)).map((run) => run.id);
@@ -717,13 +721,7 @@ export async function appendEvent(
   ) {
     void captureRunAnalytics(prisma, analytics, input.runId, input.type);
   }
-  await notifyCommittedEvent(
-    prisma,
-    realtime,
-    input.threadId,
-    event.seq,
-    event.firstResponse ? input.runId : undefined,
-  );
+  await notifyAppendedEvent(prisma, realtime, input, event);
   return mapProductEvent(event);
 }
 
@@ -801,8 +799,7 @@ async function insertEventAlone(prisma: PrismaClient, input: AppendEventInput) {
     )
     SELECT inserted.*, EXISTS (SELECT 1 FROM first) AS "firstResponse" FROM inserted`;
   if (!event) {
-    // Deleting the bot or space cascades the thread and its runs away under in-flight work;
-    // that run has no history left to write to.
+    // Deleting the bot or space also removes the history this run would write to.
     if (runId) throw new RunHistoryWriteError();
     throw new Error("Thread not found");
   }
@@ -838,8 +835,7 @@ export async function finalizeRun(
   };
 }
 
-// The thread lock is shared with snapshot reads that may hold it for up to 15s. Prisma's 5s
-// default counts that wait, and expiring would fail a run whose work already finished.
+// Snapshot reads can hold the thread lock for 15s, longer than Prisma's default timeout.
 const FINALIZE_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 20_000 };
 
 async function finalizeRunOnce(
@@ -889,6 +885,7 @@ async function finalizeRunOnce(
       },
     });
     if (terminal.count !== 1) return null;
+    if (input.outcome === "completed") await input.enqueueWorkspaceSave?.(tx);
     await tx.externalEffect.deleteMany({
       where: {
         runId: input.runId,
@@ -968,14 +965,12 @@ async function finalizeRunOnce(
     if (itemScope && routineItems)
       await finalizeRoutineItems(tx, itemScope, routineItems, replyBlocks, now);
     const lastEvent = await appendEventInTransaction(tx, {
-      spaceId: input.spaceId,
-      threadId: input.threadId,
-      botId: input.botId,
+      ...scope,
       type: input.outcome === "completed" ? "run.completed" : "run.failed",
       runId: input.runId,
       payload:
         input.outcome === "completed"
-          ? {}
+          ? { explicitSilence: input.explicitSilence }
           : { error: input.error, ...(retryable ? { retryable: true } : {}) },
     });
     await tx.event.deleteMany({

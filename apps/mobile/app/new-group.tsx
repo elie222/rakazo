@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import {
+  canJoinGroup,
   defaultGroupName,
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
@@ -40,19 +41,15 @@ export default function NewGroup() {
   const { spaceId } = useLocalSearchParams<{ spaceId?: string }>();
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
-  // Read as the sheet opens and never again: the picks are made from this list, and a copy an
-  // earlier visit left is not it.
+  // Ignore a previous visit’s copy until this sheet has fetched its roster.
   const botsRead = useQuery(formRead(rpcQuery("bots/list", undefined, spaceId)), queryClient);
   const listed = botsRead.isFetchedAfterMount ? botsRead.data : undefined;
-  const bots = useMemo<MobileBot[]>(
-    () => (listed ?? []).filter((bot) => !bot.archivedAt),
-    [listed],
-  );
+  const bots = useMemo<MobileBot[]>(() => (listed ?? []).filter(canJoinGroup), [listed]);
   const [step, setStep] = useState<"bots" | "name">("bots");
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const valid = selected.length >= GROUP_MEMBER_MIN && selected.length <= GROUP_MEMBER_MAX;
   const picked = selected.flatMap((id) => bots.find((bot) => bot.id === id) ?? []);
+  const valid = picked.length >= GROUP_MEMBER_MIN && picked.length <= GROUP_MEMBER_MAX;
   const creationError = (failure: Error) => errorText(failure, t`Could not create group`);
   const creation = useSave({
     target: spaceId ? { scope: "space", spaceId } : undefined,
@@ -75,6 +72,10 @@ export default function NewGroup() {
     closesScreen: true,
   });
   const pending = creation.pending;
+  if (listed && !pending && picked.length !== selected.length) {
+    setSelected(picked.map((bot) => bot.id));
+    setStep("bots");
+  }
   const error = creation.error ? creationError(creation.error) : null;
   const goBack = () => {
     if (!pending) setStep("bots");
@@ -173,6 +174,7 @@ export default function NewGroup() {
           contentInsetAdjustmentBehavior="automatic"
           style={[{ flex: 1 }, sideInsets]}
           contentContainerStyle={{
+            flexGrow: 1,
             padding: 24,
             paddingTop: Platform.OS === "ios" ? 24 : headerHeight + 24,
           }}
@@ -182,7 +184,7 @@ export default function NewGroup() {
           {step === "bots" ? (
             <BotChipPicker bots={bots} selected={selected} onChange={setSelected} />
           ) : (
-            <View key="name">
+            <View key="name" style={{ flex: 1 }}>
               <View style={{ alignItems: "center", marginTop: 24, marginBottom: 32 }}>
                 <GroupAvatar
                   size={120}
@@ -216,14 +218,6 @@ export default function NewGroup() {
                   paddingHorizontal: 14,
                 }}
               />
-              <NativeActionButton
-                fill
-                label={pending ? t`Creating…` : name.trim() ? t`Create` : t`Skip`}
-                prominence={name.trim() ? "primary" : "secondary"}
-                disabled={pending}
-                onPress={create}
-                style={{ marginTop: 24, borderRadius: 28 }}
-              />
               {error ? (
                 <Text
                   accessibilityRole="alert"
@@ -232,6 +226,18 @@ export default function NewGroup() {
                   {error}
                 </Text>
               ) : null}
+              <View style={{ marginTop: "auto", paddingTop: 48, paddingBottom: 16 }}>
+                <NativeActionButton
+                  fill
+                  label={
+                    pending ? t`Creating…` : name.trim() ? t`Create` : t`Create without a name`
+                  }
+                  prominence={name.trim() ? "primary" : "quiet"}
+                  disabled={pending}
+                  onPress={create}
+                  style={{ borderRadius: 28 }}
+                />
+              </View>
             </View>
           )}
         </ScrollView>

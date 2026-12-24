@@ -8,13 +8,14 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
-import { callClientNonce, callRequestClientNonce } from "@rakazo/core";
+import { callClientNonce, callRequestClientNonce, modelFallbackFailure } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   createThreadEvents,
   createThreadMessageInTransaction,
   storedMessageBlocks,
 } from "@rakazo/db";
+import * as Logging from "@rakazo/logging";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -104,6 +105,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
     historySeeded = false,
     resume = false,
     standalone = false,
+    player,
     called,
   }: {
     delegates: boolean;
@@ -111,6 +113,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
     historySeeded?: boolean;
     resume?: boolean;
     standalone?: boolean;
+    player?: string;
     called?: BotCall;
   }) {
     const { prisma, fixture } = db;
@@ -224,7 +227,9 @@ postgres("live voice bridge (PostgreSQL)", () => {
       socket.on("message", (raw) => got.push(JSON.parse(raw.toString())));
       return { client: socket, toClient: got };
     };
-    const { client, toClient } = open(resume ? "&resume=offer" : "");
+    const { client, toClient } = open(
+      `${resume ? "&resume=offer" : ""}${player ? `&player=${player}` : ""}`,
+    );
     closers.push(async () => {
       await bridge.close();
       client.terminate();
@@ -412,9 +417,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
         recent: true,
         historySeeded: mode === "setup",
       });
-      const history = delegates
-        ? session.request.delegation?.context
-        : session.request.initialHistory;
+      const history = session.request.initialHistory;
+      expect(session.request.delegation?.context).not.toContain("jacket");
       expect(history).toMatch(/jacket for cycling.*Which colour.*Green or blue/s);
       expect(history).not.toContain("too old");
       expect(history).not.toContain("private receipt");
@@ -787,6 +791,39 @@ postgres("live voice bridge (PostgreSQL)", () => {
     expect(spoken(session)).toEqual([["d1", "Do usłyszenia!"]]);
   });
 
+  it("logs how smoothly a call played for a player that reports its gaps", async () => {
+    const info = vi.fn();
+    const spy = vi
+      .spyOn(Logging, "getLogger")
+      .mockReturnValue({ info, warn: vi.fn(), error: vi.fn() } as never);
+    try {
+      const payload = Buffer.alloc(4_800).toString("base64");
+      for (const player of [undefined, "toaster", "watch"]) {
+        const { session, client, toClient } = await connect({ delegates: true, player });
+        session.emit({ type: "audio", payload, pauseMs: 300 });
+        await vi.waitFor(() =>
+          expect(toClient).toContainEqual({ type: "audio", payload, pauseMs: 300 }),
+        );
+        client.send(JSON.stringify({ type: "gap", ms: 170, lateMs: 20 }));
+        client.send(JSON.stringify({ type: "end" }));
+        await once(client, "close");
+      }
+      const logged = info.mock.calls.filter(([message]) => message === "live voice playback");
+      expect(logged.map(([, bindings]) => bindings)).toEqual([
+        expect.objectContaining({
+          player: "watch",
+          provider: "fake",
+          speechMs: 100,
+          gaps: 1,
+          longestGapMs: 170,
+          gapLateMs: 20,
+        }),
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("keeps the last unfinished words when the caller hangs up", async () => {
     const { session, client, chat } = await connect({ delegates: true });
     session.unfinished = [{ type: "transcript", speaker: "party", text: "To na razie wszystko" }];
@@ -868,6 +905,44 @@ postgres("live voice bridge (PostgreSQL)", () => {
     expect((await comeBack({ token: "AAAA" })).toClient).toEqual(over);
     expect((await comeBack()).toClient[0]).toMatchObject({ type: "returned" });
   });
+
+  it.each(["primary", "backup", "skipped"] as const)(
+    "reports %s billing failures without forwarding provider text",
+    async (mode) => {
+      const { session, newestRun, setRun } = await connect({ delegates: false });
+      session.hear("Check my calendar");
+      session.emit({
+        type: "tool_call",
+        callId: "lookup",
+        name: "ask_bot",
+        arguments: JSON.stringify({ request: "Read calendar" }),
+      });
+      const run = await newestRun(1);
+      const reason = '402 {"error":{"message":"private diagnostic"}}';
+      const error =
+        mode === "primary"
+          ? reason
+          : modelFallbackFailure("Model request timed out", [
+              {
+                provider: "test",
+                modelId: "other",
+                status: mode === "skipped" ? "skipped" : "failed",
+                reason,
+              },
+            ]);
+      await setRun(run.id, { status: "failed", error });
+      const expected = {
+        primary: LIVE_VOICE_TOOL_REPLIES.modelBilling,
+        backup: LIVE_VOICE_TOOL_REPLIES.backupBilling,
+        skipped: LIVE_VOICE_TOOL_REPLIES.actionFailed,
+      };
+      await vi.waitFor(() =>
+        expect(session.toolResults).toEqual([
+          { callId: "lookup", output: expected[mode], respond: true },
+        ]),
+      );
+    },
+  );
 
   it("withholds a finished reply when access was revoked during work", async () => {
     const { session, newestRun, finish, revoke, client } = await connect({ delegates: false });

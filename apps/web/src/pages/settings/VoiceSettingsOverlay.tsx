@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useVoiceChoices, useVoiceDraft } from "@rakazo/chat-ui/voice-settings";
 import type {
   SettingsScope,
   VoiceCatalogEntry,
@@ -15,7 +16,6 @@ import {
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   observeVoiceSettingsRead,
-  remainingVoiceDraftEdits,
   savedVoiceTranscriptionVocabulary,
   selectVoiceProvider,
   voiceConnectionForm,
@@ -39,7 +39,7 @@ import {
 } from "@rakazo/ui-web";
 import { isCancelledError, useQueryClient } from "@tanstack/react-query";
 import { Play } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Notice } from "../../components/Notice";
 import { OverlayDialog } from "../../components/OverlayDialog";
 import {
@@ -121,8 +121,6 @@ export function VoiceSettingsOverlay({
   const [provider, setProvider] = useState(cached?.provider ?? "");
   // The provider being edited, read by loads that finish after the user picked another one.
   const providerRef = useRef(provider);
-  // Fields the user changed since the form was last filled; a background refresh keeps them.
-  const edited = useRef(new Set<VoiceDraftField>());
   // Each list remembers its provider, so one provider's voices never show under another.
   const [voiceList, setVoiceList] = useState<{ provider: string; voices: VoiceInfo[] }>({
     provider: cached?.provider ?? "",
@@ -135,31 +133,33 @@ export function VoiceSettingsOverlay({
   });
   const speechModelChoices = modelList.provider === provider ? modelList.models : NO_MODELS;
   const [modelsRevision, setModelsRevision] = useState(0);
-  const [apiKey, setApiKey] = useState("");
   const [voiceId, setVoiceId] = useState(
     cached?.credential?.voiceId || (cached?.credential ? (cached.voices[0]?.id ?? "") : ""),
   );
-  const [resolvedVoices, setResolvedVoices] = useState<Record<string, VoiceInfo>>({});
-  const [speechModel, setSpeechModel] = useState(cached?.credential?.speechModel ?? "");
-  const [baseUrl, setBaseUrl] = useState(cached?.credential?.endpoint ?? "");
-  const [ttsModel, setTtsModel] = useState(cached?.credential?.ttsModel ?? "");
-  const [transcriptionVocabulary, setTranscriptionVocabulary] = useState<string>();
-  const [sttModel, setSttModel] = useState(cached?.credential?.sttModel ?? "");
-  const [sttBaseUrl, setSttBaseUrl] = useState(cached?.credential?.sttEndpoint ?? "");
-  const [sttApiKey, setSttApiKey] = useState("");
-  // The connection fields as last rendered, read when a connect finishes.
-  const draft = {
+  const {
+    draft,
+    edited,
+    restoreDraft,
+    settleDraft,
+    setApiKey,
+    setSpeechModel,
+    setBaseUrl,
+    setTtsModel,
+    setSttModel,
+    setSttBaseUrl,
+    setSttApiKey,
+    setTranscriptionVocabulary,
+  } = useVoiceDraft(cached?.credential);
+  const {
+    apiKey,
     speechModel,
     baseUrl,
     ttsModel,
     sttModel,
-    transcriptionVocabulary,
     sttBaseUrl,
-    apiKey,
     sttApiKey,
-  };
-  const connection = useRef(draft);
-  connection.current = draft;
+    transcriptionVocabulary,
+  } = draft;
   const speechModelSave = useRef<string | null>(null);
   const voicesRequest = useRef(0);
   const readsVersion = useRef(0);
@@ -227,12 +227,7 @@ export function VoiceSettingsOverlay({
       setVoiceList({ provider: nextProvider, voices: [] });
     }
     if (!keep("voiceId")) setVoiceId(activeVoice);
-    if (!keep("speechModel")) setSpeechModel(cred?.speechModel ?? "");
-    if (!keep("baseUrl")) setBaseUrl(cred?.endpoint ?? "");
-    if (!keep("ttsModel")) setTtsModel(cred?.ttsModel ?? "");
-    if (!keep("sttModel")) setSttModel(cred?.sttModel ?? "");
-    if (!keep("transcriptionVocabulary")) setTranscriptionVocabulary(undefined);
-    if (!keep("sttBaseUrl")) setSttBaseUrl(cred?.sttEndpoint ?? "");
+    restoreDraft(cred);
     if (!cred) {
       setVoiceList({ provider: nextProvider, voices: [] });
       return Promise.resolve();
@@ -333,12 +328,7 @@ export function VoiceSettingsOverlay({
   const hiddenSelfHosted =
     !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
     credentials.some((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
-  const voiceOptions = useMemo(() => {
-    if (!voiceId) return voices;
-    if (voices.some((voice) => voice.id === voiceId)) return voices;
-    const resolved = resolvedVoices[`${provider}:${voiceId}`];
-    return [resolved ?? { id: voiceId, label: voiceId }, ...voices];
-  }, [voices, voiceId, resolvedVoices, provider]);
+  const { choices: voiceOptions, rememberVoice } = useVoiceChoices(voices, provider, voiceId);
 
   const selfHosted = voiceUsesServerEndpoint(selected);
   // A provider that lists its models lists each model's voices, so typing is the way out only
@@ -389,10 +379,6 @@ export function VoiceSettingsOverlay({
   async function connect(modelCredentialId?: string): Promise<boolean> {
     if (!selected || (!modelCredentialId && !canConnect)) return false;
     setError(null);
-    // What this connect carries; anything typed after this point was not saved.
-    const sentApiKey = modelCredentialId ? "" : apiKey;
-    const sentSttApiKey = sttApiKey;
-    const sent = draft;
     markPending("connect");
     try {
       let connected: VoiceCredential;
@@ -405,13 +391,8 @@ export function VoiceSettingsOverlay({
         setError(errorText(err, t`Could not connect this voice provider`));
         return false;
       }
-      // A key typed while the connect ran was not saved; keep it for the next try.
-      setApiKey((current) => (current === sentApiKey ? "" : current));
-      setSttApiKey((current) => (current === sentSttApiKey ? "" : current));
-      // The connect saved the voice the server kept for these values, and the
-      // disabled field cannot hold a newer edit, so the voice follows the saved one.
       edited.current.delete("voiceId");
-      edited.current = remainingVoiceDraftEdits(edited.current, sent, connection.current);
+      settleDraft(modelCredentialId);
       toast.success(t`Connected ${selected.name}`);
       // The saved connection (the server may have picked another voice for a new address) shows
       // at once in untouched fields, so a failed read after it cannot leave stale values to send.
@@ -486,7 +467,7 @@ export function VoiceSettingsOverlay({
 
   async function confirmLookedUpVoice(voice: VoiceInfo): Promise<boolean> {
     if (!selected) return false;
-    setResolvedVoices((current) => ({ ...current, [`${selected.id}:${voice.id}`]: voice }));
+    rememberVoice(voice);
     return chooseVoice(voice.id);
   }
 
@@ -878,6 +859,14 @@ export function VoiceSettingsOverlay({
               onBlur={() => void saveSpeechModel()}
             />
           ) : null}
+          {selected?.realtimeModels && credential ? (
+            <VoiceCallModelRow
+              models={selected.realtimeModels}
+              value={credential.realtimeModel}
+              disabled={busy}
+              onChange={(next) => void saveCallModel(next)}
+            />
+          ) : null}
           {selected && credential ? (
             <SettingsRow
               label={t`Voice`}
@@ -942,14 +931,6 @@ export function VoiceSettingsOverlay({
                 />
               ) : null}
             </SettingsRow>
-          ) : null}
-          {selected?.realtimeModels && credential ? (
-            <VoiceCallModelRow
-              models={selected.realtimeModels}
-              value={credential.realtimeModel}
-              disabled={busy}
-              onChange={(next) => void saveCallModel(next)}
-            />
           ) : null}
           {scope === "account" ? (
             <SettingsSwitchRow

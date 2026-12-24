@@ -240,6 +240,38 @@ describe("shared role editor", () => {
     expect(container.querySelector('[data-testid="model-role-default"]')).not.toBeNull();
     expect(trigger("Add fallback")).toBeNull();
   });
+  it.each(["deployment-a", "custom"])(
+    "shows the connected name for %s in the role and menu",
+    async (modelId) => {
+      const choice = { provider: "openai-compatible", modelId };
+      api.forRole.mockResolvedValue([
+        {
+          provider: choice.provider,
+          id: "custom",
+          label: "Custom model",
+          placeholder: true,
+          billing: "",
+        },
+      ]);
+      saved = { primary: pin(choice), backups: [] };
+      await render({
+        credentials: [
+          {
+            ...credentials[0]!,
+            ...choice,
+            enabledModelIds: [choice.modelId],
+            modelLabels: { [modelId]: "Local Chat" },
+          },
+        ],
+      });
+      expect(trigger("Change Local Chat")?.textContent).toContain("Local Chat");
+      await click(trigger("Change Local Chat"));
+      expect([...document.querySelectorAll('[role="option"]')].map(optionName)).toContain(
+        "Local Chat",
+      );
+    },
+  );
+
   it("runs the main model on an organization model until another model is picked", async () => {
     saved = { primary: pin(chat), backups: [] };
     await render();

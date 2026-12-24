@@ -112,8 +112,8 @@ const TRANSIENT_STATUSES = new Set([500, 502, 503, 504, 520, 521, 522, 523, 524,
  * answer in time would only time out again, so that is never resent. A server error that
  * remains is an outage at Boat, reported as unresponsive like a connection Boat never answered.
  * So is Boat refusing to serve the operator's account until it is paid for: users can only wait.
- * Only idempotent calls are resent after a rate limit: create and command start have no
- * idempotency key and could duplicate billed sandboxes or command effects. Limits that clear
+ * Create handles incomplete responses separately. Neither create nor command start is
+ * automatically replayed here after a rate limit. Limits that clear
  * within a minute get one retry after the wait plus jitter, bounded by the caller's signal.
  * Cancellation during the wait or resend preserves Boat's refusal.
  */

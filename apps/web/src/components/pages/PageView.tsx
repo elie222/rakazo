@@ -40,6 +40,7 @@ export function PageView({
   onRunRoutine,
   routineVersion,
   onSource,
+  lists,
   onComment,
   onSections,
   onSaveState,
@@ -64,6 +65,8 @@ export function PageView({
   onRunRoutine?: (id: string) => void;
   /** Reads one of the page's live sources as the person viewing it. */
   onSource?: ComponentProps<typeof PageDrawing>["onSource"];
+  /** Reads and changes the page's lists as the person viewing it. */
+  lists?: ComponentProps<typeof PageDrawing>["lists"];
   onComment?: (selection: PageSelection) => void;
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
@@ -157,7 +160,7 @@ export function PageView({
               )}
               style={{ height: height + 32 }}
             />
-            <IconTooltip label={t`Close page`}>
+            <IconTooltip label={t`Close page`} openOnFocus={false}>
               <DialogClose
                 ref={closeButton}
                 aria-label={t`Close page`}
@@ -215,6 +218,7 @@ export function PageView({
                   onRunRoutine={onRunRoutine}
                   routineVersion={routineVersion}
                   onSource={onSource}
+                  lists={lists}
                   onComment={onComment}
                   onSections={onSections}
                   onSaveState={onSaveState}

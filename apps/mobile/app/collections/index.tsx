@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
+import type { Collection, CollectionRecord } from "@rakazo/contracts";
 import { CALENDAR_COLLECTION_KIND } from "@rakazo/contracts";
+import { collectionRecordTitle, formatFieldValue } from "@rakazo/core";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -25,31 +26,12 @@ import { Chevron } from "../../components/ui/row-accessories";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
-import { formatFieldValue } from "../../lib/collections/record-format";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
-
-function recordTitle(
-  fields: readonly CollectionField[],
-  record: CollectionRecord,
-  untitled: string,
-): string {
-  const primary = fields.find((f) => f.primary);
-  const candidates = [
-    primary ? record.values[primary.id] : undefined,
-    record.values.title,
-    record.values.name,
-    ...fields.filter((f) => f.type === "text").map((f) => record.values[f.id]),
-  ];
-  for (const candidate of candidates) {
-    if (typeof candidate === "string" && candidate.trim().length > 0) return candidate.trim();
-  }
-  return untitled;
-}
 
 const lastCollectionIdBySpace = new Map<string, string>();
 
@@ -124,7 +106,7 @@ export default function CollectionsScreen() {
       }
     },
     stale: [listRead.queryKey, rpcQuery("pins/list", {}).queryKey.slice(0, -1)],
-    onFailed: (cause) => Alert.alert(t`CRM`, errorText(cause, t`Try again.`)),
+    onFailed: (cause) => Alert.alert(t`Lists`, errorText(cause, t`Try again.`)),
   });
 
   const deleteCollection = useSave({
@@ -141,7 +123,7 @@ export default function CollectionsScreen() {
 
   function confirmDeleteCollection(col: Collection) {
     if (deleteCollection.pending) return;
-    Alert.alert(t`Delete list?`, t`This removes the list and its records from CRM.`, [
+    Alert.alert(t`Delete list?`, t`This removes the list and its records.`, [
       { text: t`Cancel`, style: "cancel" },
       {
         text: t`Delete`,
@@ -152,7 +134,7 @@ export default function CollectionsScreen() {
   }
 
   useScreenHeader({
-    title: activeCollection?.name ?? t`CRM`,
+    title: activeCollection?.name ?? t`Lists`,
     actions: !listQuery.data
       ? null
       : activeCollection
@@ -231,7 +213,7 @@ export default function CollectionsScreen() {
     return (
       <View style={[styles.screen, sideInsets]}>
         <LoadFailure
-          message={errorText(listQuery.error, t`Could not load CRM.`)}
+          message={errorText(listQuery.error, t`Could not load lists.`)}
           onRetry={() => void listQuery.refetch()}
         />
       </View>
@@ -267,14 +249,14 @@ export default function CollectionsScreen() {
           }
         >
           <EmptyState
-            title={t`No CRM lists yet`}
+            title={t`No lists yet`}
             action={{
               label: t`New list`,
               prominence: "primary",
               onPress: () => setCreatingList(true),
             }}
           >
-            <AskBotButton prompt={t`Create a CRM list for `} />
+            <AskBotButton prompt={t`Create a list for `} />
           </EmptyState>
         </ScrollView>
         {createListSheet}
@@ -337,13 +319,13 @@ export default function CollectionsScreen() {
             >
               <AskBotButton
                 conversationMode={activeCollection.memberUserId ? "private" : "shared"}
-                prompt={t`Add records to the "${activeCollection.name}" CRM list: `}
+                prompt={t`Add records to the "${activeCollection.name}" list: `}
               />
             </EmptyState>
           )
         }
         renderItem={({ item }) => {
-          const title = recordTitle(activeCollection.fields, item, untitled);
+          const title = collectionRecordTitle(activeCollection.fields, item, untitled);
           const secondary = summaryField
             ? formatFieldValue(summaryField, item.values[summaryField.id], yes, no)
             : "";

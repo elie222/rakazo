@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useMessagingLink } from "@rakazo/chat-ui/settings";
 import type {
   ExternalConversation,
   MessagingAgentConnection,
@@ -13,12 +13,12 @@ import type {
 } from "@rakazo/contracts";
 import {
   abortableDelay,
-  createMessagingLinkGuard,
   isRetryableError,
   isTelegramProvider,
-  messagingChatApps,
+  messagingChannelLabels,
   messagingLinkUrl,
   messagingRequests,
+  messagingSettingsApps,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
@@ -40,7 +40,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { cloneElement, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { cloneElement, useEffect, useId, useState } from "react";
 
 import { Notice } from "../../components/Notice";
 import { QrCode } from "../../components/QrCode";
@@ -163,25 +163,12 @@ export function MessagingSettingsPanel({
   } | null>(null);
   const queryClient = useQueryClient();
   const userId = useQueryUserId();
-  const linkGuard = useMemo(
-    () => createMessagingLinkGuard(queryClient, userId ?? ""),
-    [queryClient, userId],
-  );
-  const issuingLink = useSyncExternalStore(
-    linkGuard.subscribe,
-    linkGuard.isPending,
-    linkGuard.isPending,
-  );
-  const [linkRequest, setLinkRequest] = useState<{
-    code: string;
-    expiresAt: string;
-    shared?: boolean;
-    botId: string;
-    provider: string;
-    /** The row whose action issued the code, where it is shown. */
-    row: string;
-  } | null>(null);
-
+  const {
+    link: linkRequest,
+    setLink: setLinkRequest,
+    linkGuard,
+    issuingLink,
+  } = useMessagingLink(queryClient, userId ?? "");
   const queries = useSpaceQueries();
   const statusOptions = queries.messaging.status.queryOptions();
   const channelsOptions = queries.messaging.channels.list.queryOptions();
@@ -235,11 +222,6 @@ export function MessagingSettingsPanel({
     ]);
   }
 
-  const untilLinkExpiry = useMemo(
-    () => (linkRequest ? Math.max(0, Date.parse(linkRequest.expiresAt) - Date.now()) : null),
-    [linkRequest],
-  );
-  useTimeout(() => setLinkRequest(null), untilLinkExpiry, linkRequest);
   // Linking completes in the chat app: watch for a new or reassigned identity.
   useEffect(() => {
     if (!linkRequest) return;
@@ -290,52 +272,28 @@ export function MessagingSettingsPanel({
   // A failed read shows through the queries' error.
   useEventListener(window, "focus", () => void refresh().catch(() => undefined));
 
-  useEffect(
-    () => () => {
-      linkGuard.invalidate();
-    },
-    [linkGuard],
-  );
+  const channelLabel = messagingChannelLabels(status);
   const botName = (botId: string) => accountBots.find((bot) => bot.id === botId)?.name;
-  // A joined group names its agent only once a second chat app is linked: the
-  // same group can then hold two of the caller's memberships, one per agent.
-  const agentByIdentity = new Map(status?.identities.map((i) => [i.id, i.botName]) ?? []);
-  function channelMeta(channel: MessagingChannelMembership): string {
-    return [
-      providerLabel(channel.provider),
-      agentByIdentity.size > 1 ? agentByIdentity.get(channel.identityId) : undefined,
-    ]
-      .filter(Boolean)
-      .join(", ");
-  }
-
-  const identities = status?.identities ?? [];
-  const slackInstallations = installationStatus.installations.filter(
-    (installation) => installation.provider === "slack",
-  );
-  const { installable, installProviders, linkProviders, otherIdentities } = messagingChatApps({
-    providers: (status?.providers ?? []).filter(
+  const { invites, connectionRequests, joinedChannels, otherConnections } = messagingRequests({
+    status,
+    channels,
+    connections,
+  });
+  const {
+    slackInstallations,
+    linkProviders,
+    otherIdentities,
+    slackInstall,
+    showSlack,
+    linkedBots,
+    identitiesOf,
+    memberLink,
+  } = messagingSettingsApps(
+    status,
+    installationsQuery.isSuccess ? installationStatus : { ...installationStatus, available: false },
+    (status?.providers ?? []).filter(
       (provider) => provider !== "slack" || installationsQuery.isSuccess,
     ),
-    installAvailable: installationsQuery.isSuccess && installationStatus.available,
-    installations: slackInstallations,
-    identities,
-  });
-  const slackInstall = installable.includes("slack");
-  const showSlack = installProviders.includes("slack");
-  // A bot answers one chat app at a time: the server refuses a second link.
-  const linkedBots = new Map(identities.map((identity) => [identity.botId, identity.provider]));
-  const identitiesOf = (provider: string) =>
-    identities.filter((identity) => identity.provider === provider);
-  // A teammate's workspace: DMs link to a bot of the member's own choosing.
-  const memberLink =
-    Boolean(installationStatus.personalLinkAvailable) &&
-    Boolean(status?.providers.includes("slack"));
-  const { invites, connectionRequests } = messagingRequests({ status, channels, connections });
-  const joinedChannels = channels.filter((channel) => channel.status === "approved");
-  const otherConnections = connections.filter(
-    (connection) =>
-      connection.status === "approved" || (connection.status === "pending" && !connection.incoming),
   );
   const hasRequests = invites.length > 0 || connectionRequests.length > 0;
   const hasConversations =
@@ -892,7 +850,7 @@ export function MessagingSettingsPanel({
                 }
               >
                 {channel.name ?? t`Group`}
-                <Meta>{channelMeta(channel)}</Meta>
+                <Meta>{channelLabel(channel)}</Meta>
               </Row>
             ))}
             {otherConnections.map((connection) => (

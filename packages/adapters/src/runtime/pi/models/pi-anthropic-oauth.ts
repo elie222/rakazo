@@ -87,6 +87,7 @@ export function createManualAnthropicOAuthLogin(options: ManualAnthropicOAuthOpt
       access_token?: unknown;
       refresh_token?: unknown;
       expires_in?: unknown;
+      refresh_token_expires_in?: unknown;
     };
     if (
       typeof credential.access_token !== "string" ||
@@ -97,11 +98,19 @@ export function createManualAnthropicOAuthLogin(options: ManualAnthropicOAuthOpt
     ) {
       throw new Error("Anthropic token exchange returned an invalid credential.");
     }
+    const now = Date.now();
+    const refreshExpires =
+      typeof credential.refresh_token_expires_in === "number" &&
+      Number.isFinite(credential.refresh_token_expires_in) &&
+      credential.refresh_token_expires_in > 0
+        ? now + credential.refresh_token_expires_in * 1000
+        : undefined;
     return {
       type: "oauth",
       access: credential.access_token,
       refresh: credential.refresh_token,
-      expires: Date.now() + credential.expires_in * 1000 - 5 * 60 * 1000,
+      expires: now + credential.expires_in * 1000 - 5 * 60 * 1000,
+      ...(refreshExpires !== undefined ? { refreshExpires } : {}),
     };
   };
 }

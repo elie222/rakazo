@@ -194,11 +194,17 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     await post(me, first, [
       v1,
       products,
-      { kind: "steps", steps: [{ label: "Searched", count: 1 }] },
+      { kind: "steps", steps: [{ label: "Searched", count: 1, note: "private details" }] },
     ]);
     await post(me, first, [chart, v2]);
 
     expect(await finish(first)).toEqual([app(artifactId), products, chart, v2]);
+
+    const card = await system.message.findUniqueOrThrow({
+      where: { id: first.run.sourceMessageId! },
+    });
+    const [block] = storedMessageBlocks(card);
+    expect(block?.kind === "subagent" && block.activity).toEqual([{ label: "Searched", count: 1 }]);
 
     // Identical widget HTML is stored once, so a later helper shows the earlier run's artifact.
     const second = await helper(me, me.threadId);
@@ -217,6 +223,26 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     await post(me, h, [v1]);
 
     expect(await finish(h)).toEqual([v2]);
+  });
+
+  it("links a helper to the file message in its parent chat", async () => {
+    const me = await provision("helper-file-link");
+    const h = await helper(me, me.threadId);
+    const file: MessageBlock = {
+      kind: "file",
+      artifactId: "file-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      size: 12,
+    };
+    await post(me, h, [file]);
+    await finish(h);
+    const card = await system.message.findUniqueOrThrow({ where: { id: h.run.sourceMessageId! } });
+    const [block] = storedMessageBlocks(card);
+    if (block?.kind !== "subagent" || !block.filesMessageId) throw new Error("Missing file link");
+    const linked = await system.message.findUniqueOrThrow({ where: { id: block.filesMessageId } });
+    expect(linked.threadId).toBe(me.threadId);
+    expect(storedMessageBlocks(linked)).toEqual([file]);
   });
 
   it("shows a group chat the widget a helper filed under that group", async () => {

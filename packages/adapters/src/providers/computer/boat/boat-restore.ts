@@ -169,13 +169,13 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
         raise ValueError('restore verification failed')
     phase = 'exchange'
     # A single rename atomically installs over a missing or empty directory,
-    # even on filesystems that reject RENAME_EXCHANGE. Never remove the old home.
+    # even on filesystems that reject RENAME_EXCHANGE. Keep the old home until installation succeeds.
     try:
         stage.replace(home)
     except OSError as error:
         if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
             raise
-        # A populated directory requires an atomic swap.
+        # Prefer an atomic swap for populated directories.
         import ctypes
         libc = ctypes.CDLL(None, use_errno=True)
         if sys.platform == 'darwin':
@@ -183,7 +183,25 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
         else:
             rc = libc.renameat2(-100,bytes(stage),-100,bytes(home),2)
         if rc:
-            raise OSError(ctypes.get_errno(),'could not exchange workspace')
+            code = ctypes.get_errno()
+            if code not in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP):
+                raise OSError(code,'could not exchange workspace')
+            # The boot claim excludes other starts and restorePending prevents
+            # saving a partial install. Keep the backup outside automatic cleanup
+            # so even a failed rollback cannot delete the previous workspace.
+            old = Path(tempfile.mkdtemp(dir=home.parent, prefix='.rakazo-previous-'))
+            try:
+                home.replace(old)
+            except BaseException:
+                old.rmdir()
+                raise
+            try:
+                stage.replace(home)
+            except BaseException:
+                old.rename(home)
+                raise
+            phase = 'cleanup'
+            shutil.rmtree(old)
     phase = 'cleanup'
 `;
 

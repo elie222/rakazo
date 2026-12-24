@@ -7,8 +7,7 @@ import {
   reduceThreadSnapshot,
   runThreadSubscription,
 } from "@rakazo/core";
-import { Button, Spinner, toast } from "@rakazo/ui-web";
-import { X } from "lucide-react";
+import { Spinner, toast } from "@rakazo/ui-web";
 import type { ComponentProps } from "react";
 import { useEffect, useRef, useState } from "react";
 import { prependThreadMessagePage } from "../../../lib/query/thread-events";
@@ -18,7 +17,7 @@ import { useThreadState } from "../chat/use-thread-state";
 import { useTranscriptView } from "../chat/use-transcript-view";
 import { ChatComposerArea } from "../composer/chat-composer-area";
 import { useComposerActions } from "../composer/use-composer-actions";
-import { PanelHeader } from "../panel-header";
+import { ChatPanelHeader } from "../panel-header";
 
 export type SideChatProps = {
   sideThreadId: string;
@@ -118,14 +117,9 @@ export function SideChatPanel({
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <PanelHeader>
-        <span className="text-body text-muted-foreground">
-          <Trans>Side chat</Trans>
-        </span>
-        <Button variant="floating" size="icon-lg" aria-label={t`Close side chat`} onClick={onClose}>
-          <X className="size-4.5" />
-        </Button>
-      </PanelHeader>
+      <ChatPanelHeader closeLabel={t`Close side chat`} onClose={onClose}>
+        <Trans>Side chat</Trans>
+      </ChatPanelHeader>
       {snapshot ? (
         <>
           <Transcript
@@ -158,6 +152,9 @@ export function SideChatPanel({
           />
           <ChatComposerArea
             {...composerProps}
+            mentionTargets={composerProps.mentionTargets?.filter(
+              (target) => target.kind !== "person",
+            )}
             startSideChat={undefined}
             composer={{
               ...composer,

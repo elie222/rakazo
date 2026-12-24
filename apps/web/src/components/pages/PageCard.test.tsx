@@ -89,6 +89,11 @@ it("runs a page from when its card nears view until newer previews push it out",
   for (let index = 2; index < 24; index++) observers[index]!.report(true);
   observers[0]!.report(true);
   expect(live()).toEqual(titles.map(() => true));
+  // Once a card leaves, reclaim the excess even if no other card enters.
+  observers[1]!.report(false);
+  expect(live()).toEqual(titles.map((_, index) => index !== 1));
+  observers[2]!.report(false);
+  expect(live()[2]).toBe(true);
   act(() => root.unmount());
 });
 

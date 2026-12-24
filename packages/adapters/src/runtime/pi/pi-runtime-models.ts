@@ -199,6 +199,7 @@ export function modelsForRequest(
       headers: request.model.headers,
       allowPrivate: request.model.allowPrivateEndpoint,
       reasoning: request.model.reasoning,
+      thinkingLevels: request.model.thinkingLevels,
       acceptsImages: request.model.acceptsImages,
       maxTokens: request.model.maxTokens,
       contextWindow: request.model.contextWindow,
@@ -309,6 +310,10 @@ export function acceptedReasoningEfforts(
     .match(/\w+/g);
   const current = model.thinkingLevelMap ?? {};
   if (!listed) {
+    // An explicit rejection of the field itself leaves only a request without effort.
+    if (/\breasoning_effort`? is not supported with this model\b/i.test(errorMessage ?? "")) {
+      return { minimal: null, low: null, medium: null, high: null, xhigh: null, max: null };
+    }
     // Some gateways refuse an effort without naming the accepted ones ("Unsupported reasoning
     // effort"). The off value is the one a model most often lacks, so off then sends no effort.
     return typeof current.off === "string" && UNSUPPORTED_REASONING_EFFORT.test(errorMessage ?? "")

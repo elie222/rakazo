@@ -26,7 +26,7 @@ describe("composerSlashOptions", () => {
     expect(
       composerSlashOptions({ start: 0, end: 4, query: "konf" }, skills, () => "Konfiguration")
         .actions,
-    ).toHaveLength(4);
+    ).toHaveLength(5);
   });
 
   it("finds the side chat by /btw and leaves out hidden actions", () => {

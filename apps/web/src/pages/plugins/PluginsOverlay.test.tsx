@@ -8,12 +8,14 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PluginsOverlay } from "./PluginsOverlay";
 import { SourceFormView, useSourceForm } from "./source-form";
+import { usePluginConnections } from "./use-plugin-connections";
 
 const api = vi.hoisted(() => ({
   connections: {
     catalog: vi.fn(),
     list: vi.fn(),
     tools: vi.fn(),
+    rename: vi.fn(),
   },
   capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
   mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
@@ -471,4 +473,28 @@ it("leaves no empty action row above a form that has no header actions", async (
   const close = host.querySelector('button[aria-label="Close integrations"]')!;
   expect(close.parentElement!.querySelector(":scope > div:empty")).toBeNull();
   expect(host.querySelector('button[aria-label="Add custom"]')).toBeNull();
+});
+
+it("keeps edits made while an earlier account rename is saving", async () => {
+  const saved = deferred<{ id: string }>();
+  api.connections.rename.mockReturnValueOnce(saved.promise);
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  const row = { id: "row", displayName: "Original" } as Parameters<typeof state.renameAccount>[0];
+  await act(async () => state.setLabelDrafts({ row: "First" }));
+  await act(async () => state.renameAccount(row));
+  await act(async () => state.setLabelDrafts({ row: "Second" }));
+  await act(async () => saved.resolve({ id: row.id }));
+  await vi.waitFor(() => expect(state.pending).toBeNull());
+  expect(state.labelDrafts.row).toBe("Second");
 });

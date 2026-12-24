@@ -82,11 +82,24 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   in parallel and combines the available answers, so it can make two synthesis requests.
   Summaries of long chats stay in Rakazo: Hindsight learns from the conversation itself, not from
   summaries of it.
+- **Caura**: enter the server base URL (without `/api/v1`) and a tenant API key that can
+  act for multiple agents. Use a dedicated tenant. Each bot has a private Caura identity.
+  Shared bots also read from and write new facts to one identity for the Space. Caura
+  attributes shared writes to that identity. Chat history and summaries stay in Rakazo.
+  Remove saved facts in Caura. Disconnecting leaves them there.
 - **Mnemoverse**: its cloud service only; enter an API key. Rakazo saves explicit facts in a
   domain per bot. With the Shared scope a fact is saved to one domain for the Space instead, which
   bots recall together with their own; Isolated bots never see it. Bots can forget a memory by id,
   but only one in a domain they can recall from, not the rest of your Mnemoverse account. A fact over 10,000 characters is not saved.
   Summaries of long chats stay in Rakazo.
+
+For Caura and Honcho, **Send new durable notes for search** is off by default.
+When enabled, a bot with permission to save external memories also sends newly saved
+single-line notes to a separate search index for that bot, including notes it writes
+to shared memory. Private member chats, temporary notes and earlier notes are skipped.
+Search uses matches only to rank notes the bot can still read. A failed upload does
+not undo the local save or retry later. Editing or deleting a note in Rakazo leaves
+the old copy with the provider. Remove those copies directly with the provider.
 
 To change a connected provider's settings, choose **Edit**. You only need to enter the key again
 when you change where it connects or what it can read.

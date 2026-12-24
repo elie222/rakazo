@@ -156,6 +156,7 @@ export const spacesRpc = {
     create: oc.input(CreateGroupInput).output(GroupSchema),
     list: oc.output(z.array(GroupSchema)),
     listArchived: oc.output(z.array(GroupSchema)),
+    exists: oc.input(groupId).output(z.boolean()),
     get: oc.input(groupId).output(GroupDetailSchema),
     duplicate: oc.input(groupId).output(GroupSchema),
     update: oc.input(UpdateGroupInput).output(GroupSchema),

@@ -31,6 +31,18 @@ function isSignedThinking(part: { thinkingSignature?: string; redacted?: boolean
   );
 }
 
+export function withoutSignedThinking<T extends TranscriptContext["messages"][number]>(
+  message: T,
+): T {
+  if (message.role !== "assistant") return message;
+  const content = message.content.filter(
+    (part) => part.type !== "thinking" || !isSignedThinking(part),
+  );
+  return content.length === message.content.length
+    ? message
+    : { ...message, content, rakazoRemovedThinking: true };
+}
+
 /**
  * The messages with signed thinking blocks removed from assistant messages from `from` up to
  * `to`. Reasoning without a signature is not bound to the conversation and stays.
@@ -42,13 +54,10 @@ export function withoutThinkingFrom<T extends TranscriptContext["messages"][numb
 ): T[] {
   let changed = false;
   const result = messages.map((message, index) => {
-    if (index < from || index >= to || message.role !== "assistant") return message;
-    const content = message.content.filter(
-      (part) => part.type !== "thinking" || !isSignedThinking(part),
-    );
-    if (content.length === message.content.length) return message;
-    changed = true;
-    return { ...message, content };
+    if (index < from || index >= to) return message;
+    const next = withoutSignedThinking(message);
+    if (next !== message) changed = true;
+    return next;
   });
   return changed ? result : messages;
 }

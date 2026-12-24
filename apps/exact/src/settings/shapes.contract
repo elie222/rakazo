@@ -147,6 +147,8 @@ shape Preferences
   zones: LabeledChoice[]
   chatSaved: bool
   modelPicker: bool
+  shortRepliesOffered: bool
+  shortReplies: bool
   streamReplies: bool
   soundsOffered: bool
   sounds: bool

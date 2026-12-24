@@ -106,10 +106,10 @@ function registerPointAsk(deps: {
 
   function liveDeviceId(url: string | undefined) {
     if (!url || (platform !== "darwin" && platform !== "win32")) return;
-    if (desktop.currentSetup?.mode === "new")
-      return desktop.hostComputer?.isEnabled() && url === desktop.localStack.webUrl()
-        ? "this-computer"
-        : undefined;
+    if (desktop.currentSetup?.mode === "new") {
+      if (url !== desktop.localStack.webUrl()) return;
+      if (desktop.hostComputer?.isEnabled()) return "this-computer";
+    }
     const device = desktop.userDevices?.state(new URL(url).origin);
     return device?.allowed ? device.deviceId : undefined;
   }

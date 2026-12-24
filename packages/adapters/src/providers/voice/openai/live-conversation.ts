@@ -1,4 +1,6 @@
 import type { RealtimeVoiceSessionRequest } from "@rakazo/adapter-kit";
+import { LIVE_VOICE_LONGEST_PAUSE_MS } from "@rakazo/contracts/voice-live";
+import { pcmMs } from "../../../voice/pcm-duration.js";
 import { isLoud } from "../../../voice/pcm-loudness.js";
 import { hasWords, LiveTranscript } from "./live-transcript.js";
 
@@ -8,6 +10,27 @@ const HANGOVER_MS = 400;
 const LATE_WORDS_MS = 250;
 const MISSING_WORDS_MS = 1_000;
 const CLOSE_GRACE_MS = 3_000;
+/** Longer pieces are refused: by bytes on a ChatGPT sign-in, by tokens, never more, with a key. */
+const MAX_TEXT_BYTES = 500;
+
+/** Cuts text into pieces GPT Live accepts, between characters. */
+export function textPieces(text: string): string[] {
+  const pieces: string[] = [];
+  let piece = "";
+  let bytes = 0;
+  for (const character of text) {
+    const size = Buffer.byteLength(character);
+    if (bytes + size > MAX_TEXT_BYTES) {
+      pieces.push(piece);
+      piece = "";
+      bytes = 0;
+    }
+    piece += character;
+    bytes += size;
+  }
+  if (piece) pieces.push(piece);
+  return pieces;
+}
 
 /** Why the service ended a session nobody here closed. */
 function endReason(reason: string | undefined): string {
@@ -25,12 +48,16 @@ export class LiveConversation {
   private closing: Promise<void> | undefined;
   private endedBecause: string | undefined;
   private refused = false;
-  private lastLoudAt = Number.NEGATIVE_INFINITY;
+  /** Quiet since the last loud chunk, by its own length: a chunk that is late is no silence. */
+  private quietMs = Number.POSITIVE_INFINITY;
   private heldQuiet: Buffer | undefined;
+  /** Before the first words of a session, nobody here knows how long the caller heard nothing. */
+  private leftOutMs = Number.POSITIVE_INFINITY;
   /** Delegations waiting for the words that caused them to finish arriving. */
   private waiting: { callId: string; timer: ReturnType<typeof setTimeout> }[] = [];
   private lastWordAt = Number.NEGATIVE_INFINITY;
   private wordsSinceDelegation = false;
+  private callerSpoke = false;
   private confirmClosed!: () => void;
   private readonly sessionClosed = new Promise<void>((resolve) => {
     this.confirmClosed = resolve;
@@ -39,7 +66,15 @@ export class LiveConversation {
   constructor(
     private readonly onEvent: RealtimeVoiceSessionRequest["onEvent"],
     /** The service says when the caller's turn is over, with `partyTurnEnded`. */
-    options: { partyTurnsEnd?: boolean; onCaption?: RealtimeVoiceSessionRequest["onCaption"] } = {},
+    private readonly options: {
+      partyTurnsEnd?: boolean;
+      onCaption?: RealtimeVoiceSessionRequest["onCaption"];
+      /**
+       * The caller began to speak. Earlier chat waits for this: the model can speak at any
+       * moment, and would answer that chat if it had it while the line is still quiet.
+       */
+      onFirstWords?: () => void;
+    } = {},
   ) {
     this.transcript = new LiveTranscript(
       (speaker, text, relayed) =>
@@ -52,15 +87,22 @@ export class LiveConversation {
   /** The model's next chunk of PCM16; the silence between its sentences is left out. */
   play(pcm: Buffer): void {
     if (this.closing) return;
-    const now = Date.now();
     if (isLoud(pcm)) {
       // The chunk before the first loud one holds the soft start of the word.
-      if (this.heldQuiet) this.emitAudio(this.heldQuiet);
-      this.lastLoudAt = now;
+      if (this.heldQuiet) {
+        const pauseMs = Math.min(Math.round(this.leftOutMs), LIVE_VOICE_LONGEST_PAUSE_MS);
+        this.emitAudio(this.heldQuiet, pauseMs);
+      }
+      this.leftOutMs = 0;
+      this.quietMs = 0;
       this.transcript.agentAudible();
-    } else if (now - this.lastLoudAt > HANGOVER_MS) {
-      this.heldQuiet = pcm;
-      return;
+    } else {
+      this.quietMs += pcmMs(pcm);
+      if (this.quietMs > HANGOVER_MS) {
+        if (this.heldQuiet) this.leftOutMs += pcmMs(this.heldQuiet);
+        this.heldQuiet = pcm;
+        return;
+      }
     }
     this.heldQuiet = undefined;
     this.emitAudio(pcm);
@@ -71,6 +113,8 @@ export class LiveConversation {
     if (!text || this.closing) return;
     this.transcript.add("party", text, at);
     if (hasWords(text) && !this.transcript.endsInCue("party")) {
+      if (!this.callerSpoke) this.options.onFirstWords?.();
+      this.callerSpoke = true;
       this.onEvent({ type: "party_speaking" });
     }
     this.lastWordAt = Date.now();
@@ -133,8 +177,12 @@ export class LiveConversation {
     return this.closing;
   }
 
-  private emitAudio(pcm: Buffer): void {
-    this.onEvent({ type: "audio", payload: pcm.toString("base64") });
+  private emitAudio(pcm: Buffer, pauseMs?: number): void {
+    this.onEvent({
+      type: "audio",
+      payload: pcm.toString("base64"),
+      ...(pauseMs === undefined ? {} : { pauseMs }),
+    });
   }
 
   private readonly releaseDelegations = () => {

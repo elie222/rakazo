@@ -54,8 +54,6 @@ import {
   organizationOwnerHadTrial,
   organizationOwnerId,
   organizationSeatCount,
-  ownedBillingAccounts,
-  personalOrganizationIds,
   publishOrganizationChange,
   releaseByokTrialCheckout,
   releaseByokTrialCheckouts,
@@ -84,12 +82,14 @@ import {
 import type { UnderLease } from "./checkout-lease.js";
 import { withCheckoutLease } from "./checkout-lease.js";
 import { createComputerSizes, readComputerUsage } from "./computer-usage.js";
+import { assertCreditAmountOffered, creditAmountsFor } from "./credit-amounts.js";
+import { reportCreditsConnected } from "./credits-connected.js";
 import { changeMonthlyCreditAmount } from "./monthly-credits.js";
 import { createPartnerSales } from "./partner-sales.js";
 import { schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
 import { createSeatReconciliation } from "./seat-count.js";
-import { createStoreBilling, storeCheckoutOpen } from "./store-billing.js";
+import { createStoreBilling, departingAccounts, storeCheckoutOpen } from "./store-billing.js";
 import { trialOutcome } from "./trial-outcome.js";
 
 export { TRIAL_DAYS };
@@ -104,7 +104,7 @@ export type { BillingService } from "./billing-service.js";
 export function createBillingService(deps: {
   prisma: PrismaClient;
   provider: BillingProvider;
-  store?: StoreBillingProvider;
+  stores?: StoreBillingProvider[];
   seatBackups?: boolean;
   /** Prices computer time for the monthly allowance; without it none is shown. */
   sandbox?: SandboxProvider;
@@ -122,9 +122,10 @@ export function createBillingService(deps: {
   const { prisma, provider } = deps;
   const appUrl = `${deps.webOrigin}/app`;
   const returnUrl = `${deps.webOrigin}${BILLING_RETURN_PATH}`;
-  const nativeReturnUrl = (client: BillingClient) => {
+  const nativeReturnUrl = (client: BillingClient, checkout?: "success" | "cancel") => {
     // Electron opens the system browser. It may be signed out or signed in as someone else.
-    if (client === "desktop") return `${deps.webOrigin}/integrations/callback`;
+    if (client === "desktop")
+      return `${deps.webOrigin}/integrations/callback${checkout ? `?checkout=${checkout}` : ""}`;
     return client ? `${returnUrl}?client=${client}` : null;
   };
   const modelCredits = provider.describe().capabilities.modelCredits === true;
@@ -245,7 +246,7 @@ export function createBillingService(deps: {
         if (first.count > 0)
           await bestEffort(
             "credits connect analytics",
-            reportCreditsConnected(account.organizationId),
+            reportCreditsConnected(prisma, deps.analytics, account.organizationId),
           );
       }
     }
@@ -379,31 +380,6 @@ export function createBillingService(deps: {
     analytics.setPersonProperties(owner, { billingCustomerId: previous.customerId });
   }
 
-  /**
-   * The outcome of choosing credits with none on the account: the purchase that funds it.
-   * Only an owner whose latest try at connecting a first model was that choice is counted,
-   * once. It lands from the payment provider, so no app is named.
-   */
-  async function reportCreditsConnected(organizationId: string) {
-    const { analytics } = deps;
-    if (!analytics) return;
-    const waiting = await prisma.user.findFirst({
-      where: {
-        pendingCreditsConnect: { not: null },
-        members: { some: { organizationId, role: { contains: "owner" } } },
-      },
-      select: { id: true, pendingCreditsConnect: true },
-    });
-    const attempt = waiting?.pendingCreditsConnect;
-    if (!waiting || !attempt) return;
-    const taken = await prisma.user.updateMany({
-      where: { id: waiting.id, pendingCreditsConnect: attempt },
-      data: { pendingCreditsConnect: null },
-    });
-    if (taken.count === 1)
-      analytics.capture(waiting.id, { name: "model_connected", method: "credits", attempt });
-  }
-
   function ownerUserId(organizationId: string) {
     return organizationOwnerId(prisma, organizationId);
   }
@@ -420,7 +396,11 @@ export function createBillingService(deps: {
           "The billing account changed. Preview the cancellation again.",
         );
       if (!account) return;
-      if (account.storePurchaseToken) await storeProvider().cancel(account.storePurchaseToken);
+      if (account.storePurchaseToken) {
+        const token = account.storePurchaseToken;
+        // Only the subscriber can cancel with some stores; the deletion dialogs say so.
+        await storeFor(token).cancel?.(token);
+      }
       await provider.cancelCustomerSubscriptions(account.customerId);
       // A checkout may have completed before expiration. Sync the resulting subscription before
       // releasing the hold, so another organization cannot offer that owner a second trial.
@@ -540,8 +520,8 @@ export function createBillingService(deps: {
             interval,
             tier,
             ...(hold ? { trialDays: days } : {}),
-            successUrl: nativeReturnUrl(client) ?? returnUrl,
-            cancelUrl: nativeReturnUrl(client) ?? appUrl,
+            successUrl: nativeReturnUrl(client, "success") ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client, "cancel") ?? appUrl,
           });
         } catch (error) {
           // No session came out of this attempt, so its hold goes back; a newer payable
@@ -570,7 +550,7 @@ export function createBillingService(deps: {
     }
   }
 
-  const { storeProvider, ...storeBilling } = createStoreBilling({
+  const { stores, storeFor, storeCancelRequired, ...storeBilling } = createStoreBilling({
     ...deps,
     managedOrganization,
     organizationBeingDeleted,
@@ -629,6 +609,7 @@ export function createBillingService(deps: {
       if (!modelCredits || !provider.createCreditCheckout) throw new ORPCError("NOT_FOUND");
       if (deps.managedModelsAvailable === false) throw new ORPCError("PRECONDITION_FAILED");
       const { organizationId } = await managedOrganization(actor);
+      await assertCreditAmountOffered(prisma, organizationId, input.amountCents);
       const account = await billingAccountFor(actor, organizationId);
       await creditAccount(prisma, organizationId);
       try {
@@ -636,8 +617,8 @@ export function createBillingService(deps: {
           provider.createCreditCheckout!({
             customerId,
             ...input,
-            successUrl: nativeReturnUrl(client) ?? returnUrl,
-            cancelUrl: nativeReturnUrl(client) ?? `${appUrl}?billing=canceled`,
+            successUrl: nativeReturnUrl(client, "success") ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client, "cancel") ?? `${appUrl}?billing=canceled`,
           }),
         );
         await prisma.modelCreditAccount.update({
@@ -716,7 +697,7 @@ export function createBillingService(deps: {
         const sized = supportsComputerSizing();
         const media = deps.mediaGeneration;
         const fits = media && mediaWithinAllowance(media);
-        const [credits, account, computerAllowance, mediaLeft, days, hadTrial, usage] =
+        const [credits, account, computerAllowance, mediaLeft, days, hadTrial, usage, amounts] =
           await Promise.all([
             unexpiredCreditAccount(prisma, organizationId),
             billingAccountForOrganization(prisma, organizationId),
@@ -731,10 +712,17 @@ export function createBillingService(deps: {
             trialDays(organizationId),
             organizationOwnerHadTrial(prisma, organizationId, "byok"),
             monthlyCreditUsage(prisma, organizationId),
+            creditAmountsFor(prisma, organizationId),
           ]);
         const now = new Date();
         const subscriptionStatus = account?.status ?? null;
         const canChange = isOwner && !account?.storePurchaseToken;
+        const buyableStores =
+          canChange &&
+          !hasBillingAccess(subscriptionStatus) &&
+          !needsBillingPortal(subscriptionStatus)
+            ? stores.map((store) => store.describe().capabilities.store)
+            : [];
         const free = activeFreeByokTier(credits, subscriptionStatus, now);
         const freeAccessUntil = byokFreeUntil(credits, now);
         const freeUntil =
@@ -753,13 +741,12 @@ export function createBillingService(deps: {
         const offers = byokTierOffers(Boolean(sized), hourMicros);
         return {
           access,
-          ...(account?.storePurchaseToken && { storeManaged: true as const }),
-          ...(deps.store &&
-            canChange &&
-            !hasBillingAccess(subscriptionStatus) &&
-            !needsBillingPortal(subscriptionStatus) && {
-              storeBilling: deps.store.describe().capabilities.store,
-            }),
+          ...(account?.storePurchaseToken && {
+            storeManaged: true as const,
+            ...(storeCancelRequired(account) && { storeCancelRequired: true as const }),
+          }),
+          ...(buyableStores.includes("google-play") && { storeBilling: "google-play" as const }),
+          ...(buyableStores.includes("app-store") && { appStoreBilling: true as const }),
           ...(freePeriodEnded && { freePeriodEnded: true as const }),
           funding:
             credits.mode === "byok"
@@ -783,6 +770,7 @@ export function createBillingService(deps: {
           ...(canChange &&
             provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
+          creditAmounts: amounts,
           byokPriceCents:
             BYOK_TIERS.standard.monthlyPriceCents &&
             (free
@@ -894,8 +882,8 @@ export function createBillingService(deps: {
             customerId,
             seats,
             ...trial,
-            successUrl: nativeReturnUrl(client) ?? returnUrl,
-            cancelUrl: nativeReturnUrl(client) ?? appUrl,
+            successUrl: nativeReturnUrl(client, "success") ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client, "cancel") ?? appUrl,
           }),
         );
       } catch (error) {
@@ -909,7 +897,8 @@ export function createBillingService(deps: {
       const { organizationId } = await managedOrganization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
       if (!account) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
-      if (account.storePurchaseToken) return { url: storeProvider().manageUrl() };
+      if (account.storePurchaseToken)
+        return { url: storeFor(account.storePurchaseToken).manageUrl() };
       return withLiveCustomer(actor, account, (customerId) =>
         provider.createPortal({
           customerId,
@@ -985,9 +974,8 @@ export function createBillingService(deps: {
     },
 
     async cancelForDeletedUser(userId) {
-      const departing = new Set(await personalOrganizationIds(prisma, userId));
-      for (const account of await ownedBillingAccounts(prisma, userId))
-        if (departing.has(account.organizationId)) await cancel(account.organizationId);
+      for (const account of await departingAccounts(prisma, userId))
+        await cancel(account.organizationId);
     },
 
     async cancelOrganizationSubscriptions(organizationId, expectedCustomerId) {

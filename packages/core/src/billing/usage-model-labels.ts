@@ -1,10 +1,17 @@
 import type {
   ModelCatalogEntry,
+  ModelCredential,
   RpcOutput,
   UsageBreakdown,
   UsageBreakdownBot,
   UsageFigure,
 } from "@rakazo/contracts";
+import {
+  compatibleModelLabel,
+  distinctModelLabels,
+  visibleModelLabel,
+} from "@rakazo/contracts/model-backups";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts/model-connections";
 import { canonicalPiProviderId } from "@rakazo/contracts/model-provider";
 
 type ModelIdentity = UsageBreakdown["modelOptions"][number];
@@ -12,6 +19,31 @@ type CatalogName = Pick<ModelCatalogEntry, "provider" | "id" | "label" | "provid
 
 export const usageModelKey = ({ provider, model }: ModelIdentity) =>
   JSON.stringify([provider, model]);
+
+/** Usage aggregates by provider and ID, so a name must agree across serving connections. */
+export function customUsageNames(credentials: readonly ModelCredential[] = []) {
+  const names = new Map<string, string>();
+  for (const credential of credentials) {
+    if (credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) continue;
+    const originals = { ...credential.modelLabels, ...credential.originalModelNames };
+    for (const model of [credential.modelId, ...(credential.enabledModelIds ?? [])]) {
+      if (!model || model === credential.displayOnlyModelId) continue;
+      const name = compatibleModelLabel(originals, model);
+      names.set(model, names.has(model) && names.get(model) !== name ? model : name);
+    }
+  }
+  const ids = [...names.keys()];
+  const labels = distinctModelLabels(
+    ids,
+    Object.fromEntries([...names].filter(([id, name]) => name !== id)),
+  );
+  return new Map(
+    ids.map((model) => [
+      usageModelKey({ provider: OPENAI_COMPATIBLE_PROVIDER_ID, model }),
+      compatibleModelLabel(labels, model),
+    ]),
+  );
+}
 
 export function usageModelCatalog(
   chat: readonly CatalogName[] | undefined,
@@ -88,6 +120,8 @@ export function usageModelLabels(
   models: ModelIdentity[],
   catalog: readonly CatalogName[],
   fallbackLabel: string,
+  customNames: ReadonlyMap<string, string> | undefined,
+  allModelsLabel: string,
 ) {
   const catalogModels = new Map<string, CatalogName>();
   const providerNames = new Map<string, string>();
@@ -101,9 +135,10 @@ export function usageModelLabels(
   }
   const labelsFor = ({ provider, model }: ModelIdentity) => {
     const canonical = canonicalPiProviderId(provider);
-    const entry = catalogModels.get(usageModelKey({ provider: canonical, model }));
+    const key = usageModelKey({ provider: canonical, model });
+    const entry = catalogModels.get(key);
     return {
-      modelLabel: entry?.label ?? fallbackLabel,
+      modelLabel: customNames?.get(key) ?? entry?.label ?? fallbackLabel,
       providerLabel: entry?.providerName ?? providerNames.get(canonical),
     };
   };
@@ -123,7 +158,10 @@ export function usageModelLabels(
       providerLabel: sharedName ? undefined : model.providerLabel,
     };
   });
-  const needsReferences = new Set(candidates.map((model) => model.label)).size < candidates.length;
+  // Reserve the reset option alongside model names as displayed in the filter.
+  const titles = new Set(candidates.map((model) => visibleModelLabel(model.label)));
+  const needsReferences =
+    titles.size < candidates.length || titles.has(visibleModelLabel(allModelsLabel));
   const references = new Map(
     candidates
       .map((model) => model.key)

@@ -10,6 +10,7 @@ import {
   TOOL_RESULT_UNAVAILABLE,
 } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
+import type { ChecklistState } from "../../runtime/pi/tools/checklist.js";
 import { withoutThinkingFrom } from "../../runtime/thinking-signatures.js";
 import { isAnsweredOnResumeCall } from "./answered-on-resume.js";
 
@@ -45,6 +46,7 @@ const replyMetadata = new Set([
 
 /** Internal, versioned transcript; never a client event payload. */
 export interface TurnCheckpoint {
+  cacheProof?: { count: number; digest: string; startedAt: number };
   version: 1;
   /** Credential-free role state; absent on legacy checkpoints. */
   computerMode?: ComputerModeCheckpoint;
@@ -56,6 +58,8 @@ export interface TurnCheckpoint {
   pendingToolCallId: string;
   messages: Message[];
   historyMessageIds?: string[];
+  /** The source first, then only messages represented by this turn, excluding prior history. */
+  turnMessageIds?: string[];
   /** Connector tool IDs shown by find_tool and the connector that owns each one. */
   foundConnectorTools?: [id: string, connectorId: string][];
   /** The instructions the saved system prompt was built from; own writes resume guarding on it. */
@@ -66,7 +70,9 @@ export interface TurnCheckpoint {
   toolCallCount?: number;
   /** The reply so far, saved only when the turn was handed back between steps. */
   reply?: unknown;
+  pendingWorkspaceSave?: string;
   quotaContinuation?: { text: string };
+  checklist?: ChecklistState;
   routineItemsEnabled?: true;
   routineItemNotes?: unknown;
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */
@@ -109,7 +115,13 @@ export function serializeTurnCheckpoint(
         }),
       );
     }
-    if (key === "arguments" || key === "details" || key === "reply" || key === "routineItemNotes")
+    if (
+      key === "arguments" ||
+      key === "details" ||
+      key === "reply" ||
+      key === "routineItemNotes" ||
+      key === "checklist"
+    )
       return value === undefined ? value : redactConnectorPayload(value, coordinates);
     if (typeof value === "string" && (key === "text" || key === "thinking" || key === "content"))
       return redactSecrets(value, coordinates);

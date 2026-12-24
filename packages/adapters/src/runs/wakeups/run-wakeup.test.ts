@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import { RunExecutionHost } from "../lifecycle/run-execution.js";
 import {
+  CHECKPOINT_DRAIN_MS,
   drainRuns,
   RUN_DRAIN_MS,
   RunJobPublisher,
@@ -406,8 +407,9 @@ describe("durable direct run wakeups", () => {
   it("leaves schedules and maintenance with the background scheduler", async () => {
     const f = fixture();
     const job = { name: "routine.retry", payload: { runId: "routine" } } as const;
-    await f.publisher.enqueue(job);
-    expect(f.background.enqueue).toHaveBeenCalledExactlyOnceWith(job);
+    const onScheduled = vi.fn();
+    await f.publisher.enqueue(job, onScheduled);
+    expect(f.background.enqueue).toHaveBeenCalledExactlyOnceWith(job, onScheduled);
     expect(f.updateMany).not.toHaveBeenCalled();
   });
 
@@ -774,7 +776,7 @@ describe("a stopping process's runs", () => {
       const worker = compose.slice(compose.indexOf("\n  worker:\n") + 1);
       const block = worker.slice(0, worker.search(/\n {2}[a-z]/));
       const minutes = Number(/\n {4}stop_grace_period: (\d+)m\n/.exec(block)?.[1]);
-      expect(minutes * 60_000).toBeGreaterThanOrEqual(RUN_DRAIN_MS * 2);
+      expect(minutes * 60_000).toBeGreaterThan(CHECKPOINT_DRAIN_MS);
     },
   );
 });

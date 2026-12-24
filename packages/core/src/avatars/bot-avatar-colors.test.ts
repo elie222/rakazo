@@ -7,6 +7,7 @@ import {
   botNameColor,
   chatUserBubbleColors,
   contrastRatio,
+  personColors,
 } from "./bot-avatar-colors.js";
 
 describe("botEyeTone", () => {
@@ -70,6 +71,19 @@ it("cuts bot eyes in the page color unless the body is nearly white", () => {
   expect(botEyeInk("#FF5EB1", dark)).toBe("#121212");
   expect(botEyeInk("#FF5EB1", light)).toBe("#FFFFFF");
   expect(botEyeInk("#FFFFFF", light)).toBe("#1C1C1C");
+});
+
+it("gives each person a readable bubble apart from a bot's in every theme", () => {
+  for (const surface of [lightTokens, darkTokens, webLightTokens, webDarkTokens]) {
+    for (let person = 0; person < 40; person += 1) {
+      const colors = personColors(`person-${person}`, surface);
+      expect(colors.bubble).not.toBe(surface.muted);
+      expect(contrastRatio(surface.foreground, colors.bubble)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.name, colors.bubble)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.name, surface.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.avatarText, colors.avatar)).toBeGreaterThanOrEqual(3);
+    }
+  }
 });
 
 it("keeps peer names readable for every palette color on light and dark bubbles", () => {

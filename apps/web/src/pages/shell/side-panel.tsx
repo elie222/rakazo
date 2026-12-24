@@ -40,6 +40,7 @@ const BotSettings = lazyComponent(() =>
 export const ShellSidePanel = memo(function ShellSidePanel({
   rpc,
   sideChat,
+  helperPanel,
   panel,
   setPanel,
   active,
@@ -64,6 +65,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   onOverlays,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
+  helperPanel?: ReactNode;
   sideChat?: SideChatProps;
   panel: Panel;
   setPanel: (panel: Panel) => void;
@@ -90,7 +92,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   onOverlays: (overlays: boolean) => void;
 }) {
   const { t } = useLingui();
-  const open = Boolean(panel && (active || activeGroup));
+  const open = Boolean(panel && (active || activeGroup) && (panel !== "helper" || helperPanel));
   const botView = panel === "routines" || panel === "pages" || panel === "settings" ? panel : null;
 
   async function createGroup(input: { name: string; botIds: string[] }) {
@@ -117,6 +119,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
           panel !== "routine" &&
           panel !== "create-group" &&
           panel !== "group-settings" &&
+          panel !== "helper" &&
           panel !== "side-chat" ? (
             <PanelHeader>
               {!active && panel !== "settings" ? (
@@ -172,6 +175,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                 </PanelHeader>
               }
             >
+              {panel === "helper" ? helperPanel : null}
               {panel === "create-group" ? (
                 <CreateGroupForm
                   bots={bots}
@@ -237,6 +241,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                     );
                     // Persistence succeeded; a failed navigation refresh must not undo the tool edit.
                     await refreshBots().catch(() => undefined);
+                    return updated;
                   }}
                   onExport={async () => {
                     const manifest = await rpc.export.bot({ botId: active.id });

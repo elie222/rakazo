@@ -2,8 +2,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { JobPublisher, JobQueueOrder, JobWorkerHost } from "@rakazo/adapter-kit";
 import { liveModelCatalogEnabled, unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
-import { stopOnShutdownSignals } from "@rakazo/core/node/shutdown-signals";
-import { startWorkerHealth } from "./health.js";
+import {
+  STOP_WITH_COMPUTERS_SIGNAL,
+  stopOnShutdownSignals,
+} from "@rakazo/core/node/shutdown-signals";
+import { startWorkerHealth, watchWorkerMemory } from "./health.js";
 
 loadRootEnv();
 await unwrapEnvFromKeyManager();
@@ -34,7 +37,7 @@ import {
   createRunRuntime,
   createRunSandbox,
   createTicketChangeNotifier,
-  drainRuns,
+  drainRunAttempts,
   emailProviderConfigFromEnv,
   GraphileJobPublisher,
   homeCacheSweeper,
@@ -46,7 +49,6 @@ import {
   PiAgentRuntime,
   PostgresRealtimeFanout,
   RemoteDiskAgentHomeStore,
-  RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
   RunWorkerHost,
@@ -58,6 +60,7 @@ import {
   sandboxProviderOptionsFromEnv,
   shutdownPiTelemetry,
   startServerFoundation,
+  stopRunningComputers,
   UserDevices,
   userDeviceForwardSecret,
   withHostComputerScreen,
@@ -104,6 +107,7 @@ async function main() {
   // A larger max competes for Postgres max_connections (53300).
   const created = createDb(databaseUrl, {
     poolMax,
+    idleTimeoutMillis: parsePositiveInteger(process.env.DB_POOL_IDLE_MS, 0),
     applicationName: "rakazo-worker",
     keyProvider: contentKeyProviderFromEnv(),
   });
@@ -141,11 +145,10 @@ async function main() {
   // A stop lets the runs this worker is executing end their turn before they are handed back.
   // Only where the deployment says a stopping worker is left alone that long: one killed
   // within seconds would leave a run mid-turn waiting for its lease to expire.
-  const runDrain = drainRuns(
-    shutdown.signal,
-    process.env.RUN_DRAIN_ENABLED === "true" ? RUN_DRAIN_MS : 0,
-  );
+  const draining = process.env.RUN_DRAIN_ENABLED === "true";
+  const runDrain = drainRunAttempts(shutdown.signal, draining);
   const runs = new RunStarter(realtime, { signal: shutdown.signal });
+  const stopMemoryWatch = watchWorkerMemory(() => runs.activeRuns, shutdown.signal);
   const jobs: JobPublisher & JobQueueOrder =
     inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), runs);
   foundation.useJobs(jobs);
@@ -266,8 +269,7 @@ async function main() {
     ),
     paymentWallet,
     realtime,
-    stoppingSignal: shutdown.signal,
-    shutdownSignal: runDrain.signal,
+    ...runDrain.signals,
   });
 
   const jobHost: JobWorkerHost =
@@ -309,15 +311,22 @@ async function main() {
   let stopHealth: (() => Promise<void>) | undefined;
   let stopping = false;
   let stopped: Promise<void> | undefined;
+  let stopComputers = false;
   const stop = () =>
     (stopped ??= (async () => {
       stopping = true;
       shutdown.abort();
-      stopStallWatch();
       try {
         await stopHealth?.();
-        await reconciler.stop();
-        await jobHost.stop();
+        const drained = reconciler.stop().then(() => jobHost.stop());
+        if (stopComputers) {
+          // A stuck or failed job must not cost the computers their save.
+          await Promise.race([bestEffort("drain jobs", drained), abortableDelay(60_000)]);
+          await bestEffort(
+            "stop running computers",
+            stopRunningComputers({ prisma, sandbox, home, jobs, events }),
+          );
+        } else await drained;
         await email?.drain?.();
         await accountEmail?.drain?.();
         await closeServerFoundation(foundation, { jobs, connectors });
@@ -326,6 +335,8 @@ async function main() {
         // wait is bounded; the process exits right after.
         await Promise.race([bestEffort("close database pool", pool.end()), abortableDelay(10_000)]);
       } finally {
+        stopStallWatch();
+        stopMemoryWatch();
         await analytics?.flush();
         await shutdownPiTelemetry();
         await logger.flush({ timeoutMs: 2_000 });
@@ -337,7 +348,7 @@ async function main() {
   };
   // Exit rather than wait on a hung job that was handed back, which another worker now retries.
   // process.exitCode keeps a crash that arrives while draining from exiting as a clean stop.
-  stopOnShutdownSignals(() =>
+  const stopForShutdown = () =>
     stop().then(
       () => process.exit(),
       async (error) => {
@@ -345,8 +356,15 @@ async function main() {
         await logger.flush({ timeoutMs: 2_000 });
         process.exit(1);
       },
-    ),
-  );
+    );
+  stopOnShutdownSignals(stopForShutdown);
+  // The desktop stack quits the worker with this signal so it also saves and stops its computers.
+  process.on(STOP_WITH_COMPUTERS_SIGNAL, () => {
+    stopComputers = true;
+    // Bot turns hand themselves back now and resume on the next launch.
+    runDrain.end();
+    void stopForShutdown();
+  });
   // graphile-worker fires completeJob()/failJobs() without awaiting them. When the
   // database is unavailable (53300, a saturated pool's checkout timeout, read-only
   // during a failover) that rejection is unhandled. Exiting on 53300 is a crash loop:

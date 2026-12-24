@@ -4,10 +4,15 @@ import { constants } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
-import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
+import type {
+  PortableFile,
+  StreamedPortableFile,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { fileHandlePath } from "./file-handle-path.js";
 import { isContained } from "./home.js";
+import { PackedFiles } from "./packed-files.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
@@ -35,7 +40,39 @@ const MAGIC = Buffer.from("RKZH\x01", "latin1");
 const END = 0;
 const DIRECTORY = 1;
 const FILE = 2;
-const READ_CHUNK = 1024 * 1024;
+export const READ_CHUNK = 1024 * 1024;
+/** The most file bytes one incremental backup part holds. */
+export const MAX_PART_BYTES = 8 * 1024 ** 2;
+/** Files this large get parts of their own, so a computer can tell from a file alone if it changed. */
+export const OWN_PARTS_FILE_BYTES = 2 * 1024 ** 2;
+/** Placed before and after a file with its own parts. It has no bytes, so the archive is the same. */
+export const PART_BOUNDARY = Buffer.alloc(0);
+
+/** A stretch of a file that an earlier incremental save already stored as one part. */
+export class StoredPart {
+  constructor(
+    readonly hash: string,
+    readonly length: number,
+  ) {}
+}
+
+export type ArchiveChunk = Buffer | StoredPart;
+
+/** A large file, with stored parts named instead of sent. Read as a file, it downloads them. */
+export class PartedBody implements AsyncIterable<Uint8Array> {
+  constructor(
+    readonly chunks: AsyncIterable<ArchiveChunk>,
+    private readonly read: (part: StoredPart) => Promise<Uint8Array[]>,
+  ) {}
+
+  async *[Symbol.asyncIterator]() {
+    for await (const chunk of this.chunks) {
+      if (chunk instanceof StoredPart) yield* await this.read(chunk);
+      else yield chunk;
+    }
+  }
+}
+
 const MAX_PATH_BYTES = 4096;
 const MAX_SEGMENT_BYTES = 255;
 
@@ -69,7 +106,7 @@ export async function* packHome(
   limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
   /** What a save may hold; the read bounds above never raise it. */
   saveLimits: WorkspaceExportLimits = WORKSPACE_SAVE_LIMITS,
-  onEntry?: (relative: string) => void,
+  onEntry?: (relative: string, fileBytes?: number) => void,
   reuse?: ReadonlySet<string>,
 ): AsyncGenerator<Buffer> {
   limits = {
@@ -93,10 +130,115 @@ export async function* packHome(
     );
     yield Buffer.from([END]);
   }
+  yield* batchEntries(entries());
+}
+
+export async function* packWorkspace(
+  files: AsyncIterable<PortableFile | StreamedPortableFile>,
+  limits: HomeArchiveLimits,
+  save: WorkspaceExportLimits,
+  onEntry: (name: string, size?: number) => void,
+) {
+  const seen = new Map<string, number>();
+  const counts = { bytes: 0, entries: 0 };
+  const bounds = { ...limits, maxBytes: Math.min(limits.maxBytes, save.maxBytes) };
+  async function* entries() {
+    yield MAGIC;
+    let total = 0;
+    for await (const file of files) {
+      if (file instanceof PackedFiles) {
+        // Their headers are in the stored bytes, so a restore depends on these checks.
+        const add = (kind: number, name: string, size?: number) => {
+          const slash = name.lastIndexOf("/");
+          if (!isArchivePath(name) || seen.has(name))
+            throw new HomeArchiveError("Invalid workspace entry");
+          if (slash >= 0 && seen.get(name.slice(0, slash)) !== DIRECTORY)
+            throw new HomeArchiveError("Conflicting workspace entries");
+          countEntry(counts, size ?? 0, bounds);
+          seen.set(name, kind);
+          onEntry(name, size);
+        };
+        for (const directory of file.directories) {
+          add(DIRECTORY, directory);
+          yield entryHeader(DIRECTORY, directory);
+        }
+        for (const { path, size } of file.files) {
+          if (++total > save.maxFiles) throw new WorkspaceTooLargeError("files");
+          add(FILE, path, size);
+        }
+        if (file.chunk) {
+          yield PART_BOUNDARY;
+          yield file.chunk;
+          yield PART_BOUNDARY;
+        }
+        continue;
+      }
+      const name = file.path;
+      if (!isArchivePath(name) || seen.has(name))
+        throw new HomeArchiveError("Invalid workspace entry");
+      if (++total > save.maxFiles) throw new WorkspaceTooLargeError("files");
+      for (let i = name.indexOf("/"); i >= 0; i = name.indexOf("/", i + 1)) {
+        const dir = name.slice(0, i);
+        if (seen.get(dir) === DIRECTORY) continue;
+        if (seen.has(dir)) throw new HomeArchiveError("Conflicting workspace entries");
+        countEntry(counts, 0, bounds);
+        seen.set(dir, DIRECTORY);
+        onEntry(dir);
+        yield entryHeader(DIRECTORY, dir);
+      }
+      const size = "body" in file ? file.size : file.content.byteLength;
+      if (size === undefined || !Number.isSafeInteger(size) || size < 0)
+        throw new HomeArchiveError("Invalid workspace file size");
+      countEntry(counts, size, bounds);
+      seen.set(name, FILE);
+      onEntry(name, size);
+      yield entryHeader(FILE, name);
+      yield fileMeta(file.executable ? 0o700 : 0o600, size);
+      const ownParts = size >= OWN_PARTS_FILE_BYTES;
+      if (ownParts) yield PART_BOUNDARY;
+      if ("body" in file && file.body instanceof PartedBody) {
+        yield* file.body.chunks;
+      } else if ("body" in file) {
+        const reader = new ByteReader(file.body);
+        try {
+          for (let left = size; left > 0; left -= READ_CHUNK)
+            yield await reader.read(Math.min(left, READ_CHUNK));
+          if (!(await reader.atEnd()))
+            throw new HomeArchiveError("Workspace file exceeds declared length");
+        } finally {
+          await reader.close();
+        }
+      } else {
+        for (let i = 0; i < size; i += READ_CHUNK)
+          yield Buffer.from(file.content.subarray(i, i + READ_CHUNK));
+      }
+      if (ownParts) yield PART_BOUNDARY;
+    }
+    yield Buffer.from([END]);
+  }
+  yield* batchEntries(entries());
+}
+
+function fileMeta(mode: number, size: number) {
+  const meta = Buffer.alloc(10);
+  meta.writeUInt16BE(mode & 0o777, 0);
+  meta.writeBigUInt64BE(BigInt(size), 2);
+  return meta;
+}
+
+async function* batchEntries<T extends ArchiveChunk>(parts: AsyncIterable<T | Buffer>) {
   // Entry headers are tiny; batching keeps a home of many small files to few, large writes.
   let held: Buffer[] = [];
   let length = 0;
-  for await (const part of entries()) {
+  for await (const part of parts) {
+    // Keep a full file block independent of preceding headers and small edits.
+    if (part instanceof StoredPart || part === PART_BOUNDARY || part.length === READ_CHUNK) {
+      if (length) yield Buffer.concat(held);
+      held = [];
+      length = 0;
+      yield part;
+      continue;
+    }
     held.push(part);
     length += part.length;
     if (length >= READ_CHUNK) {
@@ -116,7 +258,7 @@ async function* packDirectory(
   counts: { bytes: number; entries: number; files: number },
   limits: HomeArchiveLimits,
   maxFiles: number,
-  onEntry?: (relative: string) => void,
+  onEntry?: (relative: string, fileBytes?: number) => void,
   reuse?: ReadonlySet<string>,
 ): AsyncGenerator<Buffer> {
   const entries = await readdir(directory).catch(skipVanished([] as string[]));
@@ -150,11 +292,9 @@ async function* packDirectory(
       try {
         const opened = await handle.stat();
         countEntry(counts, opened.size, limits);
-        onEntry?.(relative);
+        onEntry?.(relative, opened.size);
         const header = entryHeader(FILE, relative);
-        const meta = Buffer.alloc(10);
-        meta.writeUInt16BE(opened.mode & 0o777, 0);
-        meta.writeBigUInt64BE(BigInt(opened.size), 2);
+        const meta = fileMeta(opened.mode, opened.size);
         // Restore-only wire extension. Stored archives never contain references.
         if (reuse?.size && opened.size) {
           const hash = createHash("sha256").update(relative).update("\0");
@@ -188,7 +328,7 @@ function skipVanished<T>(fallback: T) {
 }
 
 /** Opens a regular file and checks the opened object, not the name, is inside the home. */
-async function openContained(root: string, file: string): Promise<FileHandle | undefined> {
+export async function openContained(root: string, file: string): Promise<FileHandle | undefined> {
   const handle = await open(
     file,
     constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
@@ -448,14 +588,15 @@ export class ByteReader {
   }
 }
 
-export async function* hashHomeArchive<T extends Uint8Array>(
+/** Stored parts are left out, so the digest of an archive that has any describes nothing. */
+export async function* hashHomeArchive<T extends Uint8Array | StoredPart>(
   source: AsyncIterable<T>,
   hash: Hash,
   signal?: AbortSignal,
 ): AsyncGenerator<T> {
   for await (const chunk of source) {
     signal?.throwIfAborted();
-    hash.update(chunk);
+    if (!(chunk instanceof StoredPart)) hash.update(chunk);
     yield chunk;
   }
 }

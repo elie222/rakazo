@@ -17,7 +17,7 @@ import {
   webhookDeliveryResponse,
   webhookRoutineEvent,
 } from "./webhook-inbound.js";
-import { hasValidWebhookSignature } from "./webhook-signature.js";
+import { hasValidWebhookSignature, hasWebhookSignature } from "./webhook-signature.js";
 
 export {
   formatUntrustedDeliveryPayload,
@@ -42,6 +42,23 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
   app.post("/api/v1/bots/:botId/webhook", async (c) => {
     const unauthorized = () => c.json({ error: "Unauthorized" }, 401);
 
+    // A sender that cannot set a header signs the delivery with the key instead of sending it.
+    const signed =
+      c.req.header("webhook-signature") !== undefined
+        ? {
+            id: c.req.header("webhook-id"),
+            timestamp: c.req.header("webhook-timestamp"),
+            signature: c.req.header("webhook-signature"),
+          }
+        : {
+            id: c.req.header("svix-id"),
+            timestamp: c.req.header("svix-timestamp"),
+            signature: c.req.header("svix-signature"),
+          };
+    const authorization = c.req.header("authorization");
+    if (!/^Bearer .+/i.test(authorization ?? "") && !hasWebhookSignature(signed))
+      return unauthorized();
+
     // Reject oversized bodies before target lookup so size limits do not reveal active bots.
     const bytes = await readBoundedBytes(c.req.raw, WEBHOOK_MAX_BODY_BYTES, undefined, {
       preallocateFromContentLength: false,
@@ -62,20 +79,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
 
     // Same 401 for missing bot, missing secret, and a bad key or signature so bot ids are not enumerable.
     if (!target) return unauthorized();
-    // A sender that cannot set a header signs the delivery with the key instead of sending it.
-    const signed =
-      c.req.header("webhook-signature") !== undefined
-        ? {
-            id: c.req.header("webhook-id"),
-            timestamp: c.req.header("webhook-timestamp"),
-            signature: c.req.header("webhook-signature"),
-          }
-        : {
-            id: c.req.header("svix-id"),
-            timestamp: c.req.header("svix-timestamp"),
-            signature: c.req.header("svix-signature"),
-          };
-    const hasKey = hasValidBearerToken(c.req.header("authorization"), target.expected);
+    const hasKey = hasValidBearerToken(authorization, target.expected);
     if (!hasKey && !hasValidWebhookSignature(signed, target.expected, bytes)) {
       return unauthorized();
     }

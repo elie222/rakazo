@@ -161,9 +161,18 @@ If your hosting panel has a terminal for the `api` container, run
 Open the link in your browser and set your email and password. The link grants permission to create
 the first account. Keep it private and out of shared logs. It expires after 15 minutes. Running the
 command again replaces the previous link. Setup closes permanently after the account is created.
+Check the address before you submit it: setup uses it as typed and sends nothing to confirm it. If it
+is wrong, [create another account](#installations-without-email) from the server, make that one a
+[server admin](#server-admin-setup) and delete the first. Do this before you configure email, because
+password recovery uses that address.
 Public signups remain closed. The first account has its own workspace and is a
 [server admin](#server-admin-setup), so it can open **Admin** without running the admin CLI. Anyone
 who can run the command above already has that access.
+If the server has no [deployment model](./self-host-models.md#deployment-model), onboarding then asks
+you to connect a model, which only your account uses. To give everyone a model, open
+`/admin/defaults` at the server's address first and
+[set the default](./self-host-models.md#default-for-everyone). When you return to the app, onboarding
+continues.
 Open setup in a browser, then use the same account to sign in on desktop or mobile.
 
 ## Installations without email
@@ -322,7 +331,9 @@ and enabled authentication methods.
 
 `OIDC_DISCOVERY_URL` overrides which discovery document Rakazo loads, for a provider that
 publishes client-scoped keys under a non-standard path. It must be HTTPS, and the document must
-still report `OIDC_ISSUER` as its issuer, so the ID token binding above is unchanged.
+still report `OIDC_ISSUER` as its issuer. Only configure a host you trust to supply sign-in
+endpoints and signing keys. Discovery follows redirects only within the same origin. If the
+provider redirects to a different origin, set the final URL explicitly.
 
 Register this redirect URI at the provider (using your public `BETTER_AUTH_URL` origin):
 
@@ -376,10 +387,13 @@ when the IdP controls who may join this deployment. It does **not** reopen close
 and does not change email verification claims or linking rules. Existing admitted accounts can
 sign in while registration is closed.
 
-Set `AUTH_PASSWORD_ENABLED=false` for SSO-only operation. Password sign-in, signup, password
-reset and password mutation endpoints are disabled server-side, and sign-in forms are hidden.
-The API refuses to start in this mode unless all OIDC credentials are configured. It can still
-start while discovery is temporarily unavailable: the provider remains registered, sign-in
+For corporate SSO only, configure OIDC and set `AUTH_PASSWORD_ENABLED=false`. This disables
+password sign-in, password signup, password reset and changes, emailed sign-in codes, passkeys
+and phone pairing. With OIDC configured and passwords off, Google and Apple stay off by default.
+Set `AUTH_SOCIAL_ENABLED=true` to offer configured Google or Apple sign-in alongside OIDC.
+Those providers let people sign in without going through the corporate identity provider.
+
+The API can still start while discovery is temporarily unavailable: the provider remains registered, sign-in
 returns a temporary error, and background retries recover without restarting. Discovery is lazy
 on first use, refreshed in the background, and failures back off up to one minute. Availability
 reflects discovery, not a guarantee that the provider's token endpoint is currently reachable.
@@ -468,10 +482,13 @@ database job runner (`WAKEUP_DRIVER=graphile`).
 
 ## Google and Apple sign-in
 
-Google and Apple sign-in are off until you set their credentials on the API. With nothing set,
-sign-in stays email and password (and any OpenID Connect provider you already configured). Each
-provider turns on only when its own values are complete. Email and password stay available next
-to the buttons.
+To offer Google sign-in alone, set `AUTH_PASSWORD_ENABLED=false` and configure just the Google
+credentials below. No OIDC server is needed. Configure Apple instead or add it alongside Google.
+Each provider needs its complete credentials. The API refuses to start with no sign-in method.
+
+`AUTH_SOCIAL_ENABLED=false` disables both providers without removing credentials. If unset,
+configured providers are available unless you have [corporate SSO](#openid-connect-sso) configured
+and passwords disabled. In that case, set `AUTH_SOCIAL_ENABLED=true` to allow them.
 
 ```env
 GOOGLE_CLIENT_ID=replace-with-client-id
@@ -518,7 +535,9 @@ linking in account settings. Matching provider and account emails do not implici
 historical provider verification does not prove current control of a mailbox hosted elsewhere.
 The exception is a mailbox the provider hosts (Gmail or the signed-in Workspace domain for Google,
 Apple's own mailboxes and relay addresses for Apple): signing in there joins an existing account
-with the same address once that account's email is verified.
+with the same address once that account's email is verified. An account with a server admin grant
+is never joined this way: sign in to it and link the provider in account settings, before turning
+password sign-in off.
 
 Linking requires the provider's verified email to match the verified Rakazo email. A different
 provider address, including Apple's Hide My Email relay address, cannot be linked to that account.
@@ -618,6 +637,9 @@ PASSKEY_APPLE_APP_IDS=ABCDE12345.com.rakazo.app,ABCDE12345.dev.rakazo.desktop
 # Android: SHA-256 fingerprints of the app signing certificates, comma-separated.
 # Served as /.well-known/assetlinks.json and accepted as passkey origins.
 PASSKEY_ANDROID_CERT_SHA256=AA:BB:...:FF
+# Android: the app's package. Set it only when you build the app under your own package;
+# defaults to com.rakazo.app.
+PASSKEY_ANDROID_PACKAGE=org.example.chat
 ```
 
 Until a platform's setting is set, the native app on that platform hides passkeys for this

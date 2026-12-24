@@ -26,6 +26,7 @@ function ownBotUpdateCall() {
           }),
           findUniqueOrThrow: async () => ({ instructions: "" }),
         },
+        threadRead: { findFirst: async (): Promise<{ muted: boolean | null } | null> => null },
       },
     },
     run: { trigger: "user", threadId: "thread-1" },
@@ -79,6 +80,22 @@ describe("prepareToolRequest: update_bot owner settings after outside content", 
     for (let index = 0; index < 3; index += 1) {
       await expect(prepareToolRequest(ctx as never, request())).resolves.toBeUndefined();
     }
+  });
+});
+
+describe("prepareToolRequest: a mute sent again", () => {
+  it("keeps a mute that already matches, so the member's handler acknowledges it", async () => {
+    const { ctx, request } = ownBotUpdateCall();
+    Object.assign(ctx.deps.prisma, {
+      bot: {
+        findUnique: async () => ({ notifyOnFinish: true, conversationMode: "private" }),
+      },
+      thread: { findUnique: async () => null },
+    });
+    Object.assign(ctx.run, { botId: "bot-1", userId: "member-1" });
+    const prepared = { ...request(), args: { notifyOnFinish: true } };
+    await expect(prepareToolRequest(ctx as never, prepared)).resolves.toBeUndefined();
+    expect(prepared.args).toEqual({ notifyOnFinish: true });
   });
 });
 
@@ -162,8 +179,7 @@ describe("private task tools after shared-channel messages", () => {
     "schedule_update",
     "schedule_cancel",
     "skill_read",
-    "skill_create",
-    "skill_update",
+    "skill_manage",
     "skill_delete",
     "remove_mcp_server",
   ])("refuses %s for original and claimed shared-channel messages", async (name) => {
@@ -954,6 +970,9 @@ describe("a schedule_update that needs an approval preview", () => {
     const ctx = {
       deps: {
         prisma: {
+          $transaction(run: (tx: unknown) => Promise<unknown>) {
+            return run(this);
+          },
           routine: {
             findFirst: vi.fn(async () => stored()),
             updateMany: vi.fn(async () => ({ count: 1 })),
@@ -961,7 +980,12 @@ describe("a schedule_update that needs an approval preview", () => {
           bot: { findFirst: vi.fn(async () => ({ id: "bot-1", userId: owner })) },
           steeringMessage: { findFirst: vi.fn(async () => null) },
         },
-        jobs: { enqueue: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) },
+        jobs: {
+          enqueue: vi.fn(async () => undefined),
+          cancel: vi.fn(async () => undefined),
+          enqueueIn: vi.fn(async () => undefined),
+          cancelIn: vi.fn(async () => undefined),
+        },
         events: { append: vi.fn(async () => undefined) },
         secretStore: { put: vi.fn(async () => undefined) },
       },
@@ -1198,6 +1222,8 @@ describe("a schedule_update that needs an approval preview", () => {
     expect(deps.events.append).not.toHaveBeenCalled();
     expect(deps.jobs.enqueue).not.toHaveBeenCalled();
     expect(deps.jobs.cancel).not.toHaveBeenCalled();
+    expect(deps.jobs.enqueueIn).not.toHaveBeenCalled();
+    expect(deps.jobs.cancelIn).not.toHaveBeenCalled();
   });
 
   it.each([

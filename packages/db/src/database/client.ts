@@ -15,6 +15,7 @@ import {
   PgSpaceKeyStore,
 } from "../encryption/content-keys.js";
 import { PrismaClient } from "../generated/prisma/client.js";
+import { beginDriverCall } from "./query-timing.js";
 import {
   currentDbContext,
   installDbContext,
@@ -28,6 +29,8 @@ export type Db = PrismaClient;
 
 export interface DbClientOptions {
   poolMax?: number;
+  /** Close a client idle this many ms, in the main and key pools. 0 (the default) keeps them open. */
+  idleTimeoutMillis?: number;
   applicationName?: string;
   /** Wraps per-space content keys. Defaults to master keys from the environment. */
   keyProvider?: KeyProvider;
@@ -74,8 +77,9 @@ function connectionPool(connectionString: string, options: DbClientOptions): Poo
     // max_connections (53300) or the pool is saturated.
     connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
     // 0 disables idle eviction. Dropping idle clients and reopening them on the
-    // next job burst is how a tight Postgres hits 53300; keep what we already have.
-    idleTimeoutMillis: 0,
+    // next job burst is how a tight Postgres hits 53300; keep what we already have
+    // unless the deployment asks for it (DB_POOL_IDLE_MS).
+    idleTimeoutMillis: options.idleTimeoutMillis ?? 0,
     application_name: options.applicationName,
     query_timeout: QUERY_TIMEOUT_MS,
     ...DATABASE_KEEPALIVE,
@@ -122,8 +126,9 @@ export function createDb(
     connectionString,
     max: 2,
     connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
-    // Keep warm connections instead of evicting after 30s and cold-reconnecting on the next lookup.
-    idleTimeoutMillis: 0,
+    // Keep warm connections instead of evicting after 30s and cold-reconnecting on the next lookup,
+    // unless the deployment asks for idle connections to close (DB_POOL_IDLE_MS).
+    idleTimeoutMillis: options.idleTimeoutMillis ?? 0,
     application_name: options.applicationName && `${options.applicationName}-keys`,
     query_timeout: QUERY_TIMEOUT_MS,
     ...DATABASE_KEEPALIVE,
@@ -178,9 +183,7 @@ export function createDb(
     new PgSpaceKeyStore(keyPool),
     { encryptWrites },
   );
-  const adapter = options.onQuerySuccess
-    ? withAdapterQuerySuccess(new PrismaPg(pool), options.onQuerySuccess)
-    : new PrismaPg(pool);
+  const adapter = withAdapterQuerySuccess(new PrismaPg(pool), options.onQuerySuccess);
   // A transaction waits for a connection as long as any other query does. Prisma's 2s
   // default failed runs whenever a busy pool took a few seconds to free a connection.
   const client = new PrismaClient({
@@ -207,22 +210,32 @@ type AdapterQueryable = Pick<Awaited<ReturnType<PrismaPg["connect"]>>, "queryRaw
  */
 export function withAdapterQuerySuccess<T extends Pick<PrismaPg, "connect">>(
   factory: T,
-  onQuerySuccess: () => void,
+  onQuerySuccess?: () => void,
 ): T {
   const wrapQueryable = <Q extends AdapterQueryable>(queryable: Q): Q => {
     const queryRaw = queryable.queryRaw.bind(queryable);
     const executeRaw = queryable.executeRaw.bind(queryable);
     queryable.queryRaw = async (query) => {
-      const scoped = currentDbContext() !== undefined;
-      const result = await queryRaw(query);
-      if (scoped) onQuerySuccess();
-      return result;
+      const scoped = onQuerySuccess && currentDbContext() !== undefined;
+      const done = beginDriverCall();
+      try {
+        const result = await queryRaw(query);
+        if (scoped) onQuerySuccess();
+        return result;
+      } finally {
+        done?.();
+      }
     };
     queryable.executeRaw = async (query) => {
-      const scoped = currentDbContext() !== undefined;
-      const result = await executeRaw(query);
-      if (scoped) onQuerySuccess();
-      return result;
+      const scoped = onQuerySuccess && currentDbContext() !== undefined;
+      const done = beginDriverCall();
+      try {
+        const result = await executeRaw(query);
+        if (scoped) onQuerySuccess();
+        return result;
+      } finally {
+        done?.();
+      }
     };
     return queryable;
   };
@@ -230,11 +243,24 @@ export function withAdapterQuerySuccess<T extends Pick<PrismaPg, "connect">>(
   factory.connect = async () => {
     const adapter = wrapQueryable(await connect());
     const startTransaction = adapter.startTransaction.bind(adapter);
-    adapter.startTransaction = async (isolationLevel) =>
-      wrapQueryable(await startTransaction(isolationLevel));
+    adapter.startTransaction = async (isolationLevel) => {
+      const done = beginDriverCall();
+      try {
+        return wrapQueryable(await startTransaction(isolationLevel));
+      } finally {
+        done?.();
+      }
+    };
     return adapter;
   };
   return factory;
+}
+
+function isConnectionLimitMessage(message: string): boolean {
+  return (
+    message.includes("Too many database connections opened") ||
+    message.includes("sorry, too many clients already")
+  );
 }
 
 export function isTooManyDatabaseConnections(error: unknown): boolean {
@@ -245,12 +271,7 @@ export function isTooManyDatabaseConnections(error: unknown): boolean {
     const code = "code" in current ? current.code : undefined;
     if (code === "P2037" || code === "53300") return true;
     const message = current instanceof Error ? current.message : String(current);
-    if (
-      message.includes("Too many database connections opened") ||
-      message.includes("sorry, too many clients already")
-    ) {
-      return true;
-    }
+    if (isConnectionLimitMessage(message)) return true;
     current = current instanceof Error ? current.cause : undefined;
   }
   return false;
@@ -321,7 +342,11 @@ export function isDatabaseUnavailable(
       if (options.fromDatabaseConnection && SOCKET_CODES.has(code)) return true;
     }
     if (typeof fields.kind === "string" && UNAVAILABLE_KINDS.has(fields.kind)) return true;
-    if (current instanceof Error && UNAVAILABLE_MESSAGE.test(current.message)) return true;
+    if (
+      current instanceof Error &&
+      (isConnectionLimitMessage(current.message) || UNAVAILABLE_MESSAGE.test(current.message))
+    )
+      return true;
     pending.push(fields.cause, fields.meta, fields.driverAdapterError);
     if (Array.isArray(fields.errors)) pending.push(...fields.errors);
   }

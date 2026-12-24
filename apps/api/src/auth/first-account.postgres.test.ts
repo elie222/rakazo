@@ -1,9 +1,10 @@
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeSandboxProvider } from "@rakazo/adapters";
 import { deferred } from "@rakazo/core/test-async";
-import { runAsSystem } from "@rakazo/db";
+import { bootstrapUserSpace, runAsSystem } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { issueFirstAccountLink } from "./first-account-link.js";
@@ -14,6 +15,33 @@ const password = "fake-owner-password-123";
 const account = { email: "first@example.test", password };
 const otherEmail = "second@example.test";
 const messagingEmail = "msg-fixture@messaging.invalid";
+const hostedEmail = "first.fixture@gmail.com";
+const otherHostedEmail = "second.fixture@gmail.com";
+const signingKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+function idToken(claims: object) {
+  const now = Math.floor(Date.now() / 1000);
+  const body = [
+    { alg: "RS256", kid: "fixture" },
+    {
+      iss: "https://accounts.google.com",
+      aud: "fixture-client",
+      iat: now,
+      exp: now + 300,
+      ...claims,
+    },
+  ]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+    .join(".");
+  return `${body}.${sign("RSA-SHA256", Buffer.from(body), signingKey.privateKey).toString("base64url")}`;
+}
+
+function cookiesFrom(response: Response) {
+  return response.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";")[0])
+    .join("; ");
+}
 
 describe.skipIf(!databaseUrl)("first-account setup", () => {
   let dataDir: string | undefined;
@@ -26,6 +54,16 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
       dataDir,
       firstAccountSetup: true,
       breachedPasswordCheck: true,
+      social: {
+        providers: [
+          {
+            id: "google",
+            name: "Google",
+            clientId: "fixture-client",
+            clientSecret: "fixture-secret",
+          },
+        ],
+      },
       signupsEnabled: "false",
       authSecret: "first-account-test-secret-at-least-32-characters",
       authUrl: webOrigin,
@@ -46,7 +84,11 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     vi.unstubAllGlobals();
     await runAsSystem("reset first-account fixtures", async () => {
       await handles.prisma.user.deleteMany({
-        where: { email: { in: [account.email, otherEmail, messagingEmail] } },
+        where: {
+          email: {
+            in: [account.email, otherEmail, messagingEmail, hostedEmail, otherHostedEmail],
+          },
+        },
       });
       await handles.prisma.deploymentSettings.update({
         where: { id: "default" },
@@ -63,10 +105,10 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     }
   });
 
-  function post(path: string, body: object) {
+  function post(path: string, body: object, cookie = "") {
     return handles.app.request(`/api/auth/${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: webOrigin },
+      headers: { "content-type": "application/json", origin: webOrigin, cookie },
       body: JSON.stringify(body),
     });
   }
@@ -79,6 +121,40 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
 
   function claim(token: string, credentials = account) {
     return post("first-account", { ...credentials, token });
+  }
+
+  /** Completes a provider round trip and returns where it lands. */
+  async function useProvider(path: "sign-in/social" | "link-social", email: string, cookie = "") {
+    const started = await post(path, { provider: "google", callbackURL: "/app" }, cookie);
+    const { searchParams } = new URL(((await started.json()) as { url: string }).url);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const { hostname } = new URL(input instanceof Request ? input.url : String(input));
+        if (hostname === "oauth2.googleapis.com")
+          return Response.json({
+            access_token: "fixture-access",
+            token_type: "Bearer",
+            expires_in: 300,
+            id_token: idToken({
+              sub: `subject-${email}`,
+              email,
+              email_verified: true,
+              nonce: searchParams.get("nonce"),
+            }),
+          });
+        return Response.json({
+          keys: [
+            { ...signingKey.publicKey.export({ format: "jwk" }), kid: "fixture", alg: "RS256" },
+          ],
+        });
+      }),
+    );
+    const finished = await handles.app.request(
+      `/api/auth/callback/google?code=fixture&state=${searchParams.get("state")}`,
+      { headers: { cookie: [cookie, cookiesFrom(started)].filter(Boolean).join("; ") } },
+    );
+    return finished.headers.get("location");
   }
 
   it("offers first-account setup with registration closed", async () => {
@@ -198,6 +274,24 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
   it("creates credentials the first account can sign in with", async () => {
     expect((await claim(await issueToken())).status).toBe(204);
     expect((await post("sign-in/email", account)).status).toBe(200);
+  });
+
+  it("adds a provider to the first account only when its owner links it", async () => {
+    const credentials = { email: hostedEmail, password };
+    expect((await claim(await issueToken(), credentials)).status).toBe(204);
+    await runAsSystem("create an ordinary verified account", async () => {
+      const user = await handles.prisma.user.create({
+        data: { id: randomUUID(), name: "Fixture", email: otherHostedEmail, emailVerified: true },
+      });
+      await bootstrapUserSpace(handles.prisma, user);
+    });
+
+    expect(await useProvider("sign-in/social", otherHostedEmail)).toBe("/app");
+    expect(await useProvider("sign-in/social", hostedEmail)).toContain("error=account_not_linked");
+
+    const session = cookiesFrom(await post("sign-in/email", credentials));
+    expect(await useProvider("link-social", hostedEmail, session)).toBe("/app");
+    expect(await useProvider("sign-in/social", hostedEmail)).toBe("/app");
   });
 
   it("records the new account's signup in the audit log", async () => {

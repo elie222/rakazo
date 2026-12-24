@@ -86,9 +86,10 @@ silent stream sooner.
 
 - `MODEL_STREAM_TIMEOUT_MS` (default `120000`, range `1000`–`2147483647`) is the time budget
   for retrying the same model. It also controls the wait for response headers when using the
-  OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral or Azure OpenAI.
-  Other APIs, such as Google, Vertex AI, Bedrock and some routed models, use their own client
-  timeouts.
+  OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral, Azure OpenAI,
+  Google Gemini and Vertex AI. Google and Vertex share the remaining budget across attempts.
+  Once headers arrive, this deadline no longer limits the response body.
+  Bedrock and some routed models use their own client timeouts.
 - `MODEL_STREAM_IDLE_TIMEOUT_MS` (default `180000`, range `0`–`2147483647`) bounds how long
   a started response may remain silent. Set it to `0` to disable Rakazo's inactivity watchdog.
   Explicit request cancellation remains available. Disabling this protection can leave stalled
@@ -194,6 +195,11 @@ Run `pg_dump` as the owner. The app login would only dump rows it is allowed to 
 The API and worker each keep a pool of 8 Postgres connections by default. `DB_POOL_MAX` sets both
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
+
+Idle pooled connections stay open by default, so a burst of work never waits on new connections.
+`DB_POOL_IDLE_MS` closes a connection after it has been idle that many milliseconds, in the API and
+the worker. Set it (for example `30000`) when many quiet deployments share one Postgres and their
+idle connections count against `max_connections`.
 On migrated databases, billing uses durable seat updates even with in-memory run wakeups.
 With billing enabled, each API reserves one additional connection for the seat worker’s
 listener. When `REALTIME_DATABASE_URL` differs, only that listener uses the separate address.

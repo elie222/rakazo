@@ -1,6 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { MessageBlock } from "@rakazo/contracts";
+import { mcpApprovalSetup } from "@rakazo/chat-ui/hooks";
+import type { McpServer, MessageBlock } from "@rakazo/contracts";
 import { mcpAppLogo, mcpPresetLogo, mcpPresetSite } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +12,7 @@ import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
+import { McpOAuthClientSetup } from "../integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../integrations/plugin-icon";
 import { NativeActionButton } from "../native/native-action-button";
 import { ThreadCard } from "./ThreadCard";
@@ -44,34 +46,46 @@ export function McpApprovalCard({
   const [localStatus, setLocalStatus] = useState<"pending" | "connected" | "dismissed">("pending");
   const signIn = useRef<AbortController | null>(null);
   const card = threadId && messageId ? { botId, threadId, messageId } : undefined;
+  const [setup, setSetup] = useState<McpServer | null>(null);
   const answer = useSave({
-    save: async (action: "approve" | "dismiss", send): Promise<typeof localStatus> => {
+    save: async (
+      action: "approve" | "dismiss" | "finish",
+      send,
+    ): Promise<typeof localStatus | McpServer> => {
       const input = { botId, serverId: block.serverId, threadId, messageId };
       if (action === "dismiss") {
         await send("mcp/assignments/dismiss", input);
         return "dismissed";
       }
-      if (block.needsOAuth) {
+      if (block.needsOAuth && action === "approve") {
         if (!card) return "pending";
         const controller = new AbortController();
         signIn.current = controller;
-        const result = await signInToMcpServer(
-          send,
-          block.serverId,
-          block.endpoint ?? undefined,
-          controller.signal,
-          undefined,
-          card,
-        );
-        if (controller.signal.aborted || result === "cancelled") return "pending";
+        try {
+          const result = await signInToMcpServer(
+            send,
+            block.serverId,
+            block.endpoint ?? undefined,
+            controller.signal,
+            undefined,
+            card,
+          );
+          if (controller.signal.aborted || result === "cancelled") return "pending";
+        } catch (error) {
+          if (controller.signal.aborted) return "pending";
+          return mcpApprovalSetup(error, block, () => send("mcp/servers/list", undefined));
+        }
       }
       await send("mcp/assignments/approve", input);
       return "connected";
     },
-    onSaved: setLocalStatus,
+    onSaved: (result) => {
+      if (typeof result === "string") setLocalStatus(result);
+      else setSetup(result);
+    },
     onFailed: (reason, action) =>
       Alert.alert(
-        action === "approve" ? t`Could not approve this server` : t`Could not complete action`,
+        action !== "dismiss" ? t`Could not approve this server` : t`Could not complete action`,
         errorText(reason, t`Please try again.`),
       ),
   });
@@ -110,7 +124,7 @@ export function McpApprovalCard({
         </View>
         {status === "connected" ? (
           <Text style={{ color: tokens.success, ...typeScale.secondary }}>{t`Connected`}</Text>
-        ) : status === "pending" && !readOnly ? (
+        ) : status === "pending" && !readOnly && !setup ? (
           <View style={styles.actions}>
             <NativeActionButton
               label={t`Connect`}
@@ -129,6 +143,18 @@ export function McpApprovalCard({
           </View>
         ) : null}
       </View>
+      {status === "pending" && setup && card && !readOnly ? (
+        <McpOAuthClientSetup
+          server={setup}
+          card={card}
+          stale={[["rpc", "mcp/servers/list"]]}
+          onDone={() => {
+            setSetup(null);
+            answer.run("finish");
+          }}
+          onCancel={() => setSetup(null)}
+        />
+      ) : null}
       {status === "dismissed" ? (
         <Text
           style={{ color: tokens.mutedForeground, ...typeScale.secondary }}

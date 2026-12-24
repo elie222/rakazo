@@ -1,6 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
-import { credentialForModel, modelDefaultThinkingLevel, modelThinkingLevels } from "@rakazo/core";
+import {
+  connectionForModelChoice,
+  modelDefaultThinkingLevel,
+  modelThinkingLevels,
+} from "@rakazo/core";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
@@ -13,10 +16,10 @@ import {
   PopoverTrigger,
   Switch,
 } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { SlidersHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
 import { connectedModelOptions, parseModelOptionKey } from "../../../lib/models/model-catalog";
-import { rpc } from "../../../lib/query/rpc";
+import { useSpaceQueries } from "../../../lib/query/query";
 import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
 import { routineDraftEventTriggered } from "../../../lib/routines/routine-draft";
 
@@ -36,16 +39,9 @@ export function RoutineModelSettings({
   computerOffered?: boolean;
 }) {
   const { t } = useLingui();
-  const [credentials, setCredentials] = useState<ModelCredential[]>([]);
-  const [catalog, setCatalog] = useState<ModelCatalogEntry[]>([]);
-  useEffect(() => {
-    void Promise.all([rpc.models.credentials(), rpc.models.list()])
-      .then(([nextCredentials, nextCatalog]) => {
-        setCredentials(nextCredentials);
-        setCatalog(nextCatalog);
-      })
-      .catch(() => undefined);
-  }, []);
+  const queries = useSpaceQueries();
+  const credentials = useQuery(queries.models.credentials.queryOptions()).data ?? [];
+  const catalog = useQuery(queries.models.list.queryOptions()).data ?? [];
   const modelOptions = connectedModelOptions(credentials, catalog);
   const selectedModel = draft.modelKey ? parseModelOptionKey(draft.modelKey) : null;
   const selectedEntry = selectedModel
@@ -53,11 +49,9 @@ export function RoutineModelSettings({
         (entry) => entry.provider === selectedModel.provider && entry.id === selectedModel.modelId,
       )
     : undefined;
-  const selectedCredential = credentialForModel(
-    credentials,
-    selectedModel?.provider,
-    selectedModel?.modelId,
-  );
+  const selectedCredential = selectedModel
+    ? connectionForModelChoice(credentials, selectedModel)
+    : undefined;
   const thinkingOptions = modelThinkingLevels(
     selectedCredential,
     selectedEntry,

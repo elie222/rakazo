@@ -96,6 +96,7 @@ async function failRun(scenario: Scenario) {
     if (scenario.error) throw scenario.error;
     yield { type: "text" as const, text: "Reminder sent." };
   });
+  let routineDeleted = false;
   const prisma = {
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
@@ -121,6 +122,7 @@ async function failRun(scenario: Scenario) {
     },
     routine: {
       findUnique: vi.fn(async ({ select }: { select?: { crons?: boolean; name?: boolean } }) => {
+        if (routineDeleted) return null;
         if (scenario.lateLookupFails && select?.crons) throw new Error("lookup unavailable");
         if (scenario.routineGone && select?.name) return null;
         return {
@@ -143,7 +145,10 @@ async function failRun(scenario: Scenario) {
         };
       }),
       count: vi.fn(async () => 0),
-      deleteMany: vi.fn(async () => ({ count: 1 })),
+      deleteMany: vi.fn(async () => {
+        routineDeleted = true;
+        return { count: 1 };
+      }),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     chatGroup: { findMany: vi.fn(async () => []) },
@@ -178,6 +183,7 @@ async function failRun(scenario: Scenario) {
         nextMessageSeq: 1,
       })),
     },
+    threadRead: { findMany: vi.fn(async () => []) },
     steeringMessage: {
       findMany: vi.fn(async () => []),
     },
@@ -435,11 +441,14 @@ describe("a routine run's prompt", () => {
 
   it("ends a routine whose last run fails for good, once none of its runs is under way", async () => {
     const endsAt = new Date(NOW.getTime() + 60 * MINUTE);
-    const { prisma } = await failRun({
+    const { prisma, send } = await failRun({
       error: new Error("Invalid API key"),
       nextRunAt: null,
       endsAt,
+      routineNotify: false,
+      notifyOnFinish: true,
     });
+    expect(send).not.toHaveBeenCalled();
     expect(prisma.routine.deleteMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         active: true,
@@ -741,6 +750,7 @@ function retryHarness(scenario: RetryScenario = {}) {
     thread: {
       findFirst: vi.fn(async () => (scenario.invalidDestination ? null : { id: "thread-1" })),
     },
+    threadRead: { findMany: vi.fn(async () => []) },
     task: {
       create: vi.fn(async () => ({ id: "task-2" })),
       deleteMany: vi.fn(async () => ({ count: 1 })),
@@ -759,6 +769,7 @@ function retryHarness(scenario: RetryScenario = {}) {
   const prisma = {
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
+    threadRead: { findMany: vi.fn(async () => []) },
     run: {
       findUnique: vi.fn(async () => failed),
       findFirst: vi.fn(async ({ select }: { select: { id?: boolean } }) =>
@@ -1201,6 +1212,10 @@ describe("reporting a failed run", () => {
     ["a provider outage that outlasted its retries", overloaded()],
     ["a rejected model key", new ModelAccountError('401: {"message":"Invalid API-key provided."}')],
     ["the computer provider's rate limit", new SandboxRateLimitError()],
+    [
+      "the user's own unpaid provider account",
+      new SandboxProviderAccountError({ ownAccount: true }),
+    ],
   ])("logs %s as a warning, not an error report", async (_label, error) => {
     expect(await failedRunLog(error)).toEqual([
       expect.objectContaining({ level: "warn", "run.failure": error.name, reason: error.message }),

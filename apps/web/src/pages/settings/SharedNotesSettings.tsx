@@ -389,9 +389,8 @@ function SpaceSharedNotesPageContent({
           activeDoc ? (
             <Tooltip>
               <TooltipTrigger
-                render={<Button variant="ghost" size="icon" />}
+                render={<Button variant="ghost" size="icon" disabled={busy} />}
                 aria-label={t`Download`}
-                disabled={busy}
                 onClick={() => change.run({ kind: "download", doc: activeDoc })}
               >
                 <Download className="size-4" />

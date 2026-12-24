@@ -10,7 +10,6 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import {
   abortableDelay,
   anySignal,
@@ -32,6 +31,7 @@ import { configureComputerBrowser } from "../browser/computer-browser-install.js
 import { LocalAgentHomeStore, resolveAgentHomePath } from "../storage/home.js";
 import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
+import { retainSaveLimitOnResume } from "./computer-disk.js";
 import {
   BOOT_CLAIM_STALE_MS,
   ComputerBusyError,
@@ -42,8 +42,10 @@ import {
   keepBootClaim,
 } from "./computer-execution-lease.js";
 import {
+  ComputerRecoveryRequiredError,
   damageRecovery,
   failedProvision,
+  needsOriginalDisk,
   needsWorkspaceRestore,
   provisionRollback,
 } from "./computer-recovery.js";
@@ -57,6 +59,7 @@ import { retireComputer } from "./computer-replacement.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import {
   ensureComputerWorkspaceLayout,
+  homeIsMounted,
   removeDeletedBotWorkspaces,
   restoreComputerWorkspace,
 } from "./computer-workspace.js";
@@ -66,6 +69,7 @@ import {
 } from "./sandbox/sandbox-allowance.js";
 import {
   isSandboxDamagedError,
+  isSandboxGoneError,
   isSandboxPausedError,
   isSandboxUnsafeStopError,
 } from "./sandbox/sandbox-errors.js";
@@ -105,17 +109,8 @@ const BOOT_WAIT_ATTEMPTS = 40;
 const BOOT_WAIT_MS = 250;
 const SUSPEND_WAIT_MS = 500;
 const RUNNING_CHECK_RETRY_MS = [250, 750];
-/**
- * A stop was not confirmed, or the system stayed damaged after its automatic recovery, so this
- * computer remains isolated until recovery.
- */
-export class ComputerRecoveryRequiredError extends Error {
-  constructor() {
-    super(COMPUTER_RECOVERY_REQUIRED_ERROR);
-    this.name = "ComputerRecoveryRequiredError";
-  }
-}
 
+export { ComputerRecoveryRequiredError } from "./computer-recovery.js";
 export { toComputerRef } from "./screens/computer-support.js";
 
 /**
@@ -357,8 +352,6 @@ export async function provisionComputer(
     throw busy("reclaim_blocked_by_live_run");
   }
 
-  if (existing.restoreRetryAt && existing.restoreRetryAt.getTime() > Date.now())
-    throw busy("restore_backoff");
   const reconnecting =
     Boolean(existing.providerRef) &&
     (existing.state === "running" || existing.state === "suspending");
@@ -424,9 +417,15 @@ export async function provisionComputer(
     bootClaim = { ...bootClaim, updatedAt };
     return true;
   };
+  const resumeOnly = needsOriginalDisk(existing);
+  // A start that died may have left an empty machine or an older disk under the stored reference.
+  const mayBeReplacement =
+    reclaimStamp !== null &&
+    !resumeOnly &&
+    !sandboxKindCapabilities(existing.kind).refNamesLatestDisk;
   let provisioned: ComputerRef | undefined;
   let recoverySpent = false;
-  let incomplete = false;
+  let incomplete = mayBeReplacement;
   let browserSetupPending = false;
   let restoring = false;
   try {
@@ -474,12 +473,14 @@ export async function provisionComputer(
               homePath,
               providerRef: existing.providerRef ?? undefined,
               providerKind: existing.kind,
+              ...(resumeOnly && { resumeOnly }),
               // A save from an older release has no time; the provider keeps its own state then.
               savedAt:
                 existing.homeRevision === "empty"
                   ? undefined
                   : (existing.homeRevisionAt ?? undefined),
-              ...(!reconnecting &&
+              ...(!resumeOnly &&
+              !reconnecting &&
               existing.providerRef &&
               existing.homeRevisionAt &&
               !existing.restoreRetryAt &&
@@ -508,24 +509,26 @@ export async function provisionComputer(
       }
     };
     const provision = async () => {
-      const machine = await requestMachine();
+      const machine = await requestMachine().catch((error) => {
+        if (resumeOnly && isSandboxGoneError(error)) throw new ComputerRecoveryRequiredError();
+        throw error;
+      });
       // A slow provider may have returned the same guest a successor has already resumed.
       if (isAbandonedLifecycleClaim(bootClaim.updatedAt) && !(await renewBootClaim()))
         throw busy("boot_claim_lost");
       return machine;
     };
-    // A new machine under the stored name, or any machine of a reclaimed boot, is incomplete until
-    // restored. Mark it as soon as the provider returns it, so a start that fails or dies after that
-    // point leaves the row marked; a failed start records the mark even if this write did not land.
+    // A new machine under the stored name, or one that may be, is incomplete until restored. Mark
+    // it as soon as the provider returns it, so a start that fails or dies after that point leaves
+    // the row marked; a failed start records the mark even if this write did not land.
     const markReplacement = async (next: ComputerRef) => {
-      if (
-        reclaimStamp === null &&
-        (next.fresh !== true ||
-          next.providerRef !== existing.providerRef ||
-          next.kind !== existing.kind)
-      )
+      const same = next.kind === existing.kind && next.providerRef === existing.providerRef;
+      if (resumeOnly) {
+        if (!same || (next.fresh && !(await homeIsMounted(deps.home, deps.sandbox, next, context))))
+          throw new ComputerRecoveryRequiredError();
         return;
-      await markIncomplete();
+      }
+      if (mayBeReplacement || (same && next.fresh)) await markIncomplete();
     };
     // Damage can surface in any setup command, not only in prepare, so all of setup is retried.
     const setUp = async (current: ComputerRef) => {
@@ -539,8 +542,7 @@ export async function provisionComputer(
         sandboxKindCapabilities(current.kind).serverHomeMount === "always"
       )
         throw new Error("Computer host changed while it was starting");
-      const restores =
-        incomplete || needsWorkspaceRestore(existing, current, reclaimStamp !== null);
+      const restores = !resumeOnly && (incomplete || needsWorkspaceRestore(existing, current));
       if (restores) {
         await onProgress?.("restoring");
         // A multi-gigabyte restore can outlive the initial boot claim.
@@ -690,6 +692,7 @@ export async function provisionComputer(
           kind: ref.kind,
           ownConnection: ref.ownConnection === true,
           restorePending: false,
+          ...(replacement && existing.homeBackupPendingAt && { homeBackupPendingAt: null }),
           restoreRetryAt: null,
           runningSince,
           lastForegroundAt: new Date(),
@@ -711,6 +714,7 @@ export async function provisionComputer(
         },
       });
       if (stored.count === 1) {
+        if (!replacement) await retainSaveLimitOnResume(tx, existing);
         await deps.jobs.cancelIn(tx, machineCleanupJobKey(ref.kind, ref.providerRef));
         if (pendingRevoke)
           await deps.jobs.cancelIn(tx, computerControlExpireJobKey(computerId, pendingRevoke));
@@ -753,8 +757,9 @@ export async function provisionComputer(
       durationMs: Math.round(performance.now() - started),
       error,
     });
-    // The one automatic recovery was spent or failed, so this machine waits for Recover.
-    const damaged = recoverySpent && isSandboxDamagedError(error);
+    const restoreFailed = restoring && !context.signal.aborted;
+    const restoreExhausted = restoreFailed && !!existing.restoreRetryAt;
+    const quarantine = restoreExhausted || (recoverySpent && isSandboxDamagedError(error));
     const keepLive = reconnecting && !browserSetupPending;
     // A first start has no previous guest to displace. Park its partial download
     // on disk for the next attempt, keeping the cleanup job until the reference is stored.
@@ -763,7 +768,7 @@ export async function provisionComputer(
       !existing.providerRef &&
       provisioned?.fresh === true &&
       !isSandboxDamagedError(error);
-    const rollback = provisionRollback(provisioned, keepLive, damaged);
+    const rollback = provisionRollback(provisioned, keepLive, quarantine);
     // Fence the provider side effects too. A stale failure must never stop the new owner's
     // guest, and a claim near expiry needs time to finish cleanup before another boot.
     if (rollback && !(await renewBootClaim())) throw error;
@@ -782,33 +787,24 @@ export async function provisionComputer(
       reconnecting: keepLive,
       pendingRevoke: Boolean(pendingRevoke),
       incomplete,
-      damaged,
+      damaged: quarantine,
       unsafeStop: isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError),
       rollbackFailed: Boolean(rollbackError),
       retainForRetry,
-      reclaimed: reclaimStamp !== null,
     });
-    // A second failed restore after the first cooldown usually needs operator attention.
-    const restoreRetryAt =
-      restoring && !context.signal.aborted
-        ? new Date(Date.now() + (existing.restoreRetryAt ? 6 * 60 : 15) * 60_000)
-        : undefined;
-    if (restoreRetryAt)
-      log.warn("computer.restore_backoff", {
-        provider: provisioned?.kind,
-        retryAt: restoreRetryAt.toISOString(),
-      });
-    let released = false;
+    // A failed import gets one more start. Activation or explicit replacement clears the mark.
+    const restoreRetryAt = restoreFailed && !restoreExhausted ? new Date() : undefined;
+    let recordedFailure: boolean;
     try {
-      await deps.prisma.$transaction(async (tx) => {
+      recordedFailure = await deps.prisma.$transaction(async (tx) => {
         const recorded = await tx.computer.updateMany({
           where: bootClaim,
           data: restoreRetryAt ? { ...data, restoreRetryAt } : data,
         });
-        released = releaseControl && recorded.count === 1;
+        if (!recorded.count) return false;
         // Stored, so its record goes too. One this write did not store keeps its record.
-        if (kept && recorded.count === 1)
-          await deps.jobs.cancelIn(tx, machineCleanupJobKey(kept.kind, kept.providerRef));
+        if (kept) await deps.jobs.cancelIn(tx, machineCleanupJobKey(kept.kind, kept.providerRef));
+        return true;
       });
     } catch (recordError) {
       throw new AggregateError(
@@ -816,11 +812,16 @@ export async function provisionComputer(
         "Computer provisioning failed and its failure could not be recorded",
       );
     }
-    if (released)
+    if (recordedFailure && releaseControl)
       await bestEffort(
         "teaching recording of a damaged computer",
         endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId),
       );
+    if (recordedFailure && restoreExhausted) {
+      if (rollbackError)
+        log.warn("computer.rollback_failed", { provider: provisioned?.kind, error: rollbackError });
+      throw new ComputerRecoveryRequiredError();
+    }
     if (rollbackError) {
       // The provider was still down for the cleanup, which adds nothing to why the start failed.
       if (
@@ -890,14 +891,12 @@ async function waitForComputerReady(
   context: AdapterContext,
 ) {
   for (let attempt = 0; attempt < BOOT_WAIT_ATTEMPTS; attempt += 1) {
-    if (context.signal.aborted) {
-      throw context.signal.reason ?? new Error("computer boot aborted");
-    }
+    context.signal.throwIfAborted();
     const current = await prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
-    if (current.state === "running" && current.providerRef) return current;
     if (current.state !== "booting" && current.state !== "suspending") return current;
-    await new Promise((resolve) => setTimeout(resolve, BOOT_WAIT_MS));
+    await abortableDelay(BOOT_WAIT_MS, context.signal);
   }
+  context.signal.throwIfAborted();
   return prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
 }
 
@@ -954,7 +953,7 @@ async function rollbackProvisionedComputer(
       }
     } else if (cause instanceof ComputerBusyError) {
       try {
-        await sandbox.stop(computer, cleanupContext);
+        await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
       } catch {
         signal.throwIfAborted();
         await sandbox.destroy(computer, cleanupContext);
@@ -964,7 +963,7 @@ async function rollbackProvisionedComputer(
       if (isSandboxDamagedError(cause)) {
         await sandbox.stop(computer, cleanupContext, { discardUnsaved: true });
       } else {
-        await sandbox.stop(computer, cleanupContext);
+        await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
       }
     }
     return undefined;

@@ -118,9 +118,32 @@ beforeEach(() => {
 });
 
 describe("a turn whose process starts stopping", () => {
+  it("verifies the resumed main request when a computer model is available", async () => {
+    const input = request(new AbortController(), "a");
+    input.model.cacheCapabilities = { scope: "account", retentionMs: 300_000, minimumTokens: 1 };
+    input.contextStrategy = "retrieval";
+    input.computerModel = { provider: "test", id: "computer", apiKey: "fake-key" };
+    script(["a", undefined]);
+    const yielded = (await run(input)).find((event) => event.type === "yielded");
+    const decisions: unknown[] = [];
+    const runtime = new PiAgentRuntime({
+      onContextDecision: (decision) => decisions.push(decision.turnReuse),
+    });
+    for await (const event of runtime.run(
+      { ...input, yieldSignal: undefined, turnCheckpoint: yielded?.checkpoint },
+      {},
+    )) {
+      expect(event.type).not.toBe("error");
+    }
+    expect(decisions[0]).toMatchObject({ resumed: true, reason: "matched" });
+  });
+
   it("hands back after the step in flight, and resumes with the next model call", async () => {
     const stopping = new AbortController();
     const input = request(stopping, "a");
+    input.model.cacheCapabilities = { scope: "account", retentionMs: 300_000, minimumTokens: 1 };
+    input.sourceMessageId = "ask";
+    input.history = [{ id: "old", role: "user", content: "Earlier request" }];
     script(["a", "b", undefined]);
 
     const events = await run(input);
@@ -131,8 +154,15 @@ describe("a turn whose process starts stopping", () => {
     expect(calledPaths(input)).toEqual(["a"]);
 
     // Another process resumes the run from the turn the first one saved.
+    const transcripts: string[] = [];
     const resumed = {
+      sourceMessageId: input.sourceMessageId,
+      onTranscript: (value: string) => {
+        transcripts.push(value);
+      },
       ...request(new AbortController()),
+      model: input.model,
+      history: input.history,
       runId: input.runId,
       turnCheckpoint: yielded?.type === "yielded" ? yielded.checkpoint : undefined,
     };
@@ -140,6 +170,20 @@ describe("a turn whose process starts stopping", () => {
 
     // The finished step is not repeated: the next model call already has its result.
     expect(calledPaths(resumed)).toEqual(["b"]);
+    expect(transcripts).toHaveLength(1);
+    expect(transcripts[0]).not.toContain("Earlier request");
+    expect(JSON.parse(transcripts[0]!)).toMatchObject({
+      represents: ["ask"],
+      cache: { count: expect.any(Number), digest: expect.any(String) },
+      messages: [
+        { role: "user", content: [{ text: input.prompt }] },
+        { role: "assistant" },
+        { role: "toolResult", toolCallId: "call-a" },
+        { role: "assistant" },
+        { role: "toolResult", toolCallId: "call-b" },
+        { role: "assistant" },
+      ],
+    });
     expect(fake.stream).toHaveBeenCalledTimes(3);
     const nextCall = fake.stream.mock.calls[1]![1] as Context;
     expect(nextCall.messages.at(-1)).toMatchObject({
@@ -147,6 +191,48 @@ describe("a turn whose process starts stopping", () => {
       toolCallId: "call-a",
     });
     expect(resumedEvents.at(-1)).toEqual({ type: "done", text: "Done." });
+  });
+
+  it("keeps the original request and tool result when new steering follows an approval", async () => {
+    const input = request(new AbortController(), "a");
+    input.sourceMessageId = "ask";
+    input.history = [{ id: "old", role: "user", content: "Earlier request" }];
+    script(["a", undefined]);
+    const yielded = (await run(input)).find((event) => event.type === "yielded");
+    const transcripts: string[] = [];
+    await run({
+      ...request(new AbortController()),
+      runId: input.runId,
+      sourceMessageId: input.sourceMessageId,
+      turnCheckpoint: yielded?.checkpoint,
+      history: [
+        ...input.history,
+        {
+          id: "card",
+          role: "assistant",
+          content: "Approved",
+          turn: { runId: input.runId, kind: "approval" },
+        },
+        { id: "routine-notice", role: "system", content: "" },
+      ],
+      claimSteering: async (seen) =>
+        seen.length
+          ? []
+          : [{ id: "steer", messageId: "new", text: "Also check c", origin: "user" }],
+      onTranscript: (value) => {
+        transcripts.push(value);
+      },
+    });
+    expect(JSON.parse(transcripts[0]!)).toMatchObject({
+      represents: ["ask", "new"],
+      messages: [
+        { role: "user", content: [{ text: input.prompt }] },
+        { role: "assistant" },
+        { role: "toolResult", toolCallId: "call-a" },
+        { role: "user", content: expect.stringContaining("Also check c") },
+        { role: "assistant" },
+      ],
+    });
   });
 
   it("hands back after a step during which an earlier shell command finished", async () => {
@@ -178,36 +264,50 @@ describe("a turn whose process starts stopping", () => {
     expect(JSON.stringify(nextCall.messages.at(-1))).toContain("stdout:\\nbuilt");
   });
 
-  it("does not repeat a mid-turn message the saved turn already holds", async () => {
-    const stopping = new AbortController();
-    const input = request(stopping, "b");
-    const steering = {
-      id: "steer-1",
-      messageId: "message-1",
-      text: "Also check c",
-      origin: "user",
-    };
-    // Claimed rows stay tied to the run, so every later claim of a fresh attempt returns them.
-    let claims = 0;
-    input.claimSteering = vi.fn(async () => (++claims === 2 ? [steering as never] : []));
-    script(["a", "b", undefined]);
+  it.each([false, true])(
+    "only clears saved checklist notes for new steering (new message: %s)",
+    async (redirect) => {
+      const stopping = new AbortController();
+      const input = request(stopping, "b");
+      const steering = {
+        id: "steer-1",
+        messageId: "message-1",
+        text: "Also check c",
+        origin: "user" as const,
+      };
+      // Claimed rows stay tied to the run, so every later claim of a fresh attempt returns them.
+      let claims = 0;
+      input.claimSteering = vi.fn(async () => (++claims === 2 ? [steering] : []));
+      input.checklist = true;
+      script(["a", "b", "c"]);
 
-    const events = await run(input);
-    const yielded = events.find((event) => event.type === "yielded");
-    expect(yielded).toBeDefined();
+      const events = await run(input);
+      const yielded = events.find((event) => event.type === "yielded");
+      if (!yielded) throw new Error("Expected handback");
+      const saved = JSON.parse(yielded.checkpoint);
+      const items = [{ text: "Check c", status: "pending" }];
+      saved.checklist.items = items;
+      const claimed = redirect
+        ? [steering, { ...steering, id: "steer-2", messageId: "message-2", text: "Only check d" }]
+        : [steering];
 
-    await run({
-      ...request(new AbortController()),
-      runId: input.runId,
-      turnCheckpoint: yielded?.type === "yielded" ? yielded.checkpoint : undefined,
-      claimSteering: vi.fn(async (seen: string[]) => (seen.length ? [] : [steering as never])),
-    });
-    const nextCall = fake.stream.mock.calls[2]![1] as Context;
-    const mentions = nextCall.messages.filter((message) =>
-      JSON.stringify(message.content).includes("Also check c"),
-    );
-    expect(mentions).toHaveLength(1);
-  });
+      const resumed = await run({
+        ...request(new AbortController(), "c"),
+        checklist: true,
+        runId: input.runId,
+        turnCheckpoint: JSON.stringify(saved),
+        claimSteering: vi.fn(async (seen: string[]) => (seen.length ? [] : claimed)),
+      });
+      const again = resumed.find((event) => event.type === "yielded");
+      if (!again) throw new Error("Expected second handback");
+      expect(JSON.parse(again.checkpoint).checklist.items).toEqual(redirect ? [] : items);
+      const nextCall = fake.stream.mock.calls[2]![1] as Context;
+      const mentions = nextCall.messages.filter((message) =>
+        JSON.stringify(message.content).includes("Also check c"),
+      );
+      expect(mentions).toHaveLength(1);
+    },
+  );
 
   it("counts the saved turn's tool calls toward the per-turn limit on another process", async () => {
     vi.stubEnv("MAX_TOOL_CALLS_PER_TURN", "3");
@@ -303,6 +403,7 @@ it.each(["user", "routine", "follow_up", "helper"])(
   "deduplicates answer history across successive questions in a %s run",
   async (trigger) => {
     const input = request(new AbortController());
+    if (trigger === "user") input.sourceMessageId = "source";
     let checkpoint = "";
     input.onCheckpoint = async (capture) => {
       checkpoint = capture();
@@ -384,6 +485,7 @@ it.each(["user", "routine", "follow_up", "helper"])(
     await run({
       ...request(new AbortController()),
       runId: input.runId,
+      sourceMessageId: input.sourceMessageId,
       turnCheckpoint: checkpoint,
       onCheckpoint: async (capture) => {
         checkpoint = capture();
@@ -438,9 +540,14 @@ it.each(["user", "routine", "follow_up", "helper"])(
       [reply, card, secondReply, secondCard],
       false,
     );
+    const transcripts: string[] = [];
     await run({
       ...request(new AbortController()),
       runId: input.runId,
+      sourceMessageId: input.sourceMessageId,
+      onTranscript: (value) => {
+        transcripts.push(value);
+      },
       turnCheckpoint: checkpoint,
       resumeToolResult: {
         content: [{ type: "text", text: secondResult }],
@@ -448,6 +555,15 @@ it.each(["user", "routine", "follow_up", "helper"])(
       },
       history: secondProjection.history,
     });
+    if (trigger === "user") {
+      expect(JSON.parse(transcripts[0]!).represents).toEqual([
+        "source",
+        "ask-card",
+        "typed-answer",
+        "second-card",
+        "second-answer",
+      ]);
+    } else expect(transcripts).toHaveLength(0);
     const lastCall = fake.stream.mock.calls[2]![1] as Context;
     const results = [firstResult, secondResult];
     for (const text of [answer, secondAnswer]) {
@@ -652,6 +768,7 @@ it("keeps the resumed ask_user choice when newer turns arrived while the card wa
   // history (non-empty checkpoint historyMessageIds); while the card waited,
   // an intervening user/bot exchange completed in the thread.
   const first = request(new AbortController());
+  first.sourceMessageId = "source";
   first.history = [
     { id: "old-user-a", role: "user", content: "Question A: what is the quarterly target?" },
     { id: "old-bot-a", role: "assistant", content: "Answer A: the quarterly target is 100." },
@@ -677,8 +794,11 @@ it("keeps the resumed ask_user choice when newer turns arrived while the card wa
     },
     { id: "intervening-bot", role: "assistant", content: "The bot replied to the new message." },
   ];
+  const onTranscript = vi.fn();
   await run({
     ...request(new AbortController()),
+    sourceMessageId: first.sourceMessageId,
+    onTranscript,
     runId: first.runId,
     history: interveningHistory,
     turnCheckpoint: checkpoint,
@@ -688,6 +808,7 @@ it("keeps the resumed ask_user choice when newer turns arrived while the card wa
     },
   });
 
+  expect(onTranscript).not.toHaveBeenCalled();
   expect(fake.stream).toHaveBeenCalledTimes(2);
   const resumedContext = fake.stream.mock.calls.at(-1)![1] as Context;
   const lastMessage = resumedContext.messages.at(-1)!;

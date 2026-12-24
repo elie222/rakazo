@@ -11,26 +11,24 @@ import {
   renameRoutineSkillMentions,
   routineSkillMentionSequence,
 } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  agentListFilters,
   assertNameFreeWhereAvailable,
   availableInSpace,
   availableSkillsIn,
   lockOwner,
+  Prisma,
   personalOrOrganizationItemIn,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES } from "../integrations/plugin-connectors.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 
-export const SKILL_TOOL_NAMES = new Set([
-  "skill_read",
-  "skill_create",
-  "skill_update",
-  "skill_delete",
-]);
+export const SKILL_TOOL_NAMES = new Set(["skill_read", "skill_manage", "skill_delete"]);
 
 /** Match CreateAgentSkillInput / UpdateAgentSkillInput / parseSkillMd bounds. */
 const MAX_SKILL_CONTENT_CHARS = 100_000;
@@ -212,10 +210,12 @@ async function visibleSkillListQuery(prisma: Pick<PrismaClient, "space">, owner:
 async function listVisibleSkillRecords(
   prisma: PrismaClient,
   owner: SkillOwner,
+  where?: Awaited<ReturnType<typeof availableSkillsIn>>,
 ): Promise<Array<SkillRecord & { id: string }>> {
   const [rows, hidden] = await Promise.all([
     prisma.agentSkill.findMany({
-      ...(await visibleSkillListQuery(prisma, owner)),
+      where: where ?? (await availableSkillsIn(prisma, owner)),
+      orderBy: VISIBLE_SKILL_ORDER,
       // Reference files are read one at a time through skill_read, never with the catalog.
       omit: { files: true },
       include: { install: { select: { source: true } } },
@@ -226,7 +226,33 @@ async function listVisibleSkillRecords(
 }
 
 export async function listAgentSkillRecords(prisma: PrismaClient, owner: SkillOwner) {
-  const records = await listVisibleSkillRecords(prisma, owner);
+  return uniqueSkills(await listVisibleSkillRecords(prisma, owner));
+}
+
+export async function loadRunCatalog(prisma: PrismaClient, owner: SkillOwner) {
+  const filters = await agentListFilters(prisma, owner);
+  const [storedConnections, records] = await Promise.all([
+    prisma.connection.findMany({
+      where: filters.connections,
+      // This order feeds the system prompt and must survive updates to the same rows.
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        organizationId: true,
+        connectorId: true,
+        provider: true,
+        providerRef: true,
+        displayName: true,
+        status: true,
+        updatedAt: true,
+      },
+    }),
+    listVisibleSkillRecords(prisma, owner, filters.skills),
+  ]);
+  return { storedConnections, agentSkills: uniqueSkills(records) };
+}
+
+function uniqueSkills(records: Awaited<ReturnType<typeof listVisibleSkillRecords>>) {
   const seen = new Set<string>();
   return records.filter((skill) => {
     const name = skill.name.trim().toLowerCase();
@@ -570,4 +596,249 @@ export async function skillDeleteFromTool(
   });
   if (deleted.count !== 1) return { error: "Skill not found." };
   return { ok: true, name: existing.name };
+}
+
+const ALLOWED_SKILL_FILE_PREFIXES = ["references/", "templates/", "scripts/", "assets/"] as const;
+const MAX_SKILL_FILE_BYTES = 100_000;
+
+function validateSupportingFiles(
+  files: Record<string, string>,
+  writtenContent?: string,
+): string | undefined {
+  if (writtenContent !== undefined && Buffer.byteLength(writtenContent) > MAX_SKILL_FILE_BYTES) {
+    return `Skill files must be at most ${MAX_SKILL_FILE_BYTES} UTF-8 bytes each.`;
+  }
+  const contents = Object.values(files);
+  if (contents.length > MAX_SKILL_FILES) {
+    return `A skill can have at most ${MAX_SKILL_FILES} files.`;
+  }
+  if (
+    contents.reduce((bytes, text) => bytes + Buffer.byteLength(text), 0) > MAX_SKILL_FILES_BYTES
+  ) {
+    return `Skill files can use at most ${MAX_SKILL_FILES_BYTES} UTF-8 bytes in total.`;
+  }
+  return undefined;
+}
+
+async function saveSupportingFiles(
+  prisma: PrismaClient,
+  owner: SkillOwner,
+  row: { id: string; files: unknown },
+  nextFiles: Record<string, string>,
+  writtenContent?: string,
+): Promise<{ error: string } | undefined> {
+  const invalid = validateSupportingFiles(nextFiles, writtenContent);
+  if (invalid) return { error: invalid };
+  const updated = await prisma.agentSkill.updateMany({
+    where: {
+      id: row.id,
+      ...availableInSpace(owner),
+      source: "user",
+      files: { equals: (row.files ?? Prisma.AnyNull) as Prisma.InputJsonValue },
+    },
+    data: { files: nextFiles },
+  });
+  if (updated.count !== 1) {
+    return { error: "The skill changed while saving its file. Read it and try again." };
+  }
+  return undefined;
+}
+
+function normalizeSupportingFilePath(
+  raw: string | undefined,
+): { path: string } | { error: string } {
+  const normalized = (raw ?? "").trim().replace(/^\.\//, "");
+  if (!normalized || normalized.length > 200) {
+    return { error: "Supporting file path is required (at most 200 characters)." };
+  }
+  if (normalized.includes("\\") || normalized.includes("\0") || normalized.startsWith("/")) {
+    return { error: "Invalid supporting file path." };
+  }
+  const segments = normalized.split("/");
+  if (segments.some((seg) => !seg || seg === "." || seg === "..")) {
+    return { error: "Invalid supporting file path." };
+  }
+  if (!ALLOWED_SKILL_FILE_PREFIXES.some((prefix) => normalized.startsWith(prefix))) {
+    return {
+      error: "Supporting file path must be under references/, templates/, scripts/, or assets/.",
+    };
+  }
+  return { path: normalized };
+}
+
+function applyExactPatch(
+  source: string,
+  oldString: string,
+  newString: string,
+  replaceAll: boolean,
+): { text: string; replacements: number } | { error: string } {
+  if (!oldString) return { error: "old_string must be non-empty." };
+  const parts = source.split(oldString);
+  const count = parts.length - 1;
+  if (count === 0) return { error: "old_string was not found in the target file." };
+  if (count > 1 && !replaceAll) {
+    return {
+      error: `old_string matched ${count} times; provide more surrounding context or set replace_all: true.`,
+    };
+  }
+  const text = replaceAll
+    ? parts.join(newString)
+    : `${parts[0]}${newString}${parts.slice(1).join(oldString)}`;
+  return { text, replacements: replaceAll ? count : 1 };
+}
+
+async function findEditableSkillWithFiles(
+  prisma: PrismaClient,
+  owner: SkillOwner,
+  input: SkillLookup,
+) {
+  const existing = await findOwnedSkill(prisma, owner, input);
+  if (!existing) return { error: "Skill not found." } as const;
+  if (existing.readOnly || existing.source !== "user" || existing.id.startsWith("builtin:")) {
+    return { error: "Builtin and plugin skills are read-only." } as const;
+  }
+  const row = await prisma.agentSkill.findFirst({
+    where: { id: existing.id, ...availableInSpace(owner), source: "user" },
+    select: { id: true, name: true, description: true, content: true, files: true },
+  });
+  if (!row) return { error: "Skill not found." } as const;
+  return { row } as const;
+}
+
+export async function skillManageFromTool(
+  prisma: PrismaClient,
+  owner: SkillOwner,
+  input: {
+    action?: string;
+    name?: string;
+    skillId?: string;
+    newName?: string;
+    description?: string;
+    body?: string;
+    content?: string;
+    old_string?: string;
+    new_string?: string;
+    replace_all?: boolean;
+    file?: string;
+    file_content?: string;
+  },
+  events?: Pick<ThreadEvents, "publishSpaceChange">,
+): Promise<Record<string, unknown>> {
+  switch (input.action) {
+    case "create":
+      return skillCreateFromTool(prisma, owner, {
+        name: input.name,
+        description: input.description,
+        body: input.body,
+        content: input.content,
+      });
+    case "update":
+      return skillUpdateFromTool(
+        prisma,
+        owner,
+        {
+          name: input.name,
+          skillId: input.skillId,
+          newName: input.newName,
+          description: input.description,
+          body: input.body,
+          content: input.content,
+        },
+        events,
+      );
+    case "patch": {
+      const found = await findEditableSkillWithFiles(prisma, owner, {
+        name: input.name,
+        skillId: input.skillId,
+      });
+      if ("error" in found) return found;
+      const { row } = found;
+      if (input.old_string === undefined || input.new_string === undefined) {
+        return { error: "patch requires old_string and new_string." };
+      }
+      if (input.file?.trim()) {
+        const checked = normalizeSupportingFilePath(input.file);
+        if ("error" in checked) return checked;
+        const files = skillFiles(row.files);
+        const current = Object.hasOwn(files, checked.path) ? files[checked.path] : undefined;
+        if (current === undefined) {
+          return {
+            error: `No file "${checked.path}" in this skill.`,
+            files: Object.keys(files).sort(),
+          };
+        }
+        const patched = applyExactPatch(
+          current,
+          input.old_string,
+          input.new_string,
+          Boolean(input.replace_all),
+        );
+        if ("error" in patched) return patched;
+        const nextFiles = { ...files, [checked.path]: patched.text };
+        const failed = await saveSupportingFiles(prisma, owner, row, nextFiles, patched.text);
+        if (failed) return failed;
+        return {
+          ok: true,
+          id: row.id,
+          name: row.name,
+          file: checked.path,
+          replacements: patched.replacements,
+        };
+      }
+      const patched = applyExactPatch(
+        row.content,
+        input.old_string,
+        input.new_string,
+        Boolean(input.replace_all),
+      );
+      if ("error" in patched) return patched;
+      const updated = await skillUpdateFromTool(
+        prisma,
+        owner,
+        { skillId: row.id, content: patched.text },
+        events,
+      );
+      return "error" in updated ? updated : { ...updated, replacements: patched.replacements };
+    }
+    case "write_file": {
+      const found = await findEditableSkillWithFiles(prisma, owner, {
+        name: input.name,
+        skillId: input.skillId,
+      });
+      if ("error" in found) return found;
+      const { row } = found;
+      const checked = normalizeSupportingFilePath(input.file);
+      if ("error" in checked) return checked;
+      if (input.file_content === undefined) return { error: "write_file requires file_content." };
+      const files = skillFiles(row.files);
+      const nextFiles = { ...files, [checked.path]: input.file_content };
+      const failed = await saveSupportingFiles(prisma, owner, row, nextFiles, input.file_content);
+      if (failed) return failed;
+      return { ok: true, id: row.id, name: row.name, file: checked.path };
+    }
+    case "remove_file": {
+      const found = await findEditableSkillWithFiles(prisma, owner, {
+        name: input.name,
+        skillId: input.skillId,
+      });
+      if ("error" in found) return found;
+      const { row } = found;
+      const checked = normalizeSupportingFilePath(input.file);
+      if ("error" in checked) return checked;
+      const files = skillFiles(row.files);
+      if (!Object.hasOwn(files, checked.path)) {
+        return {
+          error: `No file "${checked.path}" in this skill.`,
+          files: Object.keys(files).sort(),
+        };
+      }
+      const nextFiles = { ...files };
+      delete nextFiles[checked.path];
+      const failed = await saveSupportingFiles(prisma, owner, row, nextFiles);
+      if (failed) return failed;
+      return { ok: true, id: row.id, name: row.name, removed: checked.path };
+    }
+    default:
+      return { error: "Unknown action. Use create, update, patch, write_file, or remove_file." };
+  }
 }

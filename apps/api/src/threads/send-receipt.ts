@@ -1,7 +1,7 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
+import type { JobPublisher, ProductAnalytics } from "@rakazo/adapter-kit";
 import { wakeRun } from "@rakazo/adapters";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import { clearEndedRunState } from "@rakazo/db";
 
 const RUNS_NEEDING_CONTINUE = new Set(["queued", "waiting_takeover"]);
 
@@ -26,7 +26,7 @@ export async function enqueueRunsNeedingContinue(
 async function findSendReceipt(prisma: PrismaClient, threadId: string, clientNonce: string) {
   return prisma.message.findUnique({
     where: { threadId_clientNonce: { threadId, clientNonce } },
-    include: { sourceRuns: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
+    select: { id: true, seq: true, runId: true },
   });
 }
 
@@ -52,23 +52,29 @@ export async function replayExistingSend(
     select: { payload: true },
   });
   const receiptRunIds = sendEventRunIds(receiptEvent?.payload);
-  const receiptRuns = receiptRunIds.length
+  const receiptRuns = receiptRunIds?.length
     ? await deps.prisma.run.findMany({ where: { id: { in: receiptRunIds } } })
     : [];
   const receiptRunById = new Map(receiptRuns.map((run) => [run.id, run]));
-  const orderedReceiptRuns = receiptRunIds.flatMap((id) => {
+  const orderedReceiptRuns = (receiptRunIds ?? []).flatMap((id) => {
     const run = receiptRunById.get(id);
     return run ? [run] : [];
   });
-  const linkedRun =
-    message.sourceRuns[0] ??
-    (message.runId ? await deps.prisma.run.findUnique({ where: { id: message.runId } }) : null);
-  if (!linkedRun && orderedReceiptRuns.length === 0) return null;
-  const runs = orderedReceiptRuns.length
-    ? orderedReceiptRuns
-    : message.sourceRuns.length
-      ? message.sourceRuns
-      : [linkedRun!];
+  // A new nonce should never load a run. Even for a replay the event normally
+  // names all runs, so look up source links only for the legacy fallback.
+  let runs = orderedReceiptRuns;
+  if (!runs.length) {
+    runs = await deps.prisma.run.findMany({
+      where: { sourceMessageId: message.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    if (!runs.length && message.runId) {
+      const linked = await deps.prisma.run.findUnique({ where: { id: message.runId } });
+      if (linked) runs = [linked];
+    }
+  }
+  // An explicit empty list is the receipt for a message addressed only to people.
+  if (!runs.length && receiptRunIds?.length !== 0) return null;
   const pendingSteering =
     !preserveTakeover && releaseTakeover
       ? await deps.prisma.steeringMessage.findFirst({
@@ -92,19 +98,71 @@ export async function replayExistingSend(
   return sendResult(message, runs);
 }
 
-function sendEventRunIds(payload: Prisma.JsonValue | undefined): string[] {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
-  const runIds = (payload as { runIds?: unknown }).runIds;
-  return Array.isArray(runIds) ? runIds.filter((id): id is string => typeof id === "string") : [];
+function sendEventRunIds(payload: Prisma.JsonValue | undefined) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
+  const ids = payload.runIds;
+  if (Array.isArray(ids) && ids.every((id): id is string => typeof id === "string")) return ids;
 }
 
 export function sendResult(message: { seq: number }, runs: Array<{ id: string; taskId: string }>) {
   const first = runs[0];
-  if (!first) throw new IsolationError("Send did not create a run");
+
   return {
-    taskId: first.taskId,
-    runId: first.id,
+    taskId: first?.taskId,
+    runId: first?.id,
     seq: message.seq,
     runIds: runs.map((run) => run.id),
   };
+}
+
+export async function cancelSupersededQueuedRuns(
+  tx: Prisma.TransactionClient,
+  input: { threadId: string; botIds: string[]; keepRunIds: string[] },
+) {
+  const superseded = await tx.run.findMany({
+    where: {
+      threadId: input.threadId,
+      botId: { in: input.botIds },
+      status: "queued",
+      OR: [{ trigger: "user", sourceMessage: { role: "user" } }, { trigger: "reaction" }],
+      id: { notIn: input.keepRunIds },
+    },
+    select: { id: true },
+  });
+  if (superseded.length === 0) return;
+  // A worker may have claimed one since the read: that run keeps going.
+  const cancelled = await tx.run.updateManyAndReturn({
+    where: { id: { in: superseded.map((run) => run.id) }, status: "queued" },
+    data: { status: "cancelled", completedAt: new Date() },
+    select: { id: true, taskId: true },
+  });
+  if (cancelled.length === 0) return;
+  await clearEndedRunState(
+    tx,
+    cancelled.map((run) => run.id),
+  );
+  await tx.task.updateMany({
+    where: { id: { in: cancelled.map((run) => run.taskId) } },
+    data: { status: "cancelled" },
+  });
+}
+
+export function captureSend(
+  analytics: ProductAnalytics | undefined,
+  userId: string,
+  message: { id: string; createdAt: Date },
+  answeredIntro: boolean,
+) {
+  analytics?.capture(
+    userId,
+    { name: "message_sent", trigger: "user" },
+    { id: message.id, at: message.createdAt },
+  );
+  if (answeredIntro) {
+    analytics?.capture(userId, {
+      name: "onboarding_opener_answered",
+      opener: "intro_ask",
+      method: "freeform",
+    });
+  }
 }

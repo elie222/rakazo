@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { PAGE_TITLE_MAX_LENGTH } from "../artifacts/pages.js";
+import { BotEmailRecipientSchema } from "../bots/bot-email.js";
 import {
   botSecretDestinationSchema,
   LoginFieldLabels,
@@ -180,6 +181,9 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     detailFormat: z.enum(["text", "code"]).optional(),
     /** Older clients keep showing the text literally. */
     detailMarkdown: z.literal(true).optional(),
+    multiple: z.literal(true).optional(),
+    selectedIds: z.array(Id).optional(),
+    otherAnswer: z.string().optional(),
     /** A proposed routine edit. The detail remains readable by clients using the plain card. */
     routineUpdate: RoutineUpdateApproval.optional(),
     /** On a payment card, the order as the page shows it, drawn as a receipt in place of `detail`. */
@@ -202,6 +206,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     /** On a fetch approval, the site an "always" answer allows. */
     site: z.string().optional(),
     /** On a fetch approval, the card may also be answered to allow every site. */
+    emailEnvelope: z
+      .object({ to: z.array(BotEmailRecipientSchema), cc: z.array(BotEmailRecipientSchema) })
+      .optional(),
+    emailRecipients: z.array(BotEmailRecipientSchema).min(1).max(10).optional(),
     anySite: z.literal(true).optional(),
     status: z.enum(["pending", "answered"]).optional(),
     answer: z.string().optional(),
@@ -353,6 +361,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
       z.object({
         label: z.string(),
         count: z.number().int().positive(),
+        viaCodeMode: z.literal(true).optional(),
         /** What the bot wrote just before this step, kept out of its reply. */
         note: z.string().optional(),
         /** How many of this step's calls succeeded, failed, or were stopped before finishing. */
@@ -376,6 +385,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     agentId: z.string(),
     name: z.string(),
     task: z.string(),
+    activity: z
+      .array(z.object({ label: z.string(), count: z.number().int().positive() }))
+      .optional(),
+    filesMessageId: Id.optional(),
     status: z.enum(["running", "completed", "failed"]),
     progress: z.string().optional(),
     result: z.string().optional(),
@@ -533,6 +546,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     hasSharedFiles: z.literal(true).optional(),
     /** True when delivery explicitly left the recipient's chat unread. */
     markUnread: z.literal(true).optional(),
+    /** True when the sender already posted a user-visible message in its own chat during this run. */
+    senderMessagedUser: z.literal(true).optional(),
   }),
 ]);
 export type MessageBlock = z.infer<typeof MessageBlock>;
@@ -550,6 +565,7 @@ export function peerReceiptMarksUnread(blocks: unknown): boolean {
 
 /** One call a reply kept for the bot's later turns: what it was sent and what came back. */
 export const ToolStepCallSchema = z.object({
+  viaCodeMode: z.literal(true).optional(),
   /** The call's arguments as JSON. */
   arguments: z.string().optional(),
   result: z.string().optional(),
