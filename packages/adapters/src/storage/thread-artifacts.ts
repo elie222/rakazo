@@ -90,13 +90,10 @@ export async function attachWorkspaceFileToThread(
     botId: input.botId,
     signal: new AbortController().signal,
   };
-  // What a Business chat's run hands to a group or another bot belongs to that chat instead.
   const memberUserId =
     (await runPrivateMember(deps.prisma, input.runId)) ??
-    (input.groupId
-      ? null
-      : ((await businessChatOfRun(deps.prisma, { id: input.runId, botId: input.botId }))
-          ?.memberUserId ?? null));
+    (await businessChatOfRun(deps.prisma, input.runId))?.memberUserId ??
+    null;
   const stored = await deps.artifacts.put({ name, mimeType, bytes: input.bytes }, context);
   const hash = createHash("sha256").update(input.bytes).digest("hex");
   // Once the callback returns, a lost commit response can hide a committed row.

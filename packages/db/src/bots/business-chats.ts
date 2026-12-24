@@ -37,17 +37,17 @@ export function businessVisibleSql(userId: string): Prisma.Sql {
 }
 
 /**
- * The Business chat this bot's run works in, itself or as a background helper started there, and
+ * The Business chat a run works in, itself or as a background helper started there, and
  * the person it is private to. Kept apart from `privateMemberOfRun`, which would also open their
  * private pages and computer to a customer.
  */
 export async function businessChatOfRun(
   prisma: Pick<PrismaClient, "run">,
-  run: { id: string; botId: string },
+  runId: string,
 ): Promise<{ threadId: string; memberUserId: string } | null> {
   const externalConversation = { select: { workspaceId: true, userId: true } };
   const row = await prisma.run.findUnique({
-    where: run,
+    where: { id: runId },
     select: {
       thread: { select: { id: true, helperBotId: true, externalConversation } },
       sourceMessage: { select: { thread: { select: { id: true, externalConversation } } } },

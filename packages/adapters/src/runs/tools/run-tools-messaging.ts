@@ -27,6 +27,7 @@ import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js"
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import { stopBackgroundHelper } from "../../tasks/running-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { conversationBusinessChat } from "../assembly/run-context.js";
 import { completionNotificationPreview, notifyRun } from "../lifecycle/run-notifications.js";
 import {
   canPostLongTaskHeadsUp,
@@ -143,13 +144,17 @@ function filePaths(call: ToolCall): { error: string } | string[] {
   return paths;
 }
 
-/** Saved copies of the files, all read before any is saved so a bad path leaves nothing behind. */
+/**
+ * Saved copies of the files for a group or another bot, all read before any is saved so a bad path
+ * leaves nothing behind. Others can open them there, so a Business chat hands on none.
+ */
 async function savedCopies(
   ctx: RunContext,
   call: ToolCall,
   paths: string[],
   owner: { botId: string; groupId?: string },
 ): Promise<{ error: string } | AttachmentBlock[]> {
+  if (await conversationBusinessChat(ctx)) return { error: BUSINESS_FILES_STAY };
   if (ctx.computer.available === false) {
     return { error: "no computer is configured for this bot. Nothing was sent." };
   }
@@ -283,6 +288,9 @@ function deliveredMessage(
 
 const PRIVATE_CHAT_STAYS =
   "This is a member's private chat, so nothing from it goes to a group, another bot in a group, or a connected agent. Nothing was sent.";
+
+const BUSINESS_FILES_STAY =
+  "This is a private customer chat, so its files can't go to a group or another bot. Nothing was sent. Send the text without files.";
 
 /** Messages to the user, other bots and connected agents, and calls. */
 export const messagingTools: ToolHandlers = {

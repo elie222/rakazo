@@ -3,7 +3,7 @@ import { PAGE_IMAGE_NAME, PAGE_IMAGES_MAX } from "@rakazo/contracts";
 import { resolveActionApprovalDetail, siteAlwaysAllowed } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
-import { businessChatOfRun, pageImagesNamedIn } from "@rakazo/db";
+import { pageImagesNamedIn } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { MAX_FETCH_URL_LENGTH } from "../../approvals/approval-ask.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
@@ -15,7 +15,11 @@ import {
   PAGE_IMAGE_SOURCE_MAX_BYTES,
 } from "../../pages/page-image.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { chatResourceScope, conversationGroupId } from "../assembly/run-context.js";
+import {
+  chatResourceScope,
+  conversationBusinessChat,
+  conversationGroupId,
+} from "../assembly/run-context.js";
 import { PASSED_EFFECT_STATUSES } from "../lifecycle/run-effects.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
@@ -67,10 +71,7 @@ async function reachableFiles(ctx: RunContext, ids: string[]) {
       groupId: conversationGroupId(ctx),
       memberUserId,
     });
-  const business =
-    thread.externalConversationId || thread.helperBotId
-      ? await businessChatOfRun(prisma, { id: run.id, botId: bot.id })
-      : null;
+  const business = await conversationBusinessChat(ctx);
   if (!business) return { id: { in: ids }, ...scope(ctx.privateMemberUserId) };
   // A Business chat's files are saved as its person's, whose other private files stay out of a
   // customer's reach: only those its messages show, or this run made, are the chat's own.

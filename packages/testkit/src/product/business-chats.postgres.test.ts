@@ -6,6 +6,7 @@ import type { createApp } from "@rakazo/api/app";
 import type { RunActivityRow, SpaceNavigation } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { messagingTools } from "../../../adapters/src/runs/tools/run-tools-messaging.js";
 import { pageImageSourceLabels } from "../../../adapters/src/runs/tools/run-tools-page-images.js";
 import { attachWorkspaceFileToThread } from "../../../adapters/src/storage/thread-artifacts.js";
 import { sessionCookieHeader } from "../index.js";
@@ -74,7 +75,7 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
         externalKey: `${input.name}-${stamp}`,
         conversationId: `${input.provider}:${input.name}`,
         displayName: input.name,
-        thread: { create: owner },
+        thread: { create: { ...owner, nextMessageSeq: 2, nextEventSeq: 1 } },
       },
       select: { thread: { select: { id: true } } },
     });
@@ -104,7 +105,9 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
       });
       return id;
     };
-    const helper = await db().thread.create({ data: { ...owner, helperBotId: botId } });
+    const helper = await db().thread.create({
+      data: { ...owner, helperBotId: botId, nextEventSeq: 1 },
+    });
     const inChat = { threadId, trigger: "messaging" };
     const active = await run("running", inChat);
     const finished = await run("completed", inChat);
@@ -149,7 +152,7 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
       );
       files.push(artifactId);
     }
-    return { threadId, active, finished, files };
+    return { threadId, active, finished, files, helper: { threadId: helper.id, active: helping } };
   }
 
   beforeAll(async () => {
@@ -287,6 +290,87 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
       secret,
     });
     expect(await usable(channel)).toEqual({ sent, made, secret });
+  });
+
+  it("keeps a Business chat's files from groups and other bots, and lets text through", async () => {
+    const peer = await accountOwner.call<{ id: string }>("bots/create", { name: "Courier" });
+    const group = await accountOwner.call<{ id: string }>("groups/create", {
+      name: "Dispatch",
+      botIds: [botId, peer.id],
+    });
+    const send = async (
+      { threadId, active }: { threadId: string; active: string },
+      tool: "message_bot" | "message_group",
+      args: { message: string; files?: string[]; bot_id?: string; group_id?: string },
+    ) =>
+      messagingTools[tool]!(
+        {
+          run: await db().run.findUniqueOrThrow({ where: { id: active } }),
+          // On a computer of its own, so files are copied rather than named by path.
+          bot: {
+            ...(await db().bot.findUniqueOrThrow({ where: { id: botId } })),
+            computerId: null,
+          },
+          thread: await db().thread.findUniqueOrThrow({ where: { id: threadId } }),
+          privateMemberUserId: null,
+          secrets: [],
+          source: {},
+          state: { reply: {} },
+          context: {},
+          computer: { mode: "team", get: async () => ({}) },
+          deps: {
+            prisma: db(),
+            artifacts: new LocalArtifactStore(dataDir),
+            sandbox: { readFile: async () => new TextEncoder().encode("contents") },
+            events: { notify: async () => {}, publishSpaceChange: async () => {} },
+            jobs: { enqueueRun: async () => {} },
+          },
+        } as never,
+        {
+          name: tool,
+          args,
+          executionId: args.message,
+          effectKey: `${active}:${args.message}`,
+          finish: async (result: unknown) => result,
+        } as never,
+      );
+    const toBot = { bot_id: peer.id };
+    const toGroup = { group_id: group.id };
+    const refused = [];
+    for (const chat of [customer, customer.helper])
+      refused.push(
+        await send(chat, "message_bot", { ...toBot, message: "a", files: ["bot.txt"] }),
+        await send(chat, "message_group", { ...toGroup, message: "b", files: ["group.txt"] }),
+        await send(chat, "message_group", {
+          ...toBot,
+          ...toGroup,
+          message: "c",
+          files: ["handoff.txt"],
+        }),
+      );
+    for (const other of [spaceOwner, teammate])
+      expect((await seenBy(other)).files).toEqual(["launch helper.txt", "launch.txt"]);
+    for (const result of refused)
+      expect(result).toEqual({ error: expect.stringContaining("Send the text without files") });
+
+    expect(await send(customer, "message_bot", { ...toBot, message: "text" })).toMatchObject({
+      ok: true,
+    });
+    expect(await send(customer, "message_group", { ...toGroup, message: "text" })).toMatchObject({
+      ok: true,
+    });
+    expect(
+      await send(channel, "message_group", {
+        ...toGroup,
+        message: "shared",
+        files: ["shared.txt"],
+      }),
+    ).toMatchObject({ ok: true });
+    expect((await seenBy(teammate)).files).toEqual([
+      "launch helper.txt",
+      "launch.txt",
+      "shared.txt",
+    ]);
   });
 
   it("shows the bot busy with a Business chat only to that person", async () => {
