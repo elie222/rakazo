@@ -123,11 +123,6 @@ function makePrisma(
         return { count: 1 };
       }),
     },
-    agentSkillEdit: {
-      findFirst: vi.fn(async () => null),
-      create: vi.fn(async () => ({})),
-      deleteMany: vi.fn(async () => ({ count: 0 })),
-    },
     routine: {
       findMany: vi.fn(
         async ({ where }: { where: { userId: string; spaceId?: { in: string[] } } }) =>
@@ -148,7 +143,7 @@ function makePrisma(
       ),
     },
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn(async () => [{ bypass: null, key: null, login: "test" }]),
+    $queryRaw: vi.fn(async () => [{ bypass: null, key: null, login: "test", edits: [] }]),
     _store: store,
     _routines: routines,
   };

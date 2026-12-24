@@ -245,11 +245,6 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   agent_skill_spaces: {
     space: `${IN_SPACES} AND "skillId" IN (${sharedItemIds("agent_skills")})`,
   },
-  agent_skill_edits: {
-    space: `"skillId" IN (SELECT s.id FROM agent_skills s WHERE ${SHARED_ITEM.space})`,
-    organization: `"skillId" IN (SELECT s.id FROM agent_skills s WHERE ${SHARED_ITEM.organization})`,
-    user: `"skillId" IN (SELECT s.id FROM agent_skills s WHERE ${SHARED_ITEM.user})`,
-  },
   agent_secrets: bySpace,
   vault_credentials: {
     space: IN_SPACES,

@@ -379,7 +379,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         name: "moved-skill",
         description: "d",
         content: "after",
-        edits: { create: { revision: 1, before: "before", after: "after", botId: bot.id } },
+        edits: [{ before: "before", after: "after" }],
       },
     });
 
@@ -746,10 +746,11 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
   });
 
   it("moves a skill's edit history with the skill", async () => {
-    const edits = await asSystem(destination.prisma).agentSkillEdit.findMany({
-      where: { skill: { name: "moved-skill" } },
+    const skill = await asSystem(destination.prisma).agentSkill.findFirstOrThrow({
+      where: { name: "moved-skill" },
+      select: { edits: true },
     });
-    expect(edits).toMatchObject([{ revision: 1, before: "before", after: "after" }]);
+    expect(skill.edits).toEqual([{ before: "before", after: "after" }]);
   });
 
   it("opens moved content with Space keys wrapped for the destination", async () => {

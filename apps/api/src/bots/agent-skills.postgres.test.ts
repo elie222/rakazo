@@ -176,6 +176,12 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
       const [edit] = await skill.history();
       expect(edit).toMatchObject({ byBot: true, editorName: "Review bot", canToggle: true });
       expect(
+        await db.prisma.agentSkill.findUniqueOrThrow({
+          where: { id: skill.skillId },
+          include: { availableIn: true },
+        }),
+      ).not.toHaveProperty("edits");
+      expect(
         edit!.lines.filter((line) => line.kind === "added" || line.kind === "removed"),
       ).toEqual([
         { kind: "removed", text: "One" },
@@ -296,6 +302,19 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
   );
 
   it(
+    "keeps both entries when a text and a file change arrive together",
+    asActor(async () => {
+      const skill = await setup("together");
+      await Promise.all([
+        service.update(actor, { skillId: skill.skillId, body: "Mine" }),
+        skill.bot({ action: "write_file", file: "references/a.md", file_content: "a" }),
+      ]);
+      const paths = (await skill.history()).map((edit) => edit.path);
+      expect(new Set(paths)).toEqual(new Set([null, "references/a.md"]));
+    }),
+  );
+
+  it(
     "keeps the latest 20 edits",
     asActor(async () => {
       const skill = await setup("many");
@@ -342,7 +361,6 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
       editId = (await skill.history())[0]!.id;
     });
     await runAsTenant(stranger, async () => {
-      expect(await db.prisma.agentSkillEdit.findMany({ where: { skillId } })).toEqual([]);
       await expect(service.history(stranger, skillId)).rejects.toThrow();
       await expect(
         service.setEditUndone(stranger, { skillId, editId, undone: true }),

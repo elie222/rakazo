@@ -2398,7 +2398,8 @@ model AgentSkill {
   install     CapabilityInstall? @relation(fields: [installId], references: [id], onDelete: Cascade)
   allSpaces   Boolean  @default(false)
   availableIn AgentSkillSpace[]
-  edits       AgentSkillEdit[]
+  /// The latest changes to its text and files, newest first. Reads leave it out unless they select it.
+  edits       Json     @default("[]")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -2411,27 +2412,6 @@ model AgentSkill {
   @@index([installId])
   // Case-insensitive unique index agent_skills_spaceId_userId_name_lower_key is created in SQL.
   @@map("agent_skills")
-}
-
-/// One change to one text of a skill: its SKILL.md, or one of its files.
-model AgentSkillEdit {
-  id        String     @id @default(cuid())
-  skillId   String
-  skill     AgentSkill @relation(fields: [skillId], references: [id], onDelete: Cascade)
-  revision  Int
-  /// The file's path; null for SKILL.md.
-  path      String?
-  /// Null before a file was added, and after it was removed.
-  before    String?
-  after     String?
-  /// Set when a bot made the edit, else `userId` is. Neither is a relation, so both outlive who they name.
-  botId     String?
-  userId    String?
-  undone    Boolean    @default(false)
-  createdAt DateTime   @default(now())
-
-  @@unique([skillId, revision])
-  @@map("agent_skill_edits")
 }
 
 model Connection {

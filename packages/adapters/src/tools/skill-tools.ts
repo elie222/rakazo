@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
@@ -21,10 +22,12 @@ import {
   lockOwner,
   Prisma,
   personalOrOrganizationItemIn,
+  readJsonColumn,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import * as z from "zod";
 import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES } from "../integrations/plugin-connectors.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 
@@ -117,30 +120,44 @@ function rejectInvalidSkillFields(name: string, description: string): string | u
   return undefined;
 }
 
-/**
- * Adds an edit to the skill's history. Call it after updating the skill in the same transaction:
- * the row that update holds keeps revisions in order.
- */
-export async function recordSkillEdit(
-  tx: Pick<Prisma.TransactionClient, "agentSkillEdit">,
-  edit: {
-    skillId: string;
-    path: string | null;
-    before: string | null;
-    after: string | null;
-  } & ({ botId: string } | { userId: string }),
-): Promise<void> {
-  if (edit.before === edit.after) return;
-  const latest = await tx.agentSkillEdit.findFirst({
-    where: { skillId: edit.skillId },
-    orderBy: { revision: "desc" },
-    select: { revision: true },
-  });
-  const revision = (latest?.revision ?? 0) + 1;
-  await tx.agentSkillEdit.create({ data: { ...edit, revision } });
-  await tx.agentSkillEdit.deleteMany({
-    where: { skillId: edit.skillId, revision: { lte: revision - MAX_SKILL_EDITS } },
-  });
+/** One change to one text of a skill, as kept in `agent_skills.edits`, newest first. */
+const StoredSkillEdit = z.object({
+  id: z.string(),
+  /** The file's path; null for SKILL.md. */
+  path: z.string().nullable(),
+  /** Null before a file was added, and after it was removed. */
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  /** Set when a bot made the edit, else `userId` is. */
+  botId: z.string().optional(),
+  userId: z.string().optional(),
+  undone: z.boolean(),
+  createdAt: z.string(),
+});
+type StoredSkillEdit = z.infer<typeof StoredSkillEdit>;
+
+export function readSkillEdits(skillId: string, value: unknown): StoredSkillEdit[] {
+  const row = { table: "agent_skills", column: "edits", id: skillId };
+  return readJsonColumn(StoredSkillEdit.array(), value, row, "reject");
+}
+
+/** Every writer of a skill's text or files holds this row lock, so no edit drops another's entry. */
+export async function lockSkillEdits(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  skillId: string,
+): Promise<StoredSkillEdit[]> {
+  const [row] = await tx.$queryRaw<{ edits: unknown }[]>`
+    SELECT edits FROM agent_skills WHERE id = ${skillId} FOR UPDATE`;
+  return row ? readSkillEdits(skillId, row.edits) : [];
+}
+
+export function addSkillEdit(
+  edits: StoredSkillEdit[],
+  edit: Pick<StoredSkillEdit, "path" | "before" | "after" | "botId" | "userId">,
+): StoredSkillEdit[] {
+  if (edit.before === edit.after) return edits;
+  const added = { ...edit, id: randomUUID(), undone: false, createdAt: new Date().toISOString() };
+  return [added, ...edits].slice(0, MAX_SKILL_EDITS);
 }
 
 /** Repairs references in the same transaction as the skill rename. */
@@ -599,6 +616,7 @@ export async function skillUpdateFromTool(
       if (nextName.toLowerCase() !== existing.name.toLowerCase()) {
         await assertNameFreeWhereAvailable(tx, "skill", owner, nextName, availability, existing.id);
       }
+      const edits = await lockSkillEdits(tx, existing.id);
       const updated = await tx.agentSkill.updateMany({
         where: {
           id: existing.id,
@@ -612,16 +630,15 @@ export async function skillUpdateFromTool(
           name: nextName,
           description: nextDescription,
           content: nextContent,
+          edits: addSkillEdit(edits, {
+            path: null,
+            before: existing.content,
+            after: nextContent,
+            botId: owner.botId,
+          }),
         },
       });
       if (updated.count !== 1) return null;
-      await recordSkillEdit(tx, {
-        skillId: existing.id,
-        path: null,
-        before: existing.content,
-        after: nextContent,
-        botId: owner.botId,
-      });
       if (!renamed) return [];
       // The owner's routines in the other spaces the skill is available in sit outside this run's
       // space, so read them by owner as the settings screen does.
@@ -700,27 +717,27 @@ async function saveSupportingFiles(
 ): Promise<{ error: string } | undefined> {
   const invalid = validateSupportingFiles(nextFiles, writtenContent);
   if (invalid) return { error: invalid };
-  const saved = await prisma.$transaction(async (tx) => {
-    const updated = await tx.agentSkill.updateMany({
+  const updated = await prisma.$transaction(async (tx) => {
+    const edits = await lockSkillEdits(tx, row.id);
+    return tx.agentSkill.updateMany({
       where: {
         id: row.id,
         ...availableInSpace(owner),
         source: "user",
         files: { equals: (row.files ?? Prisma.AnyNull) as Prisma.InputJsonValue },
       },
-      data: { files: nextFiles },
+      data: {
+        files: nextFiles,
+        edits: addSkillEdit(edits, {
+          path,
+          before: skillFileAt(row.files, path),
+          after: writtenContent ?? null,
+          botId: owner.botId,
+        }),
+      },
     });
-    if (updated.count !== 1) return false;
-    await recordSkillEdit(tx, {
-      skillId: row.id,
-      path,
-      before: skillFileAt(row.files, path),
-      after: writtenContent ?? null,
-      botId: owner.botId,
-    });
-    return true;
   });
-  if (!saved) {
+  if (updated.count !== 1) {
     return { error: "The skill changed while saving its file. Read it and try again." };
   }
   return undefined;
@@ -788,6 +805,21 @@ async function findEditableSkillWithFiles(
 }
 
 export async function skillManageFromTool(
+  prisma: PrismaClient,
+  owner: SkillEditor,
+  input: Parameters<typeof manageSkill>[2],
+  events?: Pick<ThreadEvents, "publishSpaceChange">,
+): Promise<Record<string, unknown>> {
+  const result = await manageSkill(prisma, owner, input, events);
+  if (!("error" in result) && events?.publishSpaceChange)
+    void bestEffort(
+      "publish skill change",
+      events.publishSpaceChange(owner.spaceId, "capabilities"),
+    );
+  return result;
+}
+
+async function manageSkill(
   prisma: PrismaClient,
   owner: SkillEditor,
   input: {

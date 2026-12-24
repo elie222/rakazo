@@ -193,7 +193,9 @@ export function createDb(
   const rawClient = new PrismaClient({
     adapter,
     transactionOptions: { maxWait: CHECKOUT_TIMEOUT_MS },
-  });
+    // A skill's history can far outweigh the skill, so only a read that selects it gets it.
+    omit: { agentSkill: { edits: true } },
+  }) as PrismaClient;
   const client = withDeploymentConfigCache(rawClient, connectionString);
   // Row-level security rewrites findUnique through the client it wraps, which must
   // include content encryption. Prisma runs query callbacks in registration order,
