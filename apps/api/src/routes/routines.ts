@@ -62,6 +62,7 @@ import {
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
+  lockValidatedCliConnection,
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
@@ -406,7 +407,7 @@ export function routinesRoutes(ctx: RouterContext) {
             input.modelProvider ?? bot.modelProvider,
             events,
           );
-        await assertRoutineModel(deps, context.actor, input, codexCatalog);
+        const validatedCli = await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
           input,
@@ -429,7 +430,11 @@ export function routinesRoutes(ctx: RouterContext) {
           input.active && hasRoutineEvents(events)
             ? { ...context.actor, botId: bot.id, modelProvider: input.modelProvider }
             : null,
-          (tx) => tx.routine.create({ data }),
+          async (tx) => {
+            if (validatedCli) await lockValidatedCliConnection(tx, validatedCli);
+            return tx.routine.create({ data });
+          },
+          Boolean(validatedCli),
         );
         if (events.subscriptions?.some((sub) => sub.kind === "app") && deps.appTriggers) {
           await bestEffort(
@@ -610,9 +615,9 @@ export function routinesRoutes(ctx: RouterContext) {
             modelProvider ?? bot.modelProvider,
             triggers,
           );
-        if (modelChanged) {
-          await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
-        }
+        const validatedCli = modelChanged
+          ? await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog)
+          : undefined;
         // A stored watch that no longer reads is still the routine's trigger until it is replaced.
         const keepsUnreadableWatch = input.watch === undefined && existing.watch != null && !watch;
         let binding =
@@ -834,6 +839,7 @@ export function routinesRoutes(ctx: RouterContext) {
           deps.prisma,
           active && hasRoutineEvents(triggers) ? { ...existing, modelProvider } : null,
           async (tx) => {
+            if (validatedCli) await lockValidatedCliConnection(tx, validatedCli);
             if (approvingComputer) {
               // Recheck pairing under the device-change lock before recording approval.
               await lockOwnerComputerApproval(tx, existing.userId);
@@ -845,7 +851,7 @@ export function routinesRoutes(ctx: RouterContext) {
             }
             return writeRoutine(tx);
           },
-          approvingComputer,
+          approvingComputer || Boolean(validatedCli),
         );
         const row = await write.catch(async (error: unknown) => {
           if (isRecordNotFound(error)) {

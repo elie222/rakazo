@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type {
+  CatalogReads,
   CodexLiveCatalog,
   ConnectedModelResolution,
   parseModelSecret,
@@ -7,9 +8,11 @@ import type {
 import {
   assertModelProviderAllowed,
   assertPersonalCliAvailable,
+  cliConnectionVersion,
   connectablePersonalCli,
   findConnectedModelCredential,
-  validateConnectedModelChoice,
+  hasOwnerCliProfiles,
+  validateSelectedModelChoice,
   withoutModelLock,
 } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
@@ -335,13 +338,22 @@ export async function assertRoutineModel(
       "selection",
     );
   }
-  const message = await validateConnectedModelChoice(
+  const reads: CatalogReads | undefined = hasOwnerCliProfiles(model.modelProvider)
+    ? new Map()
+    : undefined;
+  const resolution = { codexCatalog, reads };
+  const selection = [deps.prisma, deps.secrets, actor, model.modelProvider, model.modelId] as const;
+  const credential = await findConnectedModelCredential(...selection, resolution);
+  const message = await validateSelectedModelChoice(...selection, credential, resolution);
+  if (message) throw new ORPCError("BAD_REQUEST", { message });
+  if (!reads || !credential) return;
+  const checked = await cliConnectionVersion(
     deps.prisma,
     deps.secrets,
-    actor,
-    model.modelProvider,
-    model.modelId,
-    { codexCatalog },
+    actor.userId,
+    credential,
+    reads,
   );
-  if (message) throw new ORPCError("BAD_REQUEST", { message });
+  if (!checked) throw new ORPCError("CONFLICT");
+  return checked;
 }

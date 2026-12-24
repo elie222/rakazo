@@ -1043,6 +1043,58 @@ describe("creator-only inbound event triggers", () => {
     return { client, create, update, existing, deps };
   }
 
+  it.skipIf(process.platform !== "linux").each(["create", "update"] as const)(
+    "rejects a stale personal model on timer %s",
+    async (operation) => {
+      const { client, create, update, existing, deps } = fixture("owner", "owner");
+      const model = { modelProvider: "antigravity-cli", modelId: "personal" };
+      const login = {
+        id: "login",
+        userId: "owner",
+        provider: model.modelProvider,
+        secretId: "secret",
+      };
+      const secret = { kind: "cli", profileId: "profile", enabledModelIds: [model.modelId] };
+      const tx = {
+        routine: deps.prisma.routine,
+        $executeRaw: vi.fn(async () => (operation === "create" ? 0 : 1)),
+        $queryRaw: vi.fn(async () => (operation === "update" ? [] : [{ id: login.secretId }])),
+      };
+      Object.assign(deps.prisma, {
+        deploymentSettings: { findUnique: async () => null },
+        userModelPreference: { findMany: async () => [] },
+        userModelCredential: { findMany: async () => [login] },
+        secret: { findFirst: async () => ({ ciphertext: "fixture" }) },
+        $transaction: (write: (client: typeof tx) => Promise<unknown>) => write(tx),
+      });
+      Object.assign(deps, { secrets: { load: async () => JSON.stringify(secret) } });
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const save =
+          operation === "create"
+            ? client.routines.create({
+                botId: existing.botId,
+                name: "Timer",
+                prompt: "Check",
+                crons: existing.crons,
+                ...model,
+              })
+            : client.routines.update({ routineId: existing.id, ...model });
+        await expect(save).rejects.toMatchObject({ code: "CONFLICT" });
+        expect(tx.$executeRaw).toHaveBeenCalledWith(
+          expect.anything(),
+          login.id,
+          login.userId,
+          login.secretId,
+        );
+        expect(create).not.toHaveBeenCalled();
+        expect(update).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it.skipIf(process.platform !== "linux")(
     "rejects a personal model and a webhook whichever is added last",
     async () => {
