@@ -1996,8 +1996,8 @@ msgstr "Дозволити всі поточні й майбутні інстр�
 msgid "Allow clicks and typing."
 msgstr "Дозволити кліки та введення тексту."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "Дозволити спілкування ботів між просторами"
 
@@ -7349,8 +7349,8 @@ msgstr "Налаштувати аватар бота"
 msgid "Daily"
 msgstr "Щодня"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "Щоденні перевірки незавершеної роботи"
 
@@ -10873,8 +10873,8 @@ msgstr "Керувати серверами MCP"
 msgid "Manage model"
 msgstr "Керувати моделлю"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "Керувати іншими ботами"
 
@@ -13397,8 +13397,9 @@ msgstr "Очікує"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "Люди, з якими ви ділитеся, бачать ваші списки на цій сторінці: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "Дозволи"
 
@@ -19063,7 +19064,9 @@ msgid "Use main model"
 msgstr "Використати основну модель"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "Використати мій комп'ютер"
 
