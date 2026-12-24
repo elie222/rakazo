@@ -15,6 +15,7 @@ import {
   createPendingSteeringRun,
   createThreadMessageInTransaction,
   expireComputerExecutionLeases,
+  settleFailedRunSteering,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   transientRunEventsWhere,
 } from "@rakazo/db";
@@ -144,13 +145,12 @@ export function cancelThreadRuns(
         },
       });
     }
-    // Someone may have written to this chat while the delegated run held it: their turn is next.
+    // Someone may have written to this chat while the delegated run held it. What it has not
+    // answered, even if it was read, gets the next turn.
     const continuationRunIds: string[] = [];
     if (delegated) {
-      await tx.steeringMessage.updateMany({
-        where: { runId: { in: ids }, claimedAt: null },
-        data: { runId: null },
-      });
+      for (const runId of ids)
+        await settleFailedRunSteering(tx, { runId, threadId: target.threadId }, undefined);
       for (const botId of new Set(cancelled.map((run) => run.botId))) {
         const next = await createPendingSteeringRun(tx, {
           spaceId: actor.spaceId,

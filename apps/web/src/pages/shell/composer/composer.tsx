@@ -133,7 +133,7 @@ const ComposerBody = memo(function Composer({
 }: Omit<ComposerErrorProps, "onSendAsFile" | "textareaRef"> & {
   activeName?: string;
   running: boolean;
-  /** Offers Stop in an idle chat. Escape stops only work in this chat. */
+  /** Offers Stop in an idle chat, where Escape does not stop anything. */
   delegatedWork?: boolean;
   disabled?: boolean;
   pendingAttachments: PendingAttachment[];

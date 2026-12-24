@@ -338,6 +338,19 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     );
   });
 
+  it("gives a question the stopped bot had read but not answered its turn", async () => {
+    const run = await asked(first);
+    const task = await asked(second, { trigger: "spawn", clientNonce: `spawn:${run.id}:task` });
+    await send(second, "What about my question?");
+    const read = { where: { runId: task.id }, data: { claimedAt: new Date() } };
+    expect((await system.steeringMessage.updateMany(read)).count).toBe(1);
+    await stop(first);
+    expect(await status(task)).toBe("cancelled");
+    expect(await system.run.count({ where: { threadId: second.threadId, status: "queued" } })).toBe(
+      1,
+    );
+  });
+
   it("cancels an answer's turn that slips in, and keeps a request made after Stop", async () => {
     const run = await asked(first);
     const handed = await message(first, run, second);
