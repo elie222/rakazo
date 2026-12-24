@@ -3,7 +3,11 @@ import {
   MODEL_KEY_FORMAT_ERROR,
   ModelConnectInputSchema,
 } from "@rakazo/contracts";
-import { canUseCompatibleModelAsDefault } from "@rakazo/core";
+import {
+  canUseCompatibleModelAsDefault,
+  modelSettingsThinkingLevels,
+  modelThinkingLevels,
+} from "@rakazo/core";
 import { customUsageNames, usageModelKey, usageModelLabels } from "@rakazo/core/usage-model-labels";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -431,7 +435,7 @@ describe("modelCredentialDto", () => {
     },
   );
 
-  it("keeps server names separate from model ids and runtime settings", () => {
+  it("keeps server names and supported efforts separate from model ids and saved settings", () => {
     const plaintext = connectAsOwner(
       {
         provider: "openai-compatible",
@@ -441,18 +445,36 @@ describe("modelCredentialDto", () => {
       undefined,
       {
         listedModels: {
-          "local-v2": { displayName: "Local Chat", images: true },
-          disabled: { displayName: "Other" },
+          "local-v2": {
+            displayName: "Local Chat",
+            images: true,
+            reasoning: true,
+            thinkingLevels: ["low", "high"],
+          },
+          disabled: { displayName: "Other", thinkingLevels: ["minimal"] },
         },
       },
     );
-    const dto = modelCredentialDto(
-      { id: "cred-1", provider: "openai-compatible", label: "Local", defaultModel: "local-v2" },
-      plaintext,
-    );
+    const row = {
+      id: "cred-1",
+      provider: "openai-compatible",
+      label: "Local",
+      defaultModel: "local-v2",
+    };
+    const dto = modelCredentialDto(row, plaintext);
     expect(dto.modelLabels).toEqual({ "local-v2": "Local Chat" });
     expect(dto.modelId).toBe("local-v2");
-    expect(dto.modelDefaults?.["local-v2"]).toEqual({ images: true });
+    expect(dto.modelDefaults?.["local-v2"]).toEqual({ images: true, reasoning: true });
+    expect(dto.modelThinkingLevels).toEqual({ "local-v2": ["low", "high"] });
+    expect(modelThinkingLevels(dto, undefined, "local-v2")).toEqual(["low", "high"]);
+    const manual = withModelSettings(parseModelSecret(plaintext), "local-v2", { reasoning: false });
+    const updated = modelCredentialDto(row, serializeModelSecret(manual));
+    expect(modelThinkingLevels(updated, undefined, "local-v2")).toEqual([]);
+    expect(modelSettingsThinkingLevels(updated, undefined, "local-v2")).toEqual([
+      "off",
+      "low",
+      "high",
+    ]);
   });
 
   it("retains only omitted enabled names on a partial refresh of the same connection", () => {
