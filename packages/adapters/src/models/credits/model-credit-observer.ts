@@ -4,7 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   claimFirstGrantSpend,
   creditAccount,
-  organizationForMember,
+  memberModelFunding,
   recordModelCreditReceipt,
   reserveModelCredits,
 } from "@rakazo/db";
@@ -34,9 +34,9 @@ export async function hostedModelCreditObserver(
   scope: { userId: string; spaceId: string },
   analytics?: ProductAnalytics,
 ): Promise<ModelCallObserver> {
-  const membership = await organizationForMember(prisma, scope);
-  if (!membership) throw new ModelCreditAccountUnavailableError();
-  const account = await creditAccount(prisma, membership.organizationId);
+  const funding = await memberModelFunding(prisma, scope);
+  if (!funding) throw new ModelCreditAccountUnavailableError();
+  const account = funding.modelCredits ?? (await creditAccount(prisma, funding.organizationId));
   if (account.mode !== "credits" && account.balanceMicros <= 0n)
     throw new HostedModelCreditsRequiredError(HOSTED_MODEL_CREDITS_REQUIRED_ERROR);
   // Only an own-key plan's balance can be a grant; checked until its first spend is recorded.
@@ -62,7 +62,7 @@ export async function hostedModelCreditObserver(
         : call.maxCostUsd;
       const reservation = await reserveModelCredits(
         prisma,
-        membership.organizationId,
+        funding.organizationId,
         maximum ?? Number.NaN,
         {
           callId: call.callId,
@@ -100,7 +100,7 @@ export async function hostedModelCreditObserver(
       if (grantUnspent && (priced?.costUsd ?? 0) > 0) {
         grantUnspent = !(await bestEffort(
           "record the first credit grant spend",
-          claimFirstGrantSpend(prisma, membership.organizationId),
+          claimFirstGrantSpend(prisma, funding.organizationId),
         ));
         if (!grantUnspent) analytics?.capture(scope.userId, { name: "model_credit_grant_spent" });
       }

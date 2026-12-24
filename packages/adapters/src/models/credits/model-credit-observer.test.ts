@@ -2,7 +2,7 @@ import type { ModelCallObserver } from "@rakazo/adapter-kit";
 import {
   claimFirstGrantSpend,
   creditAccount,
-  organizationForMember,
+  memberModelFunding,
   recordModelCreditReceipt,
   reserveModelCredits,
 } from "@rakazo/db";
@@ -12,7 +12,7 @@ import { hostedModelCreditObserver } from "./model-credit-observer.js";
 
 vi.mock("@rakazo/db", () => ({
   claimFirstGrantSpend: vi.fn(),
-  organizationForMember: vi.fn(),
+  memberModelFunding: vi.fn(),
   creditAccount: vi.fn(),
   reserveModelCredits: vi.fn(),
   recordModelCreditReceipt: vi.fn(),
@@ -21,7 +21,13 @@ vi.mock("@rakazo/db", () => ({
 const scope = { userId: "user-1", spaceId: "space-1" };
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(organizationForMember).mockResolvedValue({ organizationId: "org-1" } as never);
+  vi.mocked(memberModelFunding).mockResolvedValue({
+    organizationId: "org-1",
+    isOwner: true,
+    hasSpaceMembership: true,
+    modelCredits: null,
+    billingStatus: null,
+  });
 });
 
 describe("hosted model credit gate", () => {
@@ -40,6 +46,22 @@ describe("hosted model credit gate", () => {
   it("lets a BYOK account with a balance reserve credits", async () => {
     vi.mocked(creditAccount).mockResolvedValue({ mode: "byok", balanceMicros: 1n } as never);
     await expect(hostedModelCreditObserver({} as never, scope)).resolves.toBeDefined();
+  });
+  it("reuses credit account fields loaded by memberModelFunding without a second lookup", async () => {
+    vi.mocked(memberModelFunding).mockResolvedValue({
+      organizationId: "org-1",
+      isOwner: true,
+      hasSpaceMembership: true,
+      modelCredits: {
+        mode: "credits",
+        balanceMicros: 5_000_000n,
+        byokFreeUntil: null,
+        grantSpentAt: null,
+      },
+      billingStatus: "active",
+    });
+    await expect(hostedModelCreditObserver({} as never, scope)).resolves.toBeDefined();
+    expect(creditAccount).not.toHaveBeenCalled();
   });
   it("reports the first spend of a grant once", async () => {
     vi.mocked(creditAccount).mockResolvedValue({

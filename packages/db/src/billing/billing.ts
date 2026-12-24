@@ -247,25 +247,139 @@ export async function spaceHasModelAccess(prisma: PrismaClient, spaceId: string)
   return space ? organizationModelAccess(space.organization) : false;
 }
 
+interface MemberModelFunding {
+  organizationId: string;
+  isOwner: boolean;
+  hasSpaceMembership: boolean;
+  modelCredits: {
+    mode: string | null;
+    balanceMicros: bigint;
+    byokFreeUntil: Date | null;
+    grantSpentAt: Date | null;
+  } | null;
+  billingStatus: string | null;
+}
+
+interface MemberFundingRow {
+  organizationId: string;
+  role: string;
+  spaceMemberId: string | null;
+  creditAccountOrgId: string | null;
+  creditMode: string | null;
+  creditBalanceMicros: bigint | string | number | null;
+  creditByokFreeUntil: Date | string | null;
+  creditGrantSpentAt: Date | string | null;
+  billingStatus: string | null;
+}
+
+interface OrgFundingRow {
+  creditAccountOrgId: string | null;
+  creditMode: string | null;
+  creditBalanceMicros: bigint | string | number | null;
+  creditByokFreeUntil: Date | string | null;
+  creditGrantSpentAt: Date | string | null;
+  billingStatus: string | null;
+}
+
+function toDateOrNull(value: Date | string | null): Date | null {
+  if (value === null) return null;
+  return value instanceof Date ? value : new Date(value);
+}
+
+function toModelCredits(row: OrgFundingRow): MemberModelFunding["modelCredits"] {
+  if (row.creditAccountOrgId === null) return null;
+  return {
+    mode: row.creditMode,
+    balanceMicros: BigInt(row.creditBalanceMicros ?? 0),
+    byokFreeUntil: toDateOrNull(row.creditByokFreeUntil),
+    grantSpentAt: toDateOrNull(row.creditGrantSpentAt),
+  };
+}
+
+/**
+ * Loads the paying organization, membership role, space membership presence, credit account,
+ * and billing status for a member in a Space in a single SQL join (cached within `withReadCache`).
+ * Guests are resolved to their own oldest organization so a shared Space never bills its owner.
+ */
+export async function memberModelFunding(
+  prisma: PrismaClient,
+  scope: { spaceId: string; userId: string },
+): Promise<MemberModelFunding | null> {
+  return cachedRead(prisma, `memberModelFunding:${scope.spaceId}:${scope.userId}`, async () => {
+    const rows = await prisma.$queryRaw<MemberFundingRow[]>`
+      SELECT
+        s."organizationId" AS "organizationId",
+        m."role" AS "role",
+        sm."id" AS "spaceMemberId",
+        mca."organizationId" AS "creditAccountOrgId",
+        mca."mode" AS "creditMode",
+        mca."balanceMicros" AS "creditBalanceMicros",
+        mca."byokFreeUntil" AS "creditByokFreeUntil",
+        mca."grantSpentAt" AS "creditGrantSpentAt",
+        ba."status" AS "billingStatus"
+      FROM "spaces" s
+      INNER JOIN "member" m
+        ON m."organizationId" = s."organizationId" AND m."userId" = ${scope.userId}
+      LEFT JOIN "space_members" sm
+        ON sm."spaceId" = s."id" AND sm."userId" = ${scope.userId}
+      LEFT JOIN "model_credit_accounts" mca
+        ON mca."organizationId" = s."organizationId"
+      LEFT JOIN "billing_accounts" ba
+        ON ba."organizationId" = s."organizationId"
+      WHERE s."id" = ${scope.spaceId}
+      LIMIT 1
+    `;
+    const row = rows[0];
+    if (!row) return null;
+    const hasSpaceMembership = row.spaceMemberId !== null;
+    if (row.role !== GUEST_ROLE) {
+      return {
+        organizationId: row.organizationId,
+        isOwner: isOwnerRole(row.role),
+        hasSpaceMembership,
+        modelCredits: toModelCredits(row),
+        billingStatus: row.billingStatus,
+      };
+    }
+    const organizationId = await ownedOrganizationId(prisma, scope.userId);
+    const guestRows = await prisma.$queryRaw<OrgFundingRow[]>`
+      SELECT
+        mca."organizationId" AS "creditAccountOrgId",
+        mca."mode" AS "creditMode",
+        mca."balanceMicros" AS "creditBalanceMicros",
+        mca."byokFreeUntil" AS "creditByokFreeUntil",
+        mca."grantSpentAt" AS "creditGrantSpentAt",
+        ba."status" AS "billingStatus"
+      FROM "organization" o
+      LEFT JOIN "model_credit_accounts" mca
+        ON mca."organizationId" = o."id"
+      LEFT JOIN "billing_accounts" ba
+        ON ba."organizationId" = o."id"
+      WHERE o."id" = ${organizationId}
+      LIMIT 1
+    `;
+    const guestRow = guestRows[0];
+    return {
+      organizationId,
+      isOwner: true,
+      hasSpaceMembership,
+      modelCredits: guestRow ? toModelCredits(guestRow) : null,
+      billingStatus: guestRow?.billingStatus ?? null,
+    };
+  });
+}
+
 /** Access for one person's run: their own organization's plan when they are a guest. */
 export async function memberHasModelAccess(
   prisma: PrismaClient,
   scope: { spaceId: string; userId: string },
 ) {
-  // A member's org is the Space's, read with the membership in one query.
-  const membership = await prisma.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
-    select: { member: { select: { role: true, organization: { select: MODEL_ACCESS_SELECT } } } },
-  });
-  if (!membership) return false;
-  if (membership.member.role !== GUEST_ROLE) {
-    return organizationModelAccess(membership.member.organization);
-  }
-  const organization = await prisma.organization.findUnique({
-    where: { id: await ownedOrganizationId(prisma, scope.userId) },
-    select: MODEL_ACCESS_SELECT,
-  });
-  return organization ? organizationModelAccess(organization) : false;
+  const funding = await memberModelFunding(prisma, scope);
+  if (!funding || !funding.hasSpaceMembership) return false;
+  return hasModelAccess(
+    funding.modelCredits ?? { mode: null, balanceMicros: 0n, byokFreeUntil: null },
+    funding.billingStatus,
+  );
 }
 
 export function billingAccountForOrganization(
@@ -528,6 +642,10 @@ export async function organizationForMember(
   prisma: PrismaClient,
   input: { spaceId: string; userId: string },
 ): Promise<{ organizationId: string; isOwner: boolean } | null> {
+  if (typeof prisma.$queryRaw === "function") {
+    const funding = await memberModelFunding(prisma, input);
+    return funding ? { organizationId: funding.organizationId, isOwner: funding.isOwner } : null;
+  }
   return cachedRead(prisma, `organizationForMember:${input.spaceId}:${input.userId}`, async () => {
     const space = await prisma.space.findUnique({
       where: { id: input.spaceId },
