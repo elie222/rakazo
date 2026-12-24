@@ -303,7 +303,13 @@ function mirrorPlan(
   }
   const mark = JSON.stringify(
     connections
-      .map((connection) => [connection.id, lists.get(connection.id)?.syncedAt ?? null])
+      .map(({ id }) => {
+        const catalog = lists.get(id);
+        const syncedAt = catalog?.syncedAt ?? null;
+        // A grant can land in the same millisecond as the discovery it replaces.
+        const grant = selectedGrant(catalog?.sharing);
+        return grant ? [id, syncedAt, grant] : [id, syncedAt];
+      })
       .sort(),
   );
   return { known: new Set(connections.map((connection) => connection.id)), lists, mark };

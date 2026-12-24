@@ -155,6 +155,11 @@ describe("provider logins mirrored from the provider's items", () => {
     const reference: ExternalLoginReference = { v: 1, connection: id, item: OTHER, fields };
     await saveProviderLogin("mine", reference, "Mine");
     await saveProviderLogin("retained", { ...reference, item: "outside" }, "Outside collection");
+    // Discovery and the grant below share a timestamp on the frozen clock.
+    const connection = (await loadConnection(deps, scope.userId, id))!;
+    const choice = { id: "work", name: "Work" };
+    await saveCatalog(deps, scope, connection, [], lease, false, { choices: [choice] });
+    await mirrorProviderLogins(deps, scope);
     const find = deps.prisma.vaultCredential.findMany as unknown as Mock;
     const read = find.getMockImplementation()!;
     find.mockImplementationOnce(async (args) => {
@@ -167,11 +172,11 @@ describe("provider logins mirrored from the provider's items", () => {
     await saveCatalog(
       deps,
       scope,
-      (await loadConnection(deps, scope.userId, id))!,
+      connection,
       [item(ITEM, "Bank", [SITE]), item(OTHER, "Other", [SITE])],
       lease,
       false,
-      { selected: { id: "work", name: "Work" }, bots: [allowed.botId] },
+      { selected: choice, bots: [allowed.botId] },
     );
     await mirrorProviderLogins(deps, scope);
     expect(await listVaultItems(deps.prisma, deps.secretStore, scope)).toMatchObject([
