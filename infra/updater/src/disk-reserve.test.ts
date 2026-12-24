@@ -11,7 +11,7 @@ it("blocks downloads and builds on a low disk but leaves cached rollback availab
       calls.push(args);
       return success;
     },
-    async () => 10 * 1024 ** 3 - 1,
+    async () => 8 * 1024 ** 3 - 1,
   );
   for (const args of [
     ["pull", "baseline"],
@@ -26,7 +26,7 @@ it("blocks downloads and builds on a low disk but leaves cached rollback availab
 });
 
 it("fails the pull step if unpacking used the database reserve", async () => {
-  let available = 10 * 1024 ** 3;
+  let available = 8 * 1024 ** 3;
   const run = withDiskReserve(
     async () => {
       available = 3 * 1024 ** 3 - 1;
