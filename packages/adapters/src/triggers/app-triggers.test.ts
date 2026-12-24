@@ -265,4 +265,61 @@ describe("AppTriggerService", () => {
     expect(del).toHaveBeenCalledTimes(2);
     expect(deleteMany).toHaveBeenCalledTimes(1);
   });
+
+  it("completes browser OAuth callbacks in the initiating Space after checking membership", async () => {
+    const provider = fakeProvider({
+      exchangeOAuthCode: vi.fn(async () => ({
+        externalAccountId: "alice@example.test",
+        label: "alice@example.test",
+        credentials: { refreshToken: "rt-1" },
+      })),
+    });
+    const registry = new AppTriggerRegistry().register(provider);
+    const upsert = vi.fn(async () => ({
+      id: "acc-1",
+      provider: "gmail",
+      app: "gmail",
+      externalAccountId: "alice@example.test",
+      label: "alice@example.test",
+    }));
+    const prisma = {
+      externalTriggerAuthorization: {
+        findUnique: vi.fn(async () => ({
+          id: "state-1",
+          spaceId: "space-other",
+          userId: "user-1",
+          provider: "gmail",
+          sessionId: null,
+          expiresAt: new Date(Date.now() + 60_000),
+        })),
+        deleteMany: vi.fn(async () => ({ count: 1 })),
+      },
+      spaceMember: {
+        findFirst: vi.fn(async () => ({ id: "member-1" })),
+      },
+      externalTriggerAccount: { upsert },
+    } as unknown as PrismaClient;
+
+    const service = new AppTriggerService(prisma, registry, {
+      encryptionKey: KEY,
+      apiOrigin: "https://api.example.test",
+    });
+
+    const result = await service.completeOAuthFromBrowser("user-1", {
+      provider: "gmail",
+      state: "state-1",
+      code: "code-1",
+      redirectUri: "https://api.example.test/api/v1/triggers/gmail/oauth/callback",
+    });
+    expect(result.id).toBe("acc-1");
+    expect(prisma.spaceMember.findFirst).toHaveBeenCalledWith({
+      where: { spaceId: "space-other", userId: "user-1" },
+      select: { id: true },
+    });
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ spaceId: "space-other", userId: "user-1" }),
+      }),
+    );
+  });
 });

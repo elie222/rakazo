@@ -198,14 +198,12 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
       return c.text("Sign in to Rakazo in this browser, then connect the account again.", 401);
     }
     try {
-      await runAsTenant(actor, () =>
-        deps.appTriggers.completeOAuth(actor, {
-          provider,
-          state,
-          code,
-          redirectUri: deps.appTriggers.oauthCallbackUrl(provider),
-        }),
-      );
+      await deps.appTriggers.completeOAuthFromBrowser(actor.userId, {
+        provider,
+        state,
+        code,
+        redirectUri: deps.appTriggers.oauthCallbackUrl(provider),
+      });
       return c.redirect("/app?triggerConnected=1", 303);
     } catch (cause) {
       if (cause instanceof ClientError) {

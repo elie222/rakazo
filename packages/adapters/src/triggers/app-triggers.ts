@@ -8,7 +8,7 @@ import type { AppTriggerRoutineSubscription } from "@rakazo/contracts";
 import { RoutineSubscriptionsSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { runAsSystem, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { AppTriggerRegistry } from "../providers/triggers/configured.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
@@ -194,6 +194,44 @@ export class AppTriggerService {
         label: true,
       },
     });
+  }
+
+  /**
+   * Complete an OAuth callback initiated from a browser redirect where the chosen Space header is
+   * absent. Resolves the initiating Space from the saved state and verifies Space membership.
+   */
+  async completeOAuthFromBrowser(
+    userId: string,
+    input: {
+      provider: string;
+      state: string;
+      code: string;
+      redirectUri: string;
+    },
+  ) {
+    const authRow = await runAsSystem("app trigger browser oauth lookup", async () => {
+      const row = await this.prisma.externalTriggerAuthorization.findUnique({
+        where: { id: input.state },
+      });
+      if (
+        !row ||
+        row.userId !== userId ||
+        row.provider !== input.provider ||
+        row.expiresAt.getTime() < this.now()
+      ) {
+        throw new ClientError("BAD_REQUEST", "Invalid or expired authorization state.");
+      }
+      const membership = await this.prisma.spaceMember.findFirst({
+        where: { spaceId: row.spaceId, userId },
+        select: { id: true },
+      });
+      if (!membership) {
+        throw new ClientError("FORBIDDEN", "You no longer have access to this Space.");
+      }
+      return row;
+    });
+    const actor = { spaceId: authRow.spaceId, userId };
+    return runAsTenant(actor, () => this.completeOAuth(actor, input));
   }
 
   async disconnectAccount(actor: { spaceId: string; userId: string }, accountId: string) {

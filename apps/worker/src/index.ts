@@ -283,12 +283,16 @@ async function main() {
       }),
     );
 
-  const appTriggerRegistry = configuredAppTriggerRegistry(process.env);
+  const appTriggerOrigin = process.env.API_URL?.trim() || env.webOrigin;
+  const appTriggerRegistry = configuredAppTriggerRegistry({
+    ...process.env,
+    API_URL: appTriggerOrigin,
+  });
   const appTriggers =
     appTriggerRegistry.list().length > 0
       ? new AppTriggerService(prisma, appTriggerRegistry, {
           encryptionKey: env.encryptionKey,
-          apiOrigin: process.env.API_URL ?? "",
+          apiOrigin: appTriggerOrigin,
         })
       : undefined;
   let lastTriggerRenewAt = 0;
