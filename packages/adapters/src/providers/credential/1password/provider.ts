@@ -8,9 +8,11 @@ import { totpCode, totpCodeEnd } from "../../../secrets/vault/totp.js";
 // The service account supplies its own sign-in address. Check it before the SDK makes a request.
 function checkToken(token: string) {
   const invalid = new CredentialProviderError("invalid");
-  if (!/^ops_[A-Za-z0-9+/]+$/.test(token)) throw invalid;
-  const bytes = Buffer.from(token.slice(4), "base64");
-  if (bytes.toString("base64").replace(/=+$/, "") !== token.slice(4)) throw invalid;
+  if (!/^ops_[A-Za-z0-9+/]+={0,2}$/.test(token)) throw invalid;
+  const payload = token.slice(4);
+  const bytes = Buffer.from(payload, "base64");
+  const canonical = bytes.toString("base64");
+  if (canonical !== payload && canonical.replace(/=+$/, "") !== payload) throw invalid;
   let address: unknown;
   try {
     address = JSON.parse(bytes.toString("utf8"))?.signInAddress;

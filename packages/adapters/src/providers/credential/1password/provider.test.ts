@@ -4,11 +4,9 @@ import { onePasswordProvider } from "./provider.js";
 
 const origin = "https://example.test";
 // Include both characters that differ between standard and URL-safe base64.
-const token = (signInAddress: string) =>
-  "ops_" +
-  Buffer.from(JSON.stringify({ a: ">>>???", signInAddress }))
-    .toString("base64")
-    .replace(/=+$/, "");
+const paddedToken = (signInAddress: string, pad = "") =>
+  "ops_" + Buffer.from(JSON.stringify({ a: `>>>???${pad}`, signInAddress })).toString("base64");
+const token = (signInAddress: string) => paddedToken(signInAddress).replace(/=+$/, "");
 const access = { vaultId: "shared", token: token("sample.ent.1password.com") };
 const signal = new AbortController().signal;
 const request = { itemId: "login", origin, kind: "fill" as const };
@@ -92,6 +90,14 @@ describe("1Password shared vault", () => {
     const { provider } = setup();
     for (const host of ["1password.ca", "https://my.1password.eu/", "my.1password.com"])
       await expect(provider.connect(token(host))).resolves.toMatchObject({ id: "shared" });
+    // Standard Base64 tokens may carry single or double '=' padding depending on JSON length.
+    const singlePad = paddedToken("my.1password.com", "x");
+    const doublePad = paddedToken("my.1password.com");
+    expect(singlePad.endsWith("=") && !singlePad.endsWith("==")).toBe(true);
+    expect(doublePad.endsWith("==")).toBe(true);
+    await expect(provider.connect(singlePad)).resolves.toMatchObject({ id: "shared" });
+    await expect(provider.connect(doublePad)).resolves.toMatchObject({ id: "shared" });
+    await expect(provider.connect(`${singlePad}=`)).rejects.toMatchObject({ reason: "invalid" });
     for (const host of [
       "my.1password.com.example.test",
       "https://user@my.1password.com",
