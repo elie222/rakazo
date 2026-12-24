@@ -24,6 +24,31 @@ import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
 
+const COMPOSER_TEXT_BASE = "px-0.5 py-0.5 text-body-lg";
+export const COMPOSER_TEXT = `rk-scroll whitespace-pre-wrap break-words ${COMPOSER_TEXT_BASE}`;
+const COMPOSER_PLACEHOLDER_MEASURE = `inline-block whitespace-pre ${COMPOSER_TEXT_BASE}`;
+
+/** The same font as the field, kept unwrapped, so the empty bar can measure its placeholder. */
+export function ComposerPlaceholderMeasure({
+  placeholder,
+  measureRef,
+}: {
+  placeholder: string | undefined;
+  measureRef: RefObject<HTMLSpanElement | null>;
+}) {
+  if (!placeholder) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none invisible absolute start-0 top-0 block size-0 overflow-hidden"
+    >
+      <span ref={measureRef} dir="auto" className={COMPOSER_PLACEHOLDER_MEASURE}>
+        {placeholder}
+      </span>
+    </span>
+  );
+}
+
 /**
  * Grid placement for the composer bar. Expanded, the field takes the top row; one line, it sits
  * between attach and the actions. A narrow pane (container `composer`) can't fit the model picker
