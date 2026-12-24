@@ -539,7 +539,8 @@ it("shows the rolled back text in the skill screen underneath", async () => {
     ),
   );
   await settle();
-  expect(editor().value).toBe(own.content);
+  await type(`${own.content}x`);
+  await type(own.content);
   await act(async () => button("Roll back").click());
   await settle();
   expect(mocks.rpc).toHaveBeenCalledWith(

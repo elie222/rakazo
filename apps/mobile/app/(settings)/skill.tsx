@@ -148,7 +148,7 @@ function SkillEditor({ id }: { id?: string }) {
       ) : unloaded ? null : (
         <TextInput
           value={draft}
-          onChangeText={setDraft}
+          onChangeText={(text) => setDraft(text === skill?.content ? null : text)}
           accessibilityLabel="SKILL.md"
           editable={!readOnly && !busy}
           multiline

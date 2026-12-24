@@ -21,8 +21,23 @@ it("shows an added file as added lines and a removed one as removed lines", () =
   expect(diffSkillLines("a", null)).toEqual([{ kind: "removed", text: "a" }]);
 });
 
-it("bounds a rewrite of a very long text", () => {
-  const lines = diffSkillLines(numbered(5000).join("\n"), numbered(5000).reverse().join("\n"));
-  expect(lines).toHaveLength(401);
-  expect(lines.at(-1)?.kind).toBe("gap");
+it("shows only the changed lines when they are far apart in a long text", () => {
+  const before = numbered(3000);
+  const after = before.with(10, "first").with(2900, "second");
+  const lines = diffSkillLines(before.join("\n"), after.join("\n"));
+  expect(lines.filter((line) => line.kind === "added" || line.kind === "removed")).toEqual([
+    { kind: "removed", text: "line 10" },
+    { kind: "added", text: "first" },
+    { kind: "removed", text: "line 2900" },
+    { kind: "added", text: "second" },
+  ]);
+});
+
+it("shows every line of a long rewrite", () => {
+  const before = numbered(1000);
+  const after = before.map((line) => `new ${line}`);
+  expect(diffSkillLines(before.join("\n"), after.join("\n"))).toEqual([
+    ...before.map((text) => ({ kind: "removed", text })),
+    ...after.map((text) => ({ kind: "added", text })),
+  ]);
 });

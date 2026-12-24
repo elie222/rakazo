@@ -35,6 +35,7 @@ import {
   personalOrOrganizationItemIn,
   readJsonColumn,
   requireManagedOrganizationId,
+  runAsSystem,
   runAsSystemInTransaction,
   spaceAvailability,
   TransactionConflictError,
@@ -600,10 +601,16 @@ export function createAgentSkillsService(
       ];
       const select = { id: true, name: true } as const;
       const [bots, users] = await Promise.all([
-        prisma.bot.findMany({
-          where: { id: { in: ids("botId") }, spaceId: actor.spaceId },
-          select,
-        }),
+        // A skill can be available in several Spaces, where the actor's other bots edit it.
+        runAsSystem("name the actor's bots that edited a skill", () =>
+          prisma.bot.findMany({
+            where: {
+              id: { in: ids("botId") },
+              OR: [{ spaceId: actor.spaceId }, { userId: actor.userId }],
+            },
+            select,
+          }),
+        ),
         prisma.user.findMany({ where: { id: { in: ids("userId") } }, select }),
       ]);
       const names = new Map([...bots, ...users].map(({ id, name }) => [id, name]));

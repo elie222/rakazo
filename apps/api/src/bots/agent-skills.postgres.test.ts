@@ -306,6 +306,32 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
     }),
   );
 
+  it("names the owner's bot that edited the skill from another Space", async () => {
+    const other = await fixtures.space.create({
+      data: { id: randomUUID(), organizationId, name: "Other" },
+    });
+    const bot = await fixtures.bot.create({
+      data: { spaceId: other.id, userId: actor.userId, name: "Other bot", color: "gray" },
+    });
+    await runAsTenant(actor, async () => {
+      const skill = await setup("elsewhere");
+      await fixtures.agentSkill.update({
+        where: { id: skill.skillId },
+        data: { allSpaces: true },
+      });
+      await runAsTenant({ ...actor, spaceId: other.id }, async () => {
+        expect(
+          await skillManageFromTool(
+            db.prisma,
+            { spaceId: other.id, userId: actor.userId, botId: bot.id },
+            { action: "update", skillId: skill.skillId, body: "Two" },
+          ),
+        ).toMatchObject({ ok: true });
+      });
+      expect((await skill.history())[0]).toMatchObject({ byBot: true, editorName: "Other bot" });
+    });
+  });
+
   it("hides a skill's history from everyone else", async () => {
     let skillId = "";
     let editId = "";

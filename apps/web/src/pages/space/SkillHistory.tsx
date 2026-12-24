@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AgentSkill, AgentSkillEdit } from "@rakazo/contracts";
+import type { AgentSkillEdit } from "@rakazo/contracts";
 import {
   Button,
   CodeBlock,
@@ -26,15 +26,7 @@ const LINE_VARIANTS = {
 } as const;
 
 /** Each edit to a skill, with roll back or redo on the bot's latest one. */
-export function SkillHistory({
-  skillId,
-  onBack,
-  onChanged,
-}: {
-  skillId: string;
-  onBack: () => void;
-  onChanged: (skill: AgentSkill) => void;
-}) {
+export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () => void }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const history = useQuery({
@@ -46,7 +38,6 @@ export function SkillHistory({
       rpc.agentSkills.setEditUndone({ skillId, editId: edit.id, undone: !edit.undone }),
     stale: [queries.agentSkills.key()],
     failed: t`Could not change this skill`,
-    onSaved: onChanged,
     onFailed: () => void history.refetch(),
   });
 

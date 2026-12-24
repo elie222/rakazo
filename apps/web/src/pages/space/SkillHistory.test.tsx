@@ -64,7 +64,10 @@ beforeEach(async () => {
   api.list.mockResolvedValue([entry]);
   api.get.mockResolvedValue(skill("two"));
   api.history.mockResolvedValue([edit]);
-  api.setEditUndone.mockResolvedValue(skill("one"));
+  api.setEditUndone.mockImplementation(async () => {
+    api.get.mockResolvedValue(skill("one"));
+    return skill("one");
+  });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -108,6 +111,13 @@ async function rollBack() {
 it("shows the rolled back text in the editor", async () => {
   await rollBack();
   expect(editor().value).toBe("one");
+});
+
+it("shows the bot's newer text in the editor after its history", async () => {
+  await press("See edit history");
+  api.get.mockResolvedValue(skill("three"));
+  await press("Back");
+  expect(editor().value).toBe("three");
 });
 
 it("keeps unsaved text across a roll back", async () => {
