@@ -130,6 +130,8 @@ async function main() {
     }
     process.env.CI = "1";
 
+    await runProcess("pnpm", ["--filter", "@rakazo/db", "generate"], process.env);
+
     const playwrightEnv = !integration
       ? {
           ...process.env,
@@ -139,15 +141,15 @@ async function main() {
           VITE_DEFAULT_UI_LOCALE: "en",
         }
       : undefined;
-    // Start shard discovery before Prisma generate and migrations so it finishes off the critical path.
+    // Start shard discovery after Prisma generate (some nightly specs import @rakazo/db) so it
+    // overlaps migrations and API boot without racing on the generated client.
     const balancedSpecsPromise =
       playwrightEnv && shard && !e2eSpec && !e2eGrep
         ? selectBalancedE2eShard(shard, playwrightEnv)
         : Promise.resolve(null);
-    // Avoid unhandled rejection if generate or migrations fail before we await shard discovery.
+    // Avoid unhandled rejection if migrations or API boot fail before we await shard discovery.
     balancedSpecsPromise.catch(() => undefined);
 
-    await runProcess("pnpm", ["--filter", "@rakazo/db", "generate"], process.env);
     const [adapters, db] = await Promise.all([import("@rakazo/adapters"), import("@rakazo/db")]);
     await db.deployMigrations({
       migrationUrl,
