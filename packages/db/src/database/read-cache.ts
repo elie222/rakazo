@@ -7,6 +7,7 @@ type ReadCacheStore = Map<object, CacheBucket>;
 export type ReadCacheSnapshot = ReadonlyMap<object, ReadonlyMap<string, Promise<unknown>>>;
 
 const readCacheStorage = new AsyncLocalStorage<ReadCacheStore | undefined>();
+const pendingSeedStorage = new AsyncLocalStorage<{ seed?: ReadCacheSnapshot } | undefined>();
 
 function cloneStore(source: ReadCacheSnapshot): ReadCacheStore {
   const copy: ReadCacheStore = new Map();
@@ -20,18 +21,33 @@ function cloneStore(source: ReadCacheSnapshot): ReadCacheStore {
  * Runs a read-heavy phase (such as run assembly) with an in-memory promise cache keyed by
  * database client reference and lookup key. The cache lives only for the callback and never
  * crosses requests, runs, or transaction clients (`tx` is a distinct object reference).
- * When `seed` is provided, starts a fresh scope pre-populated with a shallow clone of `seed`.
+ * When a one-shot handoff seed was attached via `withReadCacheSeed`, it is consumed here so
+ * reads after this phase return to hitting Postgres directly.
  */
 export function withReadCache<T>(fn: () => Promise<T>, seed?: ReadCacheSnapshot): Promise<T> {
   if (seed) return readCacheStorage.run(cloneStore(seed), fn);
   if (readCacheStorage.getStore()) return fn();
+  const pending = pendingSeedStorage.getStore();
+  if (pending?.seed) {
+    const handedOff = pending.seed;
+    pending.seed = undefined;
+    return readCacheStorage.run(cloneStore(handedOff), fn);
+  }
   return readCacheStorage.run(new Map(), fn);
 }
 
-/** Runs `fn` without inheriting any enclosing `withReadCache` scope. */
-export function withoutReadCache<T>(fn: () => Promise<T>): Promise<T> {
-  if (readCacheStorage.getStore() === undefined) return fn();
-  return readCacheStorage.run(undefined, fn);
+/**
+ * Attaches a one-shot read-cache seed for the next `withReadCache` scope inside `fn` (such as
+ * run assembly) without keeping the cache active outside that scope. Passing `undefined` clears
+ * any enclosing read-cache scope or pending seed.
+ */
+export function withReadCacheSeed<T>(
+  seed: ReadCacheSnapshot | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return readCacheStorage.run(undefined, () =>
+    pendingSeedStorage.run(seed ? { seed } : undefined, fn),
+  );
 }
 
 /** Captures a shallow snapshot of the current `withReadCache` scope, if non-empty. */

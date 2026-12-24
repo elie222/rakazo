@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { cachedRead, evictReadCache, snapshotReadCache, withReadCache } from "./read-cache.js";
+import {
+  cachedRead,
+  evictReadCache,
+  snapshotReadCache,
+  withReadCache,
+  withReadCacheSeed,
+} from "./read-cache.js";
 
 describe("withReadCache", () => {
   it("deduplicates concurrent and repeated reads per client within a scope and isolates scopes", async () => {
@@ -67,6 +73,34 @@ describe("withReadCache", () => {
     await withReadCache(async () => {
       expect(await cachedRead(db, "other", load)).toBe("v4");
     }, snapshot);
+
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+
+  it("consumes a pending seed only inside the first withReadCache scope and leaves outer reads uncached", async () => {
+    const db = {};
+    let version = 1;
+    const load = vi.fn(async () => `v${version++}`);
+
+    let snapshot: ReturnType<typeof snapshotReadCache>;
+    await withReadCache(async () => {
+      expect(await cachedRead(db, "k", load)).toBe("v1");
+      snapshot = snapshotReadCache();
+    });
+
+    await withReadCacheSeed(snapshot, async () => {
+      // Assembly enters withReadCache and reuses the handoff snapshot.
+      await withReadCache(async () => {
+        expect(await cachedRead(db, "k", load)).toBe("v1");
+      });
+      // After assembly exits, later reads (such as mid-run permission checks) hit the DB directly.
+      expect(await cachedRead(db, "k", load)).toBe("v2");
+      expect(await cachedRead(db, "k", load)).toBe("v3");
+      // A second withReadCache does not re-consume the already-used seed.
+      await withReadCache(async () => {
+        expect(await cachedRead(db, "k", load)).toBe("v4");
+      });
+    });
 
     expect(load).toHaveBeenCalledTimes(4);
   });

@@ -19,8 +19,7 @@ import {
   runAsSystem,
   runAsTenant,
   snapshotReadCache,
-  withoutReadCache,
-  withReadCache,
+  withReadCacheSeed,
 } from "@rakazo/db";
 import { getLogger, runCorrelatedJob } from "@rakazo/logging";
 import type { Pool } from "pg";
@@ -190,9 +189,7 @@ export class RunStarter {
                 dispatchBackgroundJob(handlers, "run.continue", { runId }, execution).finally(
                   finish,
                 );
-              const scoped = readCache
-                ? () => withReadCache(dispatch, readCache)
-                : () => withoutReadCache(dispatch);
+              const scoped = () => withReadCacheSeed(readCache, dispatch);
               return tenant ? runAsTenant(tenant, scoped) : runAsSystem("run dispatch", scoped);
             },
           }),

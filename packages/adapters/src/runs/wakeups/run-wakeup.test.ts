@@ -780,7 +780,7 @@ describe("a stopping process's runs", () => {
     },
   );
 
-  it("hands off a read-cache snapshot on immediate local start but clears it on retries", async () => {
+  it("hands off a read-cache seed for assembly only and clears it after assembly and on retries", async () => {
     const f = fixture();
     const starter = new RunStarter(f.realtime);
     const db = {};
@@ -791,7 +791,10 @@ describe("a stopping process's runs", () => {
 
     starter.attach({
       "run.continue": async () => {
-        seen.push(await cachedRead(db, "k", load));
+        const assembled = await withReadCache(() => cachedRead(db, "k", load));
+        // Reads after assembly must hit the DB directly, not the handed-off cache.
+        const postAssembly = await cachedRead(db, "k", load);
+        seen.push(`${assembled}->${postAssembly}`);
         if (seen.length === 1) await firstTurn.promise;
       },
     } as unknown as BackgroundJobHandlers);
@@ -799,14 +802,14 @@ describe("a stopping process's runs", () => {
     await withReadCache(async () => {
       expect(await cachedRead(db, "k", load)).toBe("v1");
       starter.start("run-1");
-      await vi.waitFor(() => expect(seen).toEqual(["v1"]));
+      await vi.waitFor(() => expect(seen).toEqual(["v1->v2"]));
       // A second wake while in flight triggers a dueAgain retry that must not reuse the old cache.
       starter.start("run-1");
     });
 
     firstTurn.resolve();
-    await vi.waitFor(() => expect(seen).toEqual(["v1", "v2"]));
-    expect(load).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(seen).toEqual(["v1->v2", "v3->v4"]));
+    expect(load).toHaveBeenCalledTimes(4);
     await starter.stop();
   });
 });
