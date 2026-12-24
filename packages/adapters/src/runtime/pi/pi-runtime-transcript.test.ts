@@ -310,7 +310,7 @@ describe("Pi turn transcript", () => {
         steps: i % 3 === 1 ? ["Noted."] : [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
         update: (["progress", "approval", undefined] as const)[i % 3],
       }));
-      const sequential = await conversation(turns, 9500);
+      const sequential = await conversation(turns, 6000);
       // Four requests arrive together. Each model call sees the replies that
       // finished before it started, but the next replay reads chat arrival order.
       const queued = await conversation(
@@ -318,7 +318,7 @@ describe("Pi turn transcript", () => {
           ...t,
           queuedBefore: i % 4 ? i - (i % 4) : undefined,
         })),
-        9500,
+        6000,
       );
       for (const [i, calls] of queued.bodies.entries()) {
         if (i > 0) expect(queued.diagnostics[i]?.reason).toMatch(/^(matched|retained)$/);
@@ -805,7 +805,7 @@ describe("Pi turn transcript", () => {
   it("extends the cached request after older exchanges fall out of history", async () => {
     const { bodies } = await conversation(
       Array.from({ length: 14 }, (_, i) => ({
-        ask: `Save note ${i}`,
+        ask: `Save note ${i}: ${"context ".repeat(400)}`,
         steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
       })),
       9500,

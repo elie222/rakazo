@@ -13879,8 +13879,10 @@ msgstr "Input terlindungi"
 msgid "Protected sign-in is unavailable."
 msgstr "Masuk terlindungi tidak tersedia."
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "Protokol"
 
