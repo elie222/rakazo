@@ -117,6 +117,8 @@ Tradeoffs:
   common ones, especially Han pairs, which come from a small, well-known set.
 - Encrypted words without Han characters still use prefix matching. Queries
   with no indexable terms scan the 200 most recent messages.
+  Find in chat, when its query has no Han pairs, also checks the literal text of
+  that chat's 500 most recent encrypted messages, so it finds text inside words.
 - Chat writes add at most 512 distinct pair tokens per message. A query whose
   pairs first occur after that limit can reach the row through its original
   prefix, but may otherwise miss it.

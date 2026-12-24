@@ -67,6 +67,8 @@ async function messageMatch(
       .map((tokens) => Prisma.sql`m."searchTokens" @> ${tokens}::int[]`);
   const prefixes = indexed(prefixTokens);
   const pairs = indexed(pairTokens);
+  // The index misses text inside words, so one chat's newest messages are also read in full.
+  if (textOnly && !pairs.length) pairs.push(INDEXED_MESSAGE);
   if (!prefixes.length && !pairs.length)
     return {
       sql: Prisma.sql`(${INDEXED_MESSAGE} OR ${plaintext})`,
@@ -191,7 +193,9 @@ export async function querySpaceSearch(
   const inChat = Boolean(botId || groupId);
   const kind = inChat ? "message" : filter.kind;
   const wants = (candidate: SearchHit["kind"]) => !kind || kind === candidate;
-  const limit = inChat ? CHAT_SEARCH_LIMIT : SEARCH_LIMIT;
+  const scopeLimit = inChat ? CHAT_SEARCH_LIMIT : SEARCH_LIMIT;
+  // Under Messages, bot chats and group chats each get a full limit, so neither hides the other.
+  const limit = kind === "message" && !inChat ? SEARCH_LIMIT * 2 : scopeLimit;
   const conversationLimit = !wants("conversation")
     ? 0
     : kind
@@ -443,6 +447,7 @@ export async function querySpaceSearch(
   };
   const scopes = botId ? [botChats] : groupId ? [groupChats] : [botChats, groupChats];
   for (const scope of scopes) {
+    const scopeBudget = Math.min(contentBudget, contentHits.length + scopeLimit);
     for await (const rows of messagePages(prisma, match, scope, signal)) {
       for (const row of rows) {
         pushMessageHits(storedMessageBlocks(row), {
@@ -455,11 +460,12 @@ export async function querySpaceSearch(
           query,
           textOnly: inChat,
           push: (hit) => {
-            if (wants(hit.kind)) pushInto(contentHits, hit, contentBudget);
+            if (wants(hit.kind)) pushInto(contentHits, hit, scopeBudget);
           },
         });
       }
       if (full()) return [...conversationHits, ...contentHits];
+      if (contentHits.length >= scopeBudget) break;
     }
   }
 

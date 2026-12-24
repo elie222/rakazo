@@ -344,4 +344,57 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       for (const kind of ["message", "file", "link", "routine"] as const)
         expect(await kinds(kind)).toEqual([kind]);
     }));
+
+  it("finds group messages under Messages when bot chats fill their own limit", () =>
+    system(async () => {
+      const { prisma } = off;
+      const peer = await prisma.bot.create({
+        data: { spaceId, userId, name: "Invoicer", color: "ink" },
+      });
+      const group = await prisma.chatGroup.create({
+        data: {
+          spaceId,
+          userId,
+          name: "Billing",
+          members: { create: [{ botId }, { botId: peer.id }] },
+        },
+      });
+      const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
+      for (let index = 0; index < 26; index++) await say(prisma, `invoice ${index}`);
+      const inGroup = await createThreadMessage(prisma, {
+        threadId: thread.id,
+        role: "bot",
+        botId,
+        blocks: [{ kind: "text", text: "invoice for the group" }],
+      });
+      const hits = await querySpaceSearch(prisma, actor, "invoice", undefined, { kind: "message" });
+      expect(hits).toHaveLength(26);
+      expect(hits.at(-1)).toMatchObject({ groupId: group.id, messageId: inGroup.id });
+    }));
+
+  it("finds text inside encrypted words in one chat, and never a word only in the JSON", () =>
+    system(async () => {
+      const { prisma } = on;
+      const bot = await prisma.bot.create({
+        data: { spaceId, userId, name: "Inside", color: "ink" },
+      });
+      const thread = await prisma.thread.create({ data: { spaceId, userId, botId: bot.id } });
+      const write = (text: string) =>
+        createThreadMessage(prisma, {
+          threadId: thread.id,
+          role: "bot",
+          botId: bot.id,
+          blocks: [{ kind: "text", text }],
+        });
+      const english = await write("my notebook from OpenAI");
+      const japanese = await write("東京でランチを食べました");
+      const find = async (query: string) =>
+        (await querySpaceSearch(prisma, actor, query, undefined, { botId: bot.id })).map(
+          (hit) => hit.messageId,
+        );
+      expect(await find("book")).toEqual([english.id]);
+      expect(await find("AI")).toEqual([english.id]);
+      expect(await find("ランチ")).toEqual([japanese.id]);
+      expect(await find("kind")).toEqual([]);
+    }));
 });
