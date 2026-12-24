@@ -1,5 +1,11 @@
 import type { PhoneCallService } from "@rakazo/adapters";
-import { PHONE_CALL_ROUTES, PHONE_LINE_INBOUND_MESSAGE } from "@rakazo/adapters";
+import {
+  PHONE_CALL_ROUTES,
+  PHONE_LINE_INBOUND_MESSAGE,
+  phoneTakeoverStep,
+  phoneTakeoverUrl,
+  takeOverPhoneCall,
+} from "@rakazo/adapters";
 import { ClientError } from "@rakazo/core";
 import type { Hono } from "hono";
 import { readBoundedBody } from "../http/http-body.js";
@@ -25,11 +31,14 @@ export function phoneCallRoutes({ authed, deps }: RouterContext) {
       say: authed.phoneCalls.say.handler(({ input, context }) =>
         requirePhoneCalls().say(actorOf(context), input.callId, input.text),
       ),
+      takeOver: authed.phoneCalls.takeOver.handler(({ input, context }) =>
+        takeOverPhoneCall(requirePhoneCalls(), actorOf(context), input.callId, input.phone),
+      ),
     },
   };
 }
 
-/** The provider's callbacks: call status, and calls to the deployment's numbers. */
+/** The provider's callbacks: call status, takeovers, and calls to the deployment's numbers. */
 export function mountPhoneCallWebhooks(app: Hono, service: PhoneCallService) {
   app.post(PHONE_CALL_ROUTES.status, async (c) => {
     const raw = await readBoundedBody(c.req.raw, 64 * 1024);
@@ -39,6 +48,19 @@ export function mountPhoneCallWebhooks(app: Hono, service: PhoneCallService) {
     if (event === "invalid") return c.body(null, 401);
     if (event !== "ignored") await service.observe(event);
     return c.body(null, 204);
+  });
+  app.post(PHONE_CALL_ROUTES.takeOver, async (c) => {
+    const raw = await readBoundedBody(c.req.raw, 64 * 1024);
+    if (raw === null) return c.body(null, 413);
+    const callId = c.req.query("call") ?? "";
+    const step = service.telephony.readJoinStep(
+      phoneTakeoverUrl(service, callId),
+      raw,
+      c.req.raw.headers,
+    );
+    if (step === "invalid") return c.body(null, 401);
+    const answer = service.telephony.joinResponse(await phoneTakeoverStep(service, callId, step));
+    return c.body(answer.body, 200, { "content-type": answer.contentType });
   });
   app.post(PHONE_CALL_ROUTES.inbound, async (c) => {
     const raw = await readBoundedBody(c.req.raw, 64 * 1024);

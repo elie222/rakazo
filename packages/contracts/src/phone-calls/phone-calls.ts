@@ -56,6 +56,8 @@ const call = z.object({ callId: z.uuid() });
 
 export const PHONE_CALL_SAY_MAX_CHARS = 1000;
 
+export const PHONE_NUMBER_MAX_CHARS = 40;
+
 export const phoneCallsRpc = {
   phoneCalls: {
     /** The call's transcript so far; re-read when the card's `lines` count changes. */
@@ -65,6 +67,10 @@ export const phoneCallsRpc = {
     /** Tells the AI on a live call something, such as an answer to its question. */
     say: oc
       .input(call.extend({ text: z.string().trim().min(1).max(PHONE_CALL_SAY_MAX_CHARS) }))
+      .output(z.void()),
+    /** Rings the user's own phone to join a live call in place of the AI. */
+    takeOver: oc
+      .input(call.extend({ phone: z.string().trim().min(1).max(PHONE_NUMBER_MAX_CHARS) }))
       .output(z.void()),
   },
 };

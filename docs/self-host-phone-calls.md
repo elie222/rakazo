@@ -1,6 +1,6 @@
 # Phone calls
 
-A bot can phone a business for its user, such as a bank's support line, and handle the call itself: it navigates the phone menu, waits on hold, talks to the person who answers and reports back. Every call needs the user's approval, each time. The call appears in the thread as a live card with its status and transcript. While the call runs, the user can message the AI on the call from the card, for example to answer its questions. When the call ends, the bot reads the result and continues in the thread.
+A bot can phone a business for its user, such as a bank's support line, and handle the call itself: it navigates the phone menu, waits on hold, talks to the person who answers and reports back. Every call needs the user's approval, each time. The call appears in the thread as a live card with its status and transcript. While the call runs, the user can message the AI on the call from the card, for example to answer its questions. Once the other side has answered, the user can also choose **Take over** and give a US or Canadian number: Rakazo rings that phone from the user's own Rakazo number, and pressing 1 joins them to the call in place of the AI. If they do not join, the AI continues. When the call ends, the bot reads the result and continues in the thread.
 
 The bot opens each call by saying it is an AI assistant calling on behalf of the user and that the call is transcribed. It only shares the facts the user approved with the call.
 
@@ -26,11 +26,12 @@ Separate Space IDs with commas. App-wide access includes Spaces created after de
 
 Twilio must reach the API at a public HTTPS and WSS origin: the API's public address, or the public ingress address when one is set (see [Webhooks on a private network](./self-host-webhooks.md)). Rakazo gives Twilio these routes itself, so there is nothing to configure in the Twilio Console for them:
 
-| Route                           | Used for                                                            |
-| ------------------------------- | ------------------------------------------------------------------- |
-| `POST /api/phone-calls/events`  | Call status updates. Rejected unless Twilio's signature checks out. |
-| `POST /api/phone-calls/inbound` | Answers calls to the deployment's numbers.                          |
-| `WS /api/phone-calls/media`     | The call's audio. Each call carries its own secret token.           |
+| Route                             | Used for                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| `POST /api/phone-calls/events`    | Call status updates. Rejected unless Twilio's signature checks out.        |
+| `POST /api/phone-calls/inbound`   | Answers calls to the deployment's numbers.                                 |
+| `POST /api/phone-calls/take-over` | Joins a user to their call. Rejected unless Twilio's signature checks out. |
+| `WS /api/phone-calls/media`       | The call's audio. Each call carries its own secret token.                  |
 
 ### Set up Twilio
 
@@ -45,6 +46,7 @@ Rakazo buys each user a US number of their own when their first call is approved
 
 - The deployment owns at most `TELEPHONY_MAX_NUMBERS` numbers. Once it reaches that, users without a number cannot place calls.
 - Each user can place `TELEPHONY_DAILY_CALLS` calls in any 24 hours.
+- Taking over rings a second phone, which Twilio charges as another call. There is no limit on attempts during a call.
 - Twilio hangs up any call after `TELEPHONY_MAX_CALL_MINUTES`, even if Rakazo has stopped.
 
 Calls move to another API process when one restarts. With a single API process, a restart ends any live call.
@@ -53,7 +55,7 @@ These guard against a runaway bot, not against a determined user: deleting a cha
 
 ## Privacy
 
-Rakazo does not record call audio. Audio passes through the API to the user's voice connection while the call runs. The transcript is kept with the call and shown in its thread; the bot reads it when the call ends.
+Rakazo does not record call audio. Audio passes through the API to the user's voice connection while the call runs. When a user takes over, the transcript stops, and their phone number is passed to the provider without being stored. The transcript is kept with the call and shown in its thread; the bot reads it when the call ends.
 
 ## Test without placing a real call
 

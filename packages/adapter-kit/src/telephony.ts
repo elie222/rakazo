@@ -27,6 +27,12 @@ export interface PhoneCallObservation {
   durationSeconds?: number;
 }
 
+/** Where a user being rung into a live call stands: picked up, pressed a key to join, or done. */
+export type PhoneJoinStep = "answered" | "accepted" | "finished";
+
+/** What happens next: ask for a key press, join them, end that leg, or resume a media stream. */
+export type PhoneJoinReply = { ask: string } | "join" | "hang_up" | PhoneStreamTarget;
+
 /** One message from a call's media socket, in provider-neutral form. */
 export type PhoneMediaEvent =
   | { type: "start"; streamId: string; callExternalId: string; parameters: Record<string, string> }
@@ -65,6 +71,18 @@ export interface TelephonyProvider {
   placeCall(request: PlacePhoneCallRequest, signal: AbortSignal): Promise<{ externalId: string }>;
   /** Points a live call's audio at a new stream without hanging up, e.g. after a process stops. */
   redirectCall(externalId: string, stream: PhoneStreamTarget, signal: AbortSignal): Promise<void>;
+  /**
+   * Speaks `introduction` on a live call, then rings `to` while the far end waits. Each step is
+   * posted to `stepUrl`, which answers with `joinResponse`.
+   */
+  ringUser(
+    externalId: string,
+    request: { from: string; to: string; introduction: string; stepUrl: string },
+    signal: AbortSignal,
+  ): Promise<void>;
+  /** Checks and reads a post to `stepUrl`; `url` is the full URL the provider was given. */
+  readJoinStep(url: string, body: string, headers: Headers): PhoneJoinStep | "invalid";
+  joinResponse(reply: PhoneJoinReply): { contentType: string; body: string };
   hangUp(externalId: string, signal: AbortSignal): Promise<void>;
   /** What a live call is doing now, or null once the provider no longer knows it. */
   getCall(externalId: string, signal: AbortSignal): Promise<PhoneCallObservation | null>;

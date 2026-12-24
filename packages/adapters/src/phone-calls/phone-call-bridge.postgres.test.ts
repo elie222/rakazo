@@ -8,6 +8,7 @@ import { deferred, flush } from "@rakazo/core/test-async";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
+import { USER_MISSED_NOTE } from "./call-agent.prompt.js";
 import {
   CALLER_NAME,
   fakeJobs,
@@ -16,6 +17,7 @@ import {
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
 import { phoneCallTopic } from "./phone-call-service.js";
+import { phoneTakeoverStep, takeOverPhoneCall } from "./phone-call-takeover.js";
 import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -874,6 +876,31 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await next.drain();
     expect(sessions[1]?.audio).toEqual([GREETING]);
     expect((await db.row(callId)).wakePending).toBe(false);
+  });
+
+  it("resumes the agent with the conversation so far when the user misses a takeover", async () => {
+    const { bridge, calls, started, callId, externalId, makeBridge, sessions, run, socket } =
+      await connect();
+    const session = await started();
+    await takeOverPhoneCall(calls, run, callId, "415 555 0123");
+    session.emit({ type: "transcript", speaker: "party", text: "Who is joining?" });
+    // Dialing the user replaces the stream.
+    socket.receive({ event: "stop" });
+    await bridge.drain();
+    const reply = await phoneTakeoverStep(calls, callId, "finished");
+    if (typeof reply === "string" || !("url" in reply)) throw new Error("The AI was not resumed");
+    const next = makeBridge();
+    const replacement = new FakeSocket();
+    next.accept(replacement as unknown as WebSocket);
+    replacement.receive({
+      event: "start",
+      start: { streamSid: STREAM, callSid: externalId, customParameters: reply.parameters },
+    });
+    await vi.waitFor(() => expect(sessions).toHaveLength(2));
+    expect(sessions[1]?.request.instructions).toContain("Who is joining?");
+    expect(sessions[1]?.request.instructions).toContain(USER_MISSED_NOTE);
+    replacement.receive({ event: "stop" });
+    await next.drain();
   });
 
   it("keeps the lease through the final transcript batch after redirect", async () => {

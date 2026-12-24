@@ -1,10 +1,12 @@
 import type {
   PhoneCallObservation,
+  PhoneJoinReply,
   PhoneStreamTarget,
   PlacePhoneCallRequest,
   TelephonyProvider,
 } from "@rakazo/adapter-kit";
 import {
+  joinStep,
   statusCallbackObservation,
   twilioMediaCodec,
 } from "../../../phone-calls/twilio-wire-format.js";
@@ -13,6 +15,8 @@ interface EmulatedCall extends PlacePhoneCallRequest {
   externalId: string;
   status: PhoneCallObservation["status"];
   redirects: PhoneStreamTarget[];
+  /** The numbers this call has rung to join it. */
+  rang: { from: string; to: string }[];
 }
 
 /**
@@ -47,7 +51,13 @@ export class TelephonyEmulator implements TelephonyProvider {
 
   async placeCall(request: PlacePhoneCallRequest) {
     const externalId = `CA-emulator-${++this.sequence}`;
-    this.calls.set(externalId, { ...request, externalId, status: "answered", redirects: [] });
+    this.calls.set(externalId, {
+      ...request,
+      externalId,
+      status: "answered",
+      redirects: [],
+      rang: [],
+    });
     return { externalId };
   }
 
@@ -56,6 +66,20 @@ export class TelephonyEmulator implements TelephonyProvider {
     if (call?.status !== "answered") throw new Error("The call is not in progress");
     call.redirects.push(stream);
     call.stream = stream;
+  }
+
+  async ringUser(externalId: string, { from, to }: { from: string; to: string }) {
+    const call = this.calls.get(externalId);
+    if (call?.status !== "answered") throw new Error("The call is not in progress");
+    call.rang.push({ from, to });
+  }
+
+  readJoinStep(_url: string, body: string) {
+    return joinStep(new URLSearchParams(body));
+  }
+
+  joinResponse(reply: PhoneJoinReply) {
+    return { contentType: "application/json", body: JSON.stringify(reply) };
   }
 
   async hangUp(externalId: string) {

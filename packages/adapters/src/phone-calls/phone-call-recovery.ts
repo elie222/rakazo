@@ -20,6 +20,9 @@ export const ENDED_BY: Record<
   canceled: "failed",
 };
 
+/** Call statuses while the user's own phone rings and while they talk: the call agent is off. */
+export const TAKEN_OVER = ["ringing_user", "with_user"];
+
 /** How long a holder's lease outlives its last renewal; the recover job waits a little longer. */
 export const PHONE_CALL_LEASE_MS = 30_000;
 // Terminal callbacks and redirects can precede the last frames on the media socket.

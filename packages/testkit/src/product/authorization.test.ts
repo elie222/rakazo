@@ -547,6 +547,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["phoneCalls/transcript", { callId: "00000000-0000-4000-8000-000000000000" }],
       ["phoneCalls/end", { callId: "00000000-0000-4000-8000-000000000000" }],
       ["phoneCalls/say", { callId: "00000000-0000-4000-8000-000000000000", text: "hi" }],
+      [
+        "phoneCalls/takeOver",
+        { callId: "00000000-0000-4000-8000-000000000000", phone: "415 555 0100" },
+      ],
       ["meetings/list", { botId: "missing-bot" }],
       ["meetings/join", { botId: "missing-bot", url: "https://meet.google.com/abc-defg-hij" }],
       ["meetings/leave", { id: "missing-meeting" }],
