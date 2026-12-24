@@ -35,6 +35,10 @@ const NAV_LINKS = [
   .filter((link) => link.href !== section?.href)
   .map((link) => ({ ...link, href: localizedHref(link.href, locale) }));
 
+// The pitch is English only, like the contact page. Docs and changelog headers keep the short label.
+const customLabel = locale === DEFAULT_LOCALE && !section ? "Need something custom?" : undefined;
+const TEAM_PHOTOS = ["/avatars/elie.jpg", "/avatars/daniel.jpg"];
+
 const currentPath = Astro.url.pathname.replace(/\/+$/, "") || "/";
 
 function isCurrent(href: string): boolean {
@@ -75,19 +79,18 @@ function isCurrent(href: string): boolean {
   </div>
   <div class="site-header__right">
     <slot />
-    <a
-      class="star-pill"
-      href={GITHUB_URL}
-      target="_blank"
-      rel="noopener"
-      aria-label={copy.github}
-      data-attr="header-github"
-    >
-      <span aria-hidden="true">★</span>
-      <span>{starsLabel}</span>
-    </a>
-    <a class="button button--secondary button--small site-header__contact" href="/contact/" data-attr="header-contact">
-      {CONTACT_LABEL[locale]}
+    {section && (
+      <a class="star-pill" href={GITHUB_URL} target="_blank" rel="noopener" aria-label={copy.github} data-attr="header-github">
+        <span aria-hidden="true">★</span>
+        <span>{starsLabel}</span>
+      </a>
+    )}
+    <a class="button button--small site-header__contact" href="/contact/" data-attr="header-contact">
+      <span class="site-header__team" aria-hidden="true">
+        {TEAM_PHOTOS.map((photo) => <img src={photo} alt="" width="28" height="28" />)}
+      </span>
+      {customLabel && <span class="site-header__custom">{customLabel}</span>}
+      <span class={customLabel && "site-header__short"}>{CONTACT_LABEL[locale]}</span>
     </a>
     <div class="site-header__cta">
       <a class="button button--primary button--small" href={APP_URL}>
@@ -119,6 +122,15 @@ function isCurrent(href: string): boolean {
       </nav>
     </details>
   </div>
+  {!section && (
+    <div class="star-ribbon">
+      <a href={GITHUB_URL} target="_blank" rel="noopener" aria-label={copy.github} data-attr="header-github">
+        <span class="star-ribbon__star" aria-hidden="true">★</span>
+        {starsLabel}
+        <span class="star-ribbon__site">GitHub</span>
+      </a>
+    </div>
+  )}
 </header>
 
 <script>
@@ -216,6 +228,114 @@ function isCurrent(href: string): boolean {
     white-space: nowrap;
   }
 
+  .site-header__contact {
+    gap: 8px;
+    padding-inline: 8px 15px;
+    border-color: var(--line-2);
+    background: linear-gradient(110deg, var(--amber-soft), var(--surface) 55%, var(--blue-soft-2));
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .site-header__team {
+    display: flex;
+    flex: none;
+  }
+
+  .site-header__team img {
+    width: 28px;
+    height: 28px;
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
+  .site-header__team img + img {
+    margin-inline-start: -9px;
+  }
+
+  @media (min-width: 1280px) {
+    .site-header__short {
+      display: none;
+    }
+  }
+
+  @media (max-width: 1279px) {
+    .site-header__custom,
+    .star-ribbon {
+      display: none;
+    }
+  }
+
+  /* Folded across the page corner, outside the header's row. --fold is the center line's distance from
+     the corner along each edge; it stays small enough to clear the header buttons at every width. */
+  .star-ribbon {
+    --fold: 60px;
+    --tilt: 45deg;
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    z-index: 5;
+    width: 130px;
+    height: 130px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .star-ribbon:dir(rtl) {
+    --tilt: -45deg;
+  }
+
+  .star-ribbon a {
+    position: absolute;
+    top: calc(var(--fold) / 2 - 12px);
+    inset-inline-end: calc(var(--fold) / 2 - 100px);
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    justify-content: center;
+    width: 200px;
+    height: 24px;
+    background: var(--ink);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 500;
+    pointer-events: auto;
+    transform: rotate(var(--tilt));
+    transition: background 160ms ease;
+  }
+
+  .star-ribbon a:hover {
+    background: #000;
+  }
+
+  .star-ribbon a:focus-visible {
+    outline-offset: -4px;
+  }
+
+  .star-ribbon__star {
+    color: #fbbf24;
+  }
+
+  .star-ribbon__site {
+    display: none;
+  }
+
+  @media (min-width: 1420px) {
+    .star-ribbon {
+      --fold: 100px;
+    }
+
+    .star-ribbon a {
+      top: calc(var(--fold) / 2 - 14px);
+      height: 28px;
+    }
+
+    .star-ribbon__site {
+      display: inline;
+    }
+  }
+
   /* Below this the menu carries the link. */
   @media (max-width: 860px) {
     .site-header__contact {
@@ -234,9 +354,8 @@ function isCurrent(href: string): boolean {
     }
   }
 
-  /* Narrower laptops: the star count gives way, and a section header uses the menu. */
+  /* Narrower laptops: a section header uses the menu. */
   @media (min-width: 1081px) and (max-width: 1279px) {
-    .site-header:not(.site-header--section) .star-pill,
     .site-header--section .site-nav {
       display: none;
     }
