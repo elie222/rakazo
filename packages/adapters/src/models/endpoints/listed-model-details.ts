@@ -45,12 +45,19 @@ export function listedModelDetails(
   const model = record(entry);
   if (!model) return {};
   const capabilities = record(model.capabilities);
+  const metadata = record(model.metadata);
   const details: ListedModelDetails = {
-    contextWindow: tokens(model.max_input_tokens, model.context_length, model.context_window),
+    contextWindow: tokens(
+      model.max_input_tokens,
+      model.context_length,
+      model.context_window,
+      metadata?.context_window,
+    ),
     maxTokens: tokens(
       model.max_tokens,
       model.max_output_tokens,
       record(model.top_provider)?.max_completion_tokens,
+      metadata?.max_output_tokens,
     ),
     images:
       supported(capabilities?.image_input) ??

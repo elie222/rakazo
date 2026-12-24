@@ -3,6 +3,7 @@ import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AdapterContext, AgentRunRequest, AgentUsage } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
+import { LOCAL_PROVIDER_ID } from "../pi/models/pi-local-provider-id.js";
 import {
   effectiveContextWindow,
   effectiveOutputReserve,
@@ -236,7 +237,11 @@ export function createRuntimeContextPolicy(
   let warnedOutputClamp = false;
   /** The model's window, or the run's own context budget when that is smaller. */
   function windowOf(model: Model<Api>): number {
-    const window = request.model.contextWindow ?? model.contextWindow;
+    // Local discovery may have lowered the saved window for this target.
+    const window =
+      model.provider === LOCAL_PROVIDER_ID
+        ? effectiveContextWindow(model.contextWindow, request.model.contextWindow)
+        : (request.model.contextWindow ?? model.contextWindow);
     return effectiveContextWindow(window, request.contextBudgetTokens);
   }
   function outputReserve(model: Model<Api>): number {

@@ -160,14 +160,14 @@ export function effectiveOutputReserve(contextWindow: number, maxTokens: number)
 }
 
 /**
- * The output cap the operator chose for a model that has no per-connection field: the local
- * model server's own limit, when RAKAZO_LOCAL_MAX_TOKENS is set. Unset, and for other providers,
- * the defaults apply.
+ * A local model already carries either the operator limit, its discovered capacity,
+ * or the ordinary 4k fallback. Keep a discovered higher budget through streaming.
  */
 export function operatorMaxTokens(
   model: Pick<Model<Api>, "provider" | "maxTokens">,
 ): number | undefined {
-  return model.provider === LOCAL_PROVIDER_ID && process.env.RAKAZO_LOCAL_MAX_TOKENS?.trim()
+  if (model.provider !== LOCAL_PROVIDER_ID) return undefined;
+  return process.env.RAKAZO_LOCAL_MAX_TOKENS?.trim() || model.maxTokens > DEFAULT_MODEL_MAX_TOKENS
     ? model.maxTokens
     : undefined;
 }

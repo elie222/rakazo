@@ -41,7 +41,7 @@ import {
   cardOutputCeiling,
   modelForCompletion,
   resizeRuntimeTarget,
-  resolveRuntimeModel,
+  resolveRuntimeModelForRun,
   sameModelTarget,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
@@ -55,7 +55,7 @@ import { withPiThinkingActivity } from "./stream/pi-thinking-activity.js";
 import { RunChecklist } from "./tools/checklist.js";
 import {
   COMPUTER_MODE_TOOLS,
-  computerTarget,
+  computerTargetForRun,
   computerTransitionTool,
   restoreComputerModels,
   restoreTurnModel,
@@ -216,7 +216,7 @@ export class PiAgentRuntime implements AgentRuntime {
         ) {
           request = { ...request, model: await restoreTurnModel(request, saved.backupModel) };
         }
-        const selectedModel = resolveRuntimeModel(request.model);
+        const selectedModel = await resolveRuntimeModelForRun(request.model, signal);
         if (!selectedModel.model) {
           queue.push({
             type: "text",
@@ -246,7 +246,7 @@ export class PiAgentRuntime implements AgentRuntime {
           credentials: selectedModel.credentials,
         };
         const computer = request.computerModel
-          ? computerTarget(request.computerModel, request.contextBudgetTokens)
+          ? await computerTargetForRun(request.computerModel, request.contextBudgetTokens, signal)
           : undefined;
         let mode = savedMode?.mode ?? "main";
         // Where the current computer-mode span began; a resumed span is not known, so it is all.

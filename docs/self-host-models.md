@@ -135,10 +135,24 @@ A model in `RAKAZO_LOCAL_REASONING_MODELS` offers thinking levels and sends the 
 `reasoning_effort` (`medium` by default, `none` when thinking is off). Other local models never
 receive the field.
 
-`RAKAZO_LOCAL_MAX_TOKENS` is the output limit sent with every request to a local model, unless the
-connection sets its own max-tokens value. It never exceeds a quarter of
-`RAKAZO_LOCAL_CONTEXT_WINDOW`, so the prompt keeps the rest; a higher limit leaves less room for the
-prompt, so long chats are compacted sooner.
+Rakazo checks `GET /models` under `RAKAZO_LOCAL_MODELS_URL` (usually `/v1/models`) for the
+configured model IDs. It reads common limit fields, including `metadata.context_window` and
+`metadata.max_output_tokens`. The lookup times out after two seconds and reads up to 256 KiB.
+Rakazo caches results for a minute and retries failed lookups after ten seconds on the next run.
+
+A positive integer in `RAKAZO_LOCAL_CONTEXT_WINDOW` or `RAKAZO_LOCAL_MAX_TOKENS` sets a ceiling.
+Use `auto:N` to follow the server's value even when it exceeds `N`. Each setting falls back to
+its own `N` if the server omits that value or the lookup fails.
+
+```env
+RAKAZO_LOCAL_CONTEXT_WINDOW=auto:48000
+RAKAZO_LOCAL_MAX_TOKENS=auto:3072
+```
+
+With no explicit settings, Rakazo uses the reported window and caps reported output at 32,768
+tokens. Missing values default to 32,768 context tokens and 4,096 output tokens. Connection
+settings cannot exceed the server or operator limits. Rakazo also reserves at least three quarters
+of the window for input. For example, a 24,000-token window allows at most 6,000 output tokens.
 
 A server behind a rate-limited key (a free tier, an organisation token quota) often answers `429`
 with a fixed `Retry-After` of a minute, so each rejected call costs a minute. Set

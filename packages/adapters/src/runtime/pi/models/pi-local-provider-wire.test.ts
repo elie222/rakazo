@@ -29,6 +29,18 @@ async function wireRequest(
   const requests: WireRequest[] = [];
   const server = createServer((request, response) => {
     void (async () => {
+      if (request.method === "GET" && request.url === "/v1/models") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            data: [
+              { id: "listed", metadata: { context_window: 64_000, max_output_tokens: 12_000 } },
+              { id: "large", metadata: { context_window: 250_000, max_output_tokens: 100_000 } },
+            ],
+          }),
+        );
+        return;
+      }
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
@@ -100,6 +112,27 @@ describe("local model output limit on the wire", () => {
   it("keeps 4096 when RAKAZO_LOCAL_MAX_TOKENS is unset", async () => {
     vi.stubEnv("RAKAZO_LOCAL_MAX_TOKENS", "");
     expect(outputLimit(await wireRequest(localServer))).toBe(4096);
+  });
+
+  it.each([
+    ["uses the listed output limit", "listed", "", "", {}, 12_000],
+    ["caps a larger connection", "listed", "", "", { maxTokens: 24_000 }, 12_000],
+    ["caps the automatic budget", "large", "", "", {}, 32_768],
+    ["uses both reported limits in auto mode", "large", "auto:100000", "auto:4096", {}, 62_500],
+    ["uses the fallback on a missing entry", "unlisted", "auto:100000", "auto:4096", {}, 4096],
+    ["respects a smaller operator limit", "listed", "120000", "2048", { maxTokens: 25_000 }, 2048],
+    ["respects a smaller connection", "listed", "120000", "", { maxTokens: 1024 }, 1024],
+    ["respects the operator window", "listed", "24000", "", { contextWindow: 80_000 }, 6000],
+  ] as const)("%s", async (_, id, window, maxTokens, config, expected) => {
+    const request = await wireRequest(
+      {
+        RAKAZO_LOCAL_MODELS: id,
+        RAKAZO_LOCAL_CONTEXT_WINDOW: window,
+        RAKAZO_LOCAL_MAX_TOKENS: maxTokens,
+      },
+      { id, ...config },
+    );
+    expect(outputLimit(request)).toBe(expected);
   });
 
   it("lets the connection's own max-tokens field win", async () => {
