@@ -108,6 +108,7 @@
     "packages/testkit/src/product/agent-import.postgres.test.ts -> ../../../adapters/src/memory/memory-context.ts",
     "packages/testkit/src/product/agent-import.postgres.test.ts -> ../../../logging/src/index.js",
     "packages/testkit/src/product/agent-import.postgres.test.ts -> ../../../memory/src/index.ts",
+    "packages/testkit/src/product/business-chats.postgres.test.ts -> ../../../adapters/src/runs/tools/run-tools-page-images.js",
     "packages/testkit/src/product/business-chats.postgres.test.ts -> ../../../adapters/src/storage/thread-artifacts.js",
     "packages/testkit/src/product/usage-accounting.postgres.test.ts -> ../../../adapters/src/approvals/auto-review.js",
     "packages/testkit/src/product/usage-accounting.postgres.test.ts -> ../../../adapters/src/runtime/context/history-compaction.js",

@@ -3,7 +3,7 @@ import { PAGE_IMAGE_NAME, PAGE_IMAGES_MAX } from "@rakazo/contracts";
 import { resolveActionApprovalDetail, siteAlwaysAllowed } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
-import { businessMemberOfRun, pageImagesNamedIn } from "@rakazo/db";
+import { businessChatOfRun, pageImagesNamedIn } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { MAX_FETCH_URL_LENGTH } from "../../approvals/approval-ask.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
@@ -58,20 +58,37 @@ async function addressGiven(ctx: RunContext, url: string, site: string): Promise
 
 async function reachableFiles(ctx: RunContext, ids: string[]) {
   const { run, bot, thread } = ctx;
-  // A Business chat's own files are saved as its person's.
-  const businessMember =
-    thread.externalConversationId || thread.helperBotId
-      ? await businessMemberOfRun(ctx.deps.prisma, { id: run.id, botId: bot.id })
-      : null;
-  return {
-    id: { in: ids },
-    ...chatResourceScope({
+  const { prisma } = ctx.deps;
+  const scope = (memberUserId: string | null) =>
+    chatResourceScope({
       spaceId: run.spaceId,
       userId: run.userId,
       botId: bot.id,
       groupId: conversationGroupId(ctx),
-      memberUserId: ctx.privateMemberUserId ?? businessMember,
-    }),
+      memberUserId,
+    });
+  const business =
+    thread.externalConversationId || thread.helperBotId
+      ? await businessChatOfRun(prisma, { id: run.id, botId: bot.id })
+      : null;
+  if (!business) return { id: { in: ids }, ...scope(ctx.privateMemberUserId) };
+  // A Business chat's files are saved as its person's, whose other private files stay out of a
+  // customer's reach: only those its messages show, or this run made, are the chat's own.
+  const shown = await Promise.all(
+    ids.map((artifactId) =>
+      prisma.message.findFirst({
+        where: {
+          threadId: { in: [business.threadId, thread.id] },
+          blocks: { array_contains: [{ artifactId }] },
+        },
+        select: { id: true },
+      }),
+    ),
+  );
+  const own = { OR: [{ runId: run.id }, { id: { in: ids.filter((_, index) => shown[index]) } }] };
+  return {
+    id: { in: ids },
+    OR: [scope(null), { AND: [scope(business.memberUserId), own] }],
   };
 }
 

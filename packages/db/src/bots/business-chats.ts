@@ -37,25 +37,23 @@ export function businessVisibleSql(userId: string): Prisma.Sql {
 }
 
 /**
- * The person whose Business chat this bot's run works in, itself or as a background helper
- * started there. Kept apart from `privateMemberOfRun`, which would also open their private pages
- * and computer to a customer.
+ * The Business chat this bot's run works in, itself or as a background helper started there, and
+ * the person it is private to. Kept apart from `privateMemberOfRun`, which would also open their
+ * private pages and computer to a customer.
  */
-export async function businessMemberOfRun(
+export async function businessChatOfRun(
   prisma: Pick<PrismaClient, "run">,
   run: { id: string; botId: string },
-): Promise<string | null> {
+): Promise<{ threadId: string; memberUserId: string } | null> {
   const externalConversation = { select: { workspaceId: true, userId: true } };
   const row = await prisma.run.findUnique({
     where: run,
     select: {
-      thread: { select: { helperBotId: true, externalConversation } },
-      sourceMessage: { select: { thread: { select: { externalConversation } } } },
+      thread: { select: { id: true, helperBotId: true, externalConversation } },
+      sourceMessage: { select: { thread: { select: { id: true, externalConversation } } } },
     },
   });
-  return businessChatMember(
-    row?.thread.helperBotId
-      ? row.sourceMessage?.thread.externalConversation
-      : row?.thread.externalConversation,
-  );
+  const chat = row?.thread.helperBotId ? row.sourceMessage?.thread : row?.thread;
+  const memberUserId = businessChatMember(chat?.externalConversation);
+  return chat && memberUserId ? { threadId: chat.id, memberUserId } : null;
 }

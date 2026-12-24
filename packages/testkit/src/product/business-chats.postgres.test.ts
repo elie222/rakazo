@@ -6,6 +6,7 @@ import type { createApp } from "@rakazo/api/app";
 import type { RunActivityRow, SpaceNavigation } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pageImageSourceLabels } from "../../../adapters/src/runs/tools/run-tools-page-images.js";
 import { attachWorkspaceFileToThread } from "../../../adapters/src/storage/thread-artifacts.js";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
@@ -148,7 +149,7 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
       );
       files.push(artifactId);
     }
-    return { active, finished, files };
+    return { threadId, active, finished, files };
   }
 
   beforeAll(async () => {
@@ -236,6 +237,56 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
       expect(await opens(teammate, file)).toBe(404);
     }
     expect(await opens(teammate, channel.files[0]!)).toBe(200);
+  });
+
+  it("lets the bot use only the Business chat's own files, not its person's other private ones", async () => {
+    const save = async (name: string, runId?: string) => {
+      const { id } = await db().artifact.create({
+        data: {
+          spaceId,
+          botId,
+          runId,
+          userId: accountOwner.id,
+          memberUserId: accountOwner.id,
+          name,
+          mimeType: "image/png",
+          size: 1,
+          hash: name,
+          storageKey: name,
+        },
+      });
+      return id;
+    };
+    const sent = await save("sent.png");
+    const made = await save("made.png", customer.active);
+    const secret = await save("secret.png");
+    await db().message.create({
+      data: {
+        threadId: customer.threadId,
+        seq: 1,
+        role: "user",
+        blocks: [
+          { kind: "image", artifactId: sent, name: "sent.png", mimeType: "image/png", size: 1 },
+        ],
+      },
+    });
+    const usable = async ({ threadId, active }: Seeded) =>
+      pageImageSourceLabels(
+        {
+          run: { id: active, spaceId, userId: accountOwner.id },
+          bot: { id: botId },
+          thread: await db().thread.findUniqueOrThrow({ where: { id: threadId } }),
+          privateMemberUserId: null,
+          deps: { prisma: db() },
+        } as never,
+        { sent, made, secret },
+      );
+    expect(await usable(customer)).toEqual({
+      sent: "chat file sent.png",
+      made: "chat file made.png",
+      secret,
+    });
+    expect(await usable(channel)).toEqual({ sent, made, secret });
   });
 
   it("shows the bot busy with a Business chat only to that person", async () => {
