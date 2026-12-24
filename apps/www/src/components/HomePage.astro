@@ -1,11 +1,12 @@
 ---
 import { ANDROID_APP_STORE_URL } from "@rakazo/contracts/client-build";
+import AgentSetup from "./AgentSetup.astro";
 import Button from "./Button.astro";
 import Footer from "./Footer.astro";
-import ProductHuntBadge from "./ProductHuntBadge.astro";
 import GetStartedActions from "./GetStartedActions.astro";
 import Header from "./Header.astro";
 import { LandingBotAvatar } from "./LandingBotAvatar";
+import HomeServices from "./HomeServices.astro";
 import PhoneMockup from "./PhoneMockup.astro";
 import { ProductDemo } from "./ProductDemo";
 import { demoMessages, getDemoBots } from "../i18n/demo";
@@ -54,7 +55,6 @@ import {
   APP_URL,
   GITHUB_URL,
   IOS_APP_URL,
-  SETUP_PROMPT_URL,
   SITE_URL,
 } from "../site";
 
@@ -70,7 +70,6 @@ const availableLanguages = LOCALES.map((supportedLocale) =>
 );
 const homeHref = localeHomePath(locale);
 const starsLabel = await githubStarsLabel();
-const setupAgentPrompt = `Set up Rakazo for me. Follow the setup prompt at ${SETUP_PROMPT_URL}`;
 const desktopPlatforms = DESKTOP_PLATFORMS;
 const PLATFORM_NAMES = { mac: "macOS", windows: "Windows", linux: "Linux" } as const;
 // Official mark colors; the rest are black marks and follow the ink color.
@@ -154,7 +153,6 @@ const structuredData = homeStructuredData({
       </script>
 
       <section class="hero">
-        <ProductHuntBadge class="hero__badge" />
         <h1>{copy.hero.heading}</h1>
         <p class="lead">
           {copy.hero.lead}
@@ -165,23 +163,7 @@ const structuredData = homeStructuredData({
           placement="hero"
           githubLabel={copy.openSource.starOnGithub}
         />
-        <div class="hero__agent-setup">
-          <button
-            class="setup-copy"
-            type="button"
-            data-setup-copy={setupAgentPrompt}
-            data-setup-label={copy.hero.setupWithAgent}
-            data-setup-copied={copy.hero.copiedForAgent}
-            data-setup-failed={copy.hero.copyFailed}
-          >
-            <span class="setup-copy__prefix" aria-hidden="true">$</span>
-            <span class="setup-copy__label">{copy.hero.setupWithAgent}</span>
-            <svg class="setup-copy__icon" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="8" y="8" width="12" height="12" rx="2"></rect>
-              <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>
-            </svg>
-          </button>
-        </div>
+        <AgentSetup copy={copy.hero} />
       </section>
 
       <section id="demo">
@@ -211,6 +193,8 @@ const structuredData = homeStructuredData({
           }
         </div>
       </section>
+
+      {locale === "en" && <HomeServices />}
 
       <section id="roster" class="section">
         <div class="section-intro">
@@ -486,27 +470,6 @@ const structuredData = homeStructuredData({
 
 <script>
   import "../support-chat";
-  const setupCopy = document.querySelector<HTMLButtonElement>("[data-setup-copy]");
-  const setupCopyLabel = setupCopy?.querySelector<HTMLElement>(".setup-copy__label");
-
-  setupCopy?.addEventListener("click", async () => {
-    const prompt = setupCopy.dataset.setupCopy;
-    const idleLabel = setupCopy.dataset.setupLabel;
-    const copiedLabel = setupCopy.dataset.setupCopied;
-    const failedLabel = setupCopy.dataset.setupFailed;
-    if (!prompt || !setupCopyLabel || !idleLabel || !copiedLabel || !failedLabel) return;
-
-    try {
-      await navigator.clipboard.writeText(prompt);
-      setupCopyLabel.textContent = copiedLabel;
-      window.setTimeout(() => {
-        setupCopyLabel.textContent = idleLabel;
-      }, 2400);
-    } catch {
-      setupCopyLabel.textContent = failedLabel;
-    }
-  });
-
   const marquee = document.querySelector<HTMLElement>("[data-testimonial-marquee]");
   const marqueeGroup = marquee?.querySelector<HTMLElement>(".testimonial-group");
   if (marquee && marqueeGroup) {
@@ -637,3 +600,6 @@ const structuredData = homeStructuredData({
     sync();
   }
 </script>
+
+<style>
+</style>

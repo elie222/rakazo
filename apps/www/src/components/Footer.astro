@@ -10,6 +10,7 @@ import {
   localeHomePath,
   type Locale,
 } from "../i18n/locales";
+import { CONTACT_LABEL } from "../i18n/contact";
 import { getHomeCopy } from "../i18n/home";
 import { localizedHref, pageVersions } from "../i18n/translations";
 import type { HomeCopy } from "../i18n/home";
@@ -110,6 +111,7 @@ const [product, resources, alternatives, company, marketplaces]: Array<{ heading
       { href: "/brand/", label: linkLabels.brand },
       { href: AFFILIATE_PROGRAM_URL, label: linkLabels.affiliates, external: true },
       { href: "/creators/", label: "Creators" },
+      { href: "/contact/", label: CONTACT_LABEL[currentLocale] },
       { href: "/support/", label: linkLabels.support },
       { href: STATUS_URL, label: linkLabels.status, external: true },
       { href: "/privacy/", label: linkLabels.privacy },

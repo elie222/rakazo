@@ -1,0 +1,88 @@
+---
+import type { HomeCopy } from "../i18n/home";
+import { SETUP_PROMPT_URL } from "../site";
+
+type Props = { copy: Pick<HomeCopy["hero"], "setupWithAgent" | "copiedForAgent" | "copyFailed"> };
+
+const { copy } = Astro.props;
+const prompt = `Set up Rakazo for me. Follow the setup prompt at ${SETUP_PROMPT_URL}`;
+---
+
+<button
+  class="agent-setup"
+  type="button"
+  data-agent-prompt={prompt}
+  data-label={copy.setupWithAgent}
+  data-copied={copy.copiedForAgent}
+  data-failed={copy.copyFailed}
+  data-attr="hero-agent-setup"
+>
+  <span class="agent-setup__label" aria-live="polite">{copy.setupWithAgent}</span>
+  <svg class="agent-setup__icon" viewBox="0 0 24 24" aria-hidden="true">
+    <g><rect x="8" y="8" width="12" height="12" rx="2.5"></rect><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"></path></g>
+    <path class="agent-setup__check" d="m5 12.5 4.5 4.5L19 7.5"></path>
+  </svg>
+</button>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-agent-prompt]")) {
+    const label = button.querySelector<HTMLElement>(".agent-setup__label")!;
+    let reset = 0;
+    button.addEventListener("click", async () => {
+      const { agentPrompt, label: idle, copied, failed } = button.dataset;
+      window.clearTimeout(reset);
+      try {
+        await navigator.clipboard.writeText(agentPrompt!);
+        label.textContent = copied!;
+        button.classList.add("is-copied");
+      } catch {
+        label.textContent = failed!;
+        button.classList.remove("is-copied");
+      }
+      reset = window.setTimeout(() => {
+        label.textContent = idle!;
+        button.classList.remove("is-copied");
+      }, 2600);
+    });
+  }
+</script>
+
+<style>
+  /* Plain text, so the two buttons above stay the only ones. */
+  .agent-setup {
+    display: inline-flex;
+    gap: 9px;
+    align-items: center;
+    margin-top: 12px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+    transition: color 160ms ease;
+  }
+
+  .agent-setup:hover,
+  .agent-setup.is-copied {
+    color: var(--ink);
+  }
+
+  .agent-setup__icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+
+  .agent-setup:not(.is-copied) .agent-setup__check,
+  .agent-setup.is-copied .agent-setup__icon g {
+    display: none;
+  }
+</style>

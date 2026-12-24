@@ -376,10 +376,6 @@ button.button--secondary:focus-visible {
   display: block;
 }
 
-.hero__badge {
-  margin-bottom: 28px;
-}
-
 .hero__pill {
   display: inline-flex;
   margin-bottom: 30px;
@@ -442,12 +438,6 @@ html[data-platform="ios"] [data-show]:not([data-show~="ios"]),
 html[data-platform="android"] [data-show]:not([data-show~="android"]),
 html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   display: none;
-}
-
-.hero__agent-setup {
-  display: flex;
-  justify-content: center;
-  margin-top: 14px;
 }
 
 .social-proof {
