@@ -307,7 +307,19 @@ export async function lockSpaceForContentCreation(
  * exclusively, either committed first and is seen here or waits for this work. Call it in a read-committed transaction before locking thread, run or
  * computer rows, which deleting the Space locks after this lock.
  */
-export { spaceTakesWork } from "./space-locks.js";
+export async function spaceTakesWork(
+  tx: Prisma.TransactionClient,
+  spaceId: string,
+): Promise<boolean> {
+  await tx.$queryRaw(Prisma.sql`
+    SELECT pg_advisory_xact_lock_shared(hashtextextended(${spaceId}, 0))::text AS "lock"
+  `);
+  const space = await tx.space.findUnique({
+    where: { id: spaceId },
+    select: { deletingAt: true, pausedAt: true },
+  });
+  return !space?.deletingAt && !space?.pausedAt;
+}
 
 /** Serializes creating a Space in an organization with claiming the organization for deletion. */
 export async function lockOrganizationSpaces(

@@ -599,15 +599,17 @@ export async function claimRun(
 
   // A first user turn cannot start without advancing the lease fence checked above.
   // Re-read on retries and takeovers to preserve the original start and lateness.
+  // Keep `current.startedAt` as the prior value (`null` for fresh chats) so assembly's
+  // recovery checks still distinguish a fresh chat from a resumed attempt.
   const current =
     run.status === "queued" && run.trigger === "user" && run.leaseFence === 0
-      ? { startedAt: leased.startedAt ?? run.startedAt, lateSince: run.lateSince }
+      ? { startedAt: run.startedAt, lateSince: run.lateSince }
       : await deps.prisma.run.findUniqueOrThrow({
           where: { id: run.id },
           select: { startedAt: true, lateSince: true },
         });
   assertTransition("leased", "running");
-  if (firstChat) return { fence, current, startedAtStamped: true };
+  if (firstChat) return { fence, current, stampedStartedAt: leased.startedAt };
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,
@@ -618,7 +620,7 @@ export async function claimRun(
     data: { status: "running", computerUseStartedAt: null },
   });
   if (started.count !== 1) return undefined;
-  return { fence, current, startedAtStamped: false };
+  return { fence, current, stampedStartedAt: null as Date | null };
 }
 
 /**
