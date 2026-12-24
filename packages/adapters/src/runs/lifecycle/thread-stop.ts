@@ -238,9 +238,11 @@ export function cancelThreadRuns(
       });
     }
     return {
-      // Only an idle chat's Stop reaches back to work its earlier requests handed on.
+      // With no reply stopped here, Stop reaches all work this chat handed on, helpers included.
       source:
-        scope || ids.length ? { runIds: ids } : { threadId: target.threadId, before: stoppedAt },
+        scope || cancelled.some((run) => run.threadId === target.threadId)
+          ? { runIds: ids }
+          : { threadId: target.threadId, before: stoppedAt },
       continuationRunIds,
       runIds: ids,
       computers,

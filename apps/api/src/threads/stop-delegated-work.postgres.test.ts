@@ -248,9 +248,16 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     const helperThread = await system.thread.create({
       data: { ...actor, helperBotId: first.botId },
     });
+    const card = await system.message.create({
+      data: { threadId: first.threadId, seq: 1_000, role: "bot", blocks: [] },
+    });
     const helper = await asked(
       { ...first, threadId: helperThread.id },
-      { trigger: BACKGROUND_HELPER_TRIGGER, delegatedFromRunId: run.id },
+      {
+        trigger: BACKGROUND_HELPER_TRIGGER,
+        delegatedFromRunId: run.id,
+        sourceMessageId: card.id,
+      },
     );
     const fromHelper = await message(first, helper, second);
     const spawned = await runAsSystem("bot at work", () =>
@@ -263,6 +270,8 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     );
     if (!("botId" in spawned)) throw new Error("Bot not created");
     const task = await system.run.findFirstOrThrow({ where: { botId: spawned.botId } });
+    // The reply has ended, so a helper at work must not narrow Stop to itself.
+    await end(run);
     await stop(first);
     for (const id of [handoff.runId, helper.id, fromHelper.id, task.id])
       expect((await system.run.findUniqueOrThrow({ where: { id } })).status).toBe("cancelled");
