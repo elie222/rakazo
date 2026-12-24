@@ -13,7 +13,12 @@ import {
 } from "@rakazo/adapters";
 import type { MessageBlock, RoutineEmailSenders } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
-import { groupByRoutineModel, inboundRoutineBlock, jsonEventField } from "@rakazo/core";
+import {
+  groupByRoutineModel,
+  INBOUND_ROUTINE_MAX,
+  inboundRoutineBlock,
+  jsonEventField,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, SendUserMessageInput } from "@rakazo/db";
 import {
   accountDeactivated,
@@ -378,6 +383,8 @@ export async function deliverWebhookEvent(
     );
     if (input.routines.length && !routines.length) return null;
     const groups = routines.length ? groupByRoutineModel(routines) : [[]];
+    // Chat includes every match for a selected model, but each distinct model starts a run.
+    if (input.source === "messaging") groups.splice(INBOUND_ROUTINE_MAX);
     const turns = groups.map(
       (group): Pick<SendUserMessageInput, "blocks" | "prompt" | "modelPin"> => {
         const first = group[0];
