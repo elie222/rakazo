@@ -19,6 +19,7 @@ import {
   ExternalConversationPolicySchema,
   UpdateExternalConversationPolicyInput,
 } from "./external-conversations.js";
+import { AskQuestionAnswer } from "./message-blocks.js";
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
@@ -39,7 +40,9 @@ const answerFields = {
   messageId: Id,
   answer: z.union([
     z.string(),
-    z.object({ selectedIds: z.array(Id).max(4), otherAnswer: z.string().trim().min(1).optional() }),
+    AskQuestionAnswer,
+    /** A card with several questions: one answer per question, all at once. */
+    z.object({ answers: z.array(AskQuestionAnswer).min(2).max(4) }),
   ]),
   /** Carries the call id for an answer spoken during a call. */
   clientNonce: z.string().min(1).max(200).optional(),
@@ -68,7 +71,9 @@ const answersOrDismisses = (input: CardAnswer) =>
       ? input.answer === "" && !input.username
       : typeof input.answer === "string"
         ? input.answer.length > 0
-        : input.answer.selectedIds.length > 0 || Boolean(input.answer.otherAnswer);
+        : "answers" in input.answer ||
+          input.answer.selectedIds.length > 0 ||
+          Boolean(input.answer.otherAnswer);
 const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });

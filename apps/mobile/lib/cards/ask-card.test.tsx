@@ -113,6 +113,7 @@ vi.mock("react-native", async () => {
 
 vi.mock("../native/native", () => ({
   native: { fill: "fill" },
+  useResolvedAppearance: () => "light",
   useMobileTokens: () => ({ success: "success", mutedForeground: "muted" }),
 }));
 
@@ -179,6 +180,17 @@ vi.mock("../../components/cards/secret-ask-sheet", async () => {
   };
 });
 
+vi.mock("@rakazo/chat-ui/native", () => ({ ChatMarkdown: () => null }));
+vi.mock("../api/api", () => ({ currentApiBase: () => "https://api.example.test" }));
+vi.mock("../query/query", () => ({ accountRpcQuery: () => ({}) }));
+vi.mock("../query/screen-query", () => ({
+  useScreenQuery: () => ({ data: { userId: "user-1" } }),
+}));
+vi.mock("../composer/composer-draft", () => ({
+  readComposerDraft: () => ({ text: "", bindings: [] }),
+  writeComposerDraft: () => true,
+}));
+
 import { AskBlock } from "../../components/thread/ask-block";
 
 type AskBlockProps = Parameters<typeof AskBlock>[0];
@@ -201,7 +213,7 @@ afterEach(async () => {
 
 async function render(
   ask: Record<string, unknown>,
-  onAnswer: () => Promise<void> = async () => undefined,
+  onAnswer: AskBlockProps["onAnswer"] = async () => undefined,
   onDismiss: () => Promise<void> = async () => undefined,
   answerIsSeparate?: boolean,
 ) {
@@ -209,6 +221,7 @@ async function render(
     root.render(
       <AskBlock
         ask={{ kind: "ask", text: longTitle, status: "pending", ...ask } as Ask}
+        messageId="message-1"
         canAnswer
         answerIsSeparate={answerIsSeparate}
         canDismiss
@@ -229,6 +242,38 @@ it("keeps an answered question without repeating the user's reply or leaving ans
   expect(container.querySelector("span")?.dataset.color).toBe("muted");
   expect(container.querySelector("input")).toBeNull();
   expect(container.querySelector("button")).toBeNull();
+});
+
+it("sends the answers to several questions together", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  const options = (first: number) => [
+    { id: `choice-${first}`, label: `Option ${first}` },
+    { id: `choice-${first + 1}`, label: `Option ${first + 1}` },
+  ];
+  await render(
+    {
+      text: "1. Which city?\n2. Which day?",
+      questions: [
+        { text: "Which city?", options: options(1) },
+        { text: "Which day?", options: options(3) },
+      ],
+    },
+    onAnswer,
+  );
+  const press = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent?.endsWith(label))!
+        .click(),
+    );
+  await press("Option 2");
+  await press("Next");
+  await press("Skip");
+  expect(onAnswer).not.toHaveBeenCalled();
+  await press("Send");
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+    answers: [{ selectedIds: ["choice-2"] }, { selectedIds: [] }],
+  });
 });
 
 it("shows the full login request and site on the card", async () => {
@@ -316,6 +361,7 @@ it("closes an open login sheet once the viewer is no longer the run's user", asy
     act(async () =>
       root.render(
         <AskBlock
+          messageId="message-1"
           ask={{ kind: "ask", text: longTitle, status: "pending", ...loginAsk } as Ask}
           canAnswer
           canDismiss={canDismiss}
@@ -527,6 +573,7 @@ for (const input of ["secret", "login"]) {
     await act(async () =>
       root.render(
         <AskBlock
+          messageId="message-1"
           ask={block}
           canAnswer
           canDismiss={canDismiss}
@@ -693,6 +740,7 @@ it.each([
       act(async () =>
         root.render(
           <AskBlock
+            messageId="message-1"
             ask={
               { kind: "ask", text: "Secret", input: "secret", status: "pending", credential } as Ask
             }

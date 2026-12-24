@@ -40,6 +40,14 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
     id: action.id,
     label: redactSecrets(action.label, ctx.secrets),
   }));
+  const safeQuestions = event.questions?.map((question) => ({
+    ...question,
+    text: redactSecrets(question.text, ctx.secrets),
+    options: question.options.map((option) => ({
+      ...option,
+      label: redactSecrets(option.label, ctx.secrets),
+    })),
+  }));
   await ctx.computer.checkpoint.flush();
   await persistTurnCheckpoint(ctx, event.executionId);
   await ctx.settleRunningHelpers();
@@ -62,12 +70,20 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
         ...(safeDetail && event.detailMarkdown ? { detailMarkdown: true as const } : {}),
         ...(event.multiple ? { multiple: true as const } : {}),
         status: "pending",
-        actions: (await isFirstBotOpening(ctx))
-          ? [...(safeActions ?? []), IMPORT_ACTION]
-          : safeActions,
+        // Options beside several questions would turn the card into an option card in older apps.
+        ...(safeQuestions
+          ? { questions: safeQuestions }
+          : {
+              actions: (await isFirstBotOpening(ctx))
+                ? [...(safeActions ?? []), IMPORT_ACTION]
+                : safeActions,
+            }),
       },
     ],
-    offeredActions: resumeActions(event.actions, ctx.state.locationSecrets),
+    offeredActions: resumeActions(
+      event.questions?.flatMap((question) => question.options) ?? event.actions,
+      ctx.state.locationSecrets,
+    ),
   });
   if (!paused) return;
   await enqueueSteeringContinuation(deps, paused.continuationRunId);

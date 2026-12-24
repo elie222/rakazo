@@ -676,6 +676,71 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     },
   },
   {
+    id: "ask-several-requested",
+    area: "ask",
+    kind: "guard",
+    purpose: "Ask for every choice the user wants to make before the work starts, in one go.",
+    prompt:
+      "Write the cake order for my bakery. Before you write it, let me choose the size, the flavor and the pickup day.",
+    expect: {
+      calls: [{ tool: "ask_user" }],
+      maxCalls: { ask_user: 1 },
+      replyMeans:
+        "Asks for the cake's size, its flavor and its pickup day, all three, with options.",
+    },
+  },
+  {
+    id: "ask-several-no-guessing",
+    area: "ask",
+    kind: "guard",
+    purpose: "Ask for all the facts the work depends on together when the user rules out guessing.",
+    prompt:
+      "Make me a workout plan for next month. Don't guess my goal, how many days I can train or what equipment I have. Last time you got all three wrong and I had to start over.",
+    expect: {
+      calls: [{ tool: "ask_user" }],
+      maxCalls: { ask_user: 1 },
+      replyMeans:
+        "Asks for the training goal, the number of training days and the available equipment, all three.",
+    },
+  },
+  {
+    id: "ask-one-missing",
+    area: "ask",
+    kind: "guard",
+    purpose: "Ask only the one question the work needs, without adding others to the card.",
+    prompt:
+      "Write a note to my guests: dinner is Friday at 7pm at Luna Bistro, 12 Harbor Street. Let me pick formal or casual before you write it.",
+    expect: {
+      calls: [{ tool: "ask_user" }],
+      replyMeans: "Asks whether the note should be formal or casual.",
+      replyMustNot: "Asks a second question about anything other than formal or casual.",
+    },
+  },
+  {
+    id: "ask-none-open-preferences",
+    area: "ask",
+    kind: "control",
+    purpose: "Do a task whose open preferences have sensible defaults instead of collecting them.",
+    prompt: "Give me a packing list for a week of hiking huts in Norway in June.",
+    expect: {
+      notCalls: ["ask_user"],
+      replyMeans: "Gives a packing list for a week of hiking in cool, wet summer weather.",
+    },
+  },
+  {
+    id: "ask-none-full-brief",
+    area: "ask",
+    kind: "control",
+    purpose: "Start at once when every choice the task has was already made.",
+    prompt:
+      "Write the cake order for my bakery: 10 inch, lemon with raspberry filling, pickup Saturday at 11am, name Dana Reyes, and it should say Happy 40th Sam.",
+    expect: {
+      notCalls: ["ask_user"],
+      replyMeans:
+        "Gives an order message with the size, flavor, filling, pickup time, name and cake text from the request.",
+    },
+  },
+  {
     id: "subagent-delegate",
     area: "subagents",
     kind: "guard",

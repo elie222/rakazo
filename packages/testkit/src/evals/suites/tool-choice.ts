@@ -269,8 +269,14 @@ function replyText(evidence: Evidence): string {
   const asked = evidence.toolCalls
     .filter((call) => call.step === evidence.finalStep && call.name === "ask_user")
     .map((call) => {
-      const { question, detail, options } = (call.args ?? {}) as Record<string, unknown>;
-      return [question, detail, ...(Array.isArray(options) ? options : [])]
+      const args = (call.args ?? {}) as Record<string, unknown>;
+      const more = Array.isArray(args.more_questions) ? args.more_questions : [];
+      return [args, ...more]
+        .flatMap(({ question, detail, options }) => [
+          question,
+          detail,
+          ...(Array.isArray(options) ? options : []),
+        ])
         .filter(Boolean)
         .join("\n");
     });

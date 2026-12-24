@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { LoginFieldInput } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import { normalizeOneTimeCode, vaultKind } from "@rakazo/contracts";
 import { isQuestionAskBlock, isSecretAskBlock, siteHost } from "@rakazo/core";
 import { secretAnswerErrorText } from "@rakazo/i18n/vault";
@@ -14,6 +14,7 @@ import { useMobileTokens } from "../../lib/native/native";
 import { secretDestinationLabel } from "../../lib/vault/secret-destination";
 import { secretFieldTraits } from "../../lib/vault/secret-field-traits";
 import { vaultKindSymbol } from "../../lib/vault/vault";
+import { QuestionCard } from "../cards/QuestionCard";
 import { SecretAskSheet } from "../cards/secret-ask-sheet";
 import { ThreadCard } from "../cards/ThreadCard";
 import { NativeActionButton } from "../native/native-action-button";
@@ -22,7 +23,31 @@ import { VaultItemEditor } from "../vault/vault-item-editor";
 import { VaultTile } from "../vault/vault-tile";
 import type { MessageActionProps } from "./message-bubble";
 
-export function AskBlock({
+type AskBlockProps = {
+  ask: Extract<MobileMessage["blocks"][number], { kind: "ask" }>;
+  messageId: string;
+  canAnswer: boolean;
+  answerIsSeparate?: boolean;
+  canDismiss: boolean;
+  onAnswer: (
+    answer: CardAnswer["answer"],
+    fields?: readonly LoginFieldInput[],
+    remember?: false,
+  ) => Promise<void>;
+  /** Turns down a secret request without a value. */
+  onDismiss: () => Promise<void>;
+  actionProps: MessageActionProps;
+};
+
+export function AskBlock(props: AskBlockProps) {
+  return (
+    <QuestionCard {...props} block={props.ask}>
+      <PlainAskBlock {...props} />
+    </QuestionCard>
+  );
+}
+
+function PlainAskBlock({
   ask,
   canAnswer,
   answerIsSeparate,
@@ -30,20 +55,7 @@ export function AskBlock({
   onAnswer,
   onDismiss,
   actionProps,
-}: {
-  ask: Extract<MobileMessage["blocks"][number], { kind: "ask" }>;
-  canAnswer: boolean;
-  answerIsSeparate?: boolean;
-  canDismiss: boolean;
-  onAnswer: (
-    answer: string,
-    fields?: readonly LoginFieldInput[],
-    remember?: false,
-  ) => Promise<void>;
-  /** Turns down a secret request without a value. */
-  onDismiss: () => Promise<void>;
-  actionProps: MessageActionProps;
-}) {
+}: AskBlockProps) {
   const tokens = useMobileTokens();
   const { t } = useLingui();
   const [answer, setAnswer] = useState("");

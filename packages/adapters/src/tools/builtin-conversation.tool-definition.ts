@@ -164,7 +164,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask one short question. Set multiple=true for multi-select. Omit Other. Users can type. Use detail_markdown only for formatted detail. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
+      "Ask one short question. Set multiple=true for multi-select. Omit Other. Users can type. Use more_questions only when you need every answer before you can start. Use detail_markdown only for formatted detail. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -178,6 +178,25 @@ export const conversationTools: ConnectorTool[] = [
           minItems: 2,
           maxItems: 4,
           uniqueItems: true,
+        },
+        more_questions: {
+          type: "array",
+          maxItems: 3,
+          items: {
+            type: "object",
+            properties: {
+              question: { type: "string", maxLength: 240 },
+              multiple: { type: "boolean" },
+              options: {
+                type: "array",
+                items: { type: "string", minLength: 1, maxLength: 80 },
+                minItems: 2,
+                maxItems: 4,
+                uniqueItems: true,
+              },
+            },
+            required: ["question", "options"],
+          },
         },
       },
       required: ["question", "options"],

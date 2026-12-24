@@ -1,4 +1,5 @@
 import type {
+  AskQuestion,
   CacheCapabilities as ConnectionCacheCapabilities,
   HistoryToolStep,
   ModelApiProtocol,
@@ -483,6 +484,8 @@ export type AgentRuntimeEvent =
       detailMarkdown?: true;
       multiple?: true;
       actions?: Array<{ id: string; label: string }>;
+      /** Set in place of `multiple` and `actions` when one card asks several questions. */
+      questions?: AskQuestion[];
     }
   | { type: "takeover"; reason: string; executionId?: string }
   | ({

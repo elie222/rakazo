@@ -30,7 +30,6 @@ import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approv
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
-  Checkbox,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -40,7 +39,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
-  Label,
   Spinner,
   Textarea,
 } from "@rakazo/ui-web";
@@ -52,9 +50,11 @@ import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
+import { AskCheckbox } from "./AskCheckbox";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
+import { QuestionCard } from "./QuestionCard";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
 const SecretAskCard = lazyComponent(() =>
@@ -166,8 +166,13 @@ function approvalActionLabel(
   return fallback;
 }
 
+/** An answer to a card with one question. */
+type OneAnswer = Exclude<CardAnswer["answer"], { answers: unknown }>;
+
 export type AskCardProps = {
   block: AskBlock;
+  /** Names a card's unsent answers on this device; without it they last as long as the card. */
+  messageId?: string;
   canAnswer: boolean;
   answerIsSeparate?: boolean;
   canDismiss: boolean;
@@ -196,7 +201,9 @@ export function AskCard(props: AskCardProps) {
       </Suspense>
     </ErrorBoundary>
   ) : (
-    <PromptAskCard {...props} />
+    <QuestionCard {...props}>
+      <PromptAskCard {...props} />
+    </QuestionCard>
   );
 }
 
@@ -216,7 +223,7 @@ function PromptAskCard({
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
   const [customOpen, setCustomOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState("");
-  const [acceptedAnswer, setAcceptedAnswer] = useState<CardAnswer["answer"]>();
+  const [acceptedAnswer, setAcceptedAnswer] = useState<OneAnswer>();
   const [picked, setPicked] = useState<string[]>([]);
   const [undone, setUndone] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
@@ -270,7 +277,7 @@ function PromptAskCard({
     displayedAnswer !== "approved"
       ? displayedAnswer
       : undefined;
-  async function submitAnswer(value: CardAnswer["answer"]) {
+  async function submitAnswer(value: OneAnswer) {
     const submitValue = typeof value === "string" ? value.trim() : value;
     if (submitting || !submitValue) return;
     setPendingAction(typeof submitValue === "string" ? submitValue : "");
@@ -854,38 +861,5 @@ function PromptAskCard({
         </p>
       ) : null}
     </ChatCard>
-  );
-}
-
-function AskCheckbox({
-  label,
-  checked,
-  disabled,
-  dimmed,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  disabled: boolean;
-  dimmed?: boolean;
-  onChange?: (checked: boolean) => void;
-}) {
-  return (
-    <Label
-      className={cn(
-        "-mx-2 gap-3 rounded-lg px-2 py-2.5 text-body-lg font-normal leading-normal text-foreground",
-        !disabled && "cursor-pointer hover:bg-accent",
-        dimmed && "text-muted-foreground",
-      )}
-    >
-      <Checkbox
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onChange}
-        className="size-5 data-disabled:opacity-100"
-        aria-label={label}
-      />
-      <span dir={majorityDirection(label)}>{label}</span>
-    </Label>
   );
 }
