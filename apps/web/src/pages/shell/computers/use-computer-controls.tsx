@@ -40,6 +40,7 @@ export function useComputerControls({
   botsRef,
   activeBotId,
   activeGroupId,
+  groupId,
   runStatus,
   sandboxProvider,
   refreshThread,
@@ -55,6 +56,7 @@ export function useComputerControls({
   botsRef: RefObject<Bot[]>;
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
+  groupId?: string;
   runStatus: Run["status"] | undefined;
   sandboxProvider: Me["sandboxProvider"] | undefined;
   refreshThread: (
@@ -261,7 +263,7 @@ export function useComputerControls({
     setComputerError(null);
     setComputerErrorFromScreen(false);
     setComputerBotId(active?.id);
-  }, [active?.id]);
+  }, [active?.id, groupId]);
 
   // Showing the bot panel reads a running computer's screen; it never wakes one.
   const panelScreenBotId =
@@ -322,7 +324,9 @@ export function useComputerControls({
       event.repeat ||
       event.defaultPrevented ||
       isComposingKey(event) ||
-      hasOpenDismissOverlay(document)
+      hasOpenDismissOverlay(document) ||
+      // Beside the computer, Escape in the chat cancels a reply or a quote there.
+      (event.target instanceof Element && event.target.closest('[data-space-switch="main"]'))
     ) {
       return;
     }
@@ -680,6 +684,20 @@ export function useComputerControls({
     };
   }
 
+  /** The full-screen computer for `bot`, apart from teaching and the open run. */
+  function overlayProps(bot: Bot) {
+    return {
+      ...screenProps,
+      bot,
+      computerViewport: state.computerViewport,
+      hasControl,
+      onRelease: releaseComputer,
+      onTakeControl: () => void openComputer(bot.id, true),
+      onStart: () => void openComputer(bot.id),
+      onClose: () => setComputerOpen(false),
+    };
+  }
+
   return {
     computerBot,
     openComputer,
@@ -697,5 +715,6 @@ export function useComputerControls({
     computerBooting,
     screenProps,
     panelProps,
+    overlayProps,
   };
 }

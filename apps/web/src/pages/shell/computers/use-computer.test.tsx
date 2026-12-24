@@ -797,6 +797,51 @@ it("closes the computer view on Escape, but not on the Escape that ends an IME c
   expect(dismissReply).toHaveBeenCalledOnce();
 });
 
+it("stays open on an Escape in the chat beside it, and closes when another group opens", async () => {
+  function Controls({ groupId }: { groupId: string }) {
+    state = useComputerState({
+      rpc: {} as never,
+      panel: null,
+      activeId: undefined,
+      activeBotId: { current: undefined },
+    });
+    useComputerControls({
+      rpc: {} as never,
+      state,
+      panel: null,
+      active: undefined,
+      bots: [],
+      botsRef: { current: [] },
+      activeBotId: { current: undefined },
+      activeGroupId: { current: groupId },
+      groupId,
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return (
+      <main data-space-switch="main">
+        <textarea aria-label="Message" />
+      </main>
+    );
+  }
+  await act(async () => root.render(<Controls groupId="group-1" />));
+  await act(async () => state.setComputerOpen(true));
+  await act(async () => {
+    container
+      .querySelector("textarea")!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+  });
+  expect(state.computerOpen).toBe(true);
+  await act(async () => root.render(<Controls groupId="group-2" />));
+  expect(state.computerOpen).toBe(false);
+});
+
 it("reads a running computer's screen for the bot panel without keeping it awake or waking it", async () => {
   const rpc = {
     computer: {

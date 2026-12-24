@@ -155,10 +155,12 @@ export function TeachCaptureOverlay({
 
     function onKeyDown(event: KeyboardEvent) {
       // Keys aimed at page controls (the Stop teaching button, dialogs) must keep working;
-      // only keystrokes with no other target belong to the demo.
+      // only keystrokes with no other target belong to the demo. The chat beside it keeps its own.
       if (
         event.target instanceof HTMLElement &&
-        event.target.closest("button, input, textarea, select, a, [contenteditable]")
+        event.target.closest(
+          'button, input, textarea, select, a, [contenteditable], [data-space-switch="main"]',
+        )
       ) {
         return;
       }

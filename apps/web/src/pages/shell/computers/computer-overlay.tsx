@@ -4,10 +4,11 @@ import type { Bot, ComputerReleaseReason, ComputerStatus, TaughtSkill } from "@r
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { BotAvatar, Button } from "@rakazo/ui-web";
-import { X } from "lucide-react";
+import { MessageSquare, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { ComputerRestartButton } from "../../../components/computers/ComputerRestartButton";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
+import { IconTooltip } from "../../../components/IconTooltip";
 import { TeachCaptureOverlay } from "../../../components/teach/TeachCaptureOverlay";
 import { TeachComputerOverlayControl } from "../../../components/teach/TeachComputerOverlay";
 import {
@@ -49,6 +50,9 @@ type ComputerOverlayProps = {
   onStart: () => void;
   onRefreshTeaching: () => Promise<void>;
   onComputerRestarted?: () => Promise<void>;
+  chatShown?: boolean;
+  /** Left out where the screen is too narrow for both. */
+  onToggleChat?: () => void;
   onClose: () => void;
 };
 
@@ -76,16 +80,19 @@ export function ComputerOverlay({
   onStart,
   onRefreshTeaching,
   onComputerRestarted,
+  chatShown = false,
+  onToggleChat,
   onClose,
 }: ComputerOverlayProps) {
   // The picture is taken on the server from the running computer, so it does not wait for the frame
   // to connect; a user's own machine has no screen here to take.
   const canSaveScreenshot = !runsOnUserMachine(computer) && computer?.state === "running";
+  const chatLabel = chatShown ? t`Hide chat` : t`Show chat`;
   return (
     <div className="fixed inset-0 z-30 bg-background">
       <div
         data-testid="computer-viewport"
-        className="fixed inset-x-0 top-0 flex flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
+        className={`fixed start-0 top-0 ${chatShown ? "end-80 lg:end-96" : "end-0"} flex flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]`}
         style={{
           height: computerViewport ? `${computerViewport.height}px` : "100dvh",
           top: computerViewport ? `${computerViewport.offsetTop}px` : undefined,
@@ -185,6 +192,19 @@ export function ComputerOverlay({
                   onChanged={onComputerRestarted}
                   variant="menu"
                 />
+              ) : null}
+              {onToggleChat ? (
+                <IconTooltip label={chatLabel}>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="text-muted-foreground"
+                    aria-label={chatLabel}
+                    onClick={onToggleChat}
+                  >
+                    <MessageSquare size={16} strokeWidth={1.8} />
+                  </Button>
+                </IconTooltip>
               ) : null}
               <Button
                 variant="ghost"

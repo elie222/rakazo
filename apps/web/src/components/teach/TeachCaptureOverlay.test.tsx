@@ -101,6 +101,32 @@ it("leaves an Escape inside an open dialog to the dialog", async () => {
   container.remove();
 });
 
+it("keeps a key pressed in the chat beside the computer out of the demo", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <>
+        <main data-space-switch="main">
+          <div data-testid="message" />
+        </main>
+        <TeachCaptureOverlay botId="bot-1" skill={skill} enabled />
+      </>,
+    );
+  });
+  const press = (target: Element, key: string) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  press(container.querySelector('[data-testid="message"]')!, "PageDown");
+  // Calls run in order, so a recorded PageDown would be sent before this Escape.
+  press(document.body, "Escape");
+  await vi.waitFor(() => expect(computerInput).toHaveBeenCalledWith(escapeInput));
+  expect(computerInput).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
+  container.remove();
+});
+
 it("sends a wheel scroll with the screen point it was made at", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
