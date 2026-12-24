@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
+import type { Connection, ConnectionCatalogItem, McpSourcePreset } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import type { CatalogConnectionTarget } from "@rakazo/core";
 import {
@@ -19,7 +19,8 @@ import { rpc } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { captureSessionScope } from "../../lib/api/verified-scope";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
-import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
+import { finishMcpSignIn, signInToMcpServer } from "../../lib/integrations/mcp-oauth";
+import { announceToScreenReader } from "../../lib/native/announce";
 import { queryClient, useSave } from "../../lib/query/query";
 
 type ConnectInput = { item: ConnectionCatalogItem; target: CatalogConnectionTarget };
@@ -223,6 +224,34 @@ export function useConnectionActions({
     stale,
   });
 
+  const presetSignInFailure = (error: Error) => errorText(error, t`Could not sign in`);
+  /** Adds a preset's server, or picks up the one an unfinished sign-in left, and signs in to it. */
+  const presetSignIn = useSave({
+    save: async (preset: McpSourcePreset, send) => {
+      const focused = captureFocus();
+      if (!preset.url) throw new Error(t`Could not sign in`);
+      const { server, signIn } = await send("mcp/servers/connect", {
+        name: preset.name,
+        endpoint: preset.url,
+        client: "mobile",
+      });
+      const status = await finishMcpSignIn(send, signIn);
+      if (status === "cancelled") return null;
+      if (status === "authorization_not_requested") throw new Error(t`Could not sign in`);
+      return { serverId: server.id, focused };
+    },
+    stale,
+    // Its own screen is where the bots that can use it are chosen.
+    onSaved: (added) => {
+      if (added?.focused())
+        router.push({ pathname: "/mcp-server", params: { id: added.serverId } });
+    },
+    onFailed: (error) => {
+      announceToScreenReader(presetSignInFailure(error));
+      for (const queryKey of stale) void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
   /** Stops a connection still waiting on the browser, as when the screen loses focus. */
   const stopConnecting = useCallback(() => {
     nextConnect.current = null;
@@ -293,5 +322,12 @@ export function useConnectionActions({
     failure,
     mcpFailure: authorize.error ? errorText(authorize.error, t`Could not start MCP OAuth`) : null,
     resetMcpFailure: authorize.reset,
+    signInToPreset: (preset: McpSourcePreset) => presetSignIn.run(preset),
+    /** The preset being signed in to. */
+    pendingPresetId: presetSignIn.pending ? presetSignIn.input?.id : undefined,
+    presetFailure: presetSignIn.error
+      ? { id: presetSignIn.input?.id, message: presetSignInFailure(presetSignIn.error) }
+      : null,
+    resetPresetFailure: presetSignIn.reset,
   };
 }

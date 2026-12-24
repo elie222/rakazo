@@ -97,7 +97,8 @@ async function runSearchSources(
         context,
         await connectableApps(deps.prisma, context),
         loadPresets
-          ? async () => mcpPresetCatalogItems(deps.prisma, context, await loadPresets())
+          ? async () =>
+              mcpPresetCatalogItems(deps.prisma, context, await loadPresets(), deps.mcpOAuth)
           : undefined,
       ),
     );

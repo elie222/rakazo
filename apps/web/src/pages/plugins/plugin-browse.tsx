@@ -13,19 +13,25 @@ import {
   CONNECTION_CATALOG_PAGE_SIZE,
   catalogItemKey,
   catalogMcpServers,
+  directMcpConnection,
   isRecommendedPlugin,
   managedAppFor,
+  normalizeMcpEndpoint,
   OTHER_PLUGINS,
   PUBLIC_MCP_SEARCH_DEBOUNCE_MS,
-  presetsOutsideCatalog,
   publicMcpCatalogQuery,
+  requiresMcpAccessReview,
 } from "@rakazo/core";
 import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import { PluginRow, pluginSelection } from "../../components/integrations/plugin-marketplace";
-import { useSpaceQueries } from "../../lib/query/query";
+import { Notice } from "../../components/Notice";
+import { connectMcpEndpoint } from "../../lib/integrations/mcp-connect";
+import { useMcpSignIn } from "../../lib/integrations/use-mcp-sign-in";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useBoundSpaceId } from "../../lib/query/space-rpc";
 import type { TileContext } from "./parts";
 import { CatalogTile } from "./parts";
 import type { CatalogBrowse } from "./use-catalog-browse";
@@ -43,6 +49,7 @@ export function PluginBrowse({
   publicTerm,
   onSearchPublic,
   onOpenPreset,
+  onManageServer,
   onOpenMcp,
 }: {
   browse: CatalogBrowse;
@@ -51,6 +58,7 @@ export function PluginBrowse({
   onOpenPlugin: (selection: PluginSelection) => void;
   publicTerm: string;
   onSearchPublic: (term: string) => void;
+  onManageServer: (id: string) => void;
   onOpenPreset: (preset: McpSourcePreset) => void;
   onOpenMcp: (server: CatalogMcpServer) => void;
 }) {
@@ -80,10 +88,39 @@ export function PluginBrowse({
   } = browse;
   const search = publicMcpCatalogQuery(query, publicTerm);
   const term = search.input.query;
-  const directReady = !state.loading && !state.mcpQuery.isPending;
-  const browsePublic = directReady && !category && search.eligible;
+  const { mcpQuery, presetsQuery } = state;
+  const presetsReady = !state.loading && !presetsQuery.isPending;
+  const directFailed = mcpQuery.isError || presetsQuery.isError;
+  const browsePublic = presetsReady && !category && search.eligible;
   const searchingPublic = browsePublic && search.requested;
   const queries = useSpaceQueries();
+  const spaceId = useBoundSpaceId();
+  const attempt = useMcpSignIn();
+  const signIn = useSave({
+    save: async (preset: McpSourcePreset) => {
+      if (!preset.url) throw new Error(t`Could not sign in`);
+      let serverId: string | undefined;
+      const result = await connectMcpEndpoint({
+        name: preset.name,
+        endpoint: preset.url,
+        ...attempt.start(),
+        spaceId,
+        onServer: ({ server }) => {
+          serverId = server.id;
+        },
+      });
+      if (result === "cancelled") return;
+      if (result === "authorization_not_requested" || !serverId)
+        throw new Error(t`Could not sign in`);
+      return serverId;
+    },
+    stale: [queries.mcp.servers.list.key(), queries.mcp.assignments.key()],
+    failed: t`Could not sign in`,
+    onFailed: () => mcpQuery.refetch(),
+    onSaved: (id) => {
+      if (id) onManageServer(id);
+    },
+  });
   const publicCatalog = useQuery({
     ...queries.capabilities.catalogSearch.queryOptions({ input: search.input }),
     enabled: searchingPublic,
@@ -91,22 +128,27 @@ export function PluginBrowse({
     retry: false,
   });
   const managedNames = new Set(catalog.map(({ name }) => name.toLowerCase()));
-  const presets =
-    category || !directReady
-      ? []
-      : presetsOutsideCatalog(
-          browseMcpPresets(sourcePresets, term, { catalogEmpty: catalogLoaded && !catalog.length }),
-          catalog,
-        );
+  const presets = presetsReady
+    ? browseMcpPresets(sourcePresets, term, {
+        catalogEmpty: catalogLoaded && !catalog.length,
+        category,
+      })
+    : [];
+  const presetEndpoints = new Set(
+    presets
+      .filter((preset) => preset.directSignIn)
+      .map((preset) => normalizeMcpEndpoint(preset.url)),
+  );
   const remoteMatches =
     searchingPublic && publicCatalog.data
       ? catalogMcpServers(publicCatalog.data.results, {
           excludedNames: [...managedNames, ...presets.map(({ name }) => name)],
-        })
+        }).filter((server) => !presetEndpoints.has(normalizeMcpEndpoint(server.source)))
       : [];
   const addedEndpoints = addedMcpEndpoints(state.sources, state.mcpServers);
   const waitingForPublic = searchingPublic && publicCatalog.isFetching;
   const noLocalMatch =
+    presetsReady &&
     catalogsReady &&
     !showFeatured &&
     !presets.length &&
@@ -257,19 +299,59 @@ export function PluginBrowse({
 
   return (
     <div>
+      {directFailed ? (
+        <Notice tone="error" className="mb-4">
+          {state.mcpError ?? t`Could not load integrations`}{" "}
+          <Button
+            variant="link"
+            size="xs"
+            onClick={() => {
+              if (mcpQuery.isError) void mcpQuery.refetch();
+              if (presetsQuery.isError) void presetsQuery.refetch();
+            }}
+          >
+            <Trans>Retry</Trans>
+          </Button>
+        </Notice>
+      ) : (!presetsReady || mcpQuery.isPending) && !state.loading && !pluginCatalog.isPending ? (
+        <div className="grid place-items-center py-4">
+          <Spinner className="size-5 text-muted-foreground" aria-label={t`Loading integrations…`} />
+        </div>
+      ) : null}
       {presets.length ? (
         <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {presets.map((preset) => (
-            <PluginRow
-              key={preset.id}
-              name={preset.name}
-              description={preset.description ?? ""}
-              logo={preset.logo}
-              site={preset.site}
-              installed={Boolean(preset.url && addedEndpoints.has(preset.url))}
-              onOpen={() => onOpenPreset(preset)}
-            />
-          ))}
+          {presets.map((preset) => {
+            if (preset.directSignIn && !mcpQuery.isSuccess) return null;
+            const direct = preset.directSignIn
+              ? directMcpConnection(preset, state.mcpServers)
+              : undefined;
+            return (
+              <PluginRow
+                key={preset.id}
+                name={preset.name}
+                description={preset.description ?? ""}
+                logo={preset.logo}
+                site={preset.site}
+                installed={
+                  direct
+                    ? direct.state === "added"
+                    : Boolean(preset.url && addedEndpoints.has(preset.url))
+                }
+                reconnect={direct?.state === "reconnect"}
+                connecting={signIn.pending && signIn.input?.id === preset.id}
+                onCancel={attempt.cancel}
+                onOpen={() => {
+                  if (!direct) onOpenPreset(preset);
+                  else if (
+                    direct.server &&
+                    (direct.state === "added" || requiresMcpAccessReview(direct.server))
+                  )
+                    onManageServer(direct.server.id);
+                  else signIn.run(preset);
+                }}
+              />
+            );
+          })}
         </div>
       ) : null}
       {catalogLoaded && showFeatured && !category && catalog.length > 0 ? (

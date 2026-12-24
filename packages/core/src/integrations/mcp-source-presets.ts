@@ -577,6 +577,20 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     signIn: true,
     featured: true,
   },
+  {
+    id: "paper-design",
+    name: "Paper",
+    description: "Read, create, and edit designs",
+    site: "https://paper.design",
+    url: "https://mcp.paper.design",
+    logo: svgLogo(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><path fill="#81ACEC" d="M3 0H21V13H13V3H3ZM0 3H3V13H13V21H0Z"/></svg>',
+    ),
+    category: "design",
+    featured: true,
+    signIn: true,
+    directSignIn: true,
+  },
   ...SIGN_IN_PRESETS.map(([id, name, url, site, description]) => {
     const logo = SIGN_IN_LOGOS[id] ?? mcpAppLogo(url);
     return {

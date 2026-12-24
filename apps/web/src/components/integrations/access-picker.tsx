@@ -7,12 +7,14 @@ export function AccessPicker({
   label,
   summary,
   disabled,
+  defaultOpen,
   children,
   testId,
 }: {
   label: ReactNode;
   summary: ReactNode;
   disabled?: boolean;
+  defaultOpen?: boolean;
   children: ReactNode;
   testId: string;
 }) {
@@ -23,7 +25,7 @@ export function AccessPicker({
       <span id={labelId} className="shrink-0 text-muted-foreground">
         {label}
       </span>
-      <DropdownMenu>
+      <DropdownMenu defaultOpen={defaultOpen}>
         <DropdownMenuTrigger
           render={
             <Button

@@ -132,17 +132,21 @@ export function presetAuth(
   return preset.signIn ? "oauth" : preset.noAuth ? "none" : "bearer";
 }
 
-/** Every preset whose name matches a search. While browsing, the featured ones beside a
- * connected-app catalog, and all of them when there is no catalog to browse instead. */
+/** A category lists all its presets. All shows featured presets beside a managed catalog. */
 export function browseMcpPresets(
   presets: readonly McpSourcePreset[],
   query: string,
-  { catalogEmpty = false }: { catalogEmpty?: boolean } = {},
+  { catalogEmpty = false, category }: { catalogEmpty?: boolean; category?: string | null } = {},
 ) {
   const term = query.trim().toLowerCase();
-  return presets.filter((preset) =>
-    term ? preset.name.toLowerCase().includes(term) : catalogEmpty || preset.featured,
-  );
+  return presets.filter((preset) => {
+    if (category && preset.category !== category) return false;
+    if (!term) return Boolean(category || catalogEmpty || preset.featured);
+    return (
+      preset.name.toLowerCase().includes(term) ||
+      preset.id.toLowerCase().includes(term.replaceAll(" ", "-"))
+    );
+  });
 }
 
 /** Addresses already added through either of the remote MCP connection flows. */

@@ -12,6 +12,7 @@ import { appendComposerDraftText } from "../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
+import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { spaceSettingsScope, useOrganizations } from "../../lib/spaces/organizations";
 import { FALLBACK_BOT_COLOR } from "./chat/chat-shared";
 import type { ShellOverlay } from "./shell-overlay-url";
@@ -91,7 +92,7 @@ export function AppOverlays({
           onConnectedAppsChange={onConnectedAppsChange}
           activeBotId={activeBotId}
           onClose={() => setOverlay(null)}
-          onOpenMcp={() => setOverlay({ kind: "mcp" })}
+          onOpenMcp={(accessServerId) => setOverlay({ kind: "mcp", accessServerId })}
           renderMcpForm={(catalog, onBack) => (
             <McpServersOverlay
               stdioEnabled={stdioEnabled}
@@ -139,11 +140,14 @@ export function AppOverlays({
         />
       ) : null}
       {overlay?.kind === "mcp" ? (
-        <McpServersOverlay
-          editServerId={overlay.serverId}
-          stdioEnabled={stdioEnabled}
-          onClose={() => setOverlay(null)}
-        />
+        <SpaceRpcProvider spaceId={overlay.spaceId}>
+          <McpServersOverlay
+            editServerId={overlay.serverId}
+            accessServerId={overlay.accessServerId}
+            stdioEnabled={stdioEnabled}
+            onClose={() => setOverlay(null)}
+          />
+        </SpaceRpcProvider>
       ) : null}
     </>
   );

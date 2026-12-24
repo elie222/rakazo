@@ -22,6 +22,7 @@ import {
   assertToolAllowed,
   createThreadMessageInTransaction,
   mcpServerIn,
+  organizationMcpServerWhere,
   organizationPolicyForSpace,
   personalOrOrganizationItemIn,
   storedMessageBlocks,
@@ -30,6 +31,7 @@ import {
   usableMcpServerIn,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import type { McpOAuthBroker } from "../mcp/oauth/mcp-oauth.js";
 import { loadOrganizationReconnectCheck } from "./connection-context.js";
 import { DEFAULT_CONNECTOR_ID } from "./connector-registry.js";
 
@@ -57,6 +59,7 @@ export async function mcpPresetCatalogItems(
   prisma: PresetDb,
   scope: { spaceId: string; userId: string },
   presets: readonly McpSourcePreset[],
+  oauth?: Pick<McpOAuthBroker, "statusFor">,
 ): Promise<ConnectorCatalogItem[]> {
   if (presets.length === 0) return [];
   const [installsAllowed, serversAllowed, policy] = await Promise.all([
@@ -71,9 +74,28 @@ export async function mcpPresetCatalogItems(
     }),
     prisma.mcpServer.findMany({
       where: { ...serversAllowed, endpoint: { not: null } },
-      select: { endpoint: true, secretId: true, name: true, slug: true },
+      select: { id: true, endpoint: true, secretId: true, name: true, slug: true },
     }),
   ]);
+  // Disconnect leaves a generation marker in the secret store. Direct sign-ins need a grant.
+  const direct = new Set(
+    presets
+      .filter((preset) => preset.directSignIn)
+      .map((preset) => normalizeMcpEndpoint(preset.url)),
+  );
+  const signedIn = new Set<string | null>();
+  if (oauth && direct.size)
+    await Promise.all(
+      servers.map(async (server) => {
+        const url = normalizeMcpEndpoint(server.endpoint);
+        if (
+          server.secretId &&
+          direct.has(url) &&
+          (await oauth.statusFor(server, scope)) === "connected"
+        )
+          signedIn.add(url);
+      }),
+    );
   const saved = [
     ...installs.map((row) => ({
       url: normalizeMcpEndpoint(row.source),
@@ -97,7 +119,9 @@ export async function mcpPresetCatalogItems(
     const fixedUrl = normalizeMcpEndpoint(preset.url);
     let connected: boolean;
     if (fixedUrl !== null) {
-      connected = rows.some((row) => row.url === fixedUrl);
+      connected = preset.directSignIn
+        ? signedIn.has(fixedUrl)
+        : rows.some((row) => row.url === fixedUrl);
     } else {
       const defaultUrl = normalizeMcpEndpoint(preset.defaultUrl);
       const id = preset.id.toLowerCase();
@@ -134,8 +158,9 @@ export async function isMcpPresetConnected(
   prisma: PresetDb,
   scope: { spaceId: string; userId: string },
   preset: McpSourcePreset,
+  oauth?: Pick<McpOAuthBroker, "statusFor">,
 ): Promise<boolean> {
-  const items = await mcpPresetCatalogItems(prisma, scope, [preset]);
+  const items = await mcpPresetCatalogItems(prisma, scope, [preset], oauth);
   return items[0]?.connected === true;
 }
 
@@ -144,6 +169,7 @@ export async function connectApp(
   deps: {
     prisma: PrismaClient;
     events: ThreadEvents;
+    mcpOAuth?: Pick<McpOAuthBroker, "statusFor">;
     hasDefaultMcpOAuthClient?: (endpoint: string) => Promise<boolean>;
   },
   providers: ManagedConnectorProvider[],
@@ -181,7 +207,7 @@ export async function connectApp(
     )
   ).flat();
   const presetCatalog = presets.length
-    ? await mcpPresetCatalogItems(deps.prisma, context, presets)
+    ? await mcpPresetCatalogItems(deps.prisma, context, presets, deps.mcpOAuth)
     : [];
   const catalog = appendPresetsOutsideCatalog(managedCatalog, presetCatalog);
   // An app connected through any provider counts, even if another provider lists it first.
@@ -231,25 +257,34 @@ export async function connectApp(
     return { status: "connected", accessVerified: false };
 
   // A saved OAuth client alone can mark a preset connected, even before sign-in succeeds.
-  const parent = oauthEndpoint
+  const primary = oauthEndpoint
     ? (
         await deps.prisma.mcpServer.findMany({
           where: {
             ...mcpServerIn(context),
-            userId: context.userId,
-            organizationId: null,
+            ...(preset?.directSignIn
+              ? { AND: [organizationMcpServerWhere(context.spaceId)] }
+              : { userId: context.userId, organizationId: null }),
             enabled: true,
             accountOfId: null,
             endpoint: { not: null },
             transport: { not: "stdio" },
           },
-          select: { id: true, endpoint: true, spaceId: true, installId: true, secretId: true },
-          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            endpoint: true,
+            spaceId: true,
+            installId: true,
+            organizationId: true,
+            secretId: true,
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         })
       ).find(
         (server) => normalizeMcpEndpoint(server.endpoint) === normalizeMcpEndpoint(oauthEndpoint),
       )
     : undefined;
+  const parent = primary?.organizationId ? undefined : primary;
   const block = {
     ...appConnectCard({ ...entry, connected: false }),
     ...(oauthEndpoint ? { requestedByUserId: context.userId } : {}),

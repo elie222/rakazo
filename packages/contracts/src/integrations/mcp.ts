@@ -2,6 +2,7 @@ import * as z from "zod";
 import { SpaceAvailabilitySchema } from "../account/space-availability.js";
 import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "./connector-errors.js";
+import { PluginCategorySchema } from "./plugins.js";
 
 export const McpTransportSchema = z.enum(["streamable_http", "sse", "stdio"]);
 export type McpTransport = z.infer<typeof McpTransportSchema>;
@@ -198,6 +199,9 @@ export const McpSourcePresetSchema = z.object({
   /** A public server that takes no credential. */
   noAuth: z.boolean().optional(),
   featured: z.boolean().optional(),
+  category: PluginCategorySchema.optional(),
+  /** Start OAuth from the catalog row. New connections start in this Space with no implicit bot access. */
+  directSignIn: z.boolean().optional(),
   credentialHelpUrl: z.url({ protocol: /^https$/ }).optional(),
   /** OAuth 2.0 Device Authorization Grant (RFC 8628) for servers without dynamic client registration. */
   deviceFlow: McpDeviceFlowSchema.optional(),
@@ -385,6 +389,8 @@ export const McpServerSchema = z.object({
   allBots: z.boolean().optional(),
   /** The organization owns it, so every member's agents in each of its Spaces can use it. */
   organization: z.boolean().optional(),
+  /** Kept in settings for removal, but unavailable to connect in this Space. */
+  blockedByOrganization: z.boolean().optional(),
   organizationTools: McpToolNamesSchema.nullable().optional(),
   /** The member can change or remove it: their own, or the organization's for its admins. */
   manageable: z.boolean().optional(),

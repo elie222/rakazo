@@ -25,6 +25,7 @@ export function AgentAccessControl({
   access,
   disabled,
   withOneBot,
+  promptForAccess,
   onChange,
 }: {
   bots: AccessBot[];
@@ -32,6 +33,7 @@ export function AgentAccessControl({
   disabled?: boolean;
   /** Shown also for one bot: every bot then includes later ones, and none is a choice too. */
   withOneBot?: boolean;
+  promptForAccess?: boolean;
   onChange: (next: AgentAccess) => void;
 }) {
   const chosen = access.allBots ? bots.map((bot) => bot.id) : access.botIds;
@@ -74,6 +76,7 @@ export function AgentAccessControl({
       summary={summary}
       disabled={disabled}
       testId="agent-access"
+      defaultOpen={promptForAccess && chosen.length === 0}
     >
       <DropdownMenuCheckboxItem
         disabled={disabled}

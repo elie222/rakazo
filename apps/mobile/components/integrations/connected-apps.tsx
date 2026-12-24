@@ -2,7 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, McpServer, McpServerConnection } from "@rakazo/contracts";
 import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
-import { mcpPresetSite } from "@rakazo/core";
+import { mcpPresetForEndpoint, mcpPresetSite, requiresMcpAccessReview } from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
@@ -114,12 +114,15 @@ export function SavedServerRow({
   const styles = useThemedStyles(createIntegrationsStyles);
   const { t } = useLingui();
   const state = mcpServerConnection(server);
+  const manage = () => router.push({ pathname: "/mcp-server", params: { id: server.id } });
+  const review =
+    mcpPresetForEndpoint(server.endpoint)?.directSignIn && requiresMcpAccessReview(server);
   return (
     // Connect sits beside the row's button, not inside it, so VoiceOver reaches both.
     <View testID="registered-mcp-server" style={styles.row}>
       <Pressable
         accessibilityRole="button"
-        onPress={() => router.push({ pathname: "/mcp-server", params: { id: server.id } })}
+        onPress={manage}
         style={({ pressed }) => [styles.rowLink, pressed && styles.dimmed]}
       >
         <PluginIcon
@@ -149,7 +152,7 @@ export function SavedServerRow({
           label={server.oauthStatus === "reconnect" ? t`Reconnect` : t`Connect`}
           fill={false}
           busy={pending === `oauth:${server.id}`}
-          onPress={() => onAuthorize(server.id)}
+          onPress={review ? manage : () => onAuthorize(server.id)}
           prominence="secondary"
         />
       ) : null}

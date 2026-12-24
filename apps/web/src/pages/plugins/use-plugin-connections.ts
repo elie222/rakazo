@@ -14,6 +14,7 @@ import {
   connectCatalogItem,
   connectedAppMarks,
   isCatalogItemConnected,
+  presetsOutsideCatalog,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -70,12 +71,11 @@ export function usePluginConnections({
   const mcpOptions = queries.mcp.servers.list.queryOptions();
   const mcpQuery = useQuery(mcpOptions);
   const mcpServers = mcpQuery.data ?? [];
-  const sourcePresets =
-    useQuery({
-      ...queries.capabilities.sourcePresets.queryOptions(),
-      staleTime: 60_000,
-      refetchOnMount: true,
-    }).data ?? NO_PRESETS;
+  const presetsQuery = useQuery({
+    ...queries.capabilities.sourcePresets.queryOptions(),
+    staleTime: 60_000,
+    refetchOnMount: true,
+  });
   const mcpError = mcpQuery.error ? errorText(mcpQuery.error, t`Could not load MCP servers`) : null;
   async function loadIntegrations() {
     // The catalog call reconciles connection rows, so list them after it settles.
@@ -104,6 +104,10 @@ export function usePluginConnections({
   const catalogLoaded = integrations.data !== undefined;
   const loading = !catalogLoaded && integrations.isFetching;
   const catalog = integrations.data?.catalog ?? NO_CATALOG;
+  const sourcePresets = useMemo(
+    () => presetsOutsideCatalog(presetsQuery.data ?? NO_PRESETS, catalog),
+    [presetsQuery.data, catalog],
+  );
   const connections = integrations.data?.connections ?? NO_CONNECTIONS;
   const sources = integrations.data?.sources ?? NO_SOURCES;
   const pluginInstalls = integrations.data?.plugins ?? NO_SOURCES;
@@ -308,6 +312,7 @@ export function usePluginConnections({
     mcpQuery,
     mcpServers,
     sourcePresets,
+    presetsQuery,
     mcpError,
     integrations,
     catalogLoaded,

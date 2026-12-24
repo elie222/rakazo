@@ -261,6 +261,73 @@ it("shows progress while retrying a failed public directory search", async () =>
   await vi.waitFor(() => expect(host.textContent).toContain("No apps match your search."));
 });
 
+it("keeps other presets and public search available when saved servers cannot be read", async () => {
+  api.capabilities.sourcePresets.mockResolvedValue([
+    {
+      id: "studio",
+      name: "Studio",
+      url: "https://studio.example.test",
+      featured: true,
+      directSignIn: true,
+    },
+    { id: "notes", name: "Notes", url: "https://notes.example.test", featured: true },
+  ]);
+  api.mcp.servers.list.mockRejectedValueOnce(new Error("Unavailable"));
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Retry"));
+  expect(host.querySelector('[aria-label="Add Studio"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Add Notes"]')).not.toBeNull();
+  await type(searchBox(), "canva");
+  await vi.waitFor(() => expect(host.textContent).toContain("Canva"));
+  await type(searchBox(), "");
+  await act(async () =>
+    [...host.querySelectorAll("button")].find((button) => button.textContent === "Retry")!.click(),
+  );
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="Add Studio"]')).not.toBeNull());
+});
+
+it("waits for matching presets and shows one reconnect action for a public directory alias", async () => {
+  const loading = deferred<unknown[]>();
+  const url = "https://mcp.canva.example.test/mcp";
+  api.capabilities.sourcePresets.mockReturnValue(loading.promise);
+  api.mcp.servers.list.mockResolvedValue([
+    {
+      id: "existing",
+      endpoint: url,
+      enabled: true,
+      health: { status: "ok" },
+      oauthStatus: "reconnect",
+    },
+  ]);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(searchBox().disabled).toBe(false));
+  await type(searchBox(), "Studio Design");
+  expect(publicCatalogRow()).toBeUndefined();
+  expect(host.querySelector('[role="status"]')).toBeNull();
+  await act(async () =>
+    loading.resolve([{ id: "studio-design", name: "Studio", url, directSignIn: true }]),
+  );
+  await vi.waitFor(() =>
+    expect(host.querySelector('[aria-label="Reconnect Studio"]')).not.toBeNull(),
+  );
+  await act(async () => publicCatalogRow()!.click());
+  await vi.waitFor(() => expect(publicSearches()).toHaveLength(1));
+  await vi.waitFor(() => expect(publicCatalogRow()).toBeUndefined());
+  expect(host.querySelectorAll('[data-testid="plugin-row"]')).toHaveLength(1);
+});
+
 it("opens Manage for an already-added direct MCP source", async () => {
   const managedCatalog = deferred<[]>();
   api.connections.catalog.mockReturnValue(managedCatalog.promise);

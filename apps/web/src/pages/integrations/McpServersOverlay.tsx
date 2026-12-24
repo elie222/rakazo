@@ -35,6 +35,7 @@ import { ArrowLeft, Ellipsis, Plus, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { AppLogo } from "../../components/integrations/AppLogo";
 import { AgentAccessControl } from "../../components/integrations/agent-access";
 import { McpServerHealthLine } from "../../components/integrations/McpServerHealthLine";
 import {
@@ -46,13 +47,13 @@ import {
 import { Notice } from "../../components/Notice";
 import { OverlayDialog } from "../../components/OverlayDialog";
 import { connectMcpOauth, MCP_OAUTH_CHANNEL } from "../../lib/integrations/mcp-connect";
+import { useMcpSignIn } from "../../lib/integrations/use-mcp-sign-in";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorCode, errorDetails, errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
-
 import { ToolPermissions } from "../plugins/tool-permissions";
 import { McpServerAccountForm } from "./McpServerAccountForm";
 import {
@@ -86,12 +87,15 @@ export function McpServersOverlay({
   onClose,
   startAdding,
   editServerId,
+  accessServerId,
   stdioEnabled,
 }: {
   onClose: () => void;
   startAdding?: { botId?: string; catalog?: CatalogMcpServer; onBack: () => void };
   /** Opens with this server's form, as an import's setup checklist does. */
   editServerId?: string;
+  /** Open a catalog connection at its bot picker, without opening its configuration form. */
+  accessServerId?: string;
   /** Whether this deployment runs stdio servers. */
   stdioEnabled: boolean;
 }) {
@@ -121,6 +125,7 @@ export function McpServersOverlay({
   const [error, setError] = useState<ErrorDetails | null>(null);
   const [saving, setSaving] = useState(false);
   const [oauthPending, setOauthPending] = useState<string | null>(null);
+  const attempt = useMcpSignIn();
   const [testingIds, setTestingIds] = useState<Set<string>>(() => new Set());
   const rpc = useSpaceRpc();
   const boundSpaceId = useBoundSpaceId();
@@ -144,6 +149,7 @@ export function McpServersOverlay({
     botsOptions,
     assignmentsOptions,
     bots,
+    assignmentsLoaded,
     assignmentsReady,
     agentsSave,
     accessError,
@@ -358,7 +364,12 @@ export function McpServersOverlay({
     clearError();
     setOauthPending(server.id);
     try {
-      const result = await connectMcpOauth(server.id, boundSpaceId);
+      const result = await connectMcpOauth(
+        server.id,
+        boundSpaceId,
+        undefined,
+        accessServerId ? attempt.start() : undefined,
+      );
       if (result !== "cancelled") setOauthPending(null);
       await refresh();
       if (result === "connected") return;
@@ -398,6 +409,7 @@ export function McpServersOverlay({
     ],
     onSaved: (_, id) => {
       if (editing?.id === id) resetForm();
+      if (accessServerId === id) onClose();
       setDeleting(null);
     },
   });
@@ -447,7 +459,9 @@ export function McpServersOverlay({
     (saving && !accountOf) ||
     adding ||
     editing !== null ||
-    (serversQuery.isSuccess && servers.length === 0 && !excluded.length);
+    (!accessServerId && serversQuery.isSuccess && servers.length === 0 && !excluded.length);
+  const accessServer =
+    !formOpen && !accountOf ? servers.find((server) => server.id === accessServerId) : undefined;
   const toolsServer =
     !formOpen && !accountOf && toolView?.open
       ? servers.find((server) => server.id === toolView.serverId && manageable(server))
@@ -481,6 +495,7 @@ export function McpServersOverlay({
       (server.oauthStatus === "reconnect" ||
         (server.oauthStatus === "none" && server.health.status !== "ok"));
     const pending = oauthPending === server.id;
+    const cancel = pending && accessServerId ? attempt.cancel : undefined;
     const testing = testingIds.has(server.id);
     const working = server.health.status === "ok" && !testing;
     const canManage = manageable(server);
@@ -502,24 +517,35 @@ export function McpServersOverlay({
         ) : null}
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex items-baseline gap-2">
-            <span
-              title={server.endpoint ?? server.command ?? server.slug}
-              className="truncate text-body font-medium text-foreground"
-            >
-              {server.name}
-            </span>
+            {server === accessServer ? null : (
+              <span
+                title={server.endpoint ?? server.command ?? server.slug}
+                className="truncate text-body font-medium text-foreground"
+              >
+                {server.name}
+              </span>
+            )}
             {toolCount !== null && !listsTools ? (
               <span className="shrink-0 text-label text-muted-foreground">
                 <Plural value={toolCount} one="# tool" other="# tools" />
               </span>
             ) : null}
           </div>
-          {account || shared ? null : (
+          {account || shared || accessServer ? null : (
             <p className="truncate text-label text-muted-foreground">
               {server.endpoint ?? server.command ?? server.slug}
             </p>
           )}
-          <McpServerHealthLine health={server.health} checking={testing} />
+          {accessServer &&
+          server.oauthStatus === "connected" &&
+          server.health.status === "unknown" &&
+          !testing ? (
+            <p className="text-body text-muted-foreground">
+              <Trans>Connected</Trans>
+            </p>
+          ) : (
+            <McpServerHealthLine health={server.health} checking={testing} />
+          )}
           {canManage && !server.organization ? (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 empty:hidden">
               {/* An account is available wherever its server is. */}
@@ -532,13 +558,17 @@ export function McpServersOverlay({
                 />
               )}
 
-              <AgentAccessControl
-                withOneBot
-                bots={bots}
-                access={accessOf(server)}
-                disabled={!assignmentsReady || agentsSave.pending}
-                onChange={(access) => setServerAgents(server, access)}
-              />
+              {/* The focused picker needs the saved selection on mount to decide whether to open. */}
+              {!accessServer || assignmentsLoaded ? (
+                <AgentAccessControl
+                  withOneBot
+                  promptForAccess={server === accessServer && server.oauthStatus === "connected"}
+                  bots={bots}
+                  access={accessOf(server)}
+                  disabled={!assignmentsReady || agentsSave.pending}
+                  onChange={(access) => setServerAgents(server, access)}
+                />
+              ) : null}
             </div>
           ) : null}
           {listsTools && !server.organization ? (
@@ -560,10 +590,15 @@ export function McpServersOverlay({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={pending}
-                onClick={() => void connectOAuth(server)}
+                disabled={
+                  (pending && !cancel) ||
+                  (server === accessServer &&
+                    !server.organization &&
+                    (!assignmentsReady || agentsSave.pending))
+                }
+                onClick={cancel ?? (() => void connectOAuth(server))}
               >
-                {oauthActionLabel(server, pending)}
+                {cancel ? t`Cancel` : oauthActionLabel(server, pending)}
               </Button>
             ) : null}
             {shared ? spacePicker(shared) : null}
@@ -641,7 +676,7 @@ export function McpServersOverlay({
         onClose={onClose}
         size="md"
         headerBorder
-        closeLabel={t`Close MCP servers`}
+        closeLabel={accessServerId ? t`Close` : t`Close MCP servers`}
         headerLeading={
           toolsServer ? (
             <Button
@@ -655,12 +690,22 @@ export function McpServersOverlay({
             >
               <ArrowLeft className="rtl:rotate-180" />
             </Button>
+          ) : accessServer?.logo ? (
+            <AppLogo name={accessServer.name} logo={accessServer.logo} />
           ) : undefined
         }
-        title={toolsServer ? <Trans>Tool permissions</Trans> : <Trans>MCP servers</Trans>}
+        title={
+          toolsServer ? (
+            <Trans>Tool permissions</Trans>
+          ) : accessServer ? (
+            accessServer.name
+          ) : (
+            <Trans>MCP servers</Trans>
+          )
+        }
         description={toolsServer?.name}
         headerActions={
-          formOpen || accountOf || toolsServer ? null : (
+          formOpen || accountOf || toolsServer || accessServerId ? null : (
             <Button
               type="button"
               size="sm"
@@ -722,6 +767,20 @@ export function McpServersOverlay({
             onBack={adding && startAdding ? startAdding.onBack : resetForm}
             onSave={() => void saveServer()}
           />
+        ) : accessServerId ? (
+          accessServer ? (
+            <ul className="-my-3 divide-y divide-border">
+              {accessServer.accountOfId
+                ? renderServer(accessServer, true)
+                : renderWithAccounts(accessServer)}
+            </ul>
+          ) : serversQuery.isFetching ? (
+            <Spinner aria-label={t`Loading integrations…`} />
+          ) : !shownError ? (
+            <Notice tone="error">
+              <Trans>Could not load MCP servers</Trans>
+            </Notice>
+          ) : null
         ) : (
           <div className="-my-3 space-y-3">
             {personal.length ? (

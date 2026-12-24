@@ -9,7 +9,7 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, McpServerConfigInput, RpcInput } from "@rakazo/contracts";
 import { MCP_OAUTH_REDIRECT_MISMATCH } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, mcpPresetForEndpoint } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
@@ -67,7 +67,6 @@ import {
   assertMcpStdioAdmin,
   assertMcpStdioCommand,
   assertNotInOrganization,
-  filterValidMcpServerDtos,
   MCP_OAUTH_PENDING_MESSAGE,
   mcpAssignmentDto,
   mcpOAuthCallbackUri,
@@ -504,6 +503,7 @@ export function mcpRoutes(ctx: RouterContext) {
     // Only an organization's admins sign its server in; a member uses it as it is.
     const server = await deps.prisma.mcpServer.findFirst({
       where: { id: input.serverId, ...mcpServerIn(actor) },
+      include: { availableIn: AVAILABILITY_SELECT },
     });
     if (server) await assertMcpConnectionAllowed(deps.prisma, actor, server);
     const appProvider = input.card?.appProvider;
@@ -522,9 +522,19 @@ export function mcpRoutes(ctx: RouterContext) {
         return { status: "authorization_not_requested" as const };
       throw new OrganizationAdminRequiredError();
     }
+    // The catalog and chat skip the access controls shown on the server's own screen.
+    if (
+      server &&
+      (input.expectedEndpoint || input.card || input.botId) &&
+      accounts.needsDirectAccessReview(server) &&
+      (await mcpOAuth.statusFor(server, actor)) !== "connected"
+    )
+      throw new ClientError("CONFLICT", accounts.REVIEW_MCP_ACCESS);
     try {
       return await mcpOAuth.begin({
         ...input,
+        // Web and mobile finish ordinary approval cards themselves after the sign-in.
+        card: input.card?.appProvider || input.client === "exact" ? input.card : undefined,
         redirectUri: expectedRedirect,
         spaceId: actor.spaceId,
         userId: actor.userId,
@@ -555,40 +565,7 @@ export function mcpRoutes(ctx: RouterContext) {
         spaceAccess: authed.mcp.servers.spaceAccess.handler(({ context }) =>
           organizationServerAccess(deps.prisma, context.actor),
         ),
-        list: authed.mcp.servers.list.handler(async ({ context }) => {
-          const rows = await deps.prisma.mcpServer.findMany({
-            where: mcpServerIn(context.actor),
-            include: { availableIn: AVAILABILITY_SELECT },
-            orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-          });
-          const viewer = await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin);
-          const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
-          const secrets = secretIds.length
-            ? await deps.prisma.secret.findMany({
-                where: {
-                  id: { in: secretIds },
-                  ...serverSecretIn(context.actor),
-                },
-                select: { id: true, ciphertext: true },
-              })
-            : [];
-          const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
-          return filterValidMcpServerDtos(
-            await Promise.all(
-              rows.map(async (row) =>
-                mcpServerDto(
-                  row,
-                  await mcpOAuth.summaryForCiphertext(
-                    row.secretId ? ciphertextById.get(row.secretId) : undefined,
-                    row.secretId ?? undefined,
-                    row.endpoint,
-                  ),
-                  viewer,
-                ),
-              ),
-            ),
-          );
-        }),
+        list: authed.mcp.servers.list.handler(({ context }) => ctx.listMcpServers(context.actor)),
         create: authed.mcp.servers.create.handler(({ context, input }) =>
           createMcpServer(context.actor, input),
         ),
@@ -626,6 +603,12 @@ export function mcpRoutes(ctx: RouterContext) {
             throw error;
           });
           if ("setupRequired" in signIn) return signIn;
+          if (mcpPresetForEndpoint(endpoint)?.directSignIn) {
+            if (signIn.status === "authorization_not_requested") return { server, signIn };
+            // An existing grant has no callback to allow the tool in this Space.
+            if (signIn.status === "already_connected")
+              await deps.prisma.$transaction((tx) => allowSignedInMcpServer(tx, actor, serverId));
+          }
           if (signIn.status !== "authorization_required" && input.card) {
             if (await accounts.finishAppOAuth(ctx, actor, serverId, input.card, signIn.status))
               return { server, signIn: { status: "already_connected" as const } };
@@ -878,7 +861,7 @@ export function mcpRoutes(ctx: RouterContext) {
           const result = await beginMcpOAuth(context.actor, {
             ...input,
             botId,
-            card: card?.appProvider || input.client === "exact" ? card : undefined,
+            card,
           });
           // Browser callbacks use the bot saved on the OAuth session. An existing grant has no callback.
           if (card?.appProvider && result.status !== "authorization_required") {

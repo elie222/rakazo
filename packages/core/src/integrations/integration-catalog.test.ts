@@ -9,6 +9,7 @@ import {
   presetsOutsideCatalog,
   signInMcpServers,
 } from "./integration-catalog.js";
+import { pluginCategories } from "./plugin-catalog.js";
 
 function result(
   name: string,
@@ -134,6 +135,20 @@ describe("browseMcpPresets", () => {
     expect(browseMcpPresets(presets, " ").map(({ id }) => id)).toEqual(["a"]);
     expect(browseMcpPresets(presets, "sched").map(({ id }) => id)).toEqual(["b"]);
     expect(browseMcpPresets(presets, "", { catalogEmpty: true })).toHaveLength(2);
+  });
+
+  it("shows a built-in design app in All, category browsing without plugins, and full-name search", () => {
+    const presets = mcpSourcePresetsFor("https://rakazo.example.test");
+    const matches = browseMcpPresets(presets, "Paper Design");
+    expect(browseMcpPresets(presets, "paper-design")).toEqual(matches);
+    expect(matches).toMatchObject([
+      { url: "https://mcp.paper.design", directSignIn: true, signIn: true },
+    ]);
+    expect(browseMcpPresets(presets, "")).toContain(matches[0]);
+    expect(pluginCategories([], presets)).toContain("design");
+    expect(browseMcpPresets(presets, "PAPER", { category: "design" })).toEqual(matches);
+    expect(browseMcpPresets(presets, "", { category: "design" })).toContain(matches[0]);
+    expect(browseMcpPresets(presets, "Paper", { category: "code" })).toEqual([]);
   });
 });
 

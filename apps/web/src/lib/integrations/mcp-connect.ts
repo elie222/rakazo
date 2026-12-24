@@ -55,6 +55,7 @@ export async function connectMcpOauth(
   options?: {
     botId?: string;
     expectedEndpoint?: string;
+    manageOnReturn?: boolean;
     signal?: AbortSignal;
     onSlow?: () => void;
   },
@@ -80,6 +81,8 @@ export async function connectMcpEndpoint(input: {
   card?: RpcInput<"mcp/servers/connect">["card"];
   account?: RpcInput<"mcp/servers/connect">["account"];
   offerSetup?: boolean;
+  /** Show bot access after OAuth even if a blocked popup sends this tab away. */
+  manageOnReturn?: boolean;
   onServer?: (result: RpcOutput<"mcp/servers/connect">) => void;
   endpoint: string;
   botId?: string;
@@ -87,7 +90,7 @@ export async function connectMcpEndpoint(input: {
   signal?: AbortSignal;
   onSlow?: () => void;
 }): Promise<McpOauthResult> {
-  const { spaceId = selectedSpaceId(), signal, onSlow, onServer, ...rest } = input;
+  const { spaceId = selectedSpaceId(), signal, onSlow, onServer, manageOnReturn, ...rest } = input;
   const client = createSpaceRpc(spaceId);
   const result = await client.mcp.servers.connect({
     ...rest,
@@ -99,7 +102,7 @@ export async function connectMcpEndpoint(input: {
   if (result.setupRequired) return "cancelled";
   const { server, signIn: started } = result;
   if (started.status !== "authorization_required") return started.status;
-  return await signIn(server.id, started, client, spaceId, { signal, onSlow });
+  return await signIn(server.id, started, client, spaceId, { signal, onSlow, manageOnReturn });
 }
 
 async function signIn(
@@ -107,7 +110,7 @@ async function signIn(
   started: { sessionId: string; authorizationUrl: string },
   client: RpcClient,
   spaceId: string | null,
-  options?: { signal?: AbortSignal; onSlow?: () => void },
+  options?: { signal?: AbortSignal; onSlow?: () => void; manageOnReturn?: boolean },
 ): Promise<McpOauthResult> {
   const browser = desktopBridge()?.mcpBrowser;
   if (browser?.open) {
@@ -119,7 +122,7 @@ async function signIn(
       options,
     );
   }
-  return await signInInPopup(serverId, started, client, spaceId, options?.signal);
+  return await signInInPopup(serverId, started, client, spaceId, options);
 }
 
 type DesktopMcpBrowser = NonNullable<NonNullable<ReturnType<typeof desktopBridge>>["mcpBrowser"]>;
@@ -194,7 +197,7 @@ async function signInInPopup(
   started: { sessionId: string; authorizationUrl: string },
   client: RpcClient,
   spaceId: string | null,
-  signal?: AbortSignal,
+  { signal, manageOnReturn }: { signal?: AbortSignal; manageOnReturn?: boolean } = {},
 ): Promise<McpOauthResult> {
   if (signal?.aborted) return "cancelled";
   // The callback page finishes the sign-in in this Space, in a popup or after this tab leaves.
@@ -215,6 +218,13 @@ async function signInInPopup(
   );
   if (!popup) {
     // Popup blocked: navigate this tab instead; the callback page returns to /app.
+    if (manageOnReturn) {
+      try {
+        sessionStorage.setItem(`${spaceKey}:access`, serverId);
+      } catch {
+        // Without storage the user can open the saved connection from Integrations.
+      }
+    }
     window.location.assign(started.authorizationUrl);
     return "cancelled";
   }
@@ -233,8 +243,8 @@ async function signInInPopup(
       if (settled) return;
       settled = true;
       signal?.removeEventListener("abort", onAbort);
-      // The desktop shell finishes here; a browser sign-in leaves it for the callback page.
-      if (browser) {
+      // An abandoned catalog popup has no callback page to clear its Space.
+      if (browser || manageOnReturn) {
         try {
           localStorage.removeItem(spaceKey);
         } catch {

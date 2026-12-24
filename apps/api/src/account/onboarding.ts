@@ -1,5 +1,5 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
-import type { ConnectorRegistry } from "@rakazo/adapters";
+import type { ConnectorRegistry, McpOAuthBroker } from "@rakazo/adapters";
 import { isMcpPresetConnected, mcpToolName, wakeRun } from "@rakazo/adapters";
 import type { Actor, ConnectionCatalogItem, MessageBlock } from "@rakazo/contracts";
 import {
@@ -37,6 +37,7 @@ import { resolveThreadTarget } from "../threads/thread-target.js";
  */
 
 type OnboardingDeps = {
+  mcpOAuth?: Pick<McpOAuthBroker, "statusFor">;
   prisma: PrismaClient;
   events: ThreadEvents;
   connectors: ConnectorRegistry;
@@ -372,7 +373,7 @@ export async function markAppConnected(
         normalizeMcpEndpoint(preset.url) !== normalizeMcpEndpoint(signedIn.endpoint)
       )
         throw new AppCardChangedError();
-    } else if (!(await isMcpPresetConnected(deps.prisma, actor, preset))) return;
+    } else if (!(await isMcpPresetConnected(deps.prisma, actor, preset, deps.mcpOAuth))) return;
     connectedSlug = preset.id;
     connectedName = signedIn?.name ?? preset.name;
   } else {

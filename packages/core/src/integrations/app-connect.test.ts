@@ -6,9 +6,40 @@ import {
   appConnectedInput,
   appConnectLabel,
   connectedAppBlock,
+  directMcpConnection,
   matchAppCatalog,
+  mcpPresetCatalogItem,
 } from "./app-connect.js";
 import { mcpEndpointRequiresOAuthClient } from "./mcp-oauth-issuers.js";
+
+it("shows a direct connection only after sign-in and retries on the same primary server", () => {
+  const preset = { url: "https://design.example.test" };
+  const pending = {
+    id: "primary",
+    createdAt: "2026-01-01",
+    endpoint: `${preset.url}/`,
+    enabled: true,
+    oauthStatus: "none",
+  } as const;
+  const connected = { ...pending, oauthStatus: "connected" } as const;
+  const ignored = [
+    { ...connected, endpoint: `${preset.url}/other` },
+    { ...connected, enabled: false },
+    { ...connected, accountOfId: "primary" },
+  ];
+  expect(directMcpConnection(preset, ignored)).toEqual({ state: "add" });
+  expect(directMcpConnection(preset, [...ignored, pending])).toEqual({
+    state: "add",
+    server: pending,
+  });
+  const newer = { ...pending, id: "another", createdAt: "2026-02-01" };
+  expect(directMcpConnection(preset, [newer, connected])).toEqual({
+    state: "added",
+    server: connected,
+  });
+  const expired = { ...connected, oauthStatus: "reconnect" } as const;
+  expect(directMcpConnection(preset, [expired])).toEqual({ state: "reconnect", server: expired });
+});
 
 const entry: ConnectionCatalogItem = {
   connectorId: "catalog",
@@ -40,6 +71,12 @@ describe("inline app cards", () => {
     for (const query of ["GOOGLECALENDAR", "Google Calendar", "gcal"])
       expect(matchAppCatalog([entry], query)).toBe(entry);
     expect(matchAppCatalog([entry], "unknown")).toBeUndefined();
+    const design = mcpPresetCatalogItem(
+      { id: "paper-design", name: "Paper", url: "https://mcp.paper.design" },
+      false,
+    );
+    expect(matchAppCatalog([design], "Paper Design")).toBe(design);
+    expect(matchAppCatalog([design, entry], "paper")).toBe(design);
   });
   it("builds trusted card fields and preserves unrelated blocks", () => {
     const card = appConnectCard(entry);

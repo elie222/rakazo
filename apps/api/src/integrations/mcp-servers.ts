@@ -37,18 +37,22 @@ import {
   canReuseMcpOAuthClient,
   mcpAppLogo,
   mcpEndpointRequiresOAuthClient,
+  mcpPresetForEndpoint,
   mcpPresetLogo,
   sharedGoogleClientSource,
 } from "@rakazo/core";
 import type { McpServer as McpServerRow } from "@rakazo/db";
 import {
+  AVAILABILITY_SELECT,
   assertMcpConnectionAllowed,
   assertNameFreeWhereAvailable,
   assertPersonalToolAllowed,
   assertToolAllowed,
   lockManagedOrganization,
   managedOrganizationId,
+  mcpServerIn,
   OrganizationAdminRequiredError,
+  organizationMcpServerWhere,
   organizationServerAt,
   Prisma,
   personalOrManagedOrganizationItemIn,
@@ -419,7 +423,9 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     ].some((value) => mcpOAuthEnvReferences(value).fields.length > 0);
     return (
       needsGrant ||
-      ((oauth.clientId !== null || oauth.defaultClient) &&
+      ((oauth.clientId !== null ||
+        oauth.defaultClient ||
+        !!mcpPresetForEndpoint(server.endpoint)?.directSignIn) &&
         !material.secret &&
         Object.keys(material.headers ?? {}).length === 0)
     );
@@ -705,7 +711,60 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     return { ok: true as const };
   }
 
+  async function listMcpServers(actor: Actor) {
+    const rows = await deps.prisma.mcpServer.findMany({
+      where: mcpServerIn(actor),
+      include: { availableIn: AVAILABILITY_SELECT },
+      orderBy: [{ name: "asc" }, { createdAt: "asc" }],
+    });
+    const viewer = await mcpViewer(deps.prisma, actor, deps.env.webOrigin);
+    // Settings still lists blocked personal servers. A catalog Add must pick the same
+    // eligible server as connectServer, even when there is also a shared connection.
+    const personal = rows
+      .filter((row) => !row.organizationId && mcpPresetForEndpoint(row.endpoint)?.directSignIn)
+      .map((row) => row.id);
+    const blocked = personal.length
+      ? await deps.prisma.mcpServer.findMany({
+          where: {
+            id: { in: personal },
+            NOT: organizationMcpServerWhere(actor.spaceId),
+          },
+          select: { id: true },
+        })
+      : [];
+    const blockedIds = new Set(blocked.map((row) => row.id));
+    const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
+    const secrets = secretIds.length
+      ? await deps.prisma.secret.findMany({
+          where: {
+            id: { in: secretIds },
+            ...serverSecretIn(actor),
+          },
+          select: { id: true, ciphertext: true },
+        })
+      : [];
+    const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
+    return filterValidMcpServerDtos(
+      await Promise.all(
+        rows.map(async (row) => {
+          const server = mcpServerDto(
+            row,
+            await mcpOAuth.summaryForCiphertext(
+              row.secretId ? ciphertextById.get(row.secretId) : undefined,
+              row.secretId ?? undefined,
+              row.endpoint,
+            ),
+            viewer,
+          );
+          if (blockedIds.has(row.id)) server.blockedByOrganization = true;
+          return server;
+        }),
+      ),
+    );
+  }
+
   return {
+    listMcpServers,
     managedMcpServer,
     listMcpPermissionTools,
     saveOrganizationTools,
