@@ -60,9 +60,9 @@ describe("isRoutineWatchHttpsUrl", () => {
     ["https://shop.example.com:8443/item", false],
     ["https://shop.example.com/item#top", false],
     ["not a url", false],
-  ])("decides %s as both watch kinds do", (url, allowed) => {
+  ])("decides %s as every URL watch kind does", (url, allowed) => {
     expect(isRoutineWatchHttpsUrl(url)).toBe(allowed);
-    for (const kind of ["http", "restock"])
+    for (const kind of ["http", "restock", "webpage"])
       expect(RoutineWatchSchema.safeParse({ kind, url }).success).toBe(allowed);
   });
 });
@@ -113,6 +113,18 @@ describe("restock watches", () => {
     expect(
       RoutineWatchStateSchema.safeParse({ ...state, restock: { availability: "soon" } }).success,
     ).toBe(false);
+  });
+});
+
+describe("web page watches", () => {
+  it.each([
+    ["track", ["price"]],
+    ["variant", "Blue"],
+  ])("takes no %s", (field, value) => {
+    const watch = { kind: "webpage", url: "https://example.com/news", [field]: value };
+    expect(RoutineWatchSchema.safeParse(watch).error?.issues.map((issue) => issue.path)).toEqual([
+      [field],
+    ]);
   });
 });
 

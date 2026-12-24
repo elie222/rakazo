@@ -1,52 +1,24 @@
 import type { RestockObservation, RoutineWatchState } from "@rakazo/contracts";
-import { urlSite } from "@rakazo/core/egress";
-import { getLogger } from "@rakazo/logging";
-import { isEgressRefused } from "../network/network-address.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
-import { decodeWebText, fetchSafeWebBytes, WebHttpError } from "../web/web-ssrf.js";
+import { decodeWebText } from "../web/web-ssrf.js";
+import { fetchWatchedPage } from "./routine-page-fetch.js";
 import { readRestockPage } from "./routine-restock-page.js";
 import { restockDetail } from "./routine-watch.prompt.js";
-import { httpFailureKind, RoutineWatchError, RoutineWatchRetry } from "./routine-watch-errors.js";
+import { RoutineWatchError } from "./routine-watch-errors.js";
 import { sha256, stableStringify } from "./routine-watch-reading.js";
 
-/**
- * Reads a public product page, without a computer, cookies or credentials. Like an HTTPS watch,
- * the address never reaches an error or a log: it can carry a token. A redirect may move within
- * the site the watch was approved for, never to another one.
- */
+/** Reads what a public product page says about its stock. */
 export async function checkRestockPage(
   http: Pick<SafeWebFetchOptions, "fetch" | "resolveHostname"> | undefined,
   watch: { url?: string; variant?: string },
   routineId: string,
 ): Promise<RestockObservation> {
-  const site = urlSite(watch.url!);
-  let response: Awaited<ReturnType<typeof fetchSafeWebBytes>>;
-  try {
-    response = await fetchSafeWebBytes(watch.url!, {
-      ...http,
-      allowedPorts: [443],
-      timeoutMs: 15_000,
-      maxBytes: 2_000_000,
-      maxRedirects: 5,
-      truncate: true,
-      headers: { accept: "text/html,application/xhtml+xml,application/json;q=0.9" },
-      allowRedirect: (next) =>
-        next.protocol === "https:" && Boolean(site) && urlSite(next.href) === site,
-    });
-  } catch (error) {
-    if (error instanceof WebHttpError) {
-      const message = `Product page check returned status ${error.status}.`;
-      if (error.status === 408 || error.status === 429 || error.status >= 500)
-        throw new RoutineWatchRetry(message);
-      throw new RoutineWatchError(message);
-    }
-    getLogger().warn("routine.restock_check_failed", {
-      "routine.id": routineId,
-      "http.failure.kind": httpFailureKind(error),
-    });
-    if (isEgressRefused(error)) throw new RoutineWatchError("Could not check the product page.");
-    throw new RoutineWatchRetry("Could not check the product page.");
-  }
+  const response = await fetchWatchedPage(http, watch.url!, routineId, {
+    name: "product page",
+    failureEvent: "routine.restock_check_failed",
+    accept: "text/html,application/xhtml+xml,application/json;q=0.9",
+    truncate: true,
+  });
   return readRestockPage(
     decodeWebText(response.body, response.contentType),
     response.contentType,
@@ -101,9 +73,14 @@ export function compareRestockObservation(
 
 /**
  * A watch's last check as a model may read it: a restock check keeps only its fixed fields, since
- * the product's name, variant, price and seller, and a change note naming them, are page text.
+ * the product's name, variant, price and seller, and a change note naming them, are page text. A
+ * web page check loses its text and its change note for the same reason.
  */
 export function modelSafeWatchState(state: RoutineWatchState | null): RoutineWatchState | null {
+  if (state?.pageText !== undefined) {
+    const { pageText: _pageText, ...rest } = state;
+    return { ...rest, detail: state.outcome === "failed" ? state.detail : null };
+  }
   if (!state?.restock) return state;
   const { availability, lastKnownAvailability } = state.restock;
   return {

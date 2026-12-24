@@ -73,7 +73,7 @@ const ITEM_PROPS = new Set([
   "url",
 ]);
 const RELATED_PROPS = new Set(["isrelatedto", "issimilarto"]);
-const VOID_TAGS = new Set([
+export const VOID_TAGS = new Set([
   "area",
   "base",
   "br",
@@ -798,7 +798,7 @@ function microdataProduct({ props, offers }: ItemScope): ProductFacts {
 }
 
 /** Where `</name` closes the element, never a longer name such as `</scripture>`, or -1. */
-function closingTag(lower: string, name: string, from: number): number {
+export function closingTag(lower: string, name: string, from: number): number {
   const opener = `</${name}`;
   for (let at = lower.indexOf(opener, from); at !== -1; at = lower.indexOf(opener, at + 1)) {
     const after = lower[at + opener.length];
@@ -811,7 +811,7 @@ const isSpace = (char: string | undefined) =>
   char === " " || char === "\n" || char === "\t" || char === "\r" || char === "\f";
 
 /** Where a tag closes: the first ">" outside a quoted attribute value, or -1 if it never does. */
-function tagEnd(html: string, from: number): number {
+export function tagEnd(html: string, from: number): number {
   let quote = "";
   let afterEquals = false;
   for (let index = from; index < html.length; index += 1) {
@@ -829,7 +829,7 @@ function tagEnd(html: string, from: number): number {
 }
 
 /** An opening tag's lowercase name, or "" for a closing tag, comment or declaration. */
-function tagName(lower: string, from: number, end: number): string {
+export function tagName(lower: string, from: number, end: number): string {
   let index = from;
   while (index < end) {
     const char = lower[index]!;
@@ -839,7 +839,7 @@ function tagName(lower: string, from: number, end: number): string {
   return lower.slice(from, index);
 }
 
-function tagAttributes(tag: string): Map<string, string> {
+export function tagAttributes(tag: string): Map<string, string> {
   const attributes = new Map<string, string>();
   let index = 0;
   while (index < tag.length && !isSpace(tag[index]) && tag[index] !== "/") index += 1;

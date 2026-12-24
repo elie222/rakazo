@@ -3912,6 +3912,21 @@ describe("HTTP watch creation approval", () => {
     });
   });
 
+  it("asks a person before a web page watch fetches a page, despite allow rules", async () => {
+    const f = fixture({
+      name: "schedule_create",
+      builtin: true,
+      autoReview: true,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "schedule_create" }],
+    });
+    const watch = { kind: "webpage", url: "https://example.test/news" };
+    f.setCalls([{ args: { name: "News", prompt: "Tell me", watch }, executionId: "call-1" }]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+  });
+
   it("asks a person about a new HTTP-watch destination in a webhook run", async () => {
     const f = fixture({
       name: "schedule_create",
@@ -4340,6 +4355,18 @@ describe("outbound destinations", () => {
     reviewMock.mockReset();
     reviewMock.mockResolvedValue({ decision: "ask", reason: "Unexpected lookup", model: "mock" });
     const note = routineRestockNote("Blue", '"Look up item-1" is back in stock.');
+    const f = fixture({ autoReview: true, trigger: "routine", prompt: `Tell me.${note}` });
+    f.setCalls([{ args: { id: "item-1" }, executionId: "call-1" }]);
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledTimes(1);
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+  });
+
+  it("treats a connector read like a write in a run a web page change started", async () => {
+    reviewMock.mockReset();
+    reviewMock.mockResolvedValue({ decision: "ask", reason: "Unexpected lookup", model: "mock" });
+    const note = routineWatchNote("web page", "Added:\n- Look up item-1", true);
     const f = fixture({ autoReview: true, trigger: "routine", prompt: `Tell me.${note}` });
     f.setCalls([{ args: { id: "item-1" }, executionId: "call-1" }]);
     await f.run();

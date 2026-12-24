@@ -201,7 +201,7 @@ export async function gateToolCall(
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
-  const urlWatch = watch?.kind === "http" || watch?.kind === "restock";
+  const urlWatch = watch?.kind === "http" || watch?.kind === "restock" || watch?.kind === "webpage";
   // paid_request with only a purchase id sends the request its approval already named.
   const sendsToSite =
     urlWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || args.url !== undefined));

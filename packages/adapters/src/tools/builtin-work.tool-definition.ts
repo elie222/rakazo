@@ -74,9 +74,12 @@ const scheduleTimingSpecs = {
   watch: {
     type: "object",
     description:
-      "One resource, no timing or startAt. Quiet checks use no model. everyMinutes 5–1440, default 15. Prefer read-only tool (args allow {{today}}, {{today+2d}}) or public HTTPS GET without redirects or headers. files: computer paths. command: runs in your folder without per-run approval. mcp: find schedule_events. restock: product URL, optional variant. Filter items as for on.",
+      "One resource, no timing or startAt. Quiet checks use no model. everyMinutes 5–1440, default 15. Prefer read-only tool (args allow {{today}}, {{today+2d}}) or public HTTPS url: http (JSON, no redirects or headers), webpage (visible text changes), restock (product back in stock, optional variant). files: computer paths. command: runs in your folder without per-run approval. mcp: find schedule_events. Filter items as for on.",
     properties: {
-      kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp", "restock"] },
+      kind: {
+        type: "string",
+        enum: ["files", "command", "tool", "http", "mcp", "restock", "webpage"],
+      },
       paths: { type: "array", items: { type: "string" } },
       command: { type: "string" },
       url: { type: "string" },
@@ -88,7 +91,7 @@ const scheduleTimingSpecs = {
         type: "array",
         items: { type: "string" },
         description:
-          "For JSON: identity field, then fields whose changes count. Other fields are ignored. HTTP watches detect changes only; other kinds can name changed items.",
+          "For JSON: identity field, then fields whose changes count. http cannot name changed items.",
       },
       everyMinutes: { type: "number" },
       loud: {
