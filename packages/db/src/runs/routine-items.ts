@@ -39,7 +39,7 @@ async function routineItemIndexKey(db: PrismaClient, spaceId: string, create = f
 }
 
 function routineWhere({ routineId, spaceId, botId, userId }: RoutineItemScope) {
-  return { id: routineId, spaceId, botId, userId, rememberItems: true, computerPromptHash: null };
+  return { id: routineId, spaceId, botId, userId, rememberItems: true };
 }
 
 export async function readRoutineItems(
@@ -117,7 +117,7 @@ export async function lockRoutineItemScope(tx: Prisma.TransactionClient, runId: 
   const [routine] = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM routines WHERE id = ${routineId} AND "spaceId" = ${spaceId}
       AND "userId" = ${userId} AND "botId" = ${botId}
-      AND "rememberItems" AND "computerPromptHash" IS NULL
+      AND "rememberItems"
     FOR UPDATE
   `;
   if (routine) return { routineId, spaceId, userId, botId };

@@ -1,3 +1,4 @@
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import type { Notification } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RealtimeListenerClient } from "./realtime.js";
@@ -210,6 +211,53 @@ describe("PostgresRealtimeFanout", () => {
     await unsubscribe();
     await unsubscribe();
     await realtime.close();
+  });
+
+  it("reports listener history stats and logs connect and disconnect transitions", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      const { realtime, clients } = setup();
+      expect(realtime.changeHistoryStats()).toEqual({
+        connected: false,
+        historySize: 0,
+        evicted: false,
+        listenerUptimeMs: null,
+      });
+
+      const unsubscribe = await realtime.subscribe("space-changes:s1", vi.fn());
+      await vi.waitFor(() => expect(realtime.changeHistoryStats().connected).toBe(true));
+      expect(realtime.changeHistoryStats().historySize).toBe(0);
+
+      clients[0]?.notify(
+        "rakazo_events",
+        JSON.stringify({ topic: "space-changes:s1", payload: "pins", id: "c1" }),
+      );
+      expect(realtime.changeHistoryStats()).toMatchObject({
+        connected: true,
+        historySize: 1,
+        evicted: false,
+      });
+
+      clients[0]?.disconnect();
+      expect(realtime.changeHistoryStats()).toEqual({
+        connected: false,
+        historySize: 0,
+        evicted: false,
+        listenerUptimeMs: null,
+      });
+      expect(sink.events.map((e) => e.message)).toEqual([
+        "realtime.listener.connected",
+        "realtime.listener.disconnected",
+      ]);
+      expect(sink.events[1]?.["realtime.history_size"]).toBe(1);
+
+      await unsubscribe();
+      await realtime.close();
+    } finally {
+      installLogger(previous);
+    }
   });
 });
 

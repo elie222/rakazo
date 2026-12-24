@@ -155,7 +155,7 @@ export function withDiskReserve(
     const pull = args[index] === "pull";
     const build = args[index] === "up" && args.includes("--build");
     if (command !== "docker" || (!pull && !build)) return run(command, args, options);
-    const refusal = await check(10);
+    const refusal = await check(8);
     if (refusal) return refusal;
     const result = await run(command, args, options);
     if (!result.ok || !pull) return result;
