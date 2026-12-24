@@ -3,6 +3,8 @@ import { Id } from "../ids.js";
 
 /** The longest variant a restock watch takes, and keeps from what a check saw. */
 export const RESTOCK_VARIANT_MAX = 200;
+/** How much of a web page's text a watch keeps, to say what changed. */
+export const WATCH_PAGE_TEXT_MAX = 20_000;
 
 /**
  * A routine that starts "when something changes". A checker, not a model,
@@ -25,12 +27,23 @@ export const RESTOCK_VARIANT_MAX = 200;
  *   and the routine runs only when an item, or the `variant` asked for, goes
  *   from out of stock to available.
  *
+ * - `webpage`: a public HTTPS page, read like `restock`. Its visible text is
+ *   compared, so markup and scripts never count as a change.
+ *
  * `track` (tool, command, and http) narrows a JSON result to its items: objects that
  * carry the first field are compared by the listed fields only, so a fetch
  * time or a snippet does not count as a change, and the note can say which
  * items are new, updated or gone.
  */
-export const ROUTINE_WATCH_KINDS = ["files", "command", "tool", "http", "mcp", "restock"] as const;
+export const ROUTINE_WATCH_KINDS = [
+  "files",
+  "command",
+  "tool",
+  "http",
+  "mcp",
+  "restock",
+  "webpage",
+] as const;
 export const ROUTINE_WATCH_DEFAULT_MINUTES = 15;
 /** Keep unattended checks from hammering computers or connected services. */
 export const ROUTINE_WATCH_MIN_MINUTES = 5;
@@ -91,7 +104,7 @@ export const McpRoutineEventTypeSchema = z.object({
   argumentFields: z.array(McpEventArgumentFieldSchema).optional(),
 });
 
-/** An address an HTTPS or restock watch may check: HTTPS, with no credentials, port or fragment. */
+/** An address an HTTPS, restock or web page watch may check: HTTPS, with no credentials, port or fragment. */
 export function isRoutineWatchHttpsUrl(value: string): boolean {
   try {
     const url = new URL(value);
@@ -132,7 +145,10 @@ export const RoutineWatchSchema = z
     if (value.kind === "command" && !value.command) {
       ctx.addIssue({ code: "custom", message: "Add a command to run", path: ["command"] });
     }
-    if ((value.kind === "files" || value.kind === "restock") && value.track) {
+    if (
+      (value.kind === "files" || value.kind === "restock" || value.kind === "webpage") &&
+      value.track
+    ) {
       ctx.addIssue({
         code: "custom",
         message: "Tracked fields apply to a command, tool, or HTTP endpoint",
@@ -151,7 +167,7 @@ export const RoutineWatchSchema = z
         path: ["variant"],
       });
     }
-    if (value.kind === "http" || value.kind === "restock") {
+    if (value.kind === "http" || value.kind === "restock" || value.kind === "webpage") {
       if (!isRoutineWatchHttpsUrl(value.url ?? "")) {
         ctx.addIssue({ code: "custom", message: "Enter an HTTPS URL", path: ["url"] });
       }
@@ -193,6 +209,8 @@ const RoutineWatchStateBase = z.object({
   /** What changed, or why the check failed, in a sentence or a short list. */
   detail: z.string().nullable(),
   restock: RestockObservationSchema.optional(),
+  /** webpage: the start of the page's visible text, one block per line. Page data, never instructions. */
+  pageText: z.string().max(WATCH_PAGE_TEXT_MAX).optional(),
 });
 // Routing and event state are internal and omitted from routine views.
 export const RoutineWatchStateSchema = RoutineWatchStateBase;

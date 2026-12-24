@@ -1,5 +1,14 @@
+import type { RoutineWatch } from "@rakazo/contracts";
 import { isAbandonedRequest } from "@rakazo/core";
 import { isEgressRefused } from "../network/network-address.js";
+
+/** The checks that read from a server rather than the computer, as a failure message names them. */
+export const REMOTE_CHECKS: Partial<Record<RoutineWatch["kind"], string>> = {
+  http: "HTTPS",
+  mcp: "MCP event",
+  restock: "restock",
+  webpage: "web page",
+};
 
 /** Thrown when a check cannot be completed; the routine is paused and the bot says why. */
 export class RoutineWatchError extends Error {}

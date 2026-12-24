@@ -83,6 +83,7 @@ import {
   watchRouteKey,
 } from "./routine-watch-binding.js";
 import {
+  REMOTE_CHECKS,
   RoutineWatchError,
   RoutineWatchRetry,
   RoutineWatchToolFailure,
@@ -97,6 +98,7 @@ import {
   toolResultText,
 } from "./routine-watch-reading.js";
 import { CHECK_TIMEOUT_MS, scheduleWatchSleep } from "./routine-watch-sleep.js";
+import { checkWebpage, keptPageReading } from "./routine-webpage-watch.js";
 
 export {
   RoutineWatchError,
@@ -210,6 +212,7 @@ export function describeRoutineWatch(watch: RoutineWatch): string {
   if (watch.kind === "command") return `\`${watch.command ?? ""}\``;
   // A status URL can contain an access token, so do not copy it into messages.
   if (watch.kind === "http") return "HTTPS endpoint";
+  if (watch.kind === "webpage") return "web page";
   if (watch.kind === "restock")
     return watch.variant ? `product restock (${watch.variant})` : "product restock";
   return watch.tool ?? "";
@@ -240,6 +243,7 @@ export async function checkRoutineWatch(
       await checkRestockPage(deps.http, watch, routine.id),
       now,
     );
+  if (watch.kind === "webpage") return checkWebpage(deps.http, watch, previous, now, routine.id);
   const reading: WatchReading & WatchBinding =
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
@@ -785,8 +789,7 @@ export async function tickRoutineWatch(
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
       // These wait a full interval and record the failure, so the next check can tell.
-      const remoteCheck =
-        watch?.kind === "http" || watch?.kind === "mcp" || watch?.kind === "restock";
+      const remoteCheck = watch && REMOTE_CHECKS[watch.kind];
       const recorded = watch && (remoteCheck || oneMoreCheck);
       const retryAt =
         recorded || watch?.kind === "tool"
@@ -807,7 +810,7 @@ export async function tickRoutineWatch(
                   ...(toolState?.installId ? { installId: toolState.installId } : {}),
                   ...(toolState?.routeKey ? { routeKey: toolState.routeKey } : {}),
                   ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
-                  ...(previous?.restock ? { restock: previous.restock } : {}),
+                  ...keptPageReading(previous),
                   detail: error.message,
                 } satisfies StoredRoutineWatchState,
               }
@@ -817,13 +820,11 @@ export async function tickRoutineWatch(
       if (deferred.count === 1) {
         await deps.jobs.enqueue(routineWakeupJob(routine.id, retryAt));
         if (remoteCheck && previous?.retrying !== true) {
-          const label =
-            watch.kind === "http" ? "HTTPS" : watch.kind === "restock" ? "restock" : "MCP event";
           await postRoutineWatchMessage(deps, {
             spaceId: routine.spaceId,
             ...target,
             role: "system",
-            text: `The **${routine.name}** routine's ${label} check failed: ${error.message} I'll keep checking.`,
+            text: `The **${routine.name}** routine's ${remoteCheck} check failed: ${error.message} I'll keep checking.`,
           });
         }
       }
@@ -847,7 +848,7 @@ export async function tickRoutineWatch(
           ...(toolState?.installId ? { installId: toolState.installId } : {}),
           ...(toolState?.routeKey ? { routeKey: toolState.routeKey } : {}),
           ...(!corruptState && previous?.entries ? { entries: previous.entries } : {}),
-          ...(previous?.restock ? { restock: previous.restock } : {}),
+          ...keptPageReading(previous),
           detail: reason,
         } satisfies StoredRoutineWatchState,
       },
@@ -880,7 +881,7 @@ export async function tickRoutineWatch(
           : routineWatchNote(
               describeRoutineWatch(watch),
               outcome.state.detail,
-              watch.kind === "tool",
+              watch.kind === "tool" || watch.kind === "webpage",
             ),
     };
   }

@@ -96,6 +96,18 @@ it("saves a restock watch with its page and its variant when given", () => {
   });
 });
 
+it("saves a web page watch without tracked fields", () => {
+  const draft = {
+    ...emptyWatchDraft(),
+    kind: "webpage" as const,
+    url: " https://example.com/news ",
+    track: "id",
+  };
+  expect(watchFromDraft(draft)).toEqual({
+    watch: { kind: "webpage", url: "https://example.com/news", everyMinutes: 15, loud: false },
+  });
+});
+
 it("leaves non-URL watch validation to the server, as other watch kinds do", () => {
   for (const invalid of [{ everyMinutes: 1 }, { track: "a,b,c,d,e,f" }]) {
     expect(

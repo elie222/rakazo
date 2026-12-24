@@ -151,6 +151,7 @@ export function WatchTriggerCard({
             }
             options={[
               { value: "files", label: t`Files or folders on the computer` },
+              { value: "webpage", label: t`A web page` },
               { value: "http", label: t`An HTTPS endpoint` },
               { value: "restock", label: t`A product restock` },
               { value: "command", label: t`A command's output` },
@@ -176,7 +177,7 @@ export function WatchTriggerCard({
               className="font-mono text-body-sm"
             />
           ) : null}
-          {watch.kind === "http" || watch.kind === "restock" ? (
+          {watch.kind === "http" || watch.kind === "restock" || watch.kind === "webpage" ? (
             <Input
               aria-label={t`HTTPS URL`}
               type="url"
@@ -259,7 +260,7 @@ export function WatchTriggerCard({
               </span>
             </Field>
           ) : null}
-          {watch.kind !== "files" && watch.kind !== "mcp" && watch.kind !== "restock" ? (
+          {watch.kind === "command" || watch.kind === "tool" || watch.kind === "http" ? (
             <Field>
               <FieldLabel htmlFor={`${id}-track`} className="font-normal text-muted-foreground">
                 <Trans>Fields to compare (optional)</Trans>

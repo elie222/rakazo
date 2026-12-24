@@ -1,0 +1,144 @@
+import type { RoutineWatchState } from "@rakazo/contracts";
+import { decodeHtmlEntities, WATCH_PAGE_TEXT_MAX } from "@rakazo/contracts";
+import { flatProductText } from "@rakazo/core";
+import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
+import { decodeWebText } from "../web/web-ssrf.js";
+import { fetchWatchedPage } from "./routine-page-fetch.js";
+import { closingTag, tagEnd, tagName } from "./routine-restock-page.js";
+import { webpageDetail } from "./routine-watch.prompt.js";
+import { RoutineWatchError } from "./routine-watch-errors.js";
+import { compareReading, sha256 } from "./routine-watch-reading.js";
+
+/** Elements whose content a reader never sees on the page. */
+const HIDDEN_TAGS = new Set(["script", "style", "noscript", "svg", "template", "title"]);
+/** Elements that continue the line they are in; any other starts a new one. */
+const INLINE_TAGS = new Set(
+  "a abbr b bdi bdo cite code data del dfn em font i img ins kbd label mark q s samp small span strong sub sup time tt u var wbr".split(
+    " ",
+  ),
+);
+/** Cells stay on their row's line. */
+const CELL_TAGS = new Set(["td", "th"]);
+
+/**
+ * A page's visible text, one block per line with its whitespace collapsed. A single forward pass
+ * with no backtracking patterns, so a hostile page costs linear time.
+ */
+export function pageTextLines(html: string): string[] {
+  // ASCII-only lowering keeps every index the same as in the page.
+  const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  let text = "";
+  let preformatted = false;
+  let at = 0;
+  while (at < html.length) {
+    const found = lower.indexOf("<", at);
+    const open = found === -1 ? html.length : found;
+    const chunk = html.slice(at, open);
+    text += preformatted ? chunk : chunk.replace(/\s+/g, " ");
+    if (open === html.length) break;
+    if (lower.startsWith("<!--", open)) {
+      const close = lower.indexOf("-->", open + 2);
+      if (close === -1) break;
+      at = close + 3;
+      continue;
+    }
+    if (!/[a-z/!?]/.test(lower[open + 1] ?? "")) {
+      text += "<";
+      at = open + 1;
+      continue;
+    }
+    const closes = lower[open + 1] === "/";
+    const nameAt = open + (closes ? 2 : 1);
+    const end = tagEnd(html, nameAt);
+    if (end === -1) break;
+    const name = tagName(lower, nameAt, end);
+    at = end + 1;
+    if (HIDDEN_TAGS.has(name)) {
+      if (closes || (name === "svg" && html[end - 1] === "/")) continue;
+      at = closingTag(lower, name, at);
+      if (at === -1) break;
+    } else if (CELL_TAGS.has(name)) text += " ";
+    else if (!INLINE_TAGS.has(name)) text += "\n";
+    if (name === "pre") preformatted = !closes;
+  }
+  return textLines(decodeHtmlEntities(text));
+}
+
+const textLines = (text: string) => text.split("\n").flatMap((line) => flatProductText(line) ?? []);
+
+/** Reads a public web page and compares its visible text with the last check's. */
+export async function checkWebpage(
+  http: Pick<SafeWebFetchOptions, "fetch" | "resolveHostname"> | undefined,
+  watch: { url?: string },
+  previous: RoutineWatchState | null,
+  now: Date,
+  routineId: string,
+): Promise<{ changed: boolean; state: RoutineWatchState }> {
+  const { body, contentType } = await fetchWatchedPage(http, watch.url!, routineId, {
+    name: "web page",
+    failureEvent: "routine.webpage_check_failed",
+    accept: "text/html,application/xhtml+xml,text/plain;q=0.8",
+    // Where a cut falls moves with the markup before it, which would read as a change.
+    truncate: false,
+  });
+  const type = contentType?.trim().toLowerCase() ?? "text/html";
+  if (!type.startsWith("text/") && !type.startsWith("application/xhtml+xml"))
+    throw new RoutineWatchError("The address is not a web page.");
+  const decoded = decodeWebText(body, contentType);
+  const lines = type.startsWith("text/plain") ? textLines(decoded) : pageTextLines(decoded);
+  if (!lines.length)
+    throw new RoutineWatchError(
+      "The web page has no text to compare. It may only load in a browser.",
+    );
+  const text = lines.join("\n");
+  const pageText = keptText(text);
+  const { changed, state } = compareReading(
+    previous,
+    { fingerprint: sha256(text), detail: null },
+    now,
+  );
+  const detail = changed && previous ? describeChange(previous, lines, pageText) : state.detail;
+  return { changed, state: { ...state, detail, pageText } };
+}
+
+/** What a page check last read, which a failed check carries over so the next can compare. */
+export function keptPageReading(
+  state: RoutineWatchState | null,
+): Pick<RoutineWatchState, "restock" | "pageText"> {
+  return {
+    ...(state?.restock ? { restock: state.restock } : {}),
+    ...(state?.pageText ? { pageText: state.pageText } : {}),
+  };
+}
+
+/** The whole lines at the start of a page's text that a check keeps. */
+function keptText(text: string): string {
+  if (text.length <= WATCH_PAGE_TEXT_MAX) return text;
+  return text.slice(0, Math.max(0, text.lastIndexOf("\n", WATCH_PAGE_TEXT_MAX)));
+}
+
+function describeChange(previous: RoutineWatchState, lines: string[], pageText: string): string {
+  const kept = previous.pageText ?? "";
+  const before = kept.split("\n");
+  // The fingerprint covers the whole text, so it matches only when all of it was kept.
+  const partial = sha256(kept) !== previous.fingerprint;
+  let after = lines;
+  if (partial) {
+    // Text past the last line both checks kept may be old text that moved up, not new.
+    const known = new Set(before);
+    after = pageText.split("\n");
+    after = after.slice(0, after.findLastIndex((line) => known.has(line)) + 1);
+  }
+  return webpageDetail(missingFrom(before, after), missingFrom(lines, before), partial);
+}
+
+/** The lines of `lines` that `other` lacks, counting repeats. */
+function missingFrom(other: string[], lines: string[]): string[] {
+  const left = new Map<string, number>();
+  for (const line of other) left.set(line, (left.get(line) ?? 0) + 1);
+  return lines.filter((line) => {
+    const count = left.get(line) ?? 0;
+    if (count) left.set(line, count - 1);
+    return line && !count;
+  });
+}

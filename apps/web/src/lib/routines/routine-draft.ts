@@ -197,10 +197,10 @@ export function watchFromDraft(
     if (!draft.command.trim()) return { error: t`Add a command to run` };
     return { watch: { ...base, command: draft.command.trim(), ...track } };
   }
-  if (draft.kind === "http") {
-    const parsed = RoutineWatchSchema.safeParse({ kind: "http", url: draft.url.trim() });
+  if (draft.kind === "http" || draft.kind === "webpage") {
+    const parsed = RoutineWatchSchema.safeParse({ kind: draft.kind, url: draft.url.trim() });
     if (!parsed.success) return { error: t`Enter an HTTPS URL` };
-    return { watch: { ...base, url: parsed.data.url, ...track } };
+    return { watch: { ...base, url: parsed.data.url, ...(draft.kind === "http" ? track : {}) } };
   }
   if (draft.kind === "restock") {
     const variant = draft.variant.trim();
