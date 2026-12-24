@@ -725,6 +725,37 @@ test("a saved server whose start page redirects opens the app, not the offline p
   }
 });
 
+test("a saved server that redirects to a page that never answers shows the offline page", async () => {
+  const stalled = createServer((request, response) => {
+    if (request.url !== "/") return; // the redirect target never answers
+    response.writeHead(302, { location: "/login" });
+    response.end();
+  });
+  await new Promise<void>((resolve) => stalled.listen(0, "127.0.0.1", resolve));
+  const address = stalled.address();
+  if (address === null || typeof address === "string")
+    throw new Error("stalled server has no port");
+  const stalledUrl = `http://127.0.0.1:${address.port}`;
+  await writeFile(
+    path.join(userData, "setup.json"),
+    `${JSON.stringify({ mode: "existing", serverUrl: stalledUrl }, null, 2)}\n`,
+    { encoding: "utf8", mode: 0o600 },
+  );
+  // The launch check waits out its 15s deadline before giving up on the server.
+  test.setTimeout(60_000);
+
+  try {
+    app = await launch();
+    const offline = await app.firstWindow();
+    await expect(
+      offline.getByRole("heading", { name: `Can’t reach ${new URL(stalledUrl).host}` }),
+    ).toBeVisible({ timeout: 30_000 });
+  } finally {
+    stalled.closeAllConnections();
+    await new Promise<void>((resolve) => stalled.close(() => resolve()));
+  }
+});
+
 test("the native application menu can reopen setup without exposing setup IPC to the server", async () => {
   app = await launch({ RAKAZO_WEB_URL: serverUrl });
   const appWindow = await shownWindow(app);

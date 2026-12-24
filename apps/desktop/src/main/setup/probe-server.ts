@@ -1,4 +1,5 @@
 import type { DesktopReachability } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging";
 import { desktop } from "../desktop-state.js";
 import { t, withDetail } from "../i18n.js";
 import { PROBE_TIMEOUT_MS, ServerUnavailable, serverProbeSession } from "../windows/app-window.js";
@@ -72,12 +73,13 @@ export async function probeDocument(
     const response = await serverProbeSession().fetch(url, {
       method: "GET",
       ...(Object.keys(requestHeaders).length > 0 ? { headers: requestHeaders } : {}),
-      redirect: "manual",
+      // Follow redirects like the window will, so a destination that never answers times out too.
+      redirect: "follow",
       cache: "no-store",
       credentials: "omit",
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
-    // Allow 3xx (e.g. / → /login); on offline reconnect, 401/403 lets the window try its own cookies.
+    // On offline reconnect, 401/403 lets the window try its own cookies.
     if (
       response.status >= 400 &&
       (!allowAuthChallenge || (response.status !== 401 && response.status !== 403))
@@ -89,9 +91,6 @@ export async function probeDocument(
     }
     return null;
   } catch (error) {
-    // Electron rejects a manual redirect with this error instead of returning the 3xx, but the
-    // server did answer, so it counts like the 3xx allowed above.
-    if (error instanceof Error && error.message === "Redirect was cancelled") return null;
     const detail = probeFailureMessage(error);
     return withDetail(new ServerUnavailable(detail), detail);
   }
@@ -105,6 +104,6 @@ export async function assertReachableAtLaunch(url: string, loaded: Promise<unkno
   const unreachable = await probeDocument(url, serverHeadersFor(url, desktop.currentSetup), true);
   if (unreachable === null) return;
   // The offline page replaces that load, which then rejects with nobody waiting on it.
-  loaded.catch(() => undefined);
+  void bestEffort("abandon launch page load", loaded);
   throw unreachable;
 }
