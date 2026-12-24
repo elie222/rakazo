@@ -457,9 +457,9 @@ describePostgres("computer stop (PostgreSQL)", () => {
     });
     const opened = screenUrl();
     await connecting.promise;
-    sandbox.saveError = new WorkspaceTooLargeError("bytes");
+    sandbox.saveError = new WorkspaceTooLargeError("files");
     expect(await stop()).toBe(500);
-    expect((await stored()).state).toBe("running");
+    expect(await stored()).toMatchObject({ state: "running", homeSaveLimit: { limit: "files" } });
     sandbox.boxes.delete(providerRef!);
     answer.resolve();
     expect(await opened).toBe(200);
