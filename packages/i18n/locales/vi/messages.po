@@ -3185,6 +3185,11 @@ msgstr "Trợ lý làm việc trên máy tính riêng khi bạn vắng mặt."
 msgid "Bots use the accounts of whoever messages them"
 msgstr "Trợ lý dùng tài khoản của người nhắn tin cho chúng"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager."
+msgstr "Các trợ lý sẽ không thể dùng thông tin đăng nhập từ vault này nữa. Hãy nhớ thu hồi token trong trình quản lý mật khẩu của bạn."
+
 #: apps/mobile/app/paywall.tsx
 msgid "Bots with their own computer"
 msgstr "Trợ lý có máy tính riêng"
@@ -3490,6 +3495,7 @@ msgstr "Không đọc được ảnh"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/mobile/components/messages/message-action-menu.tsx
+#: apps/mobile/components/models/media-model-settings.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/native/form-modal-sheet.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
@@ -3538,6 +3544,7 @@ msgstr "Không đọc được ảnh"
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
@@ -8555,6 +8562,11 @@ msgstr "Nhập địa chỉ bắt đầu bằng https://, chẳng hạn https://
 msgid "Enter each site as an HTTPS address a login can be saved for."
 msgstr "Nhập mỗi trang dưới dạng địa chỉ HTTPS có thể lưu thông tin đăng nhập."
 
+#: apps/mobile/components/models/media-model-settings.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
+msgid "Enter image model ID…"
+msgstr "Nhập ID mô hình ảnh…"
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Enter the code sent to {email}"
 msgstr "Nhập mã đã gửi tới {email}"
@@ -11363,6 +11375,12 @@ msgstr "ID mô hình"
 msgid "Model ID"
 msgstr "ID mô hình"
 
+#. placeholder {0}: image.connection.connectionLabel
+#: apps/mobile/components/models/media-model-settings.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
+msgid "Model ID for {0}"
+msgstr "ID mô hình cho {0}"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
@@ -13362,6 +13380,11 @@ msgstr "Mật khẩu không khớp"
 msgid "Past due"
 msgstr "Quá hạn"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault."
+msgstr "Dán một token chỉ đọc được giới hạn trong một vault. Các trợ lý có thể đăng nhập bằng bất kỳ thông tin đăng nhập nào trong vault đó."
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -13896,7 +13919,9 @@ msgstr "Giao thức"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -14285,6 +14310,7 @@ msgstr "Redirect URI"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 msgid "Refresh"
 msgstr "Làm mới"
@@ -14299,7 +14325,6 @@ msgid "Refresh credits"
 msgstr "Làm mới tín dụng"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
-#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
 msgstr "Làm mới các mục"
@@ -15366,6 +15391,7 @@ msgstr "Thứ Bảy"
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/models/cli-connection-section.tsx
+#: apps/mobile/components/models/media-model-settings.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
@@ -15388,6 +15414,7 @@ msgstr "Thứ Bảy"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
@@ -16075,6 +16102,11 @@ msgstr "Đã cập nhật máy chủ. Tải lại để dùng phiên bản mới
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Server URL"
 msgstr "URL máy chủ"
+
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Service account token"
+msgstr "Token tài khoản dịch vụ"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -17418,6 +17450,11 @@ msgstr "Đổi máy chủ sẽ xoá các tin nhắn chưa gửi."
 #: apps/web/src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "Đang chuyển…"
+
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Sync failed"
+msgstr "Đồng bộ thất bại"
 
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Synced sessions"
