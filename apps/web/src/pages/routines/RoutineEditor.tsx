@@ -523,8 +523,8 @@ export function RoutineEditor({
 
       {editing ? (
         <Fragment key={editing.id}>
-          <RoutineSkippedEvents routineId={editing.id} />
           <RoutineRunHistory routineId={editing.id} />
+          <RoutineSkippedEvents routineId={editing.id} />
         </Fragment>
       ) : null}
       {identityDialog}

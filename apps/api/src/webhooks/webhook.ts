@@ -166,7 +166,8 @@ export function mountWebhookHttpRoutes(
     // Routines without a description already started: a sender kept waiting for the others' check
     // could send the event again and start them twice.
     if (response.ok && described.length) {
-      void bestEffort("start described routines", startFitting());
+      const work = bestEffort("start described routines", startFitting());
+      deps.trackWork?.(work);
     }
     return response;
   });

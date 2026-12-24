@@ -52,6 +52,8 @@ export type WebhookDeps = {
   events: WebhookEvents;
   jobs: Pick<JobPublisher, "enqueue">;
   eventJudge?: RoutineEventJudge;
+  /** Has shutdown wait for work a handler leaves for after its answer. */
+  trackWork?: (work: Promise<unknown>) => void;
 };
 
 type WebhookTarget = {

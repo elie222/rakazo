@@ -869,7 +869,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
   const inbound = { prisma, secrets, events, jobs, eventJudge };
-  mountWebhookHttpRoutes(app, { ...inbound, appTriggers }, sessionActor);
+  mountWebhookHttpRoutes(app, { ...inbound, appTriggers, trackWork: inFlight.track }, sessionActor);
   if (env.inboundEmail) {
     mountEmailInboundRoute(app, {
       ...inbound,
