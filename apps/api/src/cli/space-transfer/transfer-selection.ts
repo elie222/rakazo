@@ -12,13 +12,13 @@ import {
 
 export type Row = Record<string, unknown>;
 
-export type TableInfo = {
+type TableInfo = {
   name: string;
   columns: Array<{ name: string; type: string; nullable: boolean }>;
   primaryKey: string[];
 };
 
-export type ForeignKey = {
+type ForeignKey = {
   name: string;
   table: string;
   columns: string[];
@@ -168,7 +168,7 @@ export async function resolveScope(client: PoolClient, spaceIds: string[]): Prom
  * The tables in the order rows are read: tables other rows point at by reference come last, once
  * every reference to them is known.
  */
-export function copiedTables(): Array<[string, CopiedTable]> {
+function copiedTables(): Array<[string, CopiedTable]> {
   const copied = Object.entries(TABLE_PLANS).filter(
     (entry): entry is [string, CopiedTable] => !isSkipped(entry[1]),
   );

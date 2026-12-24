@@ -1342,10 +1342,15 @@ msgstr "Phụ kiện"
 #: apps/mobile/components/inbox/inbox-header.tsx
 #: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Account"
 msgstr "Tài khoản"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "Thao tác tài khoản cho {name}"
 
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
@@ -2001,8 +2006,8 @@ msgstr "Cho phép mọi công cụ hiện tại và sau này"
 msgid "Allow clicks and typing."
 msgstr "Cho phép nhấp chuột và nhập phím."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "Cho phép trợ lý giao tiếp giữa các không gian"
 
@@ -2409,6 +2414,11 @@ msgstr "Token API"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API URL"
 msgstr "URL API"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "App event"
+msgstr "Sự kiện ứng dụng"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/app-icon.tsx
@@ -3979,6 +3989,10 @@ msgstr "Chọn một giá trị"
 msgid "Choose a voice for calls"
 msgstr "Chọn giọng cho cuộc gọi"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose account"
+msgstr "Chọn tài khoản"
+
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
 msgstr "Chọn một sự kiện"
@@ -4010,6 +4024,10 @@ msgstr "Chọn phương án dự phòng"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose bot exports"
 msgstr "Chọn bản xuất trợ lý"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose event"
+msgstr "Chọn sự kiện"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4341,6 +4359,11 @@ msgstr "Chế độ Code cho lần chạy này"
 msgid "Coffee"
 msgstr "Cà phê"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "Thu gọn"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -4596,7 +4619,9 @@ msgstr "Kết nối"
 
 #. placeholder {0}: data.calendarLabel
 #. placeholder {0}: list.data.calendarLabel
+#. placeholder {0}: provider.name
 #: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connect {0}"
 msgstr "Kết nối {0}"
@@ -4650,6 +4675,10 @@ msgstr "Kết nối một nhà cung cấp giọng nói trước."
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Connect a voice provider that transcribes, or turn off automatic language detection in Voice settings."
 msgstr "Kết nối một nhà cung cấp giọng nói có phiên âm, hoặc tắt tự động nhận diện ngôn ngữ trong Cài đặt giọng nói."
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Connect an account and choose an app event before saving."
+msgstr "Hãy kết nối tài khoản và chọn một sự kiện ứng dụng trước khi lưu."
 
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
@@ -5011,7 +5040,6 @@ msgstr "Sao chép {name}"
 msgid "Copy checkout link"
 msgstr "Sao chép liên kết thanh toán"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -7354,8 +7382,8 @@ msgstr "Tuỳ chỉnh avatar trợ lý"
 msgid "Daily"
 msgstr "Hằng ngày"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "Nhắc hằng ngày về việc chưa xong"
 
@@ -8177,6 +8205,10 @@ msgstr "Nhân bản"
 msgid "e.g. Work"
 msgstr "Ví dụ: Công việc"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each app event can only be added once."
+msgstr "Mỗi sự kiện ứng dụng chỉ có thể được thêm một lần."
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Each member gets their own chat and computer."
@@ -8185,6 +8217,10 @@ msgstr "Mỗi thành viên có hội thoại và máy tính riêng."
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Each name can be used once."
 msgstr "Mỗi tên chỉ dùng được một lần."
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "Mỗi chủ đề sự kiện Không gian chỉ có thể được thêm một lần."
 
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
@@ -8473,6 +8509,14 @@ msgstr "Nhập số tiền USD với tối đa hai chữ số thập phân."
 msgid "Enter a valid email"
 msgstr "Nhập email hợp lệ"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "Hãy nhập chủ đề sự kiện hợp lệ (chữ thường, số, dấu chấm, dấu gạch ngang hoặc dấu gạch dưới)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "Hãy nhập chủ đề sự kiện hợp lệ."
+
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
 msgstr "Nhập số nguyên từ 1 đến {MAX_MODEL_CONTEXT_WINDOW} cho giới hạn ngữ cảnh."
@@ -8561,6 +8605,7 @@ msgstr "Lỗi"
 msgid "Escape"
 msgstr "Thoát"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event"
 msgstr "Sự kiện"
@@ -8576,6 +8621,10 @@ msgstr "Tham số sự kiện phải là JSON"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event filters (JSON)"
 msgstr "Bộ lọc sự kiện (JSON)"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Event name"
+msgstr "Tên sự kiện"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -8697,10 +8746,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "Đã loại trừ"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "Mở rộng"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -10866,8 +10917,8 @@ msgstr "Quản lý máy chủ MCP"
 msgid "Manage model"
 msgstr "Quản lý mô hình"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "Quản lý trợ lý khác"
 
@@ -11449,6 +11500,7 @@ msgstr "Nhà cung cấp khác"
 msgid "Morning briefing"
 msgstr "Bản tin buổi sáng"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11480,6 +11532,7 @@ msgstr "Chuyển vào hộp thư đến"
 msgid "Move to inbox (e)"
 msgstr "Chuyển vào hộp thư đến (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11908,6 +11961,10 @@ msgstr "Không trả lời"
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "Không cần khoá API. Đã kèm mức dùng AI."
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "No app accounts connected yet."
+msgstr "Chưa có tài khoản ứng dụng nào được kết nối."
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -12464,6 +12521,12 @@ msgstr "Chưa có lịch"
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Notification settings"
 msgstr "Cài đặt thông báo"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "Âm thanh thông báo"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
@@ -13384,8 +13447,9 @@ msgstr "Đang chờ"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "Những người bạn chia sẻ sẽ thấy các danh sách của bạn trên trang này: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "Quyền"
 
@@ -14464,6 +14528,10 @@ msgstr "Gỡ quyền truy cập?"
 msgid "Remove an item before checking out."
 msgstr "Hãy gỡ bớt một mục trước khi thanh toán."
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Remove app event"
+msgstr "Xoá sự kiện ứng dụng"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Remove budget"
@@ -14547,6 +14615,11 @@ msgstr "Gỡ kỹ năng {name}"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "Gỡ kỹ năng"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "Xoá sự kiện Không gian"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16814,12 +16887,6 @@ msgstr "Sắp xếp theo {column}, giảm dần"
 msgid "Sorts new email and drafts the replies"
 msgstr "Phân loại email mới và soạn nháp trả lời"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "Âm thanh cho cảnh báo cần chú ý"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "Nguồn"
@@ -16846,6 +16913,16 @@ msgstr "Thao tác không gian cho {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "Đã tạo không gian"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "Sự kiện Không gian"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "Chủ đề sự kiện Không gian"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -17982,6 +18059,11 @@ msgstr "Mô hình này không đọc được ảnh. Hãy chọn mô hình hỗ 
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "Mô hình này tạm thời không khả dụng. Thử lại sau {time}."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "Cửa sổ ngữ cảnh của mô hình này quá nhỏ. Hãy chọn mô hình khác."
 
@@ -18378,6 +18460,10 @@ msgstr "Công cụ"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "Công cụ cho trợ lý của bạn."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "Chủ đề"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
@@ -19037,7 +19123,9 @@ msgid "Use main model"
 msgstr "Dùng mô hình chính"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "Dùng máy tính của tôi"
 

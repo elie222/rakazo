@@ -25,7 +25,7 @@ import { signupSurveyAnalyticsBackfillCommand } from "./signup-survey-analytics-
 import { spacePauseCommand, spaceResumeCommand, spaceStatusCommand } from "./space-pause.js";
 import { webhooksCheckCommand, webhooksUnpublishCommand } from "./webhooks-commands.js";
 
-export const ADMIN_COMMANDS: readonly AdminCommand[] = [
+const ADMIN_COMMANDS: readonly AdminCommand[] = [
   accessGrantCommand,
   accountDeleteCommand,
   accountPasswordResetCommand,
@@ -57,7 +57,7 @@ export const ADMIN_USAGE = `Usage: admin.js <command> [--json]\n${ADMIN_COMMANDS
   (command) => `  ${[...command.path, command.usage].filter(Boolean).join(" ")}`,
 ).join("\n")}\n`;
 
-export type AdminInvocation = {
+type AdminInvocation = {
   json: boolean;
   run: (context: AdminContext) => Promise<AdminResult>;
 };

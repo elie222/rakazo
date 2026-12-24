@@ -10,7 +10,7 @@ import {
   PRODUCT_JUDGE_CALIBRATION,
   PRODUCT_JUDGE_VERSION,
 } from "./cases.js";
-import { regradeTrial } from "./grading.js";
+import { isUnknownModelNotice, regradeTrial } from "./grading.js";
 import { HISTORY_JUDGE_VERSION } from "./history-fixtures.js";
 import type { EvalJudge } from "./judge.js";
 import {
@@ -646,6 +646,15 @@ describe("eval run controls and reporting", () => {
     ).not.toThrow();
     expect(() => validateControls({ trials: 3, timeoutMs: 0, maxToolCalls: 30 })).toThrow();
   });
+  it("takes only the runtime's own notice as a provider failure, not a reply about one", () => {
+    expect(isUnknownModelNotice("Unknown model openrouter/example/model-1")).toBe(true);
+    for (const reply of [
+      'Slack says "authentication failed" because its sign-in expired. Reconnect it.',
+      "An invalid API key error means the key was revoked.",
+      "Unknown model openrouter/example means that model was removed. Pick another one.",
+    ])
+      expect(isUnknownModelNotice(reply)).toBe(false);
+  });
   it("reports fixture startup failures without passing or exposing supplied secrets", async () => {
     const result = await runTrial(EVAL_CASES[0]!, 1, {
       connection: { provider: "fixture", modelId: "fixture", apiKey: "synthetic-key-123" },
@@ -713,6 +722,24 @@ describe("eval run controls and reporting", () => {
         reconciliation: { allCallsAccounted: true, costMatches: true },
       },
     });
+  });
+  it("gives cleanup its own time when a trial has used up its budget", async () => {
+    const result = await runTrial(EVAL_CASES[0]!, 1, {
+      connection: { provider: "fixture", modelId: "fixture" },
+      timeoutMs: 1,
+      maxToolCalls: 5,
+      createApp: async () =>
+        ({
+          app: { request: async () => new Response("synthetic unavailable", { status: 503 }) },
+          prisma: { usageRecord: { findMany: async () => [] } },
+          jobs: {},
+          runtime: {},
+          awaitIdle: () => new Promise<void>((resolve) => setTimeout(resolve, 50)),
+          stop: async () => {},
+        }) as unknown as EvalApp,
+    });
+    expect(result.cleanupFailed).toBe(false);
+    expect(result.reason).not.toContain("remaining trials must not start");
   });
   it.each([
     'api_key="synthetic-credential"',

@@ -8,7 +8,7 @@ import {
 import { toAgentTools } from "../runtime/pi/tools/pi-runtime-tools.js";
 import { describeToolActivity } from "../runtime/pi/tools/tool-activity.js";
 import { hostFor } from "../runtime/pi/tools/tool-host.fixture.js";
-import { FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
+import { agentConnectionTools, FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
 import { CORE_BUILTIN_TOOL_NAMES, findTools, partitionTools } from "./builtin-tool-bridge.js";
 
 const find = async (
@@ -55,7 +55,6 @@ describe("built-in tool bridge", () => {
       "attach_file",
       "connect_app",
       "find_tool",
-      "handoff_to_bot",
       "list_files",
       "message_bot",
       "message_user",
@@ -65,26 +64,22 @@ describe("built-in tool bridge", () => {
       "request_secret",
       "request_takeover",
       "run_subagent",
-      "schedule_create",
       "schedule_list",
       "search_history",
       "shell",
       "skill_read",
-      "stop_subagent",
       "task_catalog",
-      "update_bot",
-      "update_preferences",
       "use_tool",
       "web_fetch",
       "web_search",
       "write_file",
     ]);
-    // Measure what Pi sends after flattening validation branches such as schedule_create's.
+    // Measure what Pi sends for the listed tools on an owner chat run.
     const definitions = toAgentTools(
       ownerChat,
       hostFor(async () => ({ ok: true })),
     ).map(({ name, description, parameters }) => ({ name, description, parameters }));
-    expect(Buffer.byteLength(JSON.stringify(definitions))).toBeLessThanOrEqual(28_000);
+    expect(Buffer.byteLength(JSON.stringify(definitions))).toBeLessThanOrEqual(20_000);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "diagnose",
@@ -93,8 +88,32 @@ describe("built-in tool bridge", () => {
         "create_space",
         "generate_secret",
         "scratchpad_add",
+        "schedule_create",
+        "update_bot",
+        "update_preferences",
+        "stop_subagent",
+        "message_group",
       ]),
     );
+  });
+
+  it("defers cross-owner agent connection tools and pins update_bot only on creation intros", () => {
+    const withAgentConnections = partitionTools([...ownerChat, ...agentConnectionTools]);
+    for (const name of ["connect_agent", "respond_agent_connection", "message_agent"]) {
+      expect(withAgentConnections.listed.some((tool) => tool.name === name)).toBe(false);
+      expect(withAgentConnections.deferred.some((tool) => tool.name === name)).toBe(true);
+    }
+    const created = partitionTools(
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "created",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+      }),
+    );
+    expect(created.listed.map((tool) => tool.name).sort()).toEqual(["ask_user", "update_bot"]);
+    expect(created.deferred).toEqual([]);
   });
 
   it("keeps messaging discoverable when the only teammate gets the answer automatically", async () => {
@@ -132,7 +151,7 @@ describe("built-in tool bridge", () => {
         messagingChannelRun: false,
       }),
     );
-    expect(listed.map((tool) => tool.name)).toContain("handoff_to_bot");
+    expect(listed.map((tool) => tool.name)).toContain("message_group");
   });
 
   it("names only real built-ins as core", () => {

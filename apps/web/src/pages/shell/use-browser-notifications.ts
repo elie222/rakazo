@@ -1,6 +1,7 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
 import { chatSnoozed, followStream, retry, signalSpaceAvailabilityChange } from "@rakazo/core";
+import { notificationResumeState } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -14,6 +15,7 @@ import {
 import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { macAppsSignalled } from "../../lib/platform/desktop-mac-apps";
+import { queryClient } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import {
   isReadChangeKind,
@@ -186,7 +188,7 @@ export function useBrowserNotifications(
           alert.botId === activeBotId.current &&
           alert.threadId === openThreadId;
       const desktop = Boolean(desktopBridge());
-      const playSound = desktop && soundEnabled.current && asksOwner;
+      const playSound = desktop && soundEnabled.current;
       const hidden = document.visibilityState !== "visible" || !document.hasFocus();
       // Takeovers and queued-run reminders have no thread-stream notification.
       const serverOnly = alert.kind === "takeover" || (alert.kind === "help" && !asksOwner);
@@ -215,7 +217,7 @@ export function useBrowserNotifications(
       if (threadHandles) return;
       // Reuse the thread stream's tag where both paths show this alert.
       const tag =
-        isOpen && playSound && alert.kind === "failure"
+        isOpen && playSound && (alert.kind === "failure" || alert.kind === "completion")
           ? alert.threadId
           : `${alert.threadId}:${isOpen && playSound && alert.kind === "help" ? "ask" : alert.kind}`;
       try {
@@ -235,18 +237,30 @@ export function useBrowserNotifications(
     };
     showAlertRef.current = show;
     const desktop = desktopBridge();
+    let cursor = "";
+    let attempt = 0;
     const stop = followStream(
-      (signal) =>
-        rpc.notifications.subscribe(
-          desktop?.push &&
+      (signal) => {
+        const resume = notificationResumeState(queryClient, cursor, attempt++);
+        return rpc.notifications.subscribe(
+          {
+            cursor: resume.cursor,
+            resume: {
+              attempt: resume.attempt,
+              ...(resume.reason ? { reason: resume.reason } : {}),
+            },
+            ...(desktop?.push &&
             !desktop.pointAsk &&
             typeof Notification !== "undefined" &&
             Notification.permission === "granted"
-            ? { desktopAlerts: true }
-            : undefined,
+              ? { desktopAlerts: true }
+              : {}),
+          },
           { signal },
-        ),
+        );
+      },
       (frame) => {
+        if (frame.cursor) cursor = frame.cursor;
         if (frame.type === "roster") {
           rosterRef.current?.changed(frame.own === true);
           if (!frame.chatOnly) void refreshSpaceMembers();

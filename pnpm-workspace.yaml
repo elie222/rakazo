@@ -28,6 +28,10 @@ supportedArchitectures:
     - arm64
 
 overrides:
+  parse5@>=7 <8.1.1: 8.1.1
+  # Consumers still on domutils 3 (css-select 5, cheerio-select 2) expect the domhandler guards patched below.
+  domutils@<4.1.0: 4.1.2
+  es-toolkit@>=1 <1.53.1: 1.54.0
   set-cookie-parser@>=2 <2.7.3: 2.7.3
   set-cookie-parser@>=3 <3.2.3: 3.2.3
   mysql2@>=3 <3.26.7: 3.26.7
@@ -94,6 +98,7 @@ patchedDependencies:
   "@daytona/sdk@0.231.0": patches/@daytona__sdk@0.231.0.patch
   "@expo/ui@58.1.1": patches/@expo__ui@58.1.1.patch
   dockerode@5.0.1: patches/dockerode@5.0.1.patch
+  domutils@4.1.2: patches/domutils@4.1.2.patch
   expo-audio@58.0.12: patches/expo-audio@58.0.12.patch
   expo-sharing@58.0.24: patches/expo-sharing@58.0.24.patch
   expo-speech@58.0.4: patches/expo-speech@58.0.4.patch

@@ -219,11 +219,17 @@ export async function findEffectiveMemoryProvider(
 ): Promise<EffectiveMemoryProvider | null> {
   const own = await prisma.spaceMemoryConfig.findUnique({
     where: { spaceId },
-    include: { secret: true },
   });
   if (own) {
+    const inlineSecret = (own as { secret?: { id: string; ciphertext: string } }).secret;
+    const secret =
+      inlineSecret ??
+      (await prisma.secret.findUniqueOrThrow({
+        where: { id: own.secretId },
+        select: { id: true, ciphertext: true },
+      }));
     return {
-      ...spaceMemoryConnection(own, secrets),
+      ...spaceMemoryConnection({ ...own, secret }, secrets),
       // Memory connection saves create a new secret ID when credentials change.
       connectionVersion: JSON.stringify([own.id, own.secretId, own.provider]),
     };

@@ -143,6 +143,13 @@ export const SUMMARIZE_TIMEOUT_BASE_CHARS = 8_000;
 export const MAX_SUMMARIZE_PROMPT_CHARS =
   MAX_TRANSCRIPT_CHARS + MAX_COMPACTED_SUMMARY_CHARS + 8_000;
 
+/**
+ * A reply this short to a prompt this long is an acknowledgment or refusal, not a summary. Judged
+ * by length because the wording varies by model and language; short chats may summarize briefly.
+ */
+const MIN_SUMMARY_CHARS = 100;
+const MIN_SUMMARY_APPLIES_ABOVE_PROMPT_CHARS = 4_000;
+
 export function summarizeTimeoutMs(promptChars: number): number {
   const chars = Math.max(0, promptChars);
   if (chars <= SUMMARIZE_TIMEOUT_BASE_CHARS) return SUMMARIZE_TIMEOUT_MIN_MS;
@@ -499,6 +506,20 @@ export async function compactHistory(
   }
   if (!summary) {
     throw new Error(`history.compact summarizer returned no summary for thread ${threadId}`);
+  }
+  if (
+    prompt.length > MIN_SUMMARY_APPLIES_ABOVE_PROMPT_CHARS &&
+    summary.length < MIN_SUMMARY_CHARS
+  ) {
+    getLogger().warn("history.compact summary rejected", {
+      "thread.id": threadId,
+      "history.compact.reason": "summary_too_short",
+      "history.compact.summary_chars": summary.length,
+      "history.compact.prompt_chars": prompt.length,
+    });
+    throw new Error(
+      `history.compact summarizer returned an implausibly short summary for thread ${threadId}`,
+    );
   }
   if (summary.length > MAX_COMPACTED_SUMMARY_CHARS) {
     const [deferred] = await deps.prisma.$queryRaw<

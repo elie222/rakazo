@@ -53,6 +53,7 @@ export {
   queryTimingSnapshot,
   withQueryTiming,
 } from "./database/query-timing.js";
+export * from "./database/read-cache.js";
 export * from "./database/row-id.js";
 export * from "./database/row-security.js";
 export * from "./database/scope.js";
@@ -117,6 +118,7 @@ export {
 export * from "./threads/events.js";
 export * from "./threads/message-blocks.js";
 export * from "./threads/messages.js";
+export * from "./threads/queue-chat.js";
 export * from "./threads/thread-ask.js";
 export * from "./threads/thread-ask-batch.js";
 export { botRunStatuses, primaryActiveRun } from "./threads/thread-listing.js";

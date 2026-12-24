@@ -9,7 +9,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
-import { updateMessageReads } from "./thread-reads.js";
+import { advanceSenderRead, updateMessageReads } from "./thread-reads.js";
 
 /** Find a newer message that supersedes a failed reply. Saved peer updates carry no work. */
 export function findNewerReplyInput(
@@ -124,6 +124,7 @@ export async function loadRunHistoryMessages(
      * Skip selecting and decrypting `toolHistory` (and its run-owner lookup) when the caller
      * already knows this run will not replay earlier tool calls. Defaults to `true`.
      */
+    afterSeq?: number;
     throughSeq?: number;
     includeToolHistory?: boolean;
   },
@@ -148,8 +149,17 @@ export async function loadRunHistoryMessages(
       ).map(({ id }) => id)
     : undefined;
   const recentLimit = limit > 0 ? limit + (routine?.ownerMessages ?? 0) : 0;
+  const seqRange =
+    options?.afterSeq !== undefined || options?.throughSeq !== undefined
+      ? {
+          seq: {
+            ...(options.afterSeq === undefined ? {} : { gt: options.afterSeq }),
+            ...(options.throughSeq === undefined ? {} : { lte: options.throughSeq }),
+          },
+        }
+      : {};
   const recentWhere = {
-    ...(options?.throughSeq === undefined ? {} : { seq: { lte: options.throughSeq } }),
+    ...seqRange,
     threadId: run.threadId,
     ...(readableIds ? { id: { in: readableIds } } : {}),
     ...(groupTurn
@@ -402,11 +412,17 @@ export async function createThreadMessageInTransaction(
   // For a new user turn only. The same transaction inserts the run referencing this message.
   options?: { reserveSourceRun: boolean },
 ) {
-  const thread = await tx.thread.update({
-    where: { id: input.threadId },
-    data: { nextMessageSeq: { increment: 1 } },
-    select: { nextMessageSeq: true, spaceId: true },
-  });
+  const sender =
+    options?.reserveSourceRun && input.role === "user" && input.authorUserId
+      ? await advanceSenderRead(tx, input.threadId, input.authorUserId)
+      : undefined;
+  const thread =
+    sender ??
+    (await tx.thread.update({
+      where: { id: input.threadId },
+      data: { nextMessageSeq: { increment: 1 } },
+      select: { nextMessageSeq: true, spaceId: true },
+    }));
   await assertRunCanWriteHistory(tx, input.runId, {
     allowCancelled: input.allowCancelledRun,
     lease: input.lease,
@@ -417,8 +433,10 @@ export async function createThreadMessageInTransaction(
     spaceId: thread.spaceId,
     seq: thread.nextMessageSeq - 1,
     authorUserId: input.authorUserId,
-    markUnread: input.markUnread ?? (input.role === "bot" || input.authorUserId !== undefined),
-    markAuthorRead: input.role === "user" && input.authorUserId !== undefined,
+    markUnread:
+      (sender?.others ?? true) &&
+      (input.markUnread ?? (input.role === "bot" || input.authorUserId !== undefined)),
+    markAuthorRead: !sender && input.role === "user" && input.authorUserId !== undefined,
   });
   // Kept calls never stay in the blocks clients read; they go in their own encrypted column.
   const split = splitToolHistory(input.blocks);

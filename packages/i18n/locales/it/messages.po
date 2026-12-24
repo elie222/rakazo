@@ -1336,10 +1336,15 @@ msgstr "Accessorio"
 #: apps/mobile/components/inbox/inbox-header.tsx
 #: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Account"
 msgstr "Account"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "Azioni dell'account per {name}"
 
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
@@ -1995,8 +2000,8 @@ msgstr "Consenti tutti gli strumenti attuali e futuri"
 msgid "Allow clicks and typing."
 msgstr "Consenti clic e digitazione."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "Consenti la comunicazione tra bot di spazi diversi"
 
@@ -2403,6 +2408,11 @@ msgstr "Token API"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API URL"
 msgstr "URL API"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "App event"
+msgstr "Evento app"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/app-icon.tsx
@@ -3973,6 +3983,10 @@ msgstr "Scegli un valore"
 msgid "Choose a voice for calls"
 msgstr "Scegli una voce per le chiamate"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose account"
+msgstr "Scegli account"
+
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
 msgstr "Scegli un evento"
@@ -4004,6 +4018,10 @@ msgstr "Scegli backup"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose bot exports"
 msgstr "Scegli esportazioni bot"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose event"
+msgstr "Scegli evento"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4335,6 +4353,11 @@ msgstr "Code Mode per questa esecuzione"
 msgid "Coffee"
 msgstr "Caffè"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "Comprimi"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -4590,7 +4613,9 @@ msgstr "Connetti"
 
 #. placeholder {0}: data.calendarLabel
 #. placeholder {0}: list.data.calendarLabel
+#. placeholder {0}: provider.name
 #: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connect {0}"
 msgstr "Connetti {0}"
@@ -4644,6 +4669,10 @@ msgstr "Connetti prima un provider vocale."
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Connect a voice provider that transcribes, or turn off automatic language detection in Voice settings."
 msgstr "Connetti un provider vocale con trascrizione oppure disattiva il rilevamento automatico della lingua nelle impostazioni Voce."
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Connect an account and choose an app event before saving."
+msgstr "Collega un account e scegli un evento app prima di salvare."
 
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
@@ -5005,7 +5034,6 @@ msgstr "Copia {name}"
 msgid "Copy checkout link"
 msgstr "Copia link di pagamento"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -7348,8 +7376,8 @@ msgstr "Personalizza avatar del bot"
 msgid "Daily"
 msgstr "Ogni giorno"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "Controlli giornalieri sul lavoro non completato"
 
@@ -8171,6 +8199,10 @@ msgstr "Duplica"
 msgid "e.g. Work"
 msgstr "es. Lavoro"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each app event can only be added once."
+msgstr "Ogni evento app può essere aggiunto una sola volta."
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Each member gets their own chat and computer."
@@ -8179,6 +8211,10 @@ msgstr "Ogni membro ha la propria chat e il proprio computer."
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Each name can be used once."
 msgstr "Ogni nome può essere usato una sola volta."
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "Ogni argomento di evento dello Spazio può essere aggiunto una sola volta."
 
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
@@ -8467,6 +8503,14 @@ msgstr "Inserisci un importo in USD con al massimo due decimali."
 msgid "Enter a valid email"
 msgstr "Inserisci un'email valida"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "Inserisci un argomento di evento valido (lettere minuscole, numeri, punti, trattini o trattini bassi)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "Inserisci un argomento di evento valido."
+
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
 msgstr "Inserisci un numero intero da 1 a {MAX_MODEL_CONTEXT_WINDOW} per il limite di contesto."
@@ -8555,6 +8599,7 @@ msgstr "Errore"
 msgid "Escape"
 msgstr "Esc"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event"
 msgstr "Evento"
@@ -8570,6 +8615,10 @@ msgstr "Gli argomenti dell'evento devono essere in formato JSON"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event filters (JSON)"
 msgstr "Filtri evento (JSON)"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Event name"
+msgstr "Nome evento"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -8691,10 +8740,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "Escluso"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "Espandi"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -10860,8 +10911,8 @@ msgstr "Gestisci server MCP"
 msgid "Manage model"
 msgstr "Gestisci modello"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "Gestisci altri bot"
 
@@ -11443,6 +11494,7 @@ msgstr "Altri provider"
 msgid "Morning briefing"
 msgstr "Briefing mattutino"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11474,6 +11526,7 @@ msgstr "Sposta in Posta in arrivo"
 msgid "Move to inbox (e)"
 msgstr "Sposta in Posta in arrivo (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11902,6 +11955,10 @@ msgstr "Nessuna risposta"
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "Nessuna chiave API necessaria. Utilizzo IA incluso."
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "No app accounts connected yet."
+msgstr "Nessun account app collegato per ora."
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -12458,6 +12515,12 @@ msgstr "Nessuna attività pianificata"
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Notification settings"
 msgstr "Impostazioni notifiche"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "Suoni di notifica"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
@@ -13378,8 +13441,9 @@ msgstr "In attesa"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "Le persone con cui condividi vedono i tuoi elenchi in questa pagina: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "Autorizzazioni"
 
@@ -14458,6 +14522,10 @@ msgstr "Rimuovere l'accesso?"
 msgid "Remove an item before checking out."
 msgstr "Rimuovi un articolo prima di procedere al pagamento."
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Remove app event"
+msgstr "Rimuovi evento app"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Remove budget"
@@ -14541,6 +14609,11 @@ msgstr "Rimuovi competenza {name}"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "Rimuovi competenze"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "Rimuovi evento dello Spazio"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16808,12 +16881,6 @@ msgstr "Ordinato per {column}, decrescente"
 msgid "Sorts new email and drafts the replies"
 msgstr "Ordina le nuove email e prepara le bozze di risposta"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "Suono per gli avvisi che richiedono attenzione"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "Origine"
@@ -16840,6 +16907,16 @@ msgstr "Azioni dello spazio per {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "Spazio creato"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "Evento dello Spazio"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "Argomento dell'evento dello Spazio"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -17976,6 +18053,11 @@ msgstr "Questo modello non può leggere immagini. Scegli un modello che supporta
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "Questo modello è temporaneamente non disponibile. Riprova dopo {time}."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "La finestra di contesto di questo modello è troppo piccola. Scegli un altro modello."
 
@@ -18372,6 +18454,10 @@ msgstr "Strumenti"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "Strumenti per il tuo bot."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "Argomento"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
@@ -19031,7 +19117,9 @@ msgid "Use main model"
 msgstr "Usa il modello principale"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "Usa il mio computer"
 

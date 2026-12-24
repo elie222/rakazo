@@ -46,7 +46,7 @@ export async function verifyLinuxUpdate(
   return verify(null, message, key, Buffer.from(encoded, "base64"));
 }
 
-export type SignatureFetch = (url: string, signal: AbortSignal) => Promise<Response>;
+type SignatureFetch = (url: string, signal: AbortSignal) => Promise<Response>;
 
 /** The release could not be reached; the download is kept so a later check can verify it. */
 export class SignatureUnreachableError extends Error {

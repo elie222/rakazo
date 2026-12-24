@@ -19,6 +19,7 @@ import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
+import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
 import { turnMediaLoader } from "../../storage/thread-artifacts.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
@@ -32,7 +33,7 @@ import {
   botEmailInstruction,
   currentTurnDataPrompt,
   runIdentityInstruction,
-  userTurnInstructions,
+  splitUserTurnInstructions,
 } from "../assembly/run-instructions.prompt.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
@@ -268,6 +269,7 @@ function modelTurnRequest(
     threadId: thread.id,
     runId,
     userTriggered: run.trigger === "user",
+    checklist: offersChecklist(run.trigger, tools),
     ...(run.trigger === "user" &&
     !turnCheckpoint &&
     !currentTurnImages?.length &&
@@ -487,6 +489,8 @@ function modelTurnRequest(
       return audited;
     },
     claimSteering: async (seenIds) => {
+      // A handed-off turn suppresses its reply. Leave new messages for a continuation.
+      if (state.handedOff) return [];
       const messages = await claimRunSteering(
         deps,
         {
@@ -549,7 +553,7 @@ async function saveInterruptedWorkspace(ctx: RunContext) {
 }
 
 // Keep only fingerprints of the inputs to the changing parts of the system prompt.
-function turnInstructions(parts: Parameters<typeof userTurnInstructions>[0]) {
+function turnInstructions(parts: Parameters<typeof splitUserTurnInstructions>[0]) {
   const sections = {
     identity: parts.botInstructions,
     group: parts.groupContext,
@@ -565,8 +569,12 @@ function turnInstructions(parts: Parameters<typeof userTurnInstructions>[0]) {
     messaging: [parts.messagingContext, parts.replyGuidance],
     history: [parts.hasHistoricalContext, parts.historyRetrievalEnabled, parts.historyMyChats],
   };
+  const { shared, scoped } = splitUserTurnInstructions(parts);
+  const sharedText = shared.filter(Boolean).join("\n\n");
+  const scopedText = scoped.filter(Boolean).join("\n\n");
   return {
-    instructions: userTurnInstructions(parts).filter(Boolean).join("\n\n"),
+    instructions: [sharedText, scopedText].filter(Boolean).join("\n\n"),
+    ...(sharedText && scopedText ? { staticInstructionsLength: sharedText.length } : {}),
     instructionDigests: Object.fromEntries(
       Object.entries(sections).map(([name, value]) => [
         name,

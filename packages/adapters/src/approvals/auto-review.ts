@@ -536,6 +536,7 @@ export async function runAutoReviewJudge(
             contextWindow: input.contextWindow,
             maxTokens: input.maxTokens,
             reasoning: input.reasoning,
+            thinkingLevels: input.thinkingLevels,
             thinkingLevel: input.checker.thinkingLevel ?? null,
             oauth: input.oauth,
             callObserver: input.callObserver,
@@ -627,6 +628,7 @@ export type LlmAutoReviewOptions = {
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;
+  thinkingLevels?: AgentRunModel["thinkingLevels"];
   oauth?: AgentRunModel["oauth"];
   callObserver?: AgentRunModel["callObserver"];
   billing?: AgentRunModel["billing"];

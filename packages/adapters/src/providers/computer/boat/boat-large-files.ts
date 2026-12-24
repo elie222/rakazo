@@ -80,11 +80,16 @@ export function bundleCommand(
   archive: string,
   workspace: string,
   position: Position,
-  options: { memory: boolean; sentParts: boolean; maxBytes?: number },
+  options: { memory: boolean; sentParts: boolean; maxBytes?: number; listed?: string },
 ) {
-  const { memory, sentParts, maxBytes = memory ? MEMORY_BUNDLE_BYTES : BUNDLE_BYTES } = options;
+  const {
+    memory,
+    sentParts,
+    maxBytes = memory ? MEMORY_BUNDLE_BYTES : BUNDLE_BYTES,
+    listed = archive,
+  } = options;
   const args = [
-    shellQuote(largeListPath(archive)),
+    shellQuote(largeListPath(listed)),
     sentParts ? shellQuote(knownPartsPath(archive)) : "''",
     shellQuote(bundlePath(archive, memory)),
     position.index,
@@ -93,7 +98,7 @@ export function bundleCommand(
     maxBytes,
     memory ? 0 : MIN_DISK_BUNDLE_BYTES,
     MAX_PART_BYTES,
-    shellQuote(`${archive}.pin`),
+    shellQuote(`${listed}.pin`),
   ];
   return `cd ${shellQuote(workspace)} || exit 2\npython3 -I -c ${shellQuote(bundle)} ${args.join(" ")}`;
 }
@@ -224,12 +229,15 @@ export function openBundles<At>(
   command: (at: At, memory: boolean) => string,
   run: (command: string, background?: boolean) => Promise<BoatCommandResult>,
   download: (bundle: string) => Promise<AsyncIterable<Uint8Array>>,
+  initialMemory = false,
 ) {
-  let memory = false;
+  let memory = initialMemory;
   return async (at: At) => {
-    const prepare = () => run(command(at, memory));
+    const prepare = () => run(command(at, memory), !memory);
     let result = await prepare();
-    if (result.exitCode === USE_MEMORY && !result.timedOut && !memory) {
+    const diskFull = !result.timedOut && /No space left on device/i.test(result.stderr);
+    if ((result.exitCode === USE_MEMORY || diskFull) && !result.timedOut && !memory) {
+      if (diskFull) await run(`rm -f -- ${shellQuote(bundlePath(archive, false))}`, false);
       memory = true;
       result = await prepare();
     }

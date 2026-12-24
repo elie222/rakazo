@@ -6,6 +6,75 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-24
+
+### Security
+
+- Passkeys now require a fingerprint, face or PIN check on the device or security key when registering and signing in.
+- Server admins must sign in first and link a sign-in provider in Account settings instead of having a matching email address link one automatically.
+- Password reset links and emailed sign-in codes are withheld from the first server-admin account created by the setup link until its owner confirms the address while signed in.
+- **Self-host:** Directory provisioning (SCIM) requests no longer clear rate-limit counters for sign-in, emailed codes and password resets.
+- **Self-host:** Security and activity logs now tell Google, Apple and SSO sign-ins apart, record who started a server update, record server messaging, shared MCP server and MCP client changes, and show both the member and old-to-new role on organization role changes.
+- Unusable bot and GitHub webhook credentials are rejected before reading the request body or loading a bot.
+
+### Added
+
+- Bots can publish Space events (`emit_event`) and routines can subscribe to event topics with optional filters, so one event can trigger any listening routines in the same Space.
+- Bot Settings now has a **Permissions** section with a per-bot **Use my computer** switch, and bots can run scheduled computer routines alongside webhook and event routines with full access to chat history, memory, skills and connectors.
+- Bots can ask multiple-choice questions where you select several options, add a custom answer, or both.
+- Mute a bot per member in shared Spaces, so silencing a bot no longer mutes it for teammates.
+- Bots can use Gemini Helium (`gemini-helium`) with Google and compatible providers.
+- Choose GPT Live 1.1 or 1.2 for live voice calls with an OpenAI key, including on mobile, with each model showing only its own voices.
+- Spaces can connect Caura as an optional memory provider, and optionally index new Rakazo notes in Caura or Honcho.
+- Connect a Telegram Business account with opt-in Telegram Business mode so a linked bot can answer private chats on it.
+- Bots on E2B computers can use the page tools (`browser_navigate`, `browser_snapshot`, `browser_act`) on the live browser.
+- Bots can patch existing skills and create, edit or remove supporting files inside a skill.
+- **Apple Watch:** Start speaking while a live call connects so your opening words reach the bot once ready, and turn the Digital Crown during a call to adjust volume.
+
+### Changed
+
+- Notification sounds are enabled by default for all message notifications, while keeping per-bot mute and OS or in-app settings to silence them.
+- Bot email recipient approvals are enabled by default for bot mailboxes so verified owners can approve new recipients from chat or bot settings.
+- Native Mac and mobile device app tools (Messages, Mail, Calendar, Reminders, Notes, Contacts, Location) now use the standard approval modes and per-tool rules in Settings → Approvals instead of per-action OS dialogs.
+- iMessage providers (Sendblue, Linq and Photon) now share consistent group chat, typing receipt and attachment support.
+- Hanging up a voice call ends it without starting another bot turn.
+- Chat turns start faster by deferring MCP and Composio account discovery until needed, reusing tool definitions and reducing database round trips before the first model request.
+- Bots keep a checklist on long tasks to continue unfinished work within the same run, and can decide when a delegated bot reports directly to you without repeating the answer.
+- OpenAI-compatible connections read each model's reported limits, image support and reasoning levels when saved.
+- With incremental backups on, Boat computers skip unchanged small files and stay on `/tmp` until free disk space drops below 16 MiB, falling back to shared memory without `/tmp` writes when full.
+- Verified prompt prefixes stay available for longer after idle gaps on providers that report cache reuse.
+- **Mobile:** Standard subscriptions prefer App Store and Google Play billing when available, while monthly AI credit plans use Stripe and show the monthly credit amount on the paywall.
+- **Self-host:** Self-hosted updates check Docker disk space before downloading images, verify installed Node native addons before rollout without restarting healthy services on failure, and keep automatic rollback active for two minutes if replacement containers restart.
+- **Self-host:** Source checkout backups include remote computer homes, retained versions, artifacts and page images when object storage is configured, and restore without overwriting existing objects.
+
+### Fixed
+
+- A bot computer keeps its unsaved files when its previous start was killed, and on a Mac without Docker, keeps its unsaved files after a restart, saves and stops running computers when the desktop app quits, and reports when a VM could not be removed.
+- Pressing **Run now** while a routine is already working returns to that run instead of starting a duplicate.
+- Scheduled runs stopped by the loop guard are marked as failed instead of complete, and bots continue independent work after a read error.
+- History compaction retries instead of overwriting the summary when the model replies with an implausibly short answer.
+- Bots can keep using a saved website login in later turns of a chat instead of failing with "Login is unavailable".
+- A bot's live screen no longer gets stuck on "Connecting to the screen" on computers where the D-Bus session bus held the screen lock.
+- Bots in a group chat can hand off the next stage after an untagged message, and you now get a notification when a teammate's update leads a bot to message you.
+- In shared Spaces, each turn sent to a memory provider keeps the speaker's name even when only one person spoke in that turn.
+- Recurring CalDAV meetings match moved or cancelled occurrences saved in another time zone, find occurrences shifted beyond the normal scan window, and keep durations accurate across daylight-saving changes.
+- Meeting links copied from the Zoom web client (`/wc/<id>/join` and `/start`) are accepted.
+- Very large web pages decode HTML entities instead of showing raw codes such as `&amp;` and `&#39;`, and right-to-left or split shekel checkout totals are read on longer pages.
+- Spoken replies say both numbers around a slash (such as `4.5/5.0` or `3.11/3.12`) and keep speaking text and punctuation that follow a bare link.
+- Chat tables sort amounts in `¥`, `₹`, `₩` and other currencies by value, and sortable page tables sort dot-grouped whole numbers (such as `1.234.567`) correctly.
+- Brief reconnects resume Space and organization notifications without a full reload, and wait 45 seconds before showing the connection warning during session retries.
+- An interrupted phone app usage query stays bound to the original phone instead of re-resolving to another phone with the same name.
+- ACP turns return unknown-tool guidance instead of stopping when a CLI calls a deferred Rakazo tool directly.
+- Kubernetes computers wait out temporary API outages during an exec instead of failing the computer.
+- **macOS:** Observing a Mac app captures a browser's main window instead of a toolbar strip or address-bar popup.
+- **iOS:** Pauses between sentences in live voice replies on iPhone and Apple Watch match the speaker's natural pause length instead of adding network-jitter delay.
+
+### Self-host upgrade notes
+
+- Passkeys now require user verification (fingerprint, face or PIN). Security keys without a PIN or password managers that do not verify the user will be rejected; affected users can set a PIN on their key or sign in with another method.
+- Server admins must sign in and link Google, Apple or SSO in Account settings before disabling password sign-in, as matching email addresses no longer auto-link providers for admin accounts.
+- Organization role-change audit log exports now store the member's email in `targetLabel` and the new role in `metadata.newRole`.
+
 ## [0.41.0] - 2026-12-23
 
 ### Security

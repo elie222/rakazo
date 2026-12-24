@@ -1336,10 +1336,15 @@ msgstr "เครื่องประดับ"
 #: apps/mobile/components/inbox/inbox-header.tsx
 #: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Account"
 msgstr "บัญชี"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "การดำเนินการของบัญชีสำหรับ {name}"
 
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
@@ -1995,8 +2000,8 @@ msgstr "อนุญาตเครื่องมือทั้งหมดท
 msgid "Allow clicks and typing."
 msgstr "อนุญาตการคลิกและการพิมพ์"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "อนุญาตให้บอทสื่อสารข้ามสเปซ"
 
@@ -2403,6 +2408,11 @@ msgstr "API token"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API URL"
 msgstr "API URL"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "App event"
+msgstr "เหตุการณ์ของแอป"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/app-icon.tsx
@@ -3973,6 +3983,10 @@ msgstr "เลือกค่า"
 msgid "Choose a voice for calls"
 msgstr "เลือกเสียงสำหรับการโทร"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose account"
+msgstr "เลือกบัญชี"
+
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
 msgstr "เลือกเหตุการณ์"
@@ -4004,6 +4018,10 @@ msgstr "เลือกไฟล์สำรอง"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose bot exports"
 msgstr "เลือกไฟล์ส่งออกของบอท"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose event"
+msgstr "เลือกเหตุการณ์"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4335,6 +4353,11 @@ msgstr "Code Mode สำหรับการรันนี้"
 msgid "Coffee"
 msgstr "กาแฟ"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "ยุบ"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -4590,7 +4613,9 @@ msgstr "เชื่อมต่อ"
 
 #. placeholder {0}: data.calendarLabel
 #. placeholder {0}: list.data.calendarLabel
+#. placeholder {0}: provider.name
 #: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connect {0}"
 msgstr "เชื่อมต่อ {0}"
@@ -4644,6 +4669,10 @@ msgstr "เชื่อมต่อผู้ให้บริการเสี
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Connect a voice provider that transcribes, or turn off automatic language detection in Voice settings."
 msgstr "เชื่อมต่อผู้ให้บริการเสียงที่ถอดเสียงเป็นข้อความได้ หรือปิดการตรวจจับภาษาอัตโนมัติในการตั้งค่าเสียง"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Connect an account and choose an app event before saving."
+msgstr "เชื่อมต่อบัญชีและเลือกเหตุการณ์ของแอปก่อนบันทึก"
 
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
@@ -5005,7 +5034,6 @@ msgstr "คัดลอก {name}"
 msgid "Copy checkout link"
 msgstr "คัดลอกลิงก์ชำระเงิน"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -7348,8 +7376,8 @@ msgstr "ปรับแต่งอวตารของบอท"
 msgid "Daily"
 msgstr "รายวัน"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "ตรวจสอบงานที่ยังไม่เสร็จทุกวัน"
 
@@ -8171,6 +8199,10 @@ msgstr "ทำสำเนา"
 msgid "e.g. Work"
 msgstr "เช่น งาน"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each app event can only be added once."
+msgstr "เพิ่มเหตุการณ์ของแอปแต่ละรายการได้เพียงครั้งเดียว"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Each member gets their own chat and computer."
@@ -8179,6 +8211,10 @@ msgstr "สมาชิกแต่ละคนจะมีแชทและค
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Each name can be used once."
 msgstr "แต่ละชื่อใช้ได้ครั้งเดียว"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "เพิ่มหัวข้ออีเวนต์ของสเปซแต่ละหัวข้อได้เพียงครั้งเดียว"
 
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
@@ -8467,6 +8503,14 @@ msgstr "ป้อนจำนวนเงินเป็น USD ที่มี�
 msgid "Enter a valid email"
 msgstr "ป้อนอีเมลที่ถูกต้อง"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "ป้อนหัวข้ออีเวนต์ที่ถูกต้อง (ตัวอักษรพิมพ์เล็ก ตัวเลข จุด ยัติภังค์ หรือขีดล่าง)"
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "ป้อนหัวข้ออีเวนต์ที่ถูกต้อง"
+
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
 msgstr "ป้อนจำนวนเต็มตั้งแต่ 1 ถึง {MAX_MODEL_CONTEXT_WINDOW} สำหรับขีดจำกัดคอนเท็กซ์"
@@ -8555,6 +8599,7 @@ msgstr "ข้อผิดพลาด"
 msgid "Escape"
 msgstr "Escape"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event"
 msgstr "เหตุการณ์"
@@ -8570,6 +8615,10 @@ msgstr "อาร์กิวเมนต์ของเหตุการณ์
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event filters (JSON)"
 msgstr "ตัวกรองเหตุการณ์ (JSON)"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Event name"
+msgstr "ชื่อเหตุการณ์"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -8691,10 +8740,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "ไม่รวม"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "ขยาย"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -10860,8 +10911,8 @@ msgstr "จัดการเซิร์ฟเวอร์ MCP"
 msgid "Manage model"
 msgstr "จัดการโมเดล"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "จัดการบอทอื่น"
 
@@ -11443,6 +11494,7 @@ msgstr "ผู้ให้บริการเพิ่มเติม"
 msgid "Morning briefing"
 msgstr "บทสรุปประจำเช้า"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11474,6 +11526,7 @@ msgstr "ย้ายไปกล่องจดหมายเข้า"
 msgid "Move to inbox (e)"
 msgstr "ย้ายไปกล่องจดหมายเข้า (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11902,6 +11955,10 @@ msgstr "ไม่มีผู้รับสาย"
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "ไม่ต้องใช้ API key รวมการใช้งาน AI แล้ว"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "No app accounts connected yet."
+msgstr "ยังไม่ได้เชื่อมต่อบัญชีแอป"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -12458,6 +12515,12 @@ msgstr "ไม่มีกำหนดการ"
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Notification settings"
 msgstr "การตั้งค่าการแจ้งเตือน"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "เสียงการแจ้งเตือน"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
@@ -13378,8 +13441,9 @@ msgstr "รอดำเนินการ"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "คนที่คุณแชร์ด้วยจะเห็นรายการของคุณในหน้านี้: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "สิทธิ์"
 
@@ -14458,6 +14522,10 @@ msgstr "นำสิทธิ์เข้าถึงออกไหม"
 msgid "Remove an item before checking out."
 msgstr "นำสินค้าออกหนึ่งรายการก่อนชำระเงิน"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Remove app event"
+msgstr "ลบเหตุการณ์ของแอป"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Remove budget"
@@ -14541,6 +14609,11 @@ msgstr "นำสกิล {name} ออก"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "นำสกิลออก"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "นำอีเวนต์ของสเปซออก"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16808,12 +16881,6 @@ msgstr "เรียงตาม {column} จากมากไปน้อย"
 msgid "Sorts new email and drafts the replies"
 msgstr "คัดแยกอีเมลใหม่และสร้างฉบับร่างการตอบกลับ"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "เสียงสำหรับการแจ้งเตือนที่ต้องดำเนินการ"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "แหล่งที่มา"
@@ -16840,6 +16907,16 @@ msgstr "การทำงานของสเปซสำหรับ {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "สร้างสเปซแล้ว"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "อีเวนต์ของสเปซ"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "หัวข้ออีเวนต์ของสเปซ"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -17976,6 +18053,11 @@ msgstr "โมเดลนี้อ่านรูปภาพไม่ได้
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "โมเดลนี้ใช้งานไม่ได้ชั่วคราว ลองอีกครั้งหลังเวลา {time}"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "หน้าต่างบริบทของโมเดลนี้เล็กเกินไป เลือกโมเดลอื่น"
 
@@ -18372,6 +18454,10 @@ msgstr "เครื่องมือ"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "เครื่องมือสำหรับบอท"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "หัวข้อ"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
@@ -19031,7 +19117,9 @@ msgid "Use main model"
 msgstr "ใช้โมเดลหลัก"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "ใช้คอมพิวเตอร์ของฉัน"
 

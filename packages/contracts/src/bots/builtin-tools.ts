@@ -124,8 +124,7 @@ export const BUILTIN_TOOL_NAMES = [
   "place_call",
   "read_phone_call",
   "skill_read",
-  "skill_create",
-  "skill_update",
+  "skill_manage",
   "skill_delete",
   "run_subagent",
   "stop_subagent",
@@ -135,8 +134,8 @@ export const BUILTIN_TOOL_NAMES = [
   ...FLEET_TOOL_NAMES,
   "archive_bot",
   "message_bot",
-  "handoff_to_bot",
-  "post_to_group",
+  "message_group",
+  "emit_event",
   "update_preferences",
   "suggest_approval_rule",
   "diagnose",
@@ -145,6 +144,34 @@ export const BUILTIN_TOOL_NAMES = [
   "respond_agent_connection",
   "message_agent",
 ] as const;
+
+const USER_COMPUTER_TOOL_NAMES = [
+  "user_computer_list",
+  "user_computer_shell",
+  "user_computer_observe",
+  "user_computer_act",
+] as const;
+
+const userComputerToolNameSet: ReadonlySet<string> = new Set(USER_COMPUTER_TOOL_NAMES);
+
+export function isUserComputerToolName(name: string): boolean {
+  return userComputerToolNameSet.has(name);
+}
+
+/** Whether a bot's own Permissions allow it to reach the owner's computer. */
+export function botAllowsUserComputer(disabledBuiltinTools?: readonly string[]): boolean {
+  if (!disabledBuiltinTools?.length) return true;
+  return !disabledBuiltinTools.includes("user_computer_shell");
+}
+
+/** Return `disabledBuiltinTools` with the bot's computer permission set to `allowed`. */
+export function withBotUserComputer(
+  disabledBuiltinTools: readonly string[] | undefined,
+  allowed: boolean,
+): string[] {
+  const rest = (disabledBuiltinTools ?? []).filter((name) => !userComputerToolNameSet.has(name));
+  return allowed ? rest : [...rest, ...USER_COMPUTER_TOOL_NAMES];
+}
 
 export const BuiltinToolNameSchema = z.enum(BUILTIN_TOOL_NAMES);
 export type BuiltinToolName = z.infer<typeof BuiltinToolNameSchema>;
@@ -158,6 +185,10 @@ const TOOL_SLUG_PATTERN = /^[a-z0-9_]+$/;
  */
 const RETIRED_TOOL_ALIASES: ReadonlyMap<string, string> = new Map([
   ["service_search", "service_call"],
+  ["skill_create", "skill_manage"],
+  ["skill_update", "skill_manage"],
+  ["handoff_to_bot", "message_group"],
+  ["post_to_group", "message_group"],
 ]);
 
 /** Canonical current name for a retired tool name; current or unknown names pass through. */

@@ -386,6 +386,7 @@ function storedModelRunFields(
     maxTokens: settings.maxTokens,
     responseTimeoutMs: responseTimeoutMsForMinutes(settings.responseTimeoutMinutes),
     reasoning: settings.reasoning,
+    thinkingLevels: endpoint?.listedModels?.[modelId]?.thinkingLevels,
     thinkingLevel: settings.thinkingLevel,
   };
 }
@@ -434,6 +435,7 @@ async function resolveModelKeyMaterial(
   contextWindow?: number;
   cost?: AgentRunRequest["model"]["cost"];
   reasoning?: boolean;
+  thinkingLevels?: AgentRunRequest["model"]["thinkingLevels"];
   /** The level for runs that pick none: the model's own, else its connection's for that model. */
   thinkingLevel?: string | null;
   maxTokens?: number;
@@ -622,6 +624,7 @@ export function resolvedModelRunFields(
     contextWindow: resolved.contextWindow,
     ...(resolved.cost ? { cost: resolved.cost } : {}),
     reasoning: resolved.reasoning,
+    thinkingLevels: resolved.thinkingLevels,
     maxTokens: resolved.maxTokens,
     ...(resolved.responseTimeoutMs !== undefined
       ? { responseTimeoutMs: resolved.responseTimeoutMs }

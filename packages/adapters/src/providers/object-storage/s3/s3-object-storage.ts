@@ -192,7 +192,20 @@ export class S3ObjectStorage implements ObjectStorage {
     return `${this.config.prefix}${key}`;
   }
 
-  async put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void> {
+  put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal) {
+    return this.write(key, body, false, signal);
+  }
+
+  putIfAbsent(key: string, body: AsyncIterable<Uint8Array>) {
+    return this.write(key, body, true);
+  }
+
+  private async write(
+    key: string,
+    body: AsyncIterable<Uint8Array>,
+    createOnly: boolean,
+    signal?: AbortSignal,
+  ): Promise<void> {
     signal?.throwIfAborted();
     const { sdk, client } = await this.connect();
     const Bucket = this.config.bucket;
@@ -207,7 +220,13 @@ export class S3ObjectStorage implements ObjectStorage {
         const bytes = first.done ? Buffer.alloc(0) : first.value;
         await this.send(
           client.send(
-            new sdk.PutObjectCommand({ Bucket, Key, Body: bytes, ContentLength: bytes.length }),
+            new sdk.PutObjectCommand({
+              Bucket,
+              Key,
+              IfNoneMatch: createOnly ? "*" : undefined,
+              Body: bytes,
+              ContentLength: bytes.length,
+            }),
             { abortSignal: signal },
           ),
         );
@@ -251,6 +270,7 @@ export class S3ObjectStorage implements ObjectStorage {
               Bucket,
               Key,
               UploadId,
+              IfNoneMatch: createOnly ? "*" : undefined,
               MultipartUpload: { Parts: uploaded },
             }),
           ),
