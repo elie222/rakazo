@@ -24,5 +24,5 @@ export function phoneCallWakePrompt(callId: string, toLabel: string, reason: str
 }
 
 export function meetingRecapPrompt(meetingId: string): string {
-  return `Meeting ${meetingId} ended. Read all of its transcript with read_meeting_transcript, passing next_offset as offset until it is null. Then write a short recap for the user: the decisions, and the next steps with who owns each. Include only what was said, with dates as spoken, and say so when there were no decisions or next steps.`;
+  return `Meeting ${meetingId} ended. Read all of its transcript with read_meeting_transcript, passing next_offset as offset until it is null. Then write a short recap for the user in the language spoken in the meeting and without the meeting ID: the decisions, and the next steps with who owns each. Include only what was said, with dates as spoken, and say so when there were no decisions or next steps.`;
 }
