@@ -81,4 +81,6 @@ export function externalConversationAsksPath(externalConversationId: string, spa
 export const ExternalConversationAsksSchema = z.object({
   title: z.string(),
   messages: z.array(ThreadMessageSchema),
+  /** The page that answers them, for a client without its own; an older server leaves it out. */
+  webUrl: z.string().optional(),
 });

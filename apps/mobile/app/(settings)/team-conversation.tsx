@@ -30,7 +30,9 @@ import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { openExternalUrl } from "../../lib/platform/open-url";
 import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 
 /** Reply mode, instructions, and automated-sender handling for one team chat room. */
 export default function TeamConversationSettings() {
@@ -54,6 +56,9 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
     ),
     queryClient,
   );
+  const asks = useScreenQuery(
+    rpcQuery("externalConversations/asks", { externalConversationId: conversationId }),
+  ).data;
   const reads = [spacesQuery, botsQuery, choicesQuery];
   const room = spacesQuery.data?.current.externalConversations.find(
     (candidate) => candidate.id === conversationId,
@@ -146,6 +151,16 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
+      {asks?.webUrl && asks.messages.length > 0 ? (
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            title={t`Requests`}
+            chevron="right"
+            onPress={() => void openExternalUrl(asks.webUrl ?? "")}
+          />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup footer={roomListeningNote(conversation.provider, listening)}>
         {botChoices.length > 1 ? (
           <MenuPickerMenu

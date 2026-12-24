@@ -1,4 +1,3 @@
-import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
 import type { TeamChat } from "@rakazo/adapters";
 import { toTeamChatInbound } from "@rakazo/adapters";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
@@ -19,7 +18,6 @@ import type { TeamChatBridge } from "./team-chat-bridge.js";
  */
 export function createTeamChatInboundHandler(
   inboundDeps: MessagingInboundDeps,
-  inbound: (event: MessagingInboundMessage) => Promise<void>,
   teamChat: Pick<TeamChat, "routeToAgent" | "drop">,
 ) {
   return async (bridge: TeamChatBridge, event: Parameters<typeof wakeMessageRoutines>[2]) => {
@@ -28,10 +26,7 @@ export function createTeamChatInboundHandler(
       return;
     }
     const mapped = toTeamChatInbound(event);
-    if (!mapped) {
-      await inbound(event);
-      return;
-    }
+    if (!mapped) return;
     if (!(await teamChatSenderCanWakeMessageRoutines(inboundDeps, event))) {
       await bridge.receive(mapped);
       return;

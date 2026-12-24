@@ -277,7 +277,7 @@ describe("startMessagingRuntime", () => {
           delivery: {} as never,
           teamChat: {} as never,
         });
-        await onInbound?.({
+        const post = {
           type: "message",
           provider: "teams",
           handle: "1700000000001",
@@ -292,7 +292,9 @@ describe("startMessagingRuntime", () => {
           kind: "mention",
           content: "hello",
           mediaUrl: null,
-        });
+        };
+        await onInbound?.(post);
+        await onInbound?.({ ...post, handle: "1700000000002", kind: "ambient", content: "" });
         expect(providers).toEqual(teamChatBotId ? ["teams"] : []);
         await runtime.stop();
       }

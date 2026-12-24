@@ -2288,10 +2288,15 @@ describe("deliverRun for team chat", () => {
     expect(t.world.externalMessages[0]!.status).toBe("running");
   });
 
-  it.each(["mention", "ambient"])(
-    "keeps requests and app links out of a Teams room for a %s message",
-    async (kind) => {
+  it.each([
+    ["mention", "connected"],
+    ["mention", "not connected"],
+    ["ambient", "connected"],
+  ])(
+    "keeps requests and app links out of a Teams room for a %s message while Teams is %s",
+    async (kind, connection) => {
       const t = setup({ webOrigin: "https://app.example.test" });
+      if (connection === "not connected") t.messaging.platforms = () => [];
       const ask = (id: string) => ({
         id,
         blocks: [

@@ -689,7 +689,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     // owner approval prompts or Rakazo app URLs; those stay in the app.
     if (isTelegramBusinessConversation(conversation.conversationId)) return undefined;
     const platform = await this.resolvePlatform(conversation.provider);
-    const inTeamRoom = platform?.capabilities.teamRooms;
+    const inTeamRoom = platform?.capabilities.teamRooms ?? conversation.provider === "teams";
     if (inTeamRoom && message.kind === "ambient") return undefined;
     const waitingLine = `${run.bot.name} is waiting for its owner's approval or answer in Rakazo.`;
     const threadId = resolveMessagingThreadId(conversation.conversationId, message.replyThreadId);
@@ -830,9 +830,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
   ): Promise<string> {
     const blocks = reply?.blocks ?? [];
     const platform = await this.resolvePlatform(provider);
-    const link = platform?.capabilities.teamRooms
-      ? undefined
-      : this.pageLink(run.spaceId, platform);
+    const inTeamRoom = platform?.capabilities.teamRooms ?? provider === "teams";
+    const link = inTeamRoom ? undefined : this.pageLink(run.spaceId, platform);
     const cards = extractText(reply?.pages ?? [], linkedPageIds([{ blocks }]), { pageLink: link });
     // A reply that only shows a page still sends it.
     const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));

@@ -312,8 +312,9 @@ search the public directory on demand. Each service handles its own authorizatio
 
 Messaging adapters are optional. Configure credentials for the platforms you need; users link
 their own bots from **Settings → Messaging**. See [Chat apps](./messaging-apps.md) for the supported
-direct-message and group flows. Teams, WhatsApp, Feishu/Lark, and Photon are direct-message only.
-Slack channels use workspace installations; Telegram and iMessage through Sendblue use personal
+direct-message and group flows. WhatsApp, Feishu/Lark, and Photon are direct-message only.
+Teams channels and group chats are answered by one bot the server chooses. Slack channels use
+workspace installations; Telegram and iMessage through Sendblue use personal
 group linking.
 
 To set up Slack, Microsoft Teams, Telegram and other server chat apps without editing

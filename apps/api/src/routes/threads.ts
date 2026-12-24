@@ -11,7 +11,12 @@ import {
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, CardAnswer } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY, MAC_DEVICE_PREFIX, sendHasContent } from "@rakazo/contracts";
+import {
+  externalConversationAsksPath,
+  FIRST_BOT_SPAWN_KEY,
+  MAC_DEVICE_PREFIX,
+  sendHasContent,
+} from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
@@ -919,7 +924,15 @@ export function threadsRoutes(ctx: RouterContext) {
           context.actor,
           input.externalConversationId,
         );
-        return { title, messages: await loadWaitingAskMessages(deps.prisma, threadId) };
+        const path = externalConversationAsksPath(
+          input.externalConversationId,
+          context.actor.spaceId,
+        );
+        return {
+          title,
+          messages: await loadWaitingAskMessages(deps.prisma, threadId),
+          webUrl: new URL(path, deps.env.webOrigin).href,
+        };
       }),
       answer: authed.externalConversations.answer.handler(async ({ context, input }) => {
         const { threadId } = await createExternalConversationRepos(deps.prisma).ownThread(

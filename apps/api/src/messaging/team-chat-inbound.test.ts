@@ -52,13 +52,11 @@ function setup(options: { recordedDeferred?: boolean; paused?: boolean } = {}) {
   };
   const teamChat = { routeToAgent: vi.fn(async () => {}), drop: vi.fn(async () => {}) };
   const deps = {} as MessagingInboundDeps;
-  const inbound = vi.fn(async () => {});
-  const handle = createTeamChatInboundHandler(deps, inbound, teamChat);
+  const handle = createTeamChatInboundHandler(deps, teamChat);
   return {
     bridge,
     teamChat,
     deps,
-    inbound,
     target,
     handle: (message: MessagingInboundMessage) =>
       handle(bridge as unknown as TeamChatBridge, message),
@@ -71,14 +69,13 @@ beforeEach(() => {
 });
 
 describe("TeamChat routine routing", () => {
-  it("passes a message with nothing for team chat to the regular inbound", async () => {
+  it("drops a message with nothing for team chat", async () => {
     const chat = setup();
-    const empty = event({ content: " " });
 
-    await chat.handle(empty);
+    await chat.handle(event({ content: " " }));
 
-    expect(chat.inbound).toHaveBeenCalledWith(empty);
     expect(chat.bridge.receive).not.toHaveBeenCalled();
+    expect(routing.wake).not.toHaveBeenCalled();
   });
 
   it("gives a sender who cannot wake routines straight to the agent", async () => {

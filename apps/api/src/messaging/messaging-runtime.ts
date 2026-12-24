@@ -161,7 +161,7 @@ export async function startMessagingRuntime({
       ),
   } satisfies Parameters<typeof createMessagingInboundHandler>[0];
   const inbound = createMessagingInboundHandler(inboundDeps);
-  const handleTeamChatInbound = createTeamChatInboundHandler(inboundDeps, inbound, teamChat);
+  const handleTeamChatInbound = createTeamChatInboundHandler(inboundDeps, teamChat);
   const bridges = new Map<string, TeamChatBridge>();
   /** One bridge per bot and connected workspace; it holds no timers, so it is never stopped. */
   const bridgeFor = (

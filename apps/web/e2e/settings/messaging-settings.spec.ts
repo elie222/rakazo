@@ -226,6 +226,10 @@ test("messaging settings show linked chat apps, channels, connections, and team 
 
   await expect(messagingSettings.getByRole("heading", { name: "Conversations" })).toBeVisible();
   await expect(messagingSettings.getByText("#launch")).toBeVisible();
+  await expect(messagingSettings.getByRole("link", { name: "Requests" })).toHaveAttribute(
+    "href",
+    /^\/app\/c\/clexternal000000000000001\?space=/,
+  );
   await messagingSettings.getByRole("button", { name: "Settings", exact: true }).click();
   const conversationSettings = page.getByTestId("external-conversation-settings");
   await expect(conversationSettings).toBeVisible();
