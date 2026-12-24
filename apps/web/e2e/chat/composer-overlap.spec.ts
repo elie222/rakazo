@@ -116,3 +116,30 @@ test("the composer stays expanded with a long model label at phone width", async
 
   await captureScreenshot(page, testInfo, "composer-long-model-label-phone");
 });
+
+test("the empty composer widens for a placeholder that does not fit beside the controls", async ({
+  page,
+}, testInfo) => {
+  const { composer } = await selectLongModel(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+
+  const message = composer.getByRole("combobox", { name: /^Message/ });
+  await expect(message).toHaveValue("");
+  await expect(message).toHaveAttribute("placeholder", /^Message /);
+  await expect(composer).toHaveAttribute("data-expanded", "true");
+
+  const oneLine = await message.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const lineHeight = Number.parseFloat(style.lineHeight);
+    const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+    return element.scrollHeight <= lineHeight + padding + 1;
+  });
+  expect(oneLine).toBe(true);
+
+  await captureScreenshot(page, testInfo, "composer-empty-placeholder-phone");
+
+  await message.fill("a");
+  await expect(composer).toHaveAttribute("data-expanded", "false");
+  await message.fill("");
+  await expect(composer).toHaveAttribute("data-expanded", "true");
+});
