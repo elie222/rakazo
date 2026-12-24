@@ -1,11 +1,13 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { OrganizationModelConnectInput } from "@rakazo/contracts";
+import type { ModelApiProtocol, OrganizationModelConnectInput } from "@rakazo/contracts";
 import {
+  MODEL_API_PROTOCOLS,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   OrganizationModelConnectInputSchema,
 } from "@rakazo/contracts";
+import { compatibleServerUrlInput } from "@rakazo/core";
 import { modelApiKeyAdvice, organizationProviderChoices } from "@rakazo/i18n/model-provider";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -17,7 +19,7 @@ import {
   SettingsRow,
 } from "../../../components/settings/settings-group";
 import { LoadFailure } from "../../../components/ui/load-failure";
-import { MenuPickerMenu } from "../../../components/ui/menu-picker";
+import { MenuPicker } from "../../../components/ui/menu-picker";
 import { errorText } from "../../../lib/api/user-error";
 import { mobileTokens } from "../../../lib/appearance/appearance";
 import { useSideInsets } from "../../../lib/layout/side-insets";
@@ -94,6 +96,7 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
   const view = query.data;
   const [adding, setAdding] = useState(false);
   const [provider, setProvider] = useState("");
+  const [apiProtocol, setApiProtocol] = useState<ModelApiProtocol>("chat-completions");
   const [draft, setDraft] = useState(emptyDraft);
   const save = useSave({
     target: { scope: "space", spaceId },
@@ -112,7 +115,13 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
   });
   const providers = organizationProviderChoices(catalog.data ?? []);
   const compatible = provider === OPENAI_COMPATIBLE_PROVIDER_ID;
-  const input = { ...draft, provider, baseUrl: compatible ? draft.baseUrl : undefined };
+  const { baseUrl } = draft;
+  const input = {
+    ...draft,
+    provider,
+    baseUrl: compatible ? compatibleServerUrlInput(baseUrl, baseUrl, apiProtocol) : undefined,
+    apiProtocol: compatible ? apiProtocol : undefined,
+  };
   const valid = Boolean(provider) && OrganizationModelConnectInputSchema.safeParse(input).success;
   useScreenHeader({
     action: adding
@@ -130,7 +139,6 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
     { key: "label" as const, label: t`Name` },
     { key: "apiKey" as const, label: t`API key` },
   ];
-  const providerName = providers.find((entry) => entry.id === provider)?.name;
 
   function confirmRemove(connection: { id: string; label: string }) {
     Alert.alert(
@@ -207,21 +215,29 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
       ) : null}
       {adding ? (
         <SettingsGroup accessibilityLabel={t`Add model`} footer={modelApiKeyAdvice()}>
-          <MenuPickerMenu
+          <MenuPicker
             key="provider"
             label={t`Provider`}
+            placeholder={t`Choose a provider`}
             value={provider}
             choices={providers.map((entry) => ({ key: entry.id, label: entry.name }))}
             disabled={save.pending}
-            onChange={setProvider}
-          >
-            <SettingsRow
-              title={t`Provider`}
-              value={providerName ?? t`Choose a provider`}
-              chevron="down"
-              accessibilityRole="button"
+            onChange={(next) => {
+              if (next === provider) return;
+              setProvider(next);
+              setApiProtocol("chat-completions");
+              setDraft({ ...draft, baseUrl: "", apiKey: "" });
+            }}
+          />
+          {compatible ? (
+            <MenuPicker
+              label={t`Protocol`}
+              value={apiProtocol}
+              choices={MODEL_API_PROTOCOLS.map(({ key, title }) => ({ key, label: title }))}
+              disabled={save.pending}
+              onChange={(value) => setApiProtocol(value as ModelApiProtocol)}
             />
-          </MenuPickerMenu>
+          ) : null}
           {fields.map(({ key, label }) => (
             <SettingsInputRow
               key={key}
