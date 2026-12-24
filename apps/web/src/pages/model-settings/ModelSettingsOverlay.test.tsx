@@ -669,6 +669,33 @@ it("keeps other Spaces accessible when this Space needs a first connection", asy
   }
 });
 
+it.each([false, true])(
+  "offers no personal connection where the organization does not allow them (needs a model: %s)",
+  async (needsModel) => {
+    vi.mocked(rpc.me).mockResolvedValue({
+      ...account("deepseek", "deepseek-chat"),
+      needsModel,
+      personalModelsEnabled: false,
+    });
+    const view = await renderSettings();
+    try {
+      expect(view.container.textContent).toContain(
+        "Your organization doesn't allow personal model connections.",
+      );
+      expect(view.container.textContent).not.toContain("Add provider");
+      await act(async () =>
+        section("main")
+          .querySelector<HTMLElement>('[data-testid="model-role-default"] button')!
+          .click(),
+      );
+      expect(document.querySelector('[role="listbox"]')).not.toBeNull();
+      expect(document.querySelector('[data-value^="connect:"]')).toBeNull();
+    } finally {
+      await view.unmount();
+    }
+  },
+);
+
 it("shows the approval model only in Auto", async () => {
   const asking = await renderSettings();
   try {

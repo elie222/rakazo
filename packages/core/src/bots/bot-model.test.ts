@@ -633,4 +633,22 @@ describe("botModelState", () => {
     });
     expect(connected.connectableCliProviders).toEqual([]);
   });
+
+  it("offers no connection where the organization does not allow personal models", () => {
+    const cliCatalog = [
+      ...catalog,
+      { provider: "antigravity-cli", id: "antigravity-cli", label: "Antigravity", auth: "cli" },
+    ] as unknown as ModelCatalogEntry[];
+    const offers = (personalModelsEnabled: boolean) => {
+      const state = botModelState({
+        credentials: [],
+        catalog: cliCatalog,
+        me: { ...me, personalModelsEnabled },
+        modelKey: "",
+      });
+      return [state.nothingConnected, state.connectableCliProviders.length];
+    };
+    expect(offers(true)).toEqual([true, 1]);
+    expect(offers(false)).toEqual([false, 0]);
+  });
 });

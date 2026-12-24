@@ -54,9 +54,12 @@ export function OnboardingPage() {
         setBillingEnabled(me.billingEnabled);
         setClassicModelPicker(Boolean(me.classicModelPicker));
         setStarterCredits(Boolean(me.starterCredits));
-        const next = me.needsModel || me.starterCredits ? "model" : "bot";
+        // The model step only connects personal models, so it is skipped where those are off.
+        const personalModels = me.personalModelsEnabled !== false;
+        const next = personalModels && (me.needsModel || me.starterCredits) ? "model" : "bot";
         setAfterSurvey(next);
-        if (!linkedStep) goTo(me.needsSignupSurvey ? "survey" : next);
+        if (!linkedStep || (linkedStep === "model" && !personalModels))
+          goTo(me.needsSignupSurvey ? "survey" : next);
         else if (linkedStep === "survey" && !me.needsSignupSurvey) goTo(next);
       })
       .catch(() => {

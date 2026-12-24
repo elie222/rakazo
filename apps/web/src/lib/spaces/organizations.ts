@@ -173,14 +173,16 @@ export function organizationMembersQuery(userId: string | null, organizationId: 
 }
 
 /**
- * Refreshes organization lists, billing settings and computer sizes on screens showing them.
+ * Refreshes organization lists, billing settings, computer sizes and what the organization's
+ * policy decides about models on screens showing them.
  */
 export function organizationsChanged(client = queryClient): Promise<void> {
   return refreshQueriesAfterSignal<QueryFilters>(client, {
     predicate: ({ queryKey }) =>
       queryKey[1] === ORGANIZATIONS_KEY ||
       (Array.isArray(queryKey[0]) &&
-        (queryKey[0].slice(-2).join(".") === "billing.status" ||
+        (queryKey[0][2] === "me" ||
+          ["billing.status", "models.credentials"].includes(queryKey[0].slice(-2).join(".")) ||
           [
             "organizations.vault.settings",
             "models.organizationConnections.available",

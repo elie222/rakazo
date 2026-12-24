@@ -157,7 +157,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
       remoteConnectors: {
         resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
       },
-      billing: { syncSeats: vi.fn(async () => undefined) },
+      billing: { status: vi.fn(async () => null), syncSeats: vi.fn(async () => undefined) },
       jobs: { cancel: vi.fn(async () => undefined), enqueue: vi.fn(async () => undefined) },
       events: { ...createThreadEvents(prisma), notify: vi.fn(async () => undefined) },
       env: {
@@ -462,6 +462,32 @@ describePostgres("Space policies (PostgreSQL)", () => {
       allowedTools: [`mcp:${own.id}`, `mcp:${foreign.id}`],
     });
     expect(saved.json.allowedTools).toEqual([`mcp:${own.id}`]);
+  });
+
+  it("tells a guest whether the active organization allows personal models", async () => {
+    const { organizationId, owner, member } = await team("guest");
+    const secret = await system.secret.create({
+      data: { userId: member.userId, ciphertext: "fake", kind: "model" },
+    });
+    await system.userModelCredential.create({
+      data: { userId: member.userId, provider: "openrouter", label: "Own", secretId: secret.id },
+    });
+    const probe = { provider: "fake", apiKey: "fake-key" };
+    for (const allowed of [false, true]) {
+      expect(
+        (
+          await call(owner, "organizations/setPolicy", {
+            organizationId,
+            key: "allowPersonalModels",
+            allowed,
+          })
+        ).status,
+      ).toBe(200);
+      expect((await call(member, "me")).json.personalModelsEnabled).toBe(allowed);
+      expect((await call(member, "models/credentials")).json).toHaveLength(allowed ? 1 : 0);
+      const refused = (await call(member, "models/probeCatalog", probe)).status === 403;
+      expect(refused).toBe(!allowed);
+    }
   });
 
   it("restricts existing personal tools in the active organization even for a Space owner", async () => {

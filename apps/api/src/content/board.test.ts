@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 
-const unpausedSpace = { findUnique: async () => null };
+const unpausedSpace = {
+  findUnique: async () => null,
+  findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }),
+};
 
 const actor: Actor = {
   spaceId: "space-1",

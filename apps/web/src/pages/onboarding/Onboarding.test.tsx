@@ -125,6 +125,34 @@ it("marks onboarding as usable for the desktop only once a step shows", async ()
   expect(marked()).not.toBeNull();
 });
 
+it.each(["/onboarding", "/onboarding/model"])(
+  "goes from %s to the first bot where personal models are off",
+  async (path) => {
+    vi.mocked(rpc.onboarding.firstBot).mockClear();
+    vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
+    const root = mountRoot();
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    await act(async () =>
+      account.resolve({
+        needsModel: true,
+        personalModelsEnabled: false,
+        needsSignupSurvey: false,
+        billingEnabled: false,
+      }),
+    );
+    expect(document.body.textContent).not.toContain("Connect a model");
+    expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+  },
+);
+
 it("recovers a failed discovery and searches a long custom endpoint list during onboarding", async () => {
   const probe = vi.mocked(rpc.models.probeOpenAiCompatible);
   probe.mockClear();

@@ -115,22 +115,25 @@ export function ModelSettingsOverlay({
     pageRef.current?.scrollIntoView?.({ block: "start" });
   }, [page]);
 
+  const personalModels = me?.personalModelsEnabled !== false;
   // Adding another account is open to every provider, connected or not.
   const allProviders = popularModelProvidersFirst<ConnectableProvider>(
-    [
-      ...groups.map((group) => ({
-        id: group.id,
-        name: group.name,
-        ...(group.entries[0]?.auth ? { auth: group.entries[0].auth } : {}),
-      })),
-      ...(groups.some((group) => group.id === OPENAI_COMPATIBLE_PROVIDER_ID)
-        ? endpointPresets.map((preset) => ({
-            id: OPENAI_COMPATIBLE_PROVIDER_ID,
-            name: preset.name,
-            baseUrl: preset.baseUrl,
-          }))
-        : []),
-    ],
+    personalModels
+      ? [
+          ...groups.map((group) => ({
+            id: group.id,
+            name: group.name,
+            ...(group.entries[0]?.auth ? { auth: group.entries[0].auth } : {}),
+          })),
+          ...(groups.some((group) => group.id === OPENAI_COMPATIBLE_PROVIDER_ID)
+            ? endpointPresets.map((preset) => ({
+                id: OPENAI_COMPATIBLE_PROVIDER_ID,
+                name: preset.name,
+                baseUrl: preset.baseUrl,
+              }))
+            : []),
+        ]
+      : [],
     (entry) => entry.id,
     (entry) => entry.name,
   );
@@ -477,7 +480,9 @@ export function ModelSettingsOverlay({
             credentials={credentials}
             title={t`Main model`}
             hideHeading={firstConnection}
-            defaultLabel={firstConnection ? t`Connect a model` : t`Choose a model`}
+            defaultLabel={
+              firstConnection && personalModels ? t`Connect a model` : t`Choose a model`
+            }
             providers={providers}
             providerLabel={providerLabel}
             onConnect={(next, intent) => openConnection(next, intent, null, "main")}
@@ -517,7 +522,11 @@ export function ModelSettingsOverlay({
             />
           ) : null}
           {!firstConnection && promoteComputerModel ? computerModelSection : null}
-          {scope === "space" || firstConnection ? null : (
+          {!personalModels ? (
+            <p className="mb-8 text-body-sm text-muted-foreground">
+              <Trans>Your organization doesn't allow personal model connections.</Trans>
+            </p>
+          ) : scope === "space" || firstConnection ? null : (
             <ProvidersSection
               credentials={credentials}
               providers={allProviders}

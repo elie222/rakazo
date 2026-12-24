@@ -54,6 +54,7 @@ type SpaceDefault = {
   defaultProvider: string | null;
   defaultModel: string | null;
   defaultCredentialId?: string | null;
+  personalModelsEnabled?: boolean;
 };
 
 /**
@@ -225,9 +226,10 @@ export function botModelState({
 
   const savedModelKey = (key: string) => (key === defaultModelKey ? "" : key);
 
+  const personalModels = me?.personalModelsEnabled !== false;
   const connectableCliProviders: ConnectableCliProvider[] = [];
   const seenCliProviders = new Set<string>();
-  for (const item of catalog) {
+  for (const item of personalModels ? catalog : []) {
     if (item.auth !== "cli" || seenCliProviders.has(item.provider)) continue;
     if (credentials.some((cred) => cred.provider === item.provider)) continue;
     seenCliProviders.add(item.provider);
@@ -264,8 +266,8 @@ export function botModelState({
       const saved = savedModelKey(key);
       if (saved !== selectedModelKey) return saved;
     },
-    /** No connected provider offers a model, so a picker should offer to connect one. */
-    nothingConnected: connected.length === 0,
+    /** No connected provider offers a model and one can be, so a picker should offer to connect it. */
+    nothingConnected: personalModels && connected.length === 0,
     selectedName,
     selectedMark,
     thinkingLevels,
