@@ -50,6 +50,8 @@ export const zhTW: Messages = {
   enlargeImage: "放大圖片",
   image: "圖片",
   close: "關閉",
+  zoomIn: "放大",
+  zoomOut: "縮小",
   photos: { other: "{count} 張照片" },
   slideOf: "第 {n} 張，共 {total} 張",
   showPhoto: "顯示第 {n} 張照片",

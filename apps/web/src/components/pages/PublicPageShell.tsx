@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { PageLists } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { Check, Link } from "lucide-react";
 import { useState } from "react";
@@ -11,7 +12,15 @@ const ACTION =
   "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-body-sm font-medium whitespace-nowrap text-foreground ring-[0.5px] ring-border outline-none hover:bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-ring";
 
 /** A shared page for someone without a Rakazo account: a slim header and the page. */
-export function PublicPageShell({ title, document }: { title: string; document: string | null }) {
+export function PublicPageShell({
+  title,
+  document,
+  lists,
+}: {
+  title: string;
+  document: string | null;
+  lists?: PageLists;
+}) {
   const { t } = useLingui();
   const [copied, copy, copyFailed] = useCopyText();
   const [height, setHeight] = useState(0);
@@ -63,7 +72,13 @@ export function PublicPageShell({ title, document }: { title: string; document: 
       <div className="min-h-32 flex-1 overflow-auto print:min-h-0 print:overflow-visible">
         <div className="min-h-full" style={{ height: height || undefined }}>
           {document !== null ? (
-            <PageFrame document={document} title={title} interactive onHeight={setHeight} />
+            <PageFrame
+              document={document}
+              title={title}
+              interactive
+              onHeight={setHeight}
+              lists={lists}
+            />
           ) : null}
         </div>
       </div>

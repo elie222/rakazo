@@ -50,6 +50,8 @@ export const tr: Messages = {
   enlargeImage: "Görseli büyüt",
   image: "Görsel",
   close: "Kapat",
+  zoomIn: "Yakınlaştır",
+  zoomOut: "Uzaklaştır",
   photos: { other: "{count} fotoğraf" },
   slideOf: "{n} / {total}",
   showPhoto: "{n}. fotoğrafı göster",

@@ -18,6 +18,7 @@ export * from "./ingress.js";
 export * from "./interfaces.js";
 export * from "./jobs/phone-calls.js";
 export * from "./mail/index.js";
+export * from "./maps/snapshot.js";
 export * from "./media-generation.js";
 export * from "./meeting-calendar.js";
 export * from "./meetings.js";

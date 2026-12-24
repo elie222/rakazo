@@ -66,6 +66,8 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/v1/pages/shared/:token": "public to anyone holding the page's share link",
   "GET /api/v1/pages/shared/:token/images/:imageId":
     "public to anyone holding the page's share link, for a picture its current version shows",
+  "GET /api/v1/pages/shared/:token/map":
+    "public to anyone holding the page's share link, for a map picture, rate limited",
   "GET /api/v1/integration-claims": "public: approved claims, read when the marketing site builds",
   "GET /api/v1/plugin-submissions/approved":
     "public: approved plugins, read when the marketing site builds",

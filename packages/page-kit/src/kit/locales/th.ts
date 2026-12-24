@@ -50,6 +50,8 @@ export const th: Messages = {
   enlargeImage: "ขยายรูปภาพ",
   image: "รูปภาพ",
   close: "ปิด",
+  zoomIn: "ซูมเข้า",
+  zoomOut: "ซูมออก",
   photos: { other: "รูปภาพ {count} รูป" },
   slideOf: "{n} จาก {total}",
   showPhoto: "แสดงรูปภาพที่ {n}",

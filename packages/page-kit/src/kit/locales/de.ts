@@ -51,6 +51,8 @@ export const de: Messages = {
   enlargeImage: "Bild vergrößern",
   image: "Bild",
   close: "Schließen",
+  zoomIn: "Vergrößern",
+  zoomOut: "Verkleinern",
   photos: { one: "{count} Foto", other: "{count} Fotos" },
   slideOf: "{n} von {total}",
   showPhoto: "Foto {n} anzeigen",

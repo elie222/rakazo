@@ -50,6 +50,8 @@ export const ko: Messages = {
   enlargeImage: "이미지 확대",
   image: "이미지",
   close: "닫기",
+  zoomIn: "확대",
+  zoomOut: "축소",
   photos: { other: "사진 {count}장" },
   slideOf: "{total}개 중 {n}번째",
   showPhoto: "사진 {n} 보기",

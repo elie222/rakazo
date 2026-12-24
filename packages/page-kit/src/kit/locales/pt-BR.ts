@@ -50,6 +50,8 @@ export const ptBR: Messages = {
   enlargeImage: "Ampliar imagem",
   image: "Imagem",
   close: "Fechar",
+  zoomIn: "Aumentar zoom",
+  zoomOut: "Diminuir zoom",
   photos: { one: "{count} foto", other: "{count} fotos" },
   slideOf: "{n} de {total}",
   showPhoto: "Mostrar foto {n}",

@@ -50,6 +50,8 @@ export const nl: Messages = {
   enlargeImage: "Afbeelding vergroten",
   image: "Afbeelding",
   close: "Sluiten",
+  zoomIn: "Inzoomen",
+  zoomOut: "Uitzoomen",
   photos: { one: "{count} foto", other: "{count} foto's" },
   slideOf: "{n} van {total}",
   showPhoto: "Foto {n} tonen",

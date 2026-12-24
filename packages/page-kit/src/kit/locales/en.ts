@@ -52,6 +52,8 @@ export const en = {
   enlargeImage: "Enlarge image",
   image: "Image",
   close: "Close",
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
   photos: { one: "{count} photo", other: "{count} photos" },
   slideOf: "{n} of {total}",
   showPhoto: "Show photo {n}",

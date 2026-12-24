@@ -173,6 +173,43 @@ export function createLatestGate(): LatestGate {
   };
 }
 
+/**
+ * Runs at most `limit` calls at once; the rest wait their turn, and one whose signal aborts while
+ * waiting leaves the queue.
+ */
+export function concurrencySlots(limit: number) {
+  let active = 0;
+  const waiters: Array<() => void> = [];
+  return async function withSlot<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
+    if (active < limit) active += 1;
+    else {
+      await new Promise<void>((resolve, reject) => {
+        const waiter = () => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        };
+        const onAbort = () => {
+          const at = waiters.indexOf(waiter);
+          if (at >= 0) waiters.splice(at, 1);
+          reject(signal?.reason);
+        };
+        waiters.push(waiter);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    }
+    try {
+      signal?.throwIfAborted();
+      return await fn();
+    } finally {
+      // The slot goes straight to the longest waiter, still counted, so a newcomer cannot take it.
+      const next = waiters.shift();
+      if (next) next();
+      else active -= 1;
+    }
+  };
+}
+
 export function settleWithTimeout(
   task: Promise<unknown> | undefined,
   timeoutMs: number,

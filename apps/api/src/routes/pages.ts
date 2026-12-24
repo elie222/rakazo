@@ -11,11 +11,13 @@ import {
   grantPage,
   listPageReviews,
   pageComments,
+  readPageReview,
   resolvePageComment,
   revokePage,
   savePageReaderState,
 } from "../content/page-collaboration.js";
 import { followPageCollections, pageCollections } from "../content/page-collections.js";
+import { drawPageMap } from "../content/page-map.js";
 import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
 import { pageRoutineRevision, pageRoutineTarget } from "../content/page-routine-action.js";
 import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
@@ -28,9 +30,13 @@ import {
   renamePage,
   setPageVisibility,
 } from "../content/pages.js";
+import { windowCounter } from "../http/window-counter.js";
 import { manualRoutineInstructions } from "../routines/routines.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, withHeartbeats } from "./shared.js";
+
+/** Per viewer and page: enough to zoom around, too few to drain the map quota. */
+const MAPS_PER_USER_PER_MINUTE = 30;
 
 export function pagesRoutes(ctx: RouterContext) {
   const { deps, authed, codexCatalog } = ctx;
@@ -41,6 +47,7 @@ export function pagesRoutes(ctx: RouterContext) {
     webOrigin: deps.env.webOrigin,
     events: deps.events,
   });
+  const maps = windowCounter(60_000);
   return {
     pageReviews: {
       list: authed.pageReviews.list.handler(({ context, input }) =>
@@ -153,6 +160,12 @@ export function pagesRoutes(ctx: RouterContext) {
         for await (const frame of frames) {
           yield frame === HEARTBEAT ? { type: "heartbeat" as const } : frame;
         }
+      }),
+      map: authed.pages.map.handler(async ({ context, input: { pageId, ...view } }) => {
+        if (maps(`${context.actor.userId}:${pageId}`) > MAPS_PER_USER_PER_MINUTE)
+          throw new ClientError("TOO_MANY_REQUESTS", "Too many map requests. Try again soon.");
+        await readPageReview(deps.prisma, context.actor, pageId, async () => null);
+        return drawPageMap(deps.mapSnapshots, view);
       }),
       readCollection: authed.pages.readCollection.handler(({ context, input }) =>
         pageCollections(deps).read(context.actor, input),

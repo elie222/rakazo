@@ -42,6 +42,18 @@ describe("page lists", () => {
     expect(answers).toContainEqual(expect.objectContaining({ id: "4", ok: true }));
   });
 
+  it("draws a map only within bounds, and only for a host that can", async () => {
+    const view = { lat: 1, lng: 2, zoom: 12, width: 640, height: 360, theme: "light" };
+    const ask = (over = {}) => ({ type: "rakazo-page:map", id: "m", view: { ...view, ...over } });
+    const draw = vi.fn(async () => ({ image: "data:,", attribution: "Fake" }));
+    const { answers, send } = setup({ draw });
+    send(ask({ width: 4000 }));
+    send(ask());
+    expect(draw).toHaveBeenCalledExactlyOnceWith(view);
+    await vi.waitFor(() => expect(answers).toEqual([expect.objectContaining({ image: "data:," })]));
+    expect(setup().send(ask())).toBe(false);
+  });
+
   it("ignores other messages and requests that name anything but a source", () => {
     const { read, send } = setup();
     expect(send({ type: "rakazo-page:copy", id: "1", text: "x" })).toBe(false);

@@ -50,6 +50,8 @@ export const zhCN: Messages = {
   enlargeImage: "放大图片",
   image: "图片",
   close: "关闭",
+  zoomIn: "放大",
+  zoomOut: "缩小",
   photos: { other: "{count} 张照片" },
   slideOf: "第 {n} 张，共 {total} 张",
   showPhoto: "显示第 {n} 张照片",

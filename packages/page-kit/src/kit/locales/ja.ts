@@ -50,6 +50,8 @@ export const ja: Messages = {
   enlargeImage: "画像を拡大",
   image: "画像",
   close: "閉じる",
+  zoomIn: "拡大",
+  zoomOut: "縮小",
   photos: { other: "写真 {count} 枚" },
   slideOf: "{total} 件中 {n} 件目",
   showPhoto: "写真 {n} を表示",

@@ -50,6 +50,8 @@ export const fr: Messages = {
   enlargeImage: "Agrandir l’image",
   image: "Image",
   close: "Fermer",
+  zoomIn: "Zoom avant",
+  zoomOut: "Zoom arrière",
   photos: { one: "{count} photo", other: "{count} photos" },
   slideOf: "{n} sur {total}",
   showPhoto: "Afficher la photo {n}",

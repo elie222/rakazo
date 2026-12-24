@@ -50,6 +50,8 @@ export const es: Messages = {
   enlargeImage: "Ampliar imagen",
   image: "Imagen",
   close: "Cerrar",
+  zoomIn: "Acercar",
+  zoomOut: "Alejar",
   photos: { one: "{count} foto", other: "{count} fotos" },
   slideOf: "{n} de {total}",
   showPhoto: "Mostrar foto {n}",

@@ -50,6 +50,8 @@ export const hi: Messages = {
   enlargeImage: "छवि बड़ी करें",
   image: "छवि",
   close: "बंद करें",
+  zoomIn: "ज़ूम इन करें",
+  zoomOut: "ज़ूम आउट करें",
   photos: { other: "{count} फ़ोटो" },
   slideOf: "{total} में से {n}",
   showPhoto: "फ़ोटो {n} दिखाएँ",

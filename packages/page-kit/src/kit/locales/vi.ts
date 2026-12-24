@@ -50,6 +50,8 @@ export const vi: Messages = {
   enlargeImage: "Phóng to ảnh",
   image: "Ảnh",
   close: "Đóng",
+  zoomIn: "Phóng to",
+  zoomOut: "Thu nhỏ",
   photos: { other: "{count} ảnh" },
   slideOf: "{n} / {total}",
   showPhoto: "Hiện ảnh {n}",
