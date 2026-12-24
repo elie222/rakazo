@@ -14,6 +14,7 @@ import {
   LocalAgentHomeStore,
   LocalArtifactStore,
   PiAgentRuntime,
+  RunJobPublisher,
   runRuntimeEnvFromProcess,
   SpaceMemoryProviderResolver,
   serializeModelSecret,
@@ -410,6 +411,21 @@ export async function traceChatSendDb(
     pageRevisionRuntime: runtime,
   });
 
+  const apiJobs = new RunJobPublisher(
+    prisma,
+    jobs as never,
+    {
+      start: (runId: string) => {
+        marks.sent = ms();
+        wokeRunId = runId;
+        workerPromise = stack.jobHandlers["run.continue"]({ runId } as never).then(
+          () => ({}),
+          (error: unknown) => ({ error }),
+        );
+      },
+    } as never,
+  );
+
   const apiDeps = {
     billing: createBillingService({
       prisma,
@@ -426,20 +442,12 @@ export async function traceChatSendDb(
     events,
     secrets: secretStore,
     sandbox: new FakeSandboxProvider(),
-    jobs: {
-      enqueue: async (job: { name: string; payload: { runId: string } }) => {
-        if (job.name !== "run.continue") return;
-        marks.sent = ms();
-        wokeRunId = job.payload.runId;
-        workerPromise = stack.jobHandlers["run.continue"](job.payload as never).then(
-          () => ({}),
-          (error: unknown) => ({ error }),
-        );
-      },
-    },
+    jobs: apiJobs,
   };
 
-  let createdIdentity: { userId: string; spaceId: string; address: string } | undefined;
+  let createdIdentity:
+    | { userId: string; spaceId: string; organizationId: string; address: string }
+    | undefined;
 
   try {
     return await runAsSystem("chat send db trace", async () => {
@@ -448,9 +456,9 @@ export async function traceChatSendDb(
         provider: "email",
         address,
       });
-      createdIdentity = { userId, spaceId, address };
 
       const { organizationId } = await prisma.space.findUniqueOrThrow({ where: { id: spaceId } });
+      createdIdentity = { userId, spaceId, organizationId, address };
       const balanceMicros = 100_000_000n;
       await prisma.modelCreditAccount.upsert({
         where: { organizationId },
@@ -695,6 +703,9 @@ export async function traceChatSendDb(
           where: { address: createdIdentity!.address },
         });
         await prisma.space.deleteMany({ where: { id: createdIdentity!.spaceId } });
+        await prisma.organization.deleteMany({
+          where: { id: createdIdentity!.organizationId },
+        });
         await prisma.user.deleteMany({ where: { id: createdIdentity!.userId } });
       });
     }
