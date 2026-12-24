@@ -13,6 +13,12 @@ import {
   modelSettingsThinkingLevels,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import {
+  contextTrimFieldLabel,
+  contextTrimFromValue,
+  contextTrimOptions,
+  contextTrimValue,
+} from "@rakazo/i18n/context-trim";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { Button, FormActions, ModelSettingsFields, toast } from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
@@ -121,6 +127,10 @@ export function ModelSettingsPanel({
         onContextWindowChange={(contextWindow) => update({ contextWindow })}
         contextWindowLabel={t`Context limit`}
         contextWindowPlaceholder={defaults.contextWindow?.toString()}
+        contextTrim={contextTrimValue(fields.contextTrimPercent)}
+        onContextTrimChange={(value) => update({ contextTrimPercent: contextTrimFromValue(value) })}
+        contextTrimLabel={contextTrimFieldLabel()}
+        contextTrimOptions={contextTrimOptions()}
         maxTokens={fields.maxTokens}
         onMaxTokensChange={(maxTokens) => update({ maxTokens })}
         maxTokensLabel={t`Maximum output tokens`}

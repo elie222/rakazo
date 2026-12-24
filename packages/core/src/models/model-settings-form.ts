@@ -1,4 +1,5 @@
 import type {
+  ContextTrimPercent,
   ModelCatalogEntry,
   ModelCredential,
   ModelSettings,
@@ -43,6 +44,8 @@ export type ModelSettingsFields = {
   maxTokens: string;
   images: boolean;
   maxImagesPerPrompt: string;
+  /** null when the run decides when to trim. */
+  contextTrimPercent: ContextTrimPercent | null;
   /** "off" when the model does not think. */
   thinkingLevel: ThinkingLevel;
 };
@@ -333,6 +336,7 @@ export function modelSettingsFields(
     images: settings.images ?? (entry?.defaultCapabilities ?? entry)?.images ?? false,
     maxImagesPerPrompt:
       settings.maxImagesPerPrompt !== undefined ? String(settings.maxImagesPerPrompt) : "",
+    contextTrimPercent: settings.contextTrimPercent ?? null,
     thinkingLevel: reasoning && level ? (level as ThinkingLevel) : "off",
   };
 }
@@ -366,6 +370,7 @@ export function modelSettingsRequest(input: {
     if (maxTokens === undefined) return { status: "invalid", field: "maxTokens" };
     settings.maxTokens = maxTokens;
   }
+  if (fields.contextTrimPercent !== null) settings.contextTrimPercent = fields.contextTrimPercent;
   const defaults = modelSettingsDefaults(provider, entry, runs);
   if (
     (settings.maxTokens !== undefined || settings.contextWindow !== undefined) &&

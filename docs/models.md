@@ -14,7 +14,10 @@ Open **Settings → Models**. Under **Add provider**, pick a provider and connec
   `https://gateway.example.com/v1` with the gateway's API key). Paste the address and its models
   are found automatically; choose one. If none are found, choose **Try again**. Under
   **Advanced** you can set the protocol and custom headers. After you connect, open the model
-  under the provider to set its **Context limit**, **Supports images** and **Supports thinking**.
+  under the provider to set its **Context limit**, **Trim context at**, **Supports images** and
+  **Supports thinking**. **Trim context at** sets how full the context should get before older
+  tool results are shortened. **Automatic** lets Rakazo choose based on cost. On a local server, a
+  higher value trims less often, so more of its prompt cache stays usable.
 
 For project-scoped connections, enter the **Project ID** and **Region** alongside the API key.
 Use the region where your model is available; the form starts with `global`. These settings

@@ -30,6 +30,10 @@ const limits = {
   contextWindow: "2000000",
   onContextWindowChange: () => {},
   contextWindowLabel: "Context limit",
+  contextTrim: "",
+  onContextTrimChange: () => {},
+  contextTrimLabel: "Trim context at",
+  contextTrimOptions: [{ value: "", label: "Automatic" }],
   maxTokens: "393216",
   onMaxTokensChange: () => {},
   maxTokensLabel: "Maximum output tokens",
@@ -37,7 +41,8 @@ const limits = {
 
 it("bounds the limit inputs by the limits the server accepts", () => {
   const container = render(<ModelSettingsFields {...limits} />);
-  const [contextWindow, maxTokens] = container.querySelectorAll<HTMLInputElement>("input");
+  const [contextWindow, maxTokens] =
+    container.querySelectorAll<HTMLInputElement>("input[type=number]");
   expect(contextWindow?.max).toBe(String(MAX_MODEL_CONTEXT_WINDOW));
   expect(maxTokens?.max).toBe(String(MAX_MODEL_MAX_TOKENS));
 });
@@ -61,7 +66,8 @@ it("shows image and thinking settings only where the model's capabilities are co
   const configurable = render(<ModelSettingsFields {...limits} {...capabilities} capabilities />);
   expect(configurable.textContent).toContain("Supports images");
   expect(configurable.textContent).toContain("Thinking");
-  expect(configurable.querySelector("button[role=combobox]")?.textContent).toBe("Max");
+  const pickers = configurable.querySelectorAll("button[role=combobox]");
+  expect([...pickers].map((picker) => picker.textContent)).toEqual(["Automatic", "Max"]);
 });
 
 it("offers an image limit whenever the model reads images", () => {

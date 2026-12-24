@@ -79,6 +79,13 @@ function prefixSignature(context: Context, count: number): string {
     .digest("hex");
 }
 
+/** Usage from a server that reports totals without itemizing its cached prompt. */
+const counted = (prompt: number) => ({
+  inputTokens: prompt,
+  outputTokens: 10,
+  totalTokens: prompt + 10,
+});
+
 /** Thinking blocks the provider would reject: their message's prefix changed since signing. */
 function staleThinking(context: Context): number[] {
   return context.messages.flatMap((message, index) =>
@@ -144,6 +151,8 @@ function simulateRun(
     unsigned?: boolean;
     /** The model the run talks to; the default is a hosted provider. */
     model?: Model<Api>;
+    /** The prompt size the provider reports for a call, without itemizing its cache. */
+    reported?: (context: Context) => number;
   } = {},
 ) {
   const policy = createRuntimeContextPolicy(input, undefined, {
@@ -161,7 +170,11 @@ function simulateRun(
       options.model ?? model,
     );
     sent.push(context);
-    policy.onUsage({ inputTokens: 1000, outputTokens: 10, cacheReadTokens: 900 });
+    policy.onUsage(
+      options.reported
+        ? counted(options.reported(context))
+        : { inputTokens: 1000, outputTokens: 10, cacheReadTokens: 900 },
+    );
     options.tick?.();
     return context;
   };
@@ -961,6 +974,216 @@ describe("append-only run transcript boundaries", () => {
     expect(Math.max(...sent.map(imageCount))).toBe(9);
     expect(rewrites(sent)).toEqual([10, 18]);
     expect(imageCount(sent[10]!)).toBe(2);
+  });
+});
+
+describe("a model with its own trim point", () => {
+  const window = 200_000;
+  const full = window - model.maxTokens;
+  const custom = (contextTrimPercent?: number, prompt = "Current objective") =>
+    request(
+      {
+        contextStrategy: "retrieval",
+        prompt,
+        model: {
+          provider: "synthetic-provider",
+          id: "synthetic-model",
+          contextWindow: window,
+          contextTrimPercent,
+        },
+      },
+      0,
+    );
+  const steps: Step[] = Array.from({ length: 40 }, (_, index) => ({
+    tool: "shell",
+    text: `output ${index} ${"synthetic shell output ".repeat(900)}`,
+  }));
+  const stepSize = estimateContextTokens(steps[0]);
+  /** The largest prompt before the first trim, in the policy's own estimate. */
+  const beforeFirstTrim = (sent: Context[]) => size(sent[rewrites(sent)[0]! - 1]!);
+  const reply = (cache: ReturnType<ReturnType<typeof driver>["policy"]["turnCache"]>) =>
+    ({
+      role: "assistant",
+      content: [{ type: "text", text: "Done" }],
+      timestamp: 4,
+      [turnCache]: cache,
+    }) as unknown as Message;
+
+  it("keeps older results until its share of the window is used, then leaves room", () => {
+    expect(beforeFirstTrim(simulateRun(custom(), steps))).toBeLessThan(window * 0.5);
+
+    const sent = simulateRun(custom(80), steps);
+    expect(beforeFirstTrim(sent)).toBeLessThanOrEqual(window * 0.8);
+    expect(beforeFirstTrim(sent)).toBeGreaterThan(window * 0.8 - 2 * stepSize);
+    expect(size(sent[rewrites(sent)[0]!]!)).toBeLessThanOrEqual(window * 0.8 * 0.75);
+  });
+
+  it("counts the prompt already sent as the provider reported it", () => {
+    const largest = (ratio?: number) =>
+      beforeFirstTrim(
+        simulateRun(
+          custom(50),
+          steps,
+          ratio ? { reported: (context) => Math.round(size(context) * ratio) } : {},
+        ),
+      );
+    // Only the newest step still counts by its estimate.
+    expect(largest(0.7) * 0.7).toBeGreaterThan(window * 0.5 - 2 * stepSize);
+    expect(largest(0.7) * 0.7).toBeLessThanOrEqual(window * 0.5);
+    expect(largest(1.25) * 1.25).toBeLessThanOrEqual(window * 0.5 + 0.25 * stepSize);
+    // A partial count says nothing about the whole prompt.
+    expect(largest(0.1)).toBe(largest());
+  });
+
+  it.each([
+    { fixed: "a prompt that leaves no room", chars: window * 0.65, ratio: 1 },
+    { fixed: "no room by the provider's count alone", chars: window * 0.3, ratio: 1.4 },
+  ])("passes its share rather than trim on every call: $fixed", ({ chars, ratio }) => {
+    const reported = (context: Context) => Math.round(size(context) * ratio);
+    const prompt = `Current objective ${"0".repeat(chars)}`;
+    const sent = simulateRun(custom(50, prompt), steps, { reported });
+    expect(reported(sent[rewrites(sent)[0]! - 1]!)).toBeGreaterThan(full - 3 * stepSize);
+    expect(Math.max(...sent.map(reported))).toBeLessThanOrEqual(full + (ratio - 1) * stepSize);
+    for (const [index, call] of rewrites(sent).entries())
+      expect(call - (rewrites(sent)[index - 1] ?? 0)).toBeGreaterThan(2);
+    // The trim at the window leaves room too.
+    expect(reported(sent[rewrites(sent)[0]!]!)).toBeLessThanOrEqual(full * 0.75);
+  });
+
+  it("still drops stale screenshots when a trim would leave no room", () => {
+    const input = custom(50, `Current objective ${"0".repeat(window * 0.45)}`);
+    const screens: Step[] = Array.from({ length: 14 }, () => ({
+      tool: "computer_observe",
+      screenshot: true,
+    }));
+    const sent = simulateRun(input, screens);
+    expect(Math.max(...sent.map(imageCount))).toBeLessThan(10);
+  });
+
+  it("trims a first call past its share, so the second need not", () => {
+    const run = driver(custom(50));
+    for (let index = 0; index < 200; index++)
+      run.act({ messages: run.messages }, `c${index}`, `result ${index} ${"word ".repeat(1_500)}`);
+    expect(size(run.send())).toBeLessThanOrEqual(window * 0.5 * 0.75);
+  });
+
+  it("sends an unread result whole on a first call when the window has room for it", () => {
+    const run = driver(custom(50));
+    run.act({ messages: run.messages }, "a", "7".repeat(window * 0.55));
+    expect(JSON.stringify(run.send())).toContain("7".repeat(window * 0.55));
+  });
+
+  it("continues the previous reply's transcript however long ago it was sent", () => {
+    const follow = (contextTrimPercent?: number) => {
+      const input = custom(contextTrimPercent);
+      const run = driver(input);
+      for (const id of ["a", "b", "c", "d", "e", "f"]) run.act(run.send(), id, id.repeat(24_000));
+      run.send();
+      const cache = { ...run.policy.turnCache()!, startedAt: Date.now() - 86_400_000 };
+      const next = driver(input);
+      next.send([...run.messages, reply(cache), ...next.messages]);
+      return next.policy.getDecision()?.turnReuse?.reason;
+    };
+    expect(follow()).toBe("expired");
+    expect(follow(80)).toBe("retained");
+  });
+
+  describe("after the provider counted a prompt", () => {
+    /** A run whose last prompt the provider counted at `ratio` of its estimate. */
+    const measuredRun = (ratio: number, results: string[]) => {
+      const run = driver(custom(90, "4".repeat(20_000)));
+      for (const [index, result] of results.entries()) run.act(run.send(), `r${index}`, result);
+      const messages = [...run.messages];
+      const sent = run.policy.prepareContext({ ...run.state, messages }, model);
+      run.policy.onUsage(counted(Math.round(size(sent) * ratio)));
+      const cache = TurnCacheSchema.parse(JSON.parse(JSON.stringify(run.policy.turnCache())));
+      return { run, messages, sent, cache };
+    };
+    const results = Array.from({ length: 3 }, () => "7".repeat(40_000));
+    /** How far below its own estimate a policy counts the prompt it just prepared. */
+    const discount = (policy: ReturnType<typeof driver>["policy"], sent: Context, at = model) =>
+      policy.remainingInputTokens(at) - (full - size(sent));
+    const follow = (messages: Message[], at: Model<Api> = model) => {
+      const next = driver(custom(90), at);
+      const sent = next.send([...messages, ...next.messages]);
+      return { known: discount(next.policy, sent, at), policy: next.policy };
+    };
+
+    it("starts a follow-up from that count, on the same route only", () => {
+      const { run, messages, sent, cache } = measuredRun(0.6, results);
+      expect(cache.overestimate! / size(sent)).toBeCloseTo(0.4, 2);
+      expect(run.policy.checkpointProof()?.overestimate).toBe(cache.overestimate);
+      expect(follow([...messages, reply(cache)]).known / cache.overestimate!).toBeCloseTo(1, 1);
+      const other = { ...model, baseUrl: "https://other.invalid" } as Model<Api>;
+      expect(follow([...messages, reply(cache)], other).known).toBeLessThanOrEqual(0);
+    });
+
+    it("corrects nothing when the provider counts what the whole prompt is estimated at", () => {
+      const run = driver(custom(90, "4".repeat(100_000)));
+      for (let index = 0; index < 180; index++) run.act({ messages: [] }, `c${index}`, "short");
+      const sent = run.policy.prepareContext({ ...run.state, messages: run.messages }, model);
+      const prefix = providerContextPrefix(sent.systemPrompt!, sent.tools!, sent.messages);
+      run.policy.onUsage(counted(estimateContextTokens(prefix)));
+      expect(Math.abs(run.policy.checkpointProof()?.overestimate ?? 0)).toBeLessThan(20);
+    });
+
+    it("ignores the count when older results are shortened after the policy", () => {
+      const input = custom(90, "4".repeat(20_000));
+      const policy = createRuntimeContextPolicy(input, undefined, { replayProjected: true });
+      const messages = initialMessages(input);
+      const sent = policy.prepareContext({ systemPrompt: "", tools: [], messages }, model);
+      policy.onUsage(counted(Math.round(size(sent) * 0.6)));
+      expect(policy.checkpointProof()).toMatchObject({ count: 1 });
+      expect(policy.checkpointProof()?.overestimate).toBeUndefined();
+    });
+
+    it("counts new text by its estimate, and keeps what then fits its share", () => {
+      const { messages, cache } = measuredRun(0.6, results);
+      const added = { role: "user", content: "8".repeat(60_000), timestamp: 5 } as Message;
+      const next = follow([...messages, reply(cache), added]);
+      expect(next.policy.getDecision()?.turnReuse?.reason).toBe("retained");
+      expect(next.known / cache.overestimate!).toBeCloseTo(1, 1);
+    });
+
+    it("does not save the count when only a part of the prompt is saved", () => {
+      const run = driver({ ...custom(90), history: request().history });
+      const screen = [{ type: "image", data: "frame", mimeType: "image/png" }];
+      run.act(run.send(), "screen", "");
+      Object.assign(run.messages.at(-1)!, { content: screen });
+      const sent = run.policy.prepareContext({ ...run.state, messages: run.messages }, model);
+      run.policy.onUsage(counted(Math.round(size(sent) * 0.6)));
+      expect(run.policy.checkpointProof()?.overestimate).toBeGreaterThan(0);
+      expect(run.policy.turnCache()?.overestimate).toBeUndefined();
+    });
+
+    it("forgets the count once the prompt is rebuilt", () => {
+      const { run, messages, sent } = measuredRun(0.6, results);
+      run.act(sent, "large", "7".repeat(120_000));
+      const trimmed = run.policy.prepareContext({ ...run.state, messages: run.messages }, model);
+      expect(extendsPrevious(sent, trimmed)).toBe(false);
+      expect(discount(run.policy, trimmed)).toBeLessThanOrEqual(0);
+
+      const other = measuredRun(0.6, results).run;
+      const changed = { systemPrompt: "Changed instructions", tools: [], messages };
+      const rebuilt = other.policy.prepareContext(changed, model);
+      expect(discount(other.policy, rebuilt)).toBeLessThanOrEqual(0);
+    });
+
+    it("keeps an unread result whole when the count exceeds the estimate", () => {
+      const { run, sent } = measuredRun(1.4, []);
+      run.act(sent, "a", "7".repeat(150_000));
+      expect(JSON.stringify(run.send())).toContain("7".repeat(150_000));
+    });
+  });
+
+  it("never runs past the window when the provider counts more than estimated", () => {
+    // The provider counts one token more than estimated for every five characters of the prompt.
+    const prompt = "x.".repeat(84_000);
+    const extra = 0.4 * estimateContextTokens({ role: "user", content: prompt });
+    const reported = (context: Context) => Math.round(size(context) + extra);
+    const results = steps.map((step) => ({ ...step, text: "x.".repeat(7_100) }) as Step);
+    const sent = simulateRun(custom(50, prompt), results, { reported });
+    expect(Math.max(...sent.map(reported))).toBeLessThanOrEqual(full + 0.4 * stepSize);
   });
 });
 

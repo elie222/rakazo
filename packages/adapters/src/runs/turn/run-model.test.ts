@@ -62,6 +62,47 @@ it("runs a model at its own level, else at the one its connection keeps for that
   expect(thinkingLevelFor(model!, "xhigh")).toBe("high");
 });
 
+it("carries each model's own trim threshold to its run model fields", async () => {
+  const credential = {
+    id: "connection-fixture",
+    secretId: "secret-fixture",
+    provider: "openai-compatible",
+    defaultModel: "main",
+  };
+  const trim = async (modelId: string, models?: Record<string, ModelSettings>) => {
+    const secret = serializeModelSecret({
+      kind: "openai_compatible",
+      apiKey: "fixture-key",
+      baseUrl: "https://models.example.com/v1",
+      enabledModelIds: ["main", "fallback", "unset"],
+      models,
+    });
+    const deps = {
+      billingEnabled: false,
+      prisma: {
+        secret: { findFirst: async () => ({ id: credential.secretId, ciphertext: "sealed" }) },
+      },
+      secretStore: { load: async () => secret },
+    } as unknown as ExecutorDeps;
+    const key = await resolveModelKey(
+      deps,
+      "user",
+      "space",
+      credential,
+      credential.provider,
+      modelId,
+    );
+    return resolvedModelRunFields(key).contextTrimPercent;
+  };
+  const models = {
+    main: { contextTrimPercent: 80 as const },
+    fallback: { contextTrimPercent: 50 as const },
+  };
+  expect(await trim("main", models)).toBe(80);
+  expect(await trim("fallback", models)).toBe(50);
+  expect(await trim("unset")).toBeUndefined();
+});
+
 it("starts a statically allowed model while its cold account catalog is still loading", async () => {
   const credential = { id: "connection", secretId: "secret", provider: "openai-codex" };
   const secret = serializeModelSecret({
