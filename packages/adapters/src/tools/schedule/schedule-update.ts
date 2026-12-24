@@ -2,6 +2,7 @@ import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import { ROUTINE_NAME_MAX_LENGTH, TimeZoneSchema } from "@rakazo/contracts";
 import { isOneShotRoutineCrons, nextCronDateAcross, offsetDateTime } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../../mcp/events/event-client.js";
 import {
   routineEndError,
@@ -456,6 +457,15 @@ export async function updateScheduleFromTool(
           : "Schedule not found.",
     };
   }
+  if (
+    deps.appTriggers &&
+    (storedEvents.appSubscriptions?.length || events.appSubscriptions?.length)
+  ) {
+    await bestEffort(
+      "reconcile app triggers after schedule_update",
+      deps.appTriggers.reconcileForOwner(input.spaceId, existing.userId),
+    );
+  }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
 
   try {
@@ -536,6 +546,12 @@ export async function cancelScheduleFromTool(
   // The scope is part of the delete, so the routine cannot change hands between the read and it.
   const { count } = await deps.prisma.routine.deleteMany({ where: { ...scope, id: existing.id } });
   if (count === 0) return { error: "Schedule not found." };
+  if (deps.appTriggers && storedRoutineEvents(existing).appSubscriptions?.length) {
+    await bestEffort(
+      "reconcile app triggers after schedule_cancel",
+      deps.appTriggers.reconcileForOwner(input.spaceId, existing.userId),
+    );
+  }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await deps.jobs.cancel(routineJobKey(existing.id));
   await postRoutineNotice(deps, {

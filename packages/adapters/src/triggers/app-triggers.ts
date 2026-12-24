@@ -83,6 +83,46 @@ export class AppTriggerService {
   }
 
   async listAccounts(actor: { spaceId: string; userId: string }) {
+    for (const provider of this.registry.list()) {
+      if (!provider.listConnectedAccounts) continue;
+      const providerId = provider.describe().id;
+      const discovered = await bestEffort(
+        `sync connected trigger accounts (${providerId})`,
+        provider.listConnectedAccounts({ userId: actor.userId }),
+      );
+      if (!discovered) continue;
+      for (const account of discovered) {
+        const ciphertext = await this.sealCredentials(
+          actor.spaceId,
+          actor.userId,
+          account.credentials ?? {},
+        );
+        await this.prisma.externalTriggerAccount.upsert({
+          where: {
+            spaceId_userId_provider_app_externalAccountId: {
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+              provider: providerId,
+              app: account.app,
+              externalAccountId: account.externalAccountId,
+            },
+          },
+          create: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            provider: providerId,
+            app: account.app,
+            externalAccountId: account.externalAccountId,
+            label: account.label,
+            credentialsCiphertext: ciphertext,
+          },
+          update: {
+            label: account.label,
+            credentialsCiphertext: ciphertext,
+          },
+        });
+      }
+    }
     return this.prisma.externalTriggerAccount.findMany({
       where: { spaceId: actor.spaceId, userId: actor.userId },
       orderBy: [{ createdAt: "asc" }],
