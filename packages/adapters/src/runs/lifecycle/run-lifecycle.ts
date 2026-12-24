@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   SandboxDiskTooLargeError,
   SandboxRateLimitError,
@@ -614,7 +615,47 @@ export async function claimRun(
             data: { status: "interrupted", finishedAt: now },
           });
         }
-        return { count: claimed.count, startedAt: firstChat ? now : null };
+        // For an ordinary first-turn user chat, check computerSwitching and insert the running
+        // attempt in one CTE while we already hold the transaction connection, avoiding two
+        // post-claim serial DB round trips.
+        let computerSwitching: boolean | undefined;
+        let attemptId: string | undefined;
+        if (
+          claimed.count === 1 &&
+          firstChat &&
+          typeof tx.$queryRaw === "function" &&
+          typeof deps.prisma.$connect === "function"
+        ) {
+          const newAttemptId = randomUUID();
+          const [row] = await tx.$queryRaw<
+            Array<{ computerSwitching: boolean; attemptId: string | null }>
+          >`
+            WITH bot AS (
+              SELECT "computerSwitching" FROM bots WHERE id = ${run.botId}
+            ),
+            ins AS (
+              INSERT INTO attempts (id, "runId", fence, status, "startedAt")
+              SELECT ${newAttemptId}, ${run.id}, ${fence}, 'running', ${now}
+              FROM bot
+              WHERE NOT bot."computerSwitching"
+              RETURNING id
+            )
+            SELECT
+              bot."computerSwitching" AS "computerSwitching",
+              (SELECT id FROM ins LIMIT 1) AS "attemptId"
+            FROM bot
+          `;
+          if (row) {
+            computerSwitching = row.computerSwitching;
+            if (row.attemptId) attemptId = row.attemptId;
+          }
+        }
+        return {
+          count: claimed.count,
+          startedAt: firstChat ? now : null,
+          computerSwitching,
+          attemptId,
+        };
       },
       waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
     );
@@ -633,7 +674,15 @@ export async function claimRun(
           select: { startedAt: true, lateSince: true },
         });
   assertTransition("leased", "running");
-  if (firstChat) return { fence, current, stampedStartedAt: leased.startedAt };
+  if (firstChat) {
+    return {
+      fence,
+      current,
+      stampedStartedAt: leased.startedAt,
+      computerSwitching: leased.computerSwitching,
+      precreatedAttempt: leased.attemptId ? { id: leased.attemptId } : undefined,
+    };
+  }
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,
@@ -644,7 +693,13 @@ export async function claimRun(
     data: { status: "running", computerUseStartedAt: null },
   });
   if (started.count !== 1) return undefined;
-  return { fence, current, stampedStartedAt: null as Date | null };
+  return {
+    fence,
+    current,
+    stampedStartedAt: null as Date | null,
+    computerSwitching: undefined as boolean | undefined,
+    precreatedAttempt: undefined as { id: string } | undefined,
+  };
 }
 
 /**
