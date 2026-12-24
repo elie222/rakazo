@@ -38,6 +38,7 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { memoryDocumentLabel, useMemoryDocumentActions } from "../settings/SharedNotesSettings";
+import { SkillHistory } from "./SkillHistory";
 
 const NO_DOCS: MemoryDocument[] = [];
 const NO_SKILLS: AgentSkillCatalogEntry[] = [];
@@ -372,6 +373,7 @@ export function AgentSkills({
   const loading = listQuery.isPending;
   const [open, setOpen] = useState<AgentSkill | null>(null);
   const [creating, setCreating] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setError] = useState<string | null>(null);
@@ -483,6 +485,19 @@ export function AgentSkills({
   }
 
   const editorOpen = creating || open;
+  if (open && historyOpen)
+    return (
+      <SkillHistory
+        key={open.id}
+        skillId={open.id}
+        onBack={() => setHistoryOpen(false)}
+        onChanged={(changed) => {
+          // Unsaved text stays; an untouched editor follows the skill.
+          if (draft === open.content) setDraft(changed.content);
+          setOpen(changed);
+        }}
+      />
+    );
   return (
     <div data-testid="bot-knowledge-skills">
       {error ? <div className="px-2.5 pb-2 text-body-sm text-destructive">{error}</div> : null}
@@ -581,6 +596,18 @@ export function AgentSkills({
             className={fieldClass}
             dir="auto"
           />
+          {open && !open.readOnly ? (
+            <Button
+              variant="text"
+              size="sm"
+              type="button"
+              className="mt-2 px-0"
+              disabled={busy}
+              onClick={() => setHistoryOpen(true)}
+            >
+              <Trans>See edit history</Trans>
+            </Button>
+          ) : null}
           <FormActions
             className="mt-3"
             destructive={

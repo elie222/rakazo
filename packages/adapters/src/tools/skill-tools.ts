@@ -40,6 +40,10 @@ type SkillOwner = {
   userId: string;
 };
 
+type SkillEditor = SkillOwner & { botId: string };
+
+const MAX_SKILL_EDITS = 20;
+
 type AgentSkillRow = {
   id: string;
   name: string;
@@ -111,6 +115,32 @@ function rejectInvalidSkillFields(name: string, description: string): string | u
     return `Skill description must be at most ${MAX_SKILL_DESCRIPTION_CHARS} characters.`;
   }
   return undefined;
+}
+
+/**
+ * Adds an edit to the skill's history. Call it after updating the skill in the same transaction:
+ * the row that update holds keeps revisions in order.
+ */
+export async function recordSkillEdit(
+  tx: Pick<Prisma.TransactionClient, "agentSkillEdit">,
+  edit: {
+    skillId: string;
+    path: string | null;
+    before: string | null;
+    after: string | null;
+  } & ({ botId: string } | { userId: string }),
+): Promise<void> {
+  if (edit.before === edit.after) return;
+  const latest = await tx.agentSkillEdit.findFirst({
+    where: { skillId: edit.skillId },
+    orderBy: { revision: "desc" },
+    select: { revision: true },
+  });
+  const revision = (latest?.revision ?? 0) + 1;
+  await tx.agentSkillEdit.create({ data: { ...edit, revision } });
+  await tx.agentSkillEdit.deleteMany({
+    where: { skillId: edit.skillId, revision: { lte: revision - MAX_SKILL_EDITS } },
+  });
 }
 
 /** Repairs references in the same transaction as the skill rename. */
@@ -341,6 +371,11 @@ export function skillFiles(value: unknown): Record<string, string> {
   );
 }
 
+export function skillFileAt(value: unknown, path: string): string | null {
+  const files = skillFiles(value);
+  return Object.hasOwn(files, path) ? files[path]! : null;
+}
+
 /** What a skill with scripts puts on the bot's computer. */
 export type SkillOnComputer = {
   id: string;
@@ -489,7 +524,7 @@ export async function skillCreateFromTool(
 
 export async function skillUpdateFromTool(
   prisma: PrismaClient,
-  owner: SkillOwner,
+  owner: SkillEditor,
   input: {
     name?: string;
     skillId?: string;
@@ -571,6 +606,7 @@ export async function skillUpdateFromTool(
           source: "user",
           // A rename that lost a race must not leave routines pointing at a stale name.
           name: existing.name,
+          content: existing.content,
         },
         data: {
           name: nextName,
@@ -579,6 +615,13 @@ export async function skillUpdateFromTool(
         },
       });
       if (updated.count !== 1) return null;
+      await recordSkillEdit(tx, {
+        skillId: existing.id,
+        path: null,
+        before: existing.content,
+        after: nextContent,
+        botId: owner.botId,
+      });
       if (!renamed) return [];
       // The owner's routines in the other spaces the skill is available in sit outside this run's
       // space, so read them by owner as the settings screen does.
@@ -649,23 +692,35 @@ function validateSupportingFiles(
 
 async function saveSupportingFiles(
   prisma: PrismaClient,
-  owner: SkillOwner,
+  owner: SkillEditor,
   row: { id: string; files: unknown },
+  path: string,
   nextFiles: Record<string, string>,
   writtenContent?: string,
 ): Promise<{ error: string } | undefined> {
   const invalid = validateSupportingFiles(nextFiles, writtenContent);
   if (invalid) return { error: invalid };
-  const updated = await prisma.agentSkill.updateMany({
-    where: {
-      id: row.id,
-      ...availableInSpace(owner),
-      source: "user",
-      files: { equals: (row.files ?? Prisma.AnyNull) as Prisma.InputJsonValue },
-    },
-    data: { files: nextFiles },
+  const saved = await prisma.$transaction(async (tx) => {
+    const updated = await tx.agentSkill.updateMany({
+      where: {
+        id: row.id,
+        ...availableInSpace(owner),
+        source: "user",
+        files: { equals: (row.files ?? Prisma.AnyNull) as Prisma.InputJsonValue },
+      },
+      data: { files: nextFiles },
+    });
+    if (updated.count !== 1) return false;
+    await recordSkillEdit(tx, {
+      skillId: row.id,
+      path,
+      before: skillFileAt(row.files, path),
+      after: writtenContent ?? null,
+      botId: owner.botId,
+    });
+    return true;
   });
-  if (updated.count !== 1) {
+  if (!saved) {
     return { error: "The skill changed while saving its file. Read it and try again." };
   }
   return undefined;
@@ -734,7 +789,7 @@ async function findEditableSkillWithFiles(
 
 export async function skillManageFromTool(
   prisma: PrismaClient,
-  owner: SkillOwner,
+  owner: SkillEditor,
   input: {
     action?: string;
     name?: string;
@@ -802,7 +857,14 @@ export async function skillManageFromTool(
         );
         if ("error" in patched) return patched;
         const nextFiles = { ...files, [checked.path]: patched.text };
-        const failed = await saveSupportingFiles(prisma, owner, row, nextFiles, patched.text);
+        const failed = await saveSupportingFiles(
+          prisma,
+          owner,
+          row,
+          checked.path,
+          nextFiles,
+          patched.text,
+        );
         if (failed) return failed;
         return {
           ok: true,
@@ -839,7 +901,14 @@ export async function skillManageFromTool(
       if (input.file_content === undefined) return { error: "write_file requires file_content." };
       const files = skillFiles(row.files);
       const nextFiles = { ...files, [checked.path]: input.file_content };
-      const failed = await saveSupportingFiles(prisma, owner, row, nextFiles, input.file_content);
+      const failed = await saveSupportingFiles(
+        prisma,
+        owner,
+        row,
+        checked.path,
+        nextFiles,
+        input.file_content,
+      );
       if (failed) return failed;
       return { ok: true, id: row.id, name: row.name, file: checked.path };
     }
@@ -861,7 +930,7 @@ export async function skillManageFromTool(
       }
       const nextFiles = { ...files };
       delete nextFiles[checked.path];
-      const failed = await saveSupportingFiles(prisma, owner, row, nextFiles);
+      const failed = await saveSupportingFiles(prisma, owner, row, checked.path, nextFiles);
       if (failed) return failed;
       return { ok: true, id: row.id, name: row.name, removed: checked.path };
     }

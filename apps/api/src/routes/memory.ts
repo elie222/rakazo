@@ -427,6 +427,12 @@ export function memoryRoutes(ctx: RouterContext) {
       remove: authed.agentSkills.remove.handler(async ({ context, input }) =>
         agentSkills.remove(context.actor, input.skillId),
       ),
+      history: authed.agentSkills.history.handler(async ({ context, input }) =>
+        agentSkills.history(context.actor, input.skillId),
+      ),
+      setEditUndone: authed.agentSkills.setEditUndone.handler(async ({ context, input }) =>
+        agentSkills.setEditUndone(context.actor, input),
+      ),
     },
   };
 }

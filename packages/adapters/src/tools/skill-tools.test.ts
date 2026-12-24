@@ -123,6 +123,11 @@ function makePrisma(
         return { count: 1 };
       }),
     },
+    agentSkillEdit: {
+      findFirst: vi.fn(async () => null),
+      create: vi.fn(async () => ({})),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
     routine: {
       findMany: vi.fn(
         async ({ where }: { where: { userId: string; spaceId?: { in: string[] } } }) =>
@@ -152,7 +157,7 @@ function makePrisma(
   });
 }
 
-const owner = { spaceId: "ws-1", userId: "user-1" };
+const owner = { spaceId: "ws-1", userId: "user-1", botId: "bot-1" };
 
 describe("skill tools", () => {
   it.each(["recipe-한글", "recipe-café"])(

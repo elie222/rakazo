@@ -6,7 +6,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, Platform, StyleSheet, Text, TextInput } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
-import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
+import {
+  SettingsGroup,
+  SettingsRow,
+  SettingsSwitch,
+} from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
@@ -63,7 +67,8 @@ function SkillEditor({ id }: { id?: string }) {
       if (saved) return set(skillRead.queryKey, () => saved);
     },
     onSaved: (saved) => {
-      if (!saved) router.back();
+      if (saved) setDraft(null);
+      else router.back();
     },
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
@@ -154,6 +159,16 @@ function SkillEditor({ id }: { id?: string }) {
           style={styles.editor}
         />
       )}
+      {skill && !readOnly ? (
+        <SettingsGroup>
+          <SettingsRow
+            title={t`See edit history`}
+            chevron="right"
+            disabled={busy}
+            onPress={() => router.push({ pathname: "/skill/changes", params: { id: skill.id } })}
+          />
+        </SettingsGroup>
+      ) : null}
       {unloaded && !loading && error ? (
         <LoadFailure message={error} onRetry={() => void skillQuery.refetch()} />
       ) : error ? (

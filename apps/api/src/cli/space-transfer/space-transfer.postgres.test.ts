@@ -372,6 +372,17 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       },
     });
 
+    await current.agentSkill.create({
+      data: {
+        spaceId: seeded.team,
+        userId: ids.a,
+        name: "moved-skill",
+        description: "d",
+        content: "after",
+        edits: { create: { revision: 1, before: "before", after: "after", botId: bot.id } },
+      },
+    });
+
     const secret = await sourceSecrets.put(SECRET, context);
     seeded.secretId = secret.id;
     await old.secret.create({
@@ -732,6 +743,13 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     expect(
       await asSystem(destination.prisma).space.count({ where: { id: seeded.elsewhere } }),
     ).toBe(0);
+  });
+
+  it("moves a skill's edit history with the skill", async () => {
+    const edits = await asSystem(destination.prisma).agentSkillEdit.findMany({
+      where: { skill: { name: "moved-skill" } },
+    });
+    expect(edits).toMatchObject([{ revision: 1, before: "before", after: "after" }]);
   });
 
   it("opens moved content with Space keys wrapped for the destination", async () => {

@@ -103,6 +103,11 @@ function setup(rows: SavedSkillRow[] = []) {
   const tx = {
     space,
     agentSkill,
+    agentSkillEdit: {
+      findFirst: vi.fn(async () => null),
+      create: vi.fn(async () => ({})),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
     routine,
     user,
     $executeRaw: vi.fn(async () => 0),
