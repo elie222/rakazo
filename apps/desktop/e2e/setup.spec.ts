@@ -693,6 +693,38 @@ test("a saved server that never answers shows the offline page, and Settings ope
   }
 });
 
+test("a saved server whose start page redirects opens the app, not the offline page", async () => {
+  // Electron reports a manual redirect as a failed request; the launch check must still accept it.
+  const redirecting = createServer((request, response) => {
+    if (request.url === "/") {
+      response.writeHead(302, { location: "/login" });
+      response.end();
+      return;
+    }
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(`<!doctype html><html lang="en"><body><main>${APP_MARKER}</main></body></html>`);
+  });
+  await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
+  const address = redirecting.address();
+  if (address === null || typeof address === "string")
+    throw new Error("redirect server has no port");
+  await writeFile(
+    path.join(userData, "setup.json"),
+    `${JSON.stringify({ mode: "existing", serverUrl: `http://127.0.0.1:${address.port}` }, null, 2)}\n`,
+    { encoding: "utf8", mode: 0o600 },
+  );
+
+  try {
+    app = await launch();
+    const appWindow = await shownWindow(app);
+    await expect(appWindow.getByText(APP_MARKER)).toBeVisible();
+    await expect(appWindow.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  } finally {
+    redirecting.closeAllConnections();
+    await new Promise<void>((resolve) => redirecting.close(() => resolve()));
+  }
+});
+
 test("the native application menu can reopen setup without exposing setup IPC to the server", async () => {
   app = await launch({ RAKAZO_WEB_URL: serverUrl });
   const appWindow = await shownWindow(app);

@@ -89,7 +89,22 @@ export async function probeDocument(
     }
     return null;
   } catch (error) {
+    // Electron rejects a manual redirect with this error instead of returning the 3xx, but the
+    // server did answer, so it counts like the 3xx allowed above.
+    if (error instanceof Error && error.message === "Redirect was cancelled") return null;
     const detail = probeFailureMessage(error);
     return withDetail(new ServerUnavailable(detail), detail);
   }
+}
+
+/**
+ * A server that accepts connections but never answers leaves the launch page loading forever with
+ * nothing on screen. Checks the server under the probe deadline while that page loads.
+ */
+export async function assertReachableAtLaunch(url: string, loaded: Promise<unknown>) {
+  const unreachable = await probeDocument(url, serverHeadersFor(url, desktop.currentSetup), true);
+  if (unreachable === null) return;
+  // The offline page replaces that load, which then rejects with nobody waiting on it.
+  loaded.catch(() => undefined);
+  throw unreachable;
 }
