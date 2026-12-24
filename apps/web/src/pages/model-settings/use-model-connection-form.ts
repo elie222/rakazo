@@ -10,6 +10,7 @@ import {
 } from "@rakazo/contracts";
 import type { ConnectionFormFields } from "@rakazo/core";
 import {
+  compatibleServerUrlInput,
   deadlineSignal,
   modelConnectionFormSecrets,
   pickCliModelId,
@@ -150,7 +151,8 @@ export function useModelConnectionForm({
     setError(null);
   }
 
-  function updateBaseUrl(nextBaseUrl: string) {
+  function updateBaseUrl(raw: string, protocol = apiProtocol) {
+    const nextBaseUrl = compatibleServerUrlInput(raw, baseUrl, protocol, credential?.baseUrl);
     setBaseUrl(nextBaseUrl);
     if (sameCompatibleModelEndpoint(baseUrl, nextBaseUrl)) return;
     // A typed key belongs to the endpoint it was entered for.
@@ -171,6 +173,7 @@ export function useModelConnectionForm({
   }
 
   function updateApiProtocol(nextProtocol: ModelApiProtocol) {
+    updateBaseUrl(baseUrl, nextProtocol);
     setApiProtocol(nextProtocol);
     resetOpenAiCompatibleProbe();
   }

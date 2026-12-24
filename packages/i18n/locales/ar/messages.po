@@ -1342,10 +1342,15 @@ msgstr "إكسسوار"
 #: apps/mobile/components/inbox/inbox-header.tsx
 #: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Account"
 msgstr "الحساب"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "إجراءات الحساب {name}"
 
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
@@ -2001,8 +2006,8 @@ msgstr "السماح بكل الأدوات الحالية والمستقبلية
 msgid "Allow clicks and typing."
 msgstr "اسمح بالنقرات والكتابة."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "السماح بالتواصل بين البوتات عبر المساحات"
 
@@ -2409,6 +2414,11 @@ msgstr "رمز API"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API URL"
 msgstr "عنوان URL لـ API"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "App event"
+msgstr "حدث تطبيق"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/app-icon.tsx
@@ -3979,6 +3989,10 @@ msgstr "اختر قيمة"
 msgid "Choose a voice for calls"
 msgstr "اختر صوتًا للمكالمات"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose account"
+msgstr "اختيار حساب"
+
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
 msgstr "اختر حدثًا"
@@ -4010,6 +4024,10 @@ msgstr "اختيار نسخة احتياطية"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose bot exports"
 msgstr "اختيار ملفات تصدير البوتات"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Choose event"
+msgstr "اختيار حدث"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4341,6 +4359,11 @@ msgstr "وضع الشيفرة لهذا التشغيل"
 msgid "Coffee"
 msgstr "قهوة"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "طي"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -4596,7 +4619,9 @@ msgstr "ربط"
 
 #. placeholder {0}: data.calendarLabel
 #. placeholder {0}: list.data.calendarLabel
+#. placeholder {0}: provider.name
 #: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connect {0}"
 msgstr "ربط {0}"
@@ -4650,6 +4675,10 @@ msgstr "اربط مزوّد صوت أولًا."
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Connect a voice provider that transcribes, or turn off automatic language detection in Voice settings."
 msgstr "اربط مزوّد صوت يدعم تحويل الكلام إلى نص، أو أوقف الكشف التلقائي عن اللغة من إعدادات الصوت."
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Connect an account and choose an app event before saving."
+msgstr "اربط حسابًا واختر حدث تطبيق قبل الحفظ."
 
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
@@ -5011,7 +5040,6 @@ msgstr "نسخ {name}"
 msgid "Copy checkout link"
 msgstr "نسخ رابط الدفع"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -7354,8 +7382,8 @@ msgstr "تخصيص الصورة الرمزية للبوت"
 msgid "Daily"
 msgstr "يوميًا"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "متابعة يومية للأعمال غير المنتهية"
 
@@ -8177,6 +8205,10 @@ msgstr "تكرار"
 msgid "e.g. Work"
 msgstr "مثلًا: العمل"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each app event can only be added once."
+msgstr "يمكن إضافة كل حدث تطبيق مرة واحدة فقط."
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Each member gets their own chat and computer."
@@ -8573,6 +8605,7 @@ msgstr "خطأ"
 msgid "Escape"
 msgstr "Esc"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event"
 msgstr "الحدث"
@@ -8588,6 +8621,10 @@ msgstr "يجب أن تكون وسائط الحدث بتنسيق JSON"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event filters (JSON)"
 msgstr "عوامل تصفية الأحداث (JSON)"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Event name"
+msgstr "اسم الحدث"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -8709,10 +8746,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "مستبعد"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "توسيع"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -10878,8 +10917,8 @@ msgstr "إدارة خوادم MCP"
 msgid "Manage model"
 msgstr "إدارة النموذج"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "إدارة البوتات الأخرى"
 
@@ -11461,6 +11500,7 @@ msgstr "مزوّدون آخرون"
 msgid "Morning briefing"
 msgstr "الموجز الصباحي"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11492,6 +11532,7 @@ msgstr "نقل إلى البريد الوارد"
 msgid "Move to inbox (e)"
 msgstr "نقل إلى البريد الوارد (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11920,6 +11961,10 @@ msgstr "لا إجابة"
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "No API key needed. AI usage included."
 msgstr "لا حاجة إلى مفتاح API. استخدام الذكاء الاصطناعي مشمول."
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "No app accounts connected yet."
+msgstr "لم يتم ربط أي حسابات تطبيقات بعد."
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -13402,8 +13447,9 @@ msgstr "قيد الانتظار"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "يرى الأشخاص الذين تشاركهم قوائمك في هذه الصفحة: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "الأذونات"
 
@@ -14481,6 +14527,10 @@ msgstr "إزالة الوصول؟"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Remove an item before checking out."
 msgstr "أزل عنصرًا قبل إتمام الشراء."
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Remove app event"
+msgstr "إزالة حدث التطبيق"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -18009,6 +18059,11 @@ msgstr "لا يستطيع هذا النموذج قراءة الصور. اختر 
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "هذا النموذج غير متاح مؤقتًا. حاول مرة أخرى بعد {time}."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "نافذة السياق لهذا النموذج صغيرة جدًا. اختر نموذجًا آخر."
 
@@ -19068,7 +19123,9 @@ msgid "Use main model"
 msgstr "استخدام النموذج الرئيسي"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "استخدام حاسوبي"
 

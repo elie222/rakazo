@@ -19,6 +19,7 @@ import {
   compatibleConnectionReady,
   compatibleModelRows,
   compatibleModelSearchText,
+  compatibleServerUrlInput,
   connectionFormFields,
   connectionFormModelId,
   connectionModels,
@@ -253,7 +254,6 @@ export default function ModelConnection() {
     pasteCode,
     setPasteCode,
     oauthPending,
-    pageOpen,
     cancelOAuth,
     leaveSignIn,
     openSignInPage,
@@ -383,7 +383,8 @@ export default function ModelConnection() {
         : null,
   });
 
-  function updateBaseUrl(nextBaseUrl: string) {
+  function updateBaseUrl(raw: string, protocol = apiProtocol) {
+    const nextBaseUrl = compatibleServerUrlInput(raw, baseUrl, protocol, credential?.baseUrl);
     form.setBaseUrl(nextBaseUrl);
     if (sameCompatibleModelEndpoint(baseUrl, nextBaseUrl)) return;
     // A typed key belongs to the endpoint it was entered for.
@@ -401,6 +402,7 @@ export default function ModelConnection() {
   }
 
   function updateApiProtocol(nextProtocol: ModelApiProtocol) {
+    updateBaseUrl(baseUrl, nextProtocol);
     form.setApiProtocol(nextProtocol);
     resetOpenAiCompatibleProbe();
     clearFeedback();
@@ -710,7 +712,7 @@ export default function ModelConnection() {
                   <Text style={styles.code}>{oauth.userCode}</Text>
                   <NativeActionButton
                     fill
-                    label={pageOpen ? t`Copy code` : t`Copy code and open`}
+                    label={t`Copy code and open`}
                     onPress={() => void openSignInPage(oauth)}
                     style={{ marginTop: 12 }}
                   />

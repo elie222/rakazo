@@ -353,6 +353,9 @@ export class PiAgentRuntime implements AgentRuntime {
         const usageHooks = {
           imageTokens: estimatePiImageTokens,
           recordUsage: request.onUsage,
+          staticInstructionsLength: request.turnCheckpoint
+            ? undefined
+            : request.staticInstructionsLength,
           onUsage: (usage: AgentUsage, upstream?: Upstream) => {
             contextPolicy.onUsage(usage, upstream);
             const decision = contextPolicy.getDecision();

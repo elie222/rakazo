@@ -167,7 +167,7 @@ import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { desktopSsoRoutes } from "./telemetry/desktop-sso.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
-import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
+import { createAppTriggerService, mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
@@ -363,7 +363,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? createBillingService({
         prisma,
         provider: billingProvider,
-        experiments,
         stores,
         seatBackups: Boolean(seatPool),
         sandbox,
@@ -425,20 +424,16 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     calendar: meetingCalendar,
   } = await createMeetingServices({ prisma, jobs, events, env });
-  // Account deletion, organization sweeps and import rollbacks share the same Space teardown.
+  const appTriggers = createAppTriggerService(prisma, env);
+  const departureDeps = { prisma, sandbox, home, dataDir: env.dataDir, jobs, events, meetings };
   const spaceDeletionDeps: SpaceDeletionDeps = {
-    prisma,
-    events,
-    sandbox,
-    home,
-    jobs,
+    ...departureDeps,
     memoryProviders,
     artifacts,
-    dataDir: env.dataDir,
     messagingInstallations,
     secrets,
-    meetings,
     meetingCalendar,
+    appTriggers,
   };
   const { userDeviceSecret, userDeviceHub, userDevices, deviceUpgrade } = await appUserDevices(
     prisma,
@@ -540,6 +535,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       billingEnabled: modelCreditsEnabled,
       phoneCalls: phoneCalls.service,
       analytics,
+      appTriggers,
       experiments,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
@@ -681,6 +677,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pageRevisions,
     meetings,
     meetingCalendar,
+    appTriggers,
     meetingAnswers: createMeetingAnswers({
       prisma,
       runtime: meetingRuntime,
@@ -806,14 +803,13 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {
     app.use(path, (_c, next) => runAsSystem(reason, next));
   }
-  const departureDeps = { prisma, sandbox, home, dataDir: env.dataDir, jobs, events, meetings };
   directory?.mount(app, {
     ...departureDeps,
     pushTokens,
     devices: deviceSessions,
     meetingCalendar,
     afterDeparture: (actor, departure) =>
-      afterSpaceDeparture({ ...departureDeps, meetingCalendar }, actor, departure),
+      afterSpaceDeparture({ ...departureDeps, meetingCalendar, appTriggers }, actor, departure),
   });
   mountAuthCapabilities(app, { env, auth, email, billing, prisma });
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
@@ -869,7 +865,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   if (meetingProvider) mountMeetingWebhook(app, meetings);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
-  mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
+  mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs, appTriggers }, sessionActor);
   if (env.inboundEmail) {
     mountEmailInboundRoute(app, {
       prisma,

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { DATABASE_KEEPALIVE } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Notification } from "pg";
 import { Client } from "pg";
 
@@ -45,6 +45,8 @@ export interface PostgresRealtimeOptions {
 export class PostgresRealtimeFanout implements RealtimeFanout {
   // LISTEN sees the same commit order on every replica, including topics with no local readers.
   private readonly history = new Map<string, { topic: string; payload: string }>();
+  private historyEvicted = false;
+  private connectedAt?: number;
   private cursor?: string;
 
   changeCursor() {
@@ -60,6 +62,15 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
       if (id === cursor) found = true;
     }
     return changes;
+  }
+
+  changeHistoryStats() {
+    return {
+      connected: Boolean(this.client),
+      historySize: this.history.size,
+      evicted: this.historyEvicted,
+      listenerUptimeMs: this.connectedAt !== undefined ? Date.now() - this.connectedAt : null,
+    };
   }
 
   private readonly connectionListeners = new Set<(connected: boolean) => void>();
@@ -179,7 +190,12 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
       }
       this.connectingClient = undefined;
       this.client = candidate;
+      this.connectedAt = Date.now();
+      const reconnectAttempt = this.reconnectAttempt;
       this.reconnectAttempt = 0;
+      getLogger().info("realtime.listener.connected", {
+        "realtime.reconnect_attempt": reconnectAttempt,
+      });
       notifySubscribers(this.connectionListeners, true);
       this.notifySubscribersToCatchUp();
     } catch (error) {
@@ -203,7 +219,10 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
         // Older publishers have no id. Their checkpoints work only on this listener.
         const key = typeof id === "string" ? id : randomUUID();
         this.history.set(key, { topic, payload });
-        if (this.history.size > 4096) this.history.delete(this.history.keys().next().value!);
+        if (this.history.size > 4096) {
+          this.history.delete(this.history.keys().next().value!);
+          this.historyEvicted = true;
+        }
         this.cursor = key;
       }
       const subscribers = this.subscribers.get(envelope.topic);
@@ -223,9 +242,18 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
   private handleDisconnect(candidate: RealtimeListenerClient): void {
     if (candidate === this.connectingClient) this.connectingClient = undefined;
     else if (candidate === this.client) {
+      const historySize = this.history.size;
+      const listenerUptimeMs =
+        this.connectedAt !== undefined ? Date.now() - this.connectedAt : null;
       this.client = undefined;
+      this.connectedAt = undefined;
       this.history.clear();
+      this.historyEvicted = false;
       this.cursor = undefined;
+      getLogger().warn("realtime.listener.disconnected", {
+        "realtime.history_size": historySize,
+        "realtime.listener_uptime_ms": listenerUptimeMs,
+      });
       notifySubscribers(this.connectionListeners, false);
     } else return;
     void this.disposeClient(candidate);

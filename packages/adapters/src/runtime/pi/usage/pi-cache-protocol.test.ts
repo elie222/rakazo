@@ -5,6 +5,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { describe, expect, it, vi } from "vitest";
 import {
   markBeforePrompt,
+  markStaticSystemPrefix,
   observedCacheWindowMs,
   requestedPiCacheWriteRetention,
   resolvePiCacheRetention,
@@ -343,4 +344,70 @@ it("uses only a spare explicit marker with the configured TTL before a trailing 
     { messages: [{ role: "assistant", content: [{ type: "thinking" }] }, user] },
   ])
     expect(markBeforePrompt(unchanged)).toBe(unchanged);
+});
+
+it("splits the shared static system prefix with a cache breakpoint while respecting the 4-marker limit", () => {
+  const shared = "Shared platform rules";
+  const scoped = "\n\nBot: Ada";
+  const marker = { type: "ephemeral" };
+  const fullSystem = { type: "text", text: `${shared}${scoped}`, cache_control: marker };
+  const markedTool = { name: "shell", cache_control: marker };
+  const markedUser = {
+    role: "user",
+    content: [{ type: "text", text: "Hi", cache_control: marker }],
+  };
+  const markedAssistant = {
+    role: "assistant",
+    content: [{ type: "text", text: "Hello", cache_control: marker }],
+  };
+
+  // Turn 1 (3 markers used): both shared prefix and per-bot tail keep markers (total 4).
+  const firstTurn = { tools: [markedTool], system: [fullSystem], messages: [markedUser] };
+  expect(markStaticSystemPrefix(firstTurn, shared.length)).toEqual({
+    ...firstTurn,
+    system: [
+      { type: "text", text: shared, cache_control: marker },
+      { type: "text", text: scoped, cache_control: marker },
+    ],
+  });
+
+  // Turn 2+ (4 markers used after markBeforePrompt): shared prefix gets the marker, tail omits it (total 4).
+  const laterTurn = {
+    tools: [markedTool],
+    system: [fullSystem],
+    messages: [markedAssistant, markedUser],
+  };
+  expect(markStaticSystemPrefix(laterTurn, shared.length)).toEqual({
+    ...laterTurn,
+    system: [
+      { type: "text", text: shared, cache_control: marker },
+      { type: "text", text: scoped },
+    ],
+  });
+
+  // OpenAI Chat Completions with Anthropic cache_control markers (e.g. OpenRouter/Concentrate).
+  const chatBody = {
+    tools: [markedTool],
+    messages: [{ role: "system", content: [fullSystem] }, markedUser],
+  };
+  expect(markStaticSystemPrefix(chatBody, shared.length)).toEqual({
+    ...chatBody,
+    messages: [
+      {
+        role: "system",
+        content: [
+          { type: "text", text: shared, cache_control: marker },
+          { type: "text", text: scoped, cache_control: marker },
+        ],
+      },
+      markedUser,
+    ],
+  });
+
+  // No-op when staticLength is absent/invalid or top-level automatic caching is active.
+  expect(markStaticSystemPrefix(firstTurn, undefined)).toBe(firstTurn);
+  expect(markStaticSystemPrefix(firstTurn, 0)).toBe(firstTurn);
+  expect(markStaticSystemPrefix(firstTurn, `${shared}${scoped}`.length)).toBe(firstTurn);
+  const auto = { ...firstTurn, cache_control: marker };
+  expect(markStaticSystemPrefix(auto, shared.length)).toBe(auto);
 });

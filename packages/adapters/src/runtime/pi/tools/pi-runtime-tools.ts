@@ -357,6 +357,7 @@ function toAgentTool(
           instructions: raw.instructions ? String(raw.instructions) : "",
           model_provider: String(raw.model_provider ?? ""),
           model_id: String(raw.model_id ?? ""),
+          ...(raw.thinking_level ? { thinking_level: String(raw.thinking_level) } : {}),
         };
       }
       if (tool.name === "spawn_bot") {

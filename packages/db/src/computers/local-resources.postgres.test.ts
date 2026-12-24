@@ -84,6 +84,8 @@ describePostgres("local computer resources (PostgreSQL)", () => {
   let app: ReturnType<typeof createDb>;
   let system: PrismaClient;
   let prisma: PrismaClient;
+  /** Written through the runtime login, as the API does: its cache cannot see another login's writes. */
+  let settings: PrismaClient["deploymentSettings"];
   let previousSettings: { localResources: Prisma.JsonValue | null } | null = null;
 
   const read = (
@@ -186,11 +188,12 @@ describePostgres("local computer resources (PostgreSQL)", () => {
     app = createDb(runtimeUrl!, { poolMax: 4 });
     system = asSystem(owner.prisma);
     prisma = app.prisma;
-    previousSettings = await system.deploymentSettings.findUnique({
+    settings = asSystem(prisma).deploymentSettings;
+    previousSettings = await settings.findUnique({
       where: { id: "default" },
       select: { localResources: true },
     });
-    await system.deploymentSettings.upsert({
+    await settings.upsert({
       where: { id: "default" },
       create: { id: "default", localResources: globalDefaults },
       update: { localResources: globalDefaults },
@@ -249,14 +252,14 @@ describePostgres("local computer resources (PostgreSQL)", () => {
     await system.user.deleteMany({ where: { id: { in: [userA, userB] } } });
     if (previousSettings) {
       const value = previousSettings.localResources;
-      await system.deploymentSettings.update({
+      await settings.update({
         where: { id: "default" },
         data: {
           localResources: value === null ? Prisma.DbNull : (value as Prisma.InputJsonValue),
         },
       });
     } else {
-      await system.deploymentSettings.deleteMany({ where: { id: "default" } });
+      await settings.deleteMany({ where: { id: "default" } });
     }
     await owner.prisma.$disconnect();
     await owner.pool.end();
@@ -311,7 +314,7 @@ describePostgres("local computer resources (PostgreSQL)", () => {
   });
 
   it("uses built-in defaults when deployment settings are missing or cleared", async () => {
-    await system.deploymentSettings.deleteMany({ where: { id: "default" } });
+    await settings.deleteMany({ where: { id: "default" } });
     try {
       await expect(read(tenantA, teamComputer, "team")).resolves.toEqual(builtIn);
       await expect(read(tenantA, dedicatedComputer, "dedicated")).resolves.toEqual({
@@ -321,18 +324,18 @@ describePostgres("local computer resources (PostgreSQL)", () => {
         configured: true,
       });
     } finally {
-      await system.deploymentSettings.create({
+      await settings.create({
         data: { id: "default", localResources: globalDefaults },
       });
     }
-    await system.deploymentSettings.update({
+    await settings.update({
       where: { id: "default" },
       data: { localResources: Prisma.DbNull },
     });
     try {
       await expect(read(tenantA, teamComputer, "team")).resolves.toEqual(builtIn);
     } finally {
-      await system.deploymentSettings.update({
+      await settings.update({
         where: { id: "default" },
         data: { localResources: globalDefaults },
       });
@@ -342,7 +345,7 @@ describePostgres("local computer resources (PostgreSQL)", () => {
   it("uses provider sizing over built-in defaults when no stored resources are valid", async () => {
     const sizing = { memoryGb: 3, cpus: 3 };
     const envDefaults = { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...sizing };
-    await system.deploymentSettings.deleteMany({ where: { id: "default" } });
+    await settings.deleteMany({ where: { id: "default" } });
     await system.bot.update({
       where: { id: dedicatedBot },
       data: { localResources: Prisma.DbNull },
@@ -355,7 +358,7 @@ describePostgres("local computer resources (PostgreSQL)", () => {
         configured: false,
       });
     } finally {
-      await system.deploymentSettings.create({
+      await settings.create({
         data: { id: "default", localResources: globalDefaults },
       });
       await system.bot.update({
@@ -369,7 +372,7 @@ describePostgres("local computer resources (PostgreSQL)", () => {
     const custom: LocalComputerResources = { ...globalDefaults, memoryGb: 3, cpus: 3 };
     const sizing = { memoryGb: 3, cpus: 3 };
     const store = async (value: LocalComputerResources) => {
-      await system.deploymentSettings.update({
+      await settings.update({
         where: { id: "default" },
         data: { localResources: value },
       });
@@ -448,7 +451,7 @@ describePostgres("local computer resources (PostgreSQL)", () => {
           configured: false,
         });
       }
-      await system.deploymentSettings.update({
+      await settings.update({
         where: { id: "default" },
         data: { localResources: globalDefaults },
       });
@@ -459,7 +462,7 @@ describePostgres("local computer resources (PostgreSQL)", () => {
         configured: true,
       });
     } finally {
-      await system.deploymentSettings.update({
+      await settings.update({
         where: { id: "default" },
         data: { localResources: globalDefaults },
       });
@@ -554,7 +557,7 @@ describePostgres("local computer resources (PostgreSQL)", () => {
     try {
       await resetMemoryFixtures();
       await setMemory(dedicatedComputer, "running", 6);
-      await system.deploymentSettings.update({
+      await settings.update({
         where: { id: "default" },
         data: { localResources: { ...globalDefaults, memoryGb: 2 } },
       });
@@ -564,7 +567,7 @@ describePostgres("local computer resources (PostgreSQL)", () => {
       });
       await memoryRefusal(teamComputer, 2, host);
     } finally {
-      await system.deploymentSettings.update({
+      await settings.update({
         where: { id: "default" },
         data: { localResources: globalDefaults },
       });

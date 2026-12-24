@@ -18,14 +18,14 @@ import type { ScheduleToolDeps } from "../schedule-tools.js";
  * editor checks them. A one-time schedule takes none: it is done once it ran.
  */
 export async function routineEventsFor(
-  deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain">,
+  deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain" | "appTriggers">,
   input: { spaceId: string; botId: string; userId: string; on: unknown; oneShot: boolean },
 ): Promise<{ ok: true; events: RoutineEvents } | { error: string }> {
   if (input.on === undefined) return { ok: true, events: NO_ROUTINE_EVENTS };
   const parsed = toolEventsFromArg(input.on);
   if ("error" in parsed) return parsed;
-  const { webhook, git, chat, email, spaceEvents = [] } = parsed.on;
-  if (!webhook && !git && !chat && !email && spaceEvents.length === 0) {
+  const { webhook, git, chat, email, spaceEvents = [], appEvents = [] } = parsed.on;
+  if (!webhook && !git && !chat && !email && spaceEvents.length === 0 && appEvents.length === 0) {
     return { ok: true, events: NO_ROUTINE_EVENTS };
   }
   if (input.oneShot) return { error: "A one-time schedule takes no events (on)." };
@@ -34,7 +34,7 @@ export async function routineEventsFor(
     select: { id: true, userId: true },
   });
   if (!bot) return { error: "Bot not found." };
-  return resolveRoutineEvents(deps, bot, input.userId, parsed.on);
+  return resolveRoutineEvents(deps, { ...bot, spaceId: input.spaceId }, input.userId, parsed.on);
 }
 
 /**

@@ -28,7 +28,7 @@ export interface PinnedDownload {
 }
 
 export const CONTAINER_RUNTIME_VERSION = "1.7.1";
-export const CONTAINER_RUNTIME_DOWNLOAD: PinnedDownload = {
+const CONTAINER_RUNTIME_DOWNLOAD: PinnedDownload = {
   url: `https://github.com/apple/container/releases/download/${CONTAINER_RUNTIME_VERSION}/container-${CONTAINER_RUNTIME_VERSION}-installer-signed.pkg`,
   sha256: "b6739caf3d47ca53a78f1a7edf32521420a75c7941838c3cefa75f30b80f5a97",
   size: 169_630_704,
@@ -42,7 +42,7 @@ const CONTAINER_RUNTIME_PLUGINS = [
   "container-core-images",
   "machine-apiserver",
 ];
-export const MIN_CONTAINER_RUNTIME = "1.7.0";
+const MIN_CONTAINER_RUNTIME = "1.7.0";
 export const USER_CONTAINER_CLI = "/usr/local/bin/container";
 const CONTAINER_API_LABEL = "com.apple.container.apiserver";
 
@@ -53,7 +53,7 @@ export interface ServerBundle {
   file?: string;
 }
 
-export const SERVER_BUNDLE_FILE = "server-bundle.json";
+const SERVER_BUNDLE_FILE = "server-bundle.json";
 
 /**
  * Release builds for Apple silicon name the server bundle in their resources; others have none.

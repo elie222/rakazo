@@ -1,6 +1,6 @@
 import type { RakazoDesktopOAuthCallback } from "@rakazo/contracts";
 
-export type OAuthCallbackFromOptions = {
+type OAuthCallbackFromOptions = {
   /** SSO callbacks must reach the API, including a loopback API on a separate port. */
   frameName?: string;
   /** App renderer origins — their `/callback` routes must not be treated as paste-flow codes. */

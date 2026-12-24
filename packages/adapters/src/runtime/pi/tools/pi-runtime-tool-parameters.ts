@@ -102,6 +102,7 @@ function builtinParameters(tool: ConnectorTool) {
       instructions: Type.Optional(Type.String()),
       model_provider: Type.Optional(Type.String()),
       model_id: Type.Optional(Type.String()),
+      thinking_level: Type.Optional(Type.String()),
     });
   }
   if (tool.name === "spawn_bot") {

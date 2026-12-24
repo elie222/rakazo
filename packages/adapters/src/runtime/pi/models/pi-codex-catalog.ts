@@ -4,6 +4,13 @@ import type { ThinkingLevel } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
 import { isTimeoutError, readResponseWithin } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import {
+  CODEX_CLIENT_VERSION,
+  INVALID,
+  parseReasoningEfforts,
+  parseSupportsImages,
+  stringListContains,
+} from "../../../models/endpoints/codex-model-fields.js";
 import { readModelCredential } from "../../../models/model-credential-read.js";
 import type { StoredModelSecret } from "../../../models/model-secret.js";
 import { parseModelSecret } from "../../../models/model-secret.js";
@@ -21,14 +28,11 @@ import { CHATGPT_OAUTH_PROVIDER, oauthCredentialAccountId } from "./pi-oauth.js"
  * backend for a newer compatibility view.
  */
 export const CODEX_MODELS_ENDPOINT = "https://chatgpt.com/backend-api/codex/models";
-const CODEX_CLIENT_VERSION = "0.177.1";
 
 const CODEX_CATALOG_TIMEOUT_MS = 12_000;
 const CODEX_CATALOG_HARD_DEADLINE_MS = CODEX_CATALOG_TIMEOUT_MS + 10_000;
 const CODEX_CATALOG_MAX_BYTES = 1024 * 1024;
 const MAX_CODEX_MODELS = 128;
-const MAX_CODEX_LIST_ITEMS = 32;
-const MAX_REASONING_LEVELS = 16;
 const MAX_CATALOG_CACHE_ENTRIES = 256;
 const CATALOG_TTL_MS = 15 * 60_000;
 const CATALOG_FAILURE_TTL_MS = 60_000;
@@ -135,8 +139,6 @@ async function readBoundedText(response: Response): Promise<string | undefined> 
   }
 }
 
-const INVALID = Symbol("invalid-codex-catalog");
-
 /**
  * Parse the backend response: keep only `visibility === "list" && supported_in_api`.
  * Any malformed entry fails the whole catalog so a broken response cannot wipe the list.
@@ -182,42 +184,12 @@ function isValidSlug(slug: string): boolean {
   return /^[\x21-\x7e]{1,1024}$/.test(slug);
 }
 
-function parseReasoningEfforts(value: unknown): string[] | typeof INVALID {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || value.length > MAX_REASONING_LEVELS) return INVALID;
-  const efforts: string[] = [];
-  for (const entry of value) {
-    if (!entry || typeof entry !== "object") return INVALID;
-    const effort = (entry as Record<string, unknown>).effort;
-    if (typeof effort !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(effort)) return INVALID;
-    efforts.push(effort);
-  }
-  return efforts;
-}
-
 function parseContextWindow(value: unknown): number | undefined | typeof INVALID {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0 || value > 0xffffffff) {
     return INVALID;
   }
   return value;
-}
-
-/** Omitted or null modalities are unknown. A present list is an explicit yes or no. */
-function parseSupportsImages(value: unknown): boolean | undefined | typeof INVALID {
-  if (value === undefined || value === null) return undefined;
-  return stringListContains(value, "image");
-}
-
-function stringListContains(value: unknown, expected: string): boolean | typeof INVALID {
-  if (value === undefined || value === null) return false;
-  if (!Array.isArray(value) || value.length > MAX_CODEX_LIST_ITEMS) return INVALID;
-  let found = false;
-  for (const entry of value) {
-    if (typeof entry !== "string") return INVALID;
-    if (entry === expected) found = true;
-  }
-  return found;
 }
 
 /** Per-account Codex policy over the shared bounded SWR cache. */

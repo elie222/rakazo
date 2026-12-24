@@ -443,6 +443,7 @@ export function compatibleModelThinkingLevels(
       undefined,
       undefined,
       secret.apiProtocol,
+      secret.listedModels?.[modelId]?.thinkingLevels,
     ),
   ) as ThinkingLevel[];
 }
@@ -552,6 +553,12 @@ export function modelCredentialDto(
   }
   const operatorVisionModels = openAiCompatibleVisionModelIds();
   const enabled = enabledOpenAiCompatibleModelIds(parsed, row.defaultModel);
+  const modelThinkingLevels = enabled.flatMap((id) => {
+    const levels = parsed.listedModels?.[id]?.thinkingLevels;
+    return levels?.length && parsed.apiProtocol !== "anthropic-messages"
+      ? [[id, levels] as const]
+      : [];
+  });
   const labels = enabled.flatMap((id) => {
     const name = parsed.listedModels?.[id]?.displayName;
     return name ? [[id, name] as const] : [];
@@ -590,6 +597,9 @@ export function modelCredentialDto(
     ),
     ...(parsed.models ? { modelSettings: parsed.models } : {}),
     ...compatibleModelDefaultsDto(parsed, row),
+    ...(modelThinkingLevels.length
+      ? { modelThinkingLevels: Object.fromEntries(modelThinkingLevels) }
+      : {}),
     thinkingLevels: compatibleModelThinkingLevels(parsed, row.defaultModel ?? "custom", row),
     modelId: row.defaultModel ?? undefined,
   };

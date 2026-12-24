@@ -652,6 +652,13 @@ export interface SecretStore {
   close(): Promise<void>;
 }
 
+export interface ChangeHistoryStats {
+  connected: boolean;
+  historySize: number;
+  evicted: boolean;
+  listenerUptimeMs: number | null;
+}
+
 export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
@@ -659,6 +666,7 @@ export interface RealtimeFanout {
   /** Ordered, content-free change signals since a known checkpoint. Missing history requires a full refresh. */
   changeCursor?(): string | undefined;
   changesSince?(cursor: string): { topic: string; payload: string }[] | undefined;
+  changeHistoryStats?(): ChangeHistoryStats;
   watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }

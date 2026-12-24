@@ -57,4 +57,40 @@ describe("observeThreadChanges", () => {
     await notifyRealtime(observeThreadChanges(realtime, changed), "thread-1", 5);
     expect(changed).toHaveBeenCalledWith("thread-1");
   });
+
+  it("forwards optional replay and connection methods only when the wrapped fanout provides them", () => {
+    const unwatch = vi.fn();
+    const stats = { connected: true, historySize: 2, evicted: false, listenerUptimeMs: 1_000 };
+    const full = {
+      describe: vi.fn(),
+      publish: vi.fn(),
+      subscribe: vi.fn(),
+      changeCursor: vi.fn(() => "c1"),
+      changesSince: vi.fn(() => [{ topic: "space-changes:s1", payload: "pins" }]),
+      changeHistoryStats: vi.fn(() => stats),
+      watchConnection: vi.fn(() => unwatch),
+      close: vi.fn(),
+    } as unknown as RealtimeFanout;
+    const observedFull = observeThreadChanges(full, vi.fn());
+    expect(observedFull.changeCursor?.()).toBe("c1");
+    expect(observedFull.changesSince?.("c0")).toEqual([
+      { topic: "space-changes:s1", payload: "pins" },
+    ]);
+    expect(observedFull.changeHistoryStats?.()).toEqual(stats);
+    const listener = vi.fn();
+    expect(observedFull.watchConnection?.(listener)).toBe(unwatch);
+    expect(full.watchConnection).toHaveBeenCalledWith(listener);
+
+    const minimal = {
+      describe: vi.fn(),
+      publish: vi.fn(),
+      subscribe: vi.fn(),
+      close: vi.fn(),
+    } as unknown as RealtimeFanout;
+    const observedMinimal = observeThreadChanges(minimal, vi.fn());
+    expect(observedMinimal.changeCursor).toBeUndefined();
+    expect(observedMinimal.changesSince).toBeUndefined();
+    expect(observedMinimal.changeHistoryStats).toBeUndefined();
+    expect(observedMinimal.watchConnection).toBeUndefined();
+  });
 });

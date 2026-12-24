@@ -11,7 +11,6 @@ import type {
   StoreBillingProvider,
 } from "@rakazo/adapter-kit";
 import { BillingCheckoutCompletedError, BillingCustomerNotFoundError } from "@rakazo/adapter-kit";
-import type { Experiments } from "@rakazo/adapters";
 import {
   mediaBalance,
   mediaWithinAllowance,
@@ -42,6 +41,7 @@ import {
   byokFreeUntil,
   createBillingAccount,
   creditAccount,
+  evictReadCache,
   expireModelCredits,
   extendByokTrialCheckout,
   hasBillingAccess,
@@ -62,6 +62,7 @@ import {
   syncBillingSnapshot,
   syncCreditPurchases,
   unexpiredCreditAccount,
+  unexpiredCreditBalance,
 } from "@rakazo/db";
 import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
@@ -115,7 +116,6 @@ export function createBillingService(deps: {
   /** The session cookie lives on the web origin, which also proxies /api to this server. */
   webOrigin: string;
   analytics?: ProductAnalytics;
-  experiments?: Experiments;
   partnerProgram?: PartnerProgram;
   scheduleLifecycleEmail?: ScheduleLifecycleEmail;
 }): BillingService {
@@ -193,35 +193,6 @@ export function createBillingService(deps: {
     return asSystemClient(() => pullSnapshot(customerId));
   }
 
-  async function syncSnapshot(
-    customerId: string,
-    load: () => Promise<BillingSubscriptionSnapshot | null>,
-    store?: Parameters<typeof syncBillingSnapshot>[3],
-  ) {
-    const experiments = deps.experiments;
-    const result = await syncBillingSnapshot(
-      prisma,
-      customerId,
-      load,
-      store,
-      experiments?.running("trial-model-picker")
-        ? (userId) => experiments.variant("trial-model-picker", userId)
-        : undefined,
-    );
-    if (result?.enrolledOwner && result.snapshot) {
-      try {
-        deps.analytics?.capture(
-          result.enrolledOwner,
-          { name: "trial_model_picker_assigned" },
-          { id: result.snapshot.subscriptionId, at: new Date() },
-        );
-      } catch (error) {
-        getLogger().warn("trial model picker analytics failed", { error });
-      }
-    }
-    return result;
-  }
-
   async function pullSnapshot(customerId: string): Promise<void> {
     const account = modelCredits
       ? await prisma.billingAccount.findUnique({ where: { customerId } })
@@ -251,7 +222,7 @@ export function createBillingService(deps: {
       }
     }
     if (account?.storePurchaseToken) return;
-    const result = await syncSnapshot(customerId, () =>
+    const result = await syncBillingSnapshot(prisma, customerId, () =>
       provider.getCustomerSubscription(customerId),
     );
     if (!result) {
@@ -557,7 +528,6 @@ export function createBillingService(deps: {
     billingAccountFor,
     activatePlan,
     reportSync,
-    syncSnapshot,
     sync,
   });
   const changeByokPlan = createByokPlanChanger({
@@ -671,11 +641,21 @@ export function createBillingService(deps: {
         return { creditsAvailable: false, creditPurchasesEnabled: false };
       }
       const { organizationId, isOwner } = await organization(actor);
-      if (isOwner)
-        await applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) =>
-          getLogger().error("access grant failed", error),
-        );
-      const credits = await unexpiredCreditAccount(prisma, organizationId);
+      const [granted, initialCredits] = await Promise.all([
+        isOwner
+          ? applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) => {
+              getLogger().error("access grant failed", error);
+              return false;
+            })
+          : false,
+        unexpiredCreditBalance(prisma, organizationId),
+      ]);
+      if (granted) {
+        evictReadCache(prisma, `memberBillingSummary:${actor.spaceId}:${actor.userId}`);
+      }
+      const credits = granted
+        ? await unexpiredCreditBalance(prisma, organizationId)
+        : initialCredits;
       const funded = credits.balanceMicros > 0n;
       return {
         creditsAvailable: credits.mode === "credits" || funded,

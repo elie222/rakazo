@@ -9,6 +9,7 @@ import type {
   RoutineWatchInput,
 } from "@rakazo/contracts";
 import {
+  AppTriggerRoutineSubscriptionSchema,
   McpRoutineEventSchema,
   RESTOCK_VARIANT_MAX,
   ROUTINE_EVENT_CONTAINS_MAX,
@@ -47,12 +48,23 @@ type SpaceEventDraft = {
   where?: RoutineEventWhere;
 };
 
+export type AppTriggerDraft = {
+  provider: string;
+  app: string;
+  event: string;
+  accountId: string;
+  contains?: string[];
+  where?: RoutineEventWhere;
+};
+
 export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
   /** Space event subscriptions (`kind: "event"`). */
   spaceEvents: SpaceEventDraft[];
+  /** External app push trigger subscriptions (`kind: "app"`). */
+  appTriggers: AppTriggerDraft[];
   /** Each trigger's comma-separated words or phrases; see Routine.eventFilters. */
   eventContains: Partial<Record<RoutineEventTrigger, string>>;
   /** The conditions the draft was opened with, kept whole while a field is untouched. */
@@ -70,9 +82,11 @@ export type RoutineDraftState = RoutineDraft & {
   watch: RoutineWatchDraft | null;
 };
 
-/** Whether outside events start it (webhook, Git, chat app, email, or Space event), so it can't use the computer. */
+/** Whether outside events start it (webhook, Git, chat app, email, Space event, or app trigger), so it can't use the computer. */
 export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
-  return routineEventTriggered(draft) || draft.spaceEvents.length > 0;
+  return (
+    routineEventTriggered(draft) || draft.spaceEvents.length > 0 || draft.appTriggers.length > 0
+  );
 }
 
 export function subscriptionsFromDraft(
@@ -99,6 +113,28 @@ export function subscriptionsFromDraft(
       ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
     });
   }
+  const seenApps = new Set<string>();
+  const appTriggers: Array<Extract<RoutineSubscription, { kind: "app" }>> = [];
+  for (const item of draft.appTriggers) {
+    const parsed = AppTriggerRoutineSubscriptionSchema.safeParse({
+      kind: "app",
+      provider: item.provider,
+      app: item.app,
+      event: item.event,
+      accountId: item.accountId,
+      ...(item.contains?.length ? { contains: item.contains } : {}),
+      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
+    });
+    if (!parsed.success) {
+      return { error: t`Connect an account and choose an app event before saving.` };
+    }
+    const key = `${parsed.data.provider}:${parsed.data.app}:${parsed.data.event}:${parsed.data.accountId}`;
+    if (seenApps.has(key)) {
+      return { error: t`Each app event can only be added once.` };
+    }
+    seenApps.add(key);
+    appTriggers.push(parsed.data);
+  }
   return {
     subscriptions: [
       ...subscriptionsFromLegacyRoutine({
@@ -109,6 +145,7 @@ export function subscriptionsFromDraft(
         eventFilters,
       }),
       ...spaceEvents,
+      ...appTriggers,
     ],
   };
 }
@@ -308,6 +345,7 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     githubEnabled: false,
     messageProvider: null,
     spaceEvents: [],
+    appTriggers: [],
     eventContains: {},
     savedEventFilters: {},
     eventWhere: {},
@@ -328,12 +366,23 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
       ...(contains ? { contains } : {}),
       ...(where ? { where } : {}),
     }));
+  const appTriggers: AppTriggerDraft[] = (routine.subscriptions ?? [])
+    .filter((sub): sub is Extract<RoutineSubscription, { kind: "app" }> => sub.kind === "app")
+    .map(({ provider, app, event, accountId, contains, where }) => ({
+      provider,
+      app,
+      event,
+      accountId,
+      ...(contains ? { contains } : {}),
+      ...(where ? { where } : {}),
+    }));
   return {
     ...draftFromRoutine(routine),
     webhookEnabled: routine.webhookEnabled,
     githubEnabled: routine.githubEnabled,
     messageProvider: routine.messageProvider,
     spaceEvents,
+    appTriggers,
     eventContains: {},
     savedEventFilters: routine.eventFilters,
     eventWhere: {},

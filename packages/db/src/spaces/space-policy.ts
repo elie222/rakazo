@@ -13,6 +13,7 @@ import type { AuditEventTx } from "../account/audit-events.js";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { cachedRead } from "../database/read-cache.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { mcpServerIn } from "./organization-items.js";
 import { organizationPolicyForSpace } from "./organization-policy.js";
@@ -47,16 +48,18 @@ export class ToolNotAllowedError extends ClientError {
 
 /** The Space's policy; a Space without one has none of its limits. */
 export async function readSpacePolicy(db: PolicyDb, spaceId: string): Promise<SpacePolicy> {
-  const row = await db.spacePolicy.findUnique({ where: { spaceId } });
-  if (!row) return NO_SPACE_POLICY;
-  return {
-    model:
-      row.modelProvider && row.modelId
-        ? { provider: row.modelProvider, modelId: row.modelId }
-        : null,
-    membersCreateBots: row.membersCreateBots,
-    allowedTools: row.restrictTools ? row.allowedTools : null,
-  };
+  return cachedRead(db, `spacePolicy:${spaceId}`, async () => {
+    const row = await db.spacePolicy.findUnique({ where: { spaceId } });
+    if (!row) return NO_SPACE_POLICY;
+    return {
+      model:
+        row.modelProvider && row.modelId
+          ? { provider: row.modelProvider, modelId: row.modelId }
+          : null,
+      membersCreateBots: row.membersCreateBots,
+      allowedTools: row.restrictTools ? row.allowedTools : null,
+    };
+  });
 }
 
 /**

@@ -57,7 +57,6 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
         createdAt: true,
         dismissedChangelogIds: true,
         signupSurvey: { select: { userId: true } },
-        trialModelPicker: true,
       },
     }),
     modelSetup(deps, actor),
@@ -88,8 +87,6 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     serverAdminSetup: deps.billing ? undefined : serverAdminSetup(user, admins, configured),
     needsModel: setup.needsModel,
     starterCredits: setup.starterCredits,
-    classicModelPicker:
-      deps.experiments?.running("trial-model-picker") && user.trialModelPicker === "classic",
     defaultProvider: canonicalPiProviderId(setup.model?.provider ?? deps.env.defaultProvider),
     defaultModel: setup.model?.modelId ?? deps.env.defaultModel,
     defaultCredentialId: setup.main?.credential?.id ?? null,
@@ -147,32 +144,47 @@ function computerHostFor(
   return null;
 }
 
+async function readDeploymentBilling(deps: RouterDeps, actor: Actor) {
+  if (deps.billing?.modelFundingAccess) {
+    const access = await deps.billing.modelFundingAccess(actor);
+    return {
+      starterCredits: Boolean(access?.starterCredits),
+      creditsAvailable: Boolean(access?.creditsAvailable),
+      creditPurchasesEnabled: Boolean(access?.creditPurchasesEnabled),
+    };
+  }
+  if (deps.billing) {
+    const funding = await deps.billing.status(actor);
+    return {
+      starterCredits: false,
+      creditsAvailable: modelCreditsUsd(funding) !== null,
+      creditPurchasesEnabled: Boolean(funding?.creditPurchasesEnabled),
+    };
+  }
+  return { starterCredits: false, creditsAvailable: false, creditPurchasesEnabled: false };
+}
+
+function buildDeploymentModelAccess(
+  deps: RouterDeps,
+  settings: SavedDeploymentModel | null,
+  billing: { starterCredits: boolean; creditsAvailable: boolean; creditPurchasesEnabled: boolean },
+) {
+  return {
+    starterCredits: billing.starterCredits,
+    creditsAvailable: billing.creditsAvailable,
+    hasDeployment:
+      (Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&
+      (!billing.creditPurchasesEnabled || billing.creditsAvailable),
+  };
+}
+
 /** Whether this member can use the deployment's model under the current funding mode. */
 export async function deploymentModelAccess(
   deps: RouterDeps,
   actor: Actor,
   settings: SavedDeploymentModel | null,
 ) {
-  let starterCredits = false;
-  let creditsAvailable = false;
-  let creditPurchasesEnabled = false;
-  if (deps.billing?.modelFundingAccess) {
-    const access = await deps.billing.modelFundingAccess(actor);
-    starterCredits = Boolean(access.starterCredits);
-    creditsAvailable = access.creditsAvailable;
-    creditPurchasesEnabled = access.creditPurchasesEnabled;
-  } else if (deps.billing) {
-    const funding = await deps.billing.status(actor);
-    creditsAvailable = modelCreditsUsd(funding) !== null;
-    creditPurchasesEnabled = Boolean(funding?.creditPurchasesEnabled);
-  }
-  return {
-    starterCredits,
-    creditsAvailable,
-    hasDeployment:
-      (Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&
-      (!creditPurchasesEnabled || creditsAvailable),
-  };
+  return buildDeploymentModelAccess(deps, settings, await readDeploymentBilling(deps, actor));
 }
 
 async function modelInputs(deps: RouterDeps, actor: Actor) {
@@ -214,8 +226,11 @@ export async function sendModelAccess(deps: RouterDeps, actor: Actor, confirming
 
 /** The main model chat runs: the member's while it can run, else the deployment's. */
 export async function modelSetup(deps: RouterDeps, actor: Actor) {
-  const [main, settings] = await modelInputs(deps, actor);
-  const { starterCredits, ...access } = await deploymentModelAccess(deps, actor, settings);
+  const [[main, settings], billing] = await Promise.all([
+    modelInputs(deps, actor),
+    readDeploymentBilling(deps, actor),
+  ]);
+  const { starterCredits, ...access } = buildDeploymentModelAccess(deps, settings, billing);
   return {
     starterCredits: !main && access.hasDeployment && starterCredits,
     main,
