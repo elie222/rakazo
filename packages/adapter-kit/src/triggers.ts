@@ -105,4 +105,12 @@ export interface AppTriggerProvider {
     code: string;
     redirectUri: string;
   }): Promise<AppTriggerOAuthExchangeResult>;
+  listConnectedAccounts?(input: { userId: string }): Promise<
+    Array<{
+      app: string;
+      externalAccountId: string;
+      label: string;
+      credentials?: Record<string, unknown>;
+    }>
+  >;
 }
