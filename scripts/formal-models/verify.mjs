@@ -47,6 +47,44 @@ const MODELS = [
       },
     ],
   },
+  {
+    name: "screen-lease",
+    tla: "screen-lease.tla",
+    cfg: "screen-lease.cfg",
+    minDistinctStates: 600,
+    mutations: [
+      {
+        name: "skip-take-fence-guard",
+        replace: ["SkipTakeFenceGuard = FALSE", "SkipTakeFenceGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleControl",
+      },
+      {
+        name: "skip-release-fence-guard",
+        replace: ["SkipReleaseFenceGuard = FALSE", "SkipReleaseFenceGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleRelease",
+      },
+      {
+        name: "kill-on-rejected-release",
+        replace: ["KillOnRejectedRelease = FALSE", "KillOnRejectedRelease = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleBrowserKill",
+      },
+      {
+        name: "drop-fence-on-warm-release",
+        replace: ["DropFenceOnWarmRelease = FALSE", "DropFenceOnWarmRelease = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "MonotonicSlotFence",
+      },
+      {
+        name: "skip-failed-teardown-retry",
+        replace: ["SkipFailedTeardownRetry = FALSE", "SkipFailedTeardownRetry = TRUE"],
+        expectedStatus: "liveness-violation",
+        expectedViolation: "NoWedgedRelease",
+      },
+    ],
+  },
 ];
 
 function applyMutation(configText, [from, to], mutationName) {
