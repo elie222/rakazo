@@ -214,10 +214,32 @@ export async function sendModelAccess(deps: RouterDeps, actor: Actor, confirming
 
 /** The main model chat runs: the member's while it can run, else the deployment's. */
 export async function modelSetup(deps: RouterDeps, actor: Actor) {
-  const [main, settings] = await modelInputs(deps, actor);
-  const { starterCredits, ...access } = await deploymentModelAccess(deps, actor, settings);
+  const [[main, settings], billingAccess] = await Promise.all([
+    modelInputs(deps, actor),
+    deps.billing?.modelFundingAccess
+      ? deps.billing.modelFundingAccess(actor).then((a) => ({
+          starterCredits: Boolean(a.starterCredits),
+          creditsAvailable: a.creditsAvailable,
+          creditPurchasesEnabled: a.creditPurchasesEnabled,
+        }))
+      : deps.billing
+        ? deps.billing.status(actor).then((funding) => ({
+            starterCredits: false,
+            creditsAvailable: modelCreditsUsd(funding) !== null,
+            creditPurchasesEnabled: Boolean(funding?.creditPurchasesEnabled),
+          }))
+        : Promise.resolve({
+            starterCredits: false,
+            creditsAvailable: false,
+            creditPurchasesEnabled: false,
+          }),
+  ]);
+  const hasDeployment =
+    (Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&
+    (!billingAccess.creditPurchasesEnabled || billingAccess.creditsAvailable);
+  const { starterCredits, creditsAvailable } = billingAccess;
   return {
-    starterCredits: !main && access.hasDeployment && starterCredits,
+    starterCredits: !main && hasDeployment && starterCredits,
     main,
     model:
       main ??
@@ -227,8 +249,9 @@ export async function modelSetup(deps: RouterDeps, actor: Actor) {
         unspentCreditGrant: starterCredits,
       }).primary,
     settings,
-    ...access,
-    needsModel: deps.env.agentRuntime !== "scripted" && !main && !access.hasDeployment,
+    creditsAvailable,
+    hasDeployment,
+    needsModel: deps.env.agentRuntime !== "scripted" && !main && !hasDeployment,
   };
 }
 
