@@ -3,9 +3,9 @@ import type { StoredCatalog, StoredConnection } from "@rakazo/adapters";
 import {
   canonicalProviderOrigin,
   catalogKind,
-  connectionKey,
   connectionKind,
   createConnection,
+  credentialProviderAuth,
   credentialProviderOriginsFor,
   deleteProviderRows,
   fetchProviderCatalog,
@@ -24,6 +24,7 @@ import {
   refreshProviderLogins,
   saveConnection,
   storeBotSecret,
+  vaultProvider,
 } from "@rakazo/adapters";
 import type {
   Actor,
@@ -52,7 +53,9 @@ function connectionView(
     id: connection.id,
     label: connection.label,
     origin: connection.origin,
-    paired: Boolean(connectionKey(connection)),
+    paired: Boolean(credentialProviderAuth(connection)),
+    ...(connection.access && { tokenAuth: true as const }),
+    ...(connection.access && catalog?.syncedAt === null && { initialSyncFailed: true as const }),
     allowed: allowed.includes(connection.origin),
     createdAt: connection.createdAt,
     syncedAt: catalog?.syncedAt ?? null,
@@ -129,9 +132,15 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const origins = credentialProviderOriginsFor(context.actor.userId);
         await refreshed(vaultScope(context.actor));
         const connections = await listConnections(store, context.actor.userId);
+        const tokenProviders = origins.flatMap((id) => {
+          const provider = vaultProvider(id);
+          return provider ? [{ id, label: provider.label }] : [];
+        });
         return {
-          available: origins.length > 0,
-          origins,
+          // Even after the deployment turns access off, people can still remove a stored token.
+          available: origins.length > 0 || connections.some((entry) => entry.access),
+          origins: origins.filter((origin) => !vaultProvider(origin)),
+          ...(tokenProviders.length > 0 && { tokenProviders }),
           connections: await Promise.all(
             connections.map((connection) => view(context.actor, connection)),
           ),
@@ -140,15 +149,33 @@ export function credentialProviderRoutes(ctx: RouterContext) {
       connect: authed.credentialProviders.connect.handler(async ({ context, input }) => {
         const { actor } = context;
         const origins = available(actor);
-        const origin = canonicalProviderOrigin(input.origin.trim());
+        const provider = "token" in input ? vaultProvider(input.origin) : undefined;
+        const origin =
+          "token" in input ? provider?.id : canonicalProviderOrigin(input.origin.trim());
         if (!origin || !origins.includes(origin))
           throw new ClientError("BAD_REQUEST", "This provider isn't available here.");
-        if (!pairableUserId(actor.userId))
-          throw new ClientError("BAD_REQUEST", "This account can't pair a provider.");
+        let details: Pick<StoredConnection, "label" | "access">;
+        if ("token" in input && provider) {
+          await requireIdentityConfirmation(deps.auth, context);
+          const vault = await provider.connect(input.token).catch(() => {
+            throw new ClientError(
+              "BAD_REQUEST",
+              "Check that the service account token can read exactly one vault.",
+            );
+          });
+          details = {
+            label: vault.title ? `${provider.label} · ${vault.title}` : provider.label,
+            access: { token: input.token, vaultId: vault.id },
+          };
+        } else {
+          if (!("label" in input) || !pairableUserId(actor.userId))
+            throw new ClientError("BAD_REQUEST", "This account can't pair a provider.");
+          details = { label: input.label };
+        }
         const connection: StoredConnection = {
           id: `c${randomBytes(12).toString("base64url")}`,
           v: 1,
-          label: input.label,
+          ...details,
           origin,
           createdAt: new Date().toISOString(),
         };
@@ -163,6 +190,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
             connectionId: connection.id,
           },
         });
+        if (connection.access) await refreshed(vaultScope(actor));
         return view(actor, connection);
       }),
       createPairing: authed.credentialProviders.createPairing.handler(
@@ -171,7 +199,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           const origins = available(actor);
           await requireIdentityConfirmation(deps.auth, context);
           const connection = await ownConnection(actor, input.connectionId);
-          if (!origins.includes(connection.origin) || connection.revokedAt)
+          if (connection.access || !origins.includes(connection.origin) || connection.revokedAt)
             throw new ClientError("BAD_REQUEST", "This provider isn't available here.");
           const key = randomBytes(32);
           await saveConnection(store, actorScope(actor), {
@@ -202,8 +230,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const { actor } = context;
         const origins = available(actor);
         const connection = await ownConnection(actor, input.connectionId);
-        const key = connectionKey(connection);
-        if (!key || !origins.includes(connection.origin))
+        if (!credentialProviderAuth(connection) || !origins.includes(connection.origin))
           throw new ClientError("BAD_REQUEST", "Pair this provider first.");
         await fetchProviderCatalog(store, actorScope(actor), connection);
         await mirrorProviderLogins(store, vaultScope(actor));
@@ -230,8 +257,11 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       logins: authed.credentialProviders.logins.handler(async ({ context, input }) => {
-        // Nothing to read for someone the deployment names no provider for.
-        if (!credentialProviderOriginsFor(context.actor.userId).length) return [];
+        if (
+          !credentialProviderOriginsFor(context.actor.userId).length &&
+          !(await listConnections(store, context.actor.userId)).some((entry) => entry.access)
+        )
+          return [];
         const scope = vaultScope(context.actor, input?.scope);
         await refreshed(scope);
         const logins: ProviderLogin[] = [];

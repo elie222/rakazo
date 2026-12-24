@@ -1,22 +1,31 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCredential, ModelSettings } from "@rakazo/contracts";
-import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
+import {
+  MAX_MODEL_CONTEXT_WINDOW,
+  MAX_MODEL_MAX_TOKENS,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+} from "@rakazo/contracts";
 import type { ModelSettingsFields as Fields } from "@rakazo/core";
 import {
-  credentialModelSettings,
   modelCapabilitiesConfigurable,
-  modelDefaultThinkingLevel,
   modelHasOwnSettings,
   modelSettingsDefaults,
-  modelSettingsFields,
-  modelSettingsRequest,
-  modelSettingsThinkingLevels,
+  modelSettingsForm,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { modelProtocolOverrides } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
-import { Button, FormActions, ModelSettingsFields, toast } from "@rakazo/ui-web";
+import {
+  Button,
+  Field,
+  FieldLabel,
+  FormActions,
+  ModelSettingsFields,
+  OptionSelect,
+  toast,
+} from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Notice } from "../../components/Notice";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -33,15 +42,15 @@ export function ModelSettingsPanel({
 }) {
   const { t } = useLingui();
   const provider = credential.provider;
-  const thinkingLevels = modelSettingsThinkingLevels(credential, entry, modelId);
-  const own = credentialModelSettings(credential, modelId);
-  const saved = modelSettingsFields(own, entry, {
-    level: modelDefaultThinkingLevel(credential, modelId),
-    levels: thinkingLevels,
-  });
+  const protocolId = useId();
   // Unedited fields follow what is saved, including after a save or reset.
-  const [edited, setEdited] = useState<Fields | null>(null);
-  const fields = edited ?? saved;
+  const [edited, setEdited] = useState<Partial<Fields>>();
+  const { fields, thinkingLevels, request, dirty } = modelSettingsForm(
+    credential,
+    entry,
+    modelId,
+    edited,
+  );
   const [error, setError] = useState<string | null>(null);
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
@@ -60,7 +69,7 @@ export function ModelSettingsPanel({
     },
     stale: [queries.models.credentials.key(), queries.models.list.key()],
     onSaved: () => {
-      setEdited(null);
+      setEdited(undefined);
       toast.success(t`Saved`);
     },
   });
@@ -68,12 +77,10 @@ export function ModelSettingsPanel({
   const runs = credential.modelDefaults?.[modelId];
   const defaults = modelSettingsDefaults(provider, entry, runs);
   const capabilities = modelCapabilitiesConfigurable(provider, entry);
-  const dirty = (Object.keys(fields) as (keyof Fields)[]).some((key) => fields[key] !== saved[key]);
-
   const customized = modelHasOwnSettings(credential, modelId);
 
   const update = (patch: Partial<Fields>) => {
-    setEdited({ ...fields, ...patch });
+    setEdited((current) => ({ ...current, ...patch }));
     setError(null);
     persist.reset();
   };
@@ -85,13 +92,6 @@ export function ModelSettingsPanel({
   }
 
   function save() {
-    const request = modelSettingsRequest({
-      fields,
-      provider,
-      entry,
-      runs,
-      followedThinkingLevel: own.thinkingLevel ? undefined : saved.thinkingLevel,
-    });
     if (request.status === "invalid") {
       persist.reset();
       setError(
@@ -140,6 +140,24 @@ export function ModelSettingsPanel({
         onThinkingLevelChange={(thinkingLevel) => update({ thinkingLevel })}
         thinkingLabel={t`Thinking`}
       />
+      {provider === OPENAI_COMPATIBLE_PROVIDER_ID ? (
+        <Field orientation="horizontal" className="mt-3 flex-wrap text-body text-muted-foreground">
+          <FieldLabel htmlFor={protocolId}>
+            <Trans>Protocol</Trans>
+          </FieldLabel>
+          <OptionSelect
+            id={protocolId}
+            className="w-64 max-w-full text-foreground"
+            disabled={pending}
+            value={fields.apiProtocol ?? ""}
+            options={modelProtocolOverrides(credential.apiProtocol).map(({ key, label }) => ({
+              value: key,
+              label,
+            }))}
+            onValueChange={(value) => update({ apiProtocol: value || undefined })}
+          />
+        </Field>
+      ) : null}
       {dirty || customized ? (
         <FormActions
           className="mt-4"
