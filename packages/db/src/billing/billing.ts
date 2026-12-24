@@ -4,6 +4,7 @@ import { BYOK_TIERS, ByokTierSchema } from "@rakazo/contracts";
 import type { BillingAccount, PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { cachedRead } from "../database/read-cache.js";
 import { IsolationError } from "../database/scope.js";
 
 const ACCESS_STATUSES = new Set(["trialing", "active"]);
@@ -527,22 +528,24 @@ export async function organizationForMember(
   prisma: PrismaClient,
   input: { spaceId: string; userId: string },
 ): Promise<{ organizationId: string; isOwner: boolean } | null> {
-  const space = await prisma.space.findUnique({
-    where: { id: input.spaceId },
-    select: { organizationId: true },
+  return cachedRead(prisma, `organizationForMember:${input.spaceId}:${input.userId}`, async () => {
+    const space = await prisma.space.findUnique({
+      where: { id: input.spaceId },
+      select: { organizationId: true },
+    });
+    if (!space) return null;
+    const member = await prisma.member.findUnique({
+      where: {
+        organizationId_userId: { organizationId: space.organizationId, userId: input.userId },
+      },
+      select: { role: true },
+    });
+    if (!member) return null;
+    if (member.role === GUEST_ROLE) {
+      return { organizationId: await ownedOrganizationId(prisma, input.userId), isOwner: true };
+    }
+    return { organizationId: space.organizationId, isOwner: isOwnerRole(member.role) };
   });
-  if (!space) return null;
-  const member = await prisma.member.findUnique({
-    where: {
-      organizationId_userId: { organizationId: space.organizationId, userId: input.userId },
-    },
-    select: { role: true },
-  });
-  if (!member) return null;
-  if (member.role === GUEST_ROLE) {
-    return { organizationId: await ownedOrganizationId(prisma, input.userId), isOwner: true };
-  }
-  return { organizationId: space.organizationId, isOwner: isOwnerRole(member.role) };
 }
 
 export async function ownedBillingAccounts(
