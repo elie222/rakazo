@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Passkeys now require a fingerprint, face or PIN check on the device or security key when registering and signing in.
 - Server admins must sign in first and link a sign-in provider in Account settings instead of having a matching email address link one automatically.
+- Password reset links and emailed sign-in codes are withheld from the first server-admin account created by the setup link until its owner confirms the address while signed in.
 - **Self-host:** Directory provisioning (SCIM) requests no longer clear rate-limit counters for sign-in, emailed codes and password resets.
 - **Self-host:** Security and activity logs now tell Google, Apple and SSO sign-ins apart, record who started a server update, record server messaging, shared MCP server and MCP client changes, and show both the member and old-to-new role on organization role changes.
 - Unusable bot and GitHub webhook credentials are rejected before reading the request body or loading a bot.
@@ -19,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Bots can publish Space events (`emit_event`) and routines can subscribe to event topics with optional filters, so one event can trigger any listening routines in the same Space.
+- Bot Settings now has a **Permissions** section with a per-bot **Use my computer** switch, and bots can run scheduled computer routines alongside webhook and event routines with full access to chat history, memory, skills and connectors.
 - Bots can ask multiple-choice questions where you select several options, add a custom answer, or both.
 - Mute a bot per member in shared Spaces, so silencing a bot no longer mutes it for teammates.
 - Bots can use Gemini Helium (`gemini-helium`) with Google and compatible providers.
