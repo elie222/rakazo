@@ -6,6 +6,7 @@
   "exports": {
     "./voice-settings": "./src/settings/voice-settings.ts",
     "./model-fields": "./src/settings/model-fields.ts",
+    "./organization-model": "./src/settings/organization-model.ts",
     "./scoped-save": "./src/use-scoped-save.ts",
     "./model-sign-in": "./src/use-model-sign-in.ts",
     "./settings": "./src/settings.ts",

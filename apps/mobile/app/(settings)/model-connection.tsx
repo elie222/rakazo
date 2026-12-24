@@ -552,13 +552,9 @@ export default function ModelConnection() {
     setShowAdvanced((visible) => !visible);
   }
 
-  const savedHeaderEndpointMatches = savedCompatibleEndpointMatches(baseUrl, credential?.baseUrl);
-  const visibleHeaderRows =
-    headerRows ??
-    (savedHeaderEndpointMatches ? (credential?.headerNames ?? []) : []).map((name) => ({
-      name,
-      value: "",
-    }));
+  const savedHeaderNames = savedCompatibleEndpointMatches(baseUrl, credential?.baseUrl)
+    ? (credential?.headerNames ?? [])
+    : [];
   function changeHeaderRows(rows: ModelHeaderRow[]) {
     setHeaderRows(rows);
     resetOpenAiCompatibleProbe();
@@ -642,11 +638,9 @@ export default function ModelConnection() {
       probeModels={probeModels}
       showAdvanced={showAdvanced}
       onToggleAdvanced={toggleAdvanced}
-      headerRows={visibleHeaderRows}
+      headerRows={headerRows ?? savedHeaderNames.map((name) => ({ name, value: "" }))}
       onChangeHeaderRows={changeHeaderRows}
-      savedHeaderPlaceholder={(row) =>
-        savedHeaderEndpointMatches && (credential?.headerNames?.includes(row.name) ?? false)
-      }
+      savedHeaderPlaceholder={(row) => savedHeaderNames.includes(row.name)}
     />
   ) : null;
 
