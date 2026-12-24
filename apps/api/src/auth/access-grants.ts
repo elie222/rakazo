@@ -111,14 +111,12 @@ export async function applyAccessGrants(
   });
   // Otherwise anyone could sign up as the address and take its grants.
   if (!user?.emailVerified) return false;
-  let appliedAny = false;
   for (const grant of grants) {
     const claimed = await prisma.accessGrant.updateMany({
       where: { id: grant.id, ...pending },
       data: { organizationId },
     });
     if (claimed.count === 0) continue;
-    appliedAny = true;
     if (grant.creditCents > 0)
       await reconcileCreditPurchase(prisma, organizationId, {
         id: `grant_${grant.id}`,
@@ -148,7 +146,7 @@ export async function applyAccessGrants(
       });
     });
   }
-  return appliedAny;
+  return true;
 }
 
 /**
