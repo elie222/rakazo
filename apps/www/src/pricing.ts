@@ -91,7 +91,7 @@ const OWN_MODEL_PLAN: PricingPlan = {
   note: STANDARD_YEARLY && `${STANDARD_YEARLY.price} billed yearly`,
   yearly: STANDARD_YEARLY,
   features: [
-    "Built-in AI included",
+    "AI included",
     "Bring your ChatGPT, Claude, or API key (unlimited)",
     "Bot computer included",
     `${TRIAL_DAYS}-day free trial`,

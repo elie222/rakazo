@@ -236,7 +236,7 @@ export function CreditChoice({
   });
   const selectedAiLabel = tierAiUsageLabel(offer?.aiUsageMultiple, i18n.locale);
   const pickerFeatures: PlanFeature[] = [
-    selectedAiLabel ? t`${selectedAiLabel} built in` : t`Built-in AI included`,
+    selectedAiLabel ?? t`AI included`,
     t`Bring your ChatGPT, Claude, or API key (unlimited)`,
     offer ? computerFeature(offer) : t`Bots and browser automation`,
     t`Scheduled routines`,
@@ -260,8 +260,7 @@ export function CreditChoice({
           </h1>
           <p className="text-body text-muted-foreground">
             <Trans>
-              Built-in AI included. Bring your ChatGPT, Claude, or API key anytime for unlimited
-              usage.
+              AI included. Bring your ChatGPT, Claude, or API key anytime for unlimited usage.
             </Trans>
           </p>
           {status.freePeriodEnded ? (
@@ -312,7 +311,7 @@ export function CreditChoice({
                   />
                 }
                 features={[
-                  aiUsage ? t`${aiUsage} built in` : t`Built-in AI included`,
+                  aiUsage ?? t`AI included`,
                   t`Bring your ChatGPT, Claude, or API key`,
                   computerFeature(candidate),
                 ]}
