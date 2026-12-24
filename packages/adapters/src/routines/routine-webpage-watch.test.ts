@@ -81,8 +81,8 @@ describe("pageTextLines", () => {
       ["A"],
     ],
     ["nothing past an unclosed script", "<p>Text</p><script>let a", ["Text"]],
-  ])("keeps %s", (_name, html, expected) => {
-    expect(pageTextLines(html)).toEqual(expected);
+  ])("keeps %s", async (_name, html, expected) => {
+    expect(await pageTextLines(html)).toEqual(expected);
   });
 });
 
@@ -94,6 +94,11 @@ describe("web page checks", () => {
       <div>${space}<p>Storm${space}watch</p></div></body></html>`;
     const result = await change(page("a1", " "), page("b2", "\n\t  "));
     expect(result).toMatchObject({ changed: false, state: { outcome: "unchanged", detail: null } });
+  });
+
+  it("reads a named and a numeric entity as the same character", async () => {
+    const result = await change("<p>&euro;199</p>", "<p>&#8364;199</p>");
+    expect(result).toMatchObject({ changed: false, state: { pageText: "€199" } });
   });
 
   it.each([

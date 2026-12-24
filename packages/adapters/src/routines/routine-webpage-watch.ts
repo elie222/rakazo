@@ -1,5 +1,5 @@
 import type { RoutineWatchState } from "@rakazo/contracts";
-import { decodeHtmlEntities, WATCH_PAGE_TEXT_MAX } from "@rakazo/contracts";
+import { WATCH_PAGE_TEXT_MAX } from "@rakazo/contracts";
 import { flatProductText } from "@rakazo/core";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { decodeWebText } from "../web/web-ssrf.js";
@@ -41,7 +41,7 @@ const CELL_TAGS = new Set(["td", "th"]);
  * A page's visible text, one block per line with its whitespace collapsed. A single forward pass
  * with no backtracking patterns, so a hostile page costs linear time.
  */
-export function pageTextLines(html: string): string[] {
+export async function pageTextLines(html: string): Promise<string[]> {
   // ASCII-only lowering keeps every index the same as in the page.
   const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
   let text = "";
@@ -103,7 +103,9 @@ export function pageTextLines(html: string): string[] {
     else if (!INLINE_TAGS.has(name)) text += "\n";
     if (name === "pre") preformatted = !closes;
   }
-  return textLines(decodeHtmlEntities(text));
+  const { JSDOM } = await import("jsdom");
+  // With no tags left to read, parsing only decodes the entities.
+  return textLines(JSDOM.fragment(text.replaceAll("<", "&lt;")).textContent ?? "");
 }
 
 /** An element being skipped, with how many of each element are open in it, itself included. */
@@ -153,7 +155,7 @@ export async function checkWebpage(
   if (!type.startsWith("text/") && !type.startsWith("application/xhtml+xml"))
     throw new RoutineWatchError("The address is not a web page.");
   const decoded = decodeWebText(body, contentType);
-  const lines = type.startsWith("text/plain") ? textLines(decoded) : pageTextLines(decoded);
+  const lines = type.startsWith("text/plain") ? textLines(decoded) : await pageTextLines(decoded);
   if (!lines.length)
     throw new RoutineWatchError(
       "The web page has no text to compare. It may only load in a browser.",
