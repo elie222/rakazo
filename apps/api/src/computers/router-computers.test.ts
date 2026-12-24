@@ -387,6 +387,7 @@ describe("computer terminal and file transfer", () => {
         findUnique: vi.fn(async () => prisma.bot.findFirst({} as never)),
         findFirst: vi.fn().mockResolvedValue({
           id: "bot-1",
+          name: "Bot",
           spaceId: "workspace-1",
           archivedAt: null,
           screenGeneration: 2,
@@ -1087,6 +1088,7 @@ describe("quarantined computer stop", () => {
             const snapshot = { ...row };
             return {
               id: "bot",
+              name: "Bot",
               spaceId: "space",
               userId: "user",
               screenGeneration: 1,

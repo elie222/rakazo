@@ -13,10 +13,13 @@ import {
   Prisma,
   recordComputerRunEnd,
   retryWhileDatabaseUnavailable,
+  runAsSystemInTransaction,
   runsOnComputer,
   spaceTakesWork,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { removeAgentHome } from "../storage/home.js";
+import { EMPTY_SAVED_HOME } from "../storage/home-versions.js";
 import {
   ComputerBusyError,
   computerReplacementRuns,
@@ -70,10 +73,11 @@ export async function rollbackSuspension(computerId: string, release: () => Prom
 
 export type ComputerReplaceMode = "recover" | "reset" | "update";
 
+/** `erase` also deletes the saved home, so the next start is empty. */
 export async function retireComputer(
   deps: ComputerLifecycleDeps,
   computerId: string,
-  mode: ComputerReplaceMode,
+  mode: ComputerReplaceMode | "erase",
   context: AdapterContext,
   onProgress?: ComputerUpdateProgress,
   options?: { handBackIdleTakeover?: boolean; requireAssignedBot?: boolean },
@@ -121,9 +125,9 @@ export async function retireComputer(
   if (hasActiveComputerControl(existing) && !handBackIdleTakeover) {
     throw new ComputerBusyError();
   }
-  // Reset is the in-product recovery for a hung suspend. Recover and update still refuse
-  // so they cannot destroy a computer that is only stuck, not requested as a Reset.
-  if (existing.state === "suspending" && mode !== "reset") {
+  // Reset is the in-product recovery for a hung suspend, and Erase replaces any computer. Recover
+  // and update still refuse so they cannot destroy a computer that is only stuck.
+  if (existing.state === "suspending" && mode !== "reset" && mode !== "erase") {
     throw new ComputerBusyError();
   }
   // Allow Reset on a stale "booting" or "suspending" row unless another bot still holds a live
@@ -180,7 +184,14 @@ export async function retireComputer(
         ...(previousState === "booting" || previousState === "suspending"
           ? { updatedAt: existing.updatedAt }
           : {}),
-        executionLeases: { none: { botId: { not: botId }, expiresAt: { gt: now } } },
+        executionLeases: {
+          none: {
+            // A stopped run keeps its lease while it saves, and that save must not outlive an erase.
+            // On a Team Computer the caller holds this bot's only lease.
+            ...(mode === "erase" && existing.scope !== "team" ? {} : { botId: { not: botId } }),
+            expiresAt: { gt: now },
+          },
+        },
         ...(handBackIdleTakeover
           ? {
               controlHolder: "user" as const,
@@ -352,34 +363,53 @@ export async function retireComputer(
         getLogger().warn("computer.screen_release_failed", { "computer.id": computerId });
       }
       try {
-        await (mode === "recover"
-          ? deps.sandbox.destroy(oldRef, context, { discardUnsaved: true })
+        await (mode === "recover" || mode === "erase"
+          ? deps.sandbox.destroy(oldRef, context, {
+              discardUnsaved: true,
+              ...(mode === "erase" && { requireRemoval: true }),
+            })
           : deps.sandbox.destroy(oldRef, context));
       } catch (error) {
         // Recover too: dropping the reference would orphan a sandbox that may still run.
         if (!isSandboxGoneError(error)) throw error;
       }
     }
-    const stopped = await deps.prisma.computer.updateMany({
-      where: {
-        id: computerId,
-        state: "suspending",
-        updatedAt: claimStamp,
-        maintenanceId: existing.maintenanceId ?? null,
-      },
-      data: {
-        ...stoppedComputer({ machine: "gone", control: "release" }),
-        // The replacement is a new machine; damage to the old one is no reason to hold it back.
-        autoRecoveredAt: null,
-        restoreRetryAt: null,
-        homeSaveLimit: Prisma.DbNull,
-        diskUsedBytes: null,
-        diskFreeBytes: null,
-        diskDismissedPercent: null,
-        updatedAt: claimStamp,
-      },
+    if (mode === "erase") await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
+    await deps.prisma.$transaction(async (tx) => {
+      const stopped = await tx.computer.updateMany({
+        where: {
+          id: computerId,
+          state: "suspending",
+          updatedAt: claimStamp,
+          maintenanceId: existing.maintenanceId ?? null,
+        },
+        data: {
+          ...stoppedComputer({ machine: "gone", control: "release" }),
+          // The replacement is a new machine; damage to the old one is no reason to hold it back.
+          autoRecoveredAt: null,
+          restoreRetryAt: null,
+          homeSaveLimit: Prisma.DbNull,
+          diskUsedBytes: null,
+          diskFreeBytes: null,
+          diskDismissedPercent: null,
+          updatedAt: claimStamp,
+          ...(mode === "erase" && {
+            ...EMPTY_SAVED_HOME,
+            // A save that outlived its claim checks this before it stores anything.
+            screenGeneration: { increment: 1 },
+            homeBackupPendingAt: null,
+            restorePending: false,
+          }),
+        },
+      });
+      if (stopped.count !== 1) throw new ComputerBusyError();
+      if (mode === "erase") {
+        // Only a system context can see version rows.
+        await runAsSystemInTransaction(tx, "forget an erased computer's saved versions", () =>
+          tx.computerHomeVersion.deleteMany({ where: { computerId } }),
+        );
+      }
     });
-    if (stopped.count !== 1) throw new ComputerBusyError();
     phase = "stopped";
     await recordComputerRunEnd(deps.prisma, existing, "replaced");
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);

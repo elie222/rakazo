@@ -10,6 +10,7 @@ import type {
 } from "@rakazo/contracts";
 import { AWAKE_HOURS, COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
 import { computerUpdateNeedsAttention } from "@rakazo/core";
+import { nameList } from "./meeting.js";
 
 export function computerUpdateLabels(): Record<ComputerUpdate["stage"], string> {
   return {
@@ -34,6 +35,12 @@ export function computerRecoveryMessage(update: ComputerUpdate) {
   return update.status === "interrupted"
     ? t`Recovery is unavailable until the previous operation has stopped.`
     : t`Recovery restores the last saved workspace. Unsaved work may be lost.`;
+}
+
+/** What erasing a computer deletes, naming every bot that uses it. */
+export function eraseComputerWarning(bots: string[], locale: string) {
+  const names = nameList(bots, locale);
+  return t`The files and website sign-ins of ${names} are permanently deleted. Chats stay.`;
 }
 
 export function tierComputerDescription(offer: NonNullable<BillingStatus["byokTiers"]>[number]) {

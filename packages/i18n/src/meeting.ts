@@ -99,7 +99,7 @@ export function meetingAttendeesLabel(
       });
 }
 
-function nameList(names: string[], locale: string) {
+export function nameList(names: string[], locale: string) {
   // Not every mobile engine has ListFormat; a plain list still reads.
   if (typeof Intl.ListFormat === "function") {
     return new Intl.ListFormat(locale, { type: "conjunction" }).format(names);

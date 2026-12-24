@@ -88,6 +88,7 @@ async function boot(
 
 const stoppedBot = {
   id: "bot-1",
+  name: "Bot",
   thread: { id: "thread-1" },
   computer: { id: "computer-1", state: "stopped", providerRef: null, scope: "team" },
 };

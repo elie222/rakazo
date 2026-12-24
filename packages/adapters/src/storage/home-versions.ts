@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR, COMPUTER_RUNNING_ERROR } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { Prisma, runAsSystem } from "@rakazo/db";
 
 /** The newest saves are kept whatever their day, so a bad last save can be undone at once. */
 const RECENT_HOME_VERSIONS = 2;
@@ -18,6 +18,22 @@ export function homeVersionDay(date: Date) {
 
 /** Only a computer that is not running can have its home replaced. */
 const IDLE_STATES = ["stopped", "suspended", "error"];
+
+/**
+ * Leaves a computer without a saved home. The worker's storage sweep then deletes the unowned
+ * objects or disk; deleting its version rows is the caller's.
+ */
+export const EMPTY_SAVED_HOME = {
+  homeStorageId: null,
+  homeStorageKey: null,
+  homeStorageRevision: null,
+  homeInventory: Prisma.DbNull,
+  homeDiskProvider: null,
+  homeDiskId: null,
+  homeDiskMountTokenId: null,
+  homeRevision: "empty",
+  homeRevisionAt: null,
+};
 
 export interface HomeVersion {
   revision: string;

@@ -71,6 +71,7 @@ describe("Stop during a computer reconnect", () => {
         bot: {
           findFirst: vi.fn(async () => ({
             id: "bot",
+            name: "Bot",
             spaceId: "space",
             userId: "user",
             thread: { id: "thread" },

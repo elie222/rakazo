@@ -94,6 +94,10 @@ when the computer is in an error state.
 **Restore last save** puts the computer back to its last saved workspace, rebuilding its system
 where it can. Unsaved work is lost.
 
+**Erase computer**, in the bot's settings, permanently deletes everything on its computer, including
+files and website sign-ins, and the bot starts on an empty one next time. Chats stay. The
+confirmation names every bot that uses the computer. Only a space owner can erase a Team Computer.
+
 ## Use your own computer
 
 In the [desktop app](./desktop-app.md), bots can also run commands and use apps on the computer the
