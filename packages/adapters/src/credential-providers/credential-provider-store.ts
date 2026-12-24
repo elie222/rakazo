@@ -3,11 +3,12 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ProviderCatalogItem } from "@rakazo/contracts";
 import { ProviderCatalogItem as CatalogItemSchema, ProviderConnectionId } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { HeldLease, PrismaClient } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { vaultProvider } from "../providers/credential/configured.js";
+import { persistPreparedSecret } from "../secrets/secret-persistence.js";
 import { decodeBase64Url } from "./external-credentials.js";
 
 /**
@@ -20,8 +21,8 @@ import { decodeBase64Url } from "./external-credentials.js";
 export type ProviderLease = Pick<HeldLease, "key" | "fence">;
 
 export type ProviderStoreDeps = {
-  prisma: Pick<PrismaClient, "secret" | "$transaction">;
-  secretStore: Pick<SecretStore, "put" | "load" | "delete">;
+  prisma: PrismaClient;
+  secretStore: Pick<SecretStore, "put" | "load" | "delete" | "isRemote">;
 };
 
 export const connectionKind = (id: string) => `credential-provider:${id}`;
@@ -114,7 +115,7 @@ async function writeRow(
     },
     { recordId: id },
   );
-  const replaced = await deps.prisma.$transaction(async (tx) => {
+  const replace = async (tx: Prisma.TransactionClient) => {
     if (lease) await assertLeaseHeld(tx, lease);
     if (limit) {
       await lockKind(tx, scope.userId, limit.prefix);
@@ -143,7 +144,10 @@ async function writeRow(
       data: { id, ...account, kind, ciphertext: stored.ciphertext },
     });
     return old;
-  });
+  };
+  const replaced = await persistPreparedSecret(deps.prisma, deps.secretStore, stored, () =>
+    deps.prisma.$transaction(replace),
+  );
   for (const row of replaced)
     await bestEffort(
       "delete replaced provider state",

@@ -1,9 +1,12 @@
 import { randomBytes } from "node:crypto";
+import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
 import { encodeExternalLoginReference, encodeLoginSecret } from "@rakazo/contracts";
 import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { InfisicalSecretStore } from "../providers/secret-store/infisical/infisical-secret-store.js";
 import { listVaultItems, storeBotSecret } from "../secrets/bot-secrets.js";
+import { infisicalFake } from "../secrets/secret-store-fake.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 import {
   catalogKind,
@@ -50,12 +53,12 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-function setup() {
+function setup(secretStore: SecretStore = new EncryptedSecretStore("test-only-key")) {
   const db = providerDatabase();
   const publishSpaceChange = vi.fn(async (_scope: string, _kind: string) => {});
   const deps = {
     prisma: db.prisma,
-    secretStore: new EncryptedSecretStore("test-only-key"),
+    secretStore,
     events: { publishSpaceChange },
   };
   const logins = async () =>
@@ -362,7 +365,10 @@ describe("provider logins mirrored from the provider's items", () => {
   });
 
   it("are removed from the vault on disconnect, so a new connection makes no copies", async () => {
-    const { deps, logins, saveProviderLogin } = setup();
+    const remote = infisicalFake();
+    const store = new InfisicalSecretStore(remote.options);
+    closers.push(() => store.close());
+    const { deps, logins, saveProviderLogin } = setup(store);
     const items = [item(ITEM, "Bank", [SITE])];
     const first = await listed(deps, items);
     await mirrorProviderLogins(deps, scope);
@@ -370,12 +376,14 @@ describe("provider logins mirrored from the provider's items", () => {
     const pending = (await loadConnection(deps, scope.userId, first))!;
     await deleteProviderRows(deps, scope.userId, [connectionKind(first), catalogKind(first)]);
     // Neither outcome of a late refresh may restore a disconnected vault's catalog.
+    const retained = new Set(remote.values.keys());
     await expect(saveCatalog(deps, scope, pending, items, lease)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
     await expect(saveCatalogFailure(deps, scope, pending, lease)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
+    expect(new Set(remote.values.keys())).toEqual(retained);
     await forgetConnectionLogins(deps, scope, first);
     expect((await logins()).map((login) => login.name)).toEqual(["mine"]);
     const second = await listed(deps, items);
