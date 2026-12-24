@@ -50,6 +50,7 @@ export function runPromotesMidTurnNarration(trigger: string): boolean {
     trigger !== "routine" &&
     trigger !== "webhook" &&
     trigger !== "bot_message" &&
+    trigger !== "meeting" &&
     !isBackgroundRunTrigger(trigger)
   );
 }

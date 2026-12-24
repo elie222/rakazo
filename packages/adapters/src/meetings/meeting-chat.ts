@@ -32,6 +32,8 @@ export function isMeetingChat(
   thread: MeetingChatThread,
   source: Pick<Message, "id" | "role" | "threadId" | "blocks"> | null,
 ) {
+  // A recap is queued only in its meeting's own chat, which a private bot keeps per member.
+  if (run.trigger === "meeting") return true;
   return (
     thread.botId === run.botId &&
     !thread.groupId &&

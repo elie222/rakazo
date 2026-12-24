@@ -19,6 +19,10 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { wakeRun } from "../runs/wakeups/wake-run.js";
+import { meetingRecapPrompt } from "../runs/wakeups/wakes.prompt.js";
+import { linkedChatThread } from "../threads/linked-chat-thread.js";
+import { READ_MEETING_TRANSCRIPT } from "./meeting-chat.tool-definition.js";
 import { parseMeetingUrl } from "./meeting-link.js";
 import {
   meetingTranscriptArtifact,
@@ -661,7 +665,7 @@ export class MeetingService {
         )
       : undefined;
     signal.throwIfAborted();
-    const artifactAdded = await prisma.$transaction(async (tx) => {
+    const { artifactAdded, recapRunId } = await prisma.$transaction(async (tx) => {
       const [saved] = await tx.meetingSession.updateManyAndReturn({
         select: { shareTranscript: true },
         where: { id: row.id, status: "processing", recordingId: row.recordingId },
@@ -673,16 +677,19 @@ export class MeetingService {
           error: null,
         },
       });
+      let recapRunId: string | undefined;
       if (saved) {
         if (saved.shareTranscript) {
           await tx.artifact.create({ data: meetingTranscriptArtifact(row, turns) });
+          if (turns.some(({ text }) => text.trim())) recapRunId = await createMeetingRecap(tx, row);
         }
         const cleanup = workJob(row.id, "cleanup", new Date(Date.now() + BACKUP_AFTER));
         cleanup.payload.detached = { provider: row.provider, recordingId: row.recordingId! };
         await jobs.enqueueIn(tx, cleanup);
       }
-      return Boolean(saved?.shareTranscript);
+      return { artifactAdded: Boolean(saved?.shareTranscript), recapRunId };
     });
+    if (recapRunId) await wakeRun(jobs, recapRunId);
     await this.notify(row.spaceId, artifactAdded);
     await this.cleanupRecording({ ...row, recordingId: row.recordingId }, signal);
     await jobs.cancel(workKey(row.id, "cleanup"));
@@ -801,6 +808,33 @@ export class MeetingService {
     }
     await meetings;
   }
+}
+
+/** Queues the bot's recap of a transcript its Space can read, in the chat of who sent the bot. */
+export async function createMeetingRecap(
+  tx: Prisma.TransactionClient,
+  meeting: Pick<Session, "id" | "spaceId" | "userId" | "botId">,
+) {
+  const { id, spaceId, userId, botId } = meeting;
+  const bot = await tx.bot.findFirst({
+    where: { id: botId, spaceId, archivedAt: null },
+    select: { disabledBuiltinTools: true },
+  });
+  if (!bot || bot.disabledBuiltinTools.includes(READ_MEETING_TRANSCRIPT)) return;
+  const chat = await linkedChatThread(tx, { spaceId, userId, botId });
+  if (!chat) return;
+  const owner = { spaceId, userId, botId, threadId: chat.id, status: "queued" };
+  const task = await tx.task.create({ data: { ...owner, prompt: meetingRecapPrompt(id) } });
+  const run = await tx.run.create({
+    data: {
+      ...owner,
+      taskId: task.id,
+      trigger: "meeting",
+      clientNonce: `meeting-recap:${id}`,
+    },
+    select: { id: true },
+  });
+  return run.id;
 }
 
 function nextObservation(

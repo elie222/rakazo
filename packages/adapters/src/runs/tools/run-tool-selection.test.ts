@@ -4,6 +4,7 @@ import {
   BUILTIN_AGENT_TOOL_NAMES,
   COMPUTER_TOOL_NAMES,
   devSandboxAvailability,
+  offersAgentConnectionTools,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
@@ -37,6 +38,25 @@ describe("devSandboxAvailability", () => {
       missingProvider: undefined,
     });
   });
+});
+
+it("offers a meeting recap nothing but the transcript", () => {
+  const tools = selectBuiltinToolsForRun({
+    trigger: "meeting",
+    groupId: null,
+    meetingTranscriptsAvailable: true,
+    graphicalToolsAllowed: true,
+    semanticMemoryEnabled: true,
+    messagingChannelRun: false,
+  });
+  expect(tools.map(({ name }) => name)).toEqual(["read_meeting_transcript"]);
+  expect(
+    offersAgentConnectionTools({
+      trigger: "meeting",
+      hasMessagingIdentity: true,
+      crossSpaceCommunication: true,
+    }),
+  ).toBe(false);
 });
 
 describe("unavailableBuiltinToolReasons", () => {

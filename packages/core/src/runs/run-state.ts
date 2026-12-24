@@ -41,6 +41,7 @@ export const APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX = "app-connected:";
 export const CHAT_WAITING_RUN_TRIGGERS = [
   "routine",
   "bot_message",
+  "meeting",
 ] as const satisfies readonly RunTrigger[];
 
 export function isAppConnectionFollowUp(run: { trigger: string; clientNonce: string | null }) {
@@ -63,6 +64,7 @@ const NON_CONVERSATIONAL_RUN_TRIGGERS = new Set([
   "tickets",
   "bot_message",
   "helper",
+  "meeting",
 ]);
 
 /**
