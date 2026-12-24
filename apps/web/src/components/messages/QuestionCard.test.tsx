@@ -103,21 +103,30 @@ async function type(value: string) {
 }
 const typedText = () =>
   container.querySelector<HTMLInputElement>("input:not([type=checkbox])")!.value;
+const enter = (init: KeyboardEventInit = {}) =>
+  act(async () => {
+    container
+      .querySelector("input:not([type=checkbox])")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...init }));
+  });
 
-it("goes on after each answer and sends them all with the last one", async () => {
+it("selects first, goes on with Next, and sends every answer with Send", async () => {
   const onAnswer = vi.fn(async () => undefined);
   await render(onAnswer);
+  expect(control("Next").disabled).toBe(true);
+  await click("Berlin");
   await click("Seoul");
+  expect(container.textContent).toContain("1 of 3");
+  await click("Next");
   expect(container.textContent).toContain("2 of 3");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Which days?");
-  expect(control("Next").disabled).toBe(true);
   await click("Monday");
   await click("Something else");
   await type("Friday");
   await click("Next");
-  expect(container.textContent).toContain("3 of 3");
-  expect(onAnswer).not.toHaveBeenCalled();
   await click("Skip");
+  expect(onAnswer).not.toHaveBeenCalled();
+  await click("Send");
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
     answers: [
       { selectedIds: ["choice-2"] },
@@ -132,30 +141,48 @@ it("goes on after each answer and sends them all with the last one", async () =>
   expect(container.textContent).toContain("1 of 3");
 });
 
-it("shows the earlier answer after Back, and Next keeps it", async () => {
+it.each(["Monday", "Next", "Skip"])(
+  "never sends the card with a double click on %s in the question before the last",
+  async (name) => {
+    const onAnswer = vi.fn(async () => undefined);
+    await render(onAnswer);
+    await click("Seoul");
+    await click("Next");
+    if (name === "Next") await click("Tuesday");
+    await click(name);
+    // The second click lands on whatever took the place of the first, here the last question's
+    // control of the same kind.
+    await click(name === "Next" ? "Send" : name);
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(name === "Monday" ? "2 of 3" : "3 of 3");
+  },
+);
+
+it("shows the earlier answer after Back, and Next takes what is on screen", async () => {
   const onAnswer = vi.fn(async () => undefined);
   await render(onAnswer);
   await click("Something else");
-  await type("Paris");
-  await click("Send");
-  await click("Tuesday");
+  await type("Rome");
   await click("Next");
   await click("Back");
-  expect(control("Tuesday").getAttribute("aria-checked")).toBe("true");
+  expect(typedText()).toBe("Rome");
+  await type("");
+  expect(control("Next").disabled).toBe(true);
+  await type("Paris");
+  await click("Next");
   await click("Back");
   expect(typedText()).toBe("Paris");
-  await type("Paris, near the river");
-  await click("Next");
-  await click("Next");
-  await click("Back");
-  await click("Back");
-  expect(typedText()).toBe("Paris, near the river");
   await click("Berlin");
-  await click("Back");
-  expect(control("Berlin").getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector("input")).toBeNull();
+  await click("Something else");
+  expect(typedText()).toBe("");
+  expect(control("Berlin").getAttribute("aria-pressed")).toBe("false");
+  await click("Berlin");
   await click("Next");
+  await click("Tuesday");
   await click("Next");
   await click("Quiet");
+  await click("Send");
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
     answers: [
       { selectedIds: ["choice-1"] },
@@ -168,17 +195,28 @@ it("shows the earlier answer after Back, and Next keeps it", async () => {
 it("restores the step and given answers after leaving the chat, for that card only", async () => {
   await render();
   await click("Seoul");
+  await click("Next");
   await reopen();
   expect(container.textContent).toContain("2 of 3");
   await click("Back");
   expect(control("Seoul").getAttribute("aria-pressed")).toBe("true");
   await reopen(undefined, block, true, "message-2");
   expect(container.textContent).toContain("1 of 3");
-  expect(control("Seoul").getAttribute("aria-pressed")).toBeNull();
+  expect(control("Seoul").getAttribute("aria-pressed")).toBe("false");
   // Answered elsewhere: the saved answers go with it.
   await reopen(undefined, { ...block, status: "answered", answer: "Seoul" });
   await reopen();
-  expect(control("Seoul").getAttribute("aria-pressed")).toBeNull();
+  expect(control("Seoul").getAttribute("aria-pressed")).toBe("false");
+});
+
+it("keeps an input method's Enter in the field", async () => {
+  await render();
+  await click("Something else");
+  await type("ソウル");
+  await enter({ isComposing: true });
+  expect(container.textContent).toContain("1 of 3");
+  await enter();
+  expect(container.textContent).toContain("2 of 3");
 });
 
 it("sends once and keeps every answer when sending fails", async () => {
@@ -186,13 +224,18 @@ it("sends once and keeps every answer when sending fails", async () => {
   const onAnswer = vi.fn(() => sending.promise);
   await render(onAnswer);
   await click("Berlin");
+  await click("Next");
   await click("Skip");
   await click("Quiet");
-  await act(async () => control("Send").click());
+  await click("Send");
+  await act(async () => control("Sending…").click());
   expect(onAnswer).toHaveBeenCalledOnce();
   await act(async () => sending.reject(new Error("offline")));
   expect(container.querySelector("[role=alert]")!.textContent).toContain("offline");
   const again = vi.fn(async () => undefined);
+  await render(again);
+  await click("Back");
+  await click("Next");
   await reopen(again);
   expect(control("Quiet").getAttribute("aria-pressed")).toBe("true");
   await click("Send");

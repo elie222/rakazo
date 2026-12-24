@@ -111,6 +111,10 @@ vi.mock("react-native", async () => {
   };
 });
 
+const { account, saveDraft } = vi.hoisted(() => ({
+  account: { me: undefined as { userId: string } | undefined },
+  saveDraft: vi.fn(() => true),
+}));
 vi.mock("../native/native", () => ({
   native: { fill: "fill" },
   useResolvedAppearance: () => "light",
@@ -184,11 +188,11 @@ vi.mock("@rakazo/chat-ui/native", () => ({ ChatMarkdown: () => null }));
 vi.mock("../api/api", () => ({ currentApiBase: () => "https://api.example.test" }));
 vi.mock("../query/query", () => ({ accountRpcQuery: () => ({}) }));
 vi.mock("../query/screen-query", () => ({
-  useScreenQuery: () => ({ data: { userId: "user-1" } }),
+  useScreenQuery: () => ({ data: account.me }),
 }));
 vi.mock("../composer/composer-draft", () => ({
   readComposerDraft: () => ({ text: "", bindings: [] }),
-  writeComposerDraft: () => true,
+  writeComposerDraft: saveDraft,
 }));
 
 import { AskBlock } from "../../components/thread/ask-block";
@@ -222,6 +226,7 @@ async function render(
       <AskBlock
         ask={{ kind: "ask", text: longTitle, status: "pending", ...ask } as Ask}
         messageId="message-1"
+        userId="user-1"
         canAnswer
         answerIsSeparate={answerIsSeparate}
         canDismiss
@@ -242,6 +247,33 @@ it("keeps an answered question without repeating the user's reply or leaving ans
   expect(container.querySelector("span")?.dataset.color).toBe("muted");
   expect(container.querySelector("input")).toBeNull();
   expect(container.querySelector("button")).toBeNull();
+});
+
+it("keeps the answers given before the account loads", async () => {
+  account.me = undefined;
+  const option = (id: string) => ({ id, label: `Option ${id}` });
+  const ask = {
+    text: "1. Which city?\n2. Which day?",
+    questions: [
+      { text: "Which city?", options: [option("a"), option("b")] },
+      { text: "Which day?", options: [option("c"), option("d")] },
+    ],
+  };
+  await render(ask);
+  for (const label of ["Option b", "Next"])
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent?.endsWith(label))!
+        .click(),
+    );
+  expect(saveDraft).toHaveBeenLastCalledWith(
+    expect.objectContaining({ userId: "user-1", threadKey: "ask:message-1" }),
+    JSON.stringify({ step: 1, answers: [{ selectedIds: ["b"] }] }),
+    [],
+  );
+  account.me = { userId: "user-1" };
+  await render(ask);
+  expect(container.textContent).toContain("2 of 2");
 });
 
 it("sends the answers to several questions together", async () => {
@@ -267,14 +299,20 @@ it("sends the answers to several questions together", async () => {
         .click(),
     );
   await press("Option 2");
-  expect(container.textContent).toContain("2 of 2");
+  await press("Option 2");
+  expect(container.textContent).toContain("1 of 2");
+  await press("Next");
+  await press("Send");
+  await press("Skip");
+  expect(onAnswer).not.toHaveBeenCalled();
   await press("Back");
   expect(
-    [...container.querySelectorAll("[data-row]")].map((row) => row.getAttribute("data-selected")),
-  ).toEqual(["false", "true", null]);
+    [...container.querySelectorAll("[data-row]")]
+      .slice(0, 2)
+      .map((row) => row.getAttribute("data-selected")),
+  ).toEqual(["false", "true"]);
   await press("Next");
-  expect(onAnswer).not.toHaveBeenCalled();
-  await press("Skip");
+  await press("Send");
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
     answers: [{ selectedIds: ["choice-2"] }, { selectedIds: [] }],
   });
@@ -366,6 +404,7 @@ it("closes an open login sheet once the viewer is no longer the run's user", asy
       root.render(
         <AskBlock
           messageId="message-1"
+          userId="user-1"
           ask={{ kind: "ask", text: longTitle, status: "pending", ...loginAsk } as Ask}
           canAnswer
           canDismiss={canDismiss}
@@ -578,6 +617,7 @@ for (const input of ["secret", "login"]) {
       root.render(
         <AskBlock
           messageId="message-1"
+          userId="user-1"
           ask={block}
           canAnswer
           canDismiss={canDismiss}
@@ -745,6 +785,7 @@ it.each([
         root.render(
           <AskBlock
             messageId="message-1"
+            userId="user-1"
             ask={
               { kind: "ask", text: "Secret", input: "secret", status: "pending", credential } as Ask
             }

@@ -1,26 +1,20 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AskStep, OneAnswer } from "@rakazo/chat-ui/question-card";
+import type { AskStep } from "@rakazo/chat-ui/question-card";
 import { useQuestionCard } from "@rakazo/chat-ui/question-card";
 import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { AskQuestion } from "@rakazo/contracts";
 import { askDetailIsMarkdown, questionAnswerLabels } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+import { Button, cn } from "@rakazo/ui-web";
 import type { ComponentType } from "react";
 import { useEffect, useRef } from "react";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import type { AskCardProps } from "./AskCard";
 import { ChatCard } from "./ChatCard";
 
-/** The one-question card, which also draws one step of a card with several. */
-export type PromptCardProps = Omit<AskCardProps, "onAnswer"> & {
-  onAnswer: (answer: OneAnswer) => Promise<void>;
-  step?: AskStep;
-};
-
 type QuestionCardProps = AskCardProps & {
   /** Draws one question, and several that were closed or answered by typing. */
-  Card: ComponentType<PromptCardProps>;
+  Card: ComponentType<AskCardProps & { step?: AskStep }>;
 };
 
 /** Several questions on one card: one at a time, then all their answers together. */
@@ -49,14 +43,11 @@ function QuestionSteps({
     },
     onAnswer,
   );
-  const { answers, question, step, last, given, kept } = card;
+  const { answers, question, step, turn } = card;
   const shown = useRef<HTMLFieldSetElement>(null);
-  const shownStep = useRef(step);
   useEffect(() => {
-    if (shownStep.current === step) return;
-    shownStep.current = step;
-    shown.current?.focus();
-  }, [step]);
+    if (turn) shown.current?.focus();
+  }, [turn]);
 
   if (answers)
     return (
@@ -71,11 +62,10 @@ function QuestionSteps({
                 </dt>
                 <dd
                   dir={majorityDirection(labels)}
-                  className={
-                    labels
-                      ? "mt-0.5 whitespace-pre-wrap break-words text-body-lg text-foreground"
-                      : "mt-0.5 text-body-lg text-muted-foreground"
-                  }
+                  className={cn(
+                    "mt-0.5 whitespace-pre-wrap break-words text-body-lg",
+                    !labels && "text-muted-foreground",
+                  )}
                 >
                   {labels || <Trans>Skipped</Trans>}
                 </dd>
@@ -85,7 +75,6 @@ function QuestionSteps({
         </dl>
         {block.detail ? (
           <div
-            data-testid="ask-detail"
             dir={majorityDirection(block.detail)}
             className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words text-body-lg leading-[1.5] text-foreground"
           >
@@ -111,37 +100,26 @@ function QuestionSteps({
     >
       <Card
         {...props}
-        key={step}
+        key={turn}
         block={question}
         onAnswer={card.answer}
         step={{
-          given,
-          last,
+          ...card,
           position: (
             <p className="mb-1 text-body-sm text-muted-foreground tabular-nums">
               {t`${position} of ${total}`}
             </p>
           ),
-          controls: (submit, sending, typed) => (
+          controls: (sending) => (
             <div className="mt-3.5 flex items-center gap-2">
               {step > 0 ? (
                 <Button variant="ghost" className="-ms-2.5" disabled={sending} onClick={card.back}>
                   <Trans>Back</Trans>
                 </Button>
               ) : null}
-              <Button
-                variant="ghost"
-                className="ms-auto"
-                disabled={sending}
-                onClick={() => void submit({ selectedIds: [] })}
-              >
+              <Button variant="ghost" className="ms-auto" disabled={sending} onClick={card.skip}>
                 <Trans>Skip</Trans>
               </Button>
-              {kept ? (
-                <Button disabled={sending} onClick={() => void submit(typed || kept)}>
-                  {last ? <Trans>Send</Trans> : <Trans>Next</Trans>}
-                </Button>
-              ) : null}
             </div>
           ),
         }}

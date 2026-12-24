@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { OneAnswer } from "@rakazo/chat-ui/question-card";
+import type { AskStep } from "@rakazo/chat-ui/question-card";
 import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { AskReceipt, CardAnswer, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
@@ -51,12 +51,12 @@ import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
+import { isComposingKey } from "../../pages/shell/shell-shortcuts";
 import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
-import type { PromptCardProps } from "./QuestionCard";
 import { QuestionCard } from "./QuestionCard";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
@@ -169,6 +169,8 @@ function approvalActionLabel(
   return fallback;
 }
 
+type OneAnswer = Exclude<CardAnswer["answer"], { answers: unknown }>;
+
 export type AskCardProps = {
   block: AskBlock;
   /** Names a card's unsent answers on this device; without it they last as long as the card. */
@@ -214,7 +216,7 @@ function PromptAskCard({
   onOpenAgentImport,
   onOpenApprovalSettings,
   step,
-}: PromptCardProps) {
+}: AskCardProps & { step?: AskStep }) {
   const { t } = useLingui();
   const [expanded, setExpanded] = useState(false);
   const email = block.emailEnvelope ? emailApprovalContent(block.detail ?? "", expanded) : null;
@@ -227,7 +229,7 @@ function PromptAskCard({
   const [undone, setUndone] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const selection = askSelection(picked, customOpen ? customDraft : undefined);
+  const selection = askSelection(picked, customOpen ? customDraft : undefined) ?? step?.skipped;
   const submitting = pendingAction !== null;
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
   const result =
@@ -250,6 +252,12 @@ function PromptAskCard({
   const optionQuestion =
     !approvalActions && !block.instructionUpdate && Boolean(askActions?.length);
   const multiple = optionQuestion && block.multiple;
+  /** In a step, one option or the own answer is selected and the card's button moves on. */
+  const pickOne = (id?: string) => {
+    setPicked(id ? [id] : []);
+    setCustomOpen(!id);
+    if (id) setCustomDraft("");
+  };
   const chosenOption =
     answered && displayedAnswer ? resolveAskChoice(displayedAnswer, askActions) : undefined;
   const selectedIds =
@@ -640,15 +648,15 @@ function PromptAskCard({
               <OptionRow
                 key={action.id}
                 letter={askOptionLetter(askActions?.indexOf(action) ?? 0)}
-                selected={(answered ? (selectedIds ?? []) : step?.given?.selectedIds)?.includes(
-                  action.id,
-                )}
+                selected={(answered ? (selectedIds ?? []) : step && picked)?.includes(action.id)}
                 dimmed={optionsClosed && !selectedIds}
                 disabled={optionsClosed || submitting}
                 onClick={() =>
                   action.id === AGENT_IMPORT_ASK_ACTION_ID
                     ? onOpenAgentImport?.()
-                    : void submitAnswer(action.id)
+                    : step
+                      ? pickOne(action.id)
+                      : void submitAnswer(action.id)
                 }
               >
                 {pendingAction === action.id ? (
@@ -668,14 +676,25 @@ function PromptAskCard({
           )}
           {otherAnswer ? (
             <AskCheckbox checked disabled label={otherAnswer} />
-          ) : multiple && !optionsClosed ? (
+          ) : (multiple || step) && !optionsClosed ? (
             <>
-              <AskCheckbox
-                label={t`Something else`}
-                checked={customOpen}
-                disabled={submitting}
-                onChange={setCustomOpen}
-              />
+              {multiple ? (
+                <AskCheckbox
+                  label={t`Something else`}
+                  checked={customOpen}
+                  disabled={submitting}
+                  onChange={setCustomOpen}
+                />
+              ) : (
+                <OptionRow
+                  letter={customLetter}
+                  selected={customOpen}
+                  disabled={submitting}
+                  onClick={() => pickOne()}
+                >
+                  <Trans>Something else</Trans>
+                </OptionRow>
+              )}
               {customOpen ? (
                 <Input
                   autoFocus
@@ -685,6 +704,7 @@ function PromptAskCard({
                   value={customDraft}
                   onChange={(event) => setCustomDraft(event.target.value)}
                   onKeyDown={(event) => {
+                    if (step && isComposingKey(event.nativeEvent)) return;
                     if (event.key === "Enter" && selection && !submitting) {
                       event.preventDefault();
                       void submitAnswer(selection);
@@ -857,7 +877,7 @@ function PromptAskCard({
         </div>
       ) : null}
 
-      {step?.controls(submitAnswer, submitting, customOpen ? customDraft.trim() : "")}
+      {step?.controls(submitting)}
       {error ? (
         <p role="alert" className="mt-3 text-body-sm text-destructive">
           {error}

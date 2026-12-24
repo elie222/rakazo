@@ -23,9 +23,10 @@ import { VaultItemEditor } from "../vault/vault-item-editor";
 import { VaultTile } from "../vault/vault-tile";
 import type { MessageActionProps } from "./message-bubble";
 
-type AskBlockProps = {
+export type AskBlockProps = {
   ask: Extract<MobileMessage["blocks"][number], { kind: "ask" }>;
   messageId: string;
+  userId: string;
   canAnswer: boolean;
   answerIsSeparate?: boolean;
   canDismiss: boolean;
@@ -41,7 +42,7 @@ type AskBlockProps = {
 
 export function AskBlock(props: AskBlockProps) {
   return (
-    <QuestionCard {...props} block={props.ask}>
+    <QuestionCard {...props}>
       <PlainAskBlock {...props} />
     </QuestionCard>
   );
