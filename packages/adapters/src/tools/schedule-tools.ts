@@ -16,6 +16,7 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { assertCanChangeBot, IsolationError, runAsSystem } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
 import { saveInboundTrigger } from "../models/model-roles.js";
@@ -119,6 +120,11 @@ export interface ScheduleToolDeps {
   jobs: JobPublisher;
   /** Where this server receives mail, if it does; an email trigger needs it. */
   inboundEmailDomain?: string;
+  /** External app push triggers for validating and reconciling `on.app` routines. */
+  appTriggers?: {
+    getProvider(id: string): unknown;
+    reconcileForOwner(spaceId: string, userId: string): Promise<void>;
+  };
   /** Holds the bot's webhook key, made when a routine first needs one. */
   secretStore?: Pick<SecretStore, "put" | "delete" | "isRemote">;
   analytics?: ProductAnalytics;
@@ -371,6 +377,12 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
     row,
     input.firstBotEarly ? "first_bot" : "bot",
   );
+  if (events.appSubscriptions?.length && deps.appTriggers) {
+    await bestEffort(
+      "reconcile app triggers after schedule_create",
+      deps.appTriggers.reconcileForOwner(input.spaceId, input.userId),
+    );
+  }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await postRoutineNotice(deps, {
     ...routineNoticeTarget(row),
@@ -563,6 +575,12 @@ async function createWatchFromTool(
     row,
     input.firstBotEarly ? "first_bot" : "bot",
   );
+  if (input.events.appSubscriptions?.length && deps.appTriggers) {
+    await bestEffort(
+      "reconcile app triggers after watch schedule_create",
+      deps.appTriggers.reconcileForOwner(input.spaceId, input.userId),
+    );
+  }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await postRoutineNotice(deps, {
     ...routineNoticeTarget(row),

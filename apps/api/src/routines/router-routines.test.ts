@@ -1089,10 +1089,16 @@ describe("creator-only inbound event triggers", () => {
       { kind: "email", senders: "owner" },
       { kind: "chat", provider: "slack" },
       { kind: "event", topic: "ticket.created" },
+      { kind: "app", provider: "fake", app: "mail", event: "message.received", accountId: "acc-1" },
     ] as const)(
     "rejects a personal model for a canonical $kind subscription",
     async (subscription) => {
-      const { client, create, update, existing } = personalBotFixture();
+      const { client, create, update, existing, deps } = personalBotFixture();
+      Object.assign(deps.prisma, {
+        externalTriggerAccount: {
+          findMany: async () => [{ id: "acc-1", provider: "fake", app: "mail" }],
+        },
+      });
       const subscriptions = [subscription];
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       try {

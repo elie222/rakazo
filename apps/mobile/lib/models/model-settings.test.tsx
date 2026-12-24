@@ -852,7 +852,9 @@ it("keeps the chosen protocol when the endpoint changes", async () => {
       (button) => button.textContent === "Advanced",
     );
     await act(async () => advanced!.click());
-    await change("OpenAI-compatible server URL", "https://other.example.test/v1");
+    const baseUrl = "https://other.example.test/v1";
+    await change("OpenAI-compatible server URL", `${baseUrl}/messages`);
+    expect(field("OpenAI-compatible server URL")?.value).toBe(baseUrl);
     expect(currentProtocol()).toBe("Anthropic Messages");
   } finally {
     saved.apiProtocol = undefined;

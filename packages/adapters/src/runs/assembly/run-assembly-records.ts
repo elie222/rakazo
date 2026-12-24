@@ -307,6 +307,7 @@ export async function loadRunRecords(
       : undefined;
   const [
     policy,
+    _organizationPolicy,
     sourceMessage,
     bot,
     runUser,
@@ -326,6 +327,13 @@ export async function loadRunRecords(
     runCodeRedactions,
   ] = await Promise.all([
     readSpacePolicy(deps.prisma, run.spaceId),
+    // Warm the read cache alongside spacePolicy so connector discovery avoids a serial hop.
+    typeof deps.prisma.space?.findUniqueOrThrow === "function"
+      ? bestEffort(
+          "preload organization policy",
+          organizationPolicyForSpace(deps.prisma, run.spaceId),
+        )
+      : undefined,
     loadRunSourceMessage(hold),
     deps.prisma.bot.findUniqueOrThrow({
       where: { id: run.botId },

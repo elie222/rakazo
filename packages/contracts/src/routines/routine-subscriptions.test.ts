@@ -77,4 +77,45 @@ describe("routine subscriptions", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("validates and deduplicates app trigger subscriptions", () => {
+    expect(
+      RoutineSubscriptionsSchema.safeParse([
+        {
+          kind: "app",
+          provider: "gmail",
+          app: "gmail",
+          event: "message.received",
+          accountId: "acc-1",
+          where: { from: ["billing@acme.test"] },
+        },
+        {
+          kind: "app",
+          provider: "gmail",
+          app: "gmail",
+          event: "message.received",
+          accountId: "acc-2",
+        },
+      ]).success,
+    ).toBe(true);
+
+    expect(
+      RoutineSubscriptionsSchema.safeParse([
+        {
+          kind: "app",
+          provider: "gmail",
+          app: "gmail",
+          event: "message.received",
+          accountId: "acc-1",
+        },
+        {
+          kind: "app",
+          provider: "gmail",
+          app: "gmail",
+          event: "message.received",
+          accountId: "acc-1",
+        },
+      ]).success,
+    ).toBe(false);
+  });
 });
