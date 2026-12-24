@@ -382,7 +382,7 @@ function firstInlineScript(html: string): string {
 
 it("guard script forwards only trusted, unhandled, non-editable Escape keys", async () => {
   const script = firstInlineScript(shell);
-  const preview = { srcdoc: "", contentWindow: {} };
+  const preview = { srcdoc: "", contentWindow: { postMessage: vi.fn() } };
   const shellParent = { postMessage: vi.fn() };
   let shellListener: ((event: { source: unknown; data: unknown }) => void) | undefined;
   new Function("addEventListener", "parent", "window", "document", script)(
@@ -398,6 +398,10 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
   const key = /key = "([^"]+)"/.exec(guardCode)?.[1];
 
   const posted: Array<{ type?: string; key?: string }> = [];
+  const guardParent = {
+    postMessage: (message: { type?: string; key?: string }) => posted.push(message),
+  };
+  const messageListeners: Array<(event: unknown) => void> = [];
   const captureListeners: Array<(event: unknown) => void> = [];
   const bubbleListeners: Array<(event: unknown) => void> = [];
   const doc = document.implementation.createHTMLDocument("artifact");
@@ -514,12 +518,12 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
       guardCode,
     )(
       fakeWindow,
-      { postMessage: (message: { type?: string; key?: string }) => posted.push(message) },
+      guardParent,
       doc,
       (type: string, handler: (event: unknown) => void, capture?: boolean) => {
         if (type === "keydown") {
           (capture ? captureListeners : bubbleListeners).push(handler);
-        }
+        } else if (type === "message") messageListeners.push(handler);
       },
       FakeEvent,
       FakeKeyboardEvent,
@@ -629,6 +633,16 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
       path: [shadowMenuItem, shadowMenu, shadowRoot, shadowHost, doc.body],
     });
     expect(escapePosts()).toEqual([]);
+
+    // The app frees a captured pointer through the shell; nothing else can.
+    const exitPointerLock = vi.fn();
+    Object.defineProperty(doc, "exitPointerLock", { value: exitPointerLock });
+    shellListener?.({ source: shellParent, data: { type: "rakazo-page:release-pointer" } });
+    const release = preview.contentWindow.postMessage.mock.lastCall?.[0];
+    for (const listener of messageListeners) listener({ source: {}, data: release });
+    expect(exitPointerLock).not.toHaveBeenCalled();
+    for (const listener of messageListeners) listener({ source: guardParent, data: release });
+    expect(exitPointerLock).toHaveBeenCalledOnce();
 
     // Attribute-hidden and CSS-hidden ARIA dialogs/menus do not block Escape.
     const hiddenMenu = doc.createElement("div");

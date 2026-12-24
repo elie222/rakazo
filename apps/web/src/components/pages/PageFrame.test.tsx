@@ -174,7 +174,9 @@ it("acts for a page only in an interactive frame, right after the person used th
   await send({ type: "rakazo-page:reply", text: "Next", gesture: "k:again" });
   expect(replies).toEqual(["Ship it", "Next"]);
 
-  // A fullscreen page covers the app, so an action that goes on there leaves fullscreen first.
+  // An action that goes on in the app first leaves fullscreen and frees a captured pointer.
+  const toPage = vi.spyOn(container.querySelector("iframe")!.contentWindow!, "postMessage");
+  const release = { type: "rakazo-page:release-pointer" };
   const exitFullscreen = vi.fn().mockResolvedValue(undefined);
   Object.defineProperties(document, {
     fullscreenElement: { value: container.querySelector("iframe"), configurable: true },
@@ -183,8 +185,10 @@ it("acts for a page only in an interactive frame, right after the person used th
   await send({ type: "rakazo-page:copy", id: "f", text: "full", gesture: "k:full-copy" });
   await send({ type: "rakazo-page:reply", text: "Used", gesture: "k:full-copy" });
   expect(exitFullscreen).not.toHaveBeenCalled();
+  expect(toPage).not.toHaveBeenCalledWith(release, "*");
   await send({ type: "rakazo-page:reply", text: "Full", gesture: "k:full-reply" });
   expect(exitFullscreen).toHaveBeenCalledOnce();
+  expect(toPage).toHaveBeenCalledWith(release, "*");
   Reflect.deleteProperty(document, "fullscreenElement");
   Reflect.deleteProperty(document, "exitFullscreen");
 
