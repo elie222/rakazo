@@ -49,6 +49,19 @@ it("shows both sides of a long rewrite and counts the changed lines left out", (
   expect(added).toMatchObject({ hiddenChanges: 0, lines: { length: 200 } });
 });
 
+it("shows every changed line of many small edits before the lines around them", () => {
+  const before = numbered(600);
+  const after = before.map((line, n) => (n % 20 === 10 ? `new ${line}` : line));
+  const { lines, hiddenChanges } = diffSkillLines(before.join("\n"), after.join("\n"));
+  const texts = (kind: string) =>
+    lines.filter((line) => line.kind === kind).map(({ text }) => text);
+  const changed = before.filter((_, n) => n % 20 === 10);
+  expect(texts("removed")).toEqual(changed);
+  expect(texts("added")).toEqual(changed.map((line) => `new ${line}`));
+  expect(texts("same")).toHaveLength(140);
+  expect(hiddenChanges).toBe(0);
+});
+
 it("shows only the changed line when the line endings differ", () => {
   expect(diffSkillLines("a\r\nb\r\n", "a\nc\n").lines).toEqual([
     { kind: "same", text: "a" },

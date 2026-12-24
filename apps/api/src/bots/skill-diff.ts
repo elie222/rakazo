@@ -28,18 +28,16 @@ export function diffSkillLines(
   return shorten(kept);
 }
 
-/** Removed lines get at most half when there is more to show, so they never crowd out new text. */
+/** Changed lines take the room first, removed ones at most half when both sides are long. */
 function shorten(lines: DiffLine[]): Pick<AgentSkillEdit, "lines" | "hiddenChanges"> {
-  const removed = lines.filter((line) => line.kind === "removed").length;
-  let removedRoom = Math.max(MAX_LINES / 2, MAX_LINES - (lines.length - removed));
-  let otherRoom = MAX_LINES - Math.min(removed, removedRoom);
+  const count = (kind: DiffLine["kind"]) => lines.filter((line) => line.kind === kind).length;
+  const removed = Math.min(count("removed"), Math.max(MAX_LINES / 2, MAX_LINES - count("added")));
+  const added = Math.min(count("added"), MAX_LINES - removed);
+  const room = { removed, added, same: MAX_LINES - removed - added, gap: Infinity };
   const shown: DiffLine[] = [];
-  let hiddenChanges = 0;
   for (const line of lines) {
-    const fits = line.kind === "removed" ? removedRoom-- > 0 : otherRoom-- > 0;
-    if (!fits && (line.kind === "removed" || line.kind === "added")) hiddenChanges++;
-    const next = fits ? line : GAP;
+    const next = room[line.kind]-- > 0 ? line : GAP;
     if (next.kind !== "gap" || shown.at(-1)?.kind !== "gap") shown.push(next);
   }
-  return { lines: shown, hiddenChanges };
+  return { lines: shown, hiddenChanges: count("removed") + count("added") - removed - added };
 }
