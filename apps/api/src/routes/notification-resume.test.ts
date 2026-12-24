@@ -121,10 +121,11 @@ it("logs structured resume outcomes without recording cursor values", async () =
       ["full_replay", "empty_cursor"],
       ["resumed", "cursor_matched"],
       ["full_replay", "listener_disconnected"],
-      ["full_replay", "cursor_evicted"],
+      ["full_replay", "cursor_missing"],
     ]);
     expect(opened[0]?.["notifications.client_reason"]).toBe("initial");
     expect(opened[1]?.["notifications.missed_events"]).toBe(1);
+    expect(opened[3]?.["notifications.history_evicted"]).toBe(true);
     expect(JSON.stringify(opened)).not.toContain("secret-cursor-1");
   } finally {
     installLogger(previous);

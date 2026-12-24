@@ -22,7 +22,6 @@ type ReplayReason =
   | "scope_mismatch"
   | "listener_disconnected"
   | "history_empty"
-  | "cursor_evicted"
   | "cursor_missing";
 
 function classifyFallbackReason(
@@ -37,7 +36,6 @@ function classifyFallbackReason(
   if (scope !== scopeKey) return "scope_mismatch";
   if (stats && !stats.connected) return "listener_disconnected";
   if (stats && stats.historySize === 0) return "history_empty";
-  if (stats?.evicted) return "cursor_evicted";
   return "cursor_missing";
 }
 
