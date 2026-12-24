@@ -238,6 +238,7 @@ export async function startMessagingRuntime({
         providerEventId: mapped.eventId,
         externalConversation: {
           provider: event.provider,
+          externalKey: mapped.conversationKey,
           conversationId: mapped.conversationId,
           botId: { not: ownerIdentity.botId },
         },
