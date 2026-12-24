@@ -546,7 +546,8 @@ export async function claimRun(
   const leaseRun = () =>
     deps.prisma.$transaction(
       async (tx) => {
-        if (!(await spaceTakesWork(tx, run.spaceId))) return { count: 0 };
+        if (!(await spaceTakesWork(tx, run.spaceId)))
+          return { count: 0, startedAt: null as Date | null };
         // A human follow-up is created under the thread lock. Take it before checking the queue
         // so the run sees the committed follow-up, or its own claim is seen by follow-up creation.
         if (waitsForChat) {
@@ -569,10 +570,10 @@ export async function claimRun(
             ],
           },
           data: {
-            // A fresh chat has no interrupted attempt to retire. Publish its lease
-            // and running state atomically under the original claim predicate.
+            // A fresh chat has no interrupted attempt to retire. Publish its lease,
+            // running state and start time atomically under the original claim predicate.
             status: firstChat ? "running" : "leased",
-            ...(firstChat ? { computerUseStartedAt: null } : {}),
+            ...(firstChat ? { computerUseStartedAt: null, startedAt: now } : {}),
             leaseOwner: workerId,
             leaseFence: fence,
             leaseExpiresAt: new Date(Date.now() + 5 * 60_000),
@@ -589,7 +590,7 @@ export async function claimRun(
             data: { status: "interrupted", finishedAt: now },
           });
         }
-        return claimed;
+        return { count: claimed.count, startedAt: firstChat ? now : null };
       },
       waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
     );
@@ -600,13 +601,13 @@ export async function claimRun(
   // Re-read on retries and takeovers to preserve the original start and lateness.
   const current =
     run.status === "queued" && run.trigger === "user" && run.leaseFence === 0
-      ? { startedAt: run.startedAt, lateSince: run.lateSince }
+      ? { startedAt: leased.startedAt ?? run.startedAt, lateSince: run.lateSince }
       : await deps.prisma.run.findUniqueOrThrow({
           where: { id: run.id },
           select: { startedAt: true, lateSince: true },
         });
   assertTransition("leased", "running");
-  if (firstChat) return { fence, current };
+  if (firstChat) return { fence, current, startedAtStamped: true };
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,
@@ -617,7 +618,7 @@ export async function claimRun(
     data: { status: "running", computerUseStartedAt: null },
   });
   if (started.count !== 1) return undefined;
-  return { fence, current };
+  return { fence, current, startedAtStamped: false };
 }
 
 /**

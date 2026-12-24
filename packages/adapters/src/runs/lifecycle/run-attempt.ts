@@ -206,7 +206,7 @@ type ClaimedRun = NonNullable<Awaited<ReturnType<typeof claimRun>>> & {
 /** Undefined when the run went back to waiting for its computer, or a newer claim owns it. */
 async function startClaimedAttempt(
   deps: ExecutorDeps,
-  { run, runId, workerId, fence, current, takeover }: ClaimedRun,
+  { run, runId, workerId, fence, current, takeover, startedAtStamped }: ClaimedRun,
 ) {
   const { resumeCheckpoint, heldForTakeover, takeoverResume } = takeover;
   // Only takeover resumes need the computer before model work starts.
@@ -312,17 +312,19 @@ async function startClaimedAttempt(
     }
   }
   try {
-    // Ordinary turns start now and claim their computer when a tool first needs it.
-    const executionStarted = await deps.prisma.run.updateMany({
-      where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-      data: { startedAt: executionStartedAt, lateSince: firstLateSince },
-    });
-    if (executionStarted.count !== 1) {
-      await bestEffort(
-        "release computer execution lease",
-        releaseComputerExecutionLease(deps.prisma, computerLease),
-      );
-      return;
+    // Ordinary first-turn user chats already stamped startedAt atomically inside claimRun.
+    if (!startedAtStamped || firstLateSince !== undefined || computerLease !== null) {
+      const executionStarted = await deps.prisma.run.updateMany({
+        where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
+        data: { startedAt: executionStartedAt, lateSince: firstLateSince },
+      });
+      if (executionStarted.count !== 1) {
+        await bestEffort(
+          "release computer execution lease",
+          releaseComputerExecutionLease(deps.prisma, computerLease),
+        );
+        return;
+      }
     }
     getLogger().info("run.execution_started", {
       ...(run.createdAt ? runTimingFields({ ...run, startedAt: executionStartedAt }) : {}),
