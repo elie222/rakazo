@@ -253,6 +253,7 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
+      deferredDiscovery: parts.connected.deferredDiscovery,
     },
     computer: {
       stored: storedComputer,
