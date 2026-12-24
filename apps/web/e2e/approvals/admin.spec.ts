@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { deferred } from "@rakazo/core/test-async";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -63,13 +64,33 @@ test("server admins can open the admin tools from one page", async ({ page }, te
     await captureScreenshot(page, testInfo, `admin-home-${theme}`);
   }
 
-  // A model from the environment never shows in the deployment settings, but clears the notice.
-  await noDefaultModel.getByRole("link", { name: "Server defaults" }).click();
-  await expect(page).toHaveURL(/\/admin\/defaults$/);
+  await expect(noDefaultModel.getByRole("link", { name: "Server defaults" })).toHaveAttribute(
+    "href",
+    "/admin/defaults",
+  );
+
+  // Another admin's change reaches the open page by signal, or when its tab is focused again.
+  const modelChange = deferred<void>();
+  let signalling = true;
+  await page.route("**/rpc/notifications/subscribe", async (route) => {
+    await modelChange.promise;
+    // Left open afterwards, so nothing but focus can refresh the page.
+    if (!signalling) return;
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: 'event: message\ndata: {"json":{"type":"deploymentModel"}}\n\n',
+    });
+  });
+  await page.reload();
+  await expect(noDefaultModel).toBeVisible();
+  // The deployment settings leave out a model from the environment, so only the role read has it.
   environmentModel = { provider: "example-provider", modelId: "example-model" };
-  await page.getByRole("link", { name: "Back" }).click();
-  await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
+  modelChange.resolve();
   await expect(noDefaultModel).toHaveCount(0);
+  signalling = false;
+  environmentModel = null;
+  await refocus(page);
+  await expect(noDefaultModel).toBeVisible();
 });
 
 test("admins see why the updater cannot update the server", async ({ page }, testInfo) => {

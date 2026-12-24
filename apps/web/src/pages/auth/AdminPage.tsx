@@ -1,14 +1,17 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { followStream } from "@rakazo/core";
 import { Button, buttonVariants } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { Notice } from "../../components/Notice";
 import { PageLoading } from "../../components/PageLoading";
 import { WindowChrome } from "../../components/WindowChrome";
 import { useSpaceQueries } from "../../lib/query/query";
+import { spaceChanged } from "../../lib/query/space-changes";
 import { errorDetails } from "../../lib/query/user-error";
 import { ServerUpdateSection } from "./ServerUpdateSection";
 
@@ -99,9 +102,26 @@ export function AdminPage() {
 /** Shown while the server has no model of its own and an admin can set one. */
 function NoDefaultModelNotice() {
   const queries = useSpaceQueries();
-  const settings = useQuery(queries.models.deployment.get.queryOptions());
+  const settings = useQuery({
+    ...queries.models.deployment.get.queryOptions(),
+    refetchOnWindowFocus: "always",
+  });
   // Counts a model from the environment too, which the settings above leave out.
-  const main = useQuery(queries.models.role.queryOptions({ input: { role: "main" } }));
+  const main = useQuery({
+    ...queries.models.role.queryOptions({ input: { role: "main" } }),
+    refetchOnWindowFocus: "always",
+  });
+  // This page opens outside the shell, whose stream reads these again for the rest of the app.
+  useEffect(
+    () =>
+      followStream(
+        (signal) => queries.notifications.subscribe.call(undefined, { signal }),
+        (frame) => {
+          if (frame.type === "deploymentModel") void spaceChanged("deploymentModel");
+        },
+      ),
+    [queries],
+  );
   if (!settings.data?.providers.length || main.data?.deploymentPrimary !== null) return null;
   return (
     <Notice tone="warning" className="mb-4">
