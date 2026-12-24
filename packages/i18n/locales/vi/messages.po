@@ -2001,8 +2001,8 @@ msgstr "Cho phép mọi công cụ hiện tại và sau này"
 msgid "Allow clicks and typing."
 msgstr "Cho phép nhấp chuột và nhập phím."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "Cho phép trợ lý giao tiếp giữa các không gian"
 
@@ -7354,8 +7354,8 @@ msgstr "Tuỳ chỉnh avatar trợ lý"
 msgid "Daily"
 msgstr "Hằng ngày"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "Nhắc hằng ngày về việc chưa xong"
 
@@ -10878,8 +10878,8 @@ msgstr "Quản lý máy chủ MCP"
 msgid "Manage model"
 msgstr "Quản lý mô hình"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "Quản lý trợ lý khác"
 
@@ -13402,8 +13402,9 @@ msgstr "Đang chờ"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "Những người bạn chia sẻ sẽ thấy các danh sách của bạn trên trang này: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "Quyền"
 
@@ -19068,7 +19069,9 @@ msgid "Use main model"
 msgstr "Dùng mô hình chính"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "Dùng máy tính của tôi"
 

@@ -2001,8 +2001,8 @@ msgstr "Permitir todas las herramientas actuales y futuras"
 msgid "Allow clicks and typing."
 msgstr "Permite clics y escritura."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "Permitir la comunicación entre bots de distintos espacios"
 
@@ -7354,8 +7354,8 @@ msgstr "Personalizar avatar del bot"
 msgid "Daily"
 msgstr "Diario"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "Seguimiento diario del trabajo pendiente"
 
@@ -10878,8 +10878,8 @@ msgstr "Gestionar servidores MCP"
 msgid "Manage model"
 msgstr "Gestionar modelo"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "Gestionar otros bots"
 
@@ -13402,8 +13402,9 @@ msgstr "Pendiente"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "Las personas con las que compartes ven tus listas en esta página: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "Permisos"
 
@@ -19068,7 +19069,9 @@ msgid "Use main model"
 msgstr "Usar el modelo principal"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "Usar mi computadora"
 

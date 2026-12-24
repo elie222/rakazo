@@ -2001,8 +2001,8 @@ msgstr "السماح بكل الأدوات الحالية والمستقبلية
 msgid "Allow clicks and typing."
 msgstr "اسمح بالنقرات والكتابة."
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Allow cross-space bot communication"
 msgstr "السماح بالتواصل بين البوتات عبر المساحات"
 
@@ -7354,8 +7354,8 @@ msgstr "تخصيص الصورة الرمزية للبوت"
 msgid "Daily"
 msgstr "يوميًا"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Daily check-ins on unfinished work"
 msgstr "متابعة يومية للأعمال غير المنتهية"
 
@@ -10878,8 +10878,8 @@ msgstr "إدارة خوادم MCP"
 msgid "Manage model"
 msgstr "إدارة النموذج"
 
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Manage other bots"
 msgstr "إدارة البوتات الأخرى"
 
@@ -13402,8 +13402,9 @@ msgstr "قيد الانتظار"
 msgid "People you share with see your lists on this page: {lists}"
 msgstr "يرى الأشخاص الذين تشاركهم قوائمك في هذه الصفحة: {lists}"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Permissions"
 msgstr "الأذونات"
 
@@ -19068,7 +19069,9 @@ msgid "Use main model"
 msgstr "استخدام النموذج الرئيسي"
 
 #: apps/mobile/app/routine.tsx
+#: apps/mobile/components/bots/bot-permissions-group.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Use my computer"
 msgstr "استخدام حاسوبي"
 
