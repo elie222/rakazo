@@ -94,7 +94,7 @@ export function liveMemory(
           redactSecrets(messageBlocksText(source), secrets).trim(),
           2000,
         );
-        if (!request || !(await current()) || signal.aborted) return;
+        if (!request) return;
         // A crash or an ambiguous write must leave a durable delete, without copying chat data.
         await deps.jobs.enqueue({
           name: "memory.clear-check",
@@ -103,7 +103,8 @@ export function liveMemory(
           maxAttempts: 12,
           availableAt: new Date(Date.now() + 60_000),
         });
-        if (signal.aborted) return deps.jobs.cancel(replaceKey);
+        if (signal.aborted || !(await current()) || signal.aborted)
+          return deps.jobs.cancel(replaceKey);
         input = {
           request,
           tools: tools.slice(0, 8).map(({ name, failed }) => ({
@@ -133,6 +134,7 @@ export function liveMemory(
 
   return {
     afterTools(tools, signal) {
+      if (!opened && !tools.length) return;
       if (stop.signal.aborted || checking || signal.aborted) return;
       if (!active) {
         active = deadlineSignal(30_000, AbortSignal.any([signal, stop.signal]));
