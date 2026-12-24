@@ -53,7 +53,11 @@ describe("pageTextLines", () => {
       '<div hidden>A<div>B</div>C</div><p style="display: none">D</p><template><template>E</template>F</template><p>Text</p>',
       ["Text"],
     ],
+    ["text after a hidden void element", "<p>A<input hidden><br hidden>B</p>", ["A", "B"]],
     ["items after a hidden one left unclosed", "<ul><li hidden>A<li>B<li>C</ul>", ["B", "C"]],
+    ["text after a hidden last item left unclosed", "<ul><li hidden>A</ul><p>B</p>", ["B"]],
+    ["no list inside a hidden item", "<li hidden><ul><li>A<li>B</ul>C</li><li>D</li>", ["D"]],
+    ["a block after an unclosed hidden paragraph", "<p hidden>A <b>B</b><div>C</div>", ["C"]],
     ["nothing past an unclosed script", "<p>Text</p><script>let a", ["Text"]],
   ])("keeps %s", (_name, html, expected) => {
     expect(pageTextLines(html)).toEqual(expected);

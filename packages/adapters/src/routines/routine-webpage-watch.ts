@@ -13,8 +13,10 @@ import { compareReading, sha256 } from "./routine-watch-reading.js";
 const RAW_TAGS = new Set(["script", "style", "title"]);
 /** Other elements whose content a reader never sees on the page. */
 const HIDDEN_TAGS = new Set(["noscript", "svg", "template"]);
-/** Elements whose end tag may be left out, so the next of the same name ends them. */
+/** Elements whose end tag may be left out, so what follows can end them. */
 const OPTIONAL_END_TAGS = new Set(["p", "li", "dt", "dd", "tr", "td", "th", "option"]);
+/** Elements whose own items never end an item around them. */
+const LIST_TAGS = ["ul", "ol", "dl", "table"];
 /** Elements that continue the line they are in; any other starts a new one. */
 const INLINE_TAGS = new Set(
   "a abbr b bdi bdo cite code data del dfn em font i img ins kbd label mark q s samp small span strong sub sup time tt u var wbr".split(
@@ -33,7 +35,7 @@ export function pageTextLines(html: string): string[] {
   const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
   let text = "";
   let preformatted = false;
-  let hidden: { name: string; depth: number } | undefined;
+  let hidden: HiddenElement | undefined;
   let at = 0;
   while (at < html.length) {
     const found = lower.indexOf("<", at);
@@ -68,18 +70,21 @@ export function pageTextLines(html: string): string[] {
     }
     const opens = !closes && !(name === "svg" && html[end - 1] === "/");
     if (hidden) {
-      if (name !== hidden.name) continue;
-      if (!opens || !OPTIONAL_END_TAGS.has(name)) {
-        if (closes) hidden.depth -= 1;
-        else if (opens) hidden.depth += 1;
-        if (!hidden.depth) hidden = undefined;
+      const count = hidden.open.get(name) ?? 0;
+      if (closes && count) {
+        hidden.open.set(name, count - 1);
+        if (name === hidden.name && count === 1) hidden = undefined;
+        continue;
+      }
+      if (!impliesEnd(hidden, name, closes)) {
+        if (opens && !VOID_TAGS.has(name)) hidden.open.set(name, count + 1);
         continue;
       }
       hidden = undefined;
     }
     const unseen = HIDDEN_TAGS.has(name);
     if (opens && !VOID_TAGS.has(name) && (unseen || isHidden(html.slice(nameAt, end)))) {
-      hidden = { name, depth: 1 };
+      hidden = { name, open: new Map([[name, 1]]) };
       continue;
     }
     if (unseen) continue;
@@ -88,6 +93,18 @@ export function pageTextLines(html: string): string[] {
     if (name === "pre") preformatted = !closes;
   }
   return textLines(decodeHtmlEntities(text));
+}
+
+/** An element being skipped, with how many of each element are open in it, itself included. */
+type HiddenElement = { name: string; open: Map<string, number> };
+
+/** Whether a tag ends a hidden element that left out its end tag, so the rest is still read. */
+function impliesEnd({ name, open }: HiddenElement, tag: string, closes: boolean): boolean {
+  if (!OPTIONAL_END_TAGS.has(name)) return false;
+  // Nothing of this name is open inside, so an element around the hidden one is closing.
+  if (closes) return true;
+  if (name === "p") return !INLINE_TAGS.has(tag) && !HIDDEN_TAGS.has(tag) && !VOID_TAGS.has(tag);
+  return tag === name && LIST_TAGS.every((list) => !open.get(list));
 }
 
 /** Whether a tag's own attributes hide its element; a stylesheet's rules are not read. */
