@@ -212,6 +212,7 @@ export const Transcript = memo(function Transcript({
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
   const touchScrollTop = useRef<number | null>(null);
+  const lastWidth = useRef(0);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -755,6 +756,9 @@ export const Transcript = memo(function Transcript({
           }}
           onScroll={(event) => {
             const top = event.currentTarget.scrollTop;
+            // Text wrapping to a new width moves the scroll too; that is not the reader leaving.
+            const rewrapped = lastWidth.current !== event.currentTarget.clientWidth;
+            lastWidth.current = event.currentTarget.clientWidth;
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
             const wheelTop = previewWheelTop.current;
             if (wheelTop !== null && top < wheelTop) pauseFollowing(top);
@@ -778,7 +782,7 @@ export const Transcript = memo(function Transcript({
                 autoScrolling.current = false;
                 setAutoScrollFallback(null);
               }
-            } else if (!autoScrolling.current) {
+            } else if (!autoScrolling.current && !rewrapped) {
               following.current = false;
             }
           }}

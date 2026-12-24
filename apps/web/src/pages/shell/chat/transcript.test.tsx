@@ -601,7 +601,10 @@ it("goes back to the end when the chat moves beside the computer, unless the rea
   const props = baseProps(history());
   render(props);
   const { transcript, size, scrollTo } = measuredTranscript({});
+  // The side panel the computer opens from has narrowed the chat by now.
   size.content = 4_000;
+  Object.defineProperty(transcript, "clientWidth", { configurable: true, value: 580 });
+  act(() => transcript.dispatchEvent(new Event("scroll", { bubbles: true })));
   render({ ...props, besideComputer: true });
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 4_000, behavior: "auto" });
 

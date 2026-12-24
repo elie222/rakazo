@@ -142,8 +142,9 @@ export function useMessageJump({
         : null;
     if (targetInPage) initiallyScrolledThread.current = page.threadId;
     commitSnapshot(opened?.snapshot ?? snap);
+    // An open computer keeps its own status newer than this read.
+    if (!computerOpenRef.current) commitComputer((threadTarget.botId && snap.computer) || null);
     if (threadTarget.botId) {
-      commitComputer(snap.computer ?? null);
       // Don't block parent-scroll on routines metadata; a list failure must not abort the jump.
       void fetchFresh(
         queryClient,
@@ -157,7 +158,6 @@ export function useMessageJump({
         })
         .catch(() => undefined);
     } else {
-      if (!computerOpenRef.current) commitComputer(null);
       setRoutines([]);
       setRoutinesBotId(null);
     }

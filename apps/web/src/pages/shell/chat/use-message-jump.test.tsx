@@ -232,42 +232,45 @@ it("keeps a reply click ahead of a pending link when routines refresh", async ()
   expect(locations.at(-1)).toBe("/app/bot/bot-a");
 });
 
-it("keeps a group member's open computer when a reply jump loads older messages", async () => {
-  const { rpc, release } = heldRpc(true);
-  const commitSnapshot = vi.fn();
-  const commitComputer = vi.fn();
-  const jumpRef: { current: ((id: string) => void) | null } = { current: null };
-  root = createRoot(document.createElement("div"));
-  act(() =>
-    root?.render(
-      <MemoryRouter initialEntries={["/app/group/group-a"]}>
-        <Routes>
-          <Route
-            path="/app/:kind/:id"
-            element={
-              <Harness
-                rpc={rpc}
-                locations={[]}
-                navigateRef={{ current: null }}
-                jumpRef={jumpRef}
-                commitSnapshot={commitSnapshot}
-                commitComputer={commitComputer}
-                computerOpen
-              />
-            }
-          />
-        </Routes>
-      </MemoryRouter>,
-    ),
-  );
-  act(() => jumpRef.current?.("message-old"));
-  await act(async () => {
-    release();
-    await flush();
-  });
-  expect(commitSnapshot).toHaveBeenCalledOnce();
-  expect(commitComputer).not.toHaveBeenCalled();
-});
+it.each(["group/group-a", "bot/bot-a"])(
+  "keeps the open computer's status when a reply jump in %s loads older messages",
+  async (chat) => {
+    const { rpc, release } = heldRpc(chat.startsWith("group"));
+    const commitSnapshot = vi.fn();
+    const commitComputer = vi.fn();
+    const jumpRef: { current: ((id: string) => void) | null } = { current: null };
+    root = createRoot(document.createElement("div"));
+    act(() =>
+      root?.render(
+        <MemoryRouter initialEntries={[`/app/${chat}`]}>
+          <Routes>
+            <Route
+              path="/app/:kind/:id"
+              element={
+                <Harness
+                  rpc={rpc}
+                  locations={[]}
+                  navigateRef={{ current: null }}
+                  jumpRef={jumpRef}
+                  commitSnapshot={commitSnapshot}
+                  commitComputer={commitComputer}
+                  computerOpen
+                />
+              }
+            />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    act(() => jumpRef.current?.("message-old"));
+    await act(async () => {
+      release();
+      await flush();
+    });
+    expect(commitSnapshot).toHaveBeenCalledOnce();
+    expect(commitComputer).not.toHaveBeenCalled();
+  },
+);
 
 function Elsewhere({ locations }: { locations: string[] }) {
   const location = useLocation();
