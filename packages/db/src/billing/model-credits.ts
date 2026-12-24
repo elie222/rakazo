@@ -24,10 +24,25 @@ export const MICROS_PER_DOLLAR = 1_000_000;
 export const RECONCILED_ESTIMATE_COST_SOURCE = "reconciled-estimate";
 
 export async function creditAccount(prisma: PrismaClient, organizationId: string) {
-  const existing = await prisma.modelCreditAccount.findUnique({ where: { organizationId } });
-  if (existing) return existing;
+  if (
+    typeof prisma.modelCreditAccount.findUnique === "function" &&
+    typeof prisma.modelCreditAccount.create === "function"
+  ) {
+    const existing = await prisma.modelCreditAccount.findUnique({ where: { organizationId } });
+    if (existing) return existing;
+    try {
+      return await prisma.modelCreditAccount.create({ data: { organizationId } });
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      return prisma.modelCreditAccount.findUniqueOrThrow({ where: { organizationId } });
+    }
+  }
   try {
-    return await prisma.modelCreditAccount.create({ data: { organizationId } });
+    return await prisma.modelCreditAccount.upsert({
+      where: { organizationId },
+      create: { organizationId },
+      update: {},
+    });
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     return prisma.modelCreditAccount.findUniqueOrThrow({ where: { organizationId } });
@@ -45,34 +60,62 @@ export async function unexpiredCreditAccount(
 ) {
   const readSnapshot = () =>
     prisma.$transaction(
-      (tx) =>
-        Promise.all([
-          tx.modelCreditAccount.findUnique({
-            where: { organizationId },
-            include: { freeByokTiers: FREE_BYOK_ACCOUNT_SELECT.freeByokTiers },
+      async (tx) => {
+        const accountPromise =
+          typeof tx.modelCreditAccount.findUnique === "function"
+            ? tx.modelCreditAccount.findUnique({
+                where: { organizationId },
+                include: { freeByokTiers: FREE_BYOK_ACCOUNT_SELECT.freeByokTiers },
+              })
+            : tx.modelCreditAccount.findUniqueOrThrow({
+                where: { organizationId },
+                include: { freeByokTiers: FREE_BYOK_ACCOUNT_SELECT.freeByokTiers },
+              });
+        if (typeof tx.$queryRaw === "function") {
+          const [account, [lotSums]] = await Promise.all([
+            accountPromise,
+            tx.$queryRaw<Array<{ total: bigint; lapsed: bigint }>>`
+              SELECT
+                COALESCE(SUM("availableMicros"), 0)::bigint AS "total",
+                COALESCE(SUM("availableMicros") FILTER (WHERE "expiresAt" <= ${now}), 0)::bigint AS "lapsed"
+              FROM model_credit_lots
+              WHERE "organizationId"=${organizationId} AND "availableMicros" > 0`,
+          ]);
+          return { account, total: lotSums?.total ?? 0n, lapsed: lotSums?.lapsed ?? 0n };
+        }
+        const live = { organizationId, availableMicros: { gt: 0n } };
+        const [account, lots, lapsed] = await Promise.all([
+          accountPromise,
+          tx.modelCreditLot.aggregate({ where: live, _sum: { availableMicros: true } }),
+          tx.modelCreditLot.aggregate({
+            where: { ...live, expiresAt: { lte: now } },
+            _sum: { availableMicros: true },
           }),
-          tx.$queryRaw<Array<{ total: bigint; lapsed: bigint }>>`
-            SELECT
-              COALESCE(SUM("availableMicros"), 0)::bigint AS "total",
-              COALESCE(SUM("availableMicros") FILTER (WHERE "expiresAt" <= ${now}), 0)::bigint AS "lapsed"
-            FROM model_credit_lots
-            WHERE "organizationId"=${organizationId} AND "availableMicros" > 0`,
-        ]),
+        ]);
+        return {
+          account,
+          total: lots._sum.availableMicros ?? 0n,
+          lapsed: lapsed._sum.availableMicros ?? 0n,
+        };
+      },
       { isolationLevel: "RepeatableRead" },
     );
 
-  let [account, [lotSums]] = await readSnapshot();
-  if (!account) {
+  let snapshot = await readSnapshot();
+  if (!snapshot.account) {
     await creditAccount(prisma, organizationId);
-    [account, [lotSums]] = await readSnapshot();
-    if (!account) {
+    snapshot = await readSnapshot();
+    if (!snapshot.account) {
       throw new Error(`Model credit account not found for organization ${organizationId}`);
     }
   }
-  const funded = account.balanceMicros > 0n ? account.balanceMicros : 0n;
-  const unsynced = (lotSums?.total ?? 0n) - funded;
-  const expiring = (lotSums?.lapsed ?? 0n) - (unsynced > 0n ? unsynced : 0n);
-  return { ...account, balanceMicros: account.balanceMicros - (expiring > 0n ? expiring : 0n) };
+  const funded = snapshot.account.balanceMicros > 0n ? snapshot.account.balanceMicros : 0n;
+  const unsynced = snapshot.total - funded;
+  const expiring = snapshot.lapsed - (unsynced > 0n ? unsynced : 0n);
+  return {
+    ...snapshot.account,
+    balanceMicros: snapshot.account.balanceMicros - (expiring > 0n ? expiring : 0n),
+  };
 }
 
 /**
