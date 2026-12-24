@@ -79,13 +79,15 @@ describe("multi-account inbox preferences", () => {
     });
 
     const fresh = await import("./all-accounts");
-    const togglePromise = fresh.toggleCollapsedAccount(selfHosted.key);
+    const toggleFirst = fresh.toggleCollapsedAccount(selfHosted.key);
+    const toggleSecond = fresh.toggleCollapsedAccount(work.key);
     const movePromise = fresh.moveAccount([cloud.key, selfHosted.key, work.key], work.key, -1);
 
     pendingCollapsed.resolve(JSON.stringify([cloud.key]));
     pendingOrder.resolve(JSON.stringify([selfHosted.key, cloud.key, work.key]));
 
-    await expect(togglePromise).resolves.toEqual(new Set([cloud.key, selfHosted.key]));
+    await expect(toggleFirst).resolves.toEqual(new Set([cloud.key, selfHosted.key]));
+    await expect(toggleSecond).resolves.toEqual(new Set([cloud.key, selfHosted.key, work.key]));
     await expect(movePromise).resolves.toEqual([selfHosted.key, work.key, cloud.key]);
   });
 });

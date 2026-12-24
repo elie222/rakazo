@@ -79,18 +79,18 @@ export async function moveAccount(
   key: string,
   direction: -1 | 1,
 ): Promise<readonly string[] | null> {
-  const saved = await accountOrder.load();
+  await accountOrder.load();
   const currentKeys = orderAccounts(
     defaultKeys.map((entryKey) => ({ key: entryKey })),
-    saved,
+    accountOrder.get(),
   ).map((entry) => entry.key);
   const next = moveAccountInOrder(currentKeys, key, direction);
   return next ? accountOrder.set(next) : null;
 }
 
 export async function toggleCollapsedAccount(key: string): Promise<ReadonlySet<string>> {
-  const current = await collapsedAccounts.load();
-  const next = new Set(current);
+  await collapsedAccounts.load();
+  const next = new Set(collapsedAccounts.get());
   if (next.has(key)) next.delete(key);
   else next.add(key);
   return collapsedAccounts.set(next);
