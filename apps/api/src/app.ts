@@ -363,7 +363,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? createBillingService({
         prisma,
         provider: billingProvider,
-        experiments,
         stores,
         seatBackups: Boolean(seatPool),
         sandbox,
