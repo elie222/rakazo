@@ -107,8 +107,9 @@ export function ByokTierSelect({
                   <span>{offer.name}</span>
                   <span className="text-muted-foreground">{price}</span>
                 </span>
-                <span className="text-label text-muted-foreground">
-                  {aiUsage ? `${aiUsage} · ${computer}` : computer}
+                <span className="flex flex-wrap gap-x-2 text-label text-muted-foreground">
+                  {aiUsage ? <span>{aiUsage}</span> : null}
+                  <span>{computer}</span>
                 </span>
               </span>
             </SelectItem>

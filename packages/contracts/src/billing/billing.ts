@@ -7,7 +7,7 @@ export const MODEL_CREDIT_AMOUNTS = [2000, 5000, 10000, 20000] as const;
 export const RETIRED_MODEL_CREDIT_AMOUNTS = [1000, 3000, 50000] as const;
 
 /** Credits per dollar of allowance value. */
-export const CREDITS_PER_DOLLAR = 100;
+const CREDITS_PER_DOLLAR = 100;
 
 export function usdToCredits(usd: number): number {
   return Math.max(0, Math.round(usd * CREDITS_PER_DOLLAR));
