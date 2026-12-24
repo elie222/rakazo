@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MoneyBlock, MoneyCategoryIcon } from "@rakazo/contracts";
 import type { MoneyCategoryRow, MoneyRow } from "@rakazo/core";
-import { moneyBalances, moneySpending, moneyTransactionRows } from "@rakazo/core";
+import { moneyList, moneySpending } from "@rakazo/core";
 import { chartStyle } from "@rakazo/ui-tokens";
 import {
   Button,
@@ -43,7 +43,9 @@ const ICONS: Record<MoneyCategoryIcon, LucideIcon> = {
   other: Tag,
 };
 
-const partColor = (part: number) => chartStyle.series[part] ?? "var(--muted-foreground)";
+// The fifth chart colour is red, which would read as a warning on the smaller categories.
+const PART_COLORS = chartStyle.series.slice(0, 4);
+const partColor = (part: number) => PART_COLORS[part] ?? "var(--muted-foreground)";
 const faded = (active: number | null, part: number) =>
   cn("transition-opacity", active !== null && active !== part && "opacity-30");
 
@@ -60,13 +62,8 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
         ? t`Balances`
         : t`Transactions`;
   const subtitle = card.type === "transactions" ? card.subtitle : undefined;
-  const balances =
-    card.type === "balances" ? moneyBalances(card.accounts, currency, i18n.locale) : undefined;
-  const rows =
-    card.type === "transactions"
-      ? moneyTransactionRows(card.transactions, currency, i18n.locale)
-      : (balances?.rows ?? []);
-  const total = balances && <div className="text-heading1 tabular-nums">{balances.total}</div>;
+  const list = card.type === "spending" ? undefined : moneyList(card, currency, i18n.locale);
+  const total = list?.total && <div className="text-heading1 tabular-nums">{list.total}</div>;
   return (
     <>
       <BuiCard data-testid="money-card" className="w-[440px] max-w-full p-5">
@@ -76,7 +73,7 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
         {card.type === "spending" ? (
           <SpendingSummary card={card} currency={currency} />
         ) : (
-          <MoneyRows rows={rows.slice(0, CARD_ROWS)} />
+          list && <MoneyRows rows={list.rows.slice(0, CARD_ROWS)} />
         )}
         <Button variant="secondary" size="sm" className="mt-3" onClick={() => setOpen(true)}>
           <Trans>Show more</Trans>
@@ -93,7 +90,7 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
             {card.type === "spending" ? (
               <SpendingDetails card={card} currency={currency} />
             ) : (
-              <MoneyRows rows={rows} />
+              list && <MoneyRows rows={list.rows} />
             )}
           </div>
         </DialogContent>
@@ -108,7 +105,7 @@ function SpendingSummary({ card, currency }: { card: Spending; currency: string 
   const { total, label, cardRows, pending } = moneySpending(card, currency, i18n.locale);
   return (
     <>
-      <div className="mb-3 flex items-start justify-between gap-4">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-7">
         <div className="min-w-0">
           <div className="text-heading1 tabular-nums">{total}</div>
           <div className="text-body-sm text-muted-foreground">{label}</div>
@@ -127,42 +124,32 @@ function SpendingDetails({ card, currency }: { card: Spending; currency: string 
   const [active, setActive] = useState<number | null>(null);
   const shown = moneySpending(card, currency, i18n.locale, back);
   const last = card.periods.length - 1;
+  const arrow = (label: string, Icon: LucideIcon, enabled: boolean, by: number) =>
+    last > 0 && (
+      <Button
+        variant="ghost"
+        size="icon"
+        className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+        aria-label={label}
+        disabled={!enabled}
+        focusableWhenDisabled
+        onClick={() => setBack(back + by)}
+      >
+        <Icon className="rtl:rotate-180" aria-hidden="true" />
+      </Button>
+    );
   return (
-    <div className="grid gap-6 md:grid-cols-[3fr_2fr]">
-      <div className="order-last min-w-0 md:order-first">
-        <CategoryRows rows={shown.rows} active={active} onActive={setActive} percents />
-        <Pending amount={shown.pending} />
-      </div>
-      <div className="min-w-0">
+    <div className="grid gap-6 md:grid-cols-[3fr_2fr] md:grid-rows-[auto_1fr]">
+      <div className="min-w-0 md:col-start-2">
         <div className="flex items-center justify-between">
-          {last > 0 && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t`Earlier spending`}
-              disabled={back === last}
-              onClick={() => setBack(back + 1)}
-            >
-              <ChevronLeftIcon className="rtl:rotate-180" aria-hidden="true" />
-            </Button>
-          )}
+          {arrow(t`Earlier spending`, ChevronLeftIcon, back < last, 1)}
           <div className="flex-1 text-center" aria-live="polite">
             <div className="text-body-lg font-medium">{shown.label}</div>
             {shown.range !== shown.label && (
               <div className="text-label text-muted-foreground">{shown.range}</div>
             )}
           </div>
-          {last > 0 && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t`Later spending`}
-              disabled={back === 0}
-              onClick={() => setBack(back - 1)}
-            >
-              <ChevronRightIcon className="rtl:rotate-180" aria-hidden="true" />
-            </Button>
-          )}
+          {arrow(t`Later spending`, ChevronRightIcon, back > 0, -1)}
         </div>
         <div className="relative mx-auto mt-3 size-52">
           <Ring rows={shown.cardRows} active={active} className="size-full" />
@@ -175,15 +162,19 @@ function SpendingDetails({ card, currency }: { card: Spending; currency: string 
             )}
           </div>
         </div>
-        {shown.largest.length > 0 && (
-          <div className="mt-6">
-            <div className="text-body-lg font-medium">
-              <Trans>Largest transactions</Trans>
-            </div>
-            <MoneyRows rows={shown.largest} />
-          </div>
-        )}
       </div>
+      <div className="min-w-0 md:col-start-1 md:row-span-2 md:row-start-1">
+        <CategoryRows rows={shown.rows} active={active} onActive={setActive} percents />
+        <Pending amount={shown.pending} />
+      </div>
+      {shown.largest.length > 0 && (
+        <div className="min-w-0 md:col-start-2">
+          <div className="text-body-lg font-medium">
+            <Trans>Largest transactions</Trans>
+          </div>
+          <MoneyRows rows={shown.largest} />
+        </div>
+      )}
     </div>
   );
 }
@@ -203,7 +194,7 @@ function Ring({
   const circle = { cx: 21, cy: 21, r: 15.9155, fill: "none", strokeWidth: 5 };
   return (
     <svg viewBox="2 2 38 38" className={cn("-rotate-90", className)} aria-hidden="true">
-      {parts.length === 0 && <circle {...circle} className="stroke-muted" />}
+      {parts.length === 0 && <circle {...circle} className="stroke-secondary" />}
       {parts.map(({ part, start, length }) => (
         <circle
           key={part}
@@ -246,7 +237,7 @@ function CategoryRows({
               style={{ color: partColor(part) }}
               aria-hidden="true"
             />
-            <span className="min-w-0 truncate" dir="auto" title={name}>
+            <span className="min-w-0 wrap-anywhere" dir="auto">
               {name ?? t`Other`}
             </span>
             {percents && percent && (
@@ -262,22 +253,18 @@ function CategoryRows({
 
 function MoneyRows({ rows }: { rows: readonly MoneyRow[] }) {
   return (
-    <ul className="list-none divide-y divide-border">
+    <ul className="mt-2 list-none divide-y divide-border">
       {rows.map(({ name, detail, amount }, index) => (
         <li key={index} className="flex items-center gap-3 py-2.5">
           <span
-            className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-body-lg text-muted-foreground"
+            className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-body-lg text-muted-foreground"
             aria-hidden="true"
           >
             {Array.from(name)[0]?.toUpperCase()}
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-body-lg" title={name}>
-              {name}
-            </span>
-            {detail && (
-              <span className="block truncate text-body-sm text-muted-foreground">{detail}</span>
-            )}
+          <span className="min-w-0 flex-1 wrap-anywhere">
+            <span className="block text-body-lg">{name}</span>
+            {detail && <span className="block text-body-sm text-muted-foreground">{detail}</span>}
           </span>
           <span className="shrink-0 text-body-lg tabular-nums">{amount}</span>
         </li>
@@ -290,6 +277,6 @@ function Pending({ amount }: { amount: string | undefined }) {
   const { t } = useLingui();
   if (!amount) return null;
   return (
-    <p className="text-body-sm text-muted-foreground">{t`${amount} pending, not in the total`}</p>
+    <p className="mt-2 text-body-sm text-muted-foreground">{t`${amount} pending, not in the total`}</p>
   );
 }

@@ -1,6 +1,6 @@
 import type { MoneySpending } from "@rakazo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { moneyBalances, moneySpending, moneyTextLines, moneyTransactionRows } from "./money.js";
+import { moneyList, moneySpending, moneyTextLines } from "./money.js";
 
 type Period = MoneySpending["periods"][number];
 type Category = Period["categories"][number];
@@ -112,11 +112,14 @@ describe("moneySpending", () => {
 
 it("totals balances with debts taken off", () => {
   expect(
-    moneyBalances(
-      [
-        { name: "Everyday", ending: "0001", type: "Checking", amount: 250.1 },
-        { name: "Card", amount: -100.05 },
-      ],
+    moneyList(
+      {
+        type: "balances",
+        accounts: [
+          { name: "Everyday", ending: "0001", type: "Checking", amount: 250.1 },
+          { name: "Card", amount: -100.05 },
+        ],
+      },
       "USD",
       "en-US",
     ),
@@ -138,14 +141,18 @@ it("marks money coming in", () => {
     ending: "0002",
   };
   expect(
-    moneyTransactionRows(
-      [paid, { name: "Salary", amount: -900, date: "2026-11-28" }],
+    moneyList(
+      {
+        type: "transactions",
+        subtitle: "November",
+        transactions: [paid, { name: "Salary", amount: -900, date: "2026-11-28" }],
+      },
       "USD",
       "en-US",
-    ),
+    ).rows,
   ).toEqual([
-    { name: "Example Shop", detail: "Card ··0002 · Nov 27", amount: "$5.00" },
-    { name: "Salary", detail: "Nov 28", amount: "+$900.00" },
+    { name: "Example Shop", detail: "Card ··0002 · \u2068Nov 27\u2069", amount: "$5.00" },
+    { name: "Salary", detail: "\u2068Nov 28\u2069", amount: "+$900.00" },
   ]);
 });
 

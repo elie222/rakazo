@@ -602,7 +602,7 @@ export function splitUserTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "show_money",
-      "Answer questions about the user's spending, balances or transactions with a show_money card (load via find_tool) once a connected finance service gave you the figures.",
+      "Answer questions about the user's spending, balances or transactions with a show_money card (load via find_tool), not lists or tables, once a connected finance service gave you the figures.",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,

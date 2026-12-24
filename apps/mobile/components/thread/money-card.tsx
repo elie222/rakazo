@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MoneyBlock, MoneyCategoryIcon } from "@rakazo/contracts";
 import type { MoneyCategoryRow, MoneyRow } from "@rakazo/core";
-import { moneyBalances, moneySpending, moneyTransactionRows } from "@rakazo/core";
+import { moneyList, moneySpending } from "@rakazo/core";
 import { chartStyle, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
 import { useState } from "react";
@@ -18,6 +18,8 @@ import { SheetBarClose } from "../native/sheet-bar";
 import type { MessageActionProps } from "./message-bubble";
 
 const CARD_ROWS = 5;
+// The fifth chart colour is red, which would read as a warning on the smaller categories.
+const PART_COLORS = chartStyle.series.slice(0, 4);
 
 const ICONS: Record<
   MoneyCategoryIcon,
@@ -62,8 +64,8 @@ export function MoneyCard({
     const newest = moneySpending(card, currency, locale);
     summary = (
       <>
-        <View style={styles.row}>
-          <View style={styles.grow}>
+        <View style={[styles.row, styles.header]}>
+          <View style={styles.shrink}>
             <Text style={heading}>{title}</Text>
             <Text style={total}>{newest.total}</Text>
             <Text style={muted}>{newest.label}</Text>
@@ -76,26 +78,21 @@ export function MoneyCard({
     );
     details = <SpendingDetails card={card} currency={currency} locale={locale} />;
   } else {
-    const balances =
-      card.type === "balances" ? moneyBalances(card.accounts, currency, locale) : undefined;
-    const rows =
-      card.type === "balances"
-        ? balances!.rows
-        : moneyTransactionRows(card.transactions, currency, locale);
+    const list = moneyList(card, currency, locale);
     summary = (
       <>
         <View>
           <Text style={heading}>{title}</Text>
-          {balances && <Text style={total}>{balances.total}</Text>}
+          {list.total && <Text style={total}>{list.total}</Text>}
           {card.type === "transactions" && <Text style={muted}>{card.subtitle}</Text>}
         </View>
-        <MoneyRows rows={rows.slice(0, CARD_ROWS)} />
+        <MoneyRows rows={list.rows.slice(0, CARD_ROWS)} />
       </>
     );
     details = (
       <>
-        {balances && <Text style={total}>{balances.total}</Text>}
-        <MoneyRows rows={rows} />
+        {list.total && <Text style={total}>{list.total}</Text>}
+        <MoneyRows rows={list.rows} />
       </>
     );
   }
@@ -196,12 +193,12 @@ function Ring({ rows, size }: { rows: readonly MoneyCategoryRow[]; size: number 
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg width={size} height={size} viewBox="2 2 38 38" style={styles.fromTop}>
-        {parts.length === 0 && <Circle {...circle} stroke={tokens.muted} />}
+        {parts.length === 0 && <Circle {...circle} stroke={tokens.secondary} />}
         {parts.map(({ part, start, length }) => (
           <Circle
             key={part}
             {...circle}
-            stroke={chartStyle.series[part] ?? tokens.mutedForeground}
+            stroke={PART_COLORS[part] ?? tokens.mutedForeground}
             strokeDasharray={[parts.length > 1 ? Math.max(length - 0.8, 0.2) : length, 100]}
             strokeDashoffset={-start}
           />
@@ -232,13 +229,8 @@ function CategoryRows({
             index > 0 && [styles.rule, { borderColor: tokens.border }],
           ]}
         >
-          <NativeSymbol
-            {...ICONS[icon]}
-            color={chartStyle.series[part] ?? tokens.mutedForeground}
-          />
-          <Text numberOfLines={1} style={[text, styles.shrink]}>
-            {name ?? t`Other`}
-          </Text>
+          <NativeSymbol {...ICONS[icon]} color={PART_COLORS[part] ?? tokens.mutedForeground} />
+          <Text style={[text, styles.shrink]}>{name ?? t`Other`}</Text>
           {percents && percent && (
             <Text style={[styles.detail, { color: tokens.mutedForeground }]}>{percent}</Text>
           )}
@@ -266,20 +258,16 @@ function MoneyRows({ rows }: { rows: readonly MoneyRow[] }) {
           <View
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            style={[styles.mark, { backgroundColor: tokens.muted }]}
+            style={[styles.mark, { backgroundColor: tokens.secondary }]}
           >
             <Text style={[styles.body, { color: tokens.mutedForeground }]}>
               {Array.from(name)[0]?.toUpperCase()}
             </Text>
           </View>
           <View style={styles.grow}>
-            <Text numberOfLines={1} style={text}>
-              {name}
-            </Text>
+            <Text style={text}>{name}</Text>
             {detail ? (
-              <Text numberOfLines={1} style={[styles.detail, { color: tokens.mutedForeground }]}>
-                {detail}
-              </Text>
+              <Text style={[styles.detail, { color: tokens.mutedForeground }]}>{detail}</Text>
             ) : null}
           </View>
           <Text style={text}>{amount}</Text>
@@ -308,6 +296,7 @@ const styles = StyleSheet.create({
   body: { ...typeScale.body, fontVariant: ["tabular-nums"] },
   detail: typeScale.secondary,
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
+  header: { flexWrap: "wrap", justifyContent: "space-between" },
   line: { paddingVertical: 10 },
   rule: { borderTopWidth: StyleSheet.hairlineWidth },
   grow: { flex: 1, minWidth: 0 },

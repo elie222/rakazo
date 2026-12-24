@@ -56,7 +56,7 @@ const rangeText = ({ from, to }: Dates, locale: string) =>
 const isFullMonth = ({ from, to }: Dates) =>
   from.endsWith("-01") && from.slice(0, 7) === to.slice(0, 7) && nextDay(to).endsWith("-01");
 
-export function moneyTransactionRows(
+function transactionRows(
   transactions: readonly MoneyTransaction[],
   currency: string,
   locale: string,
@@ -68,7 +68,8 @@ export function moneyTransactionRows(
       name,
       detail: [
         [account, ending && `··${ending}`].filter(Boolean).join(" "),
-        shortDate(date, locale),
+        // Isolated, so an Arabic month stays beside its day after a Latin account name.
+        `\u2068${shortDate(date, locale)}\u2069`,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -77,16 +78,19 @@ export function moneyTransactionRows(
   });
 }
 
-export function moneyBalances(
-  accounts: Extract<MoneyBlock["card"], { type: "balances" }>["accounts"],
+/** The rows of a balances or transactions card, and what its balances add up to. */
+export function moneyList(
+  card: Exclude<MoneyBlock["card"], { type: "spending" }>,
   currency: string,
   locale: string,
-): { total: string; rows: MoneyRow[] } {
+): { total?: string; rows: MoneyRow[] } {
+  if (card.type === "transactions")
+    return { rows: transactionRows(card.transactions, currency, locale) };
   const money = (minor: number) => formatMinorAmount(minor, currency, locale);
-  const amounts = accounts.map(({ amount }) => minorUnits(amount, currency));
+  const amounts = card.accounts.map(({ amount }) => minorUnits(amount, currency));
   return {
     total: money(sum(amounts)),
-    rows: accounts.map(({ name, ending, type }, index) => ({
+    rows: card.accounts.map(({ name, ending, type }, index) => ({
       name,
       detail: [type, ending && `··${ending}`].filter(Boolean).join(" · "),
       amount: money(amounts[index]!),
@@ -161,7 +165,7 @@ export function moneySpending(
     cardRows: toRows(cardCategories),
     rows: toRows(categories),
     pending: period.pending ? money(minorUnits(period.pending, currency)) : undefined,
-    largest: moneyTransactionRows(period.largest ?? [], currency, locale),
+    largest: transactionRows(period.largest ?? [], currency, locale),
   };
 }
 
@@ -176,15 +180,12 @@ export function moneyTextLines(block: unknown): string[] {
 function cardLines(card: MoneyBlock["card"], currency: string, locale: string): string[] {
   const rowLine = ({ name, detail, amount }: MoneyRow) =>
     `${name}${detail ? ` (${detail})` : ""}: ${amount}`;
-  if (card.type === "balances") {
-    const { total, rows } = moneyBalances(card.accounts, currency, locale);
-    return [`Balances: ${total}`, ...rows.map(rowLine)];
+  if (card.type !== "spending") {
+    const { total, rows } = moneyList(card, currency, locale);
+    const heading =
+      card.type === "balances" ? `Balances: ${total}` : `Transactions: ${card.subtitle}`;
+    return [heading, ...rows.map(rowLine)];
   }
-  if (card.type === "transactions")
-    return [
-      `Transactions: ${card.subtitle}`,
-      ...moneyTransactionRows(card.transactions, currency, locale).map(rowLine),
-    ];
   return card.periods.flatMap((_, back) => {
     const spending = moneySpending(card, currency, locale, back);
     return [
