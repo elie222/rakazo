@@ -187,7 +187,7 @@ const scheduleCreateInputSchema = {
 };
 
 const SCHEDULE_CREATE_USE =
-  'Repeat: cron or every/unit; once: runAt, delayMinutes or delaySeconds; optional endAt. Events (on) alone or with repeats/watches: git: true (Git/GitHub webhook with routine URL and key), webhook: true, chat app, email owner/domain, event topic, or app {provider,app,event,accountId}. To filter, make the event an object with its condition inside: webhook or git {contains:[phrases],where:{field:[values]}}; chat adds app, email adds senders, event adds topic. Webhook and email also take description, judged by meaning, for what words or fields cannot decide: {email:{senders:"domain",description:"a supplier raising prices"}}.';
+  'Repeat: cron or every/unit; once: runAt, delayMinutes or delaySeconds; optional endAt. Events (on) alone or with repeats/watches: git: true (Git/GitHub webhook with routine URL and key), webhook: true, chat app, email owner/domain, event topic, or app {provider,app,event,accountId}. To filter, make the event an object: contains:[phrases] and/or where:{field:[values]}, beside its chat app, email senders (owner or domain), event topic or app fields; webhook and git need nothing else. Webhook and email also take description, judged by meaning, for what words or fields cannot decide: {email:{senders:"domain",description:"a colleague asking for time off"}}.';
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates
