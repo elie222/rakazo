@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { deferred } from "@rakazo/core/test-async";
-
 import { act } from "react";
 import { Box3, Vector3 } from "three";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -30,10 +29,13 @@ let root: ReturnType<typeof createRoot>;
 
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("fetch", async (request: Request | string) => {
+  vi.stubGlobal("fetch", async (request: Request | string, init?: RequestInit) => {
     if (typeof request === "string") {
-      upload(Object.fromEntries(new URL(request, "https://app.example").searchParams));
-      return Response.json({ id: "picture" });
+      const { clientNonce } = Object.fromEntries(
+        new URL(request, "https://app.example").searchParams,
+      );
+      upload(clientNonce, new Headers(init?.headers).get("x-rakazo-file-name"));
+      return Response.json({ id: `picture-${upload.mock.calls.length}` });
     }
     const { json } = await request.json();
     if (send(json) === "fail") return Response.json({ json: {} }, { status: 500 });
@@ -53,10 +55,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const enter = () =>
+  act(async () => {
+    view.canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  });
+
 const source = {
   target: { groupId: "group" },
   artifactId: "model",
-  name: "box.stl",
   threadId: "thread",
   messageId: "message",
 };
@@ -79,7 +85,7 @@ const write = (value: string) =>
     note()!.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
-it("sends the pin with its place and cut, and repeats a failed send without posting twice", async () => {
+it("sends the pin with its place and cut, and a failed send again with a new picture", async () => {
   await show({ source });
   await press("Cross-section");
   expect(view.setCut).toHaveBeenLastCalledWith({ axis: 2, at: 17, above: false });
@@ -97,14 +103,26 @@ it("sends the pin with its place and cut, and repeats a failed send without post
   expect(send).toHaveBeenLastCalledWith(
     expect.objectContaining({
       groupId: "group",
-      artifactIds: ["model", "picture"],
+      artifactIds: ["model", "picture-2"],
       replyToMessageId: "message",
       text: "1. Ask @\u200ball here (X 1.00, Y 2.00, Z 17.00, Z ≤ 17.00)",
     }),
   );
   expect(send.mock.calls[0]![0].clientNonce).toBe(send.mock.calls[1]![0].clientNonce);
-  expect(upload.mock.calls[0]).toEqual(upload.mock.calls[1]);
+  const [first, second] = upload.mock.calls;
+  expect(second![0]).not.toBe(first![0]);
+  expect(second![1]).not.toBe(first![1]);
+  expect(view.picture).toHaveBeenCalledTimes(2);
   expect(onSent).toHaveBeenCalledOnce();
+});
+
+it("pins the middle with Enter, but leaves a pin with a written note where it is", async () => {
+  await show({ source });
+  await enter();
+  expect(view.hit).toHaveBeenCalledOnce();
+  await write("Thicker here");
+  await enter();
+  expect(view.hit).toHaveBeenCalledOnce();
 });
 
 it("places no pin where there is no chat to send it to", async () => {

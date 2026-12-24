@@ -7,6 +7,7 @@ import {
   cutPlane,
   hitModel,
   MODEL_PREVIEW_MAX_BYTES,
+  meshesIn,
   modelTriangles,
   readModel,
 } from "./model-file";
@@ -97,6 +98,24 @@ it("reads an OBJ without fetching the material file it names", async () => {
 it("refuses a file too large to read without freezing the page", async () => {
   const bytes = new Uint8Array(MODEL_PREVIEW_MAX_BYTES + 1);
   await expect(readModel(bytes, "model/stl")).rejects.toThrow("too large");
+});
+
+it("reads a text STL whose solids and facets are never closed", async () => {
+  const text = `${"solid\nfacet\n".repeat(20_000)}vertex 0 0 0\nvertex 1e0 0 0\nvertex 0 +1. 0\n`;
+  const model = await readModel(new TextEncoder().encode(text), "model/stl");
+  expect([...modelTriangles(model)]).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+});
+
+it.each([false, true])("lights an STL whose normals are all zero (binary: %s)", async (binary) => {
+  const text =
+    "solid made by a script\nfacet normal 0 0 0\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendfacet\nendsolid";
+  const packed = new DataView(new ArrayBuffer(134));
+  packed.setUint32(80, 1, true);
+  packed.setFloat32(84 + 24, 1, true);
+  packed.setFloat32(84 + 40, 1, true);
+  const bytes = binary ? new Uint8Array(packed.buffer) : new TextEncoder().encode(text);
+  const [mesh] = meshesIn(await readModel(bytes, "model/stl"));
+  expect([...mesh!.geometry.attributes.normal!.array]).toEqual([0, 0, 1, 0, 0, 1, 0, 0, 1]);
 });
 
 /** A box from -1 to 1, read back from an STL. */

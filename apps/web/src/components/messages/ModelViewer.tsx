@@ -6,6 +6,7 @@ import {
   IMAGE_MARK_EDGE_COLOR,
   IMAGE_MARK_NOTE_MAX_LENGTH,
 } from "@rakazo/contracts";
+import { newClientId } from "@rakazo/core";
 import { Button, Input, Spinner, Switch, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { ArrowLeftRight, ArrowUp, Box, Minus, Plus, RotateCcw, Slice } from "lucide-react";
 import type { CSSProperties, ReactElement } from "react";
@@ -26,8 +27,6 @@ const AXES = ["X", "Y", "Z"] as const;
 /** A press that moves further than this turned the model instead of placing a pin. */
 const CLICK_SLOP = 4;
 
-type PinSource = ImageMarkupSource & { name: string };
-
 /** A 3D model to turn, zoom and cut open; with `source`, a spot on it can be sent to its chat. */
 export function ModelViewer({
   bytes,
@@ -37,7 +36,7 @@ export function ModelViewer({
 }: {
   bytes: Uint8Array;
   mimeType: string;
-  source?: PinSource;
+  source?: ImageMarkupSource;
   onSent?: () => void;
 }) {
   const { t } = useLingui();
@@ -89,7 +88,7 @@ function ModelControls({
   onSent,
 }: {
   view: ModelView;
-  source?: PinSource;
+  source?: ImageMarkupSource;
   onSent?: () => void;
 }) {
   const { t } = useLingui();
@@ -182,7 +181,7 @@ function ModelControls({
               disabled={!on}
               min={min}
               max={max}
-              step={(max - min) / 200 || 1}
+              step={(max - min) / 200}
               value={cut.at}
               onChange={(event) => setCut({ ...cut, at: event.target.valueAsNumber })}
             />
@@ -215,7 +214,7 @@ function ModelPin({
   onSent,
 }: {
   view: ModelView;
-  source: PinSource;
+  source: ImageMarkupSource;
   cut: string | null;
   onSent?: () => void;
 }) {
@@ -235,18 +234,22 @@ function ModelPin({
       return markup.send(
         clientNonce,
         {
-          markUp: async ({ clientNonce: uploadNonce, expectedThreadId }) =>
-            uploadArtifactFile(
+          markUp: async ({ expectedThreadId }) => {
+            // Files of one name are versions of one file and removed together, so each picture
+            // gets a name of its own.
+            const id = newClientId();
+            return uploadArtifactFile(
               source.target,
               await view.picture(point!),
               {
-                name: `${source.name.replace(/\.[^.]+$/, "")}-pin.png`,
+                name: `pin-${id}.png`,
                 mimeType: "image/png",
-                clientNonce: uploadNonce,
+                clientNonce: id,
                 ...(expectedThreadId ? { expectedThreadId } : {}),
               },
               boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId,
-            ),
+            );
+          },
           send: (input) => rpc.threads.send(input),
           remove: (input) => rpc.artifacts.remove(input),
         },
@@ -279,7 +282,8 @@ function ModelPin({
     place(event.offsetX, event.offsetY);
   });
   useEventListener(view.canvas, "keydown", (event) => {
-    if (event.key === "Enter") place(view.canvas.clientWidth / 2, view.canvas.clientHeight / 2);
+    if (event.key === "Enter" && !note.trim())
+      place(view.canvas.clientWidth / 2, view.canvas.clientHeight / 2);
   });
   useLayoutEffect(() => {
     if (!point) return;
@@ -315,7 +319,7 @@ function ModelPin({
         1
       </span>
       <div
-        className="pointer-events-auto absolute flex w-72 items-center gap-1 rounded-xl bg-popover p-1.5 shadow-lg"
+        className="pointer-events-auto absolute z-20 flex w-72 items-center gap-1 rounded-xl bg-popover p-1.5 shadow-lg"
         style={{
           left: "clamp(0.5rem, var(--pin-x), 100% - 18.5rem)",
           top: "clamp(0.5rem, var(--pin-y) + 1rem, 100% - 3.5rem)",

@@ -1,5 +1,7 @@
 import type { Mesh, Object3D, Ray } from "three";
 import {
+  BufferGeometry,
+  Float32BufferAttribute,
   LoadingManager,
   MeshStandardMaterial,
   Plane,
@@ -25,6 +27,28 @@ export function meshesIn(model: Object3D): Mesh[] {
   return meshes;
 }
 
+/** Reads an STL. Its normals are often left at zero, so they are worked out from the triangles. */
+function readStl(buffer: ArrayBuffer): BufferGeometry {
+  const start = new TextDecoder().decode(buffer.slice(0, 9));
+  // A binary file may start with "solid" too, but then its size follows from its triangle count.
+  const isText =
+    /solid/i.test(start) &&
+    buffer.byteLength !== 84 + new DataView(buffer).getUint32(80, true) * 50;
+  let geometry: BufferGeometry;
+  if (isText) {
+    // The loader's own text reader takes minutes over a file that leaves its facets open.
+    const corners = new TextDecoder()
+      .decode(buffer)
+      .matchAll(/vertex\s+([-+.\d]\S*)\s+([-+.\d]\S*)\s+([-+.\d]\S*)/gi);
+    const points: number[] = [];
+    for (const [, x, y, z] of corners) points.push(Number(x), Number(y), Number(z));
+    geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(points, 3));
+  } else geometry = new STLLoader().parse(buffer);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 /** Reads a model file. Nothing a file names outside itself is ever fetched. */
 export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Object3D> {
   if (bytes.byteLength > MODEL_PREVIEW_MAX_BYTES) throw new Error("Model too large to preview");
@@ -41,7 +65,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
     return (await loader.parseAsync(buffer, "")).scene;
   }
   const plain = new MeshStandardMaterial({ color: 0x8794ae, roughness: 0.8 });
-  if (mimeType === "model/stl") return new ThreeMesh(new STLLoader().parse(buffer), plain);
+  if (mimeType === "model/stl") return new ThreeMesh(readStl(buffer), plain);
   const model = new OBJLoader().parse(new TextDecoder().decode(buffer));
   for (const mesh of meshesIn(model)) mesh.material = plain;
   return model;
@@ -97,13 +121,8 @@ export function cutOutline(triangles: Float32Array, { axis, at }: ModelCut): num
 
 /** Where a ray first meets what is visible: the kept surface, or the face the cut opened. */
 export function hitModel(triangles: Float32Array, ray: Ray, plane: Plane | null): Vector3 | null {
-  const [a, b, c, point, normal] = Array.from({ length: 5 }, () => new Vector3()) as [
-    Vector3,
-    Vector3,
-    Vector3,
-    Vector3,
-    Vector3,
-  ];
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  const [point, normal] = [new Vector3(), new Vector3()];
   let nearest: Vector3 | null = null;
   let distance = Number.POSITIVE_INFINITY;
   let fromInside = false;
