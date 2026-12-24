@@ -1,5 +1,6 @@
 import type { MapSnapshotProvider } from "@rakazo/adapter-kit";
 import type { PageMapPicture, PageMapView } from "@rakazo/contracts";
+import { PAGE_MAP_IMAGE_PREFIX } from "@rakazo/contracts";
 import { ClientError, concurrencySlots, deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 
@@ -21,7 +22,7 @@ export async function drawPageMap(
     const { svg, attribution } = await withDrawSlot(draw, signal);
     return {
       // Percent-encoded rather than base64, which compresses much worse.
-      image: `data:image/svg+xml,${encodeURIComponent(svg)}`,
+      image: `${PAGE_MAP_IMAGE_PREFIX}${encodeURIComponent(svg)}`,
       attribution,
     };
   } catch (error) {

@@ -30,5 +30,8 @@ export const PageMapViewSchema = z.object({
 export type PageMapView = z.infer<typeof PageMapViewSchema>;
 
 /** A map picture as a `data:` URL, with the credit shown beside it. */
+/** The only kind of picture a host sends, and the only kind a page shows. */
+export const PAGE_MAP_IMAGE_PREFIX = "data:image/svg+xml,";
+
 export const PageMapPictureSchema = z.object({ image: z.string(), attribution: z.string() });
 export type PageMapPicture = z.infer<typeof PageMapPictureSchema>;

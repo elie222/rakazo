@@ -43,7 +43,7 @@ const draw = () =>
   answer({
     type: "rakazo-page:map-answer",
     id: posted.at(-1)!.id,
-    image: "data:image/png;base64,AA==",
+    image: "data:image/svg+xml,%3Csvg%2F%3E",
     attribution: "Fake Maps",
   });
 
@@ -135,6 +135,55 @@ describe("page map", () => {
     answer({ type: "rakazo-page:map-answer", id: posted.at(-1)!.id });
     expect(host.querySelector("img")).toBeNull();
     expect(host.textContent).toContain("At 50");
+  });
+
+  it("draws a route the short way over the date line, on every copy of the world", () => {
+    const routes = [
+      {
+        points: [
+          [0, 179],
+          [0, -179],
+        ] as [number, number][],
+      },
+      {
+        points: [
+          [0, 100],
+          [0, -160],
+          [0, -60],
+          [0, 0],
+        ] as [number, number][],
+      },
+    ];
+    act(() => root.render(<PlaceMap center={[0, 0]} zoom={3} routes={routes} />));
+    draw();
+    const drawn = [...host.querySelectorAll("polyline")].map((line) =>
+      line
+        .getAttribute("points")!
+        .split(" ")
+        .map((point) => Number.parseFloat(point)),
+    );
+    // The short hop over the date line never passes the middle of a view half a world away.
+    for (const [from, to] of drawn.slice(0, 3)) {
+      expect(Math.abs(to! - from!)).toBeLessThan(5);
+      expect(Math.abs(from! - 50)).toBeGreaterThan(100);
+    }
+    // The long route runs on eastwards past the date line and still arrives in the view.
+    expect(drawn.slice(3).map((xs) => Math.round(xs.at(-1)!))).toContain(50);
+  });
+
+  it("shows only the kind of picture the host sends", () => {
+    act(() => root.render(<PlaceMap markers={[{ lat: 0, lng: 0, label: "Origin" }]} />));
+    for (const image of [
+      "javascript:alert(1)",
+      "https://example.com/map.svg",
+      "data:text/html,<script></script>",
+      "data:image/png;base64,AA==",
+    ]) {
+      answer({ type: "rakazo-page:map-answer", id: posted.at(-1)!.id, image, attribution: "" });
+      expect(host.querySelector("img")).toBeNull();
+    }
+    draw();
+    expect(host.querySelector("img")).not.toBeNull();
   });
 
   it("lists the places when no picture can hold them all", () => {

@@ -1,5 +1,6 @@
 import type { PageMapPicture, PageMapView } from "@rakazo/contracts";
 import {
+  PAGE_MAP_IMAGE_PREFIX,
   PAGE_MAP_MAX_LATITUDE,
   PAGE_MAP_MAX_SIDE,
   PAGE_MAP_MAX_ZOOM,
@@ -112,13 +113,14 @@ function usePicture(
     function answer(event: MessageEvent) {
       const data = hostMessage(event);
       if (data?.type !== "rakazo-page:map-answer" || data.id !== id) return;
-      if (typeof data.image !== "string") {
+      const { image } = data;
+      if (typeof image !== "string" || !image.startsWith(PAGE_MAP_IMAGE_PREFIX)) {
         // A picture of other places could leave new ones off it, so the list comes back.
         if (last.current?.camera.places !== camera.places) return setShown(undefined);
         return setCamera(last.current.camera);
       }
       const attribution = String(data.attribution);
-      setShown({ view: asked, key: key!, camera, image: data.image, attribution });
+      setShown({ view: asked, key: key!, camera, image, attribution });
     }
     window.addEventListener("message", answer);
     window.parent?.postMessage({ type: "rakazo-page:map", id, view: asked }, "*");
@@ -214,6 +216,21 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
     setMoved({ ...camera, center: unproject(at.x - dx * scale, at.y - dy * scale) });
   }
 
+  /** A route's vertices on the picture, each the short way from the one before. */
+  function routeOnPicture(line: LatLng[], of: PageMapView) {
+    const world = (worldWidth(of.zoom) * 100) / of.width;
+    let last = 50;
+    const spots = line.map((point) => {
+      const { x, y } = onPicture(point, of);
+      last = x - Math.round((x - last) / world) * world;
+      return { x: last, y };
+    });
+    // The copies either side too, for a route that leaves one edge of the world for the other.
+    return [-world, 0, world].map((shift) =>
+      spots.map(({ x, y }) => `${x + shift},${y}`).join(" "),
+    );
+  }
+
   function zoomBy(step: number) {
     if (!view) return;
     setMoved({ ...camera, zoom: clamp(view.zoom + step, PAGE_MAP_MIN_ZOOM, PAGE_MAP_MAX_ZOOM) });
@@ -251,12 +268,11 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
               style={slide()}
             >
               {lines.map((line, index) => (
-                <polyline
-                  key={index}
-                  points={line
-                    .map((point) => Object.values(onPicture(point, shown.view)).join(","))
-                    .join(" ")}
-                />
+                <g key={index}>
+                  {routeOnPicture(line, shown.view).map((points, copy) => (
+                    <polyline key={copy} points={points} />
+                  ))}
+                </g>
               ))}
             </svg>
             {named.map((place, index) => {
