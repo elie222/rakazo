@@ -18009,6 +18009,11 @@ msgstr "لا يستطيع هذا النموذج قراءة الصور. اختر 
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "هذا النموذج غير متاح مؤقتًا. حاول مرة أخرى بعد {time}."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "نافذة السياق لهذا النموذج صغيرة جدًا. اختر نموذجًا آخر."
 
