@@ -31,6 +31,7 @@ export type ProviderStoreDeps = {
 
 export const connectionKind = (id: string) => `credential-provider:${id}`;
 export const catalogKind = (id: string) => `credential-provider-catalog:${id}`;
+export const sharedCatalogKind = (id: string) => `credential-provider-shared-catalog:${id}`;
 /** A vault's mirror mark: the account vault's is under "", a Space's under the Space's id. */
 export const mirrorKind = (spaceId: string | null) => `credential-provider-mirror:${spaceId ?? ""}`;
 
@@ -277,8 +278,11 @@ export async function loadCatalog(
   userId: string,
   connection: StoredConnection,
 ): Promise<StoredCatalog | undefined> {
+  const keyId = catalogKeyId(connection);
+  const shared = await readParsed(deps, userId, sharedCatalogKind(connection.id), StoredCatalog);
+  if (shared?.keyId === keyId) return shared;
   const saved = await readParsed(deps, userId, catalogKind(connection.id), StoredCatalog);
-  return saved?.keyId === catalogKeyId(connection) ? saved : undefined;
+  return saved?.keyId === keyId ? saved : undefined;
 }
 
 /** Saves what the provider listed, answering under the key `connection` holds. */
@@ -300,10 +304,13 @@ export async function saveCatalog(
     ...(saves && { saves: true as const }),
     ...(sharing && { sharing }),
   };
-  await writeRow(deps, scope, catalogKind(connection.id), catalog, {
-    lease,
-    requires: connectionKind(connection.id),
-  });
+  await writeRow(
+    deps,
+    scope,
+    sharing ? sharedCatalogKind(connection.id) : catalogKind(connection.id),
+    catalog,
+    { lease, requires: connectionKind(connection.id) },
+  );
   return catalog;
 }
 
@@ -318,7 +325,7 @@ export async function saveCatalogFailure(
   await writeRow(
     deps,
     scope,
-    catalogKind(connection.id),
+    saved?.sharing ? sharedCatalogKind(connection.id) : catalogKind(connection.id),
     {
       keyId: catalogKeyId(connection),
       syncedAt: saved?.syncedAt ?? null,

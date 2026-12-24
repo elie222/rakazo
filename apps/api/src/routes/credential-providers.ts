@@ -24,6 +24,7 @@ import {
   providerPairingString,
   refreshProviderLogins,
   saveConnection,
+  sharedCatalogKind,
   storeBotSecret,
   vaultProvider,
 } from "@rakazo/adapters";
@@ -285,6 +286,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         await deleteProviderRows(store, actor.userId, [
           connectionKind(input.connectionId),
           catalogKind(input.connectionId),
+          sharedCatalogKind(input.connectionId),
         ]);
         await forgetConnectionLogins(store, actorScope(actor), input.connectionId);
         await recordSecurityEvent({
