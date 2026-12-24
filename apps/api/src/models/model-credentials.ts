@@ -422,6 +422,10 @@ export async function saveConnectionModelSettings(
     actor,
     credential.secretId,
     (secret) => {
+      if (input.settings.apiProtocol && secret.kind !== "openai_compatible")
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Only OpenAI-compatible connections allow a protocol per model",
+        });
       // Clearing a model's settings always works, even after the model left the connection.
       if (
         Object.keys(input.settings).length > 0 &&
