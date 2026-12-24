@@ -5,6 +5,7 @@ import {
   pageLiveBindings,
   pageViewerCode,
   pageWidget,
+  replaceSourceData,
   widgetValues,
 } from "./compile.js";
 
@@ -109,5 +110,35 @@ describe("page lists", () => {
   it("refuses a declaration it does not understand", () => {
     const source = `/* page-sources {"deals":{"collection":"a","allow":["drop"]}} */`;
     expect(() => pageCollectionBindings(source)).toThrow('Source "deals"');
+  });
+});
+
+describe("replaceSourceData", () => {
+  const layout = 'export default function App() {\n  return <Page title="Sales" />;\n}\n';
+  const asOf = "2026-11-02T09:00:00.000Z";
+  const live = { tool: "x.read", args: { k: 1 }, refreshSeconds: 60 };
+
+  it.each(["\n", " "])("replaces only the data and its date when declared after %j", (gap) => {
+    const count = 43;
+    const other = { snapshot: 2, asOf: "2026-01-02" };
+    const sales = { value: "old", snapshot: "older", asOf: "2026-01-02", live };
+    const next = replaceSourceData(
+      `/* page-sources${gap}${JSON.stringify({ sales, count, other }, null, 2)} */\n${layout}`,
+      { sales: "$& **/*.ts", count: 44 },
+      asOf,
+    );
+    expect(next.endsWith(`*/\n${layout}`)).toBe(true);
+    expect(pageLiveBindings(next)).toEqual({ sales: live });
+    const { live: _live, ...shown } = JSON.parse(declaredSources(next).slice(31, -1)).sales;
+    expect(shown).toEqual({ snapshot: "$& **/*.ts", asOf });
+    expect(next).toContain(`"count":{"snapshot":44,"asOf":"${asOf}"}`);
+    expect(next).toContain(`"other":${JSON.stringify(other)}`);
+  });
+
+  it.each(["missing", "constructor", "__proto__"])("refuses undeclared source %s", (id) => {
+    const data = JSON.parse(`{"${id}":1}`);
+    const declared = `/* page-sources\n{"sales":{"snapshot":1}}\n*/\n${layout}`;
+    expect(() => replaceSourceData(declared, data, asOf)).toThrow(`no source "${id}"`);
+    expect(() => replaceSourceData(layout, data, asOf)).toThrow(`no source "${id}"`);
   });
 });

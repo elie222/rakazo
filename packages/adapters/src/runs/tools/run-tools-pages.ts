@@ -31,7 +31,11 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { pageCollectionBindings, pageLiveBindings } from "@rakazo/page-kit/compile";
+import {
+  pageCollectionBindings,
+  pageLiveBindings,
+  replaceSourceData,
+} from "@rakazo/page-kit/compile";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, PAGE_KIT_GUIDE, PAGE_LISTS_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
@@ -137,17 +141,32 @@ function editsGiven(args: Record<string, unknown>): boolean {
   return textEditsGiven(args.edits);
 }
 
-function imagesGiven(args: Record<string, unknown>): boolean {
-  if (typeof args.images === "object" && args.images !== null)
-    return Object.keys(args.images).length > 0;
-  return argumentGiven(args.images);
+function mapGiven(value: unknown): boolean {
+  if (typeof value === "object" && value !== null) return Object.keys(value).length > 0;
+  return argumentGiven(value);
 }
 
-/** The page a save would store: the given source, or the current source with the edits applied. */
+/** How many of source, edits and data were sent; a save takes at most one. */
+function sourceChanges(args: Record<string, unknown>): number {
+  return [argumentGiven(args.source), editsGiven(args), mapGiven(args.data)].filter(Boolean).length;
+}
+
+/** The page a save would store: the given source, or the current one with the edits or data applied. */
 function proposedSource(
+  ctx: RunContext,
   current: string,
   args: Record<string, unknown>,
 ): { ok: true; source: string } | { ok: false; error: string } {
+  if (mapGiven(args.data)) {
+    try {
+      // The run's own time, so a repeated refresh is the same request to the approval checks.
+      const asOf = ctx.run.createdAt.toISOString();
+      const data = args.data as Record<string, unknown>;
+      return { ok: true, source: replaceSourceData(current, data, asOf) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
   if (!editsGiven(args))
     return { ok: true, source: argumentGiven(args.source) ? String(args.source) : current };
   const edited = editText(current, args.edits, "edits", "the page");
@@ -220,9 +239,8 @@ export async function holdSharedPageSave(
   request.effectRequest = args;
   if (args.help === true || args.list === true || !argumentGiven(args.pageId)) return undefined;
   const hasTitle = argumentGiven(args.title);
-  if (!argumentGiven(args.source) && !editsGiven(args) && !hasTitle && !imagesGiven(args))
-    return undefined;
-  if (argumentGiven(args.source) && editsGiven(args)) return undefined;
+  const changes = sourceChanges(args);
+  if (changes > 1 || (!changes && !hasTitle && !mapGiven(args.images))) return undefined;
   if (await neverAsks(ctx)) return undefined;
   const page = await ctx.deps.prisma.page.findFirst({
     where: reachablePage(ctx, String(args.pageId)),
@@ -237,14 +255,14 @@ export async function holdSharedPageSave(
   const parsedTitle = hasTitle ? PageTitleSchema.safeParse(args.title) : undefined;
   if (parsedTitle && !parsedTitle.success) return undefined;
   const current = page.versions[0]?.source ?? "";
-  const proposed = proposedSource(current, args);
+  const proposed = proposedSource(ctx, current, args);
   if (!proposed.ok) return undefined;
   const check = checkPageSource(proposed.source);
-  const sources = imagesGiven(args) ? parsePageImageSources(args.images) : {};
+  const sources = mapGiven(args.images) ? parsePageImageSources(args.images) : {};
   if (typeof sources === "string") return undefined;
   if (
     !check.ok ||
-    containsSecret([proposed.source, check.code, ...Object.values(sources)], ctx.secrets)
+    containsSecret([proposed.source, check.code, args.data, ...Object.values(sources)], ctx.secrets)
   )
     return undefined;
   const lines = [
@@ -265,11 +283,13 @@ export async function holdSharedPageSave(
   if (redactSecrets(lines.join("\n"), ctx.secrets).length > MAX_APPROVAL_DETAIL_LENGTH)
     return {
       error:
-        "This page is shared, and this change is too long to show the user for approval. Save it as several smaller edits.",
+        "This page is shared, and this change is too long to show the user for approval. Save it as several smaller edits, not source or data.",
     };
   const title = page.title.replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&");
+  // Stored approvals do not keep key order, so a refresh is approved as the text its card showed.
+  const { data, ...others } = args;
   request.args = {
-    ...args,
+    ...(mapGiven(data) ? { ...others, source: proposed.source } : args),
     approvedVersion: page.currentVersion,
     approvedVisibility: page.visibility,
   };
@@ -318,9 +338,9 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   if (args.list === true) return listPages(ctx, args);
   const pageId = argumentGiven(args.pageId) ? String(args.pageId) : undefined;
   const hasSource = argumentGiven(args.source);
-  const hasEdits = editsGiven(args);
-  const hasImages = imagesGiven(args);
-  if (hasSource && hasEdits) return { error: "Send either source or edits, not both." };
+  const changes = sourceChanges(args);
+  const hasImages = mapGiven(args.images);
+  if (changes > 1) return { error: "Send only one of source, edits or data." };
   const sources: PageImageSources | string = hasImages ? parsePageImageSources(args.images) : {};
   if (typeof sources === "string") return { error: sources, unchanged: true };
   let title: string | undefined;
@@ -356,8 +376,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
 
   if (
     page &&
-    !hasSource &&
-    !hasEdits &&
+    !changes &&
     !title &&
     !hasImages &&
     (Object.keys(appIcon).length > 0 || pin !== undefined)
@@ -404,7 +423,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     }
     return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
-  if (page && !hasSource && !hasEdits && !title && !hasImages) {
+  if (page && !changes && !title && !hasImages) {
     // The stored source may hold outside text an earlier run put in the page, so reading it
     // taints this run like any other outside content; saves only confirm this run's own write.
     const readerState = await runAsSystem("read the user's saved page values", () =>
@@ -422,7 +441,8 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
   }
-  if (!page && hasEdits) return { error: "edits need the pageId of the page to change." };
+  if (!page && changes && !hasSource)
+    return { error: "edits and data need the pageId of the page to change." };
   if (!page && !hasSource) return { error: "A new page needs source." };
   if (!page && !title) return { error: "A new page needs a title." };
 
@@ -436,7 +456,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         ? "people"
         : "link"
       : undefined;
-  const proposed = proposedSource(current, args);
+  const proposed = proposedSource(ctx, current, args);
   if (!proposed.ok) return { error: proposed.error, unchanged: true };
   const { source } = proposed;
   const check = checkPageSource(source);
@@ -444,7 +464,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     return { error: "The page has problems; nothing was saved.", problems: check.errors };
   }
   // A page can be shared by link, so it never stores a value this run keeps secret.
-  if (containsSecret([source, check.code, ...Object.values(sources)], ctx.secrets)) {
+  if (containsSecret([source, check.code, args.data, ...Object.values(sources)], ctx.secrets)) {
     return {
       error: "The page contains a secret value; nothing was saved. Remove it and save again.",
       unchanged: true,

@@ -75,6 +75,32 @@ function declaredObject(source: string): Record<string, unknown> | null {
     : null;
 }
 
+/** The page with new snapshots for sources it already declares; everything else stays as it is. */
+export function replaceSourceData(
+  source: string,
+  data: Record<string, unknown>,
+  asOf: string,
+): string {
+  const declared = declaredObject(source) ?? {};
+  const next = { ...declared };
+  for (const [id, snapshot] of Object.entries(data)) {
+    if (!Object.hasOwn(declared, id))
+      throw new Error(`The page declares no source "${id}" in its page-sources comment.`);
+    const entry = declared[id];
+    // Readers prefer value over snapshot, so an old one would hide the new data.
+    const { value: _value, ...rest } = (entry && typeof entry === "object" ? entry : {}) as Record<
+      string,
+      unknown
+    >;
+    next[id] = { ...rest, snapshot, asOf };
+  }
+  // "*/" inside a value would end the comment early.
+  const body = JSON.stringify(next).replaceAll("*/", "*\\/");
+  return source.replace(SOURCES_PRAGMA, (comment, old: string) =>
+    comment.replace(`${old}*/`, () => `${body}\n*/`),
+  );
+}
+
 function checkSourceId(id: string) {
   if (id.length > PAGE_SOURCE_ID_MAX_LENGTH) {
     throw new Error(`Source id "${id.slice(0, 20)}…" is longer than ${PAGE_SOURCE_ID_MAX_LENGTH}.`);
