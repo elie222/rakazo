@@ -1,4 +1,5 @@
 import { usableModelId } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 
 export type ModelChoice = {
@@ -15,7 +16,7 @@ export type ModelChoice = {
  * routine that follows its bot still follows the bot after a resume.
  */
 export function runModelChoice(
-  run: ModelChoice & { modelPinned?: boolean },
+  run: ModelChoice & { modelPinned?: boolean; trigger?: string | null },
   bot: ModelChoice,
 ): ModelChoice {
   if (run.modelPinned && run.modelProvider && usableModelId(run.modelId)) {
@@ -28,7 +29,8 @@ export function runModelChoice(
   return {
     modelProvider: bot.modelProvider,
     modelId: bot.modelId,
-    thinkingLevel: bot.thinkingLevel,
+    thinkingLevel:
+      (run.trigger === BACKGROUND_HELPER_TRIGGER ? run.thinkingLevel : null) ?? bot.thinkingLevel,
     ...(bot.modelCredentialId ? { modelCredentialId: bot.modelCredentialId } : {}),
   };
 }

@@ -17,6 +17,7 @@ import {
   endTakeoverWaits,
   isTooManyDatabaseConnections,
   runAsSystem,
+  runAsTenant,
 } from "@rakazo/db";
 import { getLogger, runCorrelatedJob } from "@rakazo/logging";
 import type { Pool } from "pg";
@@ -108,10 +109,10 @@ export class RunStarter {
   }
 
   /** Starts a run created or woken in this process, or hands it to another process. */
-  start(runId: string, at?: Date): void {
+  start(runId: string, at?: Date, tenant?: { spaceId: string; userId: string }): void {
     const delay = at ? at.getTime() - Date.now() : 0;
     if (delay <= 0) {
-      void this.begin(runId, true);
+      void this.begin(runId, true, tenant);
       return;
     }
     // Recovery starts a future run on time if this process is leaving.
@@ -119,7 +120,7 @@ export class RunStarter {
     clearTimeout(this.timers.get(runId));
     const timer = setTimeout(() => {
       this.timers.delete(runId);
-      void this.begin(runId, true);
+      void this.begin(runId, true, tenant);
     }, delay);
     timer.unref?.();
     this.timers.set(runId, timer);
@@ -149,7 +150,11 @@ export class RunStarter {
     });
   }
 
-  private async begin(runId: string, local: boolean): Promise<void> {
+  private async begin(
+    runId: string,
+    local: boolean,
+    tenant?: { spaceId: string; userId: string },
+  ): Promise<void> {
     if (this.inFlight.has(runId)) {
       if (local) this.dueAgain.add(runId);
       return;
@@ -167,7 +172,7 @@ export class RunStarter {
       if (finished) return;
       finished = true;
       this.inFlight.delete(runId);
-      if (this.dueAgain.delete(runId)) void this.begin(runId, true);
+      if (this.dueAgain.delete(runId)) void this.begin(runId, true, tenant);
     };
     let admitted = false;
     try {
@@ -176,12 +181,13 @@ export class RunStarter {
           runCorrelatedJob({
             name: "run.continue",
             payload: { runId },
-            run: () =>
-              runAsSystem("run dispatch", () =>
+            run: () => {
+              const dispatch = () =>
                 dispatchBackgroundJob(handlers, "run.continue", { runId }, execution).finally(
                   finish,
-                ),
-              ),
+                );
+              return tenant ? runAsTenant(tenant, dispatch) : runAsSystem("run dispatch", dispatch);
+            },
           }),
         { waitForCapacity: false },
       );
@@ -210,16 +216,28 @@ export class RunJobPublisher implements JobPublisher, JobQueueOrder {
     if (job.name !== "run.continue") return this.background.enqueue(job, onScheduled);
     // Only stamp wakeAt on queued runs; unanswered waiting_input / waiting_takeover rows must
     // transition to queued (or carry their own retry wakeAt) before resuming.
-    await this.prisma.run.updateMany({
-      where: {
-        id: job.payload.runId,
-        status: "queued",
-        OR: [{ checkpoint: null }, { checkpoint: { not: "quota" } }],
-        ...(job.keepExisting ? { wakeAt: null } : {}),
-      },
-      data: { wakeAt: job.availableAt ?? new Date() },
-    });
-    this.starter.start(job.payload.runId, job.availableAt);
+    const where = {
+      id: job.payload.runId,
+      status: "queued" as const,
+      OR: [{ checkpoint: null }, { checkpoint: { not: "quota" } }],
+      ...(job.keepExisting ? { wakeAt: null } : {}),
+    };
+    const data = { wakeAt: job.availableAt ?? new Date() };
+    let tenant: { spaceId: string; userId: string } | undefined;
+    if (
+      typeof this.prisma.run.updateManyAndReturn === "function" &&
+      typeof this.prisma.$connect === "function"
+    ) {
+      const updated = await this.prisma.run.updateManyAndReturn({
+        where,
+        data,
+        select: { spaceId: true, userId: true },
+      });
+      if (updated[0]) tenant = { spaceId: updated[0].spaceId, userId: updated[0].userId };
+    } else {
+      await this.prisma.run.updateMany({ where, data });
+    }
+    this.starter.start(job.payload.runId, job.availableAt, tenant);
   }
 
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {

@@ -422,7 +422,7 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
 
       const delegation = this.tools.find((tool) => tool.name === "run_subagent");
       if (delegation && fakeAgentState.mode === "background-subagent") {
-        const args = { name: "scout", task: "compare the venues" };
+        const args = { name: "scout", task: "compare the venues", thinking_level: "high" };
         this.emit({ type: "tool_execution_start", toolName: delegation.name, args });
         // Pi prepares the model's arguments before it runs the tool.
         await delegation.execute("delegate-bg", delegation.prepareArguments?.(args) ?? args);
@@ -2695,6 +2695,7 @@ describe("Pi connector tool dispatch", () => {
         task: "compare the venues",
         model_provider: "",
         model_id: "",
+        thinking_level: "high",
       }),
     ]);
     // No helper ran inside this turn.
