@@ -137,6 +137,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "MeetingCalendarBooking",
   "MeetingCalendarConnection",
   "MeetingCalendarRule",
+  "ExternalTriggerAccount",
+  "ExternalTrigger",
   "NativeCalendarRequest",
   "DeviceInvocation",
   "MemoryRevision",
