@@ -521,7 +521,7 @@ export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId
     deps,
     run,
     { id: attempt.id, workerId, fence },
-    { lease, computerUse, computerLease },
+    { lease, computerUse, computerLease, heldForTakeover: hold.takeover.heldForTakeover },
     { endRunConnectorState, settleHelpers },
   );
 }
