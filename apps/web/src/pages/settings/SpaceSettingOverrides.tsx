@@ -32,7 +32,7 @@ export function SpaceSettingOverrides({
 }: {
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
-  /** Shows nothing while the Space follows every account setting. */
+  /** Hide customization controls while the Space follows every account setting. */
   hideUntilCustomized?: boolean;
   /** Opens billing, offered when a size above the plan is picked. */
   onUpgrade?: () => void;
@@ -135,7 +135,9 @@ export function SpaceSettingOverrides({
     !memoryUnknown &&
     !computerSize.data?.savedSize
   ) {
-    return null;
+    return ownsSpace && memory.data === null ? (
+      <InheritedMemoryResend onBusyChange={setMemoryBusy} />
+    ) : null;
   }
   const confirmTitle = settings.find(({ id }) => id === confirmingReset)?.resetConfirmation;
 
@@ -239,11 +241,6 @@ function MemoryProviderOverride({
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
-  // Account settings have no Space header. Read the inherited offer in this Space instead.
-  const inherited = useQuery({
-    ...queries.memory.providerConfig.queryOptions({ input: { scope: "account" } }),
-    enabled: !customized,
-  });
   const [customizing, setCustomizing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -294,14 +291,9 @@ function MemoryProviderOverride({
           <div className="pt-3">
             <MemoryProviderSettings scope="space" onBusyChange={setBusy} />
           </div>
-        ) : inherited.data?.missedTurns ? (
-          <ResendMissedTurns
-            scope="account"
-            offer={inherited.data.missedTurns}
-            connectionLabel={inherited.data.connectionLabel}
-            onBusyChange={setBusy}
-          />
-        ) : null}
+        ) : (
+          <InheritedMemoryResend onBusyChange={setBusy} />
+        )}
       </SettingsRow>
       {confirming ? (
         <ConfirmDialog
@@ -315,4 +307,20 @@ function MemoryProviderOverride({
       ) : null}
     </div>
   );
+}
+
+// Account settings have no Space header. Read the inherited offer in this Space instead.
+function InheritedMemoryResend({ onBusyChange }: { onBusyChange: (busy: boolean) => void }) {
+  const queries = useSpaceQueries();
+  const { data } = useQuery(
+    queries.memory.providerConfig.queryOptions({ input: { scope: "account" } }),
+  );
+  return data?.missedTurns ? (
+    <ResendMissedTurns
+      scope="account"
+      offer={data.missedTurns}
+      connectionLabel={data.connectionLabel}
+      onBusyChange={onBusyChange}
+    />
+  ) : null;
 }
