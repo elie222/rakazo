@@ -53,7 +53,7 @@ jobs:
   windows-renderer:
     name: Desktop renderer (Windows)
     needs: changes
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.web != 'false' }}
+    if: needs.changes.outputs.native == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
