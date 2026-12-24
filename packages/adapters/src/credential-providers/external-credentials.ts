@@ -10,7 +10,11 @@ import {
 import { PROVIDER_UNREACHABLE } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { vaultProvider } from "../providers/credential/configured.js";
 import { readBodyCapped } from "../web/web-ssrf.js";
+import { CredentialProviderError } from "./vault-provider.js";
+
+export { CredentialProviderError } from "./vault-provider.js";
 
 /**
  * Client of the external credential provider protocol, version 1 (docs/external-credentials.md):
@@ -20,6 +24,8 @@ import { readBodyCapped } from "../web/web-ssrf.js";
 
 const RESPONSE_MAX_BYTES = 64 * 1024;
 const TIMEOUT_MS = 10_000;
+// Enumerating a catalog or rechecking a collection may need several local CLI calls.
+const COLLECTION_TIMEOUT_MS = 20_000;
 const EMPTY_SHA256 = createHash("sha256").update("").digest("hex");
 
 /** One paired provider as the client uses it. `key` is the 32-byte master key. */
@@ -184,7 +190,8 @@ export function credentialProviderOriginsFor(
   for (const entry of (value ?? "").split(/[\s,]+/).filter(Boolean)) {
     const at = entry.lastIndexOf("@");
     const bound = at > entry.indexOf("://") + 2;
-    const origin = canonicalProviderOrigin(bound ? entry.slice(0, at) : entry);
+    const name = bound ? entry.slice(0, at) : entry;
+    const origin = vaultProvider(name)?.id ?? canonicalProviderOrigin(name);
     if (!origin) {
       getLogger().warn("credential provider origin ignored");
       continue;
@@ -202,20 +209,20 @@ export function credentialProviderOriginsFor(
   return [...origins];
 }
 
-/** A provider answer the client could not use. Its message never quotes the answer. */
-export class CredentialProviderError extends Error {
-  constructor(readonly reason: "refused" | "unavailable" | "invalid" | "not_allowed") {
-    super(`Credential provider ${reason}`);
-    this.name = "CredentialProviderError";
-  }
-}
-
 /** The provider could not be read: down, not paired, or its answer was not a catalog. */
 export class ProviderUnreachableError extends ClientError {
-  constructor(readonly reason: CredentialProviderError["reason"]) {
+  constructor(
+    readonly reason: CredentialProviderError["reason"],
+    tokenAuth = false,
+  ) {
     super(
-      "SERVICE_UNAVAILABLE",
-      "The provider didn't answer. Check that it is running and paired.",
+      // A direct vault read failed, but the client can still reach this server.
+      tokenAuth ? "UNPROCESSABLE_CONTENT" : "SERVICE_UNAVAILABLE",
+      reason === "too_many_items"
+        ? "Use a vault with at most 500 website logins."
+        : tokenAuth
+          ? "The vault could not be read. Check the service account token and try again."
+          : "The provider didn't answer. Check that it is running and paired.",
       PROVIDER_UNREACHABLE,
     );
     this.name = "ProviderUnreachableError";
@@ -246,12 +253,17 @@ export async function callCredentialProvider(
   pairing: ProviderPairing,
   request: {
     method: "GET" | "POST";
-    path: "/v1/health" | "/v1/catalog" | "/v1/fill" | "/v1/code" | "/v1/save";
+    path: "/v1/health" | "/v1/catalog" | "/v1/collection" | "/v1/fill" | "/v1/code" | "/v1/save";
     /** A body made from the request's nonce, for a value sealed to this request alone. */
     body?: string | ((nonce: string) => string);
     payload?: Omit<PayloadScope, "connectionId" | "nonce">;
   },
-  options: { fetch?: typeof fetch; signal?: AbortSignal; now?: () => number } = {},
+  options: {
+    fetch?: typeof fetch;
+    signal?: AbortSignal;
+    now?: () => number;
+    collection?: boolean;
+  } = {},
 ): Promise<string | undefined> {
   const started = performance.now();
   const nonce = randomBytes(16).toString("base64url");
@@ -270,7 +282,11 @@ export async function callCredentialProvider(
   let status: number | undefined;
   let outcome: string | undefined;
   try {
-    const signal = deadlineSignal(TIMEOUT_MS, options.signal);
+    const timeout =
+      options.collection || request.payload?.kind === "catalog"
+        ? COLLECTION_TIMEOUT_MS
+        : TIMEOUT_MS;
+    const signal = deadlineSignal(timeout, options.signal);
     const response = await (options.fetch ?? fetch)(`${pairing.origin}${request.path}`, {
       method: request.method,
       headers,
@@ -281,6 +297,15 @@ export async function callCredentialProvider(
     });
     status = response.status;
     const bytes = Buffer.from(await readBodyCapped(response, RESPONSE_MAX_BYTES, signal));
+    if (
+      status === 413 &&
+      request.payload?.kind === "catalog" &&
+      sameHex(
+        response.headers.get("x-ecp-sig") ?? "",
+        signProviderResponse(pairing.key, nonce, status, bytes),
+      )
+    )
+      throw new CredentialProviderError("too_large");
     if (status !== 200) {
       throw new CredentialProviderError(status === 403 ? "refused" : "unavailable");
     }

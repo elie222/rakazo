@@ -69,7 +69,7 @@ export function bridgeToolDefinitions(
   return [
     {
       name: FIND_TOOL,
-      description: `Find tools, apps and paid services by name or query. Each result's next is the tool to call.${nameIndex ? `\n${nameIndex}` : ""}`,
+      description: `Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.${nameIndex ? `\n${nameIndex}` : ""}`,
       inputSchema: {
         type: "object",
         properties: {
