@@ -67,8 +67,12 @@ async function messageMatch(
       .map((tokens) => Prisma.sql`m."searchTokens" @> ${tokens}::int[]`);
   const prefixes = indexed(prefixTokens);
   const pairs = indexed(pairTokens);
-  // The index misses text inside words, so one chat's newest messages are also read in full.
-  if (textOnly && !pairs.length) pairs.push(INDEXED_MESSAGE);
+  if (textOnly) {
+    // The index misses text inside words and late in long messages, so the newest messages are
+    // read in full as the second window; every indexed match shares the first.
+    prefixes.push(...pairs);
+    pairs.splice(0, pairs.length, INDEXED_MESSAGE);
+  }
   if (!prefixes.length && !pairs.length)
     return {
       sql: Prisma.sql`(${INDEXED_MESSAGE} OR ${plaintext})`,
@@ -192,10 +196,11 @@ export async function querySpaceSearch(
   const { botId, groupId } = filter;
   const inChat = Boolean(botId || groupId);
   const kind = inChat ? "message" : filter.kind;
+  const textOnly = kind === "message";
   const wants = (candidate: SearchHit["kind"]) => !kind || kind === candidate;
   const scopeLimit = inChat ? CHAT_SEARCH_LIMIT : SEARCH_LIMIT;
   // Under Messages, bot chats and group chats each get a full limit, so neither hides the other.
-  const limit = kind === "message" && !inChat ? SEARCH_LIMIT * 2 : scopeLimit;
+  const limit = textOnly && !inChat ? SEARCH_LIMIT * 2 : scopeLimit;
   const conversationLimit = !wants("conversation")
     ? 0
     : kind
@@ -420,7 +425,7 @@ export async function querySpaceSearch(
   if (full() || !(wants("message") || wants("link"))) return [...conversationHits, ...contentHits];
 
   signal?.throwIfAborted();
-  const match = await messageMatch(prisma, actor.spaceId, query, inChat);
+  const match = await messageMatch(prisma, actor.spaceId, query, textOnly);
   const botChats: MessageScope = {
     destination: Prisma.sql`b.id AS "botId", b.name AS "botName"`,
     from: Prisma.sql`
@@ -458,7 +463,7 @@ export async function querySpaceSearch(
           messageId: row.id,
           seq: row.seq,
           query,
-          textOnly: inChat,
+          textOnly,
           push: (hit) => {
             if (wants(hit.kind)) pushInto(contentHits, hit, scopeBudget);
           },

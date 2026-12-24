@@ -397,4 +397,38 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       expect(await find("ランチ")).toEqual([japanese.id]);
       expect(await find("kind")).toEqual([]);
     }));
+
+  it("lists message text under Messages, not newer attachments named like it", () =>
+    system(async () => {
+      const wanted = await say(off.prisma, "the lantern is lit");
+      for (let index = 0; index < 26; index++)
+        await createThreadMessage(off.prisma, {
+          threadId,
+          role: "bot",
+          botId,
+          blocks: [
+            {
+              kind: "file",
+              artifactId: `lantern-${index}`,
+              name: `lantern-${index}.txt`,
+              mimeType: "text/plain",
+              size: 1,
+            },
+          ],
+        });
+      const search = (filter: { kind?: "message" }) =>
+        querySpaceSearch(off.prisma, actor, "lantern", undefined, filter);
+      expect((await search({ kind: "message" })).map((hit) => hit.messageId)).toEqual([wanted.id]);
+      expect(await search({})).toHaveLength(25);
+    }));
+
+  it("finds a Han word past the indexed pairs of a long encrypted message", () =>
+    system(async () => {
+      const distinct = Array.from({ length: 600 }, (_, index) =>
+        String.fromCharCode(0x4e00 + index),
+      ).join("");
+      const long = await say(on.prisma, `${distinct}灯笼`);
+      const hits = await querySpaceSearch(on.prisma, actor, "灯笼", undefined, { botId });
+      expect(hits.map((hit) => hit.messageId)).toEqual([long.id]);
+    }));
 });

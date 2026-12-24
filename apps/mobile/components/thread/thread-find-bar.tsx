@@ -30,6 +30,11 @@ export function ThreadFindBar({
   );
   // Only the focused chat answers Back, so a screen opened over it still closes first.
   useBackPress(focused, onClose);
+  const fallbackStyle = {
+    borderWidth: 1,
+    borderColor: tokens.glassStroke,
+    backgroundColor: tokens.glassFill,
+  };
 
   return (
     <View>
@@ -44,11 +49,7 @@ export function ThreadFindBar({
             flexDirection: "row",
             alignItems: "center",
           }}
-          fallbackStyle={{
-            borderWidth: 1,
-            borderColor: tokens.glassStroke,
-            backgroundColor: tokens.glassFill,
-          }}
+          fallbackStyle={fallbackStyle}
         >
           <TextInput
             testID="thread-find-field"
@@ -114,6 +115,7 @@ export function ThreadFindBar({
           ios="xmark"
           android="close"
           size={44}
+          fallbackStyle={fallbackStyle}
           onPress={onClose}
         />
       </View>
