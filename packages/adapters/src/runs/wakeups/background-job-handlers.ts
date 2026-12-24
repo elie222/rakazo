@@ -23,7 +23,13 @@ import {
 } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { runAsSystem, runAsTenant, SpacePausedError, spacePaused } from "@rakazo/db";
+import {
+  currentDbContext,
+  runAsSystem,
+  runAsTenant,
+  SpacePausedError,
+  spacePaused,
+} from "@rakazo/db";
 import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
@@ -249,21 +255,32 @@ export function createBackgroundJobHandlers(deps: {
         deps.prisma.pageApp.deleteMany({ where: { id: appId, lastUsedAt: null } }),
       );
     },
-    "run.continue": asOwner(run, async (payload, execution, { spaceId }) => {
-      try {
-        if (execution)
-          await deps.executor.continueRun(payload.runId, deps.workerId, execution.onRunStarted);
-        else await deps.executor.continueRun(payload.runId, deps.workerId);
-      } finally {
-        // Whatever this turn did to its run (waited, paused, requeued, ended), apps read it again.
-        await deps.events.publishSpaceChange?.(spaceId, "runs");
+    "run.continue": async (payload, execution) => {
+      const continueAsTenant = async ({ spaceId }: { spaceId: string }) => {
+        try {
+          if (execution)
+            await deps.executor.continueRun(payload.runId, deps.workerId, execution.onRunStarted);
+          else await deps.executor.continueRun(payload.runId, deps.workerId);
+        } finally {
+          // Whatever this turn did to its run (waited, paused, requeued, ended), apps read it again.
+          await deps.events.publishSpaceChange?.(spaceId, "runs");
+        }
+        // The process that ran the turn sends what it said straight away. An ended run's reply
+        // job, scheduled with its status, covers a failure here; it never fails the run.
+        await delivery?.deliverRun(payload.runId).catch((error) => {
+          delivery.reportFailure("messaging reply delivery error", error);
+        });
+      };
+      const current = currentDbContext();
+      if (current?.kind === "tenant") {
+        await continueAsTenant(current);
+        return;
       }
-      // The process that ran the turn sends what it said straight away. An ended run's reply
-      // job, scheduled with its status, covers a failure here; it never fails the run.
-      await delivery?.deliverRun(payload.runId).catch((error) => {
-        delivery.reportFailure("messaging reply delivery error", error);
-      });
-    }),
+      const tenant = await runAsSystem("find the tenant a background job acts for", () =>
+        run(payload),
+      );
+      if (tenant) await runAsTenant(tenant, () => continueAsTenant(tenant));
+    },
     "messaging.send": async ({ outboundId }, _execution, attempt) => {
       await holdForSpaceOf(async () => {
         const outbound = await deps.prisma.messagingOutbound.findUnique({
