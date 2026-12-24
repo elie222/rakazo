@@ -2317,8 +2317,7 @@ msgstr "Risposto"
 msgid "Answered: {answer}"
 msgstr "Risposta: {answer}"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
@@ -3755,8 +3754,7 @@ msgstr "Chat"
 msgid "Chat actions"
 msgstr "Azioni chat"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Chat Completions"
 msgstr "Chat Completions"
 
@@ -7461,6 +7459,7 @@ msgstr "Rifiutato"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
+#: packages/i18n/src/model-provider.ts
 msgid "Default"
 msgstr "Predefinito"
 
@@ -7471,6 +7470,7 @@ msgstr "Predefinito ({0})"
 
 #: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Default ({defaultLabel})"
 msgstr "Predefinito ({defaultLabel})"
 
@@ -13879,9 +13879,11 @@ msgstr "Input protetto"
 msgid "Protected sign-in is unavailable."
 msgstr "L'accesso protetto non è disponibile."
 
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "Protocollo"
@@ -14913,8 +14915,7 @@ msgstr "Risolvi"
 msgid "Resolved"
 msgstr "Risolto"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Responses"
 msgstr "Risposte"
 
@@ -15893,6 +15894,11 @@ msgstr "Invia un messaggio prima di avviare una chat laterale."
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Invia un nuovo codice"
+
+#: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+msgid "Send a stable session ID per chat"
+msgstr "Invia un ID di sessione stabile per ogni chat"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -18660,8 +18666,8 @@ msgstr "Riprova."
 msgid "Try it"
 msgstr "Provalo"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "Prova con i crediti Rakazo"
