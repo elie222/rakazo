@@ -88,7 +88,7 @@ const RECENT_TOOL_RESULTS_TO_KEEP = 3;
  * window so a large window does not mean re-sending every result on every call; a shortened one
  * keeps its recovery notice.
  */
-const WHOLE_TOOL_RESULTS_MAX_TOKENS = 16_384;
+const WHOLE_TOOL_RESULTS_MAX_TOKENS = 8_192;
 
 const accountSalt = randomBytes(32);
 const sharedCacheTracker = new ContextCacheTracker(() => Date.now());

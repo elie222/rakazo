@@ -68,10 +68,12 @@ describe("userComputerGate", () => {
       const start = cursor ? effects.findIndex((effect) => effect.id === cursor.id) + 1 : 0;
       return effects.slice(start, start + take);
     });
+    let allowPermanentApprovals = true;
+    const findUniqueOrThrow = async () => ({ organization: { allowPermanentApprovals } });
     const ctx = {
       deps: {
         userDevices: { pairedSince: async () => new Date(0) },
-        prisma: { externalEffect: { findMany } },
+        prisma: { externalEffect: { findMany }, space: { findUniqueOrThrow } },
       },
       run: { spaceId: "space-1", userId: "user-1" },
     } as unknown as RunContext;
@@ -81,6 +83,10 @@ describe("userComputerGate", () => {
     expect(findMany).toHaveBeenCalledTimes(3);
     await expect(
       userComputerGate(ctx, false, "user_computer_observe", { app: "Notes" }, "ask"),
+    ).resolves.toBe("ask");
+    allowPermanentApprovals = false;
+    await expect(
+      userComputerGate(ctx, false, "user_computer_observe", { app: "mail" }, "ask"),
     ).resolves.toBe("ask");
   });
 
