@@ -99,9 +99,10 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   // Export must fetch fresh content and exclude the bot's private document.
   const sharedDocument = sharedDocuments.find((doc) => doc.path === "MEMORY.md")!;
   const latestMarker = `Latest shared memory ${stamp}`;
+  // Dirty the editor before the concurrent write so a live list refresh does not fast-forward it.
+  await docEditor.fill("Unsaved draft");
   await rpc(page, "memory/update", { documentId: sharedDocument.id, content: latestMarker });
   // A concurrent writer must not be overwritten by this open editor.
-  await docEditor.fill("Unsaved draft");
   await spaceDocs.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
     spaceDocs.getByText("Document changed. Reopen to edit the latest version.", { exact: true }),
@@ -200,10 +201,11 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
     skillsDialog.getByRole("button", { name: "Close skills", exact: true }).click();
   await openSkills();
   const knowledge = skillsDialog.getByTestId("your-skills");
-  const builtinSkill = knowledge.getByRole("button", { name: /Interrogate/ });
+  const builtinSkill = knowledge.getByRole("button", { name: /Grill Me/ });
   await expect(builtinSkill).toBeVisible();
   await expect(builtinSkill.getByText("Built-in", { exact: true })).toBeVisible();
-  await knowledge.getByRole("button", { name: "New skill", exact: true }).click();
+  await skillsDialog.getByTestId("skills-add-menu").click();
+  await page.getByRole("menuitem", { name: /^(Write manually|New skill)$/ }).click();
   const editor = knowledge.locator("textarea");
   await editor.fill(
     [
@@ -271,14 +273,11 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   const skillRefreshGate = new Promise<void>((resolve) => {
     releaseSkillRefresh = resolve;
   });
-  await page.route(
-    "**/rpc/agentSkills/list",
-    async (route) => {
-      await skillRefreshGate;
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  // A save can refresh the list more than once, so hold every read.
+  await page.route("**/rpc/agentSkills/list", async (route) => {
+    await skillRefreshGate;
+    await route.continue();
+  });
   await knowledge.getByRole("button", { name: "Save", exact: true }).click();
   try {
     await expect(editor).toBeHidden();

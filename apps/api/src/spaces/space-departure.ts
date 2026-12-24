@@ -1,8 +1,10 @@
 import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
-import type { MeetingCalendarService, MeetingService } from "@rakazo/adapters";
+import type { AppTriggerService, MeetingCalendarService, MeetingService } from "@rakazo/adapters";
 import {
+  clearRunningSpaceBrowsers,
   deleteRetiredMemberComputers,
   expireComputerControl,
+  revokeMemberBrowserSync,
   stopCancelledGroupRuns,
   wakeRun,
 } from "@rakazo/adapters";
@@ -26,11 +28,21 @@ export async function afterSpaceDeparture(
     events: ThreadEvents;
     meetings?: Pick<MeetingService, "stopForDepartedMember">;
     meetingCalendar?: Pick<MeetingCalendarService, "disconnectOwner">;
+    appTriggers?: Pick<AppTriggerService, "disconnectTriggersForScope">;
   },
   actor: { spaceId: string; userId: string },
   departure: SpaceDeparture,
   departedUserId = actor.userId,
 ): Promise<void> {
+  const appTriggers =
+    deps.appTriggers &&
+    bestEffort(
+      "disconnect app triggers after Space departure",
+      deps.appTriggers.disconnectTriggersForScope({
+        spaceId: actor.spaceId,
+        userId: departedUserId,
+      }),
+    );
   const calendar =
     deps.meetingCalendar &&
     bestEffort(
@@ -44,6 +56,8 @@ export async function afterSpaceDeparture(
       deps.meetings.stopForDepartedMember({ spaceId: actor.spaceId, userId: departedUserId }),
     );
   await Promise.all(departure.events.map(({ threadId, seq }) => deps.events.notify(threadId, seq)));
+  // A remaining member may have inherited owner permissions.
+  await deps.events.publishSpaceChange?.(actor.spaceId, "capabilities");
   // Their routines pass to the owner, paused.
   await deps.events.publishSpaceChange?.(actor.spaceId, "routines");
   await stopCancelledGroupRuns(deps, actor, departure).catch((error) => {
@@ -64,5 +78,16 @@ export async function afterSpaceDeparture(
     signal: new AbortController().signal,
   });
   await Promise.all(departure.continuationRunIds.map((runId) => wakeRun(deps.jobs, runId)));
-  await Promise.all([calendar, meetings]);
+  const browserSyncRevoked = await bestEffort(
+    "revoke browser sync after Space departure",
+    revokeMemberBrowserSync(deps.prisma, actor.spaceId, departedUserId),
+  );
+  if (browserSyncRevoked) {
+    await bestEffort(
+      "clear running browsers after Space departure",
+      clearRunningSpaceBrowsers({ prisma: deps.prisma, sandbox: deps.sandbox }, actor.spaceId),
+    );
+    await deps.events.publishSpaceChange?.(actor.spaceId, "browserSync");
+  }
+  await Promise.all([calendar, meetings, appTriggers]);
 }

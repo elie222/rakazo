@@ -16,6 +16,8 @@ export const ChatAlertSchema = z.object({
   groupId: Id.optional(),
   /** Set when the thread is a team-chat conversation's, which opens on its own page. */
   externalConversationId: Id.optional(),
+  /** False for a reminder that is ordinary news: muting the chat hides it. */
+  attention: z.boolean().optional(),
 });
 export type ChatAlert = z.infer<typeof ChatAlertSchema>;
 
@@ -64,6 +66,8 @@ export const ThreadSnapshotSchema = z.object({
   members: z.array(GroupMemberSchema).optional(),
   run: RunSchema.nullable(),
   activeRuns: z.array(RunSchema).optional(),
+  /** Group event delivery can lag the run's end, including after a success cleared the banner. */
+  latestTerminal: RunSchema.pick({ id: true, createdAt: true, completedAt: true }).optional(),
   computer: ComputerStatusSchema.optional(),
 });
 export type ThreadSnapshot = z.infer<typeof ThreadSnapshotSchema>;

@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 const rpcMock = vi.hoisted(() => ({
+  me: vi.fn(),
   trustedLinkSites: { list: vi.fn(), trust: vi.fn(), remove: vi.fn() },
 }));
 vi.mock("../../lib/query/rpc", () => ({
@@ -62,6 +63,7 @@ async function render(userId: string | null) {
 
 it("trusts a site from the prompt, then opens its links directly", async () => {
   const open = vi.spyOn(window, "open").mockReturnValue(null);
+  rpcMock.me.mockResolvedValue({ chatPreferences: { openLinksWithoutPrompt: false } });
   rpcMock.trustedLinkSites.list.mockResolvedValue([]);
   rpcMock.trustedLinkSites.trust.mockResolvedValue({ site: "example.test" });
   const view = await render("user-1");
@@ -97,5 +99,25 @@ it("asks without the third button before sign-in", async () => {
   expect(document.querySelectorAll("[role='alertdialog'] button")).toHaveLength(2);
   expect(rpcMock.trustedLinkSites.list).not.toHaveBeenCalled();
   await act(async () => view.button("Cancel")?.click());
+  await view.cleanup();
+});
+
+it("opens any site directly once the account turned the prompt off", async () => {
+  rpcMock.me.mockResolvedValue({ chatPreferences: { openLinksWithoutPrompt: true } });
+  rpcMock.trustedLinkSites.list.mockResolvedValue([]);
+  const view = await render("user-1");
+  await vi.waitFor(() => expect(rpcMock.me).toHaveBeenCalled());
+  await act(flush);
+
+  let prevented: boolean | undefined;
+  const record = (event: MouseEvent) => {
+    prevented = event.defaultPrevented;
+    event.preventDefault();
+  };
+  document.addEventListener("click", record);
+  await act(async () => view.links()[0]?.click());
+  expect(prevented).toBe(false);
+  expect(document.querySelector("[role='alertdialog']")).toBeNull();
+  document.removeEventListener("click", record);
   await view.cleanup();
 });

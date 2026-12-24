@@ -85,6 +85,7 @@ vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
 vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
 
 import { MessageBubble } from "./message-bubble";
+import { QuoteLines } from "./reply-line";
 
 type BubbleProps = ComponentProps<typeof MessageBubble>;
 
@@ -121,7 +122,7 @@ describe("bots named in a sent message", () => {
   const members = [
     { botId: "bot-ada", name: "Ada", color: "#112233" },
     { botId: "bot-ben", name: "Ben", color: "#445566" },
-  ] as MobileSnapshot["members"];
+  ] as NonNullable<MobileSnapshot["members"]>;
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     surfaces.length = 0;
@@ -134,13 +135,14 @@ describe("bots named in a sent message", () => {
     container.remove();
     vi.unstubAllGlobals();
   });
-  function surface(text: string, role: "user" | "bot" = "user") {
+  function surface(text: string, role: "user" | "bot" = "user", direct = false) {
     const root = createRoot(container);
     act(() =>
       root.render(
         <Bubble
-          groupId="group"
-          members={members}
+          groupId={direct ? undefined : "group"}
+          members={direct ? undefined : members}
+          bots={members.map(({ botId, ...bot }) => ({ ...bot, id: botId })) as BubbleProps["bots"]}
           onOpenBot={onOpenBot}
           message={{ id: "message", role, blocks: [{ kind: "text", text }] }}
           actionProps={{
@@ -154,6 +156,44 @@ describe("bots named in a sent message", () => {
     return surfaces.find((props) => props.accessible) as SurfaceProps | undefined;
   }
   const action = (actionName: string) => ({ nativeEvent: { actionName } });
+
+  it("keeps message actions on each quote button without a separate caption", () => {
+    const root = createRoot(container);
+    const actions = [{ name: "reply", label: "Reply" }];
+    act(() =>
+      root.render(
+        <QuoteLines
+          quotes={[
+            { messageId: "first", quote: "When?" },
+            { messageId: "second", quote: "Where?" },
+          ]}
+          color="white"
+          hasBody={false}
+          onJump={vi.fn()}
+          actionProps={{ accessibilityActions: actions, onAccessibilityAction: forwarded }}
+        />,
+      ),
+    );
+    const buttons = surfaces.filter((props) => props.accessibilityRole === "button");
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons as SurfaceProps[]) {
+      expect(button.accessible).not.toBe(false);
+      expect(button.accessibilityActions).toEqual(actions);
+      button.onAccessibilityAction?.(action("reply"));
+    }
+    expect(forwarded).toHaveBeenCalledTimes(2);
+    act(() => root.unmount());
+  });
+
+  it("opens a bot named in a direct chat without treating the roster as a group", () => {
+    const props = surface("ask @Ada and @everyone", "user", true);
+    expect(props?.accessibilityActions).toEqual([
+      { name: "reply", label: "Reply" },
+      { name: "open-bot:bot-ada", label: "Open Ada" },
+    ]);
+    props?.onAccessibilityAction?.(action("open-bot:bot-ada"));
+    expect(onOpenBot).toHaveBeenCalledWith("bot-ada", "Ada");
+  });
 
   it("offers each named bot as an action of the message, next to the message's own", () => {
     const props = surface("@Ada and @Ben, then @Ada again");

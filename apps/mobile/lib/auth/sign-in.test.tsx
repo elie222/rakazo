@@ -23,7 +23,7 @@ import { passkeySignInAvailable, signInWithPasskey } from "./passkey";
 import { continueWithSso } from "./sso";
 
 const route = vi.hoisted(() => ({ mode: "in", waiting: false, redirect: vi.fn() }));
-const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
 const server = vi.hoisted(() => ({ base: "https://example.invalid", refocus: () => {} }));
 
 vi.mock("expo-router", () => ({
@@ -120,23 +120,6 @@ vi.mock("../../components/native/native-action-button", () => ({
 }));
 vi.mock("../native/native", () => ({
   useMobileTokens: () => tokensForAppearance("light"),
-  useResolvedAppearance: () => "light",
-}));
-vi.mock("expo-apple-authentication", () => ({
-  isAvailableAsync: vi.fn(async () => true),
-  AppleAuthenticationButton: ({
-    onPress,
-    accessibilityLabel,
-  }: {
-    onPress: () => void;
-    accessibilityLabel?: string;
-  }) => (
-    <button type="button" data-native-provider="true" onClick={onPress}>
-      {accessibilityLabel ?? "Continue with Apple"}
-    </button>
-  ),
-  AppleAuthenticationButtonType: { CONTINUE: 1, SIGN_IN: 0, SIGN_UP: 2 },
-  AppleAuthenticationButtonStyle: { WHITE: 0, WHITE_OUTLINE: 1, BLACK: 2 },
 }));
 vi.mock("react-native-svg", () => ({
   default: () => null,
@@ -155,7 +138,7 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/endpoint", async (importOriginal) => ({
   ...(await importOriginal<typeof Endpoint>()),
   displayApiHost: () => "example.invalid",
-  usesCustomApiBase: () => false,
+  usesCustomApiBase: (base: string) => base !== "https://example.invalid",
 }));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 1,
@@ -281,7 +264,7 @@ it.each(["in", "up"])(
   },
 );
 
-it("offers native provider controls and uses browser OAuth for sign-in", async () => {
+it("offers provider controls and uses browser OAuth for sign-in", async () => {
   vi.mocked(passwordResetCapabilities).mockResolvedValue({
     ...capabilities,
     sso: null,
@@ -296,7 +279,6 @@ it("offers native provider controls and uses browser OAuth for sign-in", async (
   expect(input("Email")).toBeNull();
   expect(button("Continue with Google")).toBeDefined();
   expect(button("Continue with Apple")).toBeDefined();
-  expect(host.querySelector("[data-native-provider]")).not.toBeNull();
   expect(button("Continue with email")).toBeDefined();
   expect(
     button("Continue with email")!.compareDocumentPosition(button("Continue with Company")!) &
@@ -319,12 +301,14 @@ it("hides social buttons when the server configures none", async () => {
   expect(input("Email")).not.toBeNull();
 });
 
-it("hides SSO when switching to password recovery", async () => {
+it("hides SSO and computer pairing during password recovery", async () => {
   await render();
+  expect(button("Pair with computer")).toBeDefined();
   const forgot = [...host.querySelectorAll("button")].find(
     (button) => button.textContent === "Forgot password?",
   )!;
   act(() => forgot.click());
+  expect(button("Pair with computer")).toBeUndefined();
   expect(ssoButtons()).toHaveLength(0);
   expect(host.querySelector('input[type="password"]')).toBeNull();
   expect(host.querySelector('button[data-prominence="primary"]')?.textContent).toBe(
@@ -338,10 +322,12 @@ it("drops the code step when the server changes", async () => {
   await render();
   await type(input("Email")!, "ada@example.test");
   await press("Continue");
+  expect(button("Pair with computer")).toBeUndefined();
   expect(input("Code")).not.toBeNull();
 
   server.base = "https://other.invalid";
   await act(async () => server.refocus());
+  expect(button("Pair with computer")).toBeUndefined();
   expect(input("Code")).toBeNull();
   expect(button("Continue")).toBeDefined();
 });

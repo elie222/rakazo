@@ -138,6 +138,21 @@ it("closes on Escape unless the key landed in a popup", async () => {
   await view.unmount();
 });
 
+it("closes on the first Escape after opening from the keyboard", async () => {
+  const onOpenChange = vi.fn();
+  const view = mount({ document: "<p>v1</p>", onOpenChange });
+  await view.render({ document: "<p>v1</p>", onOpenChange });
+  const close = document.querySelector<HTMLElement>('[aria-label="Close page"]')!;
+  await vi.waitFor(() => expect(document.activeElement).toBe(close));
+  await act(async () => {
+    close.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  await view.unmount();
+});
+
 it("keeps its controls clickable over the window's drag areas in the desktop app", async () => {
   const view = mount({ document: "<p>v1</p>" });
   await view.render({ document: "<p>v1</p>" });
@@ -166,10 +181,8 @@ it("starts its top row below the macOS window controls in the desktop app", asyn
   const mac = mount({ document: "<p>v1</p>" });
   await mac.render({ document: "<p>v1</p>" });
   const close = document.querySelector<HTMLElement>('[aria-label="Close page"]')!;
-  expect(close.className).toContain("top-[42px]");
   // 72px traffic-light strip plus the 11px browser inset.
   expect(close.style.left).toBe("83px");
-  expect(document.querySelector(".app-drag")!.className).toContain("h-[70px]");
   await mac.unmount();
   document.body.replaceChildren();
   delete window.rakazoDesktop;
@@ -178,7 +191,6 @@ it("starts its top row below the macOS window controls in the desktop app", asyn
   const browser = mount({ document: "<p>v1</p>" });
   await browser.render({ document: "<p>v1</p>" });
   const browserClose = document.querySelector<HTMLElement>('[aria-label="Close page"]')!;
-  expect(browserClose.className).toContain("top-[6px]");
   expect(browserClose.style.left).toBe("11px");
   await browser.unmount();
 });

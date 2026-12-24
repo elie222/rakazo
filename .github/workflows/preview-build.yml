@@ -20,6 +20,7 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       # Nothing a preview runs or shows.
+      - "!**/*.md"
       - "!**/*.test.*"
       - "!**/*.spec.*"
       - "!apps/web/e2e/**"
@@ -43,12 +44,22 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: Build
-        env:
-          GIT_SHA: ${{ github.event.pull_request.head.sha }}
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build server image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: infra/compose/Dockerfile
+          load: true
+          tags: rakazo-server:preview
+          build-args: |
+            GIT_SHA=${{ github.event.pull_request.head.sha }}
+          cache-from: |
+            type=gha,scope=pr-${{ github.event.pull_request.number }}-preview-server
+            type=gha,scope=app-amd64
+          cache-to: ${{ github.event.pull_request.head.repo.full_name == github.repository && format('type=gha,mode=max,ignore-error=true,scope=pr-{0}-preview-server', github.event.pull_request.number) || '' }}
+      - name: Build preview image
         run: |
-          docker build -f infra/compose/Dockerfile --build-arg GIT_SHA="$GIT_SHA" \
-            -t rakazo-server:preview .
           docker build --build-arg SERVER_IMAGE=rakazo-server:preview -t rakazo-preview:pr \
             infra/preview
           docker save rakazo-preview:pr | zstd -T0 -3 -q -o "$RUNNER_TEMP/preview-image.tar.zst"

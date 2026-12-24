@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { mcpServerAccountInput } from "@rakazo/core";
+import { canReuseMcpOAuthClient, mcpServerAccountInput } from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
@@ -11,8 +11,8 @@ import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
-import { NativeActionButton } from "../native/native-action-button";
-import { SettingsGroup, SettingsInputRow } from "../settings/settings-group";
+import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
+import { LoadFailure } from "../ui/load-failure";
 import { McpHeaderGroup } from "./mcp-header-group";
 import { McpOAuthClientGroup } from "./mcp-oauth-client-group";
 
@@ -39,6 +39,7 @@ export function McpServerAccountScreen({ id }: { id: string }) {
   const server = servers.data?.find((item) => item.id === id) ?? null;
   const parentHeader = server?.headerKeys[0] ?? "";
   const loadFailure = servers.error;
+  const [advanced, setAdvanced] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const failure = (error: Error) => errorText(error, t`Could not add account`);
   const add = useSave({
@@ -89,34 +90,39 @@ export function McpServerAccountScreen({ id }: { id: string }) {
           onChangeText={(name) => edit({ name })}
         />
       </SettingsGroup>
-      <McpHeaderGroup
-        draft={draft}
-        edit={edit}
-        busy={add.pending}
-        stored={false}
-        namePlaceholder={parentHeader || undefined}
-      />
-      <McpOAuthClientGroup
-        draft={draft}
-        edit={edit}
-        busy={add.pending}
-        redirectUri={server?.oauthRedirectUri}
-        authorizationServer={server?.oauthAuthorizationServer}
-      />
-      {add.error || loadFailure ? (
+      {server && canReuseMcpOAuthClient(server, server.endpoint) && !advanced ? (
+        <SettingsGroup>
+          <SettingsRow title={t`Advanced`} chevron="down" onPress={() => setAdvanced(true)} />
+        </SettingsGroup>
+      ) : (
+        <>
+          <McpHeaderGroup
+            draft={draft}
+            edit={edit}
+            busy={add.pending}
+            stored={false}
+            namePlaceholder={parentHeader || undefined}
+          />
+          <McpOAuthClientGroup
+            draft={draft}
+            edit={edit}
+            busy={add.pending}
+            redirectUri={server?.oauthRedirectUri}
+            authorizationServer={server?.oauthAuthorizationServer}
+          />
+        </>
+      )}
+      {loadFailure && !servers.isFetching && !add.error ? (
+        <LoadFailure
+          message={errorText(loadFailure, t`Could not load MCP servers`)}
+          onRetry={() => {
+            void servers.refetch();
+          }}
+        />
+      ) : add.error || loadFailure ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {add.error ? failure(add.error) : errorText(loadFailure, t`Could not load MCP servers`)}
         </Text>
-      ) : null}
-      {loadFailure && !servers.isFetching ? (
-        <NativeActionButton
-          fill={false}
-          label={t`Retry`}
-          onPress={() => {
-            void servers.refetch();
-          }}
-          prominence="secondary"
-        />
       ) : null}
     </ScrollView>
   );

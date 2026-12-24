@@ -7,6 +7,7 @@ import { listAvailablePiCatalog } from "../runtime/pi/models/pi-catalog-availabi
 import type { CodexLiveCatalog } from "../runtime/pi/models/pi-codex-catalog.js";
 import { liveCatalogEntry, providerCatalogCache } from "../runtime/pi/models/pi-live-catalog.js";
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
+import { credentialDigest } from "../secrets/credential-digest.js";
 import { selectConfiguredModel } from "./model-roles.js";
 import { serializeModelSecret } from "./model-secret.js";
 import {
@@ -252,7 +253,7 @@ describe("defaultCatalogModelId", () => {
 describe("subscriptionSignInChoice", () => {
   it("runs the plan's stronger model when the key default was left in place", () => {
     expect(subscriptionSignInChoice("anthropic", "claude-haiku-5-5", null)).toEqual({
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       thinkingLevel: "low",
     });
     expect(subscriptionSignInChoice("openai-codex", undefined, undefined)).toEqual({
@@ -491,7 +492,7 @@ describe("space catalog auth", () => {
     expect(auth.byProvider["openai-codex"]).toBe("oauth");
     expect(credentialFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { userId: scope.userId },
+        where: expect.objectContaining({ userId: scope.userId }),
       }),
     );
     expect(listsSpark(auth)).toBe(false);
@@ -1729,6 +1730,29 @@ describe("connectionServesModel", () => {
       ),
     } as unknown as CodexLiveCatalog,
   };
+
+  it("excludes a saved key from subscription-only live models without opening it in pickers", async () => {
+    const ciphertext = "v2:sealed";
+    const row = {
+      id: "secret-key",
+      ciphertext,
+      modelDisplay: { kind: "api_key", hasKey: true, version: credentialDigest(ciphertext) },
+    };
+    const prisma = { secret: { findFirst: async () => row } } as unknown as PrismaClient;
+    const load = vi.fn(async () => signedIn("acct-pro"));
+    const serves = (mode: "display" | "runnable") =>
+      connectionServesModel(
+        { ...deps, prisma, secretStore: { load }, mode },
+        "user-1",
+        { secretId: row.id },
+        "openai-codex",
+        "gpt-5.3-codex-spark",
+      );
+    await expect(serves("display")).resolves.toBe(false);
+    expect(load).not.toHaveBeenCalled();
+    await expect(serves("runnable")).resolves.toBe(true);
+    expect(load).toHaveBeenCalledOnce();
+  });
 
   it("offers a model only on the account whose own catalog lists it", async () => {
     const serves = (secretId: string, modelId: string) =>

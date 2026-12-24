@@ -1,4 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { AnySchema, SchemaOutput } from "@modelcontextprotocol/sdk/server/zod-compat.js";
+import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { ClientRequest } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolResultSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import type {
   JsonSchemaType,
@@ -8,6 +13,7 @@ import type {
 } from "@modelcontextprotocol/sdk/validation/types.js";
 import { isRecord } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 
 const PATTERN_PREVIEW_CHARS = 160;
 const REASON_PREVIEW_CHARS = 300;
@@ -25,6 +31,22 @@ const SCHEMA_MAP_KEYWORDS = new Set([
 // A backslash before one of these is significant in a unicode regular expression.
 const REGEX_SYNTAX = new Set("\\^$.*+?()[]{}|".split(""));
 
+// Ajv retains every schema it compiles. Share compilers across pages of one
+// listing for $refs, but not across refreshes (which can even redefine the same
+// $id). Alias-expanded schemas keep the same $id, so they need their own set.
+type ListingCompilers = {
+  strict: AjvJsonSchemaValidator;
+  aliases: AjvJsonSchemaValidator;
+};
+const listingCompiler = new AsyncLocalStorage<ListingCompilers>();
+
+export function withMcpOutputSchemas<T>(list: () => Promise<T>): Promise<T> {
+  return listingCompiler.run(
+    { strict: new AjvJsonSchemaValidator(), aliases: new AjvJsonSchemaValidator() },
+    list,
+  );
+}
+
 /**
  * Compiler for MCP tool output schemas.
  *
@@ -34,41 +56,201 @@ const REGEX_SYNTAX = new Set("\\^$.*+?()[]{}|".split(""));
  * expressions. A schema that cannot be compiled is checked without the patterns
  * that failed, and if it still cannot be compiled that tool's output is accepted
  * and the failure is logged.
+ *
+ * Some servers declare protobuf enum names (`SITE_OWNER`, `BY_PROPERTY`) and
+ * then return the JSON encoding of those names (`siteOwner`, `byProperty`).
+ * Results that already match the declared schema stay on the strict check.
+ * A failed check is retried with those JSON aliases added; any other mismatch
+ * still fails. The retry uses the same repaired schema as the first check, and
+ * during listing it shares alias-expanded copies so `$ref` can reach them.
  */
 export function createMcpJsonSchemaValidator(): jsonSchemaValidator {
-  const strict = new AjvJsonSchemaValidator();
   return {
     getValidator<T>(schema: JsonSchemaType): JsonSchemaValidator<T> {
+      const listing = listingCompiler.getStore();
       try {
-        return strict.getValidator(schema);
+        const strict = listing?.strict ?? new AjvJsonSchemaValidator();
+        return withJsonEnumAliases(schema, strict.getValidator(schema), listing?.aliases);
       } catch (error) {
-        return compileWithoutInvalidPatterns(schema, error);
+        const repaired = compileWithoutInvalidPatterns<T>(schema, error);
+        return withJsonEnumAliases(repaired.schema, repaired.validator, listing?.aliases);
       }
     },
   };
 }
 
-/** An MCP client whose tool-output checks survive one uncompilable schema. */
+/** An MCP client that tolerates uncompilable or non-object output schemas and non-object results. */
 export function createMcpClient(
   info: { name: string; version: string },
   options?: NonNullable<ConstructorParameters<typeof Client>[1]>,
 ): Client {
-  return new Client(info, {
+  return new ToleratingMcpClient(info, {
     ...options,
     jsonSchemaValidator: createMcpJsonSchemaValidator(),
   });
 }
 
+const MAX_LOGGED_TOOLS = 8;
+const TOOL_NAME_PREVIEW_CHARS = 120;
+const OutputSchemaShape = ListToolsResultSchema.shape.tools.element.shape.outputSchema;
+
+/**
+ * The SDK's `tools/list` result requires every `outputSchema` to have root
+ * `type: "object"`, so one tool declaring an array, string or untyped output
+ * rejects the whole list. Such a schema is removed before the result is
+ * checked: the tool is still listed, its output is not validated, and the
+ * removal is logged.
+ */
+const ToleratedListToolsResultSchema = z.preprocess(
+  withoutNonObjectOutputSchemas,
+  ListToolsResultSchema,
+);
+
+/**
+ * The SDK requires `structuredContent` to be an object, but some servers (GitHub's, for
+ * example) return an array from list tools, which would reject the whole result.
+ */
+export const ToleratedCallToolResultSchema = CallToolResultSchema.extend({
+  structuredContent: z.unknown().optional(),
+});
+
+class ToleratingMcpClient extends Client {
+  override request<T extends AnySchema>(
+    request: ClientRequest,
+    resultSchema: T,
+    options?: RequestOptions,
+  ): Promise<SchemaOutput<T>> {
+    if (request.method === "tools/list" && (resultSchema as AnySchema) === ListToolsResultSchema) {
+      return super.request(request, ToleratedListToolsResultSchema, options) as Promise<
+        SchemaOutput<T>
+      >;
+    }
+    if (request.method === "tools/call" && (resultSchema as AnySchema) === CallToolResultSchema) {
+      return super.request(request, ToleratedCallToolResultSchema, options) as Promise<
+        SchemaOutput<T>
+      >;
+    }
+    return super.request(request, resultSchema, options);
+  }
+}
+
+function withoutNonObjectOutputSchemas(result: unknown): unknown {
+  if (!isRecord(result) || !Array.isArray(result.tools)) return result;
+  const dropped: string[] = [];
+  const tools = result.tools.map((tool: unknown) => {
+    if (!isRecord(tool) || tool.outputSchema === undefined) return tool;
+    if (OutputSchemaShape.safeParse(tool.outputSchema).success) return tool;
+    dropped.push(typeof tool.name === "string" ? tool.name : "");
+    const { outputSchema: _dropped, ...rest } = tool;
+    return rest;
+  });
+  if (dropped.length === 0) return result;
+  getLogger().warn("mcp tool output schema is not an object schema; listing the tool without it", {
+    tools: dropped.slice(0, MAX_LOGGED_TOOLS).map((name) => preview(name, TOOL_NAME_PREVIEW_CHARS)),
+    toolCount: dropped.length,
+  });
+  return { ...result, tools };
+}
+
+const PROTO_ENUM_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/;
+
+/**
+ * Keep the declared output check, and if it fails accept protobuf enum names
+ * written in JSON form. The original result is returned unchanged.
+ */
+function withJsonEnumAliases<T>(
+  schema: JsonSchemaType,
+  validate: JsonSchemaValidator<T>,
+  aliasCompiler?: AjvJsonSchemaValidator,
+): JsonSchemaValidator<T> {
+  // Listing compiles every schema up front so a later `$ref` can resolve to the
+  // alias-expanded copy, including schemas that added no aliases of their own.
+  let relaxed: JsonSchemaValidator<T> | null | undefined =
+    aliasCompiler == null ? undefined : compileJsonEnumAliasValidator<T>(schema, aliasCompiler);
+  return (input: unknown): JsonSchemaValidatorResult<T> => {
+    const result = validate(input);
+    if (result.valid) return result;
+    if (relaxed === undefined) relaxed = compileJsonEnumAliasValidator<T>(schema);
+    if (relaxed == null) return result;
+    const aliased = relaxed(input);
+    if (!aliased.valid) return result;
+    return { valid: true, data: input as T, errorMessage: undefined };
+  };
+}
+
+function compileJsonEnumAliasValidator<T>(
+  schema: JsonSchemaType,
+  compiler?: AjvJsonSchemaValidator,
+): JsonSchemaValidator<T> | null {
+  const expanded: string[] = [];
+  let aliased: JsonSchemaType;
+  try {
+    aliased = withJsonEnumAliasValues(schema, expanded);
+  } catch {
+    return null;
+  }
+  if (compiler == null && expanded.length === 0) return null;
+  try {
+    // A separate compiler keeps this schema's $id from resolving to the strict copy.
+    return (compiler ?? new AjvJsonSchemaValidator()).getValidator<T>(aliased);
+  } catch {
+    return null;
+  }
+}
+
+/** A copy of `schema` whose protobuf-style string enums also allow the JSON alias. */
+function withJsonEnumAliasValues(schema: JsonSchemaType, expanded: string[]): JsonSchemaType {
+  const copy = structuredClone(schema);
+  addJsonEnumAliasValues(copy, expanded);
+  return copy;
+}
+
+function addJsonEnumAliasValues(value: unknown, expanded: string[]): void {
+  if (Array.isArray(value)) {
+    for (const item of value) addJsonEnumAliasValues(item, expanded);
+    return;
+  }
+  if (!isRecord(value)) return;
+  if (Array.isArray(value.enum)) {
+    const aliases: string[] = [];
+    for (const entry of value.enum) {
+      if (typeof entry !== "string") continue;
+      const alias = jsonEnumAlias(entry);
+      if (alias == null || value.enum.includes(alias) || aliases.includes(alias)) continue;
+      aliases.push(alias);
+      expanded.push(entry);
+    }
+    if (aliases.length > 0) value.enum = [...value.enum, ...aliases];
+  }
+  for (const [key, child] of Object.entries(value)) {
+    if (LITERAL_KEYWORDS.has(key)) continue;
+    if (SCHEMA_MAP_KEYWORDS.has(key) && isRecord(child)) {
+      for (const schema of Object.values(child)) addJsonEnumAliasValues(schema, expanded);
+    } else {
+      addJsonEnumAliasValues(child, expanded);
+    }
+  }
+}
+
+/** `SITE_OWNER` → `siteOwner`, `BY_PROPERTY` → `byProperty`, `AUTO` → `auto`. */
+function jsonEnumAlias(value: string): string | undefined {
+  if (!PROTO_ENUM_NAME.test(value)) return undefined;
+  const alias = value
+    .toLowerCase()
+    .replace(/_([a-z0-9])/g, (_match, char: string) => char.toUpperCase());
+  return alias === value ? undefined : alias;
+}
+
 function compileWithoutInvalidPatterns<T>(
   schema: JsonSchemaType,
   error: unknown,
-): JsonSchemaValidator<T> {
+): { schema: JsonSchemaType; validator: JsonSchemaValidator<T> } {
   const dropped: string[] = [];
   let degraded: JsonSchemaType;
   try {
     degraded = withoutInvalidUnicodePatterns(schema, dropped);
   } catch (cloneError) {
-    return skipOutputValidation(cloneError);
+    return { schema, validator: skipOutputValidation(cloneError) };
   }
   try {
     // A failed compile stays cached under the schema's $id, so the repaired
@@ -86,9 +268,9 @@ function compileWithoutInvalidPatterns<T>(
         },
       );
     }
-    return validator;
+    return { schema: degraded, validator };
   } catch (retryError) {
-    return skipOutputValidation(retryError);
+    return { schema: degraded, validator: skipOutputValidation(retryError) };
   }
 }
 

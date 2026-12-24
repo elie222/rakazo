@@ -8,7 +8,9 @@ import type {
   PageState,
 } from "@rakazo/contracts";
 import { pageSourceErrorOf } from "@rakazo/contracts";
+import type { PageCitation, PageSelection } from "@rakazo/core";
 import {
+  createPageLists,
   createPageSourceFollower,
   ensureAiDataConsent,
   followStream,
@@ -34,6 +36,7 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import { promptDataConsent } from "../calls/voice-consent";
+import { appVisible } from "../platform/app-visible";
 import { useSpaceQueries } from "../query/query";
 import type { RpcClient } from "../query/rpc";
 import { errorCode } from "../query/user-error";
@@ -146,15 +149,19 @@ export function usePageDocument(
   on: "card" | "background" = "card",
   /** The chat's composer is beside the page, so its reply buttons can fill it. */
   reply = false,
-  /** Pixels a composer docked over the page's bottom covers. */
-  bottomInset = 0,
-  review = false,
+  /** Space covered by floating controls in the page viewer. */
+  { top: topInset, bottom: bottomInset }: { top?: number; bottom?: number } = {},
+  review: boolean | "readonly" = false,
   reviewAnchor?: PageSectionAnchor,
   state?: PageState,
   /** The page's chat can take its questions. */
   ask = false,
   /** The host answers live source reads as the person viewing; without it a page shows snapshots. */
   live = false,
+  runRoutine = false,
+  routineVersion?: number,
+  /** The host reads and changes the page's lists as the person viewing. */
+  lists = false,
 ): { document: string | null; failed: boolean; retry: () => void } {
   const { t, i18n } = useLingui();
   const theme = useAppTheme();
@@ -164,6 +171,7 @@ export function usePageDocument(
   // Fetched again on every mount; the browser revalidates the server's no-cache runtime.
   const runtime = useQuery({ queryKey: ["page-runtime"], queryFn: fetchPageRuntime });
   const errorTitle = t`This page couldn't be shown.`;
+  const commentLabel = review === true ? (reply ? t`Cite` : t`Comment`) : undefined;
   const savedState = useRef(state);
   savedState.current = state;
   const code = content?.code;
@@ -182,9 +190,13 @@ export function usePageDocument(
             touch,
             reply,
             ask,
+            runRoutine,
             live,
+            lists,
+            topInset,
             bottomInset,
-            review,
+            review: Boolean(review),
+            commentLabel,
             reviewAnchor: reviewAnchor?.section,
             reviewAnchorOccurrence: reviewAnchor?.sectionOccurrence,
             lang: i18n.locale,
@@ -193,6 +205,7 @@ export function usePageDocument(
     [
       runtime.data,
       code,
+      routineVersion,
       images,
       theme,
       errorTitle,
@@ -200,9 +213,13 @@ export function usePageDocument(
       touch,
       reply,
       ask,
+      runRoutine,
       live,
+      lists,
+      topInset,
       bottomInset,
       review,
+      commentLabel,
       reviewAnchor,
       i18n.locale,
     ],
@@ -227,14 +244,14 @@ export function pageAskChat(page: {
  */
 export async function readPageSource(
   rpc: RpcClient,
-  page: { id: string; version: number },
+  page: { id: string; version: number; viewerSpaceId?: string },
   sourceId: string,
   signal?: AbortSignal,
 ): Promise<{ value: unknown; asOf: string } | { error: string }> {
   try {
     return await rpc.pages.readSource(
       { pageId: page.id, version: page.version, sourceId },
-      { signal },
+      { signal, context: { spaceId: page.viewerSpaceId } },
     );
   } catch (error) {
     return { error: pageSourceErrorOf(errorCode(error)) };
@@ -255,19 +272,24 @@ type SourceReading = Awaited<ReturnType<typeof readPageSource>>;
  */
 export function usePageSourceReader(
   rpc: RpcClient,
-  page: { id: string; version: number } | undefined,
+  page: { id: string; version: number; viewerSpaceId?: string } | undefined,
 ): ((id: string, push?: (reading: SourceReading) => void) => Promise<SourceReading>) | undefined {
   const pageId = page?.id;
   const version = page?.version;
+  const viewerSpaceId = page?.viewerSpaceId;
   const current = useRef<object | null>(null);
   const reader = useMemo(() => {
     if (pageId === undefined || version === undefined) return undefined;
     const mine = {};
     const follower = createPageSourceFollower({
-      read: (id) => readPageSource(rpc, { id: pageId, version }, id),
+      read: (id) => readPageSource(rpc, { id: pageId, version, viewerSpaceId }, id),
       follow: (id, onFrame, onEnded) =>
         followStream(
-          (signal) => rpc.pages.followSource({ pageId, version, sourceId: id }, { signal }),
+          (signal) =>
+            rpc.pages.followSource(
+              { pageId, version, sourceId: id },
+              { signal, context: { spaceId: viewerSpaceId } },
+            ),
           onFrame,
           onEnded,
         ),
@@ -275,7 +297,7 @@ export function usePageSourceReader(
       hidden: () => document.hidden,
     });
     return { mine, stop: follower.stop, read: follower.read };
-  }, [rpc, pageId, version]);
+  }, [rpc, pageId, version, viewerSpaceId]);
   useEffect(() => {
     current.current = reader?.mine ?? null;
     return () => {
@@ -284,6 +306,37 @@ export function usePageSourceReader(
     };
   }, [reader]);
   return reader?.read;
+}
+
+/** The lists of an open page, read and changed as the person viewing; it ends with the page. */
+export function usePageLists(
+  rpc: RpcClient,
+  page: { id: string; version: number; viewerSpaceId?: string } | undefined,
+) {
+  const pageId = page?.id;
+  const version = page?.version;
+  const viewerSpaceId = page?.viewerSpaceId;
+  const lists = useMemo(() => {
+    if (pageId === undefined) return undefined;
+    const context = { spaceId: viewerSpaceId };
+    return createPageLists({
+      read: (input) => rpc.pages.readCollection({ ...input, pageId }, { context }),
+      write: (input) => rpc.pages.writeCollection({ ...input, pageId }, { context }),
+      follow: (signal) => rpc.pages.followCollections({ pageId }, { signal, context }),
+      visible: appVisible,
+    });
+    // A new version is a new document, which nobody has clicked in yet.
+  }, [rpc, pageId, version, viewerSpaceId]);
+  useEffect(() => () => lists?.stop(), [lists]);
+  return lists;
+}
+
+/** The lists of a page's preview, read as the person viewing: nothing in it changes them. */
+export function usePagePreviewLists(rpc: RpcClient, pageId: string) {
+  return useMemo(
+    () => createPageLists({ read: (input) => rpc.pages.readCollection({ ...input, pageId }) }),
+    [rpc, pageId],
+  );
 }
 
 const ASK_USES: AiDataUse[] = ["model", "memory"];
@@ -299,17 +352,19 @@ export async function askPageBot(
   signal?: AbortSignal,
 ): Promise<string | null> {
   const chat = pageAskChat(page);
-  if (!chat) return null;
+  if (!chat || signal?.aborted) return null;
   const answer = await bestEffort(
     "page ask",
     (async () => {
       await ensureAiDataConsent({
         uses: ASK_USES,
-        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }),
+        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
         // A page that closes takes its unanswered prompt with it.
         prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
+        // An accepted grant can also be serving another open page.
         allow: (input) => rpc.aiConsent.allow(input),
       });
+      if (signal?.aborted) return null;
       const events = await rpc.pages.ask(
         { pageId: page.id, text, clientNonce: newClientId() },
         { signal },
@@ -335,6 +390,7 @@ export function createPageSession() {
   let shareRequest: string | null = null;
   let dock: Dock = { node: null, page: null };
   const dockListeners = new Set<() => void>();
+  let cite: ((citation: PageCitation) => void) | undefined;
   const replyListeners = new Set<(text: string) => void>();
   return {
     rememberOpener() {
@@ -377,7 +433,17 @@ export function createPageSession() {
       },
       get: () => dock,
     },
-    /** A page's reply button hands its text to the chat's composer; the user still sends it. */
+    subscribeCitations(listener: (citation: PageCitation) => void) {
+      cite = listener;
+      return () => {
+        if (cite === listener) cite = undefined;
+      };
+    },
+    offerCitation(selection: PageSelection) {
+      if (!dock.page || !cite) return false;
+      cite({ ...selection, page: dock.page });
+      return true;
+    },
     offerReply(text: unknown) {
       const clean = pageReplyText(text);
       if (!clean || !dock.page) return;

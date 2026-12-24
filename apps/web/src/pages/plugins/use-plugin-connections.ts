@@ -55,7 +55,7 @@ export function usePluginConnections({
   activeBotId?: string;
   /** The app whose page is open; its tools load while it is. */
   detailKey: { connectorId: string; slug: string } | null;
-  closeDetail: () => void;
+  closeDetail: (item?: ConnectionCatalogItem) => void;
   onConnectedAppsChange?: (apps: ReturnType<typeof connectedAppMarks>) => void;
 }) {
   const { t } = useLingui();
@@ -239,7 +239,7 @@ export function usePluginConnections({
       }
     },
     stale,
-    onSaved: closeDetail,
+    onSaved: (_result, item) => closeDetail(item),
     onFailed: () => bestEffort("refresh app connections after a failed uninstall", refresh()),
   });
   const renameSave = useSave({
@@ -288,7 +288,11 @@ export function usePluginConnections({
     uninstallSave.run(item);
   }
   function clearDraft(id: string) {
-    setLabelDrafts(({ [id]: _draft, ...rest }) => rest);
+    setLabelDrafts((current) => {
+      if (current[id] !== labelDrafts[id]) return current;
+      const { [id]: _draft, ...rest } = current;
+      return rest;
+    });
   }
   function renameAccount(row: Connection) {
     const displayName = (labelDrafts[row.id] ?? row.displayName).trim();

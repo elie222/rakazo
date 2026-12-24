@@ -13,6 +13,7 @@ import {
   isSandboxGoneError,
   isSandboxUnsafeStopError,
   pauseAfterUnsafeCommand,
+  SandboxPausedError,
   SandboxUnsafeStopError,
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { NOVITA_COMPUTER_TEMPLATE } from "./novita-template.js";
@@ -128,7 +129,11 @@ export function novitaSdk(
   load: () => Promise<NovitaApi> = () => nativeNovitaApi(apiKey),
 ): RemoteDesktopSdk {
   let loaded: Promise<NovitaApi> | undefined;
-  const api = () => (loaded ??= load());
+  const api = () =>
+    (loaded ??= load().catch((error: unknown) => {
+      loaded = undefined;
+      throw error;
+    }));
   const safetyPause = async (id: string) => {
     // Fence other API/worker instances before suspending a process whose stop is uncertain.
     try {
@@ -148,6 +153,8 @@ export function novitaSdk(
       translateRateLimit(async () => wrap(await runningNovitaDesktop(await api(), id))),
     keepAlive: async (id, options) =>
       translateRateLimit(async () => (await api()).sandbox.setTimeout(id, options.timeoutMs)),
+    isStopped: async (id) =>
+      translateRateLimit(async () => (await (await api()).sandbox.getInfo(id)).state === "paused"),
     isRunning: async (id) =>
       translateRateLimit(async () => (await (await api()).sandbox.getInfo(id)).state === "running"),
     pause: async (id) => translateRateLimit(async () => pauseNovitaComputer(await api(), id)),
@@ -175,19 +182,23 @@ function rateLimitError(error: unknown): unknown {
   return limited ? new SandboxRateLimitError({ cause: error }) : error;
 }
 
+function requireRunning(state: string | undefined) {
+  if (state === "paused")
+    throw new SandboxPausedError("Novita computer is paused; start it before using it");
+  if (state !== "running") throw new Error("Novita computer is not running");
+}
+
 /** A GET and local handle construction must never resume a paused guest. */
 export async function runningNovitaDesktop(api: NovitaApi, id: string): Promise<NovitaDesktop> {
   const info = await api.getFullInfo(id);
-  if (info.state !== "running")
-    throw new Error("Novita computer is paused; start it before using it");
+  requireRunning(info.state);
   if (info.sandboxId !== id || typeof info.envdVersion !== "string")
     throw new Error("Invalid Novita computer identity");
   try {
     await api.setTimeout(id, sandboxIdleMs());
   } catch (error) {
     const current = await api.getFullInfo(id);
-    if (current.state !== "running")
-      throw new Error("Novita computer is paused; start it before using it");
+    requireRunning(current.state);
     if (isSandboxGoneError(error))
       throw new Error("Novita computer is present but its idle timeout could not be extended");
     throw error;

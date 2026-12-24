@@ -3,6 +3,8 @@ import { Id, IsoDate } from "../ids.js";
 import { PageIconColorSchema } from "./pages.js";
 import { COLLECTION_NAME_MAX_LENGTH } from "./sidebar-pins.js";
 
+export const CALENDAR_COLLECTION_KIND = "calendar";
+
 const CollectionFieldTypeSchema = z.enum([
   "text",
   "number",
@@ -171,7 +173,7 @@ export const ArchiveCollectionRecordInput = z.object({
 });
 export type ArchiveCollectionRecordInput = z.infer<typeof ArchiveCollectionRecordInput>;
 
-/** Default fields for a new CRM list created from web or mobile. */
+/** Default fields for a new list created from web or mobile. */
 export function defaultCollectionFields(
   labels: {
     title: string;

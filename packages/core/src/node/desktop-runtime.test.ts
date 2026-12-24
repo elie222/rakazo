@@ -351,6 +351,14 @@ describe("shared Linux desktop lifecycle", () => {
     expect(ensureScreenCommand(0, "bot", "view")).not.toMatch(/-wait 5|-defer 5/);
   });
 
+  it("sends keypad keys as digits while a person has control", () => {
+    const control = interactiveScreenCommand(true, "control");
+    expect(control).toMatch(/x11vnc -display [^\n]* -skip_lockkeys /);
+    // A lock an older server left on would turn KP_End into a digit.
+    expect(control).toContain("xdotool key --clearmodifiers Num_Lock");
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("-skip_lockkeys");
+  });
+
   it("leaves key autorepeat to the process a person types into", () => {
     const view = ensureScreenCommand(0, "bot", "view");
     expect(view).toMatch(/nohup x11vnc [^\n]* -viewonly -repeat /);
@@ -600,7 +608,9 @@ describe("shared Linux desktop lifecycle", () => {
     const lines = command.split("\n");
     const unsetAt = lines.findIndex((line) => line.includes("unset LD_PRELOAD"));
     const wrapperExecAt = lines.findIndex((line) => line.includes("rakazo-browser) exec "));
-    const directExecAt = lines.findIndex((line) => line.includes("*) exec "));
+    const directExecAt = lines.findIndex(
+      (line) => line.includes("exec ") && line.includes("--test-type"),
+    );
     expect(unsetAt).toBeGreaterThan(-1);
     expect(wrapperExecAt).toBeGreaterThan(unsetAt);
     expect(directExecAt).toBeGreaterThan(unsetAt);
@@ -635,7 +645,9 @@ describe("shared Linux desktop lifecycle", () => {
       writeRecorder(path.join(wrapperBin, "rakazo-browser"), wrapperArgs);
       writeRecorder(path.join(rawBin, "google-chrome"), rawArgs);
 
-      const script = ensureScreenCommand(0, "bot", "token", env)
+      const local = { ...env, browserProfilesDir: path.join(root, "profiles") };
+      const script = ensureScreenCommand(0, "bot", "token", local)
+        .replaceAll("/var/tmp/rakazo-browser-$UID", "optional-browser")
         .replaceAll("/tmp/rakazo", runtime)
         .replaceAll("/usr/share/novnc", root);
       const launcherWritten = script.indexOf("\nchmod 700 ");
@@ -648,7 +660,7 @@ describe("shared Linux desktop lifecycle", () => {
       expect(setup.status, setup.stderr).toBe(0);
 
       const launcher = path.join(runtime, `browser-launch-${env.displayStart}`);
-      const profile = browserProfilePathForScreen("bot", env);
+      const profile = browserProfilePathForScreen("bot", local);
       const { debugPort } = screenPorts(0, env);
 
       const viaWrapper = spawnSync(launcher, ["https://example.test"], {
@@ -676,6 +688,42 @@ describe("shared Linux desktop lifecycle", () => {
       expect(rawLines).toContain(`--remote-debugging-port=${debugPort}`);
       expect(rawLines).toContain(`--user-data-dir=${profile}`);
       expect(rawLines.at(-1)).toBe("https://example.test");
+
+      // Older images delegate to Chromium by name, without checking the selection.
+      writeFileSync(path.join(wrapperBin, "rakazo-browser"), '#!/bin/sh\nexec chromium "$@"\n');
+      const active = path.join(root, "optional-browser/active");
+      mkdirSync(active, { recursive: true });
+      writeRecorder(path.join(active, "chromium"), rawArgs);
+      const legacy = spawnSync(launcher, ["https://example.test"], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 5000,
+        env: { PATH: `${wrapperBin}:/usr/bin:/bin` },
+      });
+      expect(legacy.status, legacy.stderr).toBe(0);
+      expect(readFileSync(rawArgs, "utf8")).toBe(readFileSync(wrapperArgs, "utf8"));
+
+      const standalone = spawnSync(launcher, ["https://example.test"], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 5000,
+        env: { PATH: root },
+      });
+      expect(standalone.status, standalone.stderr).toBe(0);
+      expect(readFileSync(rawArgs, "utf8")).toContain("--restore-last-session");
+      rmSync(active, { recursive: true });
+      // A process exiting before its debugger opens must not consume the saved profile.
+      mkdirSync(profile, { recursive: true });
+      writeFileSync(path.join(profile, ".rakazo-return-profile"), "Profile 3\n");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const retry = spawnSync(launcher, [], {
+          cwd: root,
+          timeout: 5000,
+          env: { PATH: `${rawBin}:/usr/bin:/bin` },
+        });
+        expect(retry.status).toBe(0);
+        expect(readFileSync(rawArgs, "utf8")).toContain("--profile-directory=Profile 3");
+      }
     },
   );
 
@@ -1208,6 +1256,9 @@ describe("shared Linux desktop lifecycle", () => {
         const close =
           mode === "replacement"
             ? [
+                // A process can disappear during discovery. A failed scan must still
+                // find the untracked replacement before removing any profile locks.
+                'grep() { if [ "$1" = -aFl ]; then return 2; fi; command grep "$@"; }',
                 "python3() {",
                 '  case "$1" in -I) shift ;; esac',
                 `  rm -f ${shellQuote(ready)}`,
@@ -2068,6 +2119,28 @@ describe("shared Linux desktop lifecycle", () => {
         expect(alive(recordedPid(restartedBus))).toBe(true);
         expect(alive(recordedPid(restartedPortal))).toBe(true);
         expect(alive(recordedPid(restartedGtk))).toBe(true);
+      } finally {
+        cleanup();
+      }
+    },
+    60_000,
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "leaves the screen's locks free once its session bus is running",
+    async () => {
+      const { runtime, screenEnv, run, relocate, alive, extraDisplay, cleanup } =
+        await portalScreenFixture();
+      try {
+        const locks = ["lifecycle-lock", "registry-lock"].map((name) => path.join(runtime, name));
+        const locked = `exec 8>"${locks[0]}" 9>"${locks[1]}"; flock -n 8; flock -n 9`;
+        const extra = relocate(ensureScreenCommand(1, "extra", "viewtok", screenEnv));
+        const started = run(`${locked}\n${extra}`, true);
+        expect(started.status, started.stderr).toBe(0);
+        const bus = readFileSync(path.join(runtime, `dbus-pid-${extraDisplay}`), "utf8");
+        expect(alive(recordedPid(bus))).toBe(true);
+        for (const lock of locks)
+          expect(spawnSync("flock", ["-n", lock, "true"]).status, lock).toBe(0);
       } finally {
         cleanup();
       }

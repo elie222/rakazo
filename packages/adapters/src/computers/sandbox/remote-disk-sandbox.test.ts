@@ -19,6 +19,7 @@ import type {
 import { RemoteDiskAgentHomeStore } from "../../storage/home-remote-disk.js";
 import { checkpointComputerWorkspace, restoreComputerWorkspace } from "../computer-workspace.js";
 import { RemoteDiskSandbox } from "./remote-disk-sandbox.js";
+import { SandboxPausedError } from "./sandbox-errors.js";
 
 function ctx(): AdapterContext {
   return {
@@ -428,6 +429,59 @@ describe("RemoteDiskSandbox", () => {
     await wrappedSleeping.stop(ref, ctx());
     expect(sleeping.executed).toHaveLength(0);
     expect(sleeping.stop).toHaveBeenCalledTimes(1);
+    expect(records.rows.get("home-1")?.mountTokenId).toBe("tok-replacement");
+    expect(disk.revoked).not.toContainEqual({ diskId: "dsk-1", tokenId: "tok-replacement" });
+    const awake = makeInnerSandbox({ kind: "boat", mounted: true });
+    await new RemoteDiskSandbox(awake.inner, home).stop(ref, ctx());
+    expect(awake.getMounted()).toBe(false);
+    expect(disk.revoked).toContainEqual({ diskId: "dsk-1", tokenId: "tok-replacement" });
+  });
+
+  it.each(["CHECK_MOUNTED", "UNMOUNT_DISK"])(
+    "keeps the mount if a guest pauses during %s",
+    async (command) => {
+      const { disk, records, home } = await setupStore();
+      const guest = makeInnerSandbox({ kind: "boat", sleeping: false });
+      const sandbox = new RemoteDiskSandbox(guest.inner, home);
+      const ref: ComputerRef = {
+        id: "c1",
+        botId: "home-1",
+        kind: "boat",
+        providerRef: "sbx-1",
+        fresh: true,
+      };
+      await sandbox.prepare(ref, ctx());
+      const tokenId = records.rows.get("home-1")!.mountTokenId;
+      const execute = guest.inner.execute.bind(guest.inner);
+      guest.inner.execute = async function* (computer, request, context) {
+        if (request.argv[5] === command) throw new SandboxPausedError("paused");
+        yield* execute(computer, request, context);
+      };
+      await expect(sandbox.stop(ref, ctx())).resolves.toBe("paused");
+      expect(guest.stop).toHaveBeenCalledOnce();
+      expect(records.rows.get("home-1")?.mountTokenId).toBe(tokenId);
+      expect(disk.revoked).not.toContainEqual({ diskId: "dsk-1", tokenId });
+    },
+  );
+
+  it("revokes the retained mount when a repeated stop finds the guest deleted", async () => {
+    const { disk, records, home } = await setupStore();
+    const guest = makeInnerSandbox({ kind: "boat", sleeping: true });
+    const sandbox = new RemoteDiskSandbox(guest.inner, home);
+    const ref: ComputerRef = {
+      id: "c1",
+      botId: "home-1",
+      kind: "boat",
+      providerRef: "sbx-1",
+      fresh: true,
+    };
+    await sandbox.prepare(ref, ctx());
+    const tokenId = records.rows.get("home-1")!.mountTokenId;
+    const gone = Object.assign(new Error("deleted"), { name: "SandboxNotFoundError" });
+    vi.mocked(guest.inner.isStopped!).mockRejectedValueOnce(gone);
+    await expect(sandbox.stop(ref, ctx())).rejects.toBe(gone);
+    expect(disk.revoked).toContainEqual({ diskId: "dsk-1", tokenId });
+    expect(records.rows.get("home-1")?.mountTokenId).toBeNull();
   });
 
   it("propagates unmount failures on destroy and probe timeouts on hasMountedHome", async () => {

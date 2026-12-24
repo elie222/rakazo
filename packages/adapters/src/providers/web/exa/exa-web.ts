@@ -3,7 +3,12 @@ import type { JsonWebSearch } from "../../../web/json-web-search.js";
 import { searchResultSource } from "../../../web/json-web-search.js";
 
 const responseSchema = z.object({
-  results: z.array(searchResultSource.extend({ highlights: z.array(z.string()).nullish() })),
+  results: z.array(
+    searchResultSource.extend({
+      highlights: z.array(z.string()).nullish(),
+      publishedDate: z.unknown().optional(),
+    }),
+  ),
 });
 
 export const exaSearch: JsonWebSearch = async (query, maxResults, request) => {
@@ -22,5 +27,9 @@ export const exaSearch: JsonWebSearch = async (query, maxResults, request) => {
     }),
   );
   if (!result.success) throw new Error("Invalid Exa search response");
-  return result.data.results.map((hit) => ({ ...hit, snippet: hit.highlights?.join("\n\n") }));
+  return result.data.results.map((hit) => ({
+    ...hit,
+    snippet: hit.highlights?.join("\n\n"),
+    published: hit.publishedDate,
+  }));
 };

@@ -1,6 +1,7 @@
 import {
   COMPUTER_ALLOWANCE_USED_ERROR,
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
@@ -31,6 +32,7 @@ import {
   modelImageLimitError,
   normalizeRunError,
   parseModelFallbackFailure,
+  runErrorOffersRetry,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "./run-error.js";
@@ -279,8 +281,10 @@ describe("normalizeRunError", () => {
         "Your Anthropic is overloaded right now. Try again in a moment.",
       ],
       ['503: {"message":"Service Unavailable"}', overloaded],
+      ["Model instance is draining, retry against the next instance", overloaded],
       ["502 Bad Gateway", overloaded],
       ["503 provider unavailable", overloaded],
+      ["HTTP 503 unavailable", overloaded],
       [
         '502: {"message":"Gateway error","metadata":{"provider":"OpenAI"}}',
         "Your OpenAI is overloaded right now. Try again in a moment.",
@@ -304,10 +308,11 @@ describe("normalizeRunError", () => {
       ["socket hang up", tookTooLong],
       ["fetch failed", tookTooLong],
       ["Model stream ended without a terminal event", tookTooLong],
-    ])("summarizes %s and offers a different model for context errors", (details, summary) => {
+    ])("summarizes %s and offers recovery for overload and context errors", (details, summary) => {
       expect(classify(details)).toEqual({
         summary,
         details,
+        ...(summary.includes("overloaded") ? { recovery: "model", retryMayHelp: true } : {}),
         ...(summary === tooLong ? { kind: "context", recovery: "model" } : {}),
       });
     });
@@ -457,6 +462,7 @@ describe("normalizeRunError", () => {
       '403 {"type":"error","error":{"type":"api_error","message":"Upstream request failed: Model access is disabled"}}',
       '403 {"error":{"message":"The gateway requires a valid credit card on file to service requests."}}',
       "AccessDeniedException: example.model-v1 is not available for this account.",
+      `400: {"type":"server_error","message":"Model example-free isn't included in Example Pro."}`,
       google({
         code: 403,
         message: "Permission denied: this project cannot use the requested model.",
@@ -571,6 +577,16 @@ describe("normalizeRunError", () => {
         kind: "output",
         recovery: "model",
       });
+    });
+
+    it("says the provider blocked a request that would be blocked again", () => {
+      const blocked = normalizeRunError("Codex error: Request blocked.");
+      expect(blocked).toMatchObject({
+        summary: "The model provider blocked this request. Rephrase it or choose another model.",
+        kind: "output",
+        recovery: "model",
+      });
+      expect(blocked.retryMayHelp).toBeUndefined();
     });
 
     it("says a retry may help only when the answer was garbled or empty", () => {
@@ -842,6 +858,7 @@ it.each([
 it.each([
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_UNRESPONSIVE_ERROR,
   COMPUTER_START_FAILED_ERROR,
   COMPUTER_DAMAGED_ERROR,
@@ -1118,16 +1135,24 @@ describe("the one action that fixes a failed run", () => {
     });
   });
 
+  it("offers both retry and model selection for a busy provider", () => {
+    const error = normalizeRunError(
+      google({
+        code: 503,
+        message: "This model is currently experiencing high demand. Please try again later.",
+        status: "UNAVAILABLE",
+      }),
+    );
+    expect(error.recovery).toBe("model");
+    expect(runErrorOffersRetry(error)).toBe(true);
+  });
+
   it.each([
     "Request timed out.",
     "Model stream idle timeout",
     "Upstream idle timeout exceeded",
     "Stream ended without finish_reason",
-    google({
-      code: 503,
-      message: "This model is currently experiencing high demand. Please try again later.",
-      status: "UNAVAILABLE",
-    }),
+
     '429: {"message":"Provider returned error","code":429,"metadata":{"raw":"example/model:free is temporarily rate-limited upstream. Please retry shortly."}}',
     '429 {"status":429,"title":"Too Many Requests"}',
   ])("leaves a transient failure to its retry advice: %s", (details) => {
@@ -1147,11 +1172,11 @@ describe("the one action that fixes a failed run", () => {
     },
   );
 
-  it("says a model sign-in expired and opens the connections", () => {
+  it("says a model sign-in expired and asks to sign in again", () => {
     expect(normalizeRunError(MODEL_SIGN_IN_EXPIRED_ERROR)).toEqual({
-      summary: MODEL_SIGN_IN_EXPIRED_ERROR,
+      summary: "Your model provider signed you out. Sign in again to keep using it.",
       details: MODEL_SIGN_IN_EXPIRED_ERROR,
-      recovery: "connection",
+      recovery: "signIn",
     });
   });
 });

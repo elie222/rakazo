@@ -5,26 +5,17 @@ export const FOCUS_PROMPT_DELAY_MS = 10_000;
 
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingBotId: string | null = null;
-/** Bot ids whose delayed prompt must not run after the user left the thread. */
-const cancelledBotIds = new Set<string>();
-
 /** Bot id currently allowed to schedule; cleared when another thread is focused. */
 let eligibleBotId: string | null = null;
 
 /** Allow a freshly created bot to schedule a focus prompt after navigation. */
 export function allowFocusPrompt(botId: string): void {
-  cancelledBotIds.delete(botId);
   eligibleBotId = botId;
 }
 
 /** Cancel a scheduled focus prompt. Pass botId to cancel only that bot. */
 export function cancelFocusPrompt(botId?: string): void {
-  if (botId) {
-    cancelledBotIds.add(botId);
-    if (eligibleBotId === botId) eligibleBotId = null;
-  } else {
-    eligibleBotId = null;
-  }
+  if (!botId || eligibleBotId === botId) eligibleBotId = null;
   if (botId && pendingBotId && pendingBotId !== botId) return;
   if (pendingTimer) clearTimeout(pendingTimer);
   pendingTimer = null;
@@ -52,7 +43,7 @@ export function focusPromptThreadActive(botId: string): void {
  * `onboarding/start` cannot schedule after departure.
  */
 export function scheduleFocusPrompt(botId: string, immediate: boolean, send: SaveSend): void {
-  if (cancelledBotIds.has(botId) || (eligibleBotId !== null && eligibleBotId !== botId)) return;
+  if (eligibleBotId !== botId) return;
   if (pendingTimer) clearTimeout(pendingTimer);
   pendingTimer = null;
   pendingBotId = null;
@@ -64,7 +55,7 @@ export function scheduleFocusPrompt(botId: string, immediate: boolean, send: Sav
   pendingTimer = setTimeout(() => {
     pendingTimer = null;
     pendingBotId = null;
-    if (cancelledBotIds.has(botId)) return;
+    if (eligibleBotId !== botId) return;
     void send("onboarding/promptFocus", { botId }).catch(() => undefined);
   }, FOCUS_PROMPT_DELAY_MS);
 }

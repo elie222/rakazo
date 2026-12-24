@@ -3025,6 +3025,7 @@ describe("createMessagingInboundHandler channel routing", () => {
           idempotencyKey: "intro:ch-1",
           kind: "intro",
           threadId: "sendblue:grp-1",
+          body: expect.stringContaining("send any message"),
         }),
       ]),
     );
@@ -3094,6 +3095,31 @@ describe("createMessagingInboundHandler channel routing", () => {
       expect.arrayContaining([{ identityId: "mi-1" }, { identityId: "mi-3" }]),
     );
   });
+
+  it("ignores an edit that adds a mention, since the group already took the message", async () => {
+    const deps = createDeps();
+    const handle = createMessagingInboundHandler(deps);
+
+    await handle({ ...groupEvent, editId: "edit-1" });
+
+    expect(deps.prisma.messagingChannel.upsert).not.toHaveBeenCalled();
+    expect(deps.prisma.routine.findMany).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { openSignup: false, installationSpaceId: undefined },
+    { openSignup: true, installationSpaceId: "space-1" },
+  ])(
+    "points group members to linking when direct signup is unavailable ($openSignup, $installationSpaceId)",
+    async ({ openSignup, installationSpaceId }) => {
+      const deps = createDeps();
+      deps.openSignup = openSignup;
+      await createMessagingInboundHandler(deps)({ ...groupEvent, installationSpaceId });
+      const intro = deps.outboundRows.find((row) => row.idempotencyKey === "intro:ch-1");
+      expect(intro?.body).toContain("Settings");
+    },
+  );
 
   it("does not post a second intro once one was posted", async () => {
     const deps = createDeps();

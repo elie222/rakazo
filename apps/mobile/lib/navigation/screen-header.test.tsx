@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ScreenHeaderAction } from "./screen-header";
-import { useScreenHeader } from "./screen-header";
+import { useHeaderSearch, useScreenHeader } from "./screen-header";
 
 type Item = {
   type: string;
@@ -212,6 +212,27 @@ it("dispatches an existing native menu item to the latest selection handler", ()
   expect(latest).toHaveBeenCalledExactlyOnceWith("source");
 });
 
+it("passes destructive flag to native menu items", () => {
+  state.ios26 = true;
+  render({
+    action: {
+      kind: "menu",
+      label: "List options",
+      symbol: "ellipsis.circle",
+      items: [
+        { id: "pin", label: "Pin to sidebar" },
+        { id: "delete", label: "Delete list", destructive: true },
+      ],
+      onSelect: vi.fn(),
+      Fallback: () => null,
+    },
+  });
+  expect(item()?.menu?.items).toEqual([
+    expect.objectContaining({ label: "Pin to sidebar" }),
+    expect.objectContaining({ label: "Delete list", destructive: true }),
+  ]);
+});
+
 it.each([
   ["disabled", { disabled: true }],
   ["busy", { busy: true }],
@@ -327,4 +348,22 @@ it("renders multiple trailing actions with native menu selection states and icon
   items[1]?.onPress();
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("open");
   expect(onAdd).toHaveBeenCalledTimes(1);
+});
+
+it("ignores events from a search bar after it is hidden or replaced", () => {
+  const change = vi.fn();
+  function Search({ shown }: { shown: boolean }) {
+    useHeaderSearch({ shown, placeholder: "Search", onChange: change });
+    return null;
+  }
+  act(() => root.render(<Search shown />));
+  const first = state.setOptions.mock.lastCall![0].headerSearchBarOptions;
+  act(() => root.render(<Search shown={false} />));
+  first.onChangeText({ nativeEvent: { text: "late" } });
+  expect(change).toHaveBeenLastCalledWith("");
+  act(() => root.render(<Search shown />));
+  const next = state.setOptions.mock.lastCall![0].headerSearchBarOptions;
+  next.onChangeText({ nativeEvent: { text: "new" } });
+  first.onClose();
+  expect(change).toHaveBeenLastCalledWith("new");
 });

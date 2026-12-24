@@ -306,7 +306,12 @@ function inflateCapped(body: Uint8Array, cap: number): Uint8Array {
     if (total > cap) throw unreadable();
     parts.push(chunk);
   });
-  feed(body, (chunk, final) => inflate.push(chunk, final));
+  try {
+    feed(body, (chunk, final) => inflate.push(chunk, final));
+  } catch (error) {
+    if (error instanceof AgentImportArchiveError) throw error;
+    throw unreadable();
+  }
   return concat(parts, total);
 }
 

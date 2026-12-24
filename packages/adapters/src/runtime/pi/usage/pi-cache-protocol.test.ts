@@ -3,7 +3,16 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { describe, expect, it, vi } from "vitest";
-import { requestedPiCacheWriteRetention, resolvePiCacheRetention } from "./pi-cache-retention.js";
+import { shouldUseLongRoutineCache } from "../../../runs/turn/run-model-turn.js";
+import {
+  effectivePiCacheRetention,
+  markBeforePrompt,
+  markStaticSystemPrefix,
+  observedCacheWindowMs,
+  requestedPiCacheWriteRetention,
+  resolvePiCacheRetention,
+  turnRetentionMs,
+} from "./pi-cache-retention.js";
 import { observedPiStream } from "./pi-usage.js";
 
 const model: Model<Api> = {
@@ -233,6 +242,40 @@ describe("installed Pi cache protocol controls", () => {
       ),
     ).toThrow("Unsupported");
   });
+  it("predicts only known cache windows, giving connection settings priority", () => {
+    const anthropic = { ...model, api: "anthropic-messages" as const };
+    const explicit = { ...model, compat: { supportsExplicitPromptCacheMode: true } };
+    expect(turnRetentionMs(anthropic)).toBe(300_000);
+    expect(turnRetentionMs(anthropic, { scope: "connection", retentionMode: "long" })).toBe(
+      3_600_000,
+    );
+    expect(turnRetentionMs(explicit)).toBe(1_800_000);
+    expect(turnRetentionMs(model)).toBeUndefined();
+    expect(turnRetentionMs(explicit, { scope: "connection", retentionMs: 9000 })).toBe(9000);
+    expect(
+      turnRetentionMs(explicit, { scope: "connection", retentionMode: "none", retentionMs: 9000 }),
+    ).toBe(0);
+  });
+
+  it.each([
+    ["deepseek", "deepseek-flash", 60],
+    ["openai", "gpt-6-luna", 10],
+    ["openrouter", "openai/gpt-6-luna", 10],
+    ["openrouter", "deepseek/deepseek-v4.1-flash", 30],
+    ["openrouter", "anthropic/claude-haiku-5.5", 5],
+    ["openrouter", "other/deepseek-copy", 5],
+    ["openai-compatible", "relace/deepseek-v4-1-flash", 30],
+    ["openai-compatible", "deepseek-v4-1-flash", 30],
+    ["openai-compatible", "gpt-6-luna", 10],
+    ["openai-compatible", "unknown", 5],
+  ] as const)("estimates observed reuse on %s for %s", (provider, id, minutes) => {
+    const route = { ...model, provider, id, baseUrl: "https://api.concentrate.ai/v1" };
+    expect(observedCacheWindowMs(route)).toBe(minutes * 60_000);
+    expect(turnRetentionMs(route)).toBeUndefined();
+    if (provider === "openai-compatible")
+      expect(observedCacheWindowMs({ ...route, baseUrl: model.baseUrl })).toBe(300_000);
+  });
+
   it("omits Anthropic cache markers for none and requests one hour for long", async () => {
     const anthropic = { ...model, api: "anthropic-messages" as const };
     expect(JSON.stringify(await outgoing(anthropicMessagesApi(), anthropic, "none"))).not.toContain(
@@ -281,4 +324,122 @@ describe("installed Pi cache protocol controls", () => {
     expect(long).toMatchObject({ prompt_cache_retention: "24h" });
     expect(long).not.toHaveProperty("prompt_cache_options");
   });
+});
+
+it("uses only a spare explicit marker with the configured TTL before a trailing effort setting", () => {
+  const text = { type: "text", text: "Example" };
+  const marked = { ...text, cache_control: { type: "ephemeral", ttl: "1h" } };
+  const assistant = { role: "assistant", content: [text] };
+  const user = { role: "user", content: [marked] };
+  const effort = { role: "system", content: [], output_config: { effort: "medium" } };
+  const body = { tools: [marked], system: [marked], messages: [assistant, user, effort] };
+  expect(markBeforePrompt(body)).toEqual({
+    ...body,
+    messages: [{ ...assistant, content: [marked] }, user, effort],
+  });
+  expect(assistant.content[0]).not.toHaveProperty("cache_control");
+  for (const unchanged of [
+    { ...body, system: [marked, marked] },
+    { ...body, cache_control: marked.cache_control },
+    { messages: [assistant, { role: "user", content: [text] }] },
+    { messages: [assistant, { role: "user", content: [{ ...marked, type: "tool_result" }] }] },
+    { messages: [{ role: "assistant", content: [{ type: "thinking" }] }, user] },
+  ])
+    expect(markBeforePrompt(unchanged)).toBe(unchanged);
+});
+
+it("splits the shared static system prefix with a cache breakpoint while respecting the 4-marker limit", () => {
+  const shared = "Shared platform rules";
+  const scoped = "\n\nBot: Ada";
+  const marker = { type: "ephemeral" };
+  const fullSystem = { type: "text", text: `${shared}${scoped}`, cache_control: marker };
+  const markedTool = { name: "shell", cache_control: marker };
+  const markedUser = {
+    role: "user",
+    content: [{ type: "text", text: "Hi", cache_control: marker }],
+  };
+  const markedAssistant = {
+    role: "assistant",
+    content: [{ type: "text", text: "Hello", cache_control: marker }],
+  };
+
+  // Turn 1 (3 markers used): both shared prefix and per-bot tail keep markers (total 4).
+  const firstTurn = { tools: [markedTool], system: [fullSystem], messages: [markedUser] };
+  expect(markStaticSystemPrefix(firstTurn, shared.length)).toEqual({
+    ...firstTurn,
+    system: [
+      { type: "text", text: shared, cache_control: marker },
+      { type: "text", text: scoped, cache_control: marker },
+    ],
+  });
+
+  // Turn 2+ (4 markers used after markBeforePrompt): shared prefix gets the marker, tail omits it (total 4).
+  const laterTurn = {
+    tools: [markedTool],
+    system: [fullSystem],
+    messages: [markedAssistant, markedUser],
+  };
+  expect(markStaticSystemPrefix(laterTurn, shared.length)).toEqual({
+    ...laterTurn,
+    system: [
+      { type: "text", text: shared, cache_control: marker },
+      { type: "text", text: scoped },
+    ],
+  });
+
+  // OpenAI Chat Completions with Anthropic cache_control markers (e.g. OpenRouter/Concentrate).
+  const chatBody = {
+    tools: [markedTool],
+    messages: [{ role: "system", content: [fullSystem] }, markedUser],
+  };
+  expect(markStaticSystemPrefix(chatBody, shared.length)).toEqual({
+    ...chatBody,
+    messages: [
+      {
+        role: "system",
+        content: [
+          { type: "text", text: shared, cache_control: marker },
+          { type: "text", text: scoped, cache_control: marker },
+        ],
+      },
+      markedUser,
+    ],
+  });
+
+  // No-op when staticLength is absent/invalid or top-level automatic caching is active.
+  expect(markStaticSystemPrefix(firstTurn, undefined)).toBe(firstTurn);
+  expect(markStaticSystemPrefix(firstTurn, 0)).toBe(firstTurn);
+  expect(markStaticSystemPrefix(firstTurn, `${shared}${scoped}`.length)).toBe(firstTurn);
+  const auto = { ...firstTurn, cache_control: marker };
+  expect(markStaticSystemPrefix(auto, shared.length)).toBe(auto);
+});
+
+it("auto-selects 1h Anthropic retention only for 6-55m routines without overriding connection settings", () => {
+  const now = new Date("2026-12-24T12:00:00Z");
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+  expect(shouldUseLongRoutineCache("routine", at(5), now)).toBe(false);
+  expect(shouldUseLongRoutineCache("routine", at(15), now)).toBe(true);
+  expect(shouldUseLongRoutineCache("routine", at(55), now)).toBe(true);
+  expect(shouldUseLongRoutineCache("routine", at(60), now)).toBe(false);
+  expect(shouldUseLongRoutineCache("user", at(15), now)).toBe(false);
+  expect(shouldUseLongRoutineCache("routine", null, now)).toBe(false);
+
+  const anthropic = { ...model, api: "anthropic-messages" as const };
+  const anthropicChat = {
+    ...model,
+    api: "openai-completions" as const,
+    compat: { cacheControlFormat: "anthropic" as const },
+  };
+  expect(effectivePiCacheRetention(anthropic, undefined, true)).toBe("long");
+  expect(effectivePiCacheRetention(anthropicChat, undefined, true)).toBe("long");
+  expect(effectivePiCacheRetention(anthropic, "short", true)).toBe("short");
+  expect(effectivePiCacheRetention(anthropic, "none", true)).toBe("none");
+  expect(
+    effectivePiCacheRetention(
+      { ...anthropic, compat: { supportsLongCacheRetention: false } },
+      undefined,
+      true,
+    ),
+  ).toBeUndefined();
+  expect(effectivePiCacheRetention(model, undefined, true)).toBeUndefined();
 });

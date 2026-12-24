@@ -39,6 +39,11 @@ browsers otherwise start only when needed. `0`, the default, leaves each to the 
 The supervisor reaches Docker at `/var/run/docker.sock` (or `//./pipe/docker_engine` on Windows). Set
 `DOCKER_SOCKET` for rootless Docker, Colima or another path; `DOCKER_HOST` wins when both are set.
 
+To stream screens, the supervisor joins the web container to each computer's network. If the web
+container starts while still on one, the supervisor takes it off and restarts it once. Otherwise
+Docker can publish the web port on that network, and the port stops answering when the network
+is removed.
+
 ## Restricted computer egress
 
 On a cloud VM, explicitly choose `SANDBOX_COMPUTER_EGRESS=restricted` after installing
@@ -78,12 +83,13 @@ or set `SANDBOX_COMPUTER_EGRESS=open` and recreate the supervisor.
 
 When `SANDBOX_COMPUTER_EGRESS` is unset, the Compose files use `auto`: the supervisor runs the
 same check and uses restricted egress if the ruleset is in place, otherwise open egress with a
-warning in its log. It keeps the first completed answer; a check that could not finish (a Docker
-error or timeout) fails that computer's start and runs again on the next one. With the ruleset
-in place, so does a configured `SANDBOX_COMPUTER_DNS` that no server answers (see below). An
-install from before the ruleset existed therefore keeps working when it upgrades. After
-installing the ruleset, recreate the supervisor, or set `restricted` to refuse computers
-whenever the rules are missing. A host-run supervisor (`pnpm dev`) and the desktop app's
+warning in its log. Once the ruleset is found it stays restricted. While it is missing, a
+computer start at least a minute after the last check runs it again, so rules installed later, or
+restored by the host after a reboot, take effect without recreating the supervisor. A first check
+that could not finish (a Docker error or timeout) fails that computer's start and runs again on
+the next one. With the ruleset in place, so does a configured `SANDBOX_COMPUTER_DNS` that no
+server answers (see below). An install from before the ruleset existed therefore keeps working
+when it upgrades. Set `restricted` to refuse computers whenever the rules are missing. A host-run supervisor (`pnpm dev`) and the desktop app's
 **This computer** stack default to open: Docker Desktop keeps its bridges in a VM the host
 rules cannot reach.
 
@@ -95,8 +101,9 @@ docker compose -f docker-compose.images.yml exec supervisor pnpm --filter @rakaz
 
 Use the same Compose files and project options you used to start the stack. The report shows
 whether the firewall check is pending, verified, or failed, and explains when `auto` fell back to
-open egress. It reports the supervisor's last check for new computer starts. Recreate the
-supervisor after changing the host rules to run that check again.
+open egress. It reports the supervisor's last check for new computer starts. Under `restricted`,
+or `auto` with the rules missing, a later computer start checks again; recreate the supervisor
+after removing rules it has already verified.
 
 Screen streaming is unaffected: the supervisor and web proxy join each computer's bridge,
 and the ruleset exempts traffic whose in- and out-interface are both `rakazo-c*` before

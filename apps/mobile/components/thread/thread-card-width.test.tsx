@@ -74,6 +74,7 @@ vi.mock("react-native", async () => {
       );
     };
   return {
+    ActivityIndicator: () => createElement("span", { role: "progressbar" }),
     Alert: { alert: vi.fn() },
     I18nManager: { isRTL: false },
     Image: ({ source, onError }: { source: { uri: string }; onError?: () => void }) =>
@@ -196,6 +197,8 @@ vi.mock("../native/native-action-button", () => ({
 // Cards this file doesn't exercise; each has its own tests.
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
+vi.mock("../integrations/plugin-icon", () => ({ PluginIcon: () => null }));
 vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
@@ -242,7 +245,7 @@ vi.mock("../../lib/api/api", async (original) => ({
 
 import { RemoteImagesContext } from "@rakazo/chat-ui/native";
 import { rpc } from "../../lib/api/api";
-import { subscribeComposerOffer } from "../../lib/composer/composer-offer";
+import { ComposerOfferContext, subscribeComposerOffer } from "../../lib/composer/composer-offer";
 import { ThreadReadOnlyContext } from "../../lib/thread/thread-read-only";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { MessageBubble } from "./message-bubble";
@@ -316,17 +319,20 @@ describe("thread cards", () => {
   };
   const text = (value: string): MessageBlock => ({ kind: "text", text: value });
 
+  const offered = vi.fn();
   function renderBlocks(blocks: MessageBlock[], overrides = {}, role: "bot" | "user" = "bot") {
     act(() =>
       root.render(
-        <Bubble
-          botId="bot-1"
-          bots={[]}
-          message={{ id: "message-1", role, blocks }}
-          canAnswer={false}
-          actionProps={{}}
-          {...overrides}
-        />,
+        <ComposerOfferContext value={offered}>
+          <Bubble
+            botId="bot-1"
+            bots={[]}
+            message={{ id: "message-1", role, blocks }}
+            canAnswer={false}
+            actionProps={{}}
+            {...overrides}
+          />
+        </ComposerOfferContext>,
       ),
     );
   }
@@ -609,6 +615,34 @@ describe("thread cards", () => {
     expect(card.querySelector('[aria-label="0 reviews"]')).not.toBeNull();
   });
 
+  it("opens a hotel booking draft in the chat without following the link", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    offered.mockClear();
+    renderBlocks([
+      {
+        kind: "products",
+        items: [
+          {
+            title: "Park Hotel",
+            isHotel: true,
+            href: "https://stay.example.test/park",
+            images: [],
+            variant: "May 12–15, two guests",
+          },
+        ],
+      },
+    ]);
+    const book = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Book",
+    );
+    act(() => book!.click());
+    expect(offered).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("May 12–15, two guests"),
+    );
+    expect(linkConfirm).not.toHaveBeenCalled();
+  });
+
   const soldOut: MessageBlock = {
     kind: "products",
     items: [
@@ -625,8 +659,7 @@ describe("thread cards", () => {
   it("offers a sold-out item's restock watch to the composer, outside its link", () => {
     i18n.load("en", {});
     i18n.activate("en");
-    const offered = vi.fn();
-    const stop = subscribeComposerOffer("bot-1", offered);
+    offered.mockClear();
     renderBlocks([soldOut]);
     const card = container.querySelector('[role="link"]')!;
     expect(card.textContent).toContain("Out of stock");
@@ -636,19 +669,45 @@ describe("thread cards", () => {
     );
     expect(watch?.closest('[role="link"]')).toBeNull();
     act(() => watch!.click());
-    stop();
     expect(offered).toHaveBeenCalledExactlyOnceWith(
       'Notify me when "Kettle" (Matte black) is back in stock: https://shop.example.test/kettle',
     );
     expect(linkConfirm).not.toHaveBeenCalled();
   });
 
+  it("keeps a side chat offer out of the same bot's main draft", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const main = vi.fn();
+    const side = vi.fn();
+    const stop = subscribeComposerOffer("bot-1", main);
+    try {
+      act(() =>
+        root.render(
+          <ComposerOfferContext value={side}>
+            <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
+          </ComposerOfferContext>,
+        ),
+      );
+      const watch = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Notify me",
+      );
+      act(() => watch!.click());
+      expect(main).not.toHaveBeenCalled();
+      expect(side).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Kettle"));
+    } finally {
+      stop();
+    }
+  });
+
   it("offers no restock watch in a chat the reader cannot write in", () => {
     act(() =>
       root.render(
-        <ThreadReadOnlyContext.Provider value={true}>
-          <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
-        </ThreadReadOnlyContext.Provider>,
+        <ComposerOfferContext value={offered}>
+          <ThreadReadOnlyContext.Provider value={true}>
+            <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
+          </ThreadReadOnlyContext.Provider>
+        </ComposerOfferContext>,
       ),
     );
     expect(container.textContent).toContain("Out of stock");
@@ -917,7 +976,7 @@ describe("thread cards", () => {
 
   it.each([false, true])(
     "keeps text passive when surface gestures are enabled: %s",
-    (doubleTapSurface) => {
+    (surfaceGestures) => {
       act(() =>
         root.render(
           <Bubble
@@ -927,12 +986,12 @@ describe("thread cards", () => {
             canAnswer={false}
             onAnswer={async () => undefined}
             actionProps={{}}
-            doubleTapSurface={doubleTapSurface}
+            surfaceGestures={surfaceGestures}
           />,
         ),
       );
       expect(container.textContent).toBe("Hello");
-      expect(container.querySelectorAll("button").length).toBe(doubleTapSurface ? 0 : 1);
+      expect(container.querySelectorAll("button").length).toBe(surfaceGestures ? 0 : 1);
     },
   );
 
@@ -975,6 +1034,16 @@ describe("thread cards", () => {
     expect(card?.textContent).toContain(longQuestion);
     expect(styleOf(card)).toMatchObject({ maxWidth: 576 });
     expect(styleOf(card).width).toBeUndefined();
+  });
+
+  it("only routes opted-in question details to Markdown", () => {
+    const detail = "The **total** is set.";
+    for (const detailMarkdown of [true, undefined] as const) {
+      renderAsk({ detail, detailFormat: "text", detailMarkdown }, true);
+      const lines = [...container.querySelectorAll("p")].map((line) => line.textContent);
+      expect(lines.includes(detail)).toBe(Boolean(detailMarkdown));
+      expect(container.textContent).toContain(detail);
+    }
   });
 
   it.each([

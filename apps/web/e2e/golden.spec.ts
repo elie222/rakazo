@@ -103,9 +103,9 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 
   await openBotPanel(page);
   await page.getByTestId("routine-create-button").click();
-  await page.locator("label:has-text('Name') input").fill("Monday briefing");
+  await page.getByLabel("Name").fill("Monday briefing");
   await page
-    .locator("label:has-text('Instruction') textarea")
+    .getByLabel("Instruction")
     .fill("write a file in your home called notes/result.txt that says routine-ok");
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "On a schedule" }).hover();
@@ -156,11 +156,11 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     .getByText("Gmail", { exact: true })
     .locator("xpath=ancestor::*[.//button][1]");
   await gmailRow.getByRole("button", { name: "Add Gmail", exact: true }).click();
-  await expect(gmailRow.getByRole("button", { name: "Added", exact: true })).toBeVisible();
+  await expect(gmailRow.getByRole("button", { name: "Added: Gmail", exact: true })).toBeVisible();
   await expect(page.getByTestId("connection-tile-gmail")).toBeVisible();
   await captureScreenshot(page, testInfo, "11a-connected-plugins");
 
-  await gmailRow.getByRole("button", { name: "Added", exact: true }).click();
+  await gmailRow.getByRole("button", { name: "Added: Gmail", exact: true }).click();
   const detail = page.getByTestId("connection-detail");
   await expect(detail).toBeVisible();
   await expect(page.getByTestId("connection-accounts")).toBeVisible();
@@ -206,7 +206,9 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
   await expect(page.getByPlaceholder("Search apps")).toBeVisible();
   const gmailTileAgain = page.getByTestId("connection-tile-gmail");
-  await expect(gmailTileAgain.getByRole("button", { name: "Added", exact: true })).toBeVisible();
+  await expect(
+    gmailTileAgain.getByRole("button", { name: "Added: Gmail", exact: true }),
+  ).toBeVisible();
   await gmailTileAgain.click();
   const detailAgain = page.getByTestId("connection-detail");
   await expect(detailAgain.getByLabel("Account label")).toHaveCount(2);
@@ -237,7 +239,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await linearRow.getByRole("button", { name: "Add Linear", exact: true }).click();
   const popup = await connectPopup;
   await popup.close();
-  await expect(linearRow.getByRole("button", { name: "Added", exact: true })).toBeVisible();
+  await expect(linearRow.getByRole("button", { name: "Added: Linear", exact: true })).toBeVisible();
   // This is Linear's first detail open, so a cached successful read cannot bypass the mock.
   const toolsRoute = "**/rpc/connections/tools";
   const toolsResponse = deferred<void>();
@@ -261,7 +263,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   });
   const linearDetail = page.getByTestId("connection-detail");
   try {
-    await linearRow.getByRole("button", { name: "Added", exact: true }).click();
+    await linearRow.getByRole("button", { name: "Added: Linear", exact: true }).click();
     await expect(
       linearDetail.getByRole("status", { name: "Loading tool permissions…" }),
     ).toBeVisible();
@@ -281,15 +283,15 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await page.getByRole("button", { name: "Add custom", exact: true }).click();
   const addItems = page.getByRole("menuitem");
   await expect(addItems).toHaveText([
-    "From GitHub",
     "MCP server",
     "OpenAPI",
     "GraphQL",
-    // The managed catalog already offers the featured apps, so only the editable-URL preset stays.
+    // Only editable-URL presets appear in the Add menu; fixed-URL apps live in the main list.
     "Executor",
+    "T3 Code",
+    "From GitHub",
     "Browse MCP servers",
     "Search by domain",
-    "Manage MCP servers",
   ]);
   await captureScreenshot(page, testInfo, "01-graphql-advanced-order");
   await page.getByRole("menuitem", { name: "Search by domain", exact: true }).click();
@@ -315,10 +317,12 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 
   await feed.getByRole("button", { name: "MCP Add", exact: true }).click();
   const form = page.getByTestId("integrations-source-form");
-  await expect(form.getByLabel("Name", { exact: true })).toHaveValue("GitHub");
-  await expect(form.getByLabel("URL", { exact: true })).toHaveValue("https://mcp.example.test/mcp");
-  await expect(form.getByLabel("Authentication", { exact: true })).toHaveText("Bearer token");
-  await form.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByLabel("Server name", { exact: true })).toHaveValue("GitHub");
+  await expect(page.getByLabel("Server URL", { exact: true })).toHaveValue(
+    "https://mcp.example.test/mcp",
+  );
+  await expect(page.getByLabel("Authentication", { exact: true })).toHaveText("Bearer token");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByTestId("integrations-catalog-feed")).toBeVisible();
   await page
     .getByTestId("integrations-catalog-feed")
@@ -331,11 +335,23 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   };
   const toolSources = page.getByTestId("tool-sources");
 
-  await addSource("MCP server");
-  await form.getByLabel("Name", { exact: true }).fill("Browser MCP");
-  await form.getByLabel("URL", { exact: true }).fill("https://mcp.example.test/mcp");
-  await form.getByRole("button", { name: "Verify and add", exact: true }).click();
-  await expect(toolSources.getByText(/MCP\s*https:\/\/mcp\.example\.test\/mcp/)).toBeVisible();
+  async function addRemoteServer(name: string, endpoint: string, token?: string) {
+    await addSource("MCP server");
+    const dialog = page.getByRole("dialog", { name: "MCP servers", exact: true });
+    await dialog.getByLabel("Server name").fill(name);
+    await dialog.getByLabel("Server URL").fill(endpoint);
+    if (token) {
+      await chooseOption(dialog.getByLabel("Authentication", { exact: true }), "Bearer token");
+      await dialog.getByLabel("Bearer token", { exact: true }).fill(token);
+    }
+    await dialog.getByRole("button", { name: "Add server", exact: true }).click();
+    await expect(dialog.getByTestId("mcp-server").filter({ hasText: name })).toContainText(
+      endpoint,
+    );
+    await dialog.getByRole("button", { name: "Close MCP servers" }).click();
+    await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  }
+  await addRemoteServer("Browser MCP", "https://mcp.example.test/mcp");
 
   await addSource("OpenAPI");
   await form.getByLabel("Name", { exact: true }).fill("Browser API");
@@ -355,13 +371,13 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await form.getByRole("button", { name: "Back", exact: true }).click();
 
   // An Executor access token still connects as an ordinary MCP server.
-  await addSource("MCP server");
-  await form.getByLabel("Name", { exact: true }).fill("Executor");
-  await form.getByLabel("URL", { exact: true }).fill("https://executor.example.test/mcp");
-  await chooseOption(form.getByLabel("Authentication", { exact: true }), "Bearer token");
-  await form.getByLabel("Credential", { exact: true }).fill("fake-executor-browser-credential");
-  await form.getByRole("button", { name: "Verify and add", exact: true }).click();
-  await expect(toolSources.getByText(/MCP\s*https:\/\/executor\.example\.test\/mcp/)).toBeVisible();
+  await addRemoteServer(
+    "Executor",
+    "https://executor.example.test/mcp",
+    "fake-executor-browser-credential",
+  );
+  await page.getByRole("button", { name: /^\d+ connected$/ }).click();
+  await expect(page.getByTestId("registered-mcp-servers")).toContainText("Executor");
   await captureScreenshot(page, testInfo, "11d-provider-emulators");
 
   await addSource("GraphQL");
@@ -406,6 +422,10 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) => {
   const browserErrors: string[] = [];
   const failedRequests: string[] = [];
+  const abortedLookups = new Set<string>();
+  page.on("response", (response) => {
+    if (response.ok()) abortedLookups.delete(new URL(response.url()).pathname);
+  });
   page.on("pageerror", (error) => browserErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") browserErrors.push(message.text());
@@ -414,11 +434,22 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
     // Refetching can replace in-flight account and skill reads.
     const pathname = new URL(request.url()).pathname;
+    // A replacement read of the same endpoint must succeed after navigation cancels a lookup.
+    if (
+      (pathname === "/rpc/messaging/installations/list" ||
+        pathname === "/rpc/models/credentials" ||
+        pathname === "/rpc/routines/list") &&
+      request.failure()?.errorText === "net::ERR_ABORTED"
+    ) {
+      abortedLookups.add(pathname);
+      return;
+    }
     if (
       (pathname === "/rpc/notifications/subscribe" ||
         pathname === "/rpc/notifications/subscribeCalls" ||
         pathname === "/rpc/me" ||
         pathname === "/rpc/agentSkills/list" ||
+        pathname === "/rpc/skills/list" ||
         pathname === "/rpc/voice/status") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
@@ -459,17 +490,19 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     timeout: 30_000,
   });
   await expect(composer).toHaveAttribute("placeholder", "Message Chief");
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(page.getByTestId("call-button")).toBeVisible();
   const holdToTalk = page
     .getByTestId("composer-bar")
     .getByRole("button", { name: "Hold to talk", exact: true });
   await expect(holdToTalk).toBeVisible();
   await composer.fill("Use the newer report and keep the answer short.");
-  await expect(holdToTalk).toHaveCount(0);
+  await expect(holdToTalk).toBeVisible();
   // Stop can arrive over the live stream before the first send returns; Send stays disabled
   // until then, and Tab would skip it.
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await composer.press("Tab");
+  await expect(holdToTalk).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(
@@ -478,13 +511,14 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "14-active-bot-work");
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(page.getByTestId("call-button")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await expect(composer).toHaveAttribute("placeholder", "Message Chief");
   await captureScreenshot(page, testInfo, "14-active-bot-work-mobile");
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(browserErrors).toEqual([]);
   expect(failedRequests).toEqual([]);
+  expect([...abortedLookups], "The shell did not recover cancelled lookups").toEqual([]);
   let releaseStopRequest: () => void = () => undefined;
   let markStopRequestStarted: () => void = () => undefined;
   const stopRequestStarted = new Promise<void>((resolve) => {
@@ -499,14 +533,13 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   });
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await stopRequestStarted;
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  await expect(page.getByTestId("call-button")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeDisabled();
   releaseStopRequest();
-  // Idle Send stays disabled with an empty draft; wait for Stop to leave instead.
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, {
     timeout: 30_000,
   });
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(page.getByTestId("call-button")).toBeVisible();
 
   await page.context().clearCookies();
   await page.goto("/sign-in");

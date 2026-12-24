@@ -3,7 +3,7 @@
  * rest of core. Motion and activity stay in the main entry.
  */
 export { BOT_COLOR_LIST, parseBotAvatarValue } from "@rakazo/contracts";
-export { botLookWithShape, newBotLook } from "../bots/bot-look.js";
+export { botLookWithColor, botLookWithShape, newBotLook } from "../bots/bot-look.js";
 export {
   avatarEyeRects,
   avatarIdentitySeed,
@@ -27,6 +27,7 @@ export {
 } from "./bot-avatar-shapes.js";
 export type { GroupAvatarSlot } from "./group-avatar-layout.js";
 export { groupAvatarLayout } from "./group-avatar-layout.js";
+export { avatarPackSamples, illustratedAvatar, wardrobeChoices } from "./illustrated-avatar.js";
 export {
   LOGO_AVATAR_BODY_Y,
   LOGO_AVATAR_EYES,

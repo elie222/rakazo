@@ -2,6 +2,8 @@ import { useLingui } from "@lingui/react/macro";
 import type { Bot, Connection, ConnectionCatalogItem, Group, Routine } from "@rakazo/contracts";
 import {
   buildComposerMentionOptions,
+  canMentionTeammates,
+  composerMentionGroup,
   connectedAppMarks,
   createRoutineMentionBatcher,
   mentionConnectorsFrom,
@@ -25,20 +27,24 @@ function connectedAppMarksOf(
 
 /** What the composer can @mention, and the connected apps the sidebar footer shows. */
 export function useComposerMentions({
+  spaceId,
+  userId,
   rpc,
   queries,
   bots,
+  activeBot,
   groups,
-  inGroup,
   groupId,
   integrationsOpen,
   initialBotsLoaded,
 }: {
+  spaceId: string | null;
+  userId: string | undefined;
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
   bots: Bot[];
+  activeBot?: Bot;
   groups: Group[];
-  inGroup: boolean;
   groupId: string | undefined;
   integrationsOpen: boolean;
   initialBotsLoaded: boolean;
@@ -108,33 +114,38 @@ export function useComposerMentions({
     const { catalog, connections } = composerConnections.data ?? {};
     return bots.length === 0 ? [] : mentionConnectorsFrom(connections ?? [], catalog ?? []);
   }, [bots.length, composerConnections.data]);
+  const inGroup = Boolean(groupId);
+  const showPeople = inGroup || canMentionTeammates(activeBot);
+  const roster = useQuery({
+    ...queries.spaces.members.list.queryOptions({ input: { spaceId: spaceId ?? "" } }),
+    enabled: showPeople && Boolean(spaceId),
+  }).data?.members;
+  const people = showPeople && spaceId ? roster : undefined;
   const groupMembers = groups.find((group) => group.id === groupId)?.members;
   const composerMentionTargets = useMemo(
     () =>
       buildComposerMentionOptions({
         query: "",
-        includeEveryone: inGroup,
-        currentGroupId: groupId,
-        groupMemberNames: groupMembers?.map((member) => member.name),
-        groupMemberBotIds: groupMembers?.map((member) => member.botId),
-        bots: bots.map((bot) => ({
-          id: bot.id,
-          name: bot.name,
-          color: bot.color,
-          avatarSet: bot.avatarSet,
-        })),
-        groups: groups.map((group) => ({ id: group.id, name: group.name })),
-        routines: mentionRoutines.map((routine) => ({
-          id: routine.id,
-          name: routine.name,
-          crons: routine.crons,
-          botId: routine.botId,
-          botName: routine.botName,
-        })),
+        ...composerMentionGroup(groupId, groupMembers),
+        people,
+        myUserId: userId,
+        bots,
+        groups,
+        routines: mentionRoutines,
         connectors: mentionConnectors,
         cronLabels: cronLabels(i18n.locale),
       }),
-    [bots, groupId, groupMembers, groups, i18n.locale, inGroup, mentionConnectors, mentionRoutines],
+    [
+      bots,
+      people,
+      userId,
+      groupId,
+      groupMembers,
+      groups,
+      i18n.locale,
+      mentionConnectors,
+      mentionRoutines,
+    ],
   );
   return { composerMentionTargets, footerLogos, setFooterLogos };
 }

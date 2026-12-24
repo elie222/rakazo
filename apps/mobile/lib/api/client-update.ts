@@ -6,13 +6,14 @@ import {
   CLIENT_BUILD_HEADER,
   formatClientBuild,
   IOS_APP_STORE_URL,
+  MOBILE_APP_HEADER,
 } from "@rakazo/contracts";
 import { requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { requireOptionalNativeModule } from "expo-modules-core";
 import * as Updates from "expo-updates";
 import type { AppStateStatus } from "react-native";
 import { Alert, AppState, Linking, Platform } from "react-native";
+import { androidInstallSource } from "../platform/install-source";
 import { configureClientBuild } from "./api";
 
 /** Foreground returns closer together than this reuse the last update check. */
@@ -40,9 +41,12 @@ export function mobileClientBuild(): string | null {
   }
 }
 
-export function clientBuildHeaders(): Record<string, string> {
+export function clientBuildHeaders(appVersion?: string): Record<string, string> {
   const build = mobileClientBuild();
-  return build ? { [CLIENT_BUILD_HEADER]: formatClientBuild("mobile", build) } : {};
+  return {
+    ...(build && { [CLIENT_BUILD_HEADER]: formatClientBuild("mobile", build) }),
+    [MOBILE_APP_HEADER]: appVersion ? `${Platform.OS}/${appVersion}` : Platform.OS,
+  };
 }
 
 /** Download a newer update or rollback; expo-updates runs it on the next launch unless reloaded. */
@@ -120,10 +124,7 @@ export async function reloadAppForRecovery(timeoutMs = UPDATE_CHECK_TIMEOUT_MS):
 }
 
 async function androidUpdateUrl(): Promise<string> {
-  const native = requireOptionalNativeModule<{
-    getInstallSource(): Promise<"play" | "apk" | null>;
-  }>("RakazoInstallSource");
-  const source = await bestEffort("read Android install source", native?.getInstallSource());
+  const source = await androidInstallSource();
   if (source === "play") return ANDROID_APP_STORE_URL;
   if (source === "apk") return ANDROID_APK_URL;
 
@@ -177,8 +178,9 @@ export function noteClientUpdateRequired(): void {
 }
 
 /** Name this build on every API request, and prompt for an update when the server refuses it. */
-export function installClientUpdates(): void {
-  configureClientBuild({ headers: clientBuildHeaders, onUpdateRequired: noteClientUpdateRequired });
+export function installClientUpdates(appVersion: string | undefined): void {
+  const headers = clientBuildHeaders(appVersion);
+  configureClientBuild({ headers: () => headers, onUpdateRequired: noteClientUpdateRequired });
 }
 
 /**

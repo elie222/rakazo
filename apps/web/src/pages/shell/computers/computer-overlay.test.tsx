@@ -79,7 +79,7 @@ async function render(
         teachBusy={false}
         hasControl={options.hasControl ?? false}
         composerRunning={false}
-        sending={false}
+        stopping={false}
         booting={false}
         sendError={null}
         embeddedScreenUrl={null}

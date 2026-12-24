@@ -1,5 +1,5 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorRoute, ConnectorTool } from "@rakazo/adapter-kit";
 import type { McpServer } from "@rakazo/db";
 import { MAX_GROUP_LENGTH } from "../tools/lazy-tool-catalog.tool-definition.js";
 
@@ -80,6 +80,14 @@ export function fileArgumentNames(schema: Tool["inputSchema"]): string[] | undef
     return property?.type === "string" && !("enum" in property) && !("const" in property);
   });
   return names.length > 0 ? names : undefined;
+}
+
+/** Whether a call uses the attachment its tool was offered. */
+export function attachesFile(
+  route: ConnectorRoute | undefined,
+  args: Record<string, unknown>,
+): boolean {
+  return Boolean(route?.fileArguments) && Object.hasOwn(args, FILE_ARGUMENTS);
 }
 
 /** Keywords that limit a string, so a path set in its place could fail them. */

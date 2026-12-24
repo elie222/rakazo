@@ -5,14 +5,21 @@ import type { ComponentProps, ReactElement } from "react";
 export function IconTooltip({
   label,
   side,
+  openOnFocus = true,
   children,
 }: {
   label: string;
   side?: ComponentProps<typeof TooltipContent>["side"];
+  /** False for a control a dialog focuses as it opens: its tooltip would take the first Escape. */
+  openOnFocus?: boolean;
   children: ReactElement;
 }) {
   return (
-    <Tooltip>
+    <Tooltip
+      onOpenChange={(open, details) => {
+        if (open && !openOnFocus && details.reason === "trigger-focus") details.cancel();
+      }}
+    >
       <TooltipTrigger render={children} />
       <TooltipContent side={side}>{label}</TooltipContent>
     </Tooltip>

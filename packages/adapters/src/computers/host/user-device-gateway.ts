@@ -89,6 +89,8 @@ interface LiveDevice {
   socket: UserDeviceSocket;
   pending: Map<string, FrameQueue>;
   alive: boolean;
+  /** Settles once this connection's initial DB upsert finishes or is skipped. */
+  recorded?: Promise<void>;
 }
 
 /** Why a device was revoked, as the device is told. */
@@ -103,6 +105,10 @@ function revokeReason(revokedBy: string | null): UserDeviceRevokeReason | undefi
 export class UserDeviceHub {
   readonly address: string;
   private readonly live = new Map<string, LiveDevice>();
+  /** Per-device upsert chain so competing attaches never reorder in the DB. */
+  private readonly connectionUpserts = new Map<string, Promise<void>>();
+  /** In-flight connection deletes tracked so close() waits for cleanup to finish. */
+  private readonly connectionCleanups = new Set<Promise<void>>();
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   private readonly timer: ReturnType<typeof setInterval>;
   private closed = false;
@@ -165,7 +171,7 @@ export class UserDeviceHub {
     // Until ws takes over the socket, a client reset (say during the token lookup) would
     // otherwise crash the process.
     const onError = (error: Error) =>
-      getLogger().warn("user device upgrade socket error", { error });
+      getLogger().warn("user device upgrade socket error", { reason: "socket_error", error });
     socket.on("error", onError);
     const reject = (status: number, text: string, reason?: UserDeviceRevokeReason) => {
       const why = reason ? `${USER_DEVICE_REVOKED_HEADER}: ${reason}\r\n` : "";
@@ -181,13 +187,16 @@ export class UserDeviceHub {
         socket.off("error", onError);
         this.wss.handleUpgrade(request, socket, head, (ws) => {
           void this.attach(device, ws).catch((error) => {
-            getLogger().error("user device attach failed", error);
+            getLogger().error("user device attach failed", error, {
+              "device.id": device.id,
+              platform: device.platform,
+            });
             ws.close(1011, "Unavailable");
           });
         });
       })
       .catch((error) => {
-        getLogger().error("user device upgrade failed", error);
+        getLogger().error("user device upgrade failed", error, { reason: "upgrade_error" });
         reject(500, "Internal Server Error");
       });
   };
@@ -205,7 +214,13 @@ export class UserDeviceHub {
     socket.on("message", (data) => this.receive(entry, data));
     // An oversized or malformed frame must close this device, never crash the process.
     socket.on("error", (error) => {
-      getLogger().warn("user device socket error", { error });
+      getLogger().warn("user device socket error", {
+        "device.id": device.id,
+        "connection.id": connectionId,
+        platform: device.platform,
+        reason: "socket_error",
+        error,
+      });
       socket.terminate();
     });
     socket.on("close", () => {
@@ -213,14 +228,21 @@ export class UserDeviceHub {
       this.drop(entry, DISCONNECTED_MESSAGE);
     });
     const now = new Date();
-    await recordPairedDesktopConnection(this.deps.prisma, {
-      deviceId: device.id,
-      connectionId,
-      address: this.address,
-      now,
+    const recorded = this.enqueueConnectionUpsert(device.id, async () => {
+      if (this.closed || this.live.get(device.id) !== entry) return;
+      await recordPairedDesktopConnection(this.deps.prisma, {
+        deviceId: device.id,
+        connectionId,
+        address: this.address,
+        now,
+      });
     });
+    entry.recorded = recorded;
+    await recorded;
+    if (this.closed || this.live.get(device.id) !== entry) return connectionId;
     // A sign-out that revoked this device while it was connecting found no socket to close.
     const current = await readPairedDesktopConnectionSession(this.deps.prisma, device.id);
+    if (this.closed || this.live.get(device.id) !== entry) return connectionId;
     if (current?.revokedAt) this.disconnect(device.id, revokeReason(current.revokedBy));
     else if (current && (await revokeSignedOut(this.deps.prisma, [current])).length)
       this.disconnect(device.id, "session-ended");
@@ -296,6 +318,7 @@ export class UserDeviceHub {
     for (const entry of entries)
       this.drop(entry, DISCONNECTED_MESSAGE, [1001, "Server restarting"]);
     this.wss.close();
+    await Promise.allSettled([...this.connectionUpserts.values(), ...this.connectionCleanups]);
     if (entries.length)
       await forgetPairedDesktopConnections(
         this.deps.prisma,
@@ -327,9 +350,38 @@ export class UserDeviceHub {
     } catch {
       entry.socket.terminate();
     }
-    void forgetPairedDesktopConnection(this.deps.prisma, entry.connectionId).catch((error) =>
-      getLogger().warn("user device connection cleanup failed", { error }),
+    const forget = async () => {
+      await forgetPairedDesktopConnection(this.deps.prisma, entry.connectionId);
+    };
+    const cleanup: Promise<void> = (entry.recorded ?? Promise.resolve())
+      .then(forget, forget)
+      .catch((error) =>
+        getLogger().warn("user device connection cleanup failed", {
+          "device.id": entry.device.id,
+          "connection.id": entry.connectionId,
+          reason: "cleanup_failed",
+          error,
+        }),
+      )
+      .finally(() => {
+        this.connectionCleanups.delete(cleanup);
+      });
+    this.connectionCleanups.add(cleanup);
+  }
+
+  private enqueueConnectionUpsert(deviceId: string, write: () => Promise<void>): Promise<void> {
+    const previous = this.connectionUpserts.get(deviceId) ?? Promise.resolve();
+    const next = previous.then(write, write);
+    this.connectionUpserts.set(deviceId, next);
+    void next.then(
+      () => {
+        if (this.connectionUpserts.get(deviceId) === next) this.connectionUpserts.delete(deviceId);
+      },
+      () => {
+        if (this.connectionUpserts.get(deviceId) === next) this.connectionUpserts.delete(deviceId);
+      },
     );
+    return next;
   }
 
   private async heartbeat() {
@@ -370,7 +422,11 @@ export class UserDeviceHub {
       );
       for (const id of signedOut) this.disconnect(id, "session-ended");
     } catch (error) {
-      getLogger().warn("user device heartbeat failed", { error });
+      getLogger().warn("user device heartbeat failed", {
+        liveCount: live.length,
+        reason: "heartbeat_failed",
+        error,
+      });
     }
   }
 }
@@ -443,10 +499,15 @@ export class UserDevices implements UserDeviceGateway {
     }));
   }
 
-  async pairedSince(userId: string): Promise<Date | null> {
+  async pairedSince(userId: string, deviceId?: string): Promise<Date | null> {
     const device = await runAsSystem("find a user's paired device", () =>
       this.deps.prisma.userDevice.findFirst({
-        where: { userId, revokedAt: null, kind: PAIRED_DEVICE_KIND.computer },
+        where: {
+          userId,
+          ...(deviceId !== undefined ? { id: deviceId } : {}),
+          revokedAt: null,
+          kind: PAIRED_DEVICE_KIND.computer,
+        },
         orderBy: { createdAt: "asc" },
         select: { createdAt: true },
       }),

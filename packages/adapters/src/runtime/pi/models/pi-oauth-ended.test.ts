@@ -69,6 +69,7 @@ describe("sign-ins that end without connecting", () => {
       },
     ]);
     expect(await logins.pendingSignIn(started.loginId, member)).toBeUndefined();
+    expect(await logins.complete(started.loginId, member)).not.toHaveProperty("measure");
   });
 
   it("reports a sign-in nobody finished in time as timed out", async () => {
@@ -115,8 +116,8 @@ describe("sign-ins that end without connecting", () => {
   });
 
   it("reports what the provider refused as a class, never its words", async () => {
-    const { begin, answer, ended } = deviceCode();
-    await begin();
+    const { logins, begin, answer, ended } = deviceCode();
+    const started = await begin();
 
     answer.reject(
       new Error("Provider authorization failed: access_denied for person@example.test"),
@@ -125,6 +126,10 @@ describe("sign-ins that end without connecting", () => {
 
     expect(ended[0]).toMatchObject({ reason: "provider_refused", errorClass: "denied" });
     expect(JSON.stringify(ended)).not.toContain("person@example.test");
+    expect(await logins.complete(started.loginId, member)).toMatchObject({
+      status: "error",
+      measure,
+    });
   });
 
   it("reports a sign-in the provider accepted and the save refused", async () => {

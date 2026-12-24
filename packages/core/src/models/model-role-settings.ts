@@ -6,8 +6,9 @@ import type {
   ModelRoleView,
   RpcOutput,
   SettingsScope,
+  ThinkingLevel,
 } from "@rakazo/contracts";
-import { modelRoleChoiceKey } from "@rakazo/contracts";
+import { canAddModelRoleChoice, modelRoleChoiceKey } from "@rakazo/contracts";
 
 /** The same model on another connection is another row. */
 export function sameModelRoleChoice(left: ModelRoleChoice, right: ModelRoleChoice): boolean {
@@ -108,6 +109,7 @@ export function createModelRoleSettings(
       }
       if (state.busy || state.stale || !state.settings) return;
       const patch = typeof update === "function" ? update(state.settings) : update;
+      if (!Object.keys(patch).length) return;
       const current = generation;
       publish({ settings: { ...state.settings, ...patch }, error: null });
       const queue = pendingWrites.get(scopeKey) ?? { tail: Promise.resolve(), failures: 0 };
@@ -128,9 +130,72 @@ export function createModelRoleSettings(
       queue.tail = write;
       pendingWrites.set(scopeKey, queue);
       await write;
-      if (queue.tail === write) pendingWrites.delete(scopeKey);
+      if (queue.tail === write) {
+        pendingWrites.delete(scopeKey);
+        if (current === generation && failures === queue.failures && confirmed)
+          publish({ settings: confirmed });
+      }
     },
   };
+}
+
+type MoreModelSectionRole = "computer" | "image" | "video";
+
+/**
+ * Decides whether Computer-use stays inside "More models" (when the main model can already
+ * see images) or promotes up front, and which specialized roles appear in "More models".
+ */
+export function moreModelsSectionState({
+  mainRole,
+  hasImageModels,
+  hasVideoModels,
+}: {
+  mainRole: Pick<ModelRoleView, "primary" | "deploymentPrimary" | "seesImages"> | null | undefined;
+  hasImageModels: boolean;
+  hasVideoModels: boolean;
+}): {
+  mainSeesImages: boolean;
+  roles: MoreModelSectionRole[];
+  hasMoreModels: boolean;
+} {
+  const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
+  // The server answers as runs do. A model it could not check may not see, so computer-use shows up front.
+  const mainSeesImages = !mainChoice || mainRole?.seesImages === true;
+  const roles: MoreModelSectionRole[] = [
+    ...(mainSeesImages ? (["computer"] as const) : []),
+    ...(hasImageModels ? (["image"] as const) : []),
+    ...(hasVideoModels ? (["video"] as const) : []),
+  ];
+  return { mainSeesImages, roles, hasMoreModels: roles.length > 0 };
+}
+
+export function modelRolePrimaryPatch(current: ModelRoleSettings, primary: ModelRoleChoice | null) {
+  return {
+    primary,
+    backups: primary
+      ? current.backups.filter((item) => !sameModelRoleChoice(item, primary))
+      : current.backups,
+  };
+}
+
+/** Resolve the original fallback against the refreshed list. A stale pick must
+ * never replace another row, promote a backup or recreate a removed fallback. */
+export function modelRoleFallbackPatch(
+  current: ModelRoleSettings,
+  target: ModelRoleChoice | "add",
+  choice: ModelRoleChoice,
+): Partial<ModelRoleSettings> {
+  const { primary, backups } = current;
+  const index =
+    target === "add"
+      ? backups.length
+      : backups.findIndex((item) => sameModelRoleChoice(item, target));
+  if (index < 0 || (target !== "add" && sameModelRoleChoice(target, choice))) return {};
+  const others = backups.filter((_, i) => i !== index);
+  if (!canAddModelRoleChoice(choice, primary ? [primary, ...others] : others)) return {};
+  const next = [...backups];
+  next[index] = choice;
+  return { backups: next };
 }
 
 /**
@@ -146,6 +211,22 @@ export function modelRoleListPatch(
   return primary && modelRoleChoiceKey(primary) === modelRoleChoiceKey(current.primary)
     ? { backups: list.slice(1) }
     : { primary, backups: list.slice(1) };
+}
+
+/**
+ * The save for one row's thinking effort, in that row's place. The primary is sent only
+ * when it is the row, so a fallback's effort never rewrites the main model.
+ */
+export function modelRoleThinkingPatch(
+  current: ModelRoleSettings,
+  target: ModelRoleChoice,
+  level: ThinkingLevel | null,
+): Partial<ModelRoleSettings> {
+  const withLevel = (item: ModelRoleChoice): ModelRoleChoice =>
+    sameModelRoleChoice(item, target) ? { ...item, thinkingLevel: level } : item;
+  return current.primary && sameModelRoleChoice(current.primary, target)
+    ? { primary: withLevel(current.primary) }
+    : { backups: current.backups.map(withLevel) };
 }
 
 /** Shared models are offered in the main list this Space actually runs. */

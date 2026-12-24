@@ -1015,6 +1015,46 @@ describe("Grok Bot mixed multi-bot import with groups and opt-in workspace files
     });
   });
 
+  it("clears a failed group request on retry while retaining the missing-member warning", async () => {
+    await open("Grok Bot");
+    const textarea = container!.querySelector<HTMLTextAreaElement>(
+      '[data-testid="agent-import-grok"] textarea',
+    )!;
+    await act(async () => {
+      const archive = JSON.parse(mixedExport);
+      archive.groups[0].members.push("missing");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        textarea,
+        JSON.stringify(archive),
+      );
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Continue");
+    importMany.mockResolvedValue([
+      { bot: { id: "a", name: "Ada" } },
+      { bot: { id: "b", name: "Ben" } },
+    ]);
+    importGroups.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([
+      {
+        group: {
+          id: "ops",
+          name: "Ops Team",
+          members: [
+            { botId: "a", name: "Ada" },
+            { botId: "b", name: "Ben" },
+          ],
+        },
+      },
+    ]);
+    await press("Import 2 Bots");
+    const alert = () => container!.querySelector('[data-testid="agent-import-error"]');
+    expect(alert()).not.toBeNull();
+    await press("Restore 1 group");
+    expect(alert()).toBeNull();
+    expect(container!.textContent).toContain("Without missing");
+    expect(importMany).toHaveBeenCalledTimes(1);
+  });
+
   it("disables a group with clear copy when unticking a bot leaves fewer than 2 members", async () => {
     await open("Grok Bot");
     const grok = container!.querySelector('[data-testid="agent-import-grok"]')!;

@@ -8,7 +8,8 @@ import {
   OptionSelect,
   SectionHeading,
   Spinner,
-  Toggle,
+  ToggleGroup,
+  ToggleGroupItem,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -45,19 +46,24 @@ function ScopePicker({
       <FieldLabel id={labelId}>
         <Trans>Default scope</Trans>
       </FieldLabel>
-      <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
-        {(["isolated", "shared"] as const).map((option) => (
-          <Toggle
-            key={option}
-            pressed={value === option}
-            disabled={disabled}
-            onPressedChange={() => onChange(option)}
-            variant="segmented"
-          >
-            {option === "isolated" ? <Trans>Isolated</Trans> : <Trans>Shared</Trans>}
-          </Toggle>
-        ))}
-      </div>
+      <ToggleGroup
+        variant="segmented"
+        spacing={1}
+        className="grid w-full grid-cols-2"
+        value={[value]}
+        disabled={disabled}
+        onValueChange={(next) => {
+          const picked = next[0];
+          if (picked === "isolated" || picked === "shared") onChange(picked);
+        }}
+      >
+        <ToggleGroupItem value="isolated">
+          <Trans>Isolated</Trans>
+        </ToggleGroupItem>
+        <ToggleGroupItem value="shared">
+          <Trans>Shared</Trans>
+        </ToggleGroupItem>
+      </ToggleGroup>
     </Field>
   );
 }

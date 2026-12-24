@@ -21,8 +21,15 @@ import { useLeaveDeletedChat } from "../../lib/thread/use-leave-deleted-chat";
 import type { BotProfileAction } from "./bot-actions-menu";
 import { BotProfileMenu, botActionsMenuItem } from "./bot-actions-menu";
 
-/** The bot's less common actions, in its profile's "…" menu. */
-export function useBotProfileActions(botId: string, name: string): BotProfileAction[] {
+/**
+ * The bot's less common actions, in its profile's "…" menu. `shareable` once this server has
+ * admins to review a bot shared as a template.
+ */
+export function useBotProfileActions(
+  botId: string,
+  name: string,
+  { shareable = false, canManageAccess = true, canClear = true } = {},
+): BotProfileAction[] {
   const { t } = useLingui();
   const router = useRouter();
   const navigation = useNavigation();
@@ -63,43 +70,67 @@ export function useBotProfileActions(botId: string, name: string): BotProfileAct
       },
     },
     { id: "export", text: exportChat.label, icon: "square.and.arrow.up", onPress: exportChat.run },
-    {
-      id: "archive",
-      text: t`Archive`,
-      icon: "archivebox",
-      onPress: () =>
-        void archiveBot(botId)
-          .then(leave)
-          .catch((error) => Alert.alert(t`Could not archive bot`, errorText(error, t`Try again.`))),
-    },
-    // Destructive actions sit together at the end.
-    {
-      id: "clear",
-      text: t`Clear conversation`,
-      icon: "eraser",
-      destructive: true,
-      onPress: () => confirmClearConversation(botId),
-    },
-    {
-      id: "delete",
-      text: t`Delete`,
-      icon: "trash",
-      destructive: true,
-      onPress: () => {
-        const confirmation = beginDelete();
-        if (!confirmation) return;
-        void confirmDeleteBot(
-          { id: botId, name },
-          (removedGroupIds, recoveryContext) => {
-            notifyArchivedChatsChanged();
-            void leaveDeletedChat(botId, removedGroupIds, recoveryContext);
+    ...(shareable
+      ? [
+          {
+            id: "share-template",
+            text: t`Share as template`,
+            icon: "square.and.arrow.up.on.square" as const,
+            onPress: () => router.push({ pathname: "/bot-templates/share", params: { botId } }),
           },
-          confirmation.current,
-          undefined,
-          confirmation.finish,
-        );
-      },
-    },
+        ]
+      : []),
+    ...(canManageAccess
+      ? [
+          {
+            id: "archive",
+            text: t`Archive`,
+            icon: "archivebox",
+            onPress: () =>
+              void archiveBot(botId)
+                .then(leave)
+                .catch((error) =>
+                  Alert.alert(t`Could not archive bot`, errorText(error, t`Try again.`)),
+                ),
+          } satisfies BotProfileAction,
+        ]
+      : []),
+    // Destructive actions sit together at the end.
+    ...(canClear
+      ? [
+          {
+            id: "clear",
+            text: t`Clear conversation`,
+            icon: "eraser",
+            destructive: true,
+            onPress: () => confirmClearConversation(botId),
+          } satisfies BotProfileAction,
+        ]
+      : []),
+    ...(canManageAccess
+      ? [
+          {
+            id: "delete",
+            text: t`Delete`,
+            icon: "trash",
+            destructive: true,
+            onPress: () => {
+              const confirmation = beginDelete();
+              if (!confirmation) return;
+              void confirmDeleteBot(
+                { id: botId, name },
+                (removedGroupIds, recoveryContext) => {
+                  notifyArchivedChatsChanged();
+                  void leaveDeletedChat(botId, removedGroupIds, recoveryContext);
+                },
+                confirmation.current,
+                undefined,
+                confirmation.finish,
+              );
+            },
+          } satisfies BotProfileAction,
+        ]
+      : []),
   ];
 }
 

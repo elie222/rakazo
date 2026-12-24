@@ -15,7 +15,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@rakazo/ui-web";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 
@@ -28,15 +28,18 @@ export type RoleModelOption = ModelCatalogEntry & {
   creditOfferingId?: string;
 };
 
-/** The row that opens a role's picker: the model's name, and what runs it beside. */
-export function rolePickerTrigger(label: string, sub?: string) {
+/** The row that opens a role's picker: the model's mark and name, and what runs it beside. */
+export function rolePickerTrigger(label: string, sub?: string, leading?: ReactNode) {
   return (
     <button
       type="button"
-      className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1 text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <span className="truncate text-body-lg text-foreground">{label}</span>
-      {sub ? <span className="truncate text-body-sm text-muted-foreground">{sub}</span> : null}
+      {leading}
+      <span className="min-w-0 wrap-anywhere text-body-lg text-foreground">{label}</span>
+      {sub ? (
+        <span className="min-w-0 wrap-anywhere text-body-sm text-muted-foreground">{sub}</span>
+      ) : null}
     </button>
   );
 }
@@ -243,7 +246,7 @@ export function RoleModelPicker({
                       close();
                     }}
                   >
-                    <span className="min-w-0 truncate">{option.label}</span>
+                    <span className="min-w-0 wrap-anywhere">{option.label}</span>
                   </CommandItem>
                 ))}
               </CommandGroup>

@@ -1,4 +1,4 @@
-import { liveMessageComposing, withLiveStreamingProgress } from "@rakazo/core";
+import { isComposingProgress, withLiveStreamingProgress } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { MobileSnapshot } from "../api/mobile-types";
@@ -79,9 +79,7 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
     // Read before streamed text is hidden, so a writing bot shows it even with streaming off.
     setComposingBots(
       (next?.messages ?? [])
-        .filter(
-          (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-        )
+        .filter(isComposingProgress)
         .map((message) => message.botId ?? next?.botId ?? "")
         .sort()
         .join(","),
@@ -95,7 +93,10 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
   function clear() {
     expandedHistoryThread.current = null;
     pinnedAroundRef.current = null;
+    jumpScrollTarget.current = null;
+    jumpAnchor.current.release();
     historyEpoch.current += 1;
+    jumpGeneration.current += 1;
     commitSnap(
       snapRef.current
         ? { ...snapRef.current, messages: [], olderCursor: null, run: null }

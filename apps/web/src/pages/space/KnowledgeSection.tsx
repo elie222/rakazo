@@ -10,7 +10,7 @@ import {
   isEmptyBotMemory,
   omittedMemoryKilobytes,
 } from "@rakazo/contracts/bot-memory";
-import { activeOrganizationForSpace, canShareWithOrganization } from "@rakazo/core";
+import { activeOrganizationForSpace, canShareWithOrganization, sortOwnSkills } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import {
   Badge,
@@ -119,34 +119,46 @@ function MemoryDocumentList({
   const [memoryShown, setMemoryShown] = useState(false);
   const memoryVisible = memoryShown || docs.some((doc) => !isEmptyBotMemory(doc));
   if (memoryVisible && !memoryShown) setMemoryShown(true);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<MemoryDocument | null>(null);
   const [draft, setDraft] = useState("");
-  const [loadedRevision, setLoadedRevision] = useState<number | undefined>();
   const [conflicted, setConflicted] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { change, busy, actionError } = useMemoryDocumentActions({
     list,
     extraStaleKeys: budgetOptions ? [budgetOptions.queryKey] : [],
     getDraft: () => draft,
-    getExpectedRevision: () => loadedRevision,
+    getExpectedRevision: () => loaded?.revision,
     onSaved: (_saved, { kind }) => {
       if (kind !== "download") closeDoc();
     },
-    onConflict: () => setConflicted(true),
+    onConflict: () => {
+      setConfirmingDelete(false);
+      setConflicted(true);
+    },
   });
   const error = actionError ?? (listQuery.isError ? t`Could not load` : null);
 
+  const latest = loaded && docs.find((doc) => doc.id === loaded.id);
+  if (loaded && latest && latest.revision !== loaded.revision && !conflicted) {
+    setConfirmingDelete(false);
+    if (draft === loaded.content) {
+      setLoaded(latest);
+      setDraft(latest.content);
+    } else {
+      setConflicted(true);
+    }
+  }
+
   function openDoc(doc: MemoryDocument) {
-    setLoadedRevision(doc.revision);
+    setLoaded(doc);
     setConflicted(false);
-    setOpenId(doc.id);
     setDraft(doc.content);
     change.reset();
     setConfirmingDelete(false);
   }
 
   function closeDoc() {
-    setOpenId(null);
+    setLoaded(null);
     setConflicted(false);
     setConfirmingDelete(false);
   }
@@ -191,7 +203,7 @@ function MemoryDocumentList({
         ) : null}
         <div>
           {(compact && !showAll ? docs.slice(0, 5) : docs).map((doc) => {
-            const isOpen = openId === doc.id;
+            const isOpen = loaded?.id === doc.id;
             const title = memoryDocumentLabel(
               doc.path,
               {
@@ -223,9 +235,8 @@ function MemoryDocumentList({
                   </button>
                   <Tooltip>
                     <TooltipTrigger
-                      render={<Button variant="ghost" size="icon" />}
+                      render={<Button variant="ghost" size="icon" disabled={busy} />}
                       aria-label={t`Download`}
-                      disabled={busy}
                       onClick={() => change.run({ kind: "download", doc })}
                     >
                       <Download className="size-4" />
@@ -255,7 +266,7 @@ function MemoryDocumentList({
                             <Button
                               variant="ghost"
                               type="button"
-                              disabled={busy}
+                              disabled={busy || conflicted}
                               onClick={() => remove(doc)}
                               size="sm"
                               className="text-destructive"
@@ -333,7 +344,18 @@ Steps the agent should follow.
 `;
 
 /** Your own skills in this space, plus the built-in ones; plugin skills are listed by plugin. */
-export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => void } = {}) {
+export function AgentSkills({
+  onCreateWithChat,
+  hideCreateButton = false,
+  hasExternalSkills = false,
+  createRequest = 0,
+}: {
+  onCreateWithChat?: () => void;
+  hideCreateButton?: boolean;
+  hasExternalSkills?: boolean;
+  /** Incrementing this opens the inline new-skill editor when controlled by a parent menu. */
+  createRequest?: number;
+} = {}) {
   const organizationList = useOrganizations();
   const canShare = canShareWithOrganization(activeOrganizationForSpace(organizationList));
   const organizationScopeId = useId();
@@ -346,7 +368,7 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
   // The same list the composer offers as skill mentions, so a change here shows there at once.
   const list = queries.agentSkills.list.queryOptions();
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
-  const skills = (listQuery.data ?? NO_SKILLS).filter((skill) => skill.source !== "plugin");
+  const skills = sortOwnSkills(listQuery.data ?? NO_SKILLS);
   const loading = listQuery.isPending;
   const [open, setOpen] = useState<AgentSkill | null>(null);
   const [creating, setCreating] = useState(false);
@@ -368,6 +390,24 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
     },
     [],
   );
+
+  const handledCreateRequest = useRef(createRequest);
+  const editorStateRef = useRef({ busy, creating, open: Boolean(open) });
+  editorStateRef.current = { busy, creating, open: Boolean(open) };
+
+  useEffect(() => {
+    if (createRequest <= handledCreateRequest.current) return;
+    handledCreateRequest.current = createRequest;
+    const state = editorStateRef.current;
+    if (state.busy || state.creating || state.open) return;
+    selection.current += 1;
+    setOpen(null);
+    setForOrganization(false);
+    setCreating(true);
+    setConfirmingDelete(false);
+    setDraft(NEW_SKILL_TEMPLATE);
+    setError(null);
+  }, [createRequest]);
 
   async function openSkill(entry: AgentSkillCatalogEntry) {
     if (busy) return;
@@ -447,7 +487,7 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
     <div data-testid="bot-knowledge-skills">
       {error ? <div className="px-2.5 pb-2 text-body-sm text-destructive">{error}</div> : null}
       {loading ? <Skeleton className="h-10 w-full" /> : null}
-      {!loading && skills.length === 0 && !editorOpen && !error ? (
+      {!loading && skills.length === 0 && !hasExternalSkills && !editorOpen && !error ? (
         <div className="px-2.5 py-1 text-body text-muted-foreground">
           <Trans>No skills yet</Trans>
         </div>
@@ -544,7 +584,7 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
           <FormActions
             className="mt-3"
             destructive={
-              open && !open.readOnly ? (
+              open && (!open.readOnly || open.source === "builtin") ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -556,11 +596,15 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
                   }
                 >
                   {confirmingDelete ? (
-                    reachesOtherSpaces(open.availability, spaceCount) ? (
+                    open.source === "builtin" ? (
+                      <Trans>Confirm removal</Trans>
+                    ) : reachesOtherSpaces(open.availability, spaceCount) ? (
                       <Trans>Remove from every space?</Trans>
                     ) : (
                       <Trans>Confirm delete</Trans>
                     )
+                  ) : open.source === "builtin" ? (
+                    <Trans>Remove</Trans>
                   ) : (
                     <Trans>Delete</Trans>
                   )}
@@ -596,7 +640,7 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
             ) : null}
           </FormActions>
         </div>
-      ) : (
+      ) : hideCreateButton ? null : (
         <Button
           variant="ghost"
           type="button"

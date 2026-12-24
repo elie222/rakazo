@@ -1,22 +1,23 @@
 import { expect, it } from "vitest";
-import { formatFutureTimeUntil, formatTimeUntil } from "./format-time-until.js";
+import { futureTimeUntilParts, timeUntilParts } from "./format-time-until.js";
 
 const now = Date.parse("2026-11-10T12:00:00Z");
 const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
 
-it("says how long until a reset in the two largest units", () => {
-  expect(formatTimeUntil(at(25), "en", now)).toBe("25m");
-  expect(formatTimeUntil(at(150), "en", now)).toBe("2h 30m");
-  expect(formatTimeUntil(at(3 * 1440 + 240), "en", now)).toBe("3d 4h");
+it("picks one unit for the wait until a reset", () => {
+  expect(timeUntilParts(at(25), now)).toEqual({ value: 25, unit: "minute" });
+  expect(timeUntilParts(at(60), now)).toEqual({ value: 1, unit: "hour" });
+  expect(timeUntilParts(at(150), now)).toEqual({ value: 2, unit: "hour" });
+  expect(timeUntilParts(at(6 * 1440 + 14 * 60), now)).toEqual({ value: 6, unit: "day" });
 });
 
-it("is empty for an unknown time and never counts below a minute", () => {
-  expect(formatTimeUntil(null, "en", now)).toBe("");
-  expect(formatTimeUntil(at(-5), "en", now)).toBe("1m");
+it("is null for an unknown time and never counts below a minute", () => {
+  expect(timeUntilParts(null, now)).toBeNull();
+  expect(timeUntilParts(at(-5), now)).toEqual({ value: 1, unit: "minute" });
 });
 
-it("drops elapsed or invalid reset times in formatFutureTimeUntil", () => {
-  expect(formatFutureTimeUntil(at(25), "en", now)).toBe("25m");
-  expect(formatFutureTimeUntil(at(-5), "en", now)).toBe("");
-  expect(formatFutureTimeUntil(null, "en", now)).toBe("");
+it("drops elapsed or invalid reset times in futureTimeUntilParts", () => {
+  expect(futureTimeUntilParts(at(25), now)).toEqual({ value: 25, unit: "minute" });
+  expect(futureTimeUntilParts(at(-5), now)).toBeNull();
+  expect(futureTimeUntilParts(null, now)).toBeNull();
 });

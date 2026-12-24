@@ -349,7 +349,8 @@ component PaneBody
     else if pane == "labs"
       LabsPane(inset=inset, profileChanged=profileChanged)
     else if pane == "usage"
-      UsagePane(inset=inset, spaces=spaces, revision=usageRevision, modelRevision=modelsRevision)
+      UsagePane(inset=inset, spaces=spaces, revision=usageRevision, modelRevision=modelsRevision,
+        preferencesRevision=preferencesRevision)
     else if pane == "billing" and session.billingEnabled
       BillingPane(inset=inset, spaceId=spaceId, revision=revision, openReferral=go(path("referral")))
     else if pane == "wallet" and session.walletProvider != ""

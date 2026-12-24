@@ -1,4 +1,6 @@
+import type { Bot, Group } from "@rakazo/contracts";
 import {
+  AGENT_IMPORT_MAX_BATCH,
   GROK_BOT_EXPORT_MAX_LENGTH,
   GROK_BOT_EXPORT_PATH,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
@@ -17,6 +19,7 @@ import {
   grokBotExportJson,
   grokRoutineTrigger,
   grokSkillNames,
+  importBotBatch,
   isCredentialWorkspacePath,
   isSafeWorkspaceImportPath,
   NO_OPTIONAL_ROUTINE_TRIGGERS,
@@ -905,6 +908,79 @@ describe("Grok Bot groups and workspace files", () => {
     );
     expect(tooFew?.status).toBe("too_few_members");
     expect(tooFew?.notImportedNames).toEqual(["Ben"]);
+  });
+
+  it("names a bot imported after its group in the membership warning", () => {
+    const bots = ["Ada", "Ben", "Cal"].map((name) => ({ id: name, name }));
+    const [group] = resolveGrokBotGroups(
+      [{ exportId: "g", name: "Team", members: ["Ada", "Ben", "Cal"] }],
+      bots,
+      new Map(bots.map((bot) => [bot.id, bot])),
+      {
+        bots: new Map(bots.map((bot) => [bot.id, { ...bot, id: "new-" + bot.id } as Bot])),
+        groups: new Map([
+          ["id:g", { members: [{ botId: "new-Ada" }, { botId: "new-Ben" }] } as Group],
+        ]),
+      },
+    );
+    expect(group?.notImportedNames).toEqual(["Cal"]);
+    expect(group?.status).toBe("ready");
+  });
+
+  it("retries only unfinished groups after a later batch is interrupted", async () => {
+    const bots = ["Ada", "Ben"].map((name) => ({ id: name, name, content: name }));
+    const groups = Array.from({ length: AGENT_IMPORT_MAX_BATCH + 1 }, (_, index) => ({
+      exportId: String(index),
+      name: String(index),
+      members: index === 0 ? ["Ada", "Ben", "missing"] : ["Ada", "Ben"],
+    }));
+    const options = {
+      sent: bots,
+      path: GROK_BOT_EXPORT_PATH,
+      keyFor: (id: string) => id,
+      bots,
+      groups,
+      createdBots: new Map<string, Bot>(),
+      existingCreatedGroups: new Map<string, Group>(),
+      selectedGroupKeys: new Set(groups.map((group) => `id:${group.exportId}`)),
+      importBots: async () => bots.map(({ id, name }) => ({ bot: { id, name } as Bot })),
+    };
+    const first = await importBotBatch({
+      ...options,
+      importGroups: async (chunk) => {
+        if (chunk.length === 1) throw new Error("offline");
+        return chunk.map(({ name, botIds }) => ({
+          group: { id: name, name, members: botIds.map((botId) => ({ botId })) } as Group,
+        }));
+      },
+    });
+    expect(first.kind).toBe("interrupted");
+    expect(first.createdGroups.size).toBe(AGENT_IMPORT_MAX_BATCH);
+    const retried = await importBotBatch({
+      ...options,
+      sent: [],
+      createdBots: first.createdBots,
+      existingCreatedGroups: first.createdGroups,
+      importGroups: async (chunk) => {
+        expect(chunk.map((group) => group.name)).toEqual([String(AGENT_IMPORT_MAX_BATCH)]);
+        return chunk.map(({ name, botIds }) => ({
+          group: { id: name, name, members: botIds.map((botId) => ({ botId })) } as Group,
+        }));
+      },
+    });
+    expect(retried.kind).toBe("finished");
+    expect(retried.createdGroups.size).toBe(groups.length);
+    expect(retried.hadPartialGroup).toBe(true);
+    const complete = await importBotBatch({
+      ...options,
+      sent: [],
+      createdBots: first.createdBots,
+      groups: groups.slice(1),
+      selectedGroupKeys: new Set(),
+      existingCreatedGroups: retried.createdGroups,
+      importGroups: async () => [],
+    });
+    expect(complete.hadPartialGroup).toBe(false);
   });
 
   it("refuses to guess ambiguous bot names when group omits export_id", () => {

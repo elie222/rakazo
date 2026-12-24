@@ -3,7 +3,7 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 // The macro compiles away in the app build; tests run the source, so expand the
 // plural by hand to assert the singular vs plural English forms.
@@ -18,6 +18,7 @@ const visibleText = (html: string) =>
 import {
   LIVE_TOOL_STEP_WINDOW,
   StandaloneToolActivity,
+  ThinkingDisclosure,
   ToolActivityDisclosure,
   ToolOnlyNarration,
   ToolSteps,
@@ -238,4 +239,90 @@ describe("ToolOnlyNarration", () => {
     expect(visibleText(html)).toContain("Done 3 tools 12s");
     expect(html).not.toMatch(OPEN_TRIGGER);
   });
+
+  it("renders live thinking rows collapsed alongside tool steps", () => {
+    const html = renderToStaticMarkup(
+      <ToolOnlyNarration
+        live
+        blocks={[
+          { kind: "thinking", text: "First check the guides." },
+          { kind: "steps", steps: stepsOf(1) },
+          { kind: "thinking", text: "Now comparing drafts." },
+        ]}
+      />,
+    );
+    expect(html.match(/data-testid="thinking-activity-line"/g)).toHaveLength(2);
+    expect(visibleText(html)).toContain("Thought");
+    expect(visibleText(html)).toContain("Thinking…");
+  });
+});
+
+describe("ThinkingDisclosure", () => {
+  it("starts collapsed even while live and reveals reasoning when expanded", () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    flushSync(() => root.render(<ThinkingDisclosure live text="Comparing the two **guides**." />));
+    const trigger = container.querySelector<HTMLButtonElement>("button[aria-expanded]");
+    expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger?.textContent).toBe("Thinking…");
+    expect(container.querySelector('[data-testid="thinking-content"]')).toBeNull();
+
+    flushSync(() => trigger?.click());
+    expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector('[data-testid="thinking-content"]')?.innerHTML).toContain(
+      "<strong>guides</strong>",
+    );
+
+    flushSync(() =>
+      root.render(<ThinkingDisclosure live={false} text="Comparing the two **guides**." />),
+    );
+    expect(trigger?.textContent).toBe("Thought");
+    expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+    root.unmount();
+  });
+});
+
+const read = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/query/space-rpc", () => ({
+  useSpaceRpc: () => ({ threads: { codeModeActivity: read } }),
+}));
+
+it("fetches the run only when expanded and displays source as inert text", async () => {
+  read.mockResolvedValue([
+    {
+      source: 'return "<img src=x>"',
+      outcome: "returned",
+      durationMs: 30,
+      replay: false,
+      inputBytes: 4000,
+      outputBytes: 24,
+      calls: [{ name: "read_file", status: "completed" }],
+    },
+  ]);
+  const el = document.createElement("div");
+  document.body.append(el);
+  const root = createRoot(el);
+  try {
+    flushSync(() =>
+      root.render(
+        <ToolSteps
+          message={{ id: "row", threadId: "thread" }}
+          steps={[{ label: "Read", count: 1, viaCodeMode: true }]}
+        />,
+      ),
+    );
+    expect(read).not.toHaveBeenCalled();
+    el.querySelector("button")!.click();
+    await vi.waitFor(() => expect(el.textContent).toContain("Generated"));
+    expect(read).toHaveBeenCalledWith({ threadId: "thread", messageId: "row" });
+    el.querySelectorAll("button")[1]!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector("code")?.textContent).toBe('return "<img src=x>"'),
+    );
+    expect(el.querySelector("img")).toBeNull();
+  } finally {
+    root.unmount();
+    el.remove();
+    read.mockRestore();
+  }
 });

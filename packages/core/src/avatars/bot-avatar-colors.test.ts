@@ -1,6 +1,14 @@
 import { BOT_COLOR_LIST } from "@rakazo/contracts";
+import { darkTokens, lightTokens, webDarkTokens, webLightTokens } from "@rakazo/ui-tokens";
 import { describe, expect, it } from "vitest";
-import { botEyeInk, botEyeTone, chatUserBubbleColors, contrastRatio } from "./bot-avatar-colors.js";
+import {
+  botEyeInk,
+  botEyeTone,
+  botNameColor,
+  chatUserBubbleColors,
+  contrastRatio,
+  personColors,
+} from "./bot-avatar-colors.js";
 
 describe("botEyeTone", () => {
   it("cuts eyes in the page color unless the body is nearly white or black", () => {
@@ -63,4 +71,27 @@ it("cuts bot eyes in the page color unless the body is nearly white", () => {
   expect(botEyeInk("#FF5EB1", dark)).toBe("#121212");
   expect(botEyeInk("#FF5EB1", light)).toBe("#FFFFFF");
   expect(botEyeInk("#FFFFFF", light)).toBe("#1C1C1C");
+});
+
+it("gives each person a readable bubble apart from a bot's in every theme", () => {
+  for (const surface of [lightTokens, darkTokens, webLightTokens, webDarkTokens]) {
+    for (let person = 0; person < 40; person += 1) {
+      const colors = personColors(`person-${person}`, surface);
+      expect(colors.bubble).not.toBe(surface.muted);
+      expect(contrastRatio(surface.foreground, colors.bubble)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.name, colors.bubble)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.name, surface.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.avatarText, colors.avatar)).toBeGreaterThanOrEqual(3);
+    }
+  }
+});
+
+it("keeps peer names readable for every palette color on light and dark bubbles", () => {
+  for (const surface of [lightTokens, darkTokens, webLightTokens, webDarkTokens]) {
+    for (const { hex } of BOT_COLOR_LIST) {
+      const tint = botNameColor(hex, surface);
+      expect(contrastRatio(tint, surface.muted)).toBeGreaterThanOrEqual(4.5);
+      if (contrastRatio(hex, surface.muted) >= 4.5) expect(tint).toBe(hex);
+    }
+  }
 });

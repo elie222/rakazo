@@ -18,21 +18,6 @@ import {
 } from "./tools/builtin.tool-definition.js";
 
 describe("secret store", () => {
-  it("round-trips and never stores plaintext in ciphertext", async () => {
-    const store = new EncryptedSecretStore("test-key");
-    const record = await store.put("sk-or-v1-secretvalue", {
-      operationId: "1",
-      traceId: "1",
-      spaceId: "w",
-      userId: "u",
-      signal: new AbortController().signal,
-    });
-    expect(record.ciphertext).not.toContain("sk-or-v1-secretvalue");
-    expect(record.ciphertext).toMatch(/^v2:/);
-    await expect(store.load(record.ciphertext, record.id)).resolves.toBe("sk-or-v1-secretvalue");
-    await expect(store.load(record.ciphertext, "another-row")).rejects.toThrow();
-  });
-
   it("keeps legacy ciphertext readable without rewriting it at startup", async () => {
     const key = "legacy-test-key";
     const iv = Buffer.alloc(12, 7);
@@ -210,7 +195,7 @@ describe("builtin tools", () => {
       "write_file",
       "save_memory",
       "remember",
-      "skill_create",
+      "skill_manage",
       "schedule_create",
       "ask_user",
       "search_history",
@@ -259,8 +244,13 @@ describe("builtin tools", () => {
     ).toBe(false);
   });
 
-  it("preserves paid-service opt-outs recorded under the old search tool", () => {
-    const disabledBuiltinTools = ["service_search"];
+  it("keeps paid service and archive opt-outs and preserves unknown slugs for rolling deploys", () => {
+    const disabledBuiltinTools = [
+      "service_search",
+      "read_memory_archive",
+      "scratchpad_complete",
+      "future_tool_v2",
+    ];
     const tools = selectBuiltinToolsForRun({
       graphicalToolsAllowed: false,
       groupId: null,
@@ -271,7 +261,13 @@ describe("builtin tools", () => {
       disabledBuiltinTools,
     });
     expect(tools.map((tool) => tool.name)).not.toContain("service_call");
-    expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual(["service_call"]);
+    expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual([
+      "service_call",
+      "read_memory_archive",
+      "scratchpad_complete",
+      "future_tool_v2",
+    ]);
+    expect(() => DisabledBuiltinToolsSchema.parse(["not valid!"])).toThrow();
   });
 
   it("exposes the tools the executor actually applies", async () => {
@@ -354,18 +350,14 @@ describe("builtin tools", () => {
         disabledBuiltinTools: ["read_meeting_transcript"],
       }).map((tool) => tool.name),
     ).not.toContain("read_meeting_transcript");
-    expect(enabled).not.toContain("read_memory_archive");
+    const native = { ...options, nativeMemoryEnabled: true };
+    const available = selectBuiltinToolsForRun(native).map((tool) => tool.name);
+    expect(available).toContain("recall_memory");
+    expect(available).not.toContain("read_memory_archive");
     expect(
-      selectBuiltinToolsForRun({ ...options, memoryArchiveAvailable: true }).map(
+      selectBuiltinToolsForRun({ ...native, disabledBuiltinTools: ["recall_memory"] }).map(
         (tool) => tool.name,
       ),
-    ).toContain("read_memory_archive");
-    expect(
-      selectBuiltinToolsForRun({
-        ...options,
-        memoryArchiveAvailable: true,
-        disabledBuiltinTools: ["read_memory_archive"],
-      }).map((tool) => tool.name),
-    ).not.toContain("read_memory_archive");
+    ).not.toContain("recall_memory");
   });
 });

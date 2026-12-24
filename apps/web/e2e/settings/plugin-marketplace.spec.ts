@@ -198,7 +198,7 @@ test("shows directly registered MCP servers in Integrations without catalog conn
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
-  await openIntegrationsAdd(page, "Manage MCP servers");
+  await openIntegrationsAdd(page, "MCP server");
   await expect(page.getByRole("textbox", { name: "Server name", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close MCP servers", exact: true }).click();
   for (const name of ["Dropbox", "GitHub"])
@@ -312,7 +312,10 @@ test("shows directly registered MCP servers in Integrations without catalog conn
     } else {
       await expect(server.getByText(name.charAt(0), { exact: true })).toBeVisible();
     }
-    await expect(server.getByRole("button")).toHaveCount(0);
+    // Rows say who can use a server; signing in and removing stay in MCP settings.
+    await expect(server.getByRole("button", { name: /Connect|Sign in|Remove|Delete/ })).toHaveCount(
+      0,
+    );
     const tone =
       label === "Connected"
         ? "text-success"
@@ -324,9 +327,9 @@ test("shows directly registered MCP servers in Integrations without catalog conn
     await expect(server.getByText(label, { exact: true }).locator("..")).toHaveClass(
       new RegExp(tone),
     );
-    await expect(server.locator("svg[aria-hidden='true']")).toHaveCount(
-      label === "Not connected" || label === "Disabled" ? 0 : 1,
-    );
+    await expect(
+      server.getByText(label, { exact: true }).locator("..").locator("svg[aria-hidden='true']"),
+    ).toHaveCount(label === "Not connected" || label === "Disabled" ? 0 : 1);
   }
   await expect(servers).not.toContainText("fake-mcp-credential");
   await expect(
@@ -344,7 +347,8 @@ test("shows directly registered MCP servers in Integrations without catalog conn
   const sharedServer = mcpDialog.getByTestId("mcp-server").filter({
     has: page.getByText("GitHub", { exact: true }),
   });
-  await expect(sharedServer.getByText("Organization", { exact: true })).toBeVisible();
+  await expect(sharedServer).toBeVisible();
+  await expect(mcpDialog.getByRole("heading", { name: "Organization", exact: true })).toBeVisible();
   await expect(sharedServer.getByRole("button", { name: "Actions for GitHub" })).toHaveCount(0);
   await expect(sharedServer.getByRole("button", { name: "Reconnect OAuth" })).toHaveCount(0);
   await expect(mcpDialog.getByRole("button", { name: "Actions for Dropbox" })).toBeVisible();
@@ -379,7 +383,9 @@ test("shows directly registered MCP servers in Integrations without catalog conn
   await mcpDialog.getByText("Available to", { exact: true }).waitFor();
   await mcpDialog.locator("#mcp-owner").click();
   await expect(page.getByRole("option", { name: "Just me", exact: true })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Example Team", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Everyone in Example Team Organization", exact: true }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "integrations-organization-mcp-availability");
   await page.unrouteAll({ behavior: "wait" });
 });
@@ -442,7 +448,7 @@ test("integration fallback icons preserve non-BMP initials", async ({ page }, te
   await connected.click();
   const tile = dialog.getByTestId("connected-apps");
   await expect(tile.getByText("𠮷", { exact: true })).toBeVisible();
-  await tile.getByRole("button", { name: "Added", exact: true }).click();
+  await tile.getByRole("button", { name: "𠮷野", exact: true }).click();
   await expect(
     dialog.getByTestId("connection-detail").getByText("𠮷", { exact: true }),
   ).toBeVisible();
@@ -487,6 +493,9 @@ test("an app that is also a chat app here leads to messaging settings", async ({
 });
 
 test("Skills search explains an empty result", async ({ page }, testInfo) => {
+  await page.route("**/rpc/marketplace/skillDirectorySearch", (route) =>
+    route.fulfill({ json: { json: { results: [] } } }),
+  );
   await signup(page, `skills-search-${Date.now()}@rakazo.test`, "password12", "Skills Search");
   await completeOnboarding(page);
   await page.getByTestId("user-menu-trigger").click();
@@ -495,6 +504,9 @@ test("Skills search explains an empty result", async ({ page }, testInfo) => {
   await dialog
     .getByRole("textbox", { name: "Search skills", exact: true })
     .fill("zzzz-no-matching-skill");
-  await expect(dialog.getByRole("status")).toHaveText("No skills match your search.");
+  // The loading spinners are statuses too, so look for this one by its words.
+  await expect(
+    dialog.getByRole("status").filter({ hasText: "No skills match your search." }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "skills-search-empty");
 });

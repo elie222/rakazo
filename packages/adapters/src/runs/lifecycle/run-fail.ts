@@ -2,6 +2,7 @@ import {
   ModelAccountError,
   ModelOutputError,
   SandboxAllowanceUsedError,
+  SandboxDiskTooLargeError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   TransientModelError,
@@ -11,6 +12,7 @@ import {
   containsSecret,
   displayName,
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   normalizeRunError,
   parseModelFallbackFailure,
   redactSecrets,
@@ -70,13 +72,19 @@ function requestDetails(error: unknown): { "error.details"?: string } {
  */
 export async function requeueRunAfterDatabaseOutage(ctx: RunContext): Promise<void> {
   const { deps, runId, workerId, fence } = ctx;
-  if (!ctx.state.terminalCheckpointComplete) {
-    await ctx.computer.checkpoint.flush().catch(() => undefined);
-  }
   const wakeAt = new Date(Date.now() + computerRetryDelay(fence));
   try {
     ctx.state.lease.handedBack = await retryWhileDatabaseUnavailable(
-      () => requeueInterruptedRun(deps, runId, workerId, fence, wakeAt),
+      () =>
+        requeueInterruptedRun(
+          deps,
+          runId,
+          workerId,
+          fence,
+          wakeAt,
+          undefined,
+          ctx.computer.heldForTakeover,
+        ),
       { source: "run requeue", signal: deps.shutdownSignal },
     );
   } catch (error) {
@@ -123,9 +131,6 @@ export async function failRun(
     if (refusal && refusal !== computerError) startFailure = computerError;
     computerFailed = !(error instanceof BrowserEgressUnavailableError);
   }
-  if (!ctx.state.terminalCheckpointComplete) {
-    await ctx.computer.checkpoint.flush().catch(() => undefined);
-  }
   const message = redactSecrets(
     computerFailed ? computerRunError(error) : userRunError(error),
     ctx.secrets,
@@ -161,13 +166,15 @@ export async function failRun(
     error: message,
     // A fresh run has fresh tool effect keys. Only offer it when this was the first
     // attempt and its model failed, or answered with nothing usable, before any tool
-    // could have done work. A refused request or a reply cut at its limit would fail again.
+    // could have done work. A refused request or a reply cut at its limit would fail again;
+    // an expired sign-in works once renewed.
     retryable:
       run.trigger === "user" &&
       ctx.fence === 1 &&
       !ctx.state.toolStarted &&
       partialReply.length === 0 &&
       (error instanceof TransientModelError ||
+        message === MODEL_SIGN_IN_EXPIRED_ERROR ||
         (error instanceof ModelOutputError && normalizeRunError(message).retryMayHelp === true)),
     ...(partialReply.length > 0 ? { partialReply } : {}),
   });
@@ -191,7 +198,7 @@ export async function failRun(
   };
 
   if (
-    (computerFailed && !(error instanceof SandboxProviderAccountError)) ||
+    (error instanceof SandboxProviderAccountError ? error.ownAccount : computerFailed) ||
     (error instanceof BrowserEgressUnavailableError && error.cause === undefined) ||
     error instanceof TransientModelError ||
     error instanceof ModelAccountError ||
@@ -263,9 +270,7 @@ export async function failRun(
   }
   // A chat continuation answers steering; it does not rerun the scheduled task.
   const retrying = await scheduleRoutineRetry(deps, run, error);
-  if (run.trigger === "routine" && !failed.continuationRunId && !retrying) {
-    await deleteEndedRoutine(deps, run);
-  }
+  if (!failed.continuationRunId && !retrying) await finishFailedRun(ctx, message);
   // The user's own model connection failing, or a spent allowance, is theirs to fix; a retry
   // still due gets its chance first.
   if (
@@ -276,7 +281,9 @@ export async function failRun(
       (error instanceof TransientModelError ||
         error instanceof ModelAccountError ||
         error instanceof ModelOutputError)) ||
-      error instanceof SandboxAllowanceUsedError)
+      error instanceof SandboxAllowanceUsedError ||
+      error instanceof SandboxDiskTooLargeError ||
+      computerNeedsRecovery(error))
   ) {
     await pauseRoutineAfterRepeatedFailures(deps, {
       routineId: run.routineId,
@@ -285,13 +292,12 @@ export async function failRun(
       botId: bot.id,
     });
   }
+}
+
+export async function finishFailedRun(ctx: RunContext, message: string) {
+  const { deps, run, bot, thread } = ctx;
   // Nobody asked for a check-in, so its failure is not news to the user.
-  if (
-    runSendsFinishNotification(run.trigger) &&
-    !isStrategicInitiativeRun(run) &&
-    !failed.continuationRunId &&
-    !retrying
-  ) {
+  if (runSendsFinishNotification(run.trigger) && !isStrategicInitiativeRun(run)) {
     await notifyRun(deps, run, {
       kind: "failure",
       title: `${displayName(bot.name, "Bot")} failed`,
@@ -300,4 +306,6 @@ export async function failRun(
       threadId: thread.id,
     });
   }
+  // The failure notification reads the routine's own preference, even on its last run.
+  if (run.trigger === "routine") await deleteEndedRoutine(deps, run);
 }

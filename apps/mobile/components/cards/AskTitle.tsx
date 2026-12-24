@@ -12,9 +12,8 @@ import type { TextProps } from "react-native";
 import { Alert, Text, View } from "react-native";
 import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { plainAskTitle } from "../../lib/cards/ask-title";
-import { useResolvedAppearance } from "../../lib/native/native";
+import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
 import { NativeSymbol } from "../native/native-symbol";
 
@@ -50,7 +49,7 @@ export function AskTitle({
   onAnswer?: (answer: string) => Promise<void>;
 }) {
   const { t } = useLingui();
-  const tokens = mobileTokens();
+  const tokens = useMobileTokens();
   const menu =
     onAnswer &&
     block.status !== "answered" &&
@@ -66,7 +65,11 @@ export function AskTitle({
           ...typeScale.cardTitle,
         }}
       >
-        {block.instructionUpdate ? t`Update instructions?` : plainAskTitle(block.text ?? "")}
+        {block.emailEnvelope
+          ? t`Send email?`
+          : block.instructionUpdate
+            ? t`Update instructions?`
+            : plainAskTitle(block.text ?? "")}
       </Text>
       {menu ? <ApprovalMenu block={block} onAnswer={onAnswer} /> : null}
     </View>
@@ -83,14 +86,16 @@ function ApprovalMenu({
   const { t } = useLingui();
   const router = useRouter();
   const appearance = useResolvedAppearance();
-  const tokens = mobileTokens();
+  const tokens = useMobileTokens();
   const items = [
     ...approvalMenuAnswers(block).map((id) => ({
       id,
       title:
         id === ALLOW_ANY_SITE_ANSWER
           ? allowEverySiteLabel()
-          : (routineApprovalActionLabel(id) ?? ""),
+          : block.emailEnvelope
+            ? t`Allow recipients for this bot`
+            : (routineApprovalActionLabel(id) ?? ""),
     })),
     { id: APPROVAL_SETTINGS, title: t`Approval settings…` },
   ];

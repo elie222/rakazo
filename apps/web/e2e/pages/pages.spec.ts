@@ -1,4 +1,4 @@
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { PageComment, PageDetail } from "@rakazo/contracts";
 import {
@@ -37,8 +37,11 @@ function Dashboard() {
 export default Dashboard;`;
 }
 
-/** The page document, two sandboxed frames down. */
-function pageFrame(page: Page, title: string) {
+/**
+ * The page document, two sandboxed frames down. A chat card's preview has the same title, so pass
+ * the open page's view to act on that page while it is still loading.
+ */
+function pageFrame(page: Page | Locator, title: string) {
   return page
     .locator(`iframe[title="${title}"]`)
     .last()
@@ -169,7 +172,8 @@ test("a reader's ticks and notes stay on the page after it reopens", async ({ pa
   await expect(card).toHaveCount(1, { timeout: 30_000 });
   await card.getByRole("button", { name: `Open ${title}` }).click();
   const pageId = new URL(page.url()).searchParams.get("page")!;
-  let frame = pageFrame(page, title);
+  const view = page.getByTestId("page-view");
+  let frame = pageFrame(view, title);
   await frame.getByText("Boarding pass on phone").click();
   await frame.getByLabel("Anything else").fill("Adapter for EU plugs");
   await expect
@@ -177,7 +181,7 @@ test("a reader's ticks and notes stay on the page after it reopens", async ({ pa
     .toEqual({ documents: { "Boarding pass on phone": true }, notes: "Adapter for EU plugs" });
 
   await page.reload();
-  frame = pageFrame(page, title);
+  frame = pageFrame(view, title);
   await expect(frame.getByRole("checkbox", { name: "Boarding pass on phone" })).toBeChecked();
   await expect(frame.getByRole("checkbox", { name: "Travel insurance card" })).not.toBeChecked();
   await expect(frame.getByLabel("Anything else")).toHaveValue("Adapter for EU plugs");
@@ -573,6 +577,7 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
   await page.addInitScript(() => localStorage.setItem("rakazo.uiAppearance", "dark"));
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `pages-${Date.now()}@rakazo.test`, "password12", "Page Owner");
+  await rpc(page, "preferences/update", { chatPreferences: { openLinksWithoutPrompt: false } });
   await completeOnboarding(page);
 
   const title = "Test dashboard (example data)";
@@ -598,17 +603,30 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
     pageFrame(page, title).getByRole("heading", { name: "Test dashboard", level: 1 }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "page-full-screen");
-  // Opening lands on Close, and Tab reaches the title, Download PDF, Install app and Share before
-  // anything in the page.
+  // Opening lands on Close, and Tab reaches the title, Download PDF, Install as app, Pin page,
+  // Share and Comments before anything in the page.
   await expect(view.getByRole("button", { name: "Close page" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: title })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Download PDF" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(view.getByRole("button", { name: "Install app" })).toBeFocused();
+  await expect(view.getByRole("button", { name: "Install as app" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  const pinPage = view.getByRole("button", { name: "Pin page" });
+  await expect(pinPage).toBeFocused();
+  await pinPage.press("Enter");
+  const chatPin = page.getByRole("menuitemcheckbox", { name: "In chat", exact: true });
+  await chatPin.click();
+  await expect(chatPin).toBeChecked();
+  await expect(page.getByRole("menuitemcheckbox", { name: "In sidebar" })).not.toBeChecked();
+  await captureScreenshot(page, testInfo, "page-pin-destinations");
+  await page.keyboard.press("Escape");
+  await expect(pinPage).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Share" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(view.getByRole("button", { name: "Comments" })).toBeFocused();
 
   // Download PDF opens the print dialog, and on paper only the page shows: no controls, no
   // composer, no chat behind it, and the page at its full height drawn light on a dark app.
@@ -1119,7 +1137,7 @@ test("a page's failures, a deleted page's card, and the Library's Share, search 
   await page.reload();
   // Its card stops looking like it is still loading.
   const betaCard = cards.filter({ hasText: "Beta" }).first();
-  const stillLoading = betaCard.locator(".motion-safe\\:animate-pulse");
+  const stillLoading = betaCard.locator('[data-slot="skeleton"].animate-pulse:not(.animate-none)');
   await expect(betaCard).toBeVisible();
   await expect(stillLoading).toHaveCount(0, { timeout: 15_000 });
   await open("Beta");
@@ -1376,6 +1394,7 @@ test("a page acts for its reader only after a click in it, never on load or from
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `pages-rogue-${Date.now()}@rakazo.test`, "password12", "Rogue Reader");
+  await rpc(page, "preferences/update", { chatPreferences: { openLinksWithoutPrompt: false } });
   await completeOnboarding(page);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.evaluate(() => navigator.clipboard.writeText("untouched"));
@@ -1501,6 +1520,19 @@ test("specific people review a version and lose access when removed", async ({
     await expect(
       pageFrame(reviewer, title).getByRole("heading", { name: "Release readiness", exact: true }),
     ).toHaveCount(2);
+    const report = pageFrame(reviewer, title);
+    const passage = "The rollout date is still open.";
+    await report.getByText(passage, { exact: true }).click({ clickCount: 3 });
+    const comment = report.getByRole("button", { name: "Comment", exact: true });
+    await expect(comment).toBeVisible();
+    await captureScreenshot(reviewer, testInfo, "page-select-text");
+    await comment.click();
+    await expect(reviewer.getByRole("blockquote")).toHaveText(passage);
+    await expect(reviewer.getByRole("button", { name: "Post comment" })).toBeDisabled();
+    await captureScreenshot(reviewer, testInfo, "page-comment-on-selection");
+    await reviewer.keyboard.press("Escape");
+    await expect(reviewer.getByRole("blockquote")).toBeHidden();
+
     await reviewer.getByRole("button", { name: "Comments", exact: true }).click();
     await reviewer.getByRole("combobox", { name: "Section", exact: true }).click();
     await reviewer.getByRole("option", { name: "Release readiness (2)", exact: true }).click();
@@ -1546,7 +1578,6 @@ test("specific people review a version and lose access when removed", async ({
     await shareButton.click();
     await expect(share).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`[?&]page=${pageId}`));
-    await page.getByRole("button", { name: "Review page" }).click();
     await page.getByRole("button", { name: "Comments", exact: true }).click();
     await expect(page.getByText("Add the rollout date.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Comment actions" }).click();
@@ -1554,7 +1585,7 @@ test("specific people review a version and lose access when removed", async ({
     await expect(reviewer.getByText("Resolved", { exact: true })).toBeVisible();
     await reviewerActions.click();
     await expect(reviewer.getByRole("menuitem", { name: "Reopen", exact: true })).toBeVisible();
-    await page.goBack();
+    await page.getByRole("button", { name: "Comments", exact: true }).click();
     await shareButton.click();
     await share.getByRole("button", { name: `Remove access for ${reviewerEmail}` }).click();
     const unavailable = reviewer.getByRole("alert").filter({

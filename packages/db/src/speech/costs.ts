@@ -49,7 +49,7 @@ export async function admitSpeech(
   prisma: Pick<PrismaClient, "$transaction">,
   scope: { userId: string; spaceId: string; callId?: string },
   provider: string,
-  operation: "synthesize" | "transcribe",
+  operation: "synthesize" | "transcribe" | "live",
   price: SpeechPrice,
 ) {
   const context = currentDbContext();
@@ -100,10 +100,11 @@ export async function settleSpeech(
           spaceId: string;
           model: string;
           unit: string;
+          operation: string;
           calculatedMicros: string | null;
           reservedMicros: bigint;
         }>
-      >`SELECT "userId", "spaceId", model, unit, "reservedMicros",
+      >`SELECT "userId", "spaceId", model, unit, operation, "reservedMicros",
       ceil(${usage && Number.isFinite(usage.units) && usage.units >= 0 ? String(usage.units) : null}::numeric
         * ("microsPerUnit"::text)::numeric)::text AS "calculatedMicros" FROM speech_costs
       WHERE id = ${id} AND state = 'pending' FOR UPDATE`;
@@ -123,9 +124,18 @@ export async function settleSpeech(
         Number.isFinite(safeUsage.units) &&
         safeUsage.units >= 0;
       // Decimal multiplication avoids rounding an exact integer up due to binary floats.
+      const live =
+        row.operation === "live" && safeUsage?.live?.model === row.model
+          ? safeUsage.live
+          : undefined;
       const calculated =
-        matches && row.calculatedMicros !== null ? Number(row.calculatedMicros) : null;
-      const micros = calculated !== null && Number.isSafeInteger(calculated) ? calculated : null;
+        matches && row.calculatedMicros !== null
+          ? (live?.estimatedMicros ?? Number(row.calculatedMicros))
+          : null;
+      const micros =
+        calculated !== null && calculated >= 0 && Number.isSafeInteger(calculated)
+          ? calculated
+          : null;
       // Unknown costs keep the reservation. Observed overages also count against future admission.
       await tx.$executeRaw`UPDATE speech_costs SET
       state = ${micros !== null ? "estimated" : "unresolved"},

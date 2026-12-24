@@ -339,6 +339,9 @@ describe("deleteArtifactFamily", () => {
       ),
     ).resolves.toEqual({ ok: true });
 
+    expect(client.prisma.artifact.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ take: 2 }),
+    );
     expect(client.calls).toEqual([
       "remove:blob-v2",
       "delete:v2",
@@ -495,7 +498,23 @@ describe("markUpArtifact", () => {
         spaceId: "space-1",
         botId: "bot-1",
         groupId: null,
-        AND: [{ OR: [{ memberUserId: null }, { memberUserId: "user-1" }] }],
+        AND: [
+          { OR: [{ memberUserId: null }, { memberUserId: "user-1" }] },
+          {
+            OR: [
+              { botId: null },
+              {
+                bot: {
+                  OR: [
+                    { access: "space" },
+                    { userId: "user-1" },
+                    { members: { some: { userId: "user-1" } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
       },
     });
     expect(put).toHaveBeenCalledWith(
@@ -535,6 +554,31 @@ describe("markUpArtifact", () => {
     expect(waiting.get).toHaveBeenCalledTimes(1);
     expect(waiting.put).toHaveBeenCalled();
   });
+});
+
+it("keeps uploaded bytes when the database loses the commit response", async () => {
+  const remove = vi.fn().mockResolvedValue(undefined);
+  const artifacts = { put: async () => ({ id: "stored" }), remove } as unknown as ArtifactStore;
+  const tx = {
+    $queryRaw: async () => [],
+    artifact: { create: async () => ({ id: "saved" }) },
+  };
+  const prisma = {
+    $transaction: async (work: (client: typeof tx) => Promise<unknown>) => {
+      await work(tx);
+      throw new Error("lost commit response");
+    },
+  } as unknown as PrismaClient;
+  await expect(
+    createOwnedArtifact({ prisma, artifacts }, actor, {
+      botId: "bot-1",
+      groupId: "group-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      contentBase64: "YXVkaW8=",
+    }),
+  ).rejects.toThrow("lost commit response");
+  expect(remove).not.toHaveBeenCalled();
 });
 
 describe("configured artifact upload limit", () => {

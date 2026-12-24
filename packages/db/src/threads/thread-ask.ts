@@ -9,10 +9,8 @@ import {
   ALLOW_ANY_SITE_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
-  connectionToolRuleValue,
   encodeLoginSecret,
   loginAnswerValue,
-  MessageBlock as MessageBlockSchema,
   normalizeOneTimeCode,
 } from "@rakazo/contracts";
 import {
@@ -34,9 +32,10 @@ import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
 import {
   currentBatchStandingApproval,
-  saveStandingApproval,
+  saveStandingApprovals,
   storedBatchActions,
 } from "../bots/approval-settings.js";
+import { updateBotRecipients } from "../bots/bot-email-sends.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -53,10 +52,17 @@ import {
   retireIntroTurnCheckpoint,
 } from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
+import { choiceAskCheckpoint, multiSelectAnswer, resumeChoiceLabel } from "./choice-ask.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
-import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
+import {
+  changeMessageBlocks,
+  isRecordingTurn,
+  isRunStatusEcho,
+  pendingAskIn,
+  readMessageBlocks,
+} from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
@@ -83,40 +89,12 @@ export interface PauseRunForInput {
   leaseFence: number;
   blocks: MessageBlock[];
   /**
-   * Unredacted choice actions for resume. Persisted only on the run checkpoint
+   * Choice actions for resume, with one-time location removed. Persisted only on the run checkpoint
    * (not in message blocks) so clients still see redacted labels.
    */
   offeredActions?: Array<{ id: string; label: string }>;
   /** Commits with the pause, as a job that must exist once the run waits. */
   onPaused?: (tx: Prisma.TransactionClient) => Promise<void>;
-}
-
-const CHOICE_ASK_CHECKPOINT_KIND = "choice_ask_v1";
-
-function choiceAskCheckpoint(actions: Array<{ id: string; label: string }>): string {
-  return JSON.stringify({ kind: CHOICE_ASK_CHECKPOINT_KIND, actions });
-}
-
-function resumeChoiceLabel(
-  selected: { id: string; label: string },
-  checkpoint: string | null | undefined,
-): string {
-  if (!checkpoint) return selected.label;
-  try {
-    const parsed = JSON.parse(checkpoint) as {
-      kind?: string;
-      actions?: Array<{ id?: unknown; label?: unknown }>;
-    };
-    if (parsed.kind !== CHOICE_ASK_CHECKPOINT_KIND || !Array.isArray(parsed.actions)) {
-      return selected.label;
-    }
-    const offered = parsed.actions.find((action) => action.id === selected.id);
-    return typeof offered?.label === "string" && offered.label.length > 0
-      ? offered.label
-      : selected.label;
-  } catch {
-    return selected.label;
-  }
 }
 
 /**
@@ -136,6 +114,7 @@ function resumePrompt(
 }
 
 export interface AnswerRunInput {
+  approvalEffectId?: string;
   /** A composer message already accepted in this transaction, never client-supplied. */
   answerMessageId?: string;
   spaceId: string;
@@ -144,6 +123,7 @@ export interface AnswerRunInput {
   messageId: string;
   answeredByUserId: string;
   answer: string;
+  choiceIds?: string[];
   /** Identifies a spoken answer as part of a live voice call. */
   clientNonce?: string;
   /** A login card's answer, one per requested field. */
@@ -188,22 +168,6 @@ export interface RunSecretWriter {
     plaintext: string;
     tx: Prisma.TransactionClient;
   }): Promise<void>;
-}
-
-/**
- * The first unanswered ask in one stored message, read entry by entry so a sibling block the current
- * schema rejects cannot hide the card. `entry` is the row's own object, so a write-back can replace
- * exactly that block with `changeMessageBlocks` and leave the rest as they were stored.
- */
-export function pendingAskIn(message: { id: string; blocks: unknown }) {
-  for (const block of readMessageBlocks(message).blocks) {
-    if (block.kind !== "ask" || block.status === "answered") continue;
-    const parsed = MessageBlockSchema.safeParse(block);
-    if (parsed.success && parsed.data.kind === "ask") {
-      return { entry: block, ask: parsed.data };
-    }
-  }
-  return undefined;
 }
 
 /** How many of a run's newest bot messages a card lookup scans. */
@@ -286,8 +250,20 @@ async function commitAnswerRunInput(
   const { entry: pendingAskEntry, ask: pendingAsk } = found;
   const approvalAsk = isApprovalAskBlock(pendingAsk);
   const secretAsk = isSecretAskBlock(pendingAsk);
+  const callId = callIdFromClientNonce(input.clientNonce);
+  // Another client may have answered the previous question while this answer was in flight.
+  if (callId && (approvalAsk || secretAsk)) return null;
+  if (
+    input.approvalEffectId &&
+    (!approvalAsk || input.approvalEffectId !== pendingAsk.approvalEffectId)
+  )
+    return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
-  const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
+  const { selected, otherAnswer } = input.choiceIds
+    ? multiSelectAnswer(pendingAsk, input.choiceIds, input.answer, Boolean(input.clientNonce))
+    : {};
+  const selectedChoice =
+    choiceAsk && !input.choiceIds ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
   // A secret request can be turned down; every other card needs an answer.
   if (dismissed && (!secretAsk || input.answer)) return null;
@@ -373,7 +349,9 @@ async function commitAnswerRunInput(
       )
         return null;
     }
-    if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
+    if (pendingAsk.emailRecipients) {
+      if (approvalEffect.kind !== "send_email") return null;
+    } else if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
       if (run.userId !== input.answeredByUserId) return null;
       // A request to a site allows only that site. A batch allows its individual actions.
       const site = standingApprovalSite(approvalEffect, input.answer);
@@ -436,8 +414,14 @@ async function commitAnswerRunInput(
     await retireIntroTurnCheckpoint(tx, { id: input.runId, spaceId: input.spaceId });
   }
 
-  const recordedAnswer = secretAsk ? "" : (selectedChoice?.id ?? approvalAnswer);
-  const callId = callIdFromClientNonce(input.clientNonce);
+  const recordedAnswer = secretAsk
+    ? ""
+    : (selected
+        ?.map((action) => action.label)
+        .concat(otherAnswer || [])
+        .join(", ") ??
+      selectedChoice?.id ??
+      approvalAnswer);
   const recordsCallUtterance = Boolean(callId && !secretAsk);
 
   // Give spoken answers the same durable, call-scoped user utterance as other voice turns.
@@ -496,6 +480,9 @@ async function commitAnswerRunInput(
       // An expired card carries a result, so a later call may ask again: nobody denied it.
       data: {
         status: decided,
+        ...(pendingAsk.emailRecipients && decided === "approved"
+          ? { approvedEmailRecipients: pendingAsk.emailRecipients }
+          : {}),
         ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
       },
@@ -503,23 +490,20 @@ async function commitAnswerRunInput(
     // The run's waiting_input -> queued claim above already serializes answers to this card.
     if (answered.count !== 1)
       throw new ClientError("CONFLICT", "This request was already answered.");
+    if (pendingAsk.emailRecipients && approvalAnswer === "always") {
+      await updateBotRecipients(
+        tx,
+        { botId: run.botId, spaceId: input.spaceId, userId: run.userId },
+        pendingAsk.emailRecipients,
+        true,
+      );
+    }
     if (standingApproval) {
-      const { site, tools } = standingApproval;
-      // Saved where the member's confirmations apply in this Space: the account or its override.
-      for (const tool of site ? [site] : tools) {
-        const target =
-          typeof tool === "string"
-            ? { matchKind: site ? "site" : "tool", matchValue: tool }
-            : {
-                matchKind: "connection_tool",
-                matchValue: connectionToolRuleValue(tool),
-              };
-        await saveStandingApproval(
-          tx,
-          { userId: input.answeredByUserId, spaceId: input.spaceId },
-          target,
-        );
-      }
+      await saveStandingApprovals(
+        tx,
+        { userId: run.userId, spaceId: input.spaceId },
+        standingApproval,
+      );
     }
   } else if (dismissed) {
     // Nothing is stored. The bot's request_secret call returns the dismissal, and the resumed
@@ -558,16 +542,20 @@ async function commitAnswerRunInput(
       },
     });
   } else {
-    const resumeLabel = selectedChoice
-      ? resumeChoiceLabel(selectedChoice, run.checkpoint)
-      : undefined;
+    const picked = selected ?? (selectedChoice ? [selectedChoice] : undefined);
+    const selection = picked
+      ?.map(
+        (choice) => `Selected choice ${choice.id}: ${resumeChoiceLabel(choice, run.checkpoint)}`,
+      )
+      .concat(otherAnswer ? [`Other: ${otherAnswer}`] : [])
+      .join("\n");
     await tx.task.update({
       where: { id: run.taskId },
       data: {
         prompt: resumePrompt(
           { ...run, trigger: resumedTrigger },
           pendingAsk.text,
-          selectedChoice ? `Selected choice ${selectedChoice.id}: ${resumeLabel}` : input.answer,
+          selection ?? input.answer,
         ),
       },
       select: { id: true },
@@ -582,6 +570,8 @@ async function commitAnswerRunInput(
           ...block,
           status: "answered" as const,
           answer: recordedAnswer,
+          ...(otherAnswer ? { otherAnswer } : {}),
+          ...(selected ? { selectedIds: selected.map((action) => action.id) } : {}),
           ...(!secretAsk && input.answerMessageId
             ? { answerMessageId: input.answerMessageId }
             : {}),
@@ -662,6 +652,8 @@ export async function answerRunInput(
     });
   }
   await notifyRealtime(realtime, committed.threadId, committed.seq);
+  if (committed.approval?.effectKind === "send_email" && committed.approval.decision === "always")
+    await publishSpaceChange(realtime, input.spaceId, "mail");
   await publishSpaceChange(realtime, input.spaceId, "runs");
   return true;
 }
@@ -808,17 +800,10 @@ async function waitsOnAnotherMember(
   return Boolean(run);
 }
 
-/** Read-only eligibility shared by image admission and composer free-text answers. */
-export async function eligibleWaitingTextAnswer(
+export async function eligibleWaitingTextQuestion(
   tx: Prisma.TransactionClient,
-  input: {
-    spaceId: string;
-    threadId: string;
-    runId: string;
-    answeredByUserId: string;
-    answer: string;
+  input: Pick<AnswerRunInput, "spaceId" | "threadId" | "runId" | "answeredByUserId"> & {
     beforeMessageSeq?: number;
-    /** A user message accepted by the composer in the same transaction. */
     answerMessageId?: string;
     /** Strict reaction target, which must identify this run's pending question. */
     messageId?: string;
@@ -826,16 +811,13 @@ export async function eligibleWaitingTextAnswer(
     replyToMessageId?: string;
   },
 ): Promise<string | null> {
-  const answer = input.answer.trim();
-  if (!answer) return null;
   const found = await findTextAnswerableAsk(tx, input);
   if (!found) return null;
   if (input.messageId !== undefined) {
     if (input.messageId !== found.messageId) return null;
   } else if (input.replyToMessageId !== found.messageId) {
-    // Reactions are projected beneath their target, not new transcript messages, and an unquoted
-    // message also passes over newer questions that wait on other members.
     let beforeSeq = input.beforeMessageSeq;
+    let canSkipWaitNotice = input.replyToMessageId === undefined;
     while (true) {
       const latest = await tx.message.findFirst({
         where: {
@@ -850,22 +832,35 @@ export async function eligibleWaitingTextAnswer(
           runId: true,
           blocks: true,
           replyToMessageId: true,
+          replyQuotes: true,
         },
       });
       if (!latest) return null;
-      // A row that lost entries held more than the one emoji a reaction is.
-      const { blocks, intact } = readMessageBlocks(latest);
       if (latest.id === found.messageId) break;
+      const { blocks, intact } = readMessageBlocks(latest);
+      if (!intact) return null;
+      if (canSkipWaitNotice && isRunStatusEcho(latest, blocks, input.runId)) {
+        canSkipWaitNotice = false;
+        beforeSeq = latest.seq;
+        continue;
+      }
       const passedOver =
-        intact &&
-        (messageReaction({ ...latest, blocks }) ||
-          (input.replyToMessageId === undefined &&
-            (await waitsOnAnotherMember(tx, input, latest, blocks))));
+        (await isRecordingTurn(tx, latest, blocks, input.runId)) ||
+        messageReaction({ ...latest, blocks }) ||
+        (input.replyToMessageId === undefined &&
+          (await waitsOnAnotherMember(tx, input, latest, blocks)));
       if (!passedOver) return null;
       beforeSeq = latest.seq;
     }
   }
   return found.messageId;
+}
+
+export async function eligibleWaitingTextAnswer(
+  tx: Prisma.TransactionClient,
+  input: Parameters<typeof eligibleWaitingTextQuestion>[1] & { answer: string },
+) {
+  return input.answer.trim() ? eligibleWaitingTextQuestion(tx, input) : null;
 }
 
 /** Commit only answers that pass the same read-only composer eligibility check. */

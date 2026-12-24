@@ -32,8 +32,25 @@ export const VoiceCatalogEntrySchema = z.object({
   languages: z.boolean().optional(),
   /** The provider lists its speech models, so the model field can suggest them. */
   speechModels: z.boolean().optional(),
+  /** The speech model used when the connection leaves the override blank. */
+  defaultSpeechModel: z.string().optional(),
   /** A voice id can be typed, because a model's voices may be missing from its listing. */
   freeformVoice: z.boolean().optional(),
+  /** The provider can look up a single voice by id, so Settings can verify a pasted voice id. */
+  voiceLookup: z.boolean().optional(),
+  /** The provider supports low-latency bidirectional live speech-to-speech sessions. */
+  realtime: z.boolean().optional(),
+  /** The live call models to choose from, the default one first, when there is a choice. */
+  realtimeModels: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        /** Calls on this model use the account's Models connection to this provider, never the key. */
+        modelProvider: z.string().optional(),
+      }),
+    )
+    .optional(),
 });
 export type VoiceCatalogEntry = z.infer<typeof VoiceCatalogEntrySchema>;
 
@@ -62,6 +79,8 @@ export const VoiceCredentialSchema = z.object({
   voiceId: z.string(),
   /** Fish speech-model override. Empty uses the deployment default. */
   speechModel: z.string(),
+  /** A live call model from the catalog's `realtimeModels`; absent for the provider's default. */
+  realtimeModel: z.string().optional(),
   transcribe: z.boolean(),
   /** Self-hosted server base URL and model ids (never the key). Empty for hosted providers. */
   endpoint: z.string().default(""),
@@ -75,8 +94,17 @@ export type VoiceCredential = z.infer<typeof VoiceCredentialSchema>;
 
 export const VoiceStatusSchema = z.object({
   configured: z.boolean(),
+  included: z.enum(["active", "available"]).optional(),
   ready: z.boolean(),
   transcribe: z.boolean(),
+  /** True when the configured provider supports native live speech-to-speech sessions. */
+  realtime: z.boolean().optional(),
+  liveFallbacks: z.boolean().optional(),
+  /**
+   * Live calls run on a connection of their own, so one that cannot go live ends instead of
+   * going on turn by turn at the expense of this provider's key.
+   */
+  realtimeOnly: z.boolean().optional(),
   provider: z.string().nullable(),
   voiceId: z.string(),
 });

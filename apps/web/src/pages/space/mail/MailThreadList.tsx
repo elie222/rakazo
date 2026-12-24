@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MailLabelDto, MailThreadSummaryDto } from "@rakazo/contracts";
+import { formatMailTimestamp } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -14,7 +15,6 @@ import { Archive, ArchiveRestore, Mail as MailIcon, MailOpen, Paperclip } from "
 import { IconTooltip } from "../../../components/IconTooltip";
 import { Notice } from "../../../components/Notice";
 import { errorText } from "../../../lib/query/user-error";
-import { formatMailTimestamp } from "./MailViewers";
 
 export type MailLayoutMode = "list" | "split";
 
@@ -30,6 +30,8 @@ export function MailThreadList({
   onSelectThread,
   onToggleArchive,
   onToggleRead,
+  archivePending,
+  readPending,
 }: {
   layoutMode: MailLayoutMode;
   isPending: boolean;
@@ -42,6 +44,8 @@ export function MailThreadList({
   onSelectThread: (thread: MailThreadSummaryDto, index: number) => void;
   onToggleArchive: (thread: MailThreadSummaryDto) => void;
   onToggleRead: (thread: MailThreadSummaryDto) => void;
+  archivePending: boolean;
+  readPending: boolean;
 }) {
   const { t } = useLingui();
 
@@ -161,7 +165,7 @@ export function MailThreadList({
                       {item.messageCount}
                     </span>
                   ) : null}
-                  <span className="w-16 shrink-0 text-end text-caption tabular-nums text-muted-foreground group-hover:invisible">
+                  <span className="w-16 shrink-0 text-end text-caption tabular-nums text-muted-foreground group-hover:invisible group-has-focus-visible:invisible">
                     {formatMailTimestamp(item.lastMessageAt)}
                   </span>
                 </>
@@ -228,11 +232,12 @@ export function MailThreadList({
             </button>
 
             {layoutMode === "list" ? (
-              <div className="pointer-events-none absolute end-3 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100">
+              <div className="pointer-events-none absolute end-3 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-has-focus-visible:pointer-events-auto group-has-focus-visible:opacity-100">
                 <IconTooltip label={item.archived ? t`Move to inbox (e)` : t`Archive (e)`}>
                   <Button
                     variant="ghost"
                     size="icon-xs"
+                    disabled={archivePending}
                     aria-label={item.archived ? t`Move to inbox` : t`Archive`}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -250,6 +255,7 @@ export function MailThreadList({
                   <Button
                     variant="ghost"
                     size="icon-xs"
+                    disabled={readPending}
                     aria-label={item.unread ? t`Mark as read` : t`Mark as unread`}
                     onClick={(event) => {
                       event.stopPropagation();

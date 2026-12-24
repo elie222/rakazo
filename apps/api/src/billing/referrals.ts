@@ -162,8 +162,10 @@ export function createReferrals(deps: {
           );
         }
         const referenceId = `referral_${organizationId}`;
-        if (outcome === "free_period")
-          return extendFreePeriod(organizationId, referral.referrerOrganizationId);
+        if (outcome === "free_period") {
+          await extendFreePeriod(organizationId, referral.referrerOrganizationId);
+          return;
+        }
         if (outcome === "credits")
           await reconcileCreditPurchase(prisma, referral.referrerOrganizationId, {
             id: referenceId,

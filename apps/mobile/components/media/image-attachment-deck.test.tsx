@@ -27,9 +27,15 @@ vi.mock("../../lib/appearance/appearance", () => ({
     muted: "token-muted",
     mutedForeground: "token-muted-foreground",
     foreground: "token-foreground",
+    border: "token-border",
   }),
+  resolveMobileAppearance: () => "light",
 }));
-vi.mock("../../lib/artifacts/artifact-open", () => ({ imageArtifactPreview: vi.fn() }));
+vi.mock("../../lib/artifacts/artifact-open", () => ({
+  imageArtifactPreview: vi.fn(),
+  peekImageArtifactPreview: vi.fn(() => undefined),
+  subscribeImageArtifactPreview: vi.fn(() => () => undefined),
+}));
 vi.mock("../native/native-symbol", () => ({
   NativeSymbol: () => createElement("span", { "data-icon": "" }),
 }));
@@ -76,10 +82,12 @@ it("stacks a message's pictures behind one another and says how many there are",
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
 
-it("shows the file name of a picture that could not load", async () => {
+it("shows a placeholder icon without the raw file name when a picture could not load", async () => {
   vi.mocked(imageArtifactPreview).mockRejectedValue(new Error("gone"));
   const { container } = await render([pictures[0]!, pictures[1]!]);
   await act(async () => {});
-  expect(container.textContent).toContain("one.png");
-  expect(container.textContent).toContain("two.png");
+  expect(container.textContent).not.toContain("one.png");
+  expect(container.textContent).not.toContain("two.png");
+  // Two card error icons plus the stack caption icon.
+  expect(container.querySelectorAll("[data-icon]")).toHaveLength(3);
 });

@@ -93,15 +93,6 @@ describe("routineSaveRequest", () => {
         "UTC",
       ),
     ).toEqual({ unchanged: true });
-    // Nor with an email trigger, which the server refuses it for.
-    expect(
-      routineSaveRequest(
-        { ...draft, emailSenders: "owner", useComputer: true },
-        own,
-        "bot-1",
-        "UTC",
-      ),
-    ).toEqual({ update: { routineId: own.id, emailSenders: "owner" } });
     const copy = routineSaveRequest({ ...draft, useComputer: true }, null, "bot-1", "UTC", {
       ...own,
       useComputer: true,
@@ -109,7 +100,7 @@ describe("routineSaveRequest", () => {
     expect("create" in copy && copy.create).not.toHaveProperty("useComputer");
   });
 
-  it("never sends Use my computer for a routine whose webhook was already saved", () => {
+  it("allows Use my computer on a routine whose webhook was already saved", () => {
     const hooked = { ...routine, useComputer: false, webhookEnabled: true };
     expect(
       routineSaveRequest(
@@ -118,7 +109,7 @@ describe("routineSaveRequest", () => {
         "bot-1",
         "UTC",
       ),
-    ).toEqual({ unchanged: true });
+    ).toEqual({ update: { routineId: hooked.id, useComputer: true, prompt: hooked.prompt } });
   });
 
   it("approves again the prompt shown when a save edits it while Use my computer is on", () => {

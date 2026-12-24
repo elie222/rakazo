@@ -77,7 +77,10 @@ async function deleteComputer(
   const jobs = new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), starter);
   useJobs?.(jobs);
   try {
-    const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
+    const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
+      saveLimits: env.workspaceSaveLimits,
+      pool: pool,
+    });
     const sandbox = await createRunSandbox(env.sandboxProvider, {
       ...env.sandboxOptions,
       supervisorUrl: env.sandboxSupervisorUrl,

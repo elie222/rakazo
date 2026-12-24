@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { RakazoDesktopSpeechEvent } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import type { WebContents } from "electron";
+import { pointAskTarget } from "../desktop-state.js";
 import { isLanguageTag } from "../i18n.js";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { AppTarget } from "../windows/app-frame.js";
@@ -54,7 +55,7 @@ export function createSystemSpeech(
   return {
     start(event: InvokeEvent, language: unknown, session: unknown): boolean {
       if (
-        !secureHttpOrigin(getTarget()?.url) ||
+        !secureHttpOrigin((getTarget() ?? pointAskTarget())?.url) ||
         // Language tags only: the value becomes the recognizer's argument.
         !isLanguageTag(language) ||
         !Number.isSafeInteger(session) ||

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import {
+  ConnectorRegistry,
   EncryptedSecretStore,
   lockMcpOAuthMaterial,
   McpOAuthBroker,
+  McpOAuthClientRequiredError,
   withSecretPersistence,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -17,6 +19,7 @@ import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { applyMoves, prepareMoves } from "../routes/mcp-server-accounts.js";
 import { rehomeItemsLeaving } from "../spaces/name-claims.js";
+import { loadMessagePage } from "../threads/thread-message-pages.js";
 import { MCP_OAUTH_PENDING_MESSAGE } from "./mcp-servers.js";
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
@@ -102,6 +105,355 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       await secrets.close();
     }),
   );
+
+  it("recovers the originating Space only for a session owner who still belongs to it", async () => {
+    const sessionId = randomUUID();
+    const spaceId = randomUUID();
+    const { userId } = actor;
+    const lookup = () => runAsTenant(actor, () => client().mcp.oauth.sessionSpace({ sessionId }));
+    await runAsSystem("seed browser callback fixture", async () => {
+      await prisma.space.create({
+        data: { id: spaceId, organizationId, name: "Callback", createdByUserId: userId },
+      });
+      const endpoint = "https://example.test/mcp";
+      const server = await prisma.mcpServer.create({
+        data: {
+          spaceId,
+          userId,
+          name: "Callback",
+          slug: "callback",
+          transport: "streamable_http",
+          endpoint,
+        },
+      });
+      await prisma.mcpOAuthSession.create({
+        data: {
+          id: sessionId,
+          userId,
+          spaceId,
+          serverId: server.id,
+          endpoint,
+          redirectUri: "https://example.test/callback",
+          oauthCiphertext: "fixture",
+        },
+      });
+    });
+    expect(await lookup()).toBeNull();
+    await runAsSystem("grant membership for the browser callback", async () => {
+      const member = { organizationId, userId, createdAt: new Date() };
+      await prisma.member.createMany({
+        data: { ...member, id: randomUUID(), role: "owner" },
+        skipDuplicates: true,
+      });
+      await prisma.spaceMember.create({ data: { ...member, id: randomUUID(), spaceId } });
+    });
+    expect(await lookup()).toBe(spaceId);
+    await runAsSystem("simulate another user's session", () =>
+      prisma.mcpOAuthSession.update({ where: { id: sessionId }, data: { userId: randomUUID() } }),
+    );
+    expect(await lookup()).toBeNull();
+  });
+
+  it("pins an unfinished sign-in to its card and grants only the new account to the requesting bot", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
+      const parent = await rpc.mcp.servers.createForBots({
+        config: {
+          name: "Inbox",
+          slug: "inbox",
+          transport: "streamable_http",
+          endpoint,
+          headers: {},
+        },
+        botIds: [botIds[0]!],
+      });
+      const botId = botIds[1]!;
+      const owner = { spaceId: actor.spaceId, userId: actor.userId, botId };
+      const thread = await prisma.thread.create({ data: owner });
+      const task = await prisma.task.create({
+        data: { ...owner, threadId: thread.id, prompt: "Connect", status: "completed" },
+      });
+      const run = await prisma.run.create({
+        data: {
+          ...owner,
+          threadId: thread.id,
+          taskId: task.id,
+          trigger: "user",
+          status: "completed",
+        },
+      });
+      const createCard = (seq: number, accountParentId?: string) =>
+        prisma.message.create({
+          data: {
+            threadId: thread.id,
+            botId,
+            runId: run.id,
+            role: "bot",
+            seq,
+            blocks: [
+              {
+                kind: "app_connect",
+                connectorId: "mcp_preset",
+                provider: "gmail",
+                name: "Gmail",
+                description: "",
+                logo: null,
+                status: "pending",
+                ...(accountParentId ? { accountParentId } : {}),
+                requestedByUserId: actor.userId,
+              },
+            ],
+          },
+        });
+      const message = await createCard(1, parent.id);
+      const input = {
+        id: parent.id,
+        name: "Other",
+        expectedEndpoint: endpoint,
+        card: { threadId: thread.id, messageId: message.id },
+      };
+      await prisma.mcpServer.update({
+        where: { id: parent.id },
+        data: { endpoint: "https://moved.example.test/mcp" },
+      });
+      await expect(
+        rpc.mcp.servers.addAccount({ id: parent.id, name: "Moved", card: input.card }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await prisma.mcpServer.update({ where: { id: parent.id }, data: { endpoint } });
+      const child = await rpc.mcp.servers.addAccount(input);
+      const read = () =>
+        loadMessagePage(prisma, thread.id, undefined, 10, { messageId: message.id }, true);
+      expect((await read()).messages[0]?.blocks).toMatchObject([{ accountServerId: child.id }]);
+      const teammate = await runAsTenant({ ...actor, userId: "teammate" }, read);
+      expect(teammate.messages).toEqual([]);
+      expect(
+        (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
+      ).toMatchObject([{ accountServerId: child.id }]);
+      await expect(
+        rpc.mcp.servers.addAccount({ ...input, name: "Duplicate" }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await prisma.mcpServer.count({ where: { accountOfId: parent.id } })).toBe(1);
+      await expect(
+        rpc.mcp.oauth.begin({
+          serverId: child.id,
+          expectedEndpoint: "https://other.example.test/mcp",
+        }),
+      ).rejects.toThrow(/address changed/);
+      const mcpOAuth = new McpOAuthBroker(prisma, secrets);
+      vi.spyOn(mcpOAuth, "begin").mockResolvedValue({ status: "already_connected" });
+      await client(actor, secrets, { mcpOAuth }).mcp.oauth.begin({
+        serverId: child.id,
+        botId,
+        expectedEndpoint: endpoint,
+      });
+      const assignments = await prisma.botMcpServer.findMany({
+        where: { serverId: { in: [parent.id, child.id] } },
+      });
+      expect(
+        assignments
+          .filter((row) => row.serverId === child.id)
+          .map((row) => row.botId)
+          .sort(),
+      ).toEqual([...botIds].sort());
+      expect(
+        assignments.filter((row) => row.serverId === parent.id).map((row) => row.botId),
+      ).toEqual([botIds[0]]);
+      await rpc.mcp.servers.remove({ id: child.id });
+      const card = { ...input.card, botId, appProvider: "gmail" };
+      const { oauth, servers } = client(actor, secrets, {
+        mcpOAuth,
+        connectors: new ConnectorRegistry([]),
+      }).mcp;
+      const request = { name: "Gmail", endpoint, card, offerSetup: true };
+      vi.mocked(mcpOAuth.begin).mockRejectedValueOnce(
+        new McpOAuthClientRequiredError(1, "https://accounts.google.com"),
+      );
+      await rpc.mcp.servers.addAccount({ id: parent.id, name: "2" });
+      await rpc.mcp.servers.create({
+        slug: "inbox-3",
+        name: "Unrelated",
+        transport: "streamable_http",
+        endpoint: "https://other.example.test/mcp",
+        headers: {},
+      });
+      const { server: replacement, setupRequired } = await servers.connect({
+        ...request,
+        account: { id: parent.id, addName: null },
+      });
+      expect(setupRequired).toBe(true);
+      expect(replacement.oauthAuthorizationServer).toBe("https://accounts.google.com");
+      expect(replacement.name).toBe(`${parent.name} (4)`);
+      expect(replacement.accountOfId).toBe(parent.id);
+      await expect(
+        servers.connect({ ...request, account: { id: parent.id, editClient: true } }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      // Another tab already opened the parent's form before the replacement was bound.
+      await expect(
+        servers.update({
+          id: parent.id,
+          card,
+          expectedRevision: parent.revision,
+          config: {
+            name: parent.name,
+            slug: parent.slug,
+            transport: "streamable_http",
+            endpoint,
+            headers: {},
+            oauthClient: { clientId: "stale-client" },
+          },
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await prisma.mcpServer.findUniqueOrThrow({ where: { id: parent.id } })).toMatchObject({
+        revision: parent.revision,
+        secretId: null,
+      });
+      await expect(
+        servers.connect({ ...request, account: { id: replacement.id, editClient: true } }),
+      ).resolves.toMatchObject({ setupRequired: true, server: { id: replacement.id } });
+      // Policy can change after setup opens but before the user submits a new client.
+      const membership = { spaceId: actor.spaceId, userId: actor.userId };
+      const original = await runAsSystem("restrict tools during setup", async () => {
+        const original = await prisma.spaceMember.findFirst({ where: membership });
+        await prisma.spaceMember.updateMany({ where: membership, data: { role: "member" } });
+        await prisma.spacePolicy.create({
+          data: { spaceId: actor.spaceId, restrictTools: true, allowedTools: [] },
+        });
+        return original;
+      });
+      try {
+        await expect(
+          servers.connect({ ...request, account: { id: replacement.id, editClient: true } }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        await expect(
+          servers.update({
+            id: replacement.id,
+            card,
+            expectedRevision: replacement.revision,
+            config: {
+              name: replacement.name,
+              slug: replacement.slug,
+              transport: "streamable_http",
+              endpoint,
+              headers: {},
+              oauthClient: { clientId: "blocked-client" },
+            },
+          }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        expect(
+          await prisma.mcpServer.findUniqueOrThrow({ where: { id: replacement.id } }),
+        ).toMatchObject({ revision: replacement.revision, secretId: null });
+      } finally {
+        await runAsSystem("restore tool policy", async () => {
+          await prisma.spacePolicy.delete({ where: { spaceId: actor.spaceId } });
+          if (original)
+            await prisma.spaceMember.updateMany({
+              where: membership,
+              data: { role: original.role },
+            });
+        });
+      }
+      await expect(
+        servers.connect({
+          ...request,
+          endpoint: "https://changed.example.test/mcp",
+          account: { id: replacement.id, editClient: true },
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(
+        (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
+      ).toMatchObject([{ accountServerId: replacement.id }]);
+      await expect(oauth.begin({ serverId: replacement.id, card })).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      const row = await prisma.mcpServer.findUniqueOrThrow({ where: { id: replacement.id } });
+      const summary = await mcpOAuth.summaryFor(row, actor);
+      vi.spyOn(mcpOAuth, "summaryFor").mockResolvedValue({ ...summary, status: "connected" });
+      vi.mocked(mcpOAuth.begin).mockClear();
+      await expect(oauth.begin({ serverId: parent.id, card })).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      expect(await prisma.botMcpServer.count({ where: { botId, serverId: parent.id } })).toBe(0);
+      expect(mcpOAuth.begin).not.toHaveBeenCalled();
+      vi.spyOn(mcpOAuth, "complete")
+        .mockResolvedValueOnce({
+          serverId: parent.id,
+          revision: parent.revision,
+          botId: null,
+          card,
+        })
+        .mockResolvedValue({
+          serverId: row.id,
+          revision: row.revision,
+          botId: null,
+          card,
+        });
+      await expect(
+        oauth.complete({ sessionId: "obsolete", code: "code", state: "state" }),
+      ).resolves.toEqual({ ok: true, cardError: expect.any(String) });
+      expect(await prisma.botMcpServer.count({ where: { botId, serverId: parent.id } })).toBe(0);
+      expect(await prisma.run.count({ where: { threadId: thread.id, trigger: "follow_up" } })).toBe(
+        0,
+      );
+      await oauth.complete({ sessionId: "session", code: "code", state: "state" });
+      expect(
+        (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
+      ).toMatchObject([{ status: "connected", accountServerId: row.id }]);
+      expect(await prisma.botMcpServer.count({ where: { botId, serverId: row.id } })).toBe(1);
+      const runs = await prisma.run.findMany({
+        where: { threadId: thread.id, trigger: "follow_up" },
+        include: { task: true },
+      });
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.task.prompt).toContain(row.name);
+      expect(runs[0]?.task.prompt).toContain(row.slug);
+      vi.mocked(mcpOAuth.begin).mockResolvedValue({ status: "authorization_not_requested" });
+      for (const credential of [{ hasBearerToken: true }, { hasRequestHeaders: true }]) {
+        const next = await createCard("hasBearerToken" in credential ? 2 : 3, parent.id);
+        vi.mocked(mcpOAuth.summaryFor).mockResolvedValue({ ...summary, ...credential });
+        expect(
+          (await oauth.begin({ serverId: parent.id, card: { ...card, messageId: next.id } }))
+            .status,
+        ).toBe("already_connected");
+      }
+      // An ordinary member cannot probe a shared server. Its headers do not prove access.
+      const member = { organizationId, userId: actor.userId };
+      const shared = await runAsSystem("seed shared sign-in", async () => {
+        await prisma.member.upsert({
+          where: { organizationId_userId: member },
+          update: { role: "member" },
+          create: { ...member, id: randomUUID(), role: "member", createdAt: new Date() },
+        });
+        return prisma.mcpServer.create({
+          data: {
+            organizationId,
+            name: "Shared",
+            slug: "shared",
+            transport: "streamable_http",
+            endpoint,
+          },
+        });
+      });
+      try {
+        const sharedCard = await createCard(4);
+        vi.mocked(mcpOAuth.summaryFor).mockResolvedValue({
+          ...summary,
+          status: "none",
+          hasRequestHeaders: true,
+        });
+        await expect(
+          oauth.begin({ serverId: shared.id, card: { ...card, messageId: sharedCard.id } }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      } finally {
+        await runAsSystem("restore organization fixture", async () => {
+          await prisma.mcpServer.delete({ where: { id: shared.id } });
+          await prisma.member.update({
+            where: { organizationId_userId: member },
+            data: { role: "owner" },
+          });
+        });
+      }
+    }));
 
   it("adds an account with the server's address and bots but its own client and tool names", () =>
     runAsTenant(actor, async () => {
@@ -793,6 +1145,48 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
     });
   });
 
+  it("locks both connectors before moving an account while a replacement selects both", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const config = {
+        slug: "move-lock",
+        name: "Move",
+        transport: "streamable_http" as const,
+        endpoint: "https://before.example.test/mcp",
+        headers: {},
+      };
+      const parent = await rpc.mcp.servers.create(config);
+      const account = await rpc.mcp.servers.addAccount({ id: parent.id, name: "Team" });
+      const ids = [parent.id, account.id];
+      let replacement: Promise<unknown> | undefined;
+      const moving = prisma.$extends({
+        query: {
+          mcpServer: {
+            async update({ args, query }) {
+              if (args.where.id === account.id && args.data.endpoint) {
+                const unlocked =
+                  await prisma.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${ids}::text[]) FOR SHARE SKIP LOCKED`;
+                expect(unlocked).toEqual([]);
+                replacement = rpc.mcp.assignments.replace({
+                  botId: botIds[1]!,
+                  assignments: ids.map((serverId) => ({ serverId })),
+                });
+                replacement.catch(() => undefined);
+              }
+              return query(args);
+            },
+          },
+        },
+      }) as PrismaClient;
+      const endpoint = "https://after.example.test/mcp";
+      await client(actor, secrets, { prisma: moving }).mcp.servers.update({
+        id: parent.id,
+        config: { ...config, endpoint },
+      });
+      expect(await replacement).toHaveLength(2);
+      expect(await prisma.mcpServer.count({ where: { id: { in: ids }, endpoint } })).toBe(2);
+    }));
+
   it("moves the accounts with their server's address, leaving their sign-ins behind", () =>
     runAsTenant(actor, async () => {
       const rpc = client();
@@ -889,7 +1283,16 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
           expectedTransport: config.transport,
         }),
       ).rejects.toMatchObject({ code: "CONFLICT" });
-      // Without any, such a form still saves; the account keeps its server's address.
+      // A chat card starts OAuth immediately after adding the account, before it has credentials.
+      await expect(
+        rpc.mcp.servers.addAccount({
+          id: drive.id,
+          name: "From chat",
+          headers: {},
+          expectedEndpoint: config.endpoint,
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      // A rename without credentials still saves; the account keeps its server's address.
       const renamed = await rpc.mcp.servers.update({
         id: work.id,
         config: { ...config, slug: work.slug, name: "Drive (Office)" },

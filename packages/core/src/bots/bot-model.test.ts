@@ -1,6 +1,7 @@
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { botModelPick, botModelState } from "./bot-model.js";
+import { connectedModelChoices } from "../models/model-providers.js";
+import { botModelPick, botModelSelection, botModelState } from "./bot-model.js";
 
 const credentials = [{ provider: "acme", label: "Acme" }] as unknown as ModelCredential[];
 const catalog = [
@@ -10,6 +11,41 @@ const catalog = [
 const me = { defaultProvider: "acme", defaultModel: "fast" };
 
 describe("botModelState", () => {
+  it("offers deployment-only models to bots but not routines", () => {
+    const input = {
+      credentials: [],
+      catalog: [{ ...catalog[0]!, managed: true }],
+      me: null,
+      modelKey: "",
+    };
+    expect(botModelState(input).choices.map((row) => row.key)).toContain("acme::fast");
+    expect(
+      botModelState({ ...input, byConnection: false }).choices.map((row) => row.key),
+    ).not.toContain("acme::fast");
+  });
+
+  it("uses the preferred connection's thinking default for another catalog model", () => {
+    const state = botModelState({
+      credentials: ["a", "b"].map((id, preferenceRank) => ({
+        id,
+        provider: "acme",
+        label: id,
+        modelId: id,
+        preferenceRank,
+        hasKey: true,
+        isDefault: false,
+        modelSettings: {
+          fast: { reasoning: true, thinkingLevel: preferenceRank ? "high" : "low" },
+        },
+      })),
+      catalog,
+      me: null,
+      modelKey: "acme::fast",
+      byConnection: false,
+    });
+    expect(state.defaultThinkingLevel).toBe("low");
+  });
+
   it("shows the Space default's model and thinking levels while the bot follows it", () => {
     const state = botModelState({
       credentials,
@@ -170,6 +206,55 @@ describe("botModelState", () => {
     expect(state.savedModelKey("acme@key::fast")).toBe("acme@key::fast");
   });
 
+  it("pins a fallback row when the automatic connection does not offer the model", () => {
+    const state = botModelState({
+      credentials: ["a", "b"].map((id, preferenceRank) => ({
+        id,
+        provider: "acme",
+        label: id,
+        preferenceRank,
+        hasKey: true,
+        isDefault: false,
+      })),
+      catalog: [{ ...catalog[0]!, credentialIds: ["b"] }],
+      me: null,
+      modelKey: "acme::fast",
+    });
+    expect(state.shownKey).toBe("acme@b::fast");
+    expect(state.pickedModelKey(state.shownKey)).toBe("acme@b::fast");
+  });
+
+  it("can switch an automatic model to a legacy server listing it", () => {
+    const base = { provider: "openai-compatible", hasKey: true, isDefault: false };
+    const credentials = [
+      { ...base, id: "a", label: "A", preferenceRank: 0, enabledModelIds: ["main"] },
+      {
+        ...base,
+        id: "b",
+        label: "B",
+        preferenceRank: 1,
+        modelId: "chat",
+        preferenceModelId: "other",
+      },
+    ];
+    const model = { provider: base.provider, modelId: "chat" };
+    expect(
+      botModelSelection(
+        connectedModelChoices(credentials, [], { byConnection: true }),
+        credentials,
+        model,
+      ),
+    ).toEqual(model);
+    const state = botModelState({
+      credentials,
+      catalog: [],
+      me: null,
+      modelKey: "openai-compatible::chat",
+    });
+    expect(state.shownKey).toBe("openai-compatible@b::chat");
+    expect(state.pickedModelKey(state.shownKey)).toBe("openai-compatible@b::chat");
+  });
+
   it("keeps a checked named pin when it is also the Space default row", () => {
     const options = {
       credentials: [
@@ -208,6 +293,203 @@ describe("botModelState", () => {
     },
   );
 
+  it("uses the automatic server for routine thinking even when the Space displays another default", () => {
+    const provider = "openai-compatible";
+    const credentials = ["first", "second"].map((id, preferenceRank) => ({
+      id,
+      provider,
+      preferenceRank,
+      label: id,
+      isDefault: false,
+      hasKey: true,
+      modelId: preferenceRank ? "shared" : "other",
+      preferenceModelId: "other",
+      enabledModelIds: ["other", "shared"],
+      modelLabels: { shared: id },
+      modelSettings: {
+        shared: {
+          reasoning: !preferenceRank,
+          thinkingLevel: preferenceRank ? ("off" as const) : ("high" as const),
+        },
+      },
+    }));
+    const routine = botModelState({
+      credentials,
+      catalog: [],
+      me: null,
+      modelKey: "openai-compatible::shared",
+      byConnection: false,
+    });
+    expect(routine.selectedName).toBe("first");
+    expect(routine.thinkingLevels).toContain("high");
+    expect(routine.defaultThinkingLevel).toBe("high");
+    const pinned = botModelState({
+      credentials,
+      catalog: [],
+      me: null,
+      modelKey: "openai-compatible@second::shared",
+    });
+    expect(pinned.thinkingLevels).toEqual([]);
+  });
+
+  it("can switch from a display-only Space pin to the server offering the same model", () => {
+    const provider = "openai-compatible";
+    const base = { provider, hasKey: true, modelId: "shared", enabledModelIds: ["shared"] };
+    const input = {
+      credentials: [
+        {
+          ...base,
+          id: "old",
+          label: "Old",
+          isDefault: true,
+          displayOnlyModelId: "shared",
+          preferenceModelId: null,
+          modelSettings: { shared: { reasoning: true, thinkingLevel: "high" as const } },
+        },
+        { ...base, id: "new", label: "New", isDefault: false, modelLabels: { shared: "Chat" } },
+      ],
+      catalog: [],
+      me: { defaultProvider: provider, defaultModel: "shared", defaultCredentialId: "old" },
+    };
+    const state = botModelState({ ...input, modelKey: "" });
+    const serving = state.choices.find((row) => row.modelLabel === "Chat")!;
+    expect(state.defaultThinkingLevel).toBe("high");
+    expect(state.pickedModelKey(serving.key)).toBe("openai-compatible::shared");
+    expect(botModelState({ ...input, modelKey: "", byConnection: false }).shownKey).toBe(
+      serving.key,
+    );
+    const pinned = botModelState({ ...input, modelKey: serving.key });
+    expect(pinned.pickedModelKey(state.shownKey)).toBe("");
+  });
+
+  it("separates a shared Space default from a personal server with the same ID", () => {
+    const provider = "openai-compatible";
+    const credentials = [
+      {
+        id: "mine",
+        provider,
+        label: "Mine",
+        hasKey: true,
+        isDefault: false,
+        enabledModelIds: ["shared"],
+        modelLabels: { shared: "Personal" },
+      },
+    ];
+    const me = { defaultProvider: provider, defaultModel: "shared", defaultCredentialId: null };
+    const state = botModelState({ credentials, catalog: [], me, modelKey: "" });
+    expect(state.selectedName).toBe("shared");
+    const personal = state.choices.find((row) => row.modelLabel === "Personal")!;
+    expect(state.pickedModelKey(personal.key)).toBe("openai-compatible@mine::shared");
+    const pinned = botModelState({ credentials, catalog: [], me, modelKey: personal.key });
+    expect(pinned.selectedName).toBe("Personal");
+    expect(pinned.pickedModelKey(state.shownKey)).toBe("");
+  });
+
+  it("displays the compatible connection pinned by the bot or Space default", () => {
+    const provider = "openai-compatible";
+    const credentials = ["first", "second"].map((id, preferenceRank) => ({
+      id,
+      provider,
+      preferenceRank,
+      modelId: "shared",
+      enabledModelIds: ["shared"],
+      modelLabels: { shared: `${id} name` },
+      label: id,
+      isDefault: false,
+      hasKey: true,
+    }));
+    const me = { defaultProvider: provider, defaultModel: "shared", defaultCredentialId: "second" };
+    const state = (modelKey: string) => botModelState({ credentials, catalog: [], me, modelKey });
+    for (const key of ["", "openai-compatible@second::shared"]) {
+      const current = state(key);
+      expect(current.selectedName).toBe("second name");
+      expect(current.choices.find((row) => row.key === current.shownKey)?.modelLabel).toBe(
+        "second name",
+      );
+    }
+    const routine = botModelState({
+      credentials,
+      catalog: [],
+      me: null,
+      modelKey: "openai-compatible::shared",
+      byConnection: false,
+    });
+    expect(routine.choices).toMatchObject([
+      { key: "openai-compatible::shared", modelLabel: "first name", providerLabel: "first" },
+    ]);
+    const unpinned = state("openai-compatible::shared");
+    expect(unpinned.selectedName).toBe("first name");
+    expect(unpinned.pickedModelKey(unpinned.shownKey)).toBeUndefined();
+    const pinned = state("openai-compatible@first::shared");
+    expect(pinned.selectedName).toBe("first name");
+    expect(pinned.pickedModelKey(pinned.shownKey)).toBeUndefined();
+    const other = pinned.choices.find((row) => row.modelLabel === "second name");
+    expect(other).toBeDefined();
+    expect(pinned.pickedModelKey(other!.key)).toBe("");
+    credentials[0]!.enabledModelIds = ["other"];
+    credentials[0]!.modelId = "other";
+    const restored = state("openai-compatible@first::shared");
+    expect(restored.selectedName).toBe("second name");
+    expect(restored.pickedModelKey(restored.shownKey)).toBe("");
+  });
+
+  it("keeps a legacy pin without an enabled list when another server lists the same ID", () => {
+    const provider = "openai-compatible";
+    const base = { provider, isDefault: false, hasKey: true };
+    const state = botModelState({
+      credentials: [
+        { ...base, id: "old", label: "Old", modelId: "other" },
+        { ...base, id: "new", label: "New", enabledModelIds: ["chat"] },
+      ],
+      catalog: [],
+      me: { defaultProvider: provider, defaultModel: "chat", defaultCredentialId: "new" },
+      modelKey: "openai-compatible@old::chat",
+    });
+    expect(state.shownKey).toBe("openai-compatible@old::chat");
+    expect(state.pickedModelKey(state.shownKey)).toBeUndefined();
+    expect(state.pickedModelKey("openai-compatible@new::chat")).toBe("");
+  });
+
+  it("keeps a legacy pin when the automatic route excludes its model", () => {
+    const provider = "openai-compatible";
+    const base = { provider, isDefault: false, hasKey: true };
+    const state = botModelState({
+      credentials: [
+        { ...base, id: "old", label: "Old", modelId: "other", preferenceRank: 2 },
+        { ...base, id: "new", label: "New", enabledModelIds: ["main"], preferenceRank: 1 },
+      ],
+      catalog: [],
+      me: { defaultProvider: provider, defaultModel: "main", defaultCredentialId: "new" },
+      modelKey: "openai-compatible@old::chat",
+    });
+    expect(state.shownKey).toBe("openai-compatible@old::chat");
+    expect(state.pickedModelKey(state.shownKey)).toBeUndefined();
+  });
+
+  it("keeps separate pins for the checked model and the Space default", () => {
+    const provider = "openai-compatible";
+    const credentials = ["first", "second"].map((id, preferenceRank) => ({
+      id,
+      provider,
+      preferenceRank,
+      label: id,
+      isDefault: false,
+      hasKey: true,
+      enabledModelIds: ["chat", "fast"],
+      modelLabels: { chat: id, fast: id },
+    }));
+    const state = botModelState({
+      credentials,
+      catalog: [],
+      me: { defaultProvider: provider, defaultModel: "fast", defaultCredentialId: "second" },
+      modelKey: "openai-compatible@second::chat",
+    });
+    expect(state.pickedModelKey(state.shownKey)).toBeUndefined();
+    const defaultRow = state.choices.find((row) => row.key === "openai-compatible@second::fast");
+    expect(defaultRow?.modelLabel).toBe("second");
+    expect(state.pickedModelKey(defaultRow!.key)).toBe("");
+  });
+
   it("keeps a checked compatible pin when only that lower-ranked connection enables the model", () => {
     const credentials = [
       {
@@ -225,8 +507,12 @@ describe("botModelState", () => {
         preferenceRank: 1,
         modelId: "secondary-default",
         enabledModelIds: ["secondary-default", "shared-enabled"],
+        modelLabels: { "shared-enabled": "Fast Chat: Preview" },
       },
     ] as unknown as ModelCredential[];
+    const fresh = botModelState({ credentials, catalog, me: null, modelKey: "" });
+    const option = fresh.choices.find((row) => row.modelId === "shared-enabled")!;
+    expect(fresh.pickedModelKey(option.key)).toBe("openai-compatible::shared-enabled");
     const compatibleMe = {
       defaultProvider: "openai-compatible",
       defaultModel: "shared-enabled",
@@ -237,7 +523,8 @@ describe("botModelState", () => {
       me: compatibleMe,
       modelKey: "openai-compatible@secondary::shared-enabled",
     });
-    expect(pinned.shownKey).toBe("openai-compatible::shared-enabled");
+    expect(pinned.selectedModelKey).toBe("openai-compatible@secondary::shared-enabled");
+    expect(pinned.selectedName).toBe("Fast Chat: Preview");
     expect(pinned.pickedModelKey(pinned.shownKey)).toBeUndefined();
     const removed = botModelState({
       credentials,
@@ -301,5 +588,49 @@ describe("botModelState", () => {
     });
     expect(state.choices.map((choice) => choice.key)).toEqual(["gone::old-model", "acme::fast"]);
     expect(state.nothingConnected).toBe(true);
+  });
+
+  it("lists unconnected local CLI providers from the catalog and hides them once connected", () => {
+    const cliCatalog = [
+      ...catalog,
+      {
+        provider: "antigravity-cli",
+        providerName: "Gemini (Antigravity CLI)",
+        id: "antigravity-cli",
+        label: "Gemini (Antigravity CLI)",
+        auth: "cli",
+        placeholder: true,
+        cliSetup: { signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login' },
+      },
+    ] as unknown as ModelCatalogEntry[];
+
+    const cloud = botModelState({ credentials, catalog, me, modelKey: "" });
+    expect(cloud.connectableCliProviders).toEqual([]);
+
+    const unconnected = botModelState({ credentials, catalog: cliCatalog, me, modelKey: "" });
+    expect(unconnected.connectableCliProviders).toEqual([
+      {
+        provider: "antigravity-cli",
+        label: "Gemini (Antigravity CLI)",
+        signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+      },
+    ]);
+
+    const connected = botModelState({
+      credentials: [
+        ...credentials,
+        {
+          id: "cred-agy",
+          provider: "antigravity-cli",
+          label: "Gemini (Antigravity CLI)",
+          authKind: "cli",
+          enabledModelIds: ["gemini-3-pro"],
+        },
+      ] as unknown as ModelCredential[],
+      catalog: cliCatalog,
+      me,
+      modelKey: "",
+    });
+    expect(connected.connectableCliProviders).toEqual([]);
   });
 });

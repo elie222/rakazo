@@ -30,7 +30,7 @@ test("a public reply can be edited and posted without a recipient", async ({ pag
   await page.goto("/e2e/fixtures/gallery.html?embed&scenario=post-draft&theme=light");
   const draft = page.getByTestId("outgoing-draft-card");
   await expect(draft).toContainText("X reply");
-  await expect(draft.getByRole("link", { name: "See original post" })).toHaveAttribute(
+  await expect(draft.getByRole("link", { name: "View post" })).toHaveAttribute(
     "href",
     "https://x.com/i/web/status/1900000000000000000",
   );

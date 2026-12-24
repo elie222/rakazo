@@ -9,6 +9,7 @@ import type {
   DesktopLocalStackState,
   DesktopUpdateState,
 } from "@rakazo/contracts";
+import { STOP_WITH_COMPUTERS_SIGNAL } from "@rakazo/core/node/shutdown-signals";
 import { bestEffort } from "@rakazo/logging";
 import { t } from "../i18n.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
@@ -20,15 +21,14 @@ import {
   ensureStackEnv,
   ensureStackToken,
   initialStackState,
-  parseStackEnv,
   portFreeOnLoopback,
   readStackToken,
-  STACK_ENV_FILE,
   STACK_ENV_TEMPLATE,
   STACK_HEALTH_TIMEOUT_MS,
   STACK_OUTPUT_LINES,
   STACK_WEB_URL_FILE,
   StackLifecycle,
+  StartFailure,
   startInterrupted,
 } from "./local-stack.js";
 import type {
@@ -51,6 +51,7 @@ import {
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
 import { Service, spawnProcess } from "./native-stack-processes.js";
 import { nativePhoneAccessMatches, resolveNativePhoneAccessEnv } from "./phone-access.js";
+import { desktopServerEnv } from "./stack-config.js";
 
 /** Phases between `up-start` and a stop or failure, while the stack runs or restarts. */
 const ACTIVE_PHASES = new Set<DesktopLocalStackPhase>(["starting", "waiting-healthy", "ready"]);
@@ -80,6 +81,8 @@ const MIGRATE_TIMEOUT_MS = 10 * 60_000;
 const CLI_TIMEOUT_MS = 60_000;
 const IMAGE_PULL_TIMEOUT_MS = 60 * 60_000;
 const STOP_GRACE_MS = 10_000;
+/** Longer than the worker's own limits: a minute for its jobs, then three for its computers. */
+const WORKER_SHUTDOWN_GRACE_MS = 5 * 60_000;
 
 /** Resolves once Postgres itself answers on the loopback port; a forwarder that only accepts is not enough. */
 export function postgresAnswers(port: number, signal: AbortSignal): Promise<void> {
@@ -216,15 +219,6 @@ export async function choosePort(
   return port;
 }
 
-class StartFailure extends Error {
-  constructor(
-    readonly userMessage: string,
-    readonly output: string[] = [],
-  ) {
-    super(userMessage);
-  }
-}
-
 const downloadFailed = () =>
   t("Downloading Rakazo failed. Check the internet connection, then retry.");
 const servicesFailed = () =>
@@ -331,7 +325,7 @@ export class NativeStackController extends StackLifecycle {
 
   /** Stops every process; the database, data and downloads stay for the next start. */
   protected async shutdown() {
-    await this.stopServices();
+    await this.stopServices({ withComputers: true });
     if (this.reclaimed) {
       await this.stopOrphans(new AbortController().signal);
       this.reclaimed = false;
@@ -342,7 +336,8 @@ export class NativeStackController extends StackLifecycle {
   }
 
   protected async attemptFailed(error: unknown, signal: AbortSignal) {
-    await this.stopServices();
+    // Only a stop or a quit aborts a start.
+    await this.stopServices({ withComputers: signal.aborted });
     if (signal.aborted) {
       this.push({ type: "failed", message: startInterrupted() });
     } else if (error instanceof StartFailure) {
@@ -368,9 +363,8 @@ export class NativeStackController extends StackLifecycle {
     }
     this.push({ type: "prepare" });
     const template = await readFile(path.join(this.deps.resourceDir, STACK_ENV_TEMPLATE), "utf8");
-    await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
+    const stackEnv = await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
-    const stackEnv = parseStackEnv(await readFile(this.dir(STACK_ENV_FILE), "utf8"));
     await this.stopOrphans(signal);
     this.reclaimed = false;
     await this.rotateLogs();
@@ -578,6 +572,7 @@ export class NativeStackController extends StackLifecycle {
     const deadline = Date.now() + (this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS);
     const crashed = () => this.services.find((service) => !service.alive);
     let apiHealthy = false;
+    let pollMs = 100;
     const runtimeRoot = await this.runtimeRoot(runtime.cli);
     while (!signal.aborted) {
       const down = crashed();
@@ -612,7 +607,8 @@ export class NativeStackController extends StackLifecycle {
         return;
       }
       if (Date.now() >= deadline) break;
-      await sleep(HEALTH_POLL_INTERVAL_MS, signal);
+      await sleep(pollMs, signal);
+      pollMs = Math.min(pollMs * 2, HEALTH_POLL_INTERVAL_MS);
     }
     if (signal.aborted) throw new Error("aborted");
     throw new StartFailure(
@@ -843,16 +839,22 @@ export class NativeStackController extends StackLifecycle {
     return service;
   }
 
-  private async stopServices() {
+  private async stopServices({ withComputers = false } = {}) {
     this.background?.abort();
     this.background = null;
     const services = this.services;
+    const stop = (names: string[], ...how: Parameters<Service["stop"]>) =>
+      Promise.all(
+        services.filter(({ spec }) => names.includes(spec.name)).map((each) => each.stop(...how)),
+      );
+    if (withComputers) {
+      // The API runs chat turns too, and one still going could start a stopped computer again.
+      await stop(["api", "web"]);
+      await stop(["worker"], WORKER_SHUTDOWN_GRACE_MS, STOP_WITH_COMPUTERS_SIGNAL);
+    } else await stop(["api", "worker", "web"]);
+    await stop(["postgres"], 30_000);
+    // A quit during shutdown must still see the database until it stops.
     this.services = [];
-    const database = services.filter((service) => service.spec.name === "postgres");
-    await Promise.all(
-      services.filter((service) => !database.includes(service)).map((service) => service.stop()),
-    );
-    await Promise.all(database.map((service) => service.stop(30_000)));
   }
 
   /** A launch that crashed can leave its processes running; stop any whose command is ours. */
@@ -954,6 +956,7 @@ export class NativeStackController extends StackLifecycle {
     return {
       ...this.baseEnv(),
       ELECTRON_RUN_AS_NODE: "1",
+      NODE_COMPILE_CACHE: this.dir("node-compile-cache"),
       RAKAZO_ENV_FILE: "none",
       NODE_ENV: "production",
     };
@@ -978,10 +981,7 @@ export class NativeStackController extends StackLifecycle {
       SANDBOX_PROVIDER: "local-vm",
       SANDBOX_HOST_URL: this.deps.hostComputer?.url ?? "",
       SANDBOX_HOST_TOKEN: this.deps.hostComputer?.token ?? "",
-      // As on Docker: content stays on this computer, under its own disk encryption.
-      CONTENT_ENCRYPTION: "off",
-      // Only this computer can reach the stack, so its own model and tool servers are fair game.
-      MCP_ALLOW_PRIVATE_ENDPOINT: "true",
+      ...desktopServerEnv(stackEnv, "native"),
       BETTER_AUTH_URL: this.currentWebUrl,
       WEB_ORIGIN: this.currentWebUrl,
       API_URL: this.currentWebUrl,

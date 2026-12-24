@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useProviderLoginDraft } from "@rakazo/chat-ui/settings";
 import type { BotSecretMetadata, ProviderLogin, SettingsScope } from "@rakazo/contracts";
-import { itemHttpsSites, neverAnswered } from "@rakazo/contracts";
+import { neverAnswered } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import {
   Button,
@@ -12,6 +13,7 @@ import {
   Input,
   OptionSelect,
 } from "@rakazo/ui-web";
+import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { useSave } from "../../lib/query/query";
@@ -274,11 +276,7 @@ function ProviderLoginPage({
               type="button"
               variant="ghost"
               disabled={locked}
-              onClick={() => {
-                setTitle(login.title);
-                setNote(login.note);
-                setEditing(false);
-              }}
+              onClick={() => setEditing(false)}
             >
               <Trans>Cancel</Trans>
             </Button>
@@ -347,12 +345,12 @@ function ProviderLoginPage({
           destructive={
             <Button
               type="button"
-              variant="ghost"
-              className="text-destructive hover:text-destructive"
+              variant="destructive-secondary"
               data-testid="vault-item-remove"
               disabled={locked}
               onClick={() => setConfirmingRemove(true)}
             >
+              <Trash2 data-icon="inline-start" />
               <Trans>Remove</Trans>
             </Button>
           }
@@ -362,7 +360,11 @@ function ProviderLoginPage({
             variant="secondary"
             data-testid="vault-item-edit"
             disabled={locked}
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              setTitle(login.title);
+              setNote(login.note);
+              setEditing(true);
+            }}
           >
             <Trans>Edit</Trans>
           </Button>
@@ -391,14 +393,8 @@ function ProviderLoginNewPage({
   const connection = useCredentialProviders().data?.connections.find(
     (entry) => entry.id === connectionId,
   );
-  const items = (connection?.items ?? []).filter((item) => itemHttpsSites(item.urls).length > 0);
-  const [itemId, setItemId] = useState("");
-  const item = items.find((entry) => entry.id === itemId) ?? items[0];
-  const sites = item ? itemHttpsSites(item.urls) : [];
-  const [site, setSite] = useState("");
-  const chosenSite = sites.includes(site) ? site : sites[0];
-  const [title, setTitle] = useState("");
-  const [note, setNote] = useState("");
+  const { items, item, sites, chosenSite, setItemId, setSite, title, setTitle, note, setNote } =
+    useProviderLoginDraft(connection);
   const [noteShown, setNoteShown] = useState(false);
   const label = connection?.label ?? "";
   const create = useSave({

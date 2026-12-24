@@ -2,6 +2,7 @@ import type {
   CacheCapabilities as ConnectionCacheCapabilities,
   HistoryToolStep,
   ModelApiProtocol,
+  ThinkingLevel,
 } from "@rakazo/contracts";
 import type { ConnectorRoute, ConnectorTool } from "./connectors.js";
 
@@ -131,6 +132,8 @@ export interface AgentRunModel {
   allowPrivateEndpoint?: boolean;
   /** Whether this custom connection accepts standard reasoning_effort. */
   reasoning?: boolean;
+  /** Efforts reported by this connection for the selected model. */
+  thinkingLevels?: ThinkingLevel[];
   /** Whether this custom connection accepts image input. */
   acceptsImages?: boolean;
   /** Maximum number of image inputs the model connection accepts in one request. */
@@ -171,6 +174,23 @@ export type AgentContextStrategy = "current" | "retrieval" | "snapshots" | "cach
 export const DEFAULT_CONTEXT_STRATEGY: AgentContextStrategy = "retrieval";
 
 export interface AgentRunRequest {
+  onResponseStage?: (
+    stage:
+      | "context_ready"
+      | "model_request"
+      | "prompt_version_ready"
+      | "steering_start"
+      | "steering_done"
+      | "pi_prepared"
+      | "model_fetch"
+      | "first_delta"
+      | "first_text"
+      | "runtime_done"
+      | "checkpoint_start"
+      | "checkpoint_done",
+  ) => void;
+  recordCodeMode?: (entry: import("@rakazo/contracts").CodeModeActivity) => Promise<void>;
+  routineScript?: { code?: string; save: (code: string) => void };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;
@@ -187,6 +207,10 @@ export interface AgentRunRequest {
   verbatimMcpServers?: { ids: readonly string[]; slugs: readonly string[] };
   /** Exclusive workflow cost bucket; retrieval tool turns are detected for answer calls. */
   usageOperationKind?: UsageOperationKind;
+  /** Distinguishes user turns from automatic work in cache measurements. */
+  userTriggered?: boolean;
+  /** A standalone request to compact the live session, before adding turn context. */
+  compactSession?: boolean;
   botId: string;
   threadId: string;
   runId: string;
@@ -199,6 +223,19 @@ export interface AgentRunRequest {
    */
   promptSpeaker?: string;
   instructions: string;
+  /**
+   * Character length of the leading shared-platform prefix of `instructions`, before per-bot,
+   * per-space and per-chat blocks. Providers with explicit cache breakpoints can mark this
+   * boundary so the shared prefix stays warm across users.
+   */
+  staticInstructionsLength?: number;
+  /** Fingerprints of dynamic instructions for cache diagnostics. Never sent to the model. */
+  instructionDigests?: Record<string, string>;
+  /**
+   * Request 1-hour Anthropic prompt-cache retention when the model supports it and the
+   * connection has not set an explicit retention mode (for routines whose next run is 6–55m away).
+   */
+  preferLongAnthropicCache?: boolean;
   history: Array<{
     id?: string;
     createdAt?: string;
@@ -223,8 +260,13 @@ export interface AgentRunRequest {
      * wrote it replays the turn from it, so the request starts as the earlier one did.
      */
     transcript?: string;
+    /** Groups a stored reply with its own progress, approvals and published tool outputs. */
+    turn?: { runId: string; kind: "reply" | "progress" | "approval" | "outbound" };
   }>;
   currentTurnImages?: AgentInputImage[];
+  loadTurnMedia?: (
+    mimeTypes: readonly string[],
+  ) => Promise<Array<{ mimeType: string; data: Uint8Array }>>;
   /** A confirmed image belongs to this run, including a resumed waiting-input reply. */
   currentRunRequiresImageInput?: boolean;
   /** Server verified legacy attachment bytes remain available to file tools. */
@@ -251,6 +293,8 @@ export interface AgentRunRequest {
   resumeFromCheckpoint?: string;
   /** Opaque runtime transcript, persisted only on the server. */
   turnCheckpoint?: string;
+  /** Offer a checklist scoped to this run. */
+  checklist?: boolean;
   /** Cheap per-call capture; serialize only when persisting that call’s human pause. */
   onCheckpoint?: (capture: () => string, executionId: string) => Promise<void>;
   /**
@@ -259,6 +303,7 @@ export interface AgentRunRequest {
    * call; one that does not keeps going until the turn ends or `signal` aborts.
    */
   yieldSignal?: AbortSignal;
+  allowQuotaWait?: boolean;
   /** Human answer or takeover outcome for the pending interaction. Never secret input. */
   resumeToolResult?: {
     content: Array<{ type: "text"; text: string }>;
@@ -315,14 +360,14 @@ export interface ToolSearchResult {
 
 /**
  * One thing find_tool found. `next` is the tool the model calls for it: use_tool runs it with
- * `id` as the name, connect_app shows the card that connects app `id`, and service_call runs
- * paid service `id`.
+ * `id` as the name, connect_app shows the card that connects app `id`, service_call runs paid
+ * service `id`, and add_mcp_server proposes adding a first-party remote MCP server at `id`.
  */
 export interface ToolSearchHit {
   id: string;
   name: string;
   description: string;
-  next: "use_tool" | "connect_app" | "service_call";
+  next: "use_tool" | "connect_app" | "service_call" | "add_mcp_server";
   /** The requested name, when a catalog resolved it to a different canonical ID. */
   matchedName?: string;
   /** Its arguments, for a hit use_tool runs. */
@@ -401,6 +446,8 @@ export type AgentRuntimeEvent =
   | { type: "text"; text: string }
   /** Explicit provider reasoning lifecycle only; never contains reasoning text. */
   | { type: "thinking"; active: boolean }
+  /** Streamed provider reasoning text for live display; never persisted. */
+  | { type: "thinking_delta"; text: string }
   /** A new assistant message starts; its text does not continue the previous text. */
   | { type: "turn" }
   /** Messages sent while the bot worked were handed to the model before this turn. */
@@ -414,6 +461,7 @@ export type AgentRuntimeEvent =
       text: string;
       /** Provider-generated tool status rather than assistant-authored narration. */
       activity?: true;
+      modelRetry?: true;
     }
   | {
       type: "tool";
@@ -422,6 +470,8 @@ export type AgentRuntimeEvent =
       executionId: string;
       /** The model reached this deferred built-in through use_tool. */
       viaUseTool?: boolean;
+      /** Recorded for activity and approvals, never replayed as a direct call. */
+      viaCodeMode?: boolean;
       /** Which model response made the call; calls from one response share it. */
       response?: number;
     }
@@ -430,6 +480,8 @@ export type AgentRuntimeEvent =
       executionId?: string;
       text: string;
       detail?: string;
+      detailMarkdown?: true;
+      multiple?: true;
       actions?: Array<{ id: string; label: string }>;
     }
   | { type: "takeover"; reason: string; executionId?: string }
@@ -451,7 +503,7 @@ export type AgentRuntimeEvent =
    * The consumer calls `answer(true)` once it saved the turn and handed the run back, and the
    * turn ends; `answer(false)` keeps the turn going here.
    */
-  | { type: "yielded"; checkpoint: string; answer: (handedBack: boolean) => void }
+  | { type: "yielded"; retryAt?: number; checkpoint: string; answer: (handedBack: boolean) => void }
   | {
       type: "subagent";
       agentId: string;

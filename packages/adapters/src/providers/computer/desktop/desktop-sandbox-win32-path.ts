@@ -6,6 +6,7 @@ import {
   ftruncate as ftruncateCb,
   writeFile as writeFileCb,
 } from "node:fs";
+import path from "node:path";
 import { promisify } from "node:util";
 import type { LibraryHandle } from "koffi";
 import koffi from "koffi";
@@ -48,6 +49,8 @@ function escapeWorkspace(): never {
 
 type NtFns = {
   NtCreateFile: KoffiFunction;
+  CreateFileW: KoffiFunction;
+  NtSetInformationFile: KoffiFunction;
   RtlInitUnicodeString: KoffiFunction;
   getOsFhandle: KoffiFunction;
   openOsFhandle: KoffiFunction;
@@ -105,7 +108,13 @@ function nt(): NtFns {
     ),
     getOsFhandle: runtime.func("intptr_t __cdecl uv_get_osfhandle(int fd)"),
     openOsFhandle: runtime.func("int __cdecl uv_open_osfhandle(intptr_t handle)"),
-    CloseHandle: kernel32.func("int __stdcall CloseHandle(void *hObject)"),
+    CloseHandle: kernel32.func("int __stdcall CloseHandle(intptr_t hObject)"),
+    CreateFileW: kernel32.func(
+      "intptr_t __stdcall CreateFileW(str16, uint32_t, uint32_t, void *, uint32_t, uint32_t, void *)",
+    ),
+    NtSetInformationFile: ntdll.func(
+      "int32_t __stdcall NtSetInformationFile(intptr_t, void *, void *, uint32_t, int32_t)",
+    ),
     GetFinalPathNameByHandleW: kernel32.func(
       "uint32_t __stdcall GetFinalPathNameByHandleW(void *hFile, void *lpszFilePath, uint32_t cchFilePath, uint32_t dwFlags)",
     ),
@@ -281,4 +290,45 @@ export function openChildDirectoryViaDirectoryFdWin32(parentFd: number, name: st
   );
   if (status !== 0) escapeWorkspace();
   return fileHandleFromFd(fd);
+}
+
+/** FILE_RENAME_INFORMATION uses the open destination directory as RootDirectory. */
+export async function renameIntoDirectoryWin32(staged: string, parentFd: number, name: string) {
+  assertLeafName(name);
+  if (name.includes(":")) escapeWorkspace();
+  const api = nt();
+  const parent = api.getOsFhandle(parentFd) as number | bigint;
+  if (parent === -1 || parent === -1n) escapeWorkspace();
+  const leaf = Buffer.from(name, "utf16le");
+  const width = koffi.sizeof("intptr_t");
+  const info = Buffer.alloc(2 * width + 4 + leaf.length + width);
+  info[0] = 1; // ReplaceIfExists
+  if (width === 8) info.writeBigUInt64LE(BigInt(parent), width);
+  else info.writeUInt32LE(Number(parent), width);
+  info.writeUInt32LE(leaf.length, 2 * width);
+  leaf.copy(info, 2 * width + 4);
+  const file = (await promisify(api.CreateFileW.async)(
+    path.toNamespacedPath(path.resolve(staged)),
+    0x10000 /* DELETE */ | SYNCHRONIZE,
+    FILE_SHARE_ALL,
+    null,
+    3 /* OPEN_EXISTING */,
+    0,
+    null,
+  )) as number | bigint;
+  if (file === -1 || file === -1n) throw new Error("Cannot open staged home file");
+  try {
+    if (
+      (await promisify(api.NtSetInformationFile.async)(
+        file,
+        Buffer.alloc(2 * width),
+        info,
+        info.length,
+        10 /* FileRenameInformation */,
+      )) !== 0
+    )
+      throw new Error("Cannot replace home file");
+  } finally {
+    await promisify(api.CloseHandle.async)(file);
+  }
 }

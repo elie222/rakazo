@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FishAudioVoiceProvider } from "./fish-audio-voice.js";
+import { FishAudioVoiceProvider, fishAudioVoice } from "./fish-audio-voice.js";
 
 const context: AdapterContext = {
   operationId: "test-operation",
@@ -338,5 +338,59 @@ describe("Fish Audio language filter", () => {
     for (const query of publicQueries) expect(query).toContain("language=de");
     for (const query of queries.filter((query) => query.includes("self=true")))
       expect(query).not.toContain("language=");
+  });
+});
+
+describe("Fish Audio voice lookup", () => {
+  it("looks up a single voice by ID", async () => {
+    const fetch = vi.fn(async (_input: RequestInfo | URL) =>
+      Response.json({
+        _id: "7f92f8afb8ec43bf81429cc1c9199cb1",
+        title: "Morgan",
+        description: "Warm narrator",
+        languages: ["en"],
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    const voice = await new FishAudioVoiceProvider().lookupVoice(
+      "fake-fish-key",
+      " 7f92f8afb8ec43bf81429cc1c9199cb1 ",
+      context,
+    );
+
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(
+      "https://api.fish.audio/model/7f92f8afb8ec43bf81429cc1c9199cb1",
+    );
+    expect(voice).toEqual({
+      id: "7f92f8afb8ec43bf81429cc1c9199cb1",
+      label: "Morgan",
+      description: "Warm narrator · en",
+    });
+  });
+
+  it("reports a missing or taken-down voice clearly", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ detail: "Not Found" }), { status: 404 })),
+    );
+    await expect(
+      new FishAudioVoiceProvider().lookupVoice("fake-fish-key", "missing-id", context),
+    ).rejects.toThrow("No voice found with that ID.");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ _id: "taken-down", title: "Gone", dmca_taken_down: true })),
+    );
+    await expect(
+      new FishAudioVoiceProvider().lookupVoice("fake-fish-key", "taken-down", context),
+    ).rejects.toThrow("That voice is not available.");
+  });
+
+  it("advertises FISH_TTS_MODEL as the default speech model when configured", () => {
+    vi.stubEnv("FISH_TTS_MODEL", "s1");
+    expect({ ...fishAudioVoice.catalog }.defaultSpeechModel).toBe("s1");
+    vi.unstubAllEnvs();
+    expect({ ...fishAudioVoice.catalog }.defaultSpeechModel).toBe("s2.1-pro");
   });
 });

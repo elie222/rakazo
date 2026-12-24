@@ -7,7 +7,6 @@ import {
   speakable,
   speechFromBlocks,
   splitSentences,
-  spokenDecision,
   toUtterances,
 } from "./speech-text.js";
 
@@ -29,6 +28,19 @@ describe("speakable", () => {
     expect(out).not.toContain("npm test");
   });
 
+  it.each([
+    ["It is at https://example.com/a. Then call me.", "It is at a link. Then call me."],
+    ["Is it https://example.com/a? Yes.", "Is it a link? Yes."],
+    ["打开 https://example.com/a。然后告诉我。", "打开 a link 。然后告诉我。"],
+    ["打开 https://example.com/a……然后告诉我。", "打开 a link ……然后告诉我。"],
+    ["打开 https://example.com/a｡然后告诉我。", "打开 a link ｡然后告诉我。"],
+    ["打开 https://example.com/a．然后告诉我。", "打开 a link ．然后告诉我。"],
+    ["Run `https://example.com/a`, then `pnpm dev`.", "Run a link, then pnpm dev."],
+    ["Open https://example.com/a.b?c=d,e now", "Open a link now"],
+  ])("keeps the text around the bare link in %j", (input, spoken) => {
+    expect(speakable(input)).toBe(spoken);
+  });
+
   it("keeps a link's words and drops its URL", () => {
     expect(speakable("See [the README](https://example.com/a/b?c=d) for more")).toBe(
       "See the README for more",
@@ -47,6 +59,13 @@ describe("speakable", () => {
     const run = "a/".repeat(100_000);
     expectLinearTime(() => expect(speakable(run)).toBe(run));
     expect(speakable(`see ${"a/".repeat(300)}file.ts now`)).toBe("see file.ts now");
+  });
+
+  it("says both sides of a slash between numbers or initials", () => {
+    expect(speakable("Guests rate it 4.5/5.0.")).toBe("Guests rate it 4.5/5.0.");
+    expect(speakable("It runs on Python 3.11/3.12")).toBe("It runs on Python 3.11/3.12");
+    expect(speakable("The U.S./U.K. call is at 9")).toBe("The U.S./U.K. call is at 9");
+    expect(speakable("I changed docs/3.12/v1.2.md")).toBe("I changed v1.2.md");
   });
 
   it("keeps short inline code but not long snippets", () => {
@@ -422,69 +441,5 @@ describe("narrateTool", () => {
   it("falls back to naming an unknown tool, without reading its argv", () => {
     expect(narrateTool("deploy_thing")).toBe("running deploy_thing");
     expect(narrateTool('curl -X POST "https://x/y" --data @{}')).toBeNull();
-  });
-});
-
-describe("spokenDecision", () => {
-  it("accepts a clear yes or no and refuses a sentence that merely contains one", () => {
-    expect(spokenDecision("yes")).toBe("yes");
-    expect(spokenDecision("No thanks")).toBe("no");
-    expect(spokenDecision("I'm sure that's fine, go look at the logs")).toBeNull();
-    expect(spokenDecision("")).toBeNull();
-  });
-
-  it.each([
-    ["Sí", "yes"],
-    ["¡Sí, hazlo!", "yes"],
-    ["Vale", "yes"],
-    ["De acuerdo, adelante", "yes"],
-    ["No, gracias", "no"],
-    ["mejor no", "no"],
-    ["Cancélalo", "no"],
-  ])("hears the Spanish %j as %j", (said, decision) => {
-    expect(spokenDecision(said)).toBe(decision);
-  });
-
-  it.each(["¿No?", "No?", "¿Sí", "si", "sí uno dos tres cuatro cinco seis"])(
-    "does not approve or reject %j",
-    (text) => expect(spokenDecision(text)).toBeNull(),
-  );
-
-  it("accepts accented sí", () => expect(spokenDecision("sí")).toBe("yes"));
-
-  it.each([
-    "okay, do not",
-    "sure, cancel that",
-    "yes but cancel it",
-    "yes please don't",
-    "ok stop",
-    "yeah nah",
-    "sí, mejor no",
-  ])("does not pick a side when %j says both yes and no", (text) =>
-    expect(spokenDecision(text)).toBeNull(),
-  );
-
-  it("still hears a plain yes or no that carries a polite extra", () => {
-    expect(spokenDecision("yes please")).toBe("yes");
-    expect(spokenDecision("ok, thanks")).toBe("yes");
-    expect(spokenDecision("no thanks")).toBe("no");
-  });
-
-  it("keeps a refusal that repeats the action as a no", () => {
-    expect(spokenDecision("don't do it")).toBe("no");
-    expect(spokenDecision("no, do it later")).toBe("no");
-  });
-
-  it("hears a curly apostrophe like a straight one", () => {
-    expect(spokenDecision("don’t")).toBe("no");
-    expect(spokenDecision("don’t do it")).toBe("no");
-    expect(spokenDecision("don't")).toBe("no");
-  });
-
-  it("does not hear a yes in a Spanish condition, question or instruction", () => {
-    expect(spokenDecision("si puedes, revisa los logs")).toBeNull();
-    expect(spokenDecision("sino revisa el deploy")).toBeNull();
-    expect(spokenDecision("¿Sí? ¿Cuáles?")).toBeNull();
-    expect(spokenDecision("dale los permisos de admin")).toBeNull();
   });
 });

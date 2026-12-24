@@ -11,6 +11,10 @@ export const COMPUTER_ALLOWANCE_USED_ERROR = "No computer hours left.";
 export const COMPUTER_PROVIDER_UNAVAILABLE_ERROR =
   "Computers are unavailable right now. Try again later.";
 
+/** The computer provider account a person connected themselves refuses to start computers. */
+export const COMPUTER_OWN_ACCOUNT_ERROR =
+  "Your computer provider account needs an active plan or more credit.";
+
 /** A running computer did not answer a request; its work may or may not have happened. */
 export const COMPUTER_UNRESPONSIVE_ERROR = "The computer stopped responding. Try again.";
 
@@ -24,6 +28,10 @@ export const COMPUTER_DAMAGED_ERROR =
 /** The computer is isolated until its owner recovers it; nothing starts it before then. */
 export const COMPUTER_RECOVERY_REQUIRED_ERROR =
   "This computer stopped working. Recover the computer to rebuild it.";
+
+/** The stopped computer's disk outgrew every machine the provider can start it on. */
+export const COMPUTER_DISK_TOO_LARGE_ERROR =
+  "This computer's files are too large for it to start. Recover the computer to start again from its last save.";
 
 /** Whether an error says the computer hours are spent, which only a plan change can fix. */
 export function isComputerAllowanceUsed(message: string | null | undefined): boolean {
@@ -76,23 +84,35 @@ const PROVIDER_QUOTA_MIN_RESET_MS = 60 * 60_000;
 const MAX_DATE_TIMESTAMP_MS = 8_640_000_000_000_000;
 
 /**
- * When a provider error says its exhausted limit resets, if that is over an hour away. Gateways
+ * Read reset fields from provider errors or headers copied by gateways. Gateways
  * copy the response's `X-RateLimit-Reset` (an epoch in seconds or milliseconds) or `Retry-After`
  * (seconds) headers into the error body, which is all a model runtime passes on.
  */
-export function providerQuotaResetAt(text: string, now = Date.now()): number | undefined {
-  const epoch = text.match(/\bx-ratelimit-reset\\?"?\s*[:=]\s*\\?"?(\d{10,13})(?!\d)/i)?.[1];
-  const delay = text.match(/\bretry-after\\?"?\s*[:=]\s*\\?"?(\d+)(?![\d.])/i)?.[1];
+export function providerRateLimitResetAt(text: string, now = Date.now()): number | undefined {
+  const epoch = text.match(
+    /\b(?:x-ratelimit-reset|resets?_at)\\?"?\s*[:=]\s*\\?"?(\d{10,13})(?!\d)/i,
+  )?.[1];
+  const delay = text.match(
+    /\b(?:retry-after|resets_in_seconds|reset_after_seconds)\\?"?\s*[:=]\s*\\?"?(\d+)(?![\d.])/i,
+  )?.[1];
   const resetAt = epoch
     ? Number(epoch) * (epoch.length > 10 ? 1 : 1000)
     : delay
       ? now + Number(delay) * 1000
       : undefined;
-  return resetAt !== undefined &&
-    Math.abs(resetAt) <= MAX_DATE_TIMESTAMP_MS &&
-    resetAt - now > PROVIDER_QUOTA_MIN_RESET_MS
+  return resetAt !== undefined && Math.abs(resetAt) <= MAX_DATE_TIMESTAMP_MS && resetAt > now
     ? resetAt
     : undefined;
+}
+
+/** A retiring model server can request another instance without returning an HTTP status. */
+export function isDrainingModelInstance(text: string): boolean {
+  return /instance is draining[;,.:]? retry against the next instance/i.test(text);
+}
+
+export function providerQuotaResetAt(text: string, now = Date.now()): number | undefined {
+  const resetAt = providerRateLimitResetAt(text, now);
+  return resetAt !== undefined && resetAt - now > PROVIDER_QUOTA_MIN_RESET_MS ? resetAt : undefined;
 }
 
 export const RoutineRunSchema = z.object({
@@ -127,7 +147,8 @@ export const RunActivityChatFilterSchema = z.object({
 });
 export type RunActivityChatFilter = z.infer<typeof RunActivityChatFilterSchema>;
 
-export const RunActivityRowSchema = z.object({
+const RunActivityRowSchema = z.object({
+  waitingMessageId: Id.optional(),
   runId: Id,
   botId: Id,
   botName: z.string(),

@@ -10,7 +10,7 @@ const COMPUTER_DIR = path.join("infra", "sandboxes", "computer");
 
 let computerDir: string | undefined;
 
-function computerFile(name: string): string {
+export function computerFile(name: string): string {
   if (!computerDir) {
     // Source, tests and the bundled server all sit somewhere below the repository root.
     for (let dir = path.dirname(fileURLToPath(import.meta.url)); ; dir = path.dirname(dir)) {
@@ -47,10 +47,21 @@ export function installAgentBrowserCommand(): string {
 export function installPageBrowserFilesCommand(): string {
   const wrapper = computerFile("rakazo-page-browser");
   const secrets = computerFile("page_secrets.py");
-  const version = createHash("sha256").update(wrapper).update("\0").update(secrets).digest("hex");
-  // One archive, so both files change together.
+  const hydrate = computerFile("session_hydrate.py");
+  const version = createHash("sha256")
+    .update(wrapper)
+    .update("\0")
+    .update(secrets)
+    .update("\0")
+    .update(hydrate)
+    .digest("hex");
+  // One archive, so all helper files change together.
   const archive = gzipSync(
-    JSON.stringify({ "rakazo-page-browser": wrapper, "page_secrets.py": secrets }),
+    JSON.stringify({
+      "rakazo-page-browser": wrapper,
+      "page_secrets.py": secrets,
+      "session_hydrate.py": hydrate,
+    }),
     { level: 9 },
   ).toString("base64");
   const unpack = [
@@ -58,6 +69,7 @@ export function installPageBrowserFilesCommand(): string {
     "files = json.loads(gzip.decompress(sys.stdin.buffer.read()))",
     "os.makedirs('/usr/local/lib/rakazo', exist_ok=True)",
     "for name, mode, target in (('page_secrets.py', 0o644, '/usr/local/lib/rakazo/page_secrets.py'),",
+    "                           ('session_hydrate.py', 0o644, '/usr/local/lib/rakazo/session_hydrate.py'),",
     "                           ('rakazo-page-browser', 0o755, '/usr/local/bin/rakazo-page-browser')):",
     "    with open(target + '.new', 'w', encoding='utf-8') as file:",
     "        file.write(files[name])",

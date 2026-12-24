@@ -3,7 +3,11 @@ vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 import { IDLE_TIMEOUT_MS, MAX_RPC_RESPONSE_BYTES } from "@rakazo/core";
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { subscribeIncomingCallEvents, subscribeThread } from "./api-live.js";
+import {
+  subscribeIncomingCallEvents,
+  subscribeRosterSignals,
+  subscribeThread,
+} from "./api-live.js";
 
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
@@ -23,6 +27,45 @@ describe("mobile thread subscription", () => {
     vi.restoreAllMocks();
     vi.mocked(SecureStore.getItemAsync).mockReset();
     vi.mocked(SecureStore.getItemAsync).mockResolvedValue("");
+  });
+
+  it("distinguishes a paused Space from lost thread access", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ json: { code: "SPACE_PAUSED" } }, { status: 403 }),
+    );
+    await expect(
+      subscribeThread({ botId: "bot-1" }, -1, vi.fn(), new AbortController().signal),
+    ).rejects.toMatchObject({ status: 403, code: "SPACE_PAUSED" });
+  });
+
+  it("cancels a stalled refusal so the subscription can recover", async () => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response(new ReadableStream({ cancel }), { status: 403 }),
+    );
+    const outcome = expect(
+      subscribeThread({ botId: "bot-1" }, -1, vi.fn(), new AbortController().signal),
+    ).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS);
+    await outcome;
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("retains a notification checkpoint without treating a heartbeat as a change", async () => {
+    const frame = 'data: {"json":{"type":"heartbeat","cursor":"checkpoint"}}\n\n';
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(frame));
+    vi.stubGlobal("fetch", fetch);
+    const read = vi.fn();
+    const resume = { cursor: "" };
+    for (let i = 0; i < 2; i++) {
+      await subscribeRosterSignals(read, new AbortController().signal, read, read, resume);
+    }
+    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({
+      json: { cursor: "checkpoint" },
+    });
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("shares the bounded SSE transport for one account call stream", async () => {
@@ -47,6 +90,18 @@ describe("mobile thread subscription", () => {
     expect(onCalls).toHaveBeenCalledWith([call]);
     expect(fetch.mock.calls[0]?.[0]).toContain("notifications/subscribeCalls");
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("stops delivering buffered thread events when the subscriber aborts", async () => {
+    const controller = new AbortController();
+    const frame = (seq: number) =>
+      `data: {"json":{"type":"thread.message.created","seq":${seq}}}\n\n`;
+    vi.stubGlobal("fetch", async () => new Response(frame(1) + frame(2)));
+    const onEvent = vi.fn(() => controller.abort());
+
+    await subscribeThread({ botId: "bot-1" }, 0, onEvent, controller.signal);
+
+    expect(onEvent).toHaveBeenCalledOnce();
   });
 
   it("parses fragmented SSE frames and ignores malformed data and completion markers", async () => {

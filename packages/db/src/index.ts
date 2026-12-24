@@ -11,6 +11,7 @@ export * from "./artifacts/artifact-versions.js";
 export * from "./artifacts/board.js";
 export * from "./artifacts/board-live.js";
 export * from "./artifacts/calendar.js";
+export * from "./artifacts/collection-reads.js";
 export * from "./artifacts/collections.js";
 export * from "./artifacts/page-shares.js";
 export * from "./billing/billing.js";
@@ -22,9 +23,11 @@ export * from "./billing/onboarding-reward.js";
 export * from "./billing/provider-transactions.js";
 export * from "./billing/sandbox-allowance.js";
 export * from "./billing/spending.js";
+export * from "./billing/starter-credit-recovery.js";
 export * from "./billing/usage.js";
 export * from "./billing/usage-breakdown.js";
 export * from "./bots/approval-settings.js";
+export * from "./bots/bot-access.js";
 export * from "./bots/bot-email-address.js";
 export * from "./bots/bot-email-attachments.js";
 export * from "./bots/bot-email-sends.js";
@@ -45,6 +48,12 @@ export * from "./database/deferred-migrations.js";
 export * from "./database/json-column.js";
 export * from "./database/leases.js";
 export * from "./database/prisma-errors.js";
+export {
+  finishQueryTiming,
+  queryTimingSnapshot,
+  withQueryTiming,
+} from "./database/query-timing.js";
+export * from "./database/read-cache.js";
 export * from "./database/row-id.js";
 export * from "./database/row-security.js";
 export * from "./database/scope.js";
@@ -71,6 +80,7 @@ export * from "./runs/lease-signals.js";
 export * from "./runs/other-members-runs.js";
 export * from "./runs/routine-items.js";
 export * from "./runs/routine-run-health.js";
+export * from "./runs/run-diagnostics.js";
 export * from "./runs/run-secrets.js";
 export * from "./runs/run-timing.js";
 export * from "./runs/run-turn-checkpoint.js";
@@ -78,12 +88,17 @@ export * from "./spaces/availability.js";
 export * from "./spaces/cross-space-communication.js";
 export * from "./spaces/external-conversations.js";
 export * from "./spaces/groups.js";
+export * from "./spaces/integration-inventory.js";
 export * from "./spaces/name-claims.js";
 export * from "./spaces/organization-changes.js";
+export * from "./spaces/organization-enrollment.js";
 export * from "./spaces/organization-items.js";
 export * from "./spaces/organization-members.js";
+export * from "./spaces/organization-policy.js";
 export * from "./spaces/organizations.js";
+export { inboxOrganizations } from "./spaces/personal-organization.js";
 export * from "./spaces/space-changes.js";
+export * from "./spaces/space-enrollment.js";
 export * from "./spaces/space-invites.js";
 export * from "./spaces/space-members.js";
 export * from "./spaces/space-pause.js";
@@ -91,7 +106,9 @@ export * from "./spaces/space-policy.js";
 export * from "./spaces/space-settings.js";
 export * from "./spaces/spaces.js";
 export * from "./speech/costs.js";
+export * from "./threads/approval-locks.js";
 export * from "./threads/chat-alerts.js";
+export * from "./threads/code-mode.js";
 export {
   eventsAfter,
   followThreadEvents,
@@ -101,6 +118,7 @@ export {
 export * from "./threads/events.js";
 export * from "./threads/message-blocks.js";
 export * from "./threads/messages.js";
+export * from "./threads/queue-chat.js";
 export * from "./threads/thread-ask.js";
 export * from "./threads/thread-ask-batch.js";
 export { botRunStatuses, primaryActiveRun } from "./threads/thread-listing.js";
@@ -115,3 +133,4 @@ export {
 export * from "./threads/thread-takeover.js";
 export * from "./threads/tool-questions.js";
 export * from "./threads/unread-inbox-chats.js";
+export * from "./threads/visible-messages.js";

@@ -2,6 +2,7 @@ import { MAX_VOICE_AUDIO_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { canUseDeviceOutput, localVoice } from "./device-voice.js";
 import { speechRate } from "./speech-rate-preference.js";
 import { Speaker } from "./tts.js";
 import { invalidateVoiceConsent } from "./voice-consent.js";
@@ -66,6 +67,87 @@ function stubAudio(play: (audio: { onended: (() => void) | null }) => Promise<vo
 }
 
 describe("Speaker", () => {
+  it("pairs included transcription with an installed voice only when synthesis is unavailable", () => {
+    const status = {
+      configured: true,
+      provider: "example",
+      transcribe: true,
+      ready: false,
+      voiceId: "default",
+    };
+    expect(canUseDeviceOutput(status, false)).toBe(true);
+    expect(canUseDeviceOutput(status, true)).toBe(false);
+    expect(canUseDeviceOutput({ ...status, voiceId: "" }, false)).toBe(false);
+    expect(canUseDeviceOutput({ ...status, ready: true }, false)).toBe(false);
+  });
+
+  it("uses a local voice in the caller's language, never a remote or unrelated voice", () => {
+    const remote = { lang: "en-US", localService: false, default: true } as SpeechSynthesisVoice;
+    const local = { lang: "en-GB", localService: true, name: "Daniel" } as SpeechSynthesisVoice;
+    const novelty = { ...local, name: "Bells", lang: "en-US" };
+    const preferred = { ...local, default: true };
+    expect(localVoice([remote, novelty, local, preferred], "en-US")).toBe(preferred);
+    expect(localVoice([remote, local], "fr-FR")).toBeUndefined();
+    expect(localVoice([remote], "en-US")).toBeUndefined();
+  });
+
+  it("speaks a call locally in order and cuts off queued speech on hang-up", async () => {
+    const voice = { lang: "en-US", localService: true } as SpeechSynthesisVoice;
+    const spoken: SpeechSynthesisUtterance[] = [];
+    const cancel = vi.fn();
+    vi.stubGlobal("window", {
+      speechSynthesis: {
+        speak: (utterance: SpeechSynthesisUtterance) => spoken.push(utterance),
+        cancel,
+      },
+    });
+    vi.stubGlobal(
+      "SpeechSynthesisUtterance",
+      class {
+        constructor(readonly text: string) {}
+      },
+    );
+    vi.stubGlobal("fetch", vi.fn());
+    const speaker = new Speaker();
+    const first = speaker.speak("Hello there.", { callId: "call", deviceVoice: voice });
+    const second = speaker.queue("How are you?");
+    await vi.waitFor(() => expect(spoken).toHaveLength(1));
+    expect(spoken[0]).toMatchObject({ voice, lang: "en-US", text: "Hello there." });
+    speechRate.set(1.5);
+    try {
+      spoken[0]?.onend?.(new Event("end") as SpeechSynthesisEvent);
+      await first;
+      await vi.waitFor(() => expect(spoken).toHaveLength(2));
+      expect(spoken[1]?.rate).toBe(1.5);
+    } finally {
+      speechRate.set(1);
+    }
+    const third = speaker.queue("Still here?");
+    speaker.stop();
+    await Promise.all([second, third]);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(spoken).toHaveLength(2);
+    expect(speaker.state.status).toBe("idle");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("releases stalled device playback when the engine never reports completion", async () => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    const speak = vi.fn();
+    vi.stubGlobal("window", { speechSynthesis: { speak, cancel } });
+    vi.stubGlobal("SpeechSynthesisUtterance", class {});
+    const speaker = new Speaker();
+    const result = speaker.speak("Hello there.", {
+      deviceVoice: { lang: "en-US" } as SpeechSynthesisVoice,
+    });
+    await vi.advanceTimersByTimeAsync(VOICE_RESPONSE_TIMEOUT_MS);
+    await result;
+    expect(speak).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(speaker.state.status).toBe("idle");
+  });
+
   it("says queued text after what is playing, rendering it meanwhile, without a gap", async () => {
     let finish: () => void = () => undefined;
     stubAudio((audio) => {
@@ -441,6 +523,7 @@ describe("Speaker", () => {
   it.each([
     { spaceId: undefined, expectedSpaceId: "space-support" },
     { spaceId: "space-edited", expectedSpaceId: "space-edited" },
+    { spaceId: null, expectedSpaceId: null },
   ])("keeps both speech requests in $expectedSpaceId", async ({ spaceId, expectedSpaceId }) => {
     const changeSelectedSpace = stubSelectedSpace("space-support");
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({

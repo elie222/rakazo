@@ -3,14 +3,14 @@ import type { ApprovalRuleChoice } from "@rakazo/core";
 import { approvalRuleChoices, listSearch } from "@rakazo/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { StyleSheet, Text } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { useThemedStyles } from "../../lib/native/native";
 import { queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { settingsTarget } from "../../lib/query/settings-target";
@@ -26,7 +26,6 @@ export default function AddApprovalRule() {
   const { t } = useLingui();
   const router = useRouter();
   const navigation = useNavigation();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const rulesRead = targetRpcQuery(target, "approvalRules/list", { scope });
   // Shows the list the rules screen holds, and reads it again as the picker opens.
@@ -88,39 +87,30 @@ export default function AddApprovalRule() {
   );
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-      >
-        {error && !choices ? (
-          <LoadFailure
-            message={error}
-            onRetry={() => void queryClient.resetQueries({ queryKey: rulesRead.queryKey })}
-          />
-        ) : error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
-        {choices && visible.length === 0 ? (
-          <Text style={styles.empty}>{t`No matches`}</Text>
-        ) : (
-          <SettingsGroup>{visible.map(row)}</SettingsGroup>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+    <SettingsScreen keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      {error && !choices ? (
+        <LoadFailure
+          message={error}
+          onRetry={() => void queryClient.resetQueries({ queryKey: rulesRead.queryKey })}
+        />
+      ) : error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+      {choices && visible.length === 0 ? (
+        <EmptyState message={t`No matches`} />
+      ) : (
+        <SettingsGroup>{visible.map(row)}</SettingsGroup>
+      )}
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { width: "100%", padding: 20, gap: 24, paddingBottom: 40 },
     error: { color: tokens.destructive, fontSize: 14 },
-    empty: { color: tokens.mutedForeground, fontSize: 15, textAlign: "center", paddingTop: 24 },
   });
 }

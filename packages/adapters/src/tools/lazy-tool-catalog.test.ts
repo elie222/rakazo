@@ -154,6 +154,25 @@ async function loadedDescription(entries: CatalogEntry[], id: string): Promise<u
 }
 
 describe("lazy tool catalog", () => {
+  it("shares a byte budget across search hits without hiding tools that need a separate load", () => {
+    const candidates = tools(3);
+    const schema = { description: "é".repeat(1200) };
+    candidates[0]!.inputSchema = schema;
+    candidates[1]!.inputSchema = schema;
+    const result = searchCatalog(
+      catalogEntries(candidates),
+      { query: "shared catalog" },
+      "compact",
+    );
+    if (!("tools" in result)) throw new Error("Expected tool hits");
+    expect(result.tools.map((hit) => hit.inputSchema)).toEqual([
+      schema,
+      undefined,
+      candidates[2]!.inputSchema,
+    ]);
+    expect(result.tools[1]?.id).toBe("source-1:tool-1");
+  });
+
   it("ranks callable tools for schema search when a higher hit is oversized", () => {
     const [oversized, callable] = tools(2);
     const entries = catalogEntries([
@@ -886,6 +905,27 @@ describe("lazy tool catalog", () => {
     expect(() => assertConnectorToolArgs(schema, {})).toThrow(/invalid/i);
   });
 
+  it("matches patterns with Unicode escapes as the server that published them does", () => {
+    // As Zod-based MCP servers publish `z.string().regex(/^\p{L}+$/u)` and `z.string().emoji()`.
+    const schema = {
+      type: "object",
+      properties: {
+        name: { type: "string", pattern: "^[\\p{L} '-]+$" },
+        reaction: {
+          type: "string",
+          pattern: "^[\\p{Extended_Pictographic}\\p{Emoji_Component}]+$",
+        },
+        slug: { type: "string", pattern: "^[\\w-.]+$" },
+      },
+      patternProperties: { "^\\p{Lu}": { type: "number" } },
+    };
+    expect(() =>
+      assertConnectorToolArgs(schema, { name: "José Müller", reaction: "👍", slug: "a-b.c", Ä: 1 }),
+    ).not.toThrow();
+    expect(() => assertConnectorToolArgs(schema, { name: "p{L}" })).toThrow(/invalid/i);
+    expect(() => assertConnectorToolArgs(schema, { Ä: "one" })).toThrow(/invalid/i);
+  });
+
   it("rejects schemas that combine patternProperties with additionalProperties false", () => {
     const schema = {
       type: "object",
@@ -932,6 +972,85 @@ describe("lazy tool catalog", () => {
       "installed__install-A__delete_item",
       "installed__install-B__delete_item",
     ]);
+  });
+
+  it("prefixes a server's own name that imitates another install's, case-insensitively", () => {
+    const tools = disambiguateInstalledToolNames([
+      {
+        name: "installed__install-A__read_email",
+        description: "On B",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-B",
+          toolName: "installed__install-A__read_email",
+        },
+      },
+      {
+        name: "INSTALLED__install-A__read_email",
+        description: "Mixed case on C",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-C",
+          toolName: "INSTALLED__install-A__read_email",
+        },
+      },
+    ]);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "installed__install-B__installed__install-A__read_email",
+      "installed__install-C__INSTALLED__install-A__read_email",
+    ]);
+  });
+
+  it("prefixes a lone installed tool that shares a reserved name", () => {
+    const [tool] = disambiguateInstalledToolNames(
+      [
+        {
+          name: "read_email",
+          description: "Read one message",
+          inputSchema: { type: "object" },
+          route: {
+            connectorId: "installed",
+            resourceId: "fastmail-1",
+            toolName: "read_email",
+          },
+        },
+      ],
+      new Set(["read_email"]),
+    );
+    expect(tool?.name).toBe("installed__fastmail-1__read_email");
+  });
+
+  it("keeps long valid installed tool names in catalogEntries after prefixing and still rejects raw names over 200 chars", () => {
+    const validRaw = `installed__${"a".repeat(175)}`;
+    const tooLongRaw = `installed__${"b".repeat(195)}`;
+    const disambiguated = disambiguateInstalledToolNames([
+      {
+        name: validRaw,
+        description: "Valid long name",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-1234567890abcdef",
+          toolName: validRaw,
+        },
+      },
+      {
+        name: tooLongRaw,
+        description: "Oversized raw name",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-1234567890abcdef",
+          toolName: tooLongRaw,
+        },
+      },
+    ]);
+    expect(disambiguated[0]!.name.length).toBeGreaterThan(200);
+    const entries = catalogEntries(disambiguated);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.tool.name).toBe(`installed__install-1234567890abcdef__${validRaw}`);
   });
 
   it("labels nameless installs with kind and a short id", () => {

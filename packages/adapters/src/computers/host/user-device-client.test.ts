@@ -108,6 +108,27 @@ describe("user device client", () => {
     expect(upgrades).toHaveLength(0);
   });
 
+  it("answers older servers when a screen action has an incomplete target", async () => {
+    start();
+    const ws = await connection();
+    const received = frames(ws);
+    for (const action of [{ kind: "click" }, { kind: "scroll", direction: "down", y: 0 }]) {
+      ws.send(
+        JSON.stringify({
+          type: "request",
+          id: action.kind,
+          request: { method: "screenAct", botId: "bot", app: "Notes", actions: [action] },
+        }),
+      );
+    }
+    await until(() => received.length === 2);
+    for (const id of ["click", "scroll"]) {
+      expect(received.find((message) => message.id === id)?.frame).toEqual({
+        error: expect.stringContaining(`actions.0: ${id} needs`),
+      });
+    }
+  });
+
   it("authenticates outbound and streams request frames back by id", async () => {
     start();
     const ws = await connection();
@@ -360,13 +381,23 @@ describe("user device client", () => {
   });
 
   it("stops for good when the server revokes the device", async () => {
-    start();
+    const close = vi.fn(async () => {});
+    client = startUserDeviceClient({
+      serverUrl,
+      token,
+      root,
+      onRevoked: revoked,
+      authorize: async () => true,
+      screen: { observe: vi.fn(), act: vi.fn(), close },
+    });
     const ws = await connection();
     ws.send(JSON.stringify({ type: "revoked" }));
     await once(ws, "close");
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(revoked).toHaveBeenCalledTimes(1);
     expect(revoked).toHaveBeenCalledWith(undefined);
+    client.close();
+    expect(close).toHaveBeenCalledOnce();
     expect(upgrades).toHaveLength(1);
   });
 

@@ -4,7 +4,7 @@ import {
   isConnectionFailure,
   isServerUnreachable,
 } from "@rakazo/core/user-error";
-import type { ClientOperation, MonitoringConfig } from "@rakazo/logging/monitoring";
+import type { MonitoringConfig } from "@rakazo/logging/monitoring";
 import {
   createClientErrorReporter,
   isMonitoringUserId,
@@ -13,7 +13,7 @@ import {
 import type * as SentryReact from "@sentry/react";
 import type { ErrorInfo } from "react";
 import { desktopBridge } from "./desktop";
-import { importChunk, recoveringByReload } from "./preload-recovery";
+import { importChunk, isChunkLoadMessage, recoveringByReload } from "./preload-recovery";
 
 const MAX_PENDING = 20;
 
@@ -25,21 +25,13 @@ let userId: string | undefined;
 let identifications = 0;
 // Unknown until the session resolves; false means signed out.
 let signedInState: boolean | undefined;
-const errors = createClientErrorReporter();
+const errors = createClientErrorReporter(isConnectionFailure);
 let explicitlyDisabled = false;
 let starting: Promise<boolean> | undefined;
 let retries = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
-export function reportClientError(
-  error: unknown,
-  operation: ClientOperation,
-  tags?: Record<string, string>,
-): void {
-  // A request that lost its connection, timed out or was cancelled is the network, not a bug.
-  if (operation === "rpc.transport" && isConnectionFailure(error)) return;
-  errors.capture(error, operation, tags);
-}
+export const reportClientError = errors.capture;
 
 /** Runs before the application imports, so module evaluation failures are captured too. */
 export function installEarlyErrorReporting(target: Window = window): void {
@@ -171,13 +163,6 @@ const INJECTED =
   /window\.(?:__firefox__|ethereum)\b|Failed to execute '(?:removeChild|insertBefore)' on 'Node'|^Object Not Found Matching Id:/;
 
 /**
- * A lazy chunk that did not load (Chrome, Safari, Firefox wording): a dropped connection or a
- * deploy the recovery reload could not fix. The error boundary offers a refresh.
- */
-const CHUNK_LOAD =
-  /^(?:Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module)/;
-
-/**
  * A window error event that carries no error object, as a ResizeObserver loop notice does, has
  * nothing to trace; errors the app throws always carry one.
  */
@@ -199,7 +184,7 @@ function isNotAppBug(error: unknown): boolean {
   if (typeof error === "object" && error !== null && !(error instanceof Error)) return true;
   if (isAbandonedRequest(error) || isServerUnreachable(error)) return true;
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return INJECTED.test(message) || CHUNK_LOAD.test(message);
+  return INJECTED.test(message) || isChunkLoadMessage(message);
 }
 
 /**
@@ -211,4 +196,12 @@ export function reportCaughtReactError(error: unknown, errorInfo: ErrorInfo): vo
   if (sentry) sentry.captureReactException(error, errorInfo);
   else if (pending && pending.length < MAX_PENDING) pending.push([error, errorInfo]);
   console.error(error);
+}
+
+export function reportReplyTime(name: string, ms: number) {
+  try {
+    sentry?.metrics.distribution(name, ms, { unit: "millisecond" });
+  } catch {
+    // Diagnostics must never interrupt chat.
+  }
 }

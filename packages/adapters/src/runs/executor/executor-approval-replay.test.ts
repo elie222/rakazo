@@ -340,6 +340,26 @@ describe("executor approval replay", () => {
     expect(continuation).not.toMatch(/(^|\n)delete_item:/);
   });
 
+  it("matches a live exposed tool by bound route when the exposed name differs from route.toolName", () => {
+    const route = { connectorId: "installed", resourceId: "install-A", toolName: "op_read_1" };
+    const request = boundDirectApprovalRequest(route, { id: "mail-1" }, "__rakazoCatalogTool");
+    const continuation = buildApprovalContinuation(
+      [{ kind: "read_email", request }],
+      JSON.stringify,
+      {
+        exposedTools: [
+          {
+            name: "installed__install-A__read_email",
+            route,
+          },
+        ],
+      },
+    );
+
+    expect(continuation).toContain('installed__install-A__read_email: {"id":"mail-1"}');
+    expect(continuation).not.toContain("op_read_1");
+  });
+
   it("keeps the original approval effect key after collision uniquify", () => {
     const args = { target: "approved" };
     const original = approvalEffectKey("run", "delete_item", args);

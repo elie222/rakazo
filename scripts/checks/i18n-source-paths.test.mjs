@@ -73,3 +73,42 @@ test("subscription descriptors retain existing translation keys", async () => {
     );
   }
 });
+
+test("explicit message IDs resolve to English text before catalog sync", async () => {
+  const linguiConfig = getConfig({ configPath: path.join(root, "lingui.config.ts") });
+  const catalogs = await getCatalogs(linguiConfig);
+  const fmt = formatter({ lineNumbers: false });
+  const enCatalog = await fmt.parse(
+    readFileSync(path.join(root, "packages/i18n/locales/en/messages.po"), "utf8"),
+  );
+  const unresolved = [];
+  for (const catalog of catalogs) {
+    for (const filename of catalog.sourcePaths) {
+      const source = readFileSync(filename, "utf8");
+      if (!/\/\* i18n \*\/|\bid\s*[:=]/.test(source)) continue;
+      const messages = [];
+      await extractFromFileWithBabel(
+        filename,
+        source,
+        (message) => messages.push(message),
+        { linguiConfig },
+        { plugins: ["typescript", "jsx"] },
+      );
+      for (const { id, message, context } of messages) {
+        if (!message || id === message || enCatalog[id]?.translation) continue;
+        const po = await fmt.serialize(
+          { [id]: { message, context, translation: message } },
+          { locale: "de", sourceLocale: "en", filename: "messages.po", existing: undefined },
+        );
+        if (po.includes("js-lingui-explicit-id")) {
+          unresolved.push(`${path.relative(root, filename)}: id="${id}" message="${message}"`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(
+    unresolved,
+    [],
+    "Explicit IDs not yet in packages/i18n/locales/en/messages.po render their raw id in production builds because lingui extract-template does not carry a fallback message for js-lingui-explicit-id. Use id === message or Lingui's generated message ID instead.",
+  );
+});

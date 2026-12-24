@@ -1,4 +1,5 @@
 import { ph } from "@lingui/core/macro";
+import { useProviderLoginDraft } from "@rakazo/chat-ui/settings";
 /**
  * The sheets of Settings → Vault's credential providers. They load only once one opens, so a
  * deployment without a provider never loads them.
@@ -7,21 +8,20 @@ import { ph } from "@lingui/core/macro";
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { CredentialProviderConnection, ProviderLogin } from "@rakazo/contracts";
-import { isIdentityConfirmationRequired, itemHttpsSites, neverAnswered } from "@rakazo/contracts";
+import { isIdentityConfirmationRequired, neverAnswered } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
-import type { ReactNode } from "react";
 import { useState } from "react";
-import { Alert, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSheetPadding } from "../../lib/layout/side-insets";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { accountRpcQuery, targetRpcQuery, useSave } from "../../lib/query/query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { syncedText } from "../../lib/vault/credential-providers";
+import { FormModalSheet } from "../native/form-modal-sheet";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
@@ -32,45 +32,6 @@ import { useIdentityConfirmation } from "./confirm-identity";
 const statusKey = () => accountRpcQuery("credentialProviders/status").queryKey;
 const loginsKey = (target: SettingsTarget) =>
   targetRpcQuery(target, "credentialProviders/logins", { scope: target.scope }).queryKey;
-
-/** A page sheet with a leading and a trailing header button, like the vault's own sheets. */
-function Sheet({
-  title,
-  subtitle,
-  leading,
-  trailing,
-  onClose,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  leading: ReactNode;
-  trailing?: ReactNode;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const styles = useThemedStyles(createStyles);
-  const sheetPadding = useSheetPadding();
-  return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View accessibilityViewIsModal style={[styles.sheet, sheetPadding]}>
-        <View style={styles.header}>
-          {leading}
-          {trailing}
-        </View>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <View>
-            <Text accessibilityRole="header" style={styles.title} numberOfLines={2}>
-              {title}
-            </Text>
-            {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-          </View>
-          {children}
-        </ScrollView>
-      </View>
-    </Modal>
-  );
-}
 
 export function ConnectionSheet({
   connection,
@@ -160,10 +121,11 @@ export function ConnectionSheet({
     );
 
   return (
-    <Sheet
+    <FormModalSheet
       title={connection.label}
       subtitle={syncedText(connection)}
       onClose={onClose}
+      contentContainerStyle={styles.content}
       leading={<NativeActionButton label={t`Done`} onPress={onClose} prominence="plain" />}
       trailing={
         connection.allowed && connection.paired ? (
@@ -183,7 +145,7 @@ export function ConnectionSheet({
               <NativeSymbol ios="ellipsis.circle" android="ellipsis-horizontal" size={22} />
             </View>
           </MenuView>
-        ) : undefined
+        ) : null
       }
     >
       {error ? (
@@ -225,7 +187,7 @@ export function ConnectionSheet({
         />
       </SettingsGroup>
       {identityDialog}
-    </Sheet>
+    </FormModalSheet>
   );
 }
 
@@ -258,9 +220,11 @@ export function ConnectSheet({
   };
 
   return (
-    <Sheet
+    <FormModalSheet
       title={t`Credential providers`}
       onClose={onClose}
+      busy={busy}
+      contentContainerStyle={styles.content}
       leading={
         <NativeActionButton
           disabled={busy}
@@ -309,7 +273,7 @@ export function ConnectSheet({
           {error}
         </Text>
       ) : null}
-    </Sheet>
+    </FormModalSheet>
   );
 }
 
@@ -369,10 +333,12 @@ export function ProviderLoginSheet({
     ]);
 
   return (
-    <Sheet
+    <FormModalSheet
       title={login.title}
       subtitle={providerLabel ? t`Login from ${ph({ label: providerLabel })}` : t`Login`}
       onClose={onClose}
+      busy={busy}
+      contentContainerStyle={styles.content}
       leading={
         <NativeActionButton
           disabled={busy}
@@ -394,7 +360,7 @@ export function ProviderLoginSheet({
             }}
             prominence="primary"
           />
-        ) : undefined
+        ) : null
       }
     >
       <SettingsGroup>
@@ -442,7 +408,7 @@ export function ProviderLoginSheet({
           onPress={remove}
         />
       </SettingsGroup>
-    </Sheet>
+    </FormModalSheet>
   );
 }
 
@@ -459,14 +425,8 @@ export function NewProviderLoginSheet({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const items = (connection?.items ?? []).filter((item) => itemHttpsSites(item.urls).length > 0);
-  const [itemId, setItemId] = useState("");
-  const item = items.find((entry) => entry.id === itemId) ?? items[0];
-  const sites = item ? itemHttpsSites(item.urls) : [];
-  const [site, setSite] = useState("");
-  const chosenSite = sites.includes(site) ? site : sites[0];
-  const [title, setTitle] = useState("");
-  const [note, setNote] = useState("");
+  const { items, item, sites, chosenSite, setItemId, setSite, title, setTitle, note, setNote } =
+    useProviderLoginDraft(connection);
   const ready = Boolean(connection && item && chosenSite);
   const creating = useSave({
     target,
@@ -520,10 +480,12 @@ export function NewProviderLoginSheet({
   };
 
   return (
-    <Sheet
+    <FormModalSheet
       title={t`Login`}
       subtitle={connection ? t`Login from ${ph({ label: connection.label })}` : undefined}
       onClose={onClose}
+      busy={busy}
+      contentContainerStyle={styles.content}
       leading={
         <NativeActionButton
           disabled={busy}
@@ -605,24 +567,14 @@ export function NewProviderLoginSheet({
           {error}
         </Text>
       ) : null}
-    </Sheet>
+    </FormModalSheet>
   );
 }
 
 function createStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
-    sheet: { flex: 1, backgroundColor: native.groupedPage },
-    header: {
-      flexDirection: "row",
-      justifyContent: "space-between",
-      alignItems: "center",
-      paddingHorizontal: 20,
-      paddingBottom: 12,
-    },
     content: { paddingHorizontal: 20, paddingBottom: 40, gap: 24 },
-    title: { color: native.label, fontSize: 20, fontWeight: "600" },
-    subtitle: { color: native.secondaryLabel, fontSize: 15 },
     empty: { color: native.secondaryLabel, fontSize: 15, textAlign: "center" },
     error: { color: tokens.destructive, fontSize: 13 },
     more: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },

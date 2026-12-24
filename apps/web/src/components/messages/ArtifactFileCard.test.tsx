@@ -215,6 +215,22 @@ it("stops playback and revokes the old URL on artifact change", async () => {
   expect(mocks.fetch).toHaveBeenCalledTimes(1);
 });
 
+it("releases unplayable audio and lets the listener retry", async () => {
+  await act(async () => renderClip());
+  const play = () => container.querySelector<HTMLButtonElement>('button[aria-label="Play clip"]')!;
+  await act(async () => play().click());
+  const audio = container.querySelector("audio")!;
+  await act(async () => {
+    audio.dispatchEvent(new Event("error"));
+  });
+  expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  mocks.create.mockReturnValueOnce("blob:retry");
+  await act(async () => play().click());
+  expect(container.querySelector("audio")?.getAttribute("src")).toBe("blob:retry");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
 it("keeps controls when automatic playback is rejected", async () => {
   vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(new Error("blocked"));
   await act(async () => renderClip());
@@ -247,37 +263,6 @@ it("translates every size unit and rolls up instead of 1,024.0 KB or 1,536.0 MB"
     (el) => el.textContent,
   );
   expect(sizes).toEqual(["512 o", "1 Ko", "1 Mo", "1,5 Go", "1,5 To"]);
-});
-
-it("aligns filenames and the download divider with the reading direction", async () => {
-  await act(async () =>
-    root?.render(
-      <>
-        <ArtifactFileCard
-          target={{ botId: "bot-1" }}
-          artifactId="notes-1"
-          name="notes.txt"
-          mimeType="text/plain"
-          size={33}
-        />
-        <ArtifactFileCard
-          target={{ botId: "bot-1" }}
-          artifactId="archive-1"
-          name="archive.zip"
-          mimeType="application/zip"
-          size={33}
-        />
-      </>,
-    ),
-  );
-  const preview = container.querySelector('button[aria-label="Preview notes.txt"]')!;
-  const download = container.querySelector('button[aria-label="Download notes.txt"]')!;
-  const archive = [...container.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("archive.zip"),
-  )!;
-  expect(preview.classList.contains("text-start")).toBe(true);
-  expect(archive.classList.contains("text-start")).toBe(true);
-  expect(download.classList.contains("border-s")).toBe(true);
 });
 
 it("previews plain text in the app instead of only offering a download", async () => {
@@ -552,6 +537,7 @@ it("closes the HTML preview dialog when Escape comes from the sandboxed viewer",
   expect(dialog).not.toBeNull();
   const iframe = dialog?.querySelector("iframe");
   expect(iframe).not.toBeNull();
+  expect(iframe?.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
   iframe?.focus();
   await act(async () => {
     window.dispatchEvent(

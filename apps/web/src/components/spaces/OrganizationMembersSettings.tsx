@@ -1,10 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useMemberBudget } from "@rakazo/chat-ui/settings";
 import type {
   OrganizationInvitation,
   OrganizationMember,
   OrganizationMembers,
 } from "@rakazo/contracts";
-import { accountDisplay } from "@rakazo/core";
+import type { MemberFilter } from "@rakazo/core";
+import { accountDisplay, invitationAddresses } from "@rakazo/core";
+import { organizationMemberView } from "@rakazo/i18n/member-usage";
 import {
   Badge,
   Button,
@@ -14,6 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  FieldError,
   Input,
   SectionHeading,
   toast,
@@ -50,18 +54,25 @@ export function OrganizationMembersSettings({
   const query = useQuery(organizationMembersQuery(userId, organizationId));
   // The organization list holds the member count, and its key prefixes this list's.
   const stale = [organizationsQuery(userId).queryKey];
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<MemberFilter>("all");
   const [email, setEmail] = useState("");
   const [removing, setRemoving] = useState<OrganizationMember | null>(null);
   const { manualLink, copyLink, dismissManualLink } = useCopyInviteLink();
 
   const invite = useSave({
     save: (address: string, rpc) =>
-      rpc.organizations.invitations.create({ organizationId, email: address }),
+      rpc.organizations.invitations.createMany({
+        organizationId,
+        emails: invitationAddresses(address),
+      }),
     stale,
     onSaved: async (sent) => {
-      setEmail("");
-      if (sent.emailed) toast(t`Invitation sent`);
-      else await copyLink(sent.url);
+      setEmail(sent.failed.join(", "));
+      if (sent.failed.length) toast.error(t`Could not invite the remaining addresses`);
+      if (sent.manual.length === 1) await copyLink(sent.manual[0]!.url);
+      else if (sent.manual.length) toast(t`Copy unsent links from Invited`);
+      else if (!sent.failed.length) toast(t`Invitations sent`);
     },
   });
   const change = useSave({
@@ -85,6 +96,23 @@ export function OrganizationMembersSettings({
     onSaved: () => setRemoving(null),
   });
 
+  const {
+    editing,
+    amount,
+    setAmount,
+    budgetCents,
+    edit,
+    close: closeBudget,
+    input: budgetInput,
+  } = useMemberBudget();
+  const budget = useSave({
+    save: (input: { userId: string; budgetCents: number | null }, rpc) =>
+      rpc.organizations.members.setBudget({ organizationId, ...input }),
+    stale,
+    failed: t`Could not save budget`,
+    onSaved: closeBudget,
+  });
+
   const [domain, setDomain] = useState("");
   const domainsHeading = useId();
   const domains = useSave({
@@ -100,9 +128,15 @@ export function OrganizationMembersSettings({
   });
 
   const members: OrganizationMembers | undefined = query.data;
-  const canManage = members?.canManage === true;
-  // compat-shim(after v0.23.0): an older server sends no allowed domains and cannot edit them.
-  const allowedDomains = members?.allowedDomains;
+  const { canManage, visible, filters, selected, usageRows } = organizationMemberView(
+    members,
+    search,
+    filter,
+  );
+  function saveBudget() {
+    if (budgetInput) budget.run(budgetInput);
+  }
+  const allowedDomains = members?.allowedDomains ?? [];
   const removingName = removing ? accountDisplay(removing, removing.email).label : "";
 
   return (
@@ -119,10 +153,24 @@ export function OrganizationMembersSettings({
         >
           <Input
             size="lg"
-            type="email"
+            type="text"
+            inputMode="email"
+            onPaste={(event) => {
+              const text = event.clipboardData.getData("text");
+              if (text.includes("\n")) {
+                event.preventDefault();
+                const field = event.currentTarget;
+                setEmail(
+                  email.slice(0, field.selectionStart ?? 0) +
+                    text.replace(/\s+/g, ", ") +
+                    email.slice(field.selectionEnd ?? email.length),
+                );
+                invite.reset();
+              }
+            }}
             required
             aria-label={t`Email`}
-            placeholder={t`Email`}
+            placeholder={t`Emails separated by commas`}
             autoComplete="off"
             value={email}
             disabled={invite.pending}
@@ -131,7 +179,11 @@ export function OrganizationMembersSettings({
               invite.reset();
             }}
           />
-          <Button type="submit" size="lg" disabled={invite.pending || !email.trim()}>
+          <Button
+            type="submit"
+            size="lg"
+            disabled={invite.pending || !invitationAddresses(email).length}
+          >
             <Trans>Invite</Trans>
           </Button>
         </form>
@@ -141,14 +193,45 @@ export function OrganizationMembersSettings({
           {errorText(invite.error, t`Could not invite`)}
         </p>
       ) : null}
+      {members ? (
+        <div className="flex gap-2">
+          <Input
+            type="search"
+            aria-label={t`Search members`}
+            placeholder={t`Search members`}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={t`Filter members`}
+              render={<Button variant="secondary" />}
+            >
+              {selected?.title}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {filters.map((option) => (
+                <DropdownMenuItem key={option.id} onClick={() => setFilter(option.id)}>
+                  {option.title}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ) : null}
       <SettingsGroup>
         {members ? (
           <ul className="divide-y divide-border" aria-label={t`Members`}>
-            {members.members.map((member) => (
+            {!visible.members.length && !visible.invitations.length ? (
+              <li className="px-4 py-3 text-body-sm text-muted-foreground">
+                <Trans>No matches</Trans>
+              </li>
+            ) : null}
+            {visible.members.map((member) => (
               <PersonRow
                 key={member.userId}
                 person={member}
-                badge={<RoleBadge role={member.role} />}
+                badge={<RoleBadge member={member} />}
                 trailing={
                   member.manageable ? (
                     <RowMenu label={accountDisplay(member, member.email).label}>
@@ -187,7 +270,7 @@ export function OrganizationMembersSettings({
                 }
               />
             ))}
-            {members.invitations.map((invitation) => (
+            {visible.invitations.map((invitation) => (
               <PersonRow
                 key={invitation.id}
                 person={{ name: "", email: invitation.email, image: null }}
@@ -227,6 +310,65 @@ export function OrganizationMembersSettings({
         <p role="alert" className="text-body-sm text-destructive">
           {errorText(change.error)}
         </p>
+      ) : null}
+      {usageRows.length > 0 ? (
+        <SettingsGroup title={t`Usage this month (UTC)`}>
+          {usageRows.map(({ userId, name, usage, summary }) => {
+            return (
+              <div key={userId} className="space-y-2 px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="truncate font-medium">{name}</span>
+                  {usage.editable && editing !== userId ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={budget.pending}
+                      onClick={() => edit(userId, usage.budgetCents)}
+                    >
+                      <Trans>Edit budget</Trans>
+                    </Button>
+                  ) : null}
+                </div>
+                <p className="whitespace-pre-line text-body-sm text-muted-foreground">{summary}</p>
+                {editing === userId && usage.editable ? (
+                  <form
+                    className="flex flex-wrap items-center gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      saveBudget();
+                    }}
+                  >
+                    <Input
+                      className="min-w-40 flex-1"
+                      aria-label={t`Monthly credit budget (USD)`}
+                      placeholder={t`USD (blank for no limit)`}
+                      inputMode="decimal"
+                      value={amount}
+                      disabled={budget.pending}
+                      onChange={(event) => setAmount(event.target.value)}
+                    />
+                    <Button type="submit" disabled={budget.pending || budgetCents === undefined}>
+                      {amount.trim() ? t`Save budget` : t`Remove budget`}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={budget.pending}
+                      onClick={closeBudget}
+                    >
+                      <Trans>Cancel</Trans>
+                    </Button>
+                    {budgetCents === undefined ? (
+                      <FieldError>
+                        <Trans>Enter a USD amount with up to two decimal places.</Trans>
+                      </FieldError>
+                    ) : null}
+                  </form>
+                ) : null}
+              </div>
+            );
+          })}
+        </SettingsGroup>
       ) : null}
       {allowedDomains && (canManage || allowedDomains.length > 0) ? (
         <section className="space-y-2.5" aria-labelledby={domainsHeading}>
@@ -295,7 +437,12 @@ export function OrganizationMembersSettings({
             setRemoving(null);
           }}
           title={<Trans>Remove {removingName}?</Trans>}
-          description={<Trans>Spaces only they use pass to you.</Trans>}
+          description={
+            <Trans>
+              They lose access to all spaces in this organization. Any spaces they own pass to
+              another member or to you.
+            </Trans>
+          }
           error={change.error ? errorText(change.error, t`Could not remove member`) : null}
           busy={change.pending}
           onConfirm={() => change.run({ kind: "remove", member: removing })}
@@ -314,11 +461,17 @@ export function OrganizationMembersSettings({
   );
 }
 
-function RoleBadge({ role }: { role: OrganizationMember["role"] }) {
-  if (role === "member") return null;
+function RoleBadge({ member }: { member: OrganizationMember }) {
+  if (member.guest)
+    return (
+      <Badge variant="outline">
+        <Trans>Guest</Trans>
+      </Badge>
+    );
+  if (member.role === "member") return null;
   return (
     <Badge variant="secondary">
-      {role === "owner" ? <Trans>Owner</Trans> : <Trans>Admin</Trans>}
+      {member.role === "owner" ? <Trans>Owner</Trans> : <Trans>Admin</Trans>}
     </Badge>
   );
 }

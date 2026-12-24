@@ -54,10 +54,15 @@ export function cacheFolder(name: string) {
     write(
       file: File,
       text: string,
-      limits: { totalBytes: number; evictable?: (name: string) => boolean; counts?: CacheCount[] },
+      limits: {
+        totalBytes: number;
+        evictable?: (name: string) => boolean;
+        counts?: CacheCount[];
+        bytes?: number;
+      },
     ): void {
       const { totalBytes, evictable = () => true, counts = [] } = limits;
-      const bytes = new TextEncoder().encode(text).length;
+      const bytes = limits.bytes ?? new TextEncoder().encode(text).length;
       const others = [...entries().values()]
         .filter((entry) => entry.file.uri !== file.uri)
         .sort((a, b) => a.order - b.order);

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runTimingFields } from "@rakazo/db";
 import type { AppEnv } from "../env.js";
 
 /*
@@ -7,7 +8,7 @@ import type { AppEnv } from "../env.js";
  * Names, endpoints, commands, env values and message content are never read into it.
  */
 
-export type DiagnosticsBot = { id: string; spaceId: string; userId: string; archived: boolean };
+type DiagnosticsBot = { id: string; spaceId: string; userId: string; archived: boolean };
 
 export type DiagnosticsServer = {
   id: string;
@@ -25,19 +26,17 @@ export type DiagnosticsServer = {
   healthCheckedAt: Date | null;
 };
 
-export type DiagnosticsAssignment = {
+type DiagnosticsAssignment = {
   botId: string;
   spaceId: string;
   userId: string;
   server: DiagnosticsServer;
 };
 
-export type DiagnosticsRun = {
+type DiagnosticsRun = Parameters<typeof runTimingFields>[0] & {
   id: string;
   botId: string;
   status: string;
-  trigger: string;
-  createdAt: Date;
 };
 
 export type DiagnosticsJobQueue = {
@@ -48,7 +47,7 @@ export type DiagnosticsJobQueue = {
 };
 
 /** A failed run's error, reduced to the fixed kind and provider status it was classified as. */
-export type DiagnosticsRunFailure = { kind?: string; status?: number };
+type DiagnosticsRunFailure = { kind?: string; status?: number };
 
 export type DiagnosticsInput = {
   env: Pick<
@@ -154,12 +153,12 @@ export function renderDiagnostics(input: DiagnosticsInput): string {
   if (!input.runs.length) lines.push("- None");
   else
     lines.push(
-      "| Run | Bot | Status | Trigger | Created |",
-      "| --- | --- | --- | --- | --- |",
-      ...input.runs.map(
-        (run) =>
-          `| ${opaque(run.id)} | ${opaque(run.botId)} | ${word(run.status)} | ${word(run.trigger)} | ${run.createdAt.toISOString()} |`,
-      ),
+      "| Run | Bot | Status | Trigger | Created | Before run (ms) | Queue (ms) | First response (ms) | Total (ms) |",
+      "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+      ...input.runs.map((run) => {
+        const times = runTimingFields(run);
+        return `| ${opaque(run.id)} | ${opaque(run.botId)} | ${word(run.status)} | ${word(run.trigger)} | ${run.createdAt.toISOString()} | ${times["run.pre_run_wait_ms"]} | ${times["run.queue_wait_ms"] ?? "-"} | ${times["run.first_response_ms"] ?? "-"} | ${times["run.total_ms"] ?? "-"} |`;
+      }),
     );
   return `${lines.join("\n")}\n`;
 }

@@ -7,6 +7,7 @@ import type {
   ModelCredential,
   ModelRole,
   ModelRoleChoice,
+  ModelRoleView,
   RpcInput,
   RpcPath,
   ModelRoleSettings as Settings,
@@ -15,19 +16,27 @@ import type {
 } from "@rakazo/contracts";
 import {
   backupChoiceKey,
+  canAddModelRoleChoice,
   canMoveModelRoleRow,
   connectedBackupOptions,
   filterRoleConnectProviders,
   MAX_MODEL_BACKUPS,
   modelConnectionNames,
   modelRoleChoiceKey,
+  roleConnectionNames,
+  roleModelLabel,
   withConnectionName,
 } from "@rakazo/contracts";
 import {
   catalogEntryFor,
   connectionForModelChoice,
   createModelRoleSettings,
+  modelDefaultThinkingLevel,
+  modelMark,
+  modelRoleFallbackPatch,
   modelRoleListPatch,
+  modelRolePrimaryPatch,
+  modelRoleThinkingPatch,
   modelSettingsEditable,
   modelThinkingLevels,
   organizationChoiceId,
@@ -57,6 +66,7 @@ import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
+import { ModelMarkIcon } from "./model-mark";
 
 export type ConnectableProvider = { id: string; name: string; baseUrl?: string; auth?: string };
 
@@ -67,8 +77,7 @@ export type ModelConnectIntent = {
   onConnected: (choice: ModelRoleChoice) => Promise<Href | undefined>;
 };
 
-/** A row index, the empty first slot, or a new fallback at the end. */
-type Slot = number | "empty" | "add";
+type Slot = ModelRoleChoice | "primary" | "empty" | "add";
 
 const connectKey = (provider: ConnectableProvider) =>
   `connect:${provider.id}:${provider.baseUrl ?? ""}`;
@@ -90,6 +99,7 @@ export function ModelRoleSettings({
   onManage,
   onManageModel,
   onChanged,
+  onSettingsChange,
 }: {
   userId: string;
   /** The Space the calls go to; a Space scope edits its override. */
@@ -114,8 +124,11 @@ export function ModelRoleSettings({
   onManageModel: (credential: ModelCredential, modelId: string) => void;
   /** The main model's first slot is the space default, which other settings read. */
   onChanged?: () => void;
+  /** Lets the parent screen react to the loaded role view (e.g. whether the main model sees images). */
+  onSettingsChange?: (settings: ModelRoleView | null) => void;
 }) {
   const { t } = useLingui();
+  const tokens = useMobileTokens();
   const styles = useThemedStyles(createStyles);
   const apiBase = currentApiBase();
   const { controller, send } = useMemo(() => {
@@ -142,6 +155,9 @@ export function ModelRoleSettings({
   }, [error]);
 
   const settings = state.settings;
+  useEffect(() => {
+    onSettingsChange?.(settings);
+  }, [onSettingsChange, settings]);
   const primary = settings?.primary ?? null;
   const backups = settings?.backups ?? [];
   const rows = primary ? [primary, ...backups] : backups;
@@ -152,34 +168,36 @@ export function ModelRoleSettings({
   const options = connectedBackupOptions(localizedCatalog, credentials, role === "computer", false);
   const primaryOptions =
     role === "main" ? connectedBackupOptions(localizedCatalog, credentials, false, true) : options;
-  const optionFor = (choice: ModelRoleChoice) =>
-    primaryOptions.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
+  // What runs when the member chose no first model; named in the empty row.
+  const deployment = state.settings?.deploymentPrimary ?? null;
   const modelLabel = (choice: ModelRoleChoice) =>
-    entryFor(choice)?.label ?? optionFor(choice)?.label ?? choice.modelId;
-  const providerNameFallback = (choice: ModelRoleChoice) =>
-    optionFor(choice)?.providerName ??
-    providers.find((provider) => provider.id === choice.provider)?.name ??
-    choice.provider;
+    roleModelLabel(
+      choice,
+      entryFor(choice),
+      connectionFor(choice),
+      choice === deployment && (role === "main" || !!settings?.deploymentIncluded),
+    );
   /** The row's own connection, or the provider's newest for rows that name none. */
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
   const namesFor = (choice: ModelRoleChoice) =>
-    modelConnectionNames(
-      localizeModelEntry(
-        entryFor(choice) ?? {
-          provider: choice.provider,
-          providerName: providerNameFallback(choice),
-        },
+    roleConnectionNames(choice, primaryOptions, t`Included`, (providerName) =>
+      modelConnectionNames(
+        localizeModelEntry(
+          entryFor(choice) ?? {
+            provider: choice.provider,
+            providerName:
+              providerName ??
+              providers.find((provider) => provider.id === choice.provider)?.name ??
+              choice.provider,
+          },
+        ),
+        choice.credentialId ? connectionFor(choice) : undefined,
+        credentials,
       ),
-      choice.credentialId ? connectionFor(choice) : undefined,
     );
-  // What runs when the member chose no first model; named in the empty row.
-  const deployment = state.settings?.deploymentPrimary ?? null;
   const deploymentName = deployment ? modelLabel(deployment) : null;
   // The deployment pays for its default, so it reads as included rather than as a provider bill.
   const included = state.settings?.deploymentIncluded ? t`Included` : undefined;
-  const connectionName = (choice: ModelRoleChoice) =>
-    choice.creditOfferingId ? t`Rakazo credits` : namesFor(choice).connectionName;
-  const isPrimarySlot = (slot: Slot) => slot === "empty" || (slot === 0 && primary !== null);
 
   const organizationRead = rpcQuery("models/organizationConnections/available", undefined, spaceId);
   const organizationQuery = useScreenQuery(organizationRead, { enabled: role === "main" });
@@ -222,40 +240,14 @@ export function ModelRoleSettings({
     if (role === "main" && primaryChanged) onChanged?.();
   }
   const setPrimary = (choice: ModelRoleChoice | null) =>
-    save((current) => ({
-      primary: choice,
-      backups: choice
-        ? current.backups.filter((item) => !sameModelRoleChoice(item, choice))
-        : current.backups,
-    }));
-  const place = (slot: number | "add", choice: ModelRoleChoice) =>
-    save((current) => {
-      const list = current.primary ? [current.primary, ...current.backups] : current.backups;
-      if (slot === "add")
-        return modelRoleListPatch(current, [
-          ...list.filter((item) => !sameModelRoleChoice(item, choice)),
-          choice,
-        ]);
-      return modelRoleListPatch(
-        current,
-        list
-          .map((item, index) => (index === slot ? choice : item))
-          .filter((item, index) => index === slot || !sameModelRoleChoice(item, choice)),
-      );
-    });
+    save((current) => modelRolePrimaryPatch(current, choice));
+  const place = (slot: ModelRoleChoice | "add", choice: ModelRoleChoice) =>
+    save((current) => modelRoleFallbackPatch(current, slot, choice));
   // The first entry becomes the primary; with none, the deployment's default runs.
   const commit = (next: ModelRoleChoice[]) => save((current) => modelRoleListPatch(current, next));
-  const fill = (slot: Slot, choice: ModelRoleChoice) =>
-    slot === "empty" || isPrimarySlot(slot) ? setPrimary(choice) : place(slot, choice);
 
   const setThinking = (target: ModelRoleChoice, level: ThinkingLevel | null) =>
-    save((current) => {
-      const withLevel = (item: ModelRoleChoice) =>
-        sameModelRoleChoice(item, target) ? { ...item, thinkingLevel: level } : item;
-      return current.primary && sameModelRoleChoice(current.primary, target)
-        ? { primary: withLevel(current.primary) }
-        : { backups: current.backups.map(withLevel) };
-    });
+    save((current) => modelRoleThinkingPatch(current, target, level));
 
   /** After a connection, the same slot's picker shows only that connection's models. */
   type Narrowed = {
@@ -267,7 +259,7 @@ export function ModelRoleSettings({
   };
 
   function pickerRequest(slot: Slot, narrowed?: Narrowed): ModelPickerRequest {
-    const primarySlot = isPrimarySlot(slot);
+    const primarySlot = slot === "primary" || slot === "empty";
     const includeCli = role === "main" && primarySlot;
     const all = narrowed
       ? connectedBackupOptions(
@@ -286,15 +278,13 @@ export function ModelRoleSettings({
       ? narrowed.selected
         ? narrowed.choice
         : undefined
-      : typeof slot === "number"
-        ? rows[slot]
-        : undefined;
-    // A row that names no connection runs on its provider's, so its model is taken too.
-    const taken = new Set(
-      rows.map((row) =>
-        row.credentialId || row.creditOfferingId ? modelRoleChoiceKey(row) : backupChoiceKey(row),
-      ),
-    );
+      : slot === "primary"
+        ? primary
+        : typeof slot === "object"
+          ? slot
+          : undefined;
+    const others =
+      typeof slot === "object" ? rows.filter((row) => !sameModelRoleChoice(row, slot)) : rows;
     const offerDefault = primarySlot && role !== "main" && !narrowed && deployment !== null;
     const offerOrganization = primarySlot && !narrowed;
     // A row that names no connection is checked on its provider's first connection.
@@ -328,19 +318,15 @@ export function ModelRoleSettings({
             ]
           : []),
         ...pool
-          .filter(
-            (option) =>
-              slot !== "add" ||
-              !(taken.has(modelRoleChoiceKey(option)) || taken.has(backupChoiceKey(option))),
-          )
+          .filter((option) => primarySlot || canAddModelRoleChoice(option, others))
           .map((option) => ({
             key: modelRoleChoiceKey(option),
             label: withConnectionName(
               option.label,
-              option.creditOfferingId ? t`Rakazo credits` : option.connectionName,
+              option.creditOfferingId ? t`Included` : option.connectionName,
             ),
             modelLabel: option.label,
-            providerLabel: option.creditOfferingId ? t`Rakazo credits` : option.connectionName,
+            providerLabel: option.creditOfferingId ? t`Included` : option.connectionName,
             provider: option.provider,
             modelId: option.modelId,
           })),
@@ -403,7 +389,8 @@ export function ModelRoleSettings({
         // Saving a main model replaces the organization model on the server.
         if (primarySlot && organizationId)
           void setPrimary(picked).then(() => organizationQuery.refetch());
-        else if (!current || !sameModelRoleChoice(current, picked)) void fill(slot, picked);
+        else if (!current || !sameModelRoleChoice(current, picked))
+          void (primarySlot ? setPrimary(picked) : place(slot, picked));
       },
     };
   }
@@ -483,7 +470,25 @@ export function ModelRoleSettings({
       {primary || organizationId || !settings ? null : (
         <SettingsRow
           key="empty"
-          leading={ordered ? number(0) : undefined}
+          chevron="right"
+          leading={
+            deployment ? (
+              <View style={styles.leading}>
+                {ordered ? number(0) : null}
+                <ModelMarkIcon
+                  mark={modelMark({
+                    provider: deployment.provider,
+                    modelId: deployment.modelId,
+                    modelLabel: deploymentName ?? undefined,
+                  })}
+                  size={18}
+                  color={tokens.foreground}
+                />
+              </View>
+            ) : ordered ? (
+              number(0)
+            ) : undefined
+          }
           title={deploymentName ?? defaultLabel}
           detail={deployment ? (included ?? namesFor(deployment).providerName) : undefined}
           disabled={locked}
@@ -493,24 +498,31 @@ export function ModelRoleSettings({
       {rows.map((choice, index) => {
         if (index < hiddenPrimaryCount) return null;
         const name = modelLabel(choice);
-        const thinkingLevels = thinkingLevelsFor(choice);
-        const thinking = thinkingLevels.length ? (choice.thinkingLevel ?? null) : null;
+        const connection = connectionFor(choice);
+        const onLevels = thinkingLevelsFor(choice);
+        const defaultThinking = onLevels.length
+          ? modelDefaultThinkingLevel(connection, choice.modelId, onLevels)
+          : null;
+        const thinkingLevels: ThinkingLevel[] =
+          onLevels.length && defaultThinking === "off" ? ["off", ...onLevels] : onLevels;
+        const effectiveThinking = thinkingLevels.length
+          ? (choice.thinkingLevel ?? defaultThinking)
+          : null;
         const thinkingMenu: MenuAction[] = thinkingLevels.length
           ? [
               {
                 id: "thinking",
                 title: t`Thinking`,
                 image: "brain",
-                subactions: [null, ...thinkingLevels].map((level) => ({
+                subactions: thinkingLevels.map((level) => ({
                   // MenuView reports an empty id as the title, so keep a prefix.
-                  id: `thinking:${level ?? ""}`,
-                  title: level ? thinkingLevelLabel(level) : t`Default`,
-                  state: level === thinking ? "on" : "off",
+                  id: `thinking:${level === defaultThinking ? "" : level}`,
+                  title: thinkingLevelLabel(level),
+                  state: level === effectiveThinking ? "on" : "off",
                 })),
               },
             ]
           : [];
-        const connection = connectionFor(choice);
         const isCliChoice = (row: ModelRoleChoice) =>
           connectionFor(row)?.authKind === "cli" || entryFor(row)?.auth === "cli";
         const actions: MenuAction[] = [
@@ -544,27 +556,38 @@ export function ModelRoleSettings({
               ? []
               : [{ name: action.id ?? action.title, label: action.title }],
         );
+        const { connectionName } = namesFor(choice);
         const detail = [
-          connectionName(choice),
-          ...(thinking ? [t`Thinking: ${ph({ level: thinkingLevelLabel(thinking) })}`] : []),
+          connectionName,
+          ...(effectiveThinking ? [thinkingLevelLabel(effectiveThinking)] : []),
         ].join(", ");
+        const mark = modelMark({
+          provider: choice.provider,
+          modelId: choice.modelId,
+          modelLabel: name,
+        });
         return (
           <View key={modelRoleChoiceKey(choice)} style={rowMenuStyles.row}>
             <View style={rowMenuStyles.content}>
               <SettingsRow
                 accessibilityRole="button"
-                leading={ordered ? number(index + offset) : undefined}
+                leading={
+                  <View style={styles.leading}>
+                    {ordered ? number(index + offset) : null}
+                    <ModelMarkIcon mark={mark} size={18} color={tokens.foreground} />
+                  </View>
+                }
                 title={name}
                 detail={detail}
                 disabled={locked}
-                onPress={() => pick(index)}
+                onPress={() => pick(primary && index === 0 ? "primary" : choice)}
                 accessibilityActions={accessibilityActions}
                 onAccessibilityAction={({ nativeEvent }) => act(index, nativeEvent.actionName)}
               />
             </View>
             <RowMenuButton
               title={name}
-              connection={connectionName(choice)}
+              connection={connectionName}
               actions={actions}
               disabled={locked}
               onAction={(id) => act(index, id)}
@@ -576,6 +599,7 @@ export function ModelRoleSettings({
         <SettingsRow
           key="add"
           title={t`Add fallback`}
+          tinted
           disabled={locked}
           onPress={() => pick("add")}
         />
@@ -618,7 +642,7 @@ export function ModelRoleSettings({
   );
 }
 
-function RowMenuButton({
+export function RowMenuButton({
   title,
   connection,
   actions,
@@ -711,7 +735,7 @@ export function RowMenu({
   );
 }
 
-const rowMenuStyles = StyleSheet.create({
+export const rowMenuStyles = StyleSheet.create({
   fullWidth: { width: "100%" },
   row: { flexDirection: "row", alignItems: "center" },
   content: { flex: 1 },
@@ -722,6 +746,11 @@ const rowMenuStyles = StyleSheet.create({
 function createStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
+    leading: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
     number: {
       minWidth: 16,
       color: native.secondaryLabel,

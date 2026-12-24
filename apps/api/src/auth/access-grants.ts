@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import type { AccessGrant, AccessGrantInput, ByokTier } from "@rakazo/contracts";
+import type { AccessGrant, AccessGrantInput, ByokTier, CreditCodeSummary } from "@rakazo/contracts";
 import { AccessGrantInputSchema, ByokTierSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -42,6 +42,28 @@ export async function listAccessGrants(prisma: PrismaClient): Promise<AccessGran
   return rows.map(accessGrantDto);
 }
 
+export async function listCreditCodes(
+  prisma: PrismaClient,
+  codes: ReadonlyMap<string, CreditCode> | undefined,
+  webOrigin: string,
+): Promise<CreditCodeSummary[]> {
+  if (!codes || codes.size === 0) return [];
+  const entries = [...codes.values()];
+  const grouped = await prisma.accessGrant.groupBy({
+    by: ["code"],
+    where: { code: { in: entries.map((entry) => entry.code) } },
+    _count: { _all: true },
+  });
+  const counts = new Map(grouped.map((row) => [row.code, row._count._all]));
+  return entries.map((entry) => ({
+    code: entry.code,
+    url: new URL(`/redeem/${encodeURIComponent(entry.code)}`, webOrigin).href,
+    creditCents: entry.creditCents,
+    claims: counts.get(entry.code) ?? 0,
+    maxClaims: entry.maxClaims,
+  }));
+}
+
 export async function createAccessGrant(
   prisma: PrismaClient,
   createdById: string | null,
@@ -72,7 +94,7 @@ export async function revokeAccessGrant(prisma: PrismaClient, id: string): Promi
 export async function applyAccessGrants(
   prisma: PrismaClient,
   input: { userId: string; email: string; organizationId: string },
-): Promise<void> {
+): Promise<boolean> {
   const { organizationId } = input;
   const pending = {
     appliedAt: null,
@@ -82,13 +104,13 @@ export async function applyAccessGrants(
   const grants = await prisma.accessGrant.findMany({
     where: { email: input.email.toLowerCase(), ...pending },
   });
-  if (grants.length === 0) return;
+  if (grants.length === 0) return false;
   const user = await prisma.user.findUnique({
     where: { id: input.userId },
     select: { emailVerified: true },
   });
   // Otherwise anyone could sign up as the address and take its grants.
-  if (!user?.emailVerified) return;
+  if (!user?.emailVerified) return false;
   for (const grant of grants) {
     const claimed = await prisma.accessGrant.updateMany({
       where: { id: grant.id, ...pending },
@@ -124,6 +146,7 @@ export async function applyAccessGrants(
       });
     });
   }
+  return true;
 }
 
 /**

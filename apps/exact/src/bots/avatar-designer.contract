@@ -1,6 +1,7 @@
 // Keep the creation tied to the settings visit and Space that started it.
 shape AvatarDesigner
   id: string
+  requestId: string
   error: string
 
 members App
@@ -13,9 +14,10 @@ members App
   action createAvatarSet
     if session.signedIn and inbox.spaceId != "" and not pending(avatarDesigner)
       let retryId = match avatarDesigner { case some(result) => avatarDesignerScope == accountSpaceScope and result.error != "" ? result.id : "", case none => "" }
+      let requestId = match avatarDesigner { case some(result) => avatarDesignerScope == accountSpaceScope and result.error != "" ? result.requestId : "", case none => "" }
       avatarDesignerVisit = top(nav).id
       avatarDesignerScope = accountSpaceScope
-      send avatarDesigner = createAvatarDesigner(inbox.spaceId, retryId)
+      send avatarDesigner = createAvatarDesigner(inbox.spaceId, retryId, requestId)
   action afterAvatarDesigner
     if avatarDesignerCurrent and not settingsWindow
       match avatarDesigner

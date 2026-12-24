@@ -1,4 +1,5 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
 import type { RemoteDiskAgentHomeStore } from "@rakazo/adapters";
 import { sandboxKindsWhere } from "@rakazo/adapters";
 import type { HomeDeletionReason } from "@rakazo/auth";
@@ -74,7 +75,7 @@ const candidate = {
   kind: { notIn: sandboxKindsWhere((capabilities) => capabilities.storedHomeIsBackup) },
 } satisfies Prisma.ComputerWhereInput;
 
-interface HomeRetentionDeps {
+export interface HomeRetentionDeps {
   prisma: PrismaClient;
   email: TransactionalEmailProvider;
   appUrl: string;
@@ -243,8 +244,8 @@ export function deletionDates(sentAt: Date) {
 /**
  * Emails the organization's first owner, the one who can pay, once for all its computers still
  * due for the same reason. One process emails an organization at a time; another skips it until
- * the next sweep. A crash after sending and before recording it sends again once the lease
- * lapses, so nothing is deleted unwarned.
+ * the next sweep. An interrupted send can be retried after its claim expires, and never
+ * starts the deletion countdown.
  */
 async function warn(deps: HomeRetentionDeps, group: Warning) {
   const { prisma } = deps;
@@ -285,36 +286,88 @@ async function warn(deps: HomeRetentionDeps, group: Warning) {
           where: { computerId: { in: group.ids, notIn: due }, warnedAt: null },
         }),
       );
-      const owner = due.length
-        ? await prisma.member.findFirst({
-            where: { organizationId: group.organizationId, role: { contains: "owner" } },
-            orderBy: { createdAt: "asc" },
-            select: { user: { select: { email: true, name: true, locale: true } } },
-          })
-        : null;
-      const user = owner?.user;
-      if (!user) {
-        if (due.length)
-          getLogger().warn("home.retention.no_recipient", {
-            "organization.id": group.organizationId,
-            "home.retention.reason": group.reason,
-            "home.retention.computers": due.length,
-          });
+      if (!due.length) return;
+      const ownerRole = { organizationId: group.organizationId, role: { contains: "owner" } };
+      const owner = await prisma.member.findFirst({
+        where: ownerRole,
+        orderBy: { createdAt: "asc" },
+        select: { userId: true },
+      });
+      if (!owner) {
+        getLogger().warn("home.retention.no_recipient", {
+          "organization.id": group.organizationId,
+          "home.retention.reason": group.reason,
+          "home.retention.computers": due.length,
+        });
         return;
       }
-      lease.signal.throwIfAborted();
-      await deps.email.send(
-        await homeDeletionEmail(user, shown, group.reason, deps.appUrl, emailLocale(user.locale)),
-      );
-      await underLease((tx) =>
-        tx.homeDeletionNotice.updateMany({
-          where: { computerId: { in: due }, warnedAt: null },
-          data: { warnedAt: sentAt, deleteAfter },
-        }),
+      // One owner can receive warnings from several organizations on different API processes.
+      await withLease(
+        prisma,
+        `home-deletion-recipient:${owner.userId}`,
+        { ttlMs: LEASE_MS, signal: lease.signal },
+        async (recipient) => {
+          const ownerWhere = { id: owner.userId, members: { some: ownerRole } };
+          const user = await prisma.user.findUnique({
+            where: ownerWhere,
+            select: { email: true, name: true, locale: true },
+          });
+          if (!user) return;
+          const message = await homeDeletionEmail(
+            user,
+            shown,
+            group.reason,
+            deps.appUrl,
+            emailLocale(user.locale),
+          );
+          // Reserve the delay before dispatch so a lost lease or process cannot erase it.
+          // Only the matching attempt can clear or extend it when the provider answers.
+          const claim = await underLease(async (tx) => {
+            await assertLeaseHeld(tx, recipient);
+            const now = await databaseNow(tx);
+            const until = addDays(now, 1);
+            const { count } = await tx.user.updateMany({
+              where: {
+                ...ownerWhere,
+                email: user.email,
+                OR: [{ homeNoticeRetryAfter: null }, { homeNoticeRetryAfter: { lte: now } }],
+              },
+              data: { homeNoticeRetryAfter: until },
+            });
+            return count ? until : null;
+          });
+          if (!claim) return;
+          const finish = (db: Db, homeNoticeRetryAfter: Date | null) =>
+            db.user.updateMany({
+              where: { id: owner.userId, email: user.email, homeNoticeRetryAfter: claim },
+              data: { homeNoticeRetryAfter },
+            });
+          try {
+            recipient.signal.throwIfAborted();
+            await deps.email.send(message);
+          } catch (error) {
+            await finish(
+              prisma,
+              error instanceof EmailRecipientRejectedError
+                ? addDays(await databaseNow(prisma), 1)
+                : null,
+            );
+            throw error;
+          }
+          await underLease(async (tx) => {
+            await assertLeaseHeld(tx, recipient);
+            recipient.signal.throwIfAborted();
+            if (!(await finish(tx, null)).count) return;
+            await tx.homeDeletionNotice.updateMany({
+              where: { computerId: { in: due }, warnedAt: null },
+              data: { warnedAt: sentAt, deleteAfter },
+            });
+          });
+        },
       );
     },
   ).catch((error: unknown) => {
-    // Another process is emailing this organization; the next sweep finds what it leaves.
+    // Another process is emailing this organization or owner; the next sweep finds what it leaves.
     if (!(error instanceof LeaseHeldError)) throw error;
   });
 }
@@ -432,6 +485,7 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
         homeStorageId: null,
         homeStorageKey: null,
         homeStorageRevision: null,
+        homeInventory: Prisma.DbNull,
         homeDiskProvider: null,
         homeDiskId: null,
         homeDiskMountTokenId: null,
@@ -446,6 +500,12 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
   if (removedHomeKey) {
     getLogger().info("home.retention.deleted", { "computer.id": computerId });
   }
+}
+
+// A different API host may check the retry deadline than the one that recorded the rejection.
+async function databaseNow(db: Db) {
+  const [{ now }] = await db.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"`;
+  return now;
 }
 
 function addDays(date: Date, days: number) {

@@ -9,18 +9,26 @@ import type {
   ThinkingLevel,
 } from "@rakazo/contracts";
 import {
+  canAddModelRoleChoice,
   canMoveModelRoleRow,
   connectedBackupOptions,
   filterRoleConnectProviders,
   MAX_MODEL_BACKUPS,
   modelConnectionNames,
   modelRoleChoiceKey,
+  modelSupportsRole,
+  roleModelLabel,
 } from "@rakazo/contracts";
 import {
   catalogEntryFor,
   connectionForModelChoice,
   createModelRoleSettings,
+  modelDefaultThinkingLevel,
+  modelMark,
+  modelRoleFallbackPatch,
   modelRoleListPatch,
+  modelRolePrimaryPatch,
+  modelRoleThinkingPatch,
   modelSettingsEditable,
   modelThinkingLevels,
   organizationChoiceId,
@@ -34,19 +42,19 @@ import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
 import { Notice } from "../../components/Notice";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { spaceQueries, useSave } from "../../lib/query/query";
@@ -147,17 +155,29 @@ export function ModelRoleSettings({
   const rpc = useSpaceRpc();
   const queryClient = useQueryClient();
   const { t } = useLingui();
-  const controller = useMemo(() => {
-    // The last load is cached per user, space, scope, and role, so a revisit shows it while
-    // refreshing. Which models a role can use does not depend on the scope.
+  const { controller, catalogQuery, catalogueFailed } = useMemo(() => {
     const queries = spaceQueries(userId, spaceId);
-    const catalogInput = { role, expectedUserId: userId };
-    const input = { ...catalogInput, scope };
+    // Approval includes decision models. Computer can use the main catalogue without
+    // the main-only CLI setup entries or models that explicitly lack image input.
+    const catalogInput = {
+      role: role === "approval" ? "approval" : "main",
+      expectedUserId: userId,
+    } as const;
+    const catalogQuery = {
+      queryKey: queries.models.forRole.queryKey({ input: catalogInput }),
+      queryFn: () => rpc.models.forRole(catalogInput, { context: { spaceId } }),
+      staleTime: 5 * 60_000,
+    };
+    const input = { role, expectedUserId: userId, scope };
     const settingsKey = queries.models.role.queryKey({ input });
-    const catalogKey = queries.models.forRole.queryKey({ input: catalogInput });
     const settings = queryClient.getQueryData(settingsKey);
-    const catalog = queryClient.getQueryData(catalogKey);
-    return createModelRoleSettings(
+    const catalog = queryClient.getQueryData(catalogQuery.queryKey);
+    let catalogFailed = false;
+    const forRole = (entries: NonNullable<typeof catalog>) =>
+      role === "computer"
+        ? entries.filter((entry) => !entry.cliSetup && modelSupportsRole(entry, role))
+        : entries;
+    const controller = createModelRoleSettings(
       {
         load: () =>
           queryClient.fetchQuery({
@@ -165,12 +185,17 @@ export function ModelRoleSettings({
             queryFn: () => rpc.models.role(input, { context: { spaceId } }),
             staleTime: 0,
           }),
-        catalog: () =>
-          queryClient.fetchQuery({
-            queryKey: catalogKey,
-            queryFn: () => rpc.models.forRole(catalogInput, { context: { spaceId } }),
-            staleTime: 0,
-          }),
+        catalog: async () => {
+          catalogFailed = false;
+          try {
+            return forRole(await queryClient.fetchQuery(catalogQuery));
+          } catch (error) {
+            const cached = queryClient.getQueryData(catalogQuery.queryKey);
+            catalogFailed = !cached;
+            if (!cached) throw error;
+            return forRole(cached);
+          }
+        },
         save: async (patch) => {
           const saved = await rpc.models.setRole({ ...input, ...patch }, { context: { spaceId } });
           queryClient.setQueryData(settingsKey, saved);
@@ -178,9 +203,11 @@ export function ModelRoleSettings({
         },
       },
       JSON.stringify([window.location.origin, userId, spaceId, scope, role]),
-      settings && catalog ? { settings, catalog } : undefined,
+      settings && catalog ? { settings, catalog: forRole(catalog) } : undefined,
     );
+    return { controller, catalogQuery, catalogueFailed: () => catalogFailed };
   }, [queryClient, rpc, userId, spaceId, scope, role]);
+  const { dataUpdatedAt: catalogUpdatedAt } = useQuery({ ...catalogQuery, enabled: false });
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
   // The list as it reads mid-drag: the dragged row moves through it, and the order saves on drop.
   const [drag, setDrag] = useState<{
@@ -190,7 +217,7 @@ export function ModelRoleSettings({
   } | null>(null);
   // After a connection the slot's picker reopens on that provider's models.
   const [reopen, setReopen] = useState<{
-    slot: "primary" | number | "add";
+    slot: string;
     query: string;
     key: number;
   } | null>(null);
@@ -207,11 +234,11 @@ export function ModelRoleSettings({
     ...(entryFor(choice) ?? {
       provider: choice.provider,
       id: choice.modelId,
-      label: choice.label,
       billing: "",
     }),
     creditOfferingId: choice.creditOfferingId,
-    providerName: choice.creditOfferingId ? t`Rakazo credits` : choice.connectionName,
+    label: choice.label,
+    providerName: choice.creditOfferingId ? t`Included` : choice.connectionName,
     ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
   });
   // Grouped by the connection that runs them. Personal CLI connections can only run as the main
@@ -256,6 +283,11 @@ export function ModelRoleSettings({
   useEffect(() => {
     void controller.load();
   }, [controller, credentials, organizationId]);
+  // A retry from another role can restore the catalogue for a row that failed.
+  useEffect(() => {
+    if (catalogUpdatedAt && catalogueFailed() && controller.snapshot().stale)
+      void controller.load();
+  }, [controller, catalogUpdatedAt, catalogueFailed]);
   const organizationOptions: RoleModelOption[] = organizationConnections.map((connection) => ({
     provider: connection.provider,
     id: connection.modelId,
@@ -291,7 +323,7 @@ export function ModelRoleSettings({
       : [];
   const providerName = (choice: ModelRoleChoice) => {
     const named =
-      (choice.creditOfferingId ? t`Rakazo credits` : undefined) ||
+      (choice.creditOfferingId ? t`Included` : undefined) ||
       (choice.credentialId &&
         options.find((option) => option.credentialId === choice.credentialId)?.providerName);
     if (named) return named;
@@ -309,7 +341,13 @@ export function ModelRoleSettings({
       ? t`Included`
       : providerName(deployment)
     : undefined;
-  const modelLabel = (choice: ModelBackupChoice) => entryFor(choice)?.label ?? choice.modelId;
+  const modelLabel = (choice: ModelRoleChoice) =>
+    roleModelLabel(
+      choice,
+      entryFor(choice),
+      connectionFor(choice),
+      choice === deployment && (role === "main" || !!settings?.deploymentIncluded),
+    );
   const busy = state.busy || state.stale || !settings;
   // Picks build their change from the settings loaded when they save, so a reload in flight
   // does not lock them; moves and removals use the rows on screen and wait for it.
@@ -331,32 +369,11 @@ export function ModelRoleSettings({
     canMoveModelRoleRow(rows, index, target, hiddenPrimaryCount, isCliChoice);
   // A replaced row is found by its model in the loaded list, since a reload may reorder it.
   const place = (slot: ModelRoleChoice | "add", choice: ModelRoleChoice) =>
-    save((current) => {
-      const list = current.primary ? [current.primary, ...current.backups] : current.backups;
-      // A pick made from rows that were still catching up may already be in the loaded
-      // list; it keeps its place rather than moving and displacing the main model.
-      if (list.some((item) => sameModelRoleChoice(item, choice))) return {};
-      const at = slot === "add" ? -1 : list.findIndex((item) => sameModelRoleChoice(item, slot));
-      return modelRoleListPatch(
-        current,
-        at < 0 ? [...list, choice] : list.map((item, index) => (index === at ? choice : item)),
-      );
-    });
+    save((current) => modelRoleFallbackPatch(current, slot, choice));
   const setThinking = (target: ModelRoleChoice, level: ThinkingLevel | null) =>
-    save((current) => {
-      const withLevel = (item: ModelRoleChoice) =>
-        sameModelRoleChoice(item, target) ? { ...item, thinkingLevel: level } : item;
-      return current.primary && sameModelRoleChoice(current.primary, target)
-        ? { primary: withLevel(current.primary) }
-        : { backups: current.backups.map(withLevel) };
-    });
+    save((current) => modelRoleThinkingPatch(current, target, level));
   const setPrimary = (choice: ModelRoleChoice | null) =>
-    save((current) => ({
-      primary: choice,
-      backups: choice
-        ? current.backups.filter((item) => !sameModelRoleChoice(item, choice))
-        : current.backups,
-    }));
+    save((current) => modelRolePrimaryPatch(current, choice));
   const move = (index: number, target: number) => {
     if (!canMove(index, target)) return;
     const next = [...rows];
@@ -383,7 +400,7 @@ export function ModelRoleSettings({
     setDrag(null);
   };
   const remove = (index: number) => void commit(rows.filter((_, item) => item !== index));
-  const connectFor = (slot: "primary" | number | "add") => (provider: ConnectableProvider) =>
+  const connectFor = (slot: string) => (provider: ConnectableProvider) =>
     onConnect(provider, {
       // Behind an organization model, the new connection waits for a pick that replaces it.
       makeDefault: role === "main" && slot === "primary" && !primary && !organizationId,
@@ -393,7 +410,7 @@ export function ModelRoleSettings({
         setReopen({ slot, query: providerName(choice), key: Date.now() });
       },
     });
-  const reopenFor = (slot: "primary" | number | "add") =>
+  const reopenFor = (slot: string) =>
     reopen?.slot === slot ? { query: reopen.query, key: reopen.key } : undefined;
 
   const canAdd = (primary || deployment || organizationId) && backups.length < MAX_MODEL_BACKUPS;
@@ -434,6 +451,24 @@ export function ModelRoleSettings({
               trigger={rolePickerTrigger(
                 organizationId ? organizationName : defaultName,
                 organizationId ? organizationSource : deploymentSource,
+                organizationChoice || deployment ? (
+                  <ModelMarkIcon
+                    mark={modelMark(
+                      organizationChoice
+                        ? {
+                            provider: organizationChoice.provider,
+                            modelId: organizationChoice.modelId,
+                            modelLabel: organizationChoice.label,
+                          }
+                        : {
+                            provider: deployment?.provider,
+                            modelId: deployment?.modelId,
+                            modelLabel: defaultName,
+                          },
+                    )}
+                    className="size-4 shrink-0 text-foreground"
+                  />
+                ) : undefined,
               )}
               label={hideHeading && !organizationId ? defaultLabel : t`Change ${title}`}
               options={primaryOptions}
@@ -482,10 +517,23 @@ export function ModelRoleSettings({
           if (index < hiddenPrimaryCount) return null;
           const dragged = drag?.key === modelRoleChoiceKey(choice);
           const isPrimary = Boolean(primary) && index === 0;
+          const otherRows = rows.filter((row) => !sameModelRoleChoice(row, choice));
           const name = modelLabel(choice);
           const offset = primary ? 0 : 1;
           const connection = connectionFor(choice);
-          const thinkingLevels = thinkingLevelsFor(choice);
+          const onLevels = thinkingLevelsFor(choice);
+          const defaultThinking = onLevels.length
+            ? modelDefaultThinkingLevel(connection, choice.modelId, onLevels)
+            : null;
+          const thinkingLevels: ThinkingLevel[] =
+            onLevels.length && defaultThinking === "off" ? ["off", ...onLevels] : onLevels;
+          const effectiveThinking = choice.thinkingLevel ?? defaultThinking;
+          const thinkingLabel = effectiveThinking ? thinkingLevelLabel(effectiveThinking) : "";
+          const mark = modelMark({
+            provider: choice.provider,
+            modelId: choice.modelId,
+            modelLabel: name,
+          });
           return (
             <li
               key={modelRoleChoiceKey(choice)}
@@ -521,9 +569,17 @@ export function ModelRoleSettings({
                 </>
               ) : null}
               <RoleModelPicker
-                trigger={rolePickerTrigger(name, providerName(choice))}
+                trigger={rolePickerTrigger(
+                  name,
+                  providerName(choice),
+                  <ModelMarkIcon mark={mark} className="size-4 shrink-0 text-foreground" />,
+                )}
                 label={t`Change ${name}`}
-                options={isPrimary ? primaryOptions : options}
+                options={
+                  isPrimary
+                    ? primaryOptions
+                    : options.filter((option) => canAddModelRoleChoice(choiceOf(option), otherRows))
+                }
                 current={choice}
                 defaultOption={
                   isPrimary && role !== "main" && deployment
@@ -539,14 +595,46 @@ export function ModelRoleSettings({
                       ? void place(choice, choiceOf(option))
                       : void setPrimary(null)
                 }
-                onConnect={connectFor(isPrimary ? "primary" : index)}
-                reopen={reopenFor(isPrimary ? "primary" : index)}
+                onConnect={connectFor(isPrimary ? "primary" : modelRoleChoiceKey(choice))}
+                reopen={reopenFor(isPrimary ? "primary" : modelRoleChoiceKey(choice))}
                 onReopened={() => setReopen(null)}
               />
-              {thinkingLevels.length && choice.thinkingLevel ? (
-                <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-body-sm text-muted-foreground">
-                  <Trans>Thinking: {thinkingLevelLabel(choice.thinkingLevel)}</Trans>
-                </span>
+              {thinkingLevels.length ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    aria-label={t`Thinking: ${thinkingLabel} (${name})`}
+                    disabled={busy}
+                    render={
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        className="shrink-0 rounded-full font-normal text-muted-foreground"
+                      />
+                    }
+                  >
+                    {thinkingLabel}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>
+                        <Trans>Thinking</Trans>
+                      </DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={effectiveThinking ?? ""}
+                        onValueChange={(value) => {
+                          const next = value as ThinkingLevel;
+                          void setThinking(choice, next === defaultThinking ? null : next);
+                        }}
+                      >
+                        {thinkingLevels.map((level) => (
+                          <DropdownMenuRadioItem key={level} value={level}>
+                            {thinkingLevelLabel(level)}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -563,33 +651,6 @@ export function ModelRoleSettings({
                   <MoreHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-[200px]">
-                  {thinkingLevels.length ? (
-                    <>
-                      <DropdownMenuSub>
-                        <DropdownMenuSubTrigger>
-                          <Trans>Thinking</Trans>
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent>
-                          <DropdownMenuRadioGroup
-                            value={choice.thinkingLevel ?? ""}
-                            onValueChange={(value) =>
-                              void setThinking(choice, (value || null) as ThinkingLevel | null)
-                            }
-                          >
-                            <DropdownMenuRadioItem value="">
-                              <Trans>Default</Trans>
-                            </DropdownMenuRadioItem>
-                            {thinkingLevels.map((level) => (
-                              <DropdownMenuRadioItem key={level} value={level}>
-                                {thinkingLevelLabel(level)}
-                              </DropdownMenuRadioItem>
-                            ))}
-                          </DropdownMenuRadioGroup>
-                        </DropdownMenuSubContent>
-                      </DropdownMenuSub>
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
                   {rows.length > 1 ? (
                     <>
                       <DropdownMenuItem
@@ -654,9 +715,7 @@ export function ModelRoleSettings({
                 </button>
               }
               label={t`Add fallback`}
-              options={options.filter((option) =>
-                rows.every((row) => !sameModelRoleChoice(row, choiceOf(option))),
-              )}
+              options={options.filter((option) => canAddModelRoleChoice(choiceOf(option), rows))}
               providers={backupProviders}
               disabled={pickerLocked}
               onPick={(option) => (option ? void place("add", choiceOf(option)) : null)}

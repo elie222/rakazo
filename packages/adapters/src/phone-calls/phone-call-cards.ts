@@ -1,8 +1,9 @@
 import type { MessageBlock, PhoneCallLine } from "@rakazo/contracts";
 import { PHONE_CALL_MAX_LINES } from "@rakazo/contracts";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertLeaseHeld,
   changeMessageBlocks,
   runAsSystem,
   storedMessageBlocks,
@@ -40,10 +41,7 @@ export async function updatePhoneCallCard(
     ),
   );
   if (!result) return null;
-  await bestEffort(
-    "notify a phone call card change",
-    deps.events.notify(call.threadId, result.seq),
-  );
+  void bestEffort("notify a phone call card change", deps.events.notify(call.threadId, result.seq));
   return result.next;
 }
 
@@ -88,31 +86,57 @@ export async function changePhoneCallCard(
 
 /**
  * Appends lines to the call's transcript, keeping at most PHONE_CALL_MAX_LINES. Returns its
- * length and how many of the lines fit; with `liveOnly`, none fit once the call has ended. The
+ * length and how many of the lines fit; user guidance stops when the call ends. The
  * transcript is sealed content, so it is read and written whole under the row lock.
  */
 export async function appendPhoneCallLines(
   tx: Prisma.TransactionClient,
   callId: string,
   lines: PhoneCallLine[],
-  liveOnly = false,
+  source: HeldLease | "user",
+  batchId?: string,
 ): Promise<{ length: number; added: number }> {
   await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
   const call = await tx.phoneCall.findUnique({
     where: { id: callId },
-    select: { id: true, status: true, transcript: true },
+    select: {
+      id: true,
+      status: true,
+      endReason: true,
+      userHangupPending: true,
+      transcript: true,
+      lastBatchId: true,
+    },
   });
   if (!call) return { length: 0, added: 0 };
-  if (liveOnly && call.status === "ended") {
+  if (source === "user" && (call.status === "ended" || call.endReason || call.userHangupPending)) {
     return { length: readPhoneCallLines(call).length, added: 0 };
   }
+  // Check after taking the row lock. A queued batch may have outlived its media owner.
+  if (source !== "user") await assertLeaseHeld(tx, source);
   const current = readPhoneCallLines(call);
+  // A lost commit acknowledgement or a failed card update can replay a whole batch.
+  if (batchId && call.lastBatchId === batchId) return { length: current.length, added: 0 };
   const next = [...current];
   for (const line of lines) {
     const room = PHONE_CALL_MAX_LINES - (line.speaker === "user" ? 0 : USER_RESERVED_LINES);
-    if (next.length < room) next.push(line);
+    if (next.length >= room) continue;
+    // A user message can commit while the bridge buffers earlier speech. Preserve
+    // user delivery order because the bridge consumes those messages by count.
+    let index = next.length;
+    while (index) {
+      const previous = next[index - 1]!;
+      if ((previous.speaker === "user" && line.speaker === "user") || previous.atMs <= line.atMs)
+        break;
+      index--;
+    }
+    next.splice(index, 0, line);
   }
   const added = next.length - current.length;
-  if (added) await tx.phoneCall.update({ where: { id: callId }, data: { transcript: next } });
+  if (added)
+    await tx.phoneCall.update({
+      where: { id: callId },
+      data: { transcript: next, ...(batchId && { lastBatchId: batchId }) },
+    });
   return { length: next.length, added };
 }

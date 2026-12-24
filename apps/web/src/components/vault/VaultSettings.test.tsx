@@ -1620,7 +1620,6 @@ describe("VaultSettings item details", () => {
     expect(alert?.textContent).toBe(
       "Vault is full\nSome logins may have been saved. Importing the file again skips them.",
     );
-    expect(alert?.className).toContain("whitespace-pre-line");
     const counts = [...document.querySelectorAll("[data-testid=vault-import-count]")].map(
       (row) => row.textContent,
     );

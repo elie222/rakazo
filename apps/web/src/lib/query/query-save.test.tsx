@@ -39,15 +39,20 @@ const read = vi.fn<() => Promise<string>>();
 const save = vi.fn<(name: string, rpc: RpcClient) => Promise<string>>();
 const onSaved = vi.fn();
 const onFailed = vi.fn();
+let sensitive = false;
 let closesScreen = false;
 let failed: string | undefined;
+let write: Parameters<typeof useSave<string, string>>[0]["write"];
 let stale: Parameters<typeof useSave<string, string>>[0]["stale"] = [READ];
 let userId = "user-a";
 let boundSpaceId: string | null | undefined;
 let screen: ReturnType<typeof useSave<string, string>> & { name: unknown };
 function Screen() {
   const { data } = useQuery({ queryKey: READ, queryFn: read });
-  screen = { ...useSave({ save, stale, onSaved, failed, onFailed, closesScreen }), name: data };
+  screen = {
+    ...useSave({ save, write, sensitive, stale, onSaved, failed, onFailed, closesScreen }),
+    name: data,
+  };
   return null;
 }
 
@@ -72,8 +77,10 @@ beforeEach(async () => {
   scope.writes = [];
   userId = "user-a";
   boundSpaceId = undefined;
+  sensitive = false;
   closesScreen = false;
   failed = undefined;
+  write = undefined;
   toastError.mockReset();
   stale = [READ];
   read.mockReset().mockResolvedValue("Before");
@@ -186,6 +193,23 @@ it("toasts a failure in what follows a save that went through", async () => {
   await act(async () => screen.run("After"));
   await settle();
   expect(toastError.mock.calls).toEqual([["Could not open it"]]);
+});
+
+it("keeps a newer save pending when an older follow-up fails", async () => {
+  const followUp = deferred<void>();
+  const saving = deferred<string>();
+  onSaved.mockReturnValueOnce(followUp.promise);
+  save.mockResolvedValueOnce("First").mockReturnValue(saving.promise);
+  await act(async () => screen.run("First"));
+  await settle();
+  act(() => screen.run("Second"));
+  await act(async () => followUp.reject(new Error("Earlier follow-up failed")));
+  act(() => screen.run("Third"));
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(screen.pending).toBe(true);
+  expect(screen.input).toBe("Second");
+  expect(screen.error).toBeNull();
+  await act(async () => saving.resolve("Second"));
 });
 
 it("reports a save that throws before its first request", async () => {
@@ -421,3 +445,31 @@ it.each(outcomes)(
     expect(screen.error).toBeNull();
   },
 );
+
+it("keeps sensitive submissions out of the screen during and after a failed save", async () => {
+  sensitive = true;
+  await render();
+  const saving = deferred<string>();
+  save.mockReturnValueOnce(saving.promise);
+  act(() => screen.run("private-input"));
+  expect(screen.pending).toBe(true);
+  expect(screen.input).toBeUndefined();
+  await act(async () => saving.reject(new Error("failed")));
+  await settle();
+  expect(screen.pending).toBe(false);
+  expect(screen.input).toBeUndefined();
+});
+
+it("commits write before stale refresh fails and even after unmount", async () => {
+  const saving = deferred<string>();
+  save.mockReturnValue(saving.promise);
+  read.mockRejectedValueOnce(new Error("offline"));
+  write = (saved, _input, set) => set(READ, () => saved);
+  await render();
+
+  await act(async () => screen.run("After"));
+  await render(false);
+  await act(async () => saving.resolve("Saved"));
+  await settle();
+  expect(client.getQueryData(READ)).toBe("Saved");
+});

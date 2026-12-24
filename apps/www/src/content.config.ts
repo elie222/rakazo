@@ -1,10 +1,12 @@
 import { defineCollection } from "astro:content";
 import { readFile } from "node:fs/promises";
+import { plainTextFromMarkdown } from "@rakazo/core";
 import { z } from "astro/zod";
 import type { collections as marketingCollections } from "marketing-content";
-import { parseChangelog, prefixHeadingIds } from "./changelog";
+import { filterPublishedChangelog, parseChangelog, prefixHeadingIds } from "./changelog";
 import { DOCS_SLUGS } from "./docs";
 import { rewriteDocsLinks, rewriteRepoLinks } from "./docs-links";
+import { latestPublishedReleaseVersion } from "./github";
 
 const marketing = import.meta.glob<{ collections: typeof marketingCollections }>(
   "./marketing/content.ts",
@@ -17,10 +19,7 @@ function leadParagraph(markdown: string): string | undefined {
   const heading = blocks.findIndex((block) => block.startsWith("# "));
   const lead = heading < 0 ? undefined : blocks[heading + 1];
   if (!lead || /^[#>!<|`*\-\d]/.test(lead)) return undefined;
-  return lead
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\*\*|`/g, "")
-    .replace(/\s+/g, " ");
+  return plainTextFromMarkdown(lead) || undefined;
 }
 
 const docs = defineCollection({
@@ -61,7 +60,8 @@ const changelog = defineCollection({
     async load({ store, renderMarkdown, watcher }) {
       store.clear();
       const url = new URL("../../../CHANGELOG.md", import.meta.url);
-      const body = rewriteRepoLinks(await readFile(url, "utf8"), "CHANGELOG.md");
+      const raw = rewriteRepoLinks(await readFile(url, "utf8"), "CHANGELOG.md");
+      const body = filterPublishedChangelog(raw, await latestPublishedReleaseVersion());
       const releases = await Promise.all(
         parseChangelog(body).map(async (section) => ({
           version: section.version,

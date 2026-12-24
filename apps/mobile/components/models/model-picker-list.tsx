@@ -326,7 +326,7 @@ export function ModelPickerList({
           >
             <SettingsRow
               accessibilityRole="button"
-              accessibilityLabel={item.label}
+              accessibilityLabel={item.detail ? `${item.label}, ${item.detail}` : item.label}
               accessibilityHint={item.images === false ? t`Can't read images` : undefined}
               accessibilityState={{ selected }}
               onPress={() => onSelect(item)}

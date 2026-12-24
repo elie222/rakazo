@@ -1,6 +1,7 @@
+import { meetingTranscriptMessage } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { pickReplyQuotes } from "./reply-quotes.js";
+import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 
 const tx = {
   message: {
@@ -38,4 +39,22 @@ describe("pickReplyQuotes", () => {
       pickReplyQuotes(tx, "thread-1", [{ messageId: "gone", text: "deleted" }], undefined, false),
     ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
   });
+});
+
+it("verifies selected meeting speech against the text shown in chat", () => {
+  const blocks = [
+    { kind: "text" as const, text: meetingTranscriptMessage("Review R&D <draft> today") },
+  ];
+  expect(verifiedQuote(blocks, "user", "R&D <draft>")).toBe("R&D <draft>");
+  expect(verifiedQuote(blocks, "user", "R&amp;D")).toBeUndefined();
+});
+
+it("verifies both formatted selections and original Markdown without accepting invented text", () => {
+  const text = "**Red** and **blue** [guide](https://example.test/colors)";
+  const blocks = [{ kind: "text" as const, text }];
+  expect(verifiedQuote(blocks, "user", "Red and blue")).toBe("Red and blue");
+  const label = "Red and blue guide (\u2068example.test\u2069)";
+  expect(verifiedQuote(blocks, "user", label)).toBe(label);
+  expect(verifiedQuote(blocks, "user", text)).toBe(text);
+  expect(verifiedQuote(blocks, "user", "Red and green")).toBeUndefined();
 });

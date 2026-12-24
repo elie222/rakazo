@@ -6,7 +6,7 @@
 
 ## 网页搜索与网页读取
 
-内置 `web_search` 和 `web_fetch` 默认使用 DuckDuckGo HTML 搜索和本地 Readability 提取。选择其他提供商时，请在 API 和 worker 中设置 `WEB_PROVIDER`，然后重启这两个服务。
+未设置 `WEB_PROVIDER` 时，内置 `web_search` 和 `web_fetch` 使用 DuckDuckGo HTML 搜索和本地 Readability 提取。新建 `.env` 模板（`.env.example` 和 `.env.images.example`）默认设置 `WEB_PROVIDER=parallel,keyless-http`，使新的自托管实例优先使用 Parallel MCP 并在受限或故障时回退到 DuckDuckGo HTML 与本地 Readability；已有 `.env` 不会受影响。如需更改提供商，请在 API 和 worker 中设置 `WEB_PROVIDER`，然后重启这两个服务。
 
 - `parallel` 使用新版 [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) 的 Fast 模式进行搜索和页面提取。匿名访问的速率限制较低，可设置 `PARALLEL_API_KEY` 使用账户额度。
 - `keenable` 使用 [Keenable MCP](https://docs.keenable.ai) 进行搜索和页面提取。可设置 `KEENABLE_API_KEY` 提高速率限制。
@@ -84,7 +84,7 @@ Rakazo 会在传入的 access token 快过期前刷新授权并重启进程，�
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | iMessage 和 SMS（Sendblue） | `SENDBLUE_API_KEY_ID`、`SENDBLUE_API_SECRET`、`SENDBLUE_SIGNING_SECRET`、`SENDBLUE_PHONE_NUMBER`                                                                           |
 | WhatsApp Business Cloud     | `WHATSAPP_ACCESS_TOKEN`、`WHATSAPP_PHONE_NUMBER_ID`、`WHATSAPP_APP_SECRET`、`WHATSAPP_VERIFY_TOKEN`；可选 `WHATSAPP_API_URL`、`WHATSAPP_BOT_USERNAME`                      |
-| Telegram                    | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET_TOKEN`；`TELEGRAM_GROUPS=off` 表示仅私聊                                                                                    |
+| Telegram                    | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET_TOKEN`；`TELEGRAM_GROUPS=off` 表示仅私聊；`TELEGRAM_BUSINESS_MODE=on` 启用 Telegram Business 模式                           |
 | iMessage（Photon）          | `PHOTON_PROJECT_ID`、`PHOTON_PROJECT_SECRET`；如用 webhook 而不是流，设置 `PHOTON_WEBHOOK_SECRET`；更多项目用 `PHOTON_PROJECT_ID_<NAME>` 和 `PHOTON_PROJECT_SECRET_<NAME>` |
 | Feishu/Lark                 | `LARK_APP_ID`、`LARK_APP_SECRET`、`LARK_VERIFICATION_TOKEN`；开启事件加密时用 `LARK_ENCRYPT_KEY`；`LARK_DOMAIN`（默认 `feishu`，或 `lark`）                                |
 | Microsoft Teams             | `TEAMS_APP_ID`、`TEAMS_APP_PASSWORD`、`TEAMS_APP_TENANT_ID`（单租户，仅私聊）                                                                                              |

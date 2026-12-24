@@ -13,13 +13,14 @@ import type {
   UpdateCollectionInput,
 } from "@rakazo/contracts";
 import {
+  CALENDAR_COLLECTION_KIND,
   CollectionFieldSchema,
   CollectionRecordKeyKindSchema,
   CollectionRecordValuesSchema,
   CollectionViewSchema,
   PageIconColorSchema,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, parseRecordValues } from "@rakazo/core";
 import * as z from "zod";
 import { readJsonColumn } from "../database/json-column.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
@@ -36,9 +37,11 @@ export interface CollectionActor {
   botId?: string | null;
   spaceOnly?: boolean;
   privateWritesOnly?: boolean;
+  /** Who made the change, when it is someone the list's owner shared a page with. */
+  authorUserId?: string;
 }
 
-export const CALENDAR_COLLECTION_KIND = "calendar";
+export { CALENDAR_COLLECTION_KIND };
 
 export const DEFAULT_CALENDAR_FIELDS: CollectionField[] = [
   { id: "title", name: "Title", type: "text", primary: true, required: true },
@@ -151,21 +154,6 @@ export function recordDisplayTitle(
   return "Untitled";
 }
 
-function stripDisallowedRecordValues(
-  fields: readonly CollectionField[],
-  values: Record<string, unknown>,
-): Record<string, unknown> {
-  const relationFieldIds = new Set(fields.filter((f) => f.type === "relation").map((f) => f.id));
-  const out: Record<string, unknown> = {};
-  for (const [key, val] of Object.entries(values)) {
-    // Calendar timestamps live only on CollectionRecord columns; relations live only in CollectionRecordRelation.
-    if (key === "startsAt" || key === "endsAt" || key === "allDay") continue;
-    if (relationFieldIds.has(key)) continue;
-    out[key] = val;
-  }
-  return out;
-}
-
 function toCollectionDto(
   row: {
     id: string;
@@ -242,7 +230,7 @@ function toCollectionRecordDto(row: {
   };
 }
 
-async function requireVisibleCollection(
+export async function requireVisibleCollection(
   prisma: PrismaClient,
   actor: CollectionActor,
   collectionId: string,
@@ -405,18 +393,29 @@ export async function archiveCollection(
   archived = true,
   events?: ThreadEvents,
 ): Promise<Collection> {
-  await requireVisibleCollection(prisma, actor, collectionId, {
+  const existing = await requireVisibleCollection(prisma, actor, collectionId, {
     allowArchived: true,
     forWrite: true,
   });
-  const row = await prisma.collection.update({
-    where: { id: collectionId },
-    data: { archivedAt: archived ? new Date() : null },
-    include: {
-      _count: {
-        select: { records: { where: { archivedAt: null } } },
+  if (archived && existing.kind === CALENDAR_COLLECTION_KIND) {
+    throw new ClientError("BAD_REQUEST", "System calendar collection cannot be archived");
+  }
+  const row = await prisma.$transaction(async (tx) => {
+    const updated = await tx.collection.update({
+      where: { id: collectionId },
+      data: { archivedAt: archived ? new Date() : null },
+      include: {
+        _count: {
+          select: { records: { where: { archivedAt: null } } },
+        },
       },
-    },
+    });
+    if (archived) {
+      await tx.sidebarPin.deleteMany({
+        where: { spaceId: actor.spaceId, collectionId },
+      });
+    }
+    return updated;
   });
   await events?.publishSpaceChange?.(actor.spaceId, "collections");
   if (archived) {
@@ -584,12 +583,15 @@ export async function saveCollectionRecord(
   actor: CollectionActor,
   input: SaveCollectionRecordInput,
   events?: ThreadEvents,
+  /** The id a new record gets, so a repeated create finds the first one. */
+  newRecordId?: string,
 ): Promise<CollectionRecord> {
   const collection = await requireVisibleCollection(prisma, actor, input.collectionId, {
     forWrite: true,
   });
   const fields = readCollectionFields(collection.id, collection.fields);
-  const sanitizedValues = stripDisallowedRecordValues(fields, input.values);
+  const parsed = parseRecordValues(fields, input.values, { creating: false });
+  const relations = { ...parsed.relations, ...input.relations };
 
   const normalizedKeys = (input.keys ?? []).map((k) => {
     const value = normalizeCollectionRecordKey(k.kind, k.value);
@@ -667,7 +669,7 @@ export async function saveCollectionRecord(
       }
       const mergedValues = {
         ...readRecordValues(existing.id, existing.values),
-        ...sanitizedValues,
+        ...parsed.values,
       };
       recordRow = await tx.collectionRecord.update({
         where: { id: existing.id },
@@ -680,6 +682,7 @@ export async function saveCollectionRecord(
         },
       });
     } else {
+      const created = parseRecordValues(fields, input.values, { creating: true });
       const nextStartsAt = input.startsAt ? new Date(input.startsAt) : null;
       const nextEndsAt = input.endsAt ? new Date(input.endsAt) : null;
       if (nextStartsAt && nextEndsAt && nextEndsAt.getTime() < nextStartsAt.getTime()) {
@@ -687,14 +690,15 @@ export async function saveCollectionRecord(
       }
       recordRow = await tx.collectionRecord.create({
         data: {
+          ...(newRecordId ? { id: newRecordId } : {}),
           spaceId: actor.spaceId,
           collectionId: collection.id,
-          values: sanitizedValues as Prisma.InputJsonValue,
+          values: created.values as Prisma.InputJsonValue,
           startsAt: nextStartsAt,
           endsAt: nextEndsAt,
           allDay: input.allDay ?? false,
           createdByBotId: actor.botId ?? null,
-          createdByUserId: actor.botId ? null : actor.userId,
+          createdByUserId: actor.botId ? null : (actor.authorUserId ?? actor.userId),
         },
       });
     }
@@ -733,11 +737,11 @@ export async function saveCollectionRecord(
       }
     }
 
-    if (input.relations !== undefined) {
+    if (Object.keys(relations).length > 0) {
       const relationFields = new Map(
         fields.filter((f) => f.type === "relation").map((f) => [f.id, f]),
       );
-      for (const [fieldId, targetIds] of Object.entries(input.relations)) {
+      for (const [fieldId, targetIds] of Object.entries(relations)) {
         const field = relationFields.get(fieldId);
         if (!field) {
           throw new ClientError("BAD_REQUEST", `Unknown relation field "${fieldId}"`);

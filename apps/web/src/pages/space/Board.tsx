@@ -18,6 +18,11 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
   Field,
   FieldGroup,
   FieldLabel,
@@ -28,11 +33,12 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, MessageCircle } from "lucide-react";
+import { ChevronLeft, MessageCircle, Plus, SquareKanban } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
+import { AskBotButton } from "../../components/spaces/AskBotButton";
 import { WindowChrome } from "../../components/WindowChrome";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -66,19 +72,24 @@ export function BoardPage() {
   const bots = botsQuery.data ?? [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const creating = selectedId === "new";
-  const change = useTicketChange(scope);
+  // A change can take the open ticket out of the filtered list; its dialog keeps showing it.
+  const [leftScope, setLeftScope] = useState<Ticket | null>(null);
+  const change = useTicketChange(scope, setLeftScope);
   const pending = change.pending ? change.input : undefined;
   const shownTickets = pending
     ? tickets.map((ticket) => (ticket.id === pending.id ? { ...ticket, ...pending } : ticket))
     : tickets;
-  const selected = shownTickets.find((ticket) => ticket.id === selectedId);
+  const selected =
+    shownTickets.find((ticket) => ticket.id === selectedId) ??
+    (leftScope?.id === selectedId ? leftScope : undefined);
   const loadFailed = ticketsQuery.error ?? botsQuery.error;
   const [liveUnavailable, setLiveUnavailable] = useState(false);
   const error = loadFailed
     ? errorText(loadFailed)
     : liveUnavailable
-      ? t`Live board updates are unavailable.`
+      ? t`Live task updates are unavailable.`
       : "";
+  const showEmpty = !error && ticketsQuery.isSuccess && tickets.length === 0;
   useEffect(
     () =>
       followStream(
@@ -96,7 +107,7 @@ export function BoardPage() {
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
-        {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
+        {desktopBridge() ? <WindowChrome besideRail={rail} /> : null}
         <div className="flex min-w-fit flex-1 items-center gap-1">
           <IconTooltip label={t`Back`}>
             <Link
@@ -112,11 +123,11 @@ export function BoardPage() {
             </Link>
           </IconTooltip>
           <h1 className="font-medium">
-            <Trans>Board</Trans>
+            <Trans>Tasks</Trans>
           </h1>
         </div>
         <OptionSelect<TicketListScope>
-          aria-label={t`Filter tickets`}
+          aria-label={t`Filter tasks`}
           className="app-no-drag w-auto max-w-full"
           value={scope}
           onValueChange={(value) => {
@@ -127,15 +138,15 @@ export function BoardPage() {
             setParams(next, { replace: true });
           }}
           options={[
-            { value: "board", label: t`All tickets` },
-            { value: "open", label: t`Open tickets` },
+            { value: "board", label: t`All tasks` },
+            { value: "open", label: t`Open tasks` },
             { value: "archived", label: t`Archived` },
           ]}
         />
         {scope !== "archived" ? (
           <>
             <OptionSelect
-              aria-label={t`Board view`}
+              aria-label={t`Tasks view`}
               className="app-no-drag w-auto max-w-full"
               value={view}
               onValueChange={(value) => {
@@ -149,13 +160,15 @@ export function BoardPage() {
                 { value: "table", label: t`Table` },
               ]}
             />
-            <Button
-              className="app-no-drag max-w-full whitespace-normal"
-              onClick={() => setSelectedId("new")}
-              disabled={bots.length === 0}
-            >
-              <Trans>New ticket</Trans>
-            </Button>
+            {!(showEmpty && scope === "board" && botsQuery.isSuccess) ? (
+              <Button
+                className="app-no-drag max-w-full whitespace-normal"
+                onClick={() => setSelectedId("new")}
+                disabled={bots.length === 0}
+              >
+                <Trans>New task</Trans>
+              </Button>
+            ) : null}
           </>
         ) : null}
       </header>
@@ -184,16 +197,59 @@ export function BoardPage() {
             onMove={(id, status) => change.run({ id, status })}
           />
         )}
-        {!error && (ticketsQuery.isPending || (ticketsQuery.isSuccess && tickets.length === 0)) ? (
-          <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-body text-muted-foreground">
-            {ticketsQuery.isPending ? (
-              <Spinner />
-            ) : scope === "board" ? (
-              <Trans>No tickets yet</Trans>
-            ) : (
-              <Trans>No matching tickets</Trans>
-            )}
-          </p>
+        {!error && ticketsQuery.isPending ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <Spinner />
+          </div>
+        ) : showEmpty ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+            <Empty className="pointer-events-auto max-w-md flex-none bg-background/90 backdrop-blur-xs">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <SquareKanban aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>
+                  {scope === "board" ? (
+                    <Trans>No tasks yet</Trans>
+                  ) : (
+                    <Trans>No matching tasks</Trans>
+                  )}
+                </EmptyTitle>
+              </EmptyHeader>
+              <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+                {scope === "board" ? (
+                  bots.length > 0 ? (
+                    <>
+                      <Button onClick={() => setSelectedId("new")}>
+                        <Plus data-icon="inline-start" aria-hidden="true" />
+                        <Trans>New task</Trans>
+                      </Button>
+                      <AskBotButton
+                        bots={bots.filter((bot) => bot.conversationMode !== "private")}
+                        prompt={t`Create a task on the Tasks board for `}
+                      />
+                    </>
+                  ) : botsQuery.isSuccess ? (
+                    <Link to="/app/new" className={buttonVariants()}>
+                      <Trans>Create a bot</Trans>
+                    </Link>
+                  ) : null
+                ) : (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      const next = new URLSearchParams(params);
+                      next.delete("tickets");
+                      setSelectedId(null);
+                      setParams(next, { replace: true });
+                    }}
+                  >
+                    <Trans>Show all tasks</Trans>
+                  </Button>
+                )}
+              </EmptyContent>
+            </Empty>
+          </div>
         ) : null}
       </main>
       {creating || selected ? (
@@ -210,7 +266,7 @@ export function BoardPage() {
   );
 }
 
-function useTicketChange(scope: TicketListScope) {
+function useTicketChange(scope: TicketListScope, onLeftScope: (ticket: Ticket) => void) {
   const queries = useSpaceQueries();
   const client = useQueryClient();
   const list = queries.tickets.list.queryOptions({ input: scope === "board" ? {} : { scope } });
@@ -220,6 +276,7 @@ function useTicketChange(scope: TicketListScope) {
         .getQueryData(list.queryKey)
         ?.tickets.find((ticket) => ticket.id === input.id);
       const saved = await rpc.tickets.update(input);
+      if (saved && !ticketInScope(saved, scope)) onLeftScope(saved);
       // Publish the response only if the cached ticket still matches the one we edited.
       // A live read may have delivered a newer revision with the same timestamp.
       if (!before || !saved) return;
@@ -346,9 +403,9 @@ function TicketDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-[min(42rem,calc(100%_-_2rem))] sm:px-8">
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-[min(42rem,calc(100%_-_2rem))] sm:px-8">
         <DialogHeader>
-          <DialogTitle>{ticket?.title ?? t`New ticket`}</DialogTitle>
+          <DialogTitle>{ticket?.title ?? t`New task`}</DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(event) => {

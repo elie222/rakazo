@@ -1,6 +1,8 @@
-import { renderToStaticMarkup } from "react-dom/server";
+// @vitest-environment jsdom
+
 import { describe, expect, it } from "vitest";
 import { LineChart } from "./charts.js";
+import { mount } from "./dataviz/mount-chart.test-helper.js";
 
 const points = [
   { label: "Jan", value: 5 },
@@ -10,21 +12,28 @@ const points = [
 ];
 
 function render(values: number[], primary = points) {
-  return renderToStaticMarkup(
-    <LineChart points={primary} secondary={{ label: "Target", values }} />,
-  );
+  return mount(<LineChart points={primary} secondary={{ label: "Target", values }} />);
 }
 
-function comparisonPath(markup: string) {
-  return markup.match(/class="rk-line-secondary" d="([^"]*)"/)?.[1];
+function comparisonPath(root: Element) {
+  return root.querySelector(".rk-line-secondary path")?.getAttribute("d");
 }
-
-function comparisonDots(markup: string) {
-  const comparison = markup.match(/<g style="--rk-series:var\(--rk-other\)">([\s\S]*?)<\/g>/)?.[1];
-  return comparison?.match(/<circle class="rk-line-dot" [^>]*r="3\.5"/g) ?? [];
+function comparisonDots(root: Element) {
+  return root.querySelectorAll(".rk-line-secondary + .rk-line-dot circle");
 }
-
 describe("LineChart comparison dots", () => {
+  it("marks a lone point, which draws no line, with a dot and its value", () => {
+    const one = mount(<LineChart points={[{ label: "06:00", value: 1840 }]} />);
+    expect(one.querySelectorAll(".rk-line-dot circle")).toHaveLength(1);
+    expect(one.querySelector(".rk-line-value")?.textContent).toBe("1,840");
+    // Joined points draw a line and no dots on a single series.
+    expect(
+      mount(<LineChart points={[{ value: 1 }, { value: 2 }]} />).querySelector(
+        ".rk-line-dot circle",
+      ),
+    ).toBeNull();
+  });
+
   it.each([
     { name: "with a primary line", base: points },
     { name: "without a primary line", base: [] },
@@ -44,8 +53,8 @@ describe("LineChart comparison dots", () => {
     const continuous = render([1, 2, 3]);
     expect(comparisonPath(continuous)?.match(/[ML]/g)).toEqual(["M", "L", "L"]);
     expect(comparisonDots(continuous)).toHaveLength(0);
-    const primaryOnly = renderToStaticMarkup(<LineChart points={[{ value: 5 }]} />);
+    const primaryOnly = mount(<LineChart points={[{ value: 5 }]} />);
     expect(comparisonPath(primaryOnly)).toBeUndefined();
-    expect(primaryOnly).toContain('<circle class="rk-line-dot"');
+    expect(primaryOnly.querySelector(".rk-line-dot circle")).not.toBeNull();
   });
 });

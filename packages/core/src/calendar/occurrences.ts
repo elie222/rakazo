@@ -1,6 +1,12 @@
-import { Cron, CronDate } from "croner";
+import { CronDate } from "croner";
 import { validTimezoneOrUtc } from "../primitives/time.js";
-import { isOneShotRoutineCrons } from "../routines/schedule.js";
+import {
+  cronRunsAfter,
+  InvalidRecurringCronError,
+  isOneShotRoutineCrons,
+  nextDayIntervalDate,
+  unevenInterval,
+} from "../routines/schedule.js";
 
 interface CalendarRoutineInput {
   id: string;
@@ -78,22 +84,36 @@ export function calendarOccurrences(
   const limitMs = endsAtMs !== null ? Math.min(to.getTime(), endsAtMs + 1) : to.getTime();
   if (limitMs <= effectiveFromMs) return [];
 
+  // Minute and hour intervals are excluded above, so only a day interval is left.
+  const interval = crons.length === 1 ? unevenInterval(crons[0]!) : undefined;
+  const anchor = routine.nextRunAt;
+
   const dates: Date[] = [];
   const seenDays = new Set<string>();
   const seenInstants = new Set<number>();
 
   for (const expr of crons) {
-    let job: Cron;
+    let runAfter: (from: Date) => Date;
     try {
-      job = new Cron(expr, { timezone });
-    } catch {
-      continue;
+      // The scheduler's own rule, so a run a clock change moves shows when it happens.
+      runAfter = cronRunsAfter(expr, timezone);
+    } catch (error) {
+      if (error instanceof InvalidRecurringCronError) continue;
+      throw error;
     }
     // Start 1ms before `effectiveFrom` so an occurrence landing exactly on it is included.
     let cursor = new Date(effectiveFromMs - 1);
     while (dates.length < cap) {
-      const next = job.nextRun(cursor);
-      if (!next) break;
+      let next: Date;
+      try {
+        next =
+          interval && anchor
+            ? nextDayIntervalDate(interval.n, anchor, cursor, timezone)
+            : runAfter(cursor);
+      } catch (error) {
+        if (error instanceof InvalidRecurringCronError) break;
+        throw error;
+      }
       const ms = next.getTime();
       if (ms >= limitMs) break;
       if (ms >= effectiveFromMs && !seenInstants.has(ms)) {

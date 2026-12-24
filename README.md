@@ -130,9 +130,10 @@ For an agent-assisted install, use [SETUP_PROMPT.md](./SETUP_PROMPT.md).
 
 ## Run on a server
 
-Choose a one-click deployment option.
+[![Deploy to DigitalOcean](https://www.deploytodo.com/do-btn-blue.svg)](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)
 
-- [Deploy on DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy) (referral link)
+A Droplet with Rakazo preinstalled (referral link). Other one-click options:
+
 - [Deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](./infra/railway/README.md))
 - [Deploy on Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](./infra/render/README.md))
 
@@ -151,7 +152,7 @@ the `https://` address.
 
 ## Local development (source checkout)
 
-You need Node.js 24.15.0 or newer in the 24.x line, or Node.js 26+; pnpm 12;
+You need Node.js 24.24.0 or newer in the 24.x line, or Node.js 26.15.1 or newer; pnpm 12;
 and Docker. Node.js 25.x is not supported.
 
 ```bash
@@ -358,6 +359,7 @@ Chinese guides cover [self-hosting](./docs/zh-CN/self-host.md), [models](./docs/
 [backups](./docs/zh-CN/self-host-backups.md), [upgrading](./docs/zh-CN/self-host-upgrading.md), and
 [restricted networks](./docs/zh-CN/self-host-restricted-network.md).
 
+- [Architecture overview](./docs/architecture.md)
 - [Self-hosting](./docs/self-host.md)
 - [Self-host configuration](./docs/self-host-configuration.md)
 - [Self-host secrets](./docs/self-host-secrets.md)

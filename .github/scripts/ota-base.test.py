@@ -396,7 +396,7 @@ class OtaBaseStepTests(OtaBaseTestCase):
             ({"packages/logging/src/monitoring.ts": "export const m = 1;\n"}, "publish=true", eligible),
             ({"packages/i18n/locales/de/messages.po": 'msgid "Save"\n'}, "publish=true", eligible),
             ({"packages/i18n/src/cron.ts": "export const c = 1;\n"}, "publish=true", eligible),
-            ({"packages/i18n/package.json": "{}\n"}, "publish=false", "packages/i18n/package.json"),
+            ({"packages/i18n/package.json": '{"exports":{"./x":"./src/x.ts"}}\n'}, "publish=true", eligible),
             ({icon: "{}\n"}, "publish=false", icon),
             ({tokens: "export const a = 3;\n", SWIFT_FILE: "import UIKit\n"}, "publish=false", SWIFT_FILE),
             ({"packages/db/src/database/client.ts": "export const db = 1;\n"}, "publish=false", "No mobile OTA needed"),
@@ -407,6 +407,27 @@ class OtaBaseStepTests(OtaBaseTestCase):
                 publish, summary = self.run_step(updates_response(update(published, RUNTIME)))
                 self.assertEqual(publish, expected)
                 self.assertIn(summary_line, summary)
+
+    def test_blocks_when_a_shared_package_moves_a_dependency_between_groups(self):
+        before = (
+            "importers:\n"
+            "  apps/mobile:\n"
+            "    dependencies:\n"
+            "      '@rakazo/chat-ui':\n"
+            "        specifier: workspace:*\n"
+            "        version: link:../../packages/chat-ui\n"
+            "  packages/chat-ui:\n"
+            "    devDependencies:\n"
+            "      foo-native:\n"
+            "        specifier: 1.0.0\n"
+            "        version: 1.0.0\n"
+            "snapshots:\n"
+            "  foo-native@1.0.0: {}\n"
+        )
+        after = before.replace("    devDependencies:\n", "    dependencies:\n")
+        out_before = subprocess.check_output(["node", str(DEPENDENCY_TREE)], input=before, text=True)
+        out_after = subprocess.check_output(["node", str(DEPENDENCY_TREE)], input=after, text=True)
+        self.assertNotEqual(out_before, out_after)
 
 
 if __name__ == "__main__":

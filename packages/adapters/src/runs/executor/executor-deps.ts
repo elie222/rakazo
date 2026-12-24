@@ -22,8 +22,9 @@ import type {
   TransactionalEmailProvider,
   WebProvider,
 } from "@rakazo/adapter-kit";
-import type { LabFeature } from "@rakazo/contracts";
+import type { IntegrationCatalogResult, LabFeature, McpSourcePreset } from "@rakazo/contracts";
 import type { PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
+import type { Experiments } from "../../analytics/experiments.js";
 import type {
   CloudAgentConnection,
   UserCloudAgents,
@@ -32,13 +33,14 @@ import type { BrowserEgressRouteIssuer } from "../../computers/browser-egress-ru
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import type { McpEventClient } from "../../mcp/events/event-client.js";
 import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
+import type { MeetingCalendarService } from "../../meetings/calendar/calendar-service.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
 import type { TicketChangeNotifier } from "../../tasks/ticket-changes.js";
-
 export interface ExecutorDeps {
+  meetingCalendar?: Pick<MeetingCalendarService, "sync" | "prepareCalendarCleanup">;
   /** The present moment the agent is told; evals move it to a follow-up's due time. */
   now?: () => Date;
   maxUploadSizeBytes?: number;
@@ -61,11 +63,22 @@ export interface ExecutorDeps {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
   };
+  /** Built-in MCP presets this deployment can connect, offered alongside managed app catalogs. */
+  mcpSourcePresets?: () => Promise<McpSourcePreset[]>;
+  /** True when the deployment has an admin-configured default OAuth client covering this endpoint. */
+  hasDefaultMcpOAuthClient?: (endpoint: string) => Promise<boolean>;
+  /** Fallback search against the public MCP directory when managed catalogs and presets miss. */
+  searchPublicMcpCatalog?: (
+    query: string,
+    signal: AbortSignal,
+  ) => Promise<IntegrationCatalogResult[]>;
   secrets: string[];
   secretStore: SecretStore;
   billingEnabled?: boolean;
   /** Measures when a run first spends an own-key plan's credit grant. */
   analytics?: ProductAnalytics;
+  /** Which A/B variant a person gets; every test is at its control without it. */
+  experiments?: Pick<Experiments, "variant">;
   deploymentModelKey?: string;
   /** The deployment default model can run; see resolveDeploymentModel. */
   deploymentModelConfigured?: boolean;
@@ -77,10 +90,16 @@ export interface ExecutorDeps {
   /** Labs features this deployment turns on for every account. */
   deploymentLabs?: readonly LabFeature[];
   phoneCallsEnabled?: boolean;
+  browserSyncEnabled?: boolean;
   /** Calls a bot places to phone numbers; absent where telephony is not configured. */
   phoneCalls?: PhoneCallService;
   /** The domain bot email addresses are on; absent when this server receives no email. */
   inboundEmailDomain?: string;
+  /** External app push triggers (direct Gmail, Composio, etc.) for schedule tools. */
+  appTriggers?: {
+    getProvider(id: string): unknown;
+    reconcileForOwner(spaceId: string, userId: string): Promise<void>;
+  };
   /** Sends a bot's email from its own address; absent when this server sends no email. */
   email?: TransactionalEmailProvider;
   phoneCallCooldownMinutes?: number;
@@ -133,6 +152,8 @@ export interface ExecutorDeps {
   browserEgress?: BrowserEgressRouteIssuer;
   /** Aborts when this process's runs must stop: each hands itself back to start elsewhere. */
   shutdownSignal?: AbortSignal;
+  /** Optional later worker deadline for a final workspace save and reply. */
+  checkpointShutdownSignal?: AbortSignal;
   /**
    * Aborts when this process begins to stop, for one that lets running turns end before
    * `shutdownSignal` (see `drainRuns`): from then on it claims no run.
@@ -141,5 +162,5 @@ export interface ExecutorDeps {
   /** Tells running attempts their run or computer lease changed; without it they poll as before. */
   realtime?: RealtimeFanout;
   /** Set by withRunLease for one attempt; that run's history writes carry its lease. */
-  runLease?: RunLease & { runId: string };
+  runLease?: RunLease & { runId: string; requestThreadId?: string };
 }

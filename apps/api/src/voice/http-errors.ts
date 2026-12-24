@@ -15,6 +15,21 @@ export function voiceAccountErrorStatus(code: VoiceAccountErrorCode | undefined)
   return code === "VOICE_OUT_OF_CREDIT" ? 402 : 403;
 }
 
+export function throwIfVoiceRateLimited(provider: string, error: unknown) {
+  if (error instanceof VoiceProviderRefusedError && error.status === 429) {
+    getLogger().warn("voice provider rate limited", {
+      provider,
+      "provider.status": error.status,
+      "provider.reason": error.reason,
+    });
+    throw new ClientError(
+      "TOO_MANY_REQUESTS",
+      "The voice service has reached its request limit. Try again later.",
+      "VOICE_RATE_LIMITED",
+    );
+  }
+}
+
 export function voiceHttpError(c: Context, error: unknown) {
   if (error instanceof IsolationError) {
     return c.json({ error: "Resource not found" }, 404);
@@ -51,6 +66,8 @@ export function voiceHttpError(c: Context, error: unknown) {
     return c.json({ error: error.message, code: error.code }, voiceAccountErrorStatus(error.code));
   }
   const message = "Voice request failed. Try again.";
+  // The client stopped listening, such as by ending playback, so no one gets this answer.
+  if (c.req.raw.signal.aborted) return c.json({ error: message }, 502);
   // Log only the error kind; provider response text can contain credentials.
   getLogger().warn("voice request failed", {
     route: c.req.path,

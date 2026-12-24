@@ -43,6 +43,7 @@ export function ThreadMessageList({
   liveItems,
   renderItem,
   renderMessageRow,
+  extraData,
   loadEarlierControl,
   failedSendBubbles,
   errorNotice,
@@ -65,6 +66,7 @@ export function ThreadMessageList({
     message: MobileMessage,
     options?: { enableJump?: boolean; index?: number },
   ) => ReactElement;
+  extraData?: unknown;
   loadEarlierControl: ReactElement | null;
   failedSendBubbles: ReactNode;
   errorNotice: ReactNode;
@@ -75,6 +77,9 @@ export function ThreadMessageList({
   const tokens = mobileTokens();
   const { showPinnedPage, pinnedTarget, pinnedNewerCursor, behavior, state } = scroll;
   const { jumpTarget } = scroll;
+  const pinnedSurfaceKey = pinnedTarget
+    ? `${pinnedTarget.messageId}:${pinnedTarget.jumpId ?? 0}`
+    : (jumpTarget ?? threadKey);
   const { helperViewport } = scroll;
   const mediaViewport = useMemo(
     () => threadMediaViewport(() => helperViewport.current),
@@ -117,9 +122,9 @@ export function ThreadMessageList({
       <ThreadMediaViewportIdleCheck viewport={mediaViewport} />
       <ThreadMediaViewportContext value={mediaViewport}>
         {showPinnedPage ? (
-          <ThreadScrollSurface key={`pinned:${jumpTarget ?? pinnedTarget?.messageId ?? threadKey}`}>
+          <ThreadScrollSurface key={`pinned:${pinnedSurfaceKey}`}>
             <ScrollView
-              key={jumpTarget ?? pinnedTarget?.messageId ?? threadKey}
+              key={pinnedSurfaceKey}
               ref={scroll.pinnedList}
               style={styles.list}
               // A pinned page always shows the floating jump button (44pt, 12pt from the
@@ -129,6 +134,7 @@ export function ThreadMessageList({
                 paddingBottom: bottomInset + 12 + 44 + 16,
                 ...columnPadding,
               }}
+              keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
               maintainVisibleContentPosition={messageListPosition}
               scrollEventThrottle={16}
@@ -156,10 +162,11 @@ export function ThreadMessageList({
               data={liveItems}
               inverted
               keyExtractor={threadItemKey}
-              // This callback tracks every row input, including reply, reaction and highlight state.
-              extraData={renderMessageRow}
+              // Track only cross-row state that affects settled cells, avoiding full-list redraws on every stream chunk.
+              extraData={extraData ?? renderMessageRow}
               style={styles.list}
               // On iOS a swipe down hides the keyboard, following the finger; Android keeps it open.
+              keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
               // Inverted, so the bottom padding is the visual top, clear of the transparent header.
               contentContainerStyle={listContentStyle}
@@ -181,6 +188,9 @@ export function ThreadMessageList({
               // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
               initialNumToRender={6}
               maxToRenderPerBatch={4}
+              // Keyboard animation resizes the iOS list on every frame. Keep three screens
+              // buffered on either side instead of laying out up to ten in each direction.
+              windowSize={Platform.OS === "ios" ? 7 : undefined}
             />
           </ThreadScrollSurface>
         )}

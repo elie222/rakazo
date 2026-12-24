@@ -1,4 +1,8 @@
-import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  containsMeetingTranscript,
+  HELPER_RESULT_TRIGGER,
+} from "@rakazo/core";
 import { sitesInText, urlSite } from "@rakazo/core/egress";
 
 /**
@@ -162,8 +166,13 @@ export function outsideTextOf(content: unknown): string {
  * as outside content, and only `loadOwnerWords` (a routine's instructions without the note) as
  * the owner's. The one rule for both sides of the target check.
  */
-export function taskPromptIsOutside(run: { trigger: string }, ownerStartedRun: boolean): boolean {
+export function taskPromptIsOutside(
+  run: { trigger: string },
+  ownerStartedRun: boolean,
+  prompt: string,
+): boolean {
   return (
+    containsMeetingTranscript(prompt) ||
     !ownerStartedRun ||
     run.trigger === "routine" ||
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
@@ -176,4 +185,22 @@ export function appendOutsideText(kept: string, content: unknown): string {
   const text = outsideTextOf(content);
   if (!text.trim()) return kept;
   return (kept ? `${kept}\n${text}` : text).slice(-MAX_OUTSIDE_TEXT_CHARS);
+}
+
+/** Same suffix as sequential appends, without copying the window for every result. */
+export function replayOutsideText(prefix: string[], newestFirst: Iterable<unknown>): string {
+  const parts: string[] = [];
+  let remaining = MAX_OUTSIDE_TEXT_CHARS;
+  for (const content of newestFirst) {
+    const text = outsideTextOf(content);
+    if (!text.trim()) continue;
+    parts.push(text);
+    remaining -= text.length + 1;
+    if (remaining < 0) break;
+  }
+  if (remaining >= 0) {
+    const earlier = prefix.reduce<string>(appendOutsideText, "");
+    if (earlier) parts.push(earlier);
+  }
+  return parts.reverse().join("\n").slice(-MAX_OUTSIDE_TEXT_CHARS);
 }

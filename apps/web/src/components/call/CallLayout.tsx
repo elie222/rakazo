@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
+import { useCallVoice } from "../../lib/calls/device-voice";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
+import { selectedSpaceId } from "../../lib/query/rpc";
 import { CallCard, CallReturnBar } from "./CallCard";
-import { IncomingCall } from "./IncomingCall";
+import { LazyIncomingCall } from "./LazyIncomingCall";
 import { useIncomingCalls } from "./use-incoming-calls";
 
 /**
@@ -14,7 +16,8 @@ import { useIncomingCalls } from "./use-incoming-calls";
 export function CallLayout() {
   const navigate = useNavigate();
   useDesktopMenu();
-  const queries = useSpaceQueries();
+  const [spaceId] = useState(selectedSpaceId);
+  const queries = useSpaceQueries(spaceId);
   const me = useQuery(queries.me.queryOptions()).data;
   const callsEnabled = me?.phoneCallsEnabled === true;
   const calls = useIncomingCalls(callsEnabled ? me.spaceId : undefined);
@@ -22,6 +25,7 @@ export function CallLayout() {
     ...queries.voice.status.queryOptions(),
     enabled: callsEnabled,
   }).data;
+  const voice = useCallVoice(callsEnabled ? voiceStatus : null);
   return (
     <div className="flex h-full flex-col">
       <CallReturnBar />
@@ -29,10 +33,18 @@ export function CallLayout() {
         <Outlet />
       </div>
       <CallCard onSettings={() => navigate("/app?settings=voice")} />
-      <IncomingCall
+      <LazyIncomingCall
+        {...voice}
         bots={calls}
         transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
-        onAnswered={(botId) => navigate(`/app/${botId}`)}
+        onAnswered={(botId, answeredSpaceId) => {
+          // Stay on this page if another tab switched Spaces, so opening the shell does not reload and drop the call.
+          const current = selectedSpaceId();
+          const target = answeredSpaceId ?? me?.spaceId ?? spaceId;
+          if (current === spaceId || (current !== null && current === target)) {
+            navigate(`/app/${botId}`);
+          }
+        }}
       />
     </div>
   );

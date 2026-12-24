@@ -299,7 +299,7 @@ describe("resolveScheduleTiming", () => {
 
 describe("filterBuiltinToolsForThread", () => {
   const tools = [
-    { name: "handoff_to_bot" },
+    { name: "message_group" },
     { name: "message_bot" },
     { name: "schedule_create" },
     { name: "schedule_list" },
@@ -309,14 +309,14 @@ describe("filterBuiltinToolsForThread", () => {
 
   it("keeps handoff and schedule tools in groups", () => {
     expect(filterBuiltinToolsForThread(tools, "group-1").map((tool) => tool.name)).toEqual([
-      "handoff_to_bot",
+      "message_group",
       "schedule_create",
       "schedule_list",
       "schedule_cancel",
       "remember",
     ]);
     expect(filterBuiltinToolsForThread(tools, null).map((tool) => tool.name)).toEqual([
-      "handoff_to_bot",
+      "message_group",
       "message_bot",
       "schedule_create",
       "schedule_list",
@@ -327,7 +327,7 @@ describe("filterBuiltinToolsForThread", () => {
 
   it("allows schedule creation in routine runs but hides schedule updates", () => {
     expect(filterBuiltinToolsForRun(tools, "routine").map((tool) => tool.name)).toEqual([
-      "handoff_to_bot",
+      "message_group",
       "message_bot",
       "schedule_create",
       "schedule_list",
@@ -349,7 +349,7 @@ describe("filterBuiltinToolsForThread", () => {
       "routine",
     ).map((tool) => tool.name);
     expect(groupTools).toEqual([
-      "handoff_to_bot",
+      "message_group",
       "schedule_create",
       "schedule_list",
       "schedule_cancel",
@@ -1217,6 +1217,33 @@ describe("schedule_create with a watch", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it.each(["native", "installed"])(
+    "binds a new %s watch before its first check",
+    async (connectorId) => {
+      const { deps: d, create } = deps();
+      d.connector = {
+        discoverTools: async () => [
+          {
+            name: "list_items",
+            readOnly: true,
+            description: "Read",
+            inputSchema: {},
+            route: { connectorId, resourceId: "app", toolName: "list_items" },
+          },
+        ],
+      } as unknown as typeof d.connector;
+      const result = await createScheduleFromTool(d, {
+        ...base,
+        schedule: { watch: { kind: "tool", tool: "list_items" } },
+      });
+      expect(create.mock.calls[0]?.[0].data.watch).toMatchObject(
+        connectorId === "installed" ? { installId: "app" } : { routeKey: expect.any(String) },
+      );
+      expect(result).not.toHaveProperty("watch.installId");
+      expect(result).not.toHaveProperty("watch.routeKey");
+    },
+  );
+
   it("rejects a write tool before persisting", async () => {
     const { deps: d, create } = deps();
     d.connector = {
@@ -1441,19 +1468,27 @@ describe("updateScheduleFromTool", () => {
     row: Record<string, unknown> | null = weekly,
     mcpEvents?: Parameters<typeof updateScheduleFromTool>[0]["mcpEvents"],
   ) {
+    const publishSpaceChange = vi.fn(async (): Promise<void> => undefined);
     const findFirst = vi.fn(async () => row);
     const updateMany = vi.fn(async () => ({ count: row ? 1 : 0 }));
-    const enqueue = vi.fn(async () => undefined);
-    const cancel = vi.fn(async () => undefined);
+    const enqueue = vi.fn(async (_job: unknown) => undefined);
+    const cancel = vi.fn(async (_key: string) => undefined);
     const append = vi.fn(async () => undefined);
     const deps = {
       mcpEvents,
       prisma: {
+        $transaction: async (run: (client: unknown) => Promise<unknown>) =>
+          run({ routine: { updateMany } }),
         routine: { findFirst, updateMany, count: vi.fn(async () => 0) },
         run: { updateManyAndReturn: vi.fn(async () => []) },
       },
-      events: { append },
-      jobs: { enqueue, cancel },
+      events: { append, publishSpaceChange },
+      jobs: {
+        enqueue,
+        cancel,
+        enqueueIn: (_tx: unknown, job: unknown) => enqueue(job),
+        cancelIn: (_tx: unknown, key: string) => cancel(key),
+      },
     } as unknown as Parameters<typeof updateScheduleFromTool>[0];
     const update = (
       patch: Partial<Parameters<typeof updateScheduleFromTool>[1]>,
@@ -1472,8 +1507,18 @@ describe("updateScheduleFromTool", () => {
         },
         options,
       );
-    return { findFirst, updateMany, enqueue, cancel, append, update };
+    return { findFirst, updateMany, enqueue, cancel, append, update, publishSpaceChange };
   }
+
+  it("keeps a resumed wake when the earlier pause is still publishing its change", async () => {
+    const { update, findFirst, publishSpaceChange, enqueue, cancel } = setup();
+    publishSpaceChange.mockImplementationOnce(async () => {
+      findFirst.mockResolvedValueOnce({ ...weekly, active: false, nextRunAt: null });
+      await expect(update({ active: true })).resolves.toMatchObject({ ok: true });
+    });
+    await expect(update({ active: false })).resolves.toMatchObject({ ok: true });
+    expect(cancel).toHaveBeenCalledBefore(enqueue);
+  });
 
   it.each(impossibleOffsetDates)(
     "does not update to an impossible offset date: %s",
@@ -1502,6 +1547,9 @@ describe("updateScheduleFromTool", () => {
 
   it("refuses another member's change to what a schedule does", async () => {
     const { updateMany, update } = setup();
+    await expect(update({ userId: "user-2", sendToMessagingApp: true })).resolves.toHaveProperty(
+      "error",
+    );
     await expect(update({ userId: "user-2", prompt: "Order less" })).resolves.toMatchObject({
       error: expect.stringContaining("Only the person who owns this routine"),
     });
@@ -1509,6 +1557,14 @@ describe("updateScheduleFromTool", () => {
       update({ userId: "user-2", schedule: { cron: "0 9 * * 1" } }),
     ).resolves.toHaveProperty("error");
     expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("can change only external delivery without retiming or pausing the routine", async () => {
+    const { updateMany, update } = setup();
+    await expect(update({ sendToMessagingApp: false })).resolves.toMatchObject({ ok: true });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { sendToMessagingApp: false } }),
+    );
   });
 
   it("lets another member pause a schedule, which stays its owner's", async () => {
@@ -1574,7 +1630,7 @@ describe("updateScheduleFromTool", () => {
       name: "Groceries",
       active: true,
       crons: ["0 10 * * 1"],
-      nextRunAt: "2026-10-26T09:00:00.000Z",
+      nextRunAt: "2026-10-26T10:00:00+01:00",
       oneShot: false,
       timezone: "Europe/Berlin",
       schedule: "Every Monday at 10:00 AM",
@@ -1729,7 +1785,7 @@ describe("updateScheduleFromTool", () => {
     const first = new Date("2026-11-02T09:00:00.000Z");
     await expect(update({ schedule: { startAt: "2026-11-02" } })).resolves.toMatchObject({
       ok: true,
-      nextRunAt: first.toISOString(),
+      nextRunAt: "2026-11-02T10:00:00+01:00",
       nextRun: "Monday, 2026-11-02 10:00 (UTC+01:00)",
     });
     expect(updateMany).toHaveBeenCalledWith(
@@ -1746,43 +1802,43 @@ describe("updateScheduleFromTool", () => {
       "Europe/Berlin",
       "2026-11-16T09:00:00.000Z",
       "Europe/London",
-      "2026-11-16T10:00:00.000Z",
+      "2026-11-16T10:00:00+00:00",
     ],
     [
       "0 10 * * 1",
       "Europe/London",
       "2026-11-16T10:00:00.000Z",
       "Europe/Berlin",
-      "2026-11-16T09:00:00.000Z",
+      "2026-11-16T10:00:00+01:00",
     ],
-    ["30 2 * * 0", "UTC", "2027-03-28T02:30:00.000Z", "Europe/Berlin", "2027-03-28T01:30:00.000Z"],
+    ["30 2 * * 0", "UTC", "2027-03-28T02:30:00.000Z", "Europe/Berlin", "2027-03-28T03:30:00+02:00"],
     [
       "0 * * * *",
       "Asia/Kolkata",
       "2026-11-02T00:30:00.000Z",
       "Europe/Berlin",
-      "2026-11-02T01:00:00.000Z",
+      "2026-11-02T02:00:00+01:00",
     ],
     [
       "0 * * * *",
       "Europe/Berlin",
       "2026-11-02T01:00:00.000Z",
       "Asia/Kolkata",
-      "2026-11-01T20:30:00.000Z",
+      "2026-11-02T02:00:00+05:30",
     ],
     [
       "0 */7 * * *",
       "Europe/Berlin",
       "2026-10-20T03:00:00.000Z",
       "Europe/London",
-      "2026-10-20T03:00:00.000Z",
+      "2026-10-20T04:00:00+01:00",
     ],
     [
       "0 0 */3 * *",
       "Europe/Berlin",
       "2026-11-02T23:00:00.000Z",
       "America/New_York",
-      "2026-11-03T05:00:00.000Z",
+      "2026-11-03T00:00:00-05:00",
     ],
   ])(
     "keeps the next run (%s) when only the timezone changes from %s",
@@ -1824,7 +1880,7 @@ describe("updateScheduleFromTool", () => {
       crons: ["0 9 * * 1"],
       oneShot: false,
       timezone: "UTC",
-      nextRunAt: "2026-11-02T09:00:00.000Z",
+      nextRunAt: "2026-11-02T09:00:00+00:00",
     });
   });
 
@@ -1866,7 +1922,7 @@ describe("updateScheduleFromTool", () => {
     });
     await expect(update({ endAt: "2026-12-31" })).resolves.toMatchObject({
       ok: true,
-      nextRunAt: "2026-10-26T09:00:00.000Z",
+      nextRunAt: "2026-10-26T10:00:00+01:00",
     });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1896,7 +1952,7 @@ describe("updateScheduleFromTool", () => {
   it("resumes a paused repeat from now", async () => {
     const { enqueue, update } = setup({ ...weekly, active: false, nextRunAt: null });
     await expect(update({ active: true })).resolves.toMatchObject({
-      nextRunAt: "2026-10-26T09:00:00.000Z",
+      nextRunAt: "2026-10-26T10:00:00+01:00",
     });
     expect(enqueue).toHaveBeenCalledOnce();
   });
@@ -2518,7 +2574,7 @@ describe("schedule tools with events", () => {
       jobs: { enqueue },
       secretStore: { put },
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
-    return { deps, create, enqueue, put, key, notices };
+    return { deps, create, enqueue, put, key, notices, tx };
   }
 
   it("refuses an end on a routine events start, before making its webhook key", async () => {
@@ -2712,15 +2768,17 @@ describe("schedule tools with events", () => {
     eventFilters: {},
   };
   const routineUpdateDeps = (row: typeof deployRoutine) => {
-    const { deps } = eventDeps();
+    const { deps, tx } = eventDeps();
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const updateDeps = {
       ...deps,
       prisma: {
         ...deps.prisma,
         routine: { findFirst: vi.fn(async () => row), updateMany },
+        $transaction: async (run: (client: unknown) => Promise<unknown>) =>
+          run({ ...tx, routine: { updateMany } }),
       },
-      jobs: { enqueue: vi.fn(), cancel: vi.fn() },
+      jobs: { enqueueIn: vi.fn(), cancelIn: vi.fn() },
     } as unknown as Parameters<typeof updateScheduleFromTool>[0];
     return { updateDeps, updateMany };
   };

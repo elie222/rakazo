@@ -14,11 +14,14 @@ import { McpServersOverlay } from "./McpServersOverlay";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  spaceAccess: vi.fn().mockResolvedValue({ servers: [], spaces: [] }),
   create: vi.fn(),
   createForBots: vi.fn(),
+  createInSpaces: vi.fn(),
   createForOrganization: vi.fn(),
   test: vi.fn(),
   tools: vi.fn(),
+  organizationTools: vi.fn(),
   update: vi.fn(),
   agents: vi.fn(),
   addAccount: vi.fn(),
@@ -28,15 +31,8 @@ const api = vi.hoisted(() => ({
   mcp: { servers: mocks, assignments: { all: access.all }, oauth: { disconnect: vi.fn() } },
   bots: { list: access.bots },
   me: vi.fn(),
+  spaces: { list: vi.fn() },
 }));
-// One space, so no "Available in" choice appears.
-vi.mock("../../components/integrations/space-availability", () => ({
-  AvailabilityControl: () => null,
-  AvailabilityLabel: () => null,
-  reachesOtherSpaces: () => false,
-  useOwnSpaces: () => [],
-}));
-
 const organizations = vi.hoisted(() => ({
   current: {
     organizations: [] as Array<{
@@ -72,6 +68,7 @@ vi.mock("@rakazo/ui-web", async () => {
   const container = ({ children }: { children: ReactNode }) => createElement("div", null, children);
   return Object.fromEntries([
     ["BotAvatar", () => null],
+    ["cn", (...classes: unknown[]) => classes.filter(Boolean).join(" ")],
     ...[
       "AlertDialog",
       "AlertDialogContent",
@@ -91,9 +88,11 @@ vi.mock("@rakazo/ui-web", async () => {
       "DropdownMenuSeparator",
       "Field",
       "FieldError",
+      "FieldDescription",
       "FieldGroup",
       "FieldLabel",
       "FieldTitle",
+      "FormActions",
       "SectionHeading",
       "Spinner",
       "Tabs",
@@ -224,6 +223,7 @@ beforeEach(() => {
   mocks.agents.mockReset();
   access.bots.mockReset().mockResolvedValue([]);
   organizations.current = { organizations: [], activeOrganizationId: null };
+  api.spaces.list.mockReset().mockResolvedValue({ spaces: [] });
   api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
 });
 
@@ -263,6 +263,91 @@ function oauthServer(id: string) {
     headerKeys: [],
   } as unknown as McpServer;
 }
+
+async function clickToolButton(host: HTMLElement, label: string) {
+  const button = await vi.waitFor(() => {
+    const found = [...host.querySelectorAll("button")].find((item) => item.textContent === label);
+    expect(found).toBeDefined();
+    return found!;
+  });
+  await act(async () => button.click());
+}
+
+it("keeps newly listed tools off when editing organization access", async () => {
+  mocks.list.mockReset().mockResolvedValue([
+    {
+      ...oauthServer("tracker"),
+      slug: "tracker",
+      organization: true,
+      manageable: true,
+      organizationTools: ["resume"],
+      revision: 3,
+      health: { status: "ok", toolCount: 2 },
+    },
+  ]);
+  mocks.tools.mockResolvedValue([
+    { name: "resume", description: "Resume" },
+    { name: "new_action", description: "New action", approvalKey: "mcp__tracker__new_action" },
+  ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    await clickToolButton(host, "Tool permissions");
+    await clickToolButton(host, "Edit organization access");
+    expect(host.querySelector("#organization-tool-1")?.getAttribute("aria-pressed")).toBe("false");
+    expect(host.querySelector("#organization-tool-0")?.getAttribute("aria-pressed")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("refreshes a stale revision and can deny every tool while the shared server is offline", async () => {
+  const shared = {
+    ...oauthServer("tracker"),
+    slug: "tracker",
+    organization: true,
+    manageable: true,
+    organizationTools: null,
+    revision: 3,
+    health: { status: "error", toolCount: null },
+  };
+  mocks.list
+    .mockReset()
+    .mockResolvedValueOnce([shared])
+    .mockResolvedValue([{ ...shared, revision: 4 }]);
+  mocks.tools.mockClear();
+  mocks.organizationTools
+    .mockReset()
+    .mockRejectedValueOnce(Object.assign(new Error("Changed"), { code: "CONFLICT" }))
+    .mockResolvedValue({ ok: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    await clickToolButton(host, "Tool permissions");
+    for (const retry of [false, true]) {
+      if (retry) {
+        await vi.waitFor(() => expect(host.querySelector('[role="status"]')).not.toBeNull());
+        expect(host.querySelector("#organization-all-tools")?.getAttribute("aria-pressed")).toBe(
+          "false",
+        );
+        await clickToolButton(host, "Save organization access");
+        expect(mocks.organizationTools).toHaveBeenCalledOnce();
+        await clickToolButton(host, "Cancel");
+      }
+      await clickToolButton(host, "Edit organization access");
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>("#organization-all-tools")!.click(),
+      );
+      await clickToolButton(host, "Save organization access");
+    }
+    await vi.waitFor(() => expect(host.querySelector("#organization-all-tools")).toBeNull());
+    expect(mocks.tools).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 
 it("disconnecting also empties the server's own sign-in browser", async () => {
   const clear = vi.fn().mockResolvedValue(undefined);
@@ -1015,6 +1100,54 @@ it("keeps Save off while a stored header is renamed without a new value", async 
   }
 });
 
+it("opens a directory result for the active bot and saves its space selection atomically", async () => {
+  const created = server("catalog");
+  mocks.list.mockReset().mockResolvedValue([server("existing")]);
+  mocks.createInSpaces.mockReset().mockResolvedValue(created);
+  mocks.test.mockReset().mockResolvedValue(created);
+  access.bots.mockResolvedValue([{ id: "bot_1", name: "Ada", color: "#F97316" }]);
+  api.spaces.list.mockResolvedValue({
+    spaces: [
+      { id: "space_1", name: "Work" },
+      { id: "space_2", name: "Home" },
+    ],
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === text);
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <McpServersOverlay
+            onClose={() => {}}
+            stdioEnabled={false}
+            startAdding={{
+              botId: "bot_1",
+              onBack: () => {},
+              catalog: { name: "Tracker", source: "https://tracker.example.test/mcp", auth: null },
+            }}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(() => expect(button("Home")).toBeDefined());
+    await act(async () => button("Home")!.click());
+    await act(async () => button("Add server")!.click());
+    expect(mocks.createInSpaces).toHaveBeenCalledWith({
+      config: expect.objectContaining({
+        name: "Tracker",
+        endpoint: "https://tracker.example.test/mcp",
+      }),
+      access: { allBots: false, botIds: ["bot_1"] },
+      spaceIds: ["space_1"],
+    });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("adds a server for chosen bots in one call that an older API refuses", async () => {
   const created = { ...server("docs"), allBots: false } as McpServer;
   mocks.list.mockReset().mockResolvedValue([]);
@@ -1087,6 +1220,49 @@ it("shows an organization server the member cannot manage without its actions", 
   }
 });
 
+it("offers an organization admin only the organization's Spaces for its server", async () => {
+  api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
+  organizations.current = {
+    organizations: [
+      {
+        id: "org_1",
+        name: "Acme",
+        role: "admin",
+        memberCount: 3,
+        spaceIds: ["space_1"],
+      },
+      { id: "org_2", name: "Globex", role: "admin", memberCount: 3, spaceIds: ["space_2"] },
+    ],
+    activeOrganizationId: "org_1",
+  };
+  const shared = { ...oauthServer("Shared"), organization: true, manageable: true };
+  mocks.list.mockReset().mockResolvedValue([shared, oauthServer("Mine")]);
+  const spaces = [
+    { id: "space_1", name: "Team" },
+    { id: "space_3", name: "Support" },
+  ];
+  mocks.spaceAccess.mockResolvedValueOnce({
+    spaces,
+    servers: [
+      { ...shared, availability: { allSpaces: true, spaceIds: [] } },
+      { id: "hidden", name: "Orders", availability: { allSpaces: false, spaceIds: ["space_3"] } },
+    ],
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(<SpaceRpcProvider spaceId="space_1">{overlay()}</SpaceRpcProvider>),
+    );
+    await vi.waitFor(() => expect(host.textContent).toContain("Orders"));
+    expect(host.textContent).toContain("Support");
+    expect(host.textContent).toContain("Team");
+    expect(host.textContent).toContain("All spaces");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it.each([
   ["its shell's Space", "space_1"],
   ["the Space a shell without a saved one acts in", null],
@@ -1123,13 +1299,13 @@ it.each([
       root.render(<SpaceRpcProvider spaceId={bound}>{overlay()}</SpaceRpcProvider>),
     );
     await vi.waitFor(() => expect(button("Ada")).toBeDefined());
-    await vi.waitFor(() => expect(button("Acme")).toBeDefined());
-    expect(button("Globex")).toBeUndefined();
+    await vi.waitFor(() => expect(button("Everyone in Acme Organization")).toBeDefined());
+    expect(button("Everyone in Globex Organization")).toBeUndefined();
     await act(async () => {
       type("#mcp-name", "docs");
       type("#mcp-endpoint", "https://mcp.example.test/mcp");
     });
-    await act(async () => button("Acme")?.click());
+    await act(async () => button("Everyone in Acme Organization")?.click());
     // Every agent can use an organization server, so there is no agent choice.
     expect(button("Ada")).toBeUndefined();
     await act(async () => button("Add server")?.click());

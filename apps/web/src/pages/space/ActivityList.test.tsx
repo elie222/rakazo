@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -219,6 +220,52 @@ it("shows the latest matching run for a chat when the status changes", async () 
     expect(recent()).toBeNull();
     await show("all");
     await vi.waitFor(() => expect(recent()?.textContent).toContain("Newer success"));
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it("shows retry progress and an empty result when the only matching chat is snoozed", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const retryResult = deferred<{ runs: [] }>();
+  let offline = true;
+  runs.list.mockImplementation(async ({ filter }) => {
+    if (filter === "recent") return { runs: [run] };
+    if (offline) throw new Error("Offline");
+    return retryResult.promise;
+  });
+  const show = (snoozedUntil: string | null, status: ActivityStatusFilter = "completed") =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ActivityList
+            {...listProps}
+            bots={[{ id: run.botId, snoozedUntil } as never]}
+            filters={{ ...listProps.filters, status }}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+  try {
+    const later = "2099-01-01T00:00:00Z";
+    await show(later);
+    const retry = () => container.querySelector<HTMLButtonElement>('[role="alert"] button');
+    await vi.waitFor(() => expect(retry()).toBeTruthy());
+    offline = false;
+    await act(async () => retry()!.click());
+    expect(container.querySelector('svg[role="status"]')).toBeTruthy();
+    await act(async () => retryResult.resolve({ runs: [] }));
+    const empty = () => container.querySelector('p[role="status"]');
+    await vi.waitFor(() => expect(empty()?.textContent).toContain("No runs match"));
+    await show(later, "all");
+    await vi.waitFor(() => expect(empty()?.textContent).toContain("No runs yet"));
+    expect(container.textContent).not.toContain(run.botName);
+    await show(null, "all");
+    expect(container.textContent).toContain(run.botName);
+    expect(empty()).toBeNull();
   } finally {
     await act(async () => root.unmount());
     client.clear();

@@ -4,6 +4,7 @@ import { BYOK_TIERS, ByokTierSchema } from "@rakazo/contracts";
 import type { BillingAccount, PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { cachedRead } from "../database/read-cache.js";
 import { IsolationError } from "../database/scope.js";
 
 const ACCESS_STATUSES = new Set(["trialing", "active"]);
@@ -246,11 +247,173 @@ export async function spaceHasModelAccess(prisma: PrismaClient, spaceId: string)
   return space ? organizationModelAccess(space.organization) : false;
 }
 
+type MemberBillingSummary = {
+  organizationId: string;
+  isOwner: boolean;
+  isSpaceMember: boolean;
+  hasCreditAccount: boolean;
+  creditMode: string | null;
+  balanceMicros: bigint;
+  byokFreeUntil: Date | null;
+  grantSpentAt: Date | null;
+  billingStatus: string | null;
+};
+
+type MemberBillingSummaryRow = {
+  spaceOrganizationId: string;
+  memberRole: string;
+  isSpaceMember: boolean;
+  creditOrgId: string | null;
+  creditMode: string | null;
+  balanceMicros: bigint | number | string | null;
+  byokFreeUntil: Date | null;
+  grantSpentAt: Date | null;
+  billingStatus: string | null;
+};
+
+function supportsRawQueries(prisma: PrismaClient): boolean {
+  return typeof prisma.$queryRaw === "function" && typeof prisma.$connect === "function";
+}
+
+/**
+ * Resolves a member's paying organization, Space membership, credit account, and billing status in
+ * one joined query (with a guest fallback to their own organization). Cached per read-cache scope.
+ * Returns `undefined` when called with a partial unit-test mock that lacks a real Prisma client.
+ */
+export async function memberBillingSummary(
+  prisma: PrismaClient,
+  scope: { spaceId: string; userId: string },
+): Promise<MemberBillingSummary | null | undefined> {
+  if (!supportsRawQueries(prisma)) return undefined;
+  return cachedRead(prisma, `memberBillingSummary:${scope.spaceId}:${scope.userId}`, async () => {
+    const rows = await prisma.$queryRaw<MemberBillingSummaryRow[]>`
+      SELECT
+        s."organizationId" AS "spaceOrganizationId",
+        m.role AS "memberRole",
+        (sm."spaceId" IS NOT NULL) AS "isSpaceMember",
+        mca."organizationId" AS "creditOrgId",
+        mca.mode AS "creditMode",
+        mca."balanceMicros" AS "balanceMicros",
+        mca."byokFreeUntil" AS "byokFreeUntil",
+        mca."grantSpentAt" AS "grantSpentAt",
+        ba.status AS "billingStatus"
+      FROM spaces s
+      JOIN member m
+        ON m."organizationId" = s."organizationId" AND m."userId" = ${scope.userId}
+      LEFT JOIN space_members sm
+        ON sm."spaceId" = s.id AND sm."userId" = ${scope.userId}
+      LEFT JOIN model_credit_accounts mca
+        ON mca."organizationId" = s."organizationId"
+      LEFT JOIN billing_accounts ba
+        ON ba."organizationId" = s."organizationId"
+      WHERE s.id = ${scope.spaceId}
+      LIMIT 1
+    `;
+    const row = rows[0];
+    if (!row) return null;
+    if (row.memberRole === GUEST_ROLE) {
+      const organizationId = await ownedOrganizationId(prisma, scope.userId);
+      const guestRows = await prisma.$queryRaw<
+        Array<{
+          creditOrgId: string | null;
+          creditMode: string | null;
+          balanceMicros: bigint | number | string | null;
+          byokFreeUntil: Date | null;
+          grantSpentAt: Date | null;
+          billingStatus: string | null;
+        }>
+      >`
+        SELECT
+          mca."organizationId" AS "creditOrgId",
+          mca.mode AS "creditMode",
+          mca."balanceMicros" AS "balanceMicros",
+          mca."byokFreeUntil" AS "byokFreeUntil",
+          mca."grantSpentAt" AS "grantSpentAt",
+          ba.status AS "billingStatus"
+        FROM organization o
+        LEFT JOIN model_credit_accounts mca ON mca."organizationId" = o.id
+        LEFT JOIN billing_accounts ba ON ba."organizationId" = o.id
+        WHERE o.id = ${organizationId}
+        LIMIT 1
+      `;
+      const guest = guestRows[0];
+      return {
+        organizationId,
+        isOwner: true,
+        isSpaceMember: Boolean(row.isSpaceMember),
+        hasCreditAccount: guest?.creditOrgId != null,
+        creditMode: guest?.creditMode ?? null,
+        balanceMicros: guest?.balanceMicros == null ? 0n : BigInt(guest.balanceMicros),
+        byokFreeUntil: guest?.byokFreeUntil ?? null,
+        grantSpentAt: guest?.grantSpentAt ?? null,
+        billingStatus: guest?.billingStatus ?? null,
+      };
+    }
+    return {
+      organizationId: row.spaceOrganizationId,
+      isOwner: isOwnerRole(row.memberRole),
+      isSpaceMember: Boolean(row.isSpaceMember),
+      hasCreditAccount: row.creditOrgId != null,
+      creditMode: row.creditMode,
+      balanceMicros: row.balanceMicros == null ? 0n : BigInt(row.balanceMicros),
+      byokFreeUntil: row.byokFreeUntil,
+      grantSpentAt: row.grantSpentAt,
+      billingStatus: row.billingStatus,
+    };
+  });
+}
+
+/** Whether this member's paying organization has a credit account in credits mode or with balance. */
+export async function memberModelCredits(
+  prisma: PrismaClient,
+  scope: { spaceId: string; userId: string },
+): Promise<{ mode: string | null; balanceMicros: bigint } | null> {
+  const summary = await memberBillingSummary(prisma, scope);
+  if (summary !== undefined) {
+    return summary?.hasCreditAccount
+      ? { mode: summary.creditMode, balanceMicros: summary.balanceMicros }
+      : null;
+  }
+  const space = await prisma.space.findFirst({
+    where: {
+      id: scope.spaceId,
+      organization: { members: { some: { userId: scope.userId, role: { not: GUEST_ROLE } } } },
+    },
+    select: {
+      organization: { select: { modelCredits: { select: { mode: true, balanceMicros: true } } } },
+    },
+  });
+  // A guest in someone's shared Space is paid for by their own organization.
+  const guestPayer = space ? null : await organizationForMember(prisma, scope);
+  return space
+    ? space.organization.modelCredits
+    : guestPayer
+      ? await prisma.modelCreditAccount.findUnique({
+          where: { organizationId: guestPayer.organizationId },
+          select: { mode: true, balanceMicros: true },
+        })
+      : null;
+}
+
 /** Access for one person's run: their own organization's plan when they are a guest. */
 export async function memberHasModelAccess(
   prisma: PrismaClient,
   scope: { spaceId: string; userId: string },
 ) {
+  const summary = await memberBillingSummary(prisma, scope);
+  if (summary !== undefined) {
+    if (!summary || !summary.isSpaceMember) return false;
+    return hasModelAccess(
+      summary.hasCreditAccount
+        ? {
+            mode: summary.creditMode,
+            balanceMicros: summary.balanceMicros,
+            byokFreeUntil: summary.byokFreeUntil,
+          }
+        : { mode: null, balanceMicros: 0n, byokFreeUntil: null },
+      summary.billingStatus,
+    );
+  }
   // A member's org is the Space's, read with the membership in one query.
   const membership = await prisma.spaceMember.findUnique({
     where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
@@ -358,55 +521,109 @@ export function needsBillingPortal(status: string | null): boolean {
 /**
  * Loads the customer's current subscription and overwrites the stored snapshot (`null` clears
  * it). The write only lands if no sync that started later has written first, so an older read
- * never replaces a newer one. Returns false when no account is stored for the customer.
+ * never replaces a newer one. Returns the row locked immediately before the write for change notifications.
  */
 export async function syncBillingSnapshot(
   prisma: PrismaClient,
   customerId: string,
   load: () => Promise<BillingSubscriptionSnapshot | null>,
-): Promise<boolean> {
+  store?: { accountId: string; token: string; replaces: string | null },
+) {
   // The database clock, so API instances with skewed clocks still order correctly.
   const [{ startedAt }] = await prisma.$queryRaw<[{ startedAt: Date }]>(
     Prisma.sql`SELECT clock_timestamp() AS "startedAt"`,
   );
   const snapshot = await load();
-  const written = await prisma.billingAccount.updateMany({
-    where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
-    data: {
-      creditAmountCents: snapshot?.creditAmountCents ?? null,
-      byokPriceCents: snapshot?.byokPriceCents ?? null,
-      byokInterval: snapshot?.byokInterval ?? null,
-      byokTier: snapshot?.byokTier ?? null,
-      subscriptionId: snapshot?.subscriptionId ?? null,
-      subscriptionItemId: snapshot?.subscriptionItemId ?? null,
-      priceId: snapshot?.priceId ?? null,
-      status: snapshot?.status ?? null,
-      seats: snapshot?.seats ?? null,
-      trialEndsAt: snapshot?.trialEndsAt ?? null,
-      currentPeriodStartsAt: snapshot?.currentPeriodStartsAt ?? null,
-      currentPeriodEndsAt: snapshot?.currentPeriodEndsAt ?? null,
-      cancelAtPeriodEnd: snapshot?.cancelAtPeriodEnd ?? false,
-      endedAt: snapshot?.endedAt ?? null,
-      cancellationReason: snapshot?.cancellationReason ?? null,
-      cancellationComment: snapshot?.cancellationComment ?? null,
-      syncedAt: startedAt,
-    },
-  });
-  if (snapshot) {
-    await prisma.billingAccount.updateMany({
-      where: { customerId, subscribedAt: null },
-      data: { subscribedAt: startedAt },
+  const result = await prisma.$transaction(async (tx) => {
+    const [previous] = await tx.$queryRaw<BillingAccount[]>`
+      SELECT * FROM billing_accounts WHERE "customerId" = ${customerId} FOR UPDATE
+    `;
+    if (!previous) return null;
+    // Webhook deliveries from a previous provider must never replace a newer subscription.
+    if (store) {
+      if (previous.storeAccountId !== store.accountId) return null;
+      if (previous.storePurchaseToken !== store.token) {
+        // A pending first payment reserves the workspace but cannot replace a live plan.
+        if (
+          !snapshot ||
+          !(
+            hasBillingAccess(snapshot.status) ||
+            (snapshot.status === "incomplete" && !previous.storePurchaseToken)
+          )
+        )
+          return null;
+        if (
+          previous.storePurchaseToken
+            ? previous.storePurchaseToken !== store.replaces
+            : hasBillingAccess(previous.status) || needsBillingPortal(previous.status)
+        )
+          return null;
+      }
+      // A pending token has not earned a trial yet. Only a repeat of an accepted trial
+      // can skip the owner check. Race other workspaces through the same hold as web checkout.
+      const continuingTrial =
+        previous.storePurchaseToken === store.token && previous.status === "trialing";
+      if (snapshot?.status === "trialing" && !continuingTrial) {
+        const { organizationId } = previous;
+        if (previous.subscribedAt || (await organizationOwnerHadTrial(tx, organizationId, "byok")))
+          return null;
+        const hold = await reserveByokTrialCheckout(tx, organizationId);
+        // The owner rows stay locked through the transaction, even for a partial claim.
+        await releaseByokTrialCheckouts(tx, organizationId);
+        if (!hold) return null;
+      }
+    } else if (previous.storePurchaseToken) return null;
+    const written = await tx.billingAccount.updateMany({
+      where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
+      data: {
+        ...(store && {
+          storePurchaseToken: snapshot?.status === "canceled" ? null : store.token,
+          storeCheckoutUntil: null,
+        }),
+        creditAmountCents: snapshot?.creditAmountCents ?? null,
+        byokPriceCents: snapshot?.byokPriceCents ?? null,
+        byokInterval: snapshot?.byokInterval ?? null,
+        byokTier: snapshot?.byokTier ?? null,
+        subscriptionId: snapshot?.subscriptionId ?? null,
+        subscriptionItemId: snapshot?.subscriptionItemId ?? null,
+        priceId: snapshot?.priceId ?? null,
+        status: snapshot?.status ?? null,
+        seats: snapshot?.seats ?? null,
+        // Play stops reporting the trial once it ends; its outcome still needs it until paid.
+        trialEndsAt:
+          snapshot?.trialEndsAt ??
+          (snapshot?.subscriptionId === previous.subscriptionId &&
+          !snapshot?.paidAt &&
+          !previous.paidAt
+            ? previous.trialEndsAt
+            : null),
+        currentPeriodStartsAt: snapshot?.currentPeriodStartsAt ?? null,
+        currentPeriodEndsAt: snapshot?.currentPeriodEndsAt ?? null,
+        cancelAtPeriodEnd: snapshot?.cancelAtPeriodEnd ?? false,
+        endedAt: snapshot?.endedAt ?? null,
+        cancellationReason: snapshot?.cancellationReason ?? null,
+        cancellationComment: snapshot?.cancellationComment ?? null,
+        syncedAt: startedAt,
+      },
     });
-    await markOwnersTrialUsed(prisma, { billing: { is: { customerId } } });
-  }
+    // Record use before releasing the owner locks. Pending and abandoned payments do not count.
+    if (snapshot && (!store || (written.count > 0 && hasBillingAccess(snapshot.status)))) {
+      await tx.billingAccount.updateMany({
+        where: { customerId, subscribedAt: null },
+        data: { subscribedAt: startedAt },
+      });
+      await markOwnersTrialUsed(tx, { id: previous.organizationId });
+    }
+    return { previous, snapshot, applied: written.count > 0 };
+  });
+  if (!result) return null;
   if (snapshot?.paidAt) {
     await prisma.billingAccount.updateMany({
       where: { customerId, paidAt: null },
       data: { paidAt: snapshot.paidAt },
     });
   }
-  if (written.count > 0) return true;
-  return (await prisma.billingAccount.count({ where: { customerId } })) > 0;
+  return result;
 }
 
 /** Billable seats: every organization member but guests, never fewer than one. */
@@ -454,22 +671,28 @@ export async function organizationForMember(
   prisma: PrismaClient,
   input: { spaceId: string; userId: string },
 ): Promise<{ organizationId: string; isOwner: boolean } | null> {
-  const space = await prisma.space.findUnique({
-    where: { id: input.spaceId },
-    select: { organizationId: true },
-  });
-  if (!space) return null;
-  const member = await prisma.member.findUnique({
-    where: {
-      organizationId_userId: { organizationId: space.organizationId, userId: input.userId },
-    },
-    select: { role: true },
-  });
-  if (!member) return null;
-  if (member.role === GUEST_ROLE) {
-    return { organizationId: await ownedOrganizationId(prisma, input.userId), isOwner: true };
+  const summary = await memberBillingSummary(prisma, input);
+  if (summary !== undefined) {
+    return summary ? { organizationId: summary.organizationId, isOwner: summary.isOwner } : null;
   }
-  return { organizationId: space.organizationId, isOwner: isOwnerRole(member.role) };
+  return cachedRead(prisma, `organizationForMember:${input.spaceId}:${input.userId}`, async () => {
+    const space = await prisma.space.findUnique({
+      where: { id: input.spaceId },
+      select: { organizationId: true },
+    });
+    if (!space) return null;
+    const member = await prisma.member.findUnique({
+      where: {
+        organizationId_userId: { organizationId: space.organizationId, userId: input.userId },
+      },
+      select: { role: true },
+    });
+    if (!member) return null;
+    if (member.role === GUEST_ROLE) {
+      return { organizationId: await ownedOrganizationId(prisma, input.userId), isOwner: true };
+    }
+    return { organizationId: space.organizationId, isOwner: isOwnerRole(member.role) };
+  });
 }
 
 export async function ownedBillingAccounts(
@@ -501,7 +724,7 @@ export async function keepOrganizationTrialUse(prisma: PrismaClient, organizatio
  * older accounts need no backfill.
  */
 export async function ownerHadTrial(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   userId: string,
   plan: "byok" | "managed",
   forOrganizationId?: string,
@@ -539,7 +762,7 @@ export async function ownerHadTrial(
 
 /** Whether the organization's owner has used their one trial, whichever member is asking. */
 export async function organizationOwnerHadTrial(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   organizationId: string,
   plan: "byok" | "managed",
 ): Promise<boolean> {
@@ -559,7 +782,7 @@ export async function organizationOwnerHadTrial(
 
 /** The organization's first owner, who its billing analytics are reported for. */
 export async function organizationOwnerId(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "member">,
   organizationId: string,
 ): Promise<string | undefined> {
   const members = await prisma.member.findMany({

@@ -5,7 +5,11 @@ import { act, createElement, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { PressableProps } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { imageArtifactPreview } from "../../lib/artifacts/artifact-open";
+import {
+  imageArtifactPreview,
+  peekImageArtifactPreview,
+  subscribeImageArtifactPreview,
+} from "../../lib/artifacts/artifact-open";
 import { InlineImageAttachment } from "./inline-image-attachment";
 
 const recordPressable = vi.hoisted(() => vi.fn<(props: PressableProps) => void>());
@@ -26,12 +30,21 @@ vi.mock("react-native", () => ({
 vi.mock("../../lib/appearance/appearance", () => ({
   mobileTokens: () => ({ muted: "token-muted", mutedForeground: "token-muted-foreground" }),
 }));
-vi.mock("../../lib/artifacts/artifact-open", () => ({ imageArtifactPreview: vi.fn() }));
+vi.mock("../../lib/artifacts/artifact-open", () => ({
+  imageArtifactPreview: vi.fn(),
+  peekImageArtifactPreview: vi.fn(() => undefined),
+  subscribeImageArtifactPreview: vi.fn(() => () => undefined),
+}));
+vi.mock("../native/native-symbol", () => ({
+  NativeSymbol: () => createElement("span", { "data-icon": "" }),
+}));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   recordPressable.mockClear();
   vi.mocked(imageArtifactPreview).mockReset();
+  vi.mocked(peekImageArtifactPreview).mockReset();
+  vi.mocked(subscribeImageArtifactPreview).mockClear();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -72,6 +85,7 @@ it.each(["failed", "ready"] as const)(
       expect(loading?.accessibilityLabel).toBeUndefined();
       expect(loading?.onPress).toBeUndefined();
       expect(container.querySelector('[aria-label="Loading image…"]')).not.toBeNull();
+      expect(container.textContent).not.toContain(name);
 
       await act(async () => {
         if (outcome === "failed") preview.reject(new Error("Preview unavailable"));
@@ -86,8 +100,16 @@ it.each(["failed", "ready"] as const)(
         onPress: onOpen,
       });
       expect(container.querySelector('[aria-label="Loading image…"]')).toBeNull();
-      if (outcome === "failed") expect(container.textContent).toContain("Tap to open");
-      else expect(container.querySelector("[data-preview]")).not.toBeNull();
+      expect(container.textContent).not.toContain(name);
+      if (outcome === "failed") {
+        expect(container.textContent).toContain("Tap to open");
+        vi.mocked(peekImageArtifactPreview).mockReturnValue({
+          uri: "file:///replacement.png",
+          size: { width: 50, height: 40 },
+        });
+        await act(async () => vi.mocked(subscribeImageArtifactPreview).mock.lastCall?.[3]());
+      }
+      expect(container.querySelector("[data-preview]")).not.toBeNull();
     } finally {
       await act(async () => root.unmount());
     }

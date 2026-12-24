@@ -1,16 +1,26 @@
-function svgLogo(fill: string, path: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${fill}" d="${path}"/></svg>`;
+function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;base64,${btoa(svg)}`;
 }
 
-// Simple Icons artwork (https://simpleicons.org), colored to identify the Google apps.
+function svgLogo(fill: string, path: string): string {
+  return svgDataUrl(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${fill}" d="${path}"/></svg>`,
+  );
+}
+
+// Brand marks bundled for the Google Workspace MCP hosts.
 // The marks are trademarks of Google LLC.
 const logosByHost = new Map([
   [
     "gmailmcp.googleapis.com",
-    svgLogo(
-      "#EA4335",
-      "M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z",
+    svgDataUrl(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+        '<path fill="#4285F4" d="M1.636 21h3.819v-9.273L0 7.638v11.728C0 20.268.732 21 1.636 21z"/>' +
+        '<path fill="#34A853" d="M18.545 21h3.819c.904 0 1.636-.732 1.636-1.634V7.638l-5.455 4.089V21z"/>' +
+        '<path fill="#FBBC04" d="M18.545 4.638v7.089L24 7.638V5.457c0-2.023-2.31-3.177-3.927-1.964l-1.528 1.145z"/>' +
+        '<path fill="#EA4335" d="M5.455 11.727V4.64L12 9.548l6.545-4.91v7.089L12 16.64l-6.545-4.913z"/>' +
+        '<path fill="#C5221F" d="M0 5.457v2.181l5.455 4.089V4.64L3.927 3.493C2.309 2.279 0 3.434 0 5.457z"/>' +
+        "</svg>",
     ),
   ],
   [

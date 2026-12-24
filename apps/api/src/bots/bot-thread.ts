@@ -1,16 +1,27 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { ensureMemberThread, IsolationError, isPrivateBot } from "@rakazo/db";
+import {
+  ensureMemberThread,
+  IsolationError,
+  isPrivateBot,
+  safeIsSpaceOwner,
+  visibleBotWhere,
+} from "@rakazo/db";
 
-export type BotThreadDeps = {
+type BotThreadDeps = {
   prisma: PrismaClient;
   events: ThreadEvents;
 };
 
 /** The person's chat with a bot: its shared chat, or their own while the bot is private. */
 export async function requireBotThread(deps: BotThreadDeps, actor: Actor, botId: string) {
+  const spaceOwner = await safeIsSpaceOwner(deps.prisma, actor);
   const bot = await deps.prisma.bot.findFirst({
-    where: { id: botId, spaceId: actor.spaceId },
+    where: {
+      id: botId,
+      spaceId: actor.spaceId,
+      AND: [visibleBotWhere(actor.userId, spaceOwner)],
+    },
     include: { thread: true },
   });
   if (!bot) throw new IsolationError();

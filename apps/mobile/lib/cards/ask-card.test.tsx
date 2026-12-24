@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { LoginFieldInput } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { CSSProperties, ReactNode } from "react";
@@ -49,12 +49,14 @@ vi.mock("react-native", async () => {
       children,
       onPress,
       disabled,
+      accessibilityRole,
       accessibilityState,
     }: {
       children?: ReactNode;
       onPress?: () => void;
       disabled?: boolean;
-      accessibilityState?: { selected?: boolean };
+      accessibilityRole?: string;
+      accessibilityState?: { selected?: boolean; checked?: boolean };
     }) =>
       createElement(
         "button",
@@ -62,12 +64,15 @@ vi.mock("react-native", async () => {
           type: "button",
           onClick: onPress,
           disabled,
+          role: accessibilityRole,
+          "aria-checked": accessibilityState?.checked,
           "data-row": "true",
           "data-selected": accessibilityState?.selected?.toString(),
         },
         children,
       ),
-    StyleSheet: { create: <T,>(styles: T) => styles },
+    StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     View: ({ children, style }: { children?: ReactNode; style?: unknown }) =>
       createElement("div", { style: flatten(style) }, children),
     Text: ({
@@ -576,7 +581,7 @@ it("fills the message column only for secret asks, including answered and login 
     false,
   );
   await render({});
-  expect((container.firstElementChild as HTMLElement).style.width).toBe("90%");
+  expect((container.firstElementChild as HTMLElement).style.width).toBe("315px");
 });
 
 it("uses the full column for wide asks and reserves only the visible avatar gutter", () => {
@@ -631,22 +636,49 @@ it("uses the full column for wide asks and reserves only the visible avatar gutt
     expect(card.menuMaxWidth).toBe(324);
     expect(card.menuFullWidth).toBe(true);
   }
-  const allow = [
-    { id: "allow", label: "Allow" },
-    { id: "deny", label: "Deny" },
-  ];
-  for (const ask of [
-    { approvalEffectId: "approval-1" },
-    { instructionUpdate: { botId: "bot-1", before: "", after: "Be brief", reason: "" } },
-  ]) {
-    const layout = messageRowLayout(
-      [{ kind: "ask", text: "Allow?", status: "pending", actions: allow, ...ask }],
-      { inGroup: false, columnWidth: 400 },
-    );
-    expect(layout.menuFullWidth).toBe(false);
-    expect(layout.width).toBeUndefined();
-  }
 });
+
+it("keeps inline instruction edits sized to their content", () => {
+  const layout = messageRowLayout(
+    [
+      {
+        kind: "ask",
+        text: "Update instructions?",
+        status: "pending",
+        approvalEffectId: "approval-1",
+        actions: [
+          { id: "allow", label: "Apply" },
+          { id: "deny", label: "Dismiss" },
+        ],
+        instructionUpdate: { botId: "bot-1", before: "", after: "Be brief", reason: "" },
+      },
+    ],
+    { inGroup: false, columnWidth: 400 },
+  );
+  expect(layout.menuFullWidth).toBe(false);
+  expect(layout.width).toBeUndefined();
+});
+
+it.each([false, true])(
+  "sizes pending approvals for stacked actions (always option: %s)",
+  (always) => {
+    const actions = [
+      { id: "allow", label: "Allow" },
+      ...(always ? [{ id: "always", label: "Always allow this tool" }] : []),
+      { id: "deny", label: "Deny" },
+    ];
+    const ask = { kind: "ask" as const, text: "Allow?", approvalEffectId: "approval-1", actions };
+    const column = { inGroup: false, columnWidth: 400 };
+    expect(messageRowLayout([{ ...ask, status: "pending" }], column)).toMatchObject({
+      width: "90%",
+      menuFullWidth: true,
+      menuMaxWidth: 324,
+    });
+    expect(
+      messageRowLayout([{ ...ask, status: "answered", answer: "deny" }], column).menuFullWidth,
+    ).toBe(false);
+  },
+);
 
 it.each([
   [
@@ -724,7 +756,8 @@ it.each([undefined, "pending", "answered"] as const)(
   },
 );
 
-it("keeps Allow once the one primary approval, without adding a selection state", async () => {
+it("submits each approval choice with Allow once as the only primary action", async () => {
+  const onAnswer = vi.fn(async (_answer: CardAnswer["answer"]) => undefined);
   await act(async () =>
     root.render(
       <AskActions
@@ -734,17 +767,63 @@ it("keeps Allow once the one primary approval, without adding a selection state"
           { id: "always", label: "Always allow" },
           { id: "deny", label: "Deny" },
         ]}
-        onAnswer={async () => undefined}
+        onAnswer={onAnswer}
       />,
     ),
   );
   const actions = [...container.querySelectorAll("button")];
+  for (const action of actions) await act(async () => action.click());
+  expect(onAnswer.mock.calls).toEqual([["allow"], ["always"], ["deny"]]);
   expect(actions.map((button) => button.getAttribute("data-prominence"))).toEqual([
     "primary",
     "secondary",
     "secondary",
   ]);
   expect(actions.map((button) => button.getAttribute("data-selected"))).toEqual([null, null, null]);
+});
+
+it("lets people toggle several answers before sending once", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  await act(async () =>
+    root.render(
+      <AskActions
+        approval={false}
+        multiple
+        actions={[
+          { id: "a", label: "First" },
+          { id: "b", label: "Second" },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  const buttons = container.querySelectorAll("button");
+  for (const index of [0, 1]) await act(async () => buttons[index]!.click());
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
+  expect(onAnswer).not.toHaveBeenCalled();
+  await act(async () => buttons[2]!.click());
+  expect(buttons[3]!.disabled).toBe(true);
+  await act(async () => buttons[2]!.click());
+  await act(async () => buttons[3]!.click());
+  expect(onAnswer.mock.calls).toEqual([[{ selectedIds: ["a", "b"] }]]);
+
+  // A plain-string answer on a multi-select card renders without a letter badge.
+  await act(async () =>
+    root.render(
+      <AskActions
+        approval={false}
+        multiple
+        actions={[
+          { id: "a", label: "First" },
+          { id: "b", label: "Second" },
+        ]}
+        selectedAnswer="Custom reply"
+        disabled
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  expect(container.textContent).toBe("Custom reply");
 });
 
 it("only marks question options selected after an answer exists, and keeps just the chosen one", async () => {

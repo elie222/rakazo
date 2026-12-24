@@ -2,7 +2,6 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   DesktopPhoneAccessConfig,
   DesktopPhoneAccessMode,
-  DesktopPhoneAccessState,
   PairedPhoneSession,
 } from "@rakazo/contracts";
 import { buildPhonePairingUrl, normalizeHttpsOrigin } from "@rakazo/contracts";
@@ -11,6 +10,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
   FieldError,
   Input,
@@ -29,20 +29,11 @@ import {
   revokePairedPhone,
 } from "../../lib/auth/phone-pairing";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { useDesktopPhoneAccess } from "../../lib/platform/use-desktop-phone-access";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { Notice } from "../Notice";
 import { QrCode } from "../QrCode";
 import { SettingsGroup, SettingsRow } from "../settings/SettingsRows";
-
-function phoneAccessQuery(userId: string | null) {
-  const bridge = desktopBridge()?.phoneAccess;
-  return queryOptions({
-    queryKey: [`user:${userId ?? ""}`, "desktopPhoneAccess"],
-    queryFn: (): Promise<DesktopPhoneAccessState | null> =>
-      bridge ? bridge.state() : Promise.resolve(null),
-    enabled: Boolean(bridge),
-  });
-}
 
 function pairedPhonesQuery(userId: string | null, enabled: boolean) {
   return queryOptions({
@@ -52,24 +43,12 @@ function pairedPhonesQuery(userId: string | null, enabled: boolean) {
   });
 }
 
-export function useDesktopPhoneAccess() {
-  const userId = useQueryUserId();
-  const query = phoneAccessQuery(userId);
-  const read = useQuery(query);
-  return {
-    phoneAccess: read.data ?? null,
-    queryKey: query.queryKey,
-  };
-}
-
 export function PhonePairingSettings() {
   const { t } = useLingui();
   const queryClient = useQueryClient();
   const userId = useQueryUserId();
   const bridge = desktopBridge()?.phoneAccess;
-  const accessQuery = phoneAccessQuery(userId);
-  const accessRead = useQuery(accessQuery);
-  const access = accessRead.data ?? null;
+  const { phoneAccess: access, queryKey: accessKey } = useDesktopPhoneAccess();
 
   const phonesQuery = pairedPhonesQuery(userId, access !== null);
   const phonesRead = useQuery(phonesQuery);
@@ -98,7 +77,7 @@ export function PhonePairingSettings() {
       setSelectedMode(null);
       setHttpsError(null);
     },
-    stale: [accessQuery.queryKey, phonesQuery.queryKey],
+    stale: [accessKey, phonesQuery.queryKey],
     onSaved: () => {
       toast.success(t`Saved`);
     },
@@ -175,7 +154,7 @@ export function PhonePairingSettings() {
           label={<Trans>Allow phones to connect</Trans>}
           description={
             effectiveMode === "off" ? (
-              <Trans>Only this computer can reach your local server.</Trans>
+              <Trans>Choose Same network to pair a phone on trusted Wi-Fi over plain HTTP.</Trans>
             ) : effectiveMode === "lan" ? (
               <Trans>Phones on the same Wi-Fi can connect over plain HTTP.</Trans>
             ) : (
@@ -308,9 +287,8 @@ export function PhonePairingSettings() {
             description={phone.ipAddress ? t`Connected from ${phone.ipAddress}` : t`Paired phone`}
             control={
               <Button
-                variant="ghost"
+                variant="destructive-ghost"
                 size="icon"
-                className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 aria-label={t`Disconnect ${phone.deviceName}`}
                 disabled={busy}
                 onClick={() => revokePhone.run(phone.sessionId)}
@@ -346,12 +324,14 @@ export function PhonePairingSettings() {
             )}
           </DialogDescription>
           {pairingDialog ? (
-            <div className="flex flex-col items-center gap-4 pt-2">
-              <QrCode value={pairingDialog.url} label={t`Phone pairing QR code`} size={180} />
-              <p className="w-full truncate text-center font-mono text-body-sm text-muted-foreground">
-                {pairingDialog.origin}
-              </p>
-              <div className="flex w-full justify-end gap-2">
+            <>
+              <div className="flex flex-col items-center gap-4 pt-2">
+                <QrCode value={pairingDialog.url} label={t`Phone pairing QR code`} size={180} />
+                <p className="w-full truncate text-center font-mono text-body-sm text-muted-foreground">
+                  {pairingDialog.origin}
+                </p>
+              </div>
+              <DialogFooter>
                 <Button variant="secondary" size="default" onClick={onCopyLink}>
                   <Copy data-icon="inline-start" />
                   {copiedLink ? <Trans>Copied</Trans> : <Trans>Copy link</Trans>}
@@ -359,8 +339,8 @@ export function PhonePairingSettings() {
                 <Button variant="default" size="default" onClick={closePairingDialog}>
                   <Trans>Done</Trans>
                 </Button>
-              </div>
-            </div>
+              </DialogFooter>
+            </>
           ) : null}
         </DialogContent>
       </Dialog>

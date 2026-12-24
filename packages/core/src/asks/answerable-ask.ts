@@ -22,6 +22,7 @@ export function answerableAskMessageIds(
   const runIds = (status: string) =>
     new Set(ownRuns.filter((run) => run.status === status).map((run) => run.id));
   const waitingRunIds = runIds("waiting_input");
+  const takeoverRunIds = runIds("waiting_takeover");
   // A tool's question is answered while its run is still running: the call waits on it.
   const runningRunIds = runIds("running");
   for (const message of snapshot.messages) {
@@ -29,6 +30,9 @@ export function answerableAskMessageIds(
     const pending = (kind: string, open: (status?: string) => boolean) =>
       message.blocks.some((block) => block.kind === kind && open(block.status));
     if (
+      (userId &&
+        takeoverRunIds.has(message.runId) &&
+        message.blocks.some((block) => block.kind === "computer")) ||
       (waitingRunIds.has(message.runId) && pending("ask", (status) => status !== "answered")) ||
       (runningRunIds.has(message.runId) &&
         pending("tool_question", (status) => status === "pending"))
@@ -62,6 +66,18 @@ export function dismissableAskMessageIds(
     }
   }
   return dismissable;
+}
+
+export function askSelection(selectedIds: string[], other: string | undefined) {
+  if (other !== undefined) {
+    const otherAnswer = other.trim();
+    return otherAnswer ? { selectedIds, otherAnswer } : undefined;
+  }
+  return selectedIds.length ? { selectedIds } : undefined;
+}
+
+export function toggleAskChoice(ids: string[], id: string): string[] {
+  return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
 }
 
 export function selectedAskActionLabel(

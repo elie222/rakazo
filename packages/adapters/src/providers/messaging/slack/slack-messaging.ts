@@ -23,6 +23,7 @@ export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   direct: true,
   groups: true,
   receipt: "reaction",
+  files: true,
   broadcastReply: true,
   messageLinks: true,
   deleteOwnMessage: true,
@@ -186,10 +187,11 @@ export const slackOutbound: MessagingOutbound = {
 };
 
 /**
- * Slack errors a retry cannot fix: the bot cannot reach the channel, its token is dead, or the
- * message is not one it may delete.
+ * Slack errors a retry cannot fix: the bot cannot reach the channel, its token is dead or lacks a
+ * scope (such as `files:write` for a reply's file), or the message is not one it may delete.
  */
 const SLACK_PERMANENT_ERRORS = new Set([
+  "missing_scope",
   "channel_not_found",
   "not_in_channel",
   "is_archived",
@@ -237,14 +239,19 @@ export function enrichSlackTeamRoom(
   const threadTs = stringField(event, "thread_ts");
   const channel = stringField(event, "channel");
   const enrichment: Partial<MessagingInboundMessage> = {};
+  // Keep Slack's full revision timestamp. The SDK's Date drops sub-millisecond digits.
+  const revision = stringField(asRecord(event.edited) ?? {}, "ts");
+  if (base.editId && revision) enrichment.editId = revision;
   if (teamId) enrichment.workspaceId = teamId;
   if (channel) enrichment.conversationKey = channel;
   if (botId) enrichment.senderIsBot = true;
   else if (typeof event.bot_id === "string" || event.subtype === "bot_message") {
     enrichment.senderIsBot = true;
   }
-  if (threadTs) enrichment.replyThreadId = threadTs;
-  else enrichment.replyThreadId = null;
+  // A channel reply goes in the thread under the message it answers, which a top-level message
+  // starts; the room's stored thread id is only the latest message's.
+  enrichment.replyThreadId =
+    threadTs ?? (base.isDirect ? null : (stringField(event, "ts") ?? null));
   if (!base.isDirect) {
     // Slack sends both app_mention and message.* for one channel mention and
     // the SDK keeps whichever arrives first, so the plain event relies on the

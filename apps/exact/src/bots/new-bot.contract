@@ -1,5 +1,6 @@
 // A sheet that names a new bot and shows the look it will have. The server greets from the bot
 // once it exists, so the chat opens next.
+use BotAvatar from "../shapes.contract"
 use BotLook from "./shapes.contract"
 use SpaceRow from "../inbox/shapes.contract"
 use Avatar from "../ui/avatar.contract"
@@ -18,6 +19,7 @@ component NewBot
     sized: bool
     // Moves each time the screen opens, so the look is read again.
     opening: number
+    preferencesRevision: number
     create: action
     openTemplates: action
     openImport: action
@@ -36,6 +38,8 @@ component NewBot
     if ready
       create(name.trim(), look.id, look.color, target)
   resource look = newBotLook(opening) as shape BotLook else empty()
+  // Refresh only the portrait. The reserved id and color stay fixed until the sheet closes.
+  resource portrait = newBotPortrait(look.id, look.color) with preferencesRevision as shape BotAvatar else empty()
   view
     column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="new-bot-form"
       position="absolute" inset=0 width=(sized ? 420 : "100%") height=(sized ? (spaces.length > 1 ? 400 : 340) : "100%")
@@ -47,7 +51,7 @@ component NewBot
         text "New bot" role="heading" flex=1 text-align="center" margin-right=66
       scroll id="new-bot-form" flex=1 min-height=0
         column align-items="center" gap=20 padding="28px 24px 24px" box-sizing="border-box"
-          Avatar(avatar=look.avatar, initial="", size=96)
+          Avatar(avatar=(portrait.path == "" ? look.avatar : portrait), initial="", size=96)
           column width="100%" gap=8
             TextField(value=name, label="Name", placeholder="Name your Bot", kind="text", align="start", limit=80, focus=true, disabled=busy,
               edit=edit, submit=submit, testId="new-bot-name")

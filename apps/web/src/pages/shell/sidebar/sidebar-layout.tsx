@@ -28,6 +28,7 @@ export function BotsSidebarLayout({
 }) {
   const { t } = useLingui();
   const { width, resizing, handleProps } = useSidebarResize({
+    disabled: computerOpen,
     userId,
     collapsed,
     onCollapsedChange,

@@ -1,11 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
-import { Stack, useIsFocused } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { botsForMailboxClaim, formatMailTimestamp, selectedMailbox } from "@rakazo/core";
+import { Stack, useIsFocused, useRouter } from "expo-router";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
+  BackHandler,
   FlatList,
   Pressable,
   RefreshControl,
@@ -19,38 +20,32 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderFilterMenuFallback } from "../../components/native/header-filter-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { afterReplySent } from "../../lib/mail/reply";
+import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
+import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
+import { accountRpcQuery, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
-
-function formatMailTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const now = new Date();
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  if (sameDay) {
-    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  }
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
 
 export default function MailScreen() {
   useBackToSettings();
   const { t } = useLingui();
+  const router = useRouter();
+  const colorScheme = useResolvedAppearance();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
+  const call = useContext(CallKeyboardContext);
 
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(null);
   const [folder, setFolder] = useState<MailFolderView>("inbox");
@@ -58,19 +53,33 @@ export default function MailScreen() {
     mailboxId: string;
     threadId: string;
   } | null>(null);
-  const [replyText, setReplyText] = useState("");
+  const [draft, setDraft] = useState({ text: "" });
+  const replyText = draft.text;
   const [refreshing, setRefreshing] = useState(false);
 
   const mailboxesRead = rpcQuery("mail/mailboxes");
   const mailboxesQuery = useScreenQuery(mailboxesRead);
   const mailboxes = mailboxesQuery.data ?? [];
-
-  const activeMailboxId = useMemo(() => {
-    if (selectedMailboxId && mailboxes.some((m) => m.id === selectedMailboxId)) {
-      return selectedMailboxId;
-    }
-    return mailboxes[0]?.id ?? null;
-  }, [mailboxes, selectedMailboxId]);
+  const noMailboxes = mailboxesQuery.isSuccess && mailboxes.length === 0;
+  const botsQuery = useScreenQuery(rpcQuery("bots/list"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const meQuery = useScreenQuery(accountRpcQuery("me"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const emailAddressesQuery = useScreenQuery(rpcQuery("bots/emailAddresses"), {
+    enabled: noMailboxes,
+    onForeground: false,
+  });
+  const claimableBots = useMemo(
+    () => botsForMailboxClaim(botsQuery.data ?? [], meQuery.data?.userId),
+    [botsQuery.data, meQuery.data?.userId],
+  );
+  const emailDomain = emailAddressesQuery.data?.domain ?? null;
+  const activeMailbox = selectedMailbox(mailboxes, selectedMailboxId);
+  const activeMailboxId = activeMailbox?.id ?? null;
 
   const threadsRead = rpcQuery("mail/threads", {
     ...(activeMailboxId ? { mailboxId: activeMailboxId } : {}),
@@ -87,7 +96,7 @@ export default function MailScreen() {
   });
 
   useEffect(() => {
-    setReplyText("");
+    setDraft({ text: "" });
   }, [selectedThread?.mailboxId, selectedThread?.threadId]);
 
   useSpaceChanges(
@@ -125,7 +134,7 @@ export default function MailScreen() {
       await send("mail/send", input);
     },
     stale: [threadsRead.queryKey, threadDetailRead.queryKey],
-    onSaved: () => setReplyText(""),
+    onSaved: () => setDraft((current) => afterReplySent(current, draft)),
     onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Could not send reply`)),
   });
 
@@ -138,8 +147,18 @@ export default function MailScreen() {
 
   const closeThread = useCallback(() => {
     setSelectedThread(null);
-    setReplyText("");
+    setDraft({ text: "" });
   }, []);
+
+  // Back leaves the open conversation for the list instead of leaving Mail.
+  useEffect(() => {
+    if (!selectedThread || !focused) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      closeThread();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [selectedThread, focused, closeThread]);
 
   const detail = selectedThread ? threadDetailQuery.data : undefined;
   const latest = detail?.messages.at(-1);
@@ -210,6 +229,7 @@ export default function MailScreen() {
     <Stack.Screen
       options={{
         headerBackVisible: false,
+        gestureEnabled: false,
         ...(iosAtLeast(26)
           ? {
               unstable_headerLeftItems: () => [
@@ -237,6 +257,7 @@ export default function MailScreen() {
     <Stack.Screen
       options={{
         headerBackVisible: true,
+        gestureEnabled: true,
         headerLeft: undefined,
         ...(iosAtLeast(26) ? { unstable_headerLeftItems: undefined } : {}),
       }}
@@ -257,7 +278,7 @@ export default function MailScreen() {
   }
 
   function openThread(item: MailThreadSummaryDto) {
-    setReplyText("");
+    setDraft({ text: "" });
     setSelectedThread({ mailboxId: item.mailboxId, threadId: item.id });
     if (item.unread) {
       setThreadState.run({
@@ -272,7 +293,7 @@ export default function MailScreen() {
   if (mailboxesQuery.isPending && !mailboxesQuery.data) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator />
+        <LoadingIndicator />
       </View>
     );
   }
@@ -287,13 +308,50 @@ export default function MailScreen() {
   }
 
   if (mailboxes.length === 0) {
+    const emptyAction =
+      emailDomain && claimableBots.length > 0
+        ? {
+            label: t`Give a bot an email address`,
+            prominence: "primary" as const,
+            onPress: () => {
+              if (claimableBots.length === 1) {
+                router.push({
+                  pathname: "/bot-profile",
+                  params: { botId: claimableBots[0]!.id },
+                });
+                return;
+              }
+              presentMessageActionSheet({
+                title: t`Choose a bot`,
+                cancel: t`Cancel`,
+                more: t`More`,
+                colorScheme,
+                actions: claimableBots.map((bot) => ({
+                  text: bot.name,
+                  onPress: () =>
+                    router.push({ pathname: "/bot-profile", params: { botId: bot.id } }),
+                })),
+              });
+            },
+          }
+        : emailDomain && botsQuery.isSuccess && claimableBots.length === 0
+          ? {
+              label: t`Create a bot`,
+              prominence: "primary" as const,
+              onPress: () => router.push("/new-bot"),
+            }
+          : undefined;
     return (
-      <View style={[styles.center, sideInsets]}>
-        <Text style={styles.emptyTitle}>{t`No bot mailboxes yet`}</Text>
-        <Text style={styles.emptyDetail}>
-          {t`Give a bot an email address in its settings to read and send mail here.`}
-        </Text>
-      </View>
+      <EmptyState
+        title={t`No bot mailboxes yet`}
+        message={
+          emailAddressesQuery.isSuccess && emailAddressesQuery.data === null
+            ? t`Bot email addresses aren't enabled on this server.`
+            : undefined
+        }
+        action={emptyAction}
+        style={[styles.screen, sideInsets]}
+      />
     );
   }
 
@@ -303,11 +361,11 @@ export default function MailScreen() {
     const replyTo = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
 
     return (
-      <KeyboardAvoidingView behavior="padding" style={[styles.screen, sideInsets]}>
+      <KeyboardAvoidingView behavior="padding" enabled={!call} style={[styles.screen, sideInsets]}>
         {readerHeaderBack}
         {threadDetailQuery.isPending && !detail ? (
           <View style={styles.center}>
-            <ActivityIndicator />
+            <LoadingIndicator />
           </View>
         ) : threadDetailQuery.isError && !detail ? (
           <LoadFailure
@@ -329,7 +387,9 @@ export default function MailScreen() {
                     <Text style={styles.senderName} numberOfLines={1}>
                       {message.fromName || message.fromAddress}
                     </Text>
-                    <Text style={styles.timestamp}>{formatMailTime(message.receivedAt)}</Text>
+                    <Text style={styles.timestamp}>
+                      {formatMailTimestamp(message.receivedAt, "compact")}
+                    </Text>
                   </View>
                   <Text style={styles.recipients} numberOfLines={1}>
                     {`${t`To:`} ${message.to.join(", ")}`}
@@ -344,7 +404,7 @@ export default function MailScreen() {
                 <TextInput
                   style={styles.replyInput}
                   value={replyText}
-                  onChangeText={setReplyText}
+                  onChangeText={(text) => setDraft({ text })}
                   placeholder={t`Reply to ${replyTo}…`}
                   multiline
                 />
@@ -382,7 +442,7 @@ export default function MailScreen() {
       {readerHeaderBack}
       {threadsQuery.isPending && !threadsQuery.data ? (
         <View style={styles.center}>
-          <ActivityIndicator />
+          <LoadingIndicator />
         </View>
       ) : threadsQuery.isError && !threadsQuery.data ? (
         <LoadFailure
@@ -397,11 +457,7 @@ export default function MailScreen() {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
           }
-          ListEmptyComponent={
-            <View style={styles.emptyList}>
-              <Text style={styles.emptyTitle}>{t`No conversations`}</Text>
-            </View>
-          }
+          ListEmptyComponent={<EmptyState title={t`No conversations`} />}
           renderItem={({ item }) => (
             <Pressable onPress={() => openThread(item)} style={styles.threadRow}>
               <View style={styles.rowBetween}>
@@ -414,7 +470,9 @@ export default function MailScreen() {
                     {item.fromName || item.fromAddress}
                   </Text>
                 </View>
-                <Text style={styles.timestamp}>{formatMailTime(item.lastMessageAt)}</Text>
+                <Text style={styles.timestamp}>
+                  {formatMailTimestamp(item.lastMessageAt, "compact")}
+                </Text>
               </View>
               <Text
                 style={[styles.subjectLine, item.unread && styles.unreadText]}

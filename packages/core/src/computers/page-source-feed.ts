@@ -14,17 +14,24 @@ const FINAL_ERRORS: ReadonlySet<string> = new Set(["not_connected", "forbidden"]
 export function createPageSourceFeed(now: () => number = Date.now) {
   let failures = 0;
   let stopped = false;
-  let reading = false;
+  let reading = 0;
+  let sequence = 0;
   let lastAt = 0;
   return {
     /** A read has begun. One the page asked for clears a stop; a tick's does not. */
     begin(askedByPage: boolean) {
       if (askedByPage) stopped = false;
-      reading = true;
+      reading += 1;
       lastAt = now();
+      const started = ++sequence;
+      return () => started === sequence;
+    },
+    /** A read was discarded (page left or stopped); release its slot without changing failure state. */
+    cancel() {
+      reading = Math.max(0, reading - 1);
     },
     end(error?: string) {
-      reading = false;
+      reading = Math.max(0, reading - 1);
       if (error === undefined) {
         failures = 0;
         stopped = false;
@@ -35,7 +42,7 @@ export function createPageSourceFeed(now: () => number = Date.now) {
     },
     /** Whether a tick that arrives now should be read: visible, not read lately, not stopped. */
     acts(everySeconds: number, hidden: boolean) {
-      if (hidden || stopped || reading) return false;
+      if (hidden || stopped || reading > 0) return false;
       const every = everySeconds * 1000;
       const gap = Math.min(every * 2 ** failures, Math.max(every, MAX_BACKOFF_MS));
       return now() - lastAt >= gap * EARLY_TICK;
@@ -64,6 +71,7 @@ export function createPageSourceFollower<Reading extends object>(options: {
 }) {
   const follows = new Map<string, () => void>();
   const feeds = new Map<string, ReturnType<typeof createPageSourceFeed>>();
+  let generation = 0;
   const feedOf = (id: string) => {
     const feed = feeds.get(id) ?? createPageSourceFeed();
     feeds.set(id, feed);
@@ -78,8 +86,10 @@ export function createPageSourceFollower<Reading extends object>(options: {
   return {
     /** Stops following every source; reading afterwards follows again. */
     stop() {
+      generation += 1;
       for (const stop of follows.values()) stop();
       follows.clear();
+      feeds.clear();
     },
     /**
      * The page's own read. Given `push`, the source is also followed, and each reading a tick
@@ -87,26 +97,56 @@ export function createPageSourceFollower<Reading extends object>(options: {
      */
     read(id: string, push?: (reading: Reading | { error: "failed" }) => void) {
       const feed = feedOf(id);
-      feed.begin(true);
+      const latest = feed.begin(true);
       const reading = read(id);
-      void reading.then((result) => feed.end(errorOf(result)));
+      const finish = (error?: string) => (latest() ? feed.end(error) : feed.cancel());
+      void reading.then(
+        (result) => finish(errorOf(result)),
+        () => finish("failed"),
+      );
       if (push && !follows.has(id)) {
-        follows.set(
+        const followGeneration = generation;
+        let ended = false;
+        const stopFollow = options.follow(
           id,
-          options.follow(
-            id,
-            (frame) => {
-              if (frame.type !== "tick" || !options.current()) return;
-              if (!feed.acts(frame.everySeconds ?? 60, options.hidden())) return;
-              feed.begin(false);
-              void read(id).then((result) => {
+          (frame) => {
+            if (
+              ended ||
+              generation !== followGeneration ||
+              frame.type !== "tick" ||
+              !options.current()
+            )
+              return;
+            if (!feed.acts(frame.everySeconds ?? 60, options.hidden())) return;
+            // A manual refresh can overtake a slow tick on this same stream.
+            const latestTick = feed.begin(false);
+            void options.read(id).then(
+              (result) => {
+                if (!latestTick() || !options.current() || generation !== followGeneration) {
+                  feed.cancel();
+                  return;
+                }
                 feed.end(errorOf(result));
                 push(result);
-              });
-            },
-            () => follows.delete(id),
-          ),
+              },
+              () => {
+                if (!latestTick() || !options.current() || generation !== followGeneration) {
+                  feed.cancel();
+                  return;
+                }
+                feed.end("failed");
+              },
+            );
+          },
+          () => {
+            if (ended || generation !== followGeneration) return;
+            ended = true;
+            follows.delete(id);
+          },
         );
+        // stop() may have run before follow returned its cleanup function.
+        if (generation !== followGeneration) stopFollow();
+        else if (!ended) follows.set(id, stopFollow);
       }
       return reading;
     },
