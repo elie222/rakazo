@@ -54,6 +54,21 @@ export function messagePresentationSegments(
   return content.length > 0 ? [{ kind: "content", blocks: content }] : [];
 }
 
+/** A bot reply whose shown text, saved or still being written, has an `@` that may tag a bot. */
+export function replyMayTagBots(message: {
+  role: string;
+  blocks: readonly MessageBlock[];
+}): boolean {
+  return (
+    message.role === "bot" &&
+    message.blocks.some(
+      (block) =>
+        (block.kind === "text" || (block.kind === "progress" && !isToolActivityBlock(block))) &&
+        block.text.includes("@"),
+    )
+  );
+}
+
 /** Keep standalone cards between the contiguous bubble content around them. */
 export function splitMessageBlocks(
   blocks: MessageBlock[],

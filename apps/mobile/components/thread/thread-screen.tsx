@@ -56,6 +56,7 @@ import {
 } from "../../lib/layout/content-bottom-inset";
 import { useSplitView } from "../../lib/layout/split-view";
 import { ArchivedReplyBots } from "../../lib/messages/message-mentions";
+import { replyMayTagBots } from "../../lib/messages/message-presentation";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { useThemedStyles } from "../../lib/native/native";
 import { NewestPageCards } from "../../lib/pages/page-card";
@@ -308,15 +309,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
   const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
-  const hasReplyTags = useMemo(
-    () =>
-      visibleMessages.some(
-        (message) =>
-          message.role === "bot" &&
-          message.blocks.some((block) => block.kind === "text" && block.text.includes("@")),
-      ),
-    [visibleMessages],
-  );
+  const hasReplyTags = useMemo(() => visibleMessages.some(replyMayTagBots), [visibleMessages]);
   const archived = useScreenQuery(rpcQuery("bots/listArchived"), { enabled: hasReplyTags }).data;
   const newestPages = useMemo(() => newestPageCards(visibleMessages), [visibleMessages]);
   const latestMessage = latestArrivalMessage(reactionView.visibleMessages, peerTranscript.markerOf);
