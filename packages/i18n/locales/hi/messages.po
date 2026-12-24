@@ -2323,8 +2323,7 @@ msgstr "उत्तर दिया गया"
 msgid "Answered: {answer}"
 msgstr "उत्तर: {answer}"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
@@ -3186,6 +3185,11 @@ msgstr "बॉट्स जो आपकी गैरमौजूदगी म�
 msgid "Bots use the accounts of whoever messages them"
 msgstr "बॉट उसी व्यक्ति के खाते उपयोग करते हैं जो उन्हें संदेश भेजता है"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager."
+msgstr "बॉट अब इस वॉल्ट के लॉगिन का उपयोग नहीं कर पाएँगे। अपने पासवर्ड मैनेजर में टोकन रद्द करना न भूलें।"
+
 #: apps/mobile/app/paywall.tsx
 msgid "Bots with their own computer"
 msgstr "अपने कंप्यूटर वाले बॉट"
@@ -3761,8 +3765,7 @@ msgstr "चैट"
 msgid "Chat actions"
 msgstr "चैट कार्रवाइयाँ"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Chat Completions"
 msgstr "Chat Completions"
 
@@ -7467,6 +7470,7 @@ msgstr "अस्वीकार किया गया"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
+#: packages/i18n/src/model-provider.ts
 msgid "Default"
 msgstr "डिफ़ॉल्ट"
 
@@ -7477,6 +7481,7 @@ msgstr "डिफ़ॉल्ट ({0})"
 
 #: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Default ({defaultLabel})"
 msgstr "डिफ़ॉल्ट ({defaultLabel})"
 
@@ -13362,6 +13367,11 @@ msgstr "पासवर्ड मेल नहीं खाते"
 msgid "Past due"
 msgstr "बकाया"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault."
+msgstr "किसी एक वॉल्ट तक सीमित रीड-ओनली टोकन पेस्ट करें। बॉट उस वॉल्ट के किसी भी लॉगिन से साइन इन कर सकते हैं।"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -13885,16 +13895,20 @@ msgstr "सुरक्षित इनपुट"
 msgid "Protected sign-in is unavailable."
 msgstr "सुरक्षित साइन-इन उपलब्ध नहीं है।"
 
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "प्रोटोकॉल"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -14283,6 +14297,7 @@ msgstr "रीडायरेक्ट URI"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 msgid "Refresh"
 msgstr "रीफ़्रेश करें"
@@ -14297,7 +14312,6 @@ msgid "Refresh credits"
 msgstr "क्रेडिट रीफ़्रेश करें"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
-#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
 msgstr "आइटम रीफ़्रेश करें"
@@ -14919,8 +14933,7 @@ msgstr "हल करें"
 msgid "Resolved"
 msgstr "हल हो गया"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Responses"
 msgstr "Responses"
 
@@ -15900,6 +15913,11 @@ msgstr "साइड चैट शुरू करने से पहले ए
 msgid "Send a new code"
 msgstr "नया कोड भेजें"
 
+#: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+msgid "Send a stable session ID per chat"
+msgstr "हर चैट के लिए एक स्थिर सेशन ID भेजें"
+
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
 msgstr "उत्तर भेजें"
@@ -16069,6 +16087,11 @@ msgstr "सर्वर अपडेट हो गया। नया वर्�
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Server URL"
 msgstr "सर्वर URL"
+
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Service account token"
+msgstr "सर्विस अकाउंट टोकन"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -17413,6 +17436,11 @@ msgstr "सर्वर बदलने से बिना भेजे गए 
 msgid "Switching…"
 msgstr "बदला जा रहा है…"
 
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Sync failed"
+msgstr "सिंक विफल रहा"
+
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Synced sessions"
 msgstr "सिंक किए गए सेशन"
@@ -18666,8 +18694,8 @@ msgstr "फिर कोशिश करें।"
 msgid "Try it"
 msgstr "आज़माएँ"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "Rakazo क्रेडिट के साथ आज़माएँ"

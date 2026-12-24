@@ -2317,8 +2317,7 @@ msgstr "ตอบแล้ว"
 msgid "Answered: {answer}"
 msgstr "ตอบแล้ว: {answer}"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
@@ -3180,6 +3179,11 @@ msgstr "บอทที่ทำงานบนคอมพิวเตอร์
 msgid "Bots use the accounts of whoever messages them"
 msgstr "บอทจะใช้บัญชีของผู้ที่ส่งข้อความถึงบอท"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager."
+msgstr "บอทจะไม่สามารถใช้ล็อกอินจากห้องนิรภัยนี้ได้อีก อย่าลืมเพิกถอนโทเคนในตัวจัดการรหัสผ่านของคุณ"
+
 #: apps/mobile/app/paywall.tsx
 msgid "Bots with their own computer"
 msgstr "บอทที่มีคอมพิวเตอร์ของตัวเอง"
@@ -3755,8 +3759,7 @@ msgstr "แชท"
 msgid "Chat actions"
 msgstr "การดำเนินการกับแชท"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Chat Completions"
 msgstr "Chat Completions"
 
@@ -7461,6 +7464,7 @@ msgstr "ปฏิเสธแล้ว"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
+#: packages/i18n/src/model-provider.ts
 msgid "Default"
 msgstr "ค่าเริ่มต้น"
 
@@ -7471,6 +7475,7 @@ msgstr "ค่าเริ่มต้น ({0})"
 
 #: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Default ({defaultLabel})"
 msgstr "ค่าเริ่มต้น ({defaultLabel})"
 
@@ -13356,6 +13361,11 @@ msgstr "รหัสผ่านไม่ตรงกัน"
 msgid "Past due"
 msgstr "เกินกำหนดชำระ"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault."
+msgstr "วางโทเคนแบบอ่านอย่างเดียวที่จำกัดสิทธิ์ไว้กับห้องนิรภัยเดียว บอทจะลงชื่อเข้าใช้ด้วยล็อกอินใดก็ได้ในห้องนิรภัยนั้น"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -13879,16 +13889,20 @@ msgstr "อินพุตแบบป้องกัน"
 msgid "Protected sign-in is unavailable."
 msgstr "การเข้าสู่ระบบแบบป้องกันไม่พร้อมใช้งาน"
 
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "โปรโตคอล"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -14277,6 +14291,7 @@ msgstr "URI เปลี่ยนเส้นทาง"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 msgid "Refresh"
 msgstr "รีเฟรช"
@@ -14291,7 +14306,6 @@ msgid "Refresh credits"
 msgstr "รีเฟรชเครดิต"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
-#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
 msgstr "รีเฟรชรายการ"
@@ -14913,8 +14927,7 @@ msgstr "ปิดประเด็น"
 msgid "Resolved"
 msgstr "แก้ไขแล้ว"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Responses"
 msgstr "Responses"
 
@@ -15894,6 +15907,11 @@ msgstr "ส่งข้อความก่อนจึงจะเริ่ม
 msgid "Send a new code"
 msgstr "ส่งรหัสใหม่"
 
+#: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+msgid "Send a stable session ID per chat"
+msgstr "ส่งรหัสเซสชันที่คงที่ต่อแชท"
+
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
 msgstr "ส่งคำตอบ"
@@ -16063,6 +16081,11 @@ msgstr "อัปเดตเซิร์ฟเวอร์แล้ว โห�
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Server URL"
 msgstr "URL ของเซิร์ฟเวอร์"
+
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Service account token"
+msgstr "โทเคนบัญชีบริการ"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -17407,6 +17430,11 @@ msgstr "การสลับเซิร์ฟเวอร์จะลบข้
 msgid "Switching…"
 msgstr "กำลังสลับ…"
 
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Sync failed"
+msgstr "ซิงค์ไม่สำเร็จ"
+
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Synced sessions"
 msgstr "เซสชันที่ซิงก์"
@@ -18660,8 +18688,8 @@ msgstr "ลองอีกครั้ง"
 msgid "Try it"
 msgstr "ลองใช้"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "ลองใช้ด้วยเครดิต Rakazo"
