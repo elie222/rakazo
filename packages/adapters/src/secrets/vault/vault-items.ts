@@ -265,12 +265,13 @@ export async function listVaultItems(
           })
         : undefined;
       const { allBots, botIds } = choices.get(id) ?? { allBots: true, botIds: [] };
-      const access = providerBotIds?.length
-        ? {
-            allBots: false,
-            botIds: allBots ? providerBotIds : botIds.filter((id) => providerBotIds.includes(id)),
-          }
-        : { allBots, botIds };
+      const access =
+        providerBotIds?.length && !providerBotIds.includes("*")
+          ? {
+              allBots: false,
+              botIds: allBots ? providerBotIds : botIds.filter((id) => providerBotIds.includes(id)),
+            }
+          : { allBots, botIds };
       return { ...row, ...access, title: vaultItemTitle(row, preview), preview };
     },
   );

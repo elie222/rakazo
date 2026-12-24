@@ -384,7 +384,7 @@ const providerLoginFields = {
 } as const;
 
 const restrictedBots = (sharing: StoredCatalog["sharing"]) =>
-  sharing && "selected" in sharing && sharing.bots !== "any" ? sharing.bots : undefined;
+  sharing && "selected" in sharing ? (sharing.bots === "any" ? ["*"] : sharing.bots) : undefined;
 
 type ProviderLoginRow = {
   providerBotIds: string[];

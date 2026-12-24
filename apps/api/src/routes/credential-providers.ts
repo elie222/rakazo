@@ -363,8 +363,8 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           const sharing = catalog?.sharing;
           if (sharing && input.scope !== "account")
             throw new ClientError("BAD_REQUEST", "Use the account vault for a shared collection.");
-          if (sharing && "selected" in sharing && sharing.bots !== "any")
-            providerBotIds = sharing.bots;
+          if (sharing && "selected" in sharing)
+            providerBotIds = sharing.bots === "any" ? ["*"] : sharing.bots;
           const item = catalog?.items.find((entry) => entry.id === input.itemId);
           const chosen = item && itemSite(item.urls, input.site);
           if (!item || !chosen)

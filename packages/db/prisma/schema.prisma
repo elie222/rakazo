@@ -3601,7 +3601,7 @@ model VaultCredential {
   auth       Json
   ciphertext String
   policy     String   @default("allow")
-  /// Fixed collection grant across all Spaces, including future ones. Empty for unrestricted providers and local items.
+  /// Fixed collection grant across all Spaces, including future ones (`["*"]` for any-bot shared collections). Empty for unshared providers and local items.
   providerBotIds String[] @default([])
   /// Spaces where only the owner's bots in `bots` may use it; none chosen means none may.
   limits     VaultCredentialLimit[]
