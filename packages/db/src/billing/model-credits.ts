@@ -49,6 +49,55 @@ export async function creditAccount(prisma: PrismaClient, organizationId: string
   }
 }
 
+function subtractLapsed(balanceMicros: bigint, total: bigint, lapsed: bigint): bigint {
+  const funded = balanceMicros > 0n ? balanceMicros : 0n;
+  const unsynced = total - funded;
+  const expiring = lapsed - (unsynced > 0n ? unsynced : 0n);
+  return balanceMicros - (expiring > 0n ? expiring : 0n);
+}
+
+/**
+ * Lightweight single-statement snapshot of funding mode and unexpired credit balance.
+ * One SELECT already reads a consistent MVCC snapshot without opening a RepeatableRead transaction
+ * or joining free BYOK tiers. Falls back to `unexpiredCreditAccount` if the account row is absent.
+ */
+export async function unexpiredCreditBalance(
+  prisma: PrismaClient,
+  organizationId: string,
+  now = new Date(),
+): Promise<{ mode: string | null; balanceMicros: bigint }> {
+  if (typeof prisma.$queryRaw === "function" && typeof prisma.$connect === "function") {
+    const [row] = await prisma.$queryRaw<
+      Array<{
+        mode: string | null;
+        balanceMicros: bigint;
+        total: bigint;
+        lapsed: bigint;
+      }>
+    >`
+      SELECT
+        a.mode AS "mode",
+        a."balanceMicros" AS "balanceMicros",
+        COALESCE((SELECT SUM("availableMicros") FROM model_credit_lots WHERE "organizationId"=${organizationId} AND "availableMicros" > 0), 0)::bigint AS "total",
+        COALESCE((SELECT SUM("availableMicros") FILTER (WHERE "expiresAt" <= ${now}) FROM model_credit_lots WHERE "organizationId"=${organizationId} AND "availableMicros" > 0), 0)::bigint AS "lapsed"
+      FROM model_credit_accounts a
+      WHERE a."organizationId"=${organizationId}
+      LIMIT 1`;
+    if (row) {
+      return {
+        mode: row.mode,
+        balanceMicros: subtractLapsed(
+          BigInt(row.balanceMicros),
+          BigInt(row.total),
+          BigInt(row.lapsed),
+        ),
+      };
+    }
+  }
+  const account = await unexpiredCreditAccount(prisma, organizationId, now);
+  return { mode: account.mode, balanceMicros: account.balanceMicros };
+}
+
 /**
  * Reads never lock the wallet. Lapsed credits the reconciler has not expired yet are left out,
  * after the lot sync that expiry runs first, which spends the soonest-expiring lots.
@@ -109,12 +158,9 @@ export async function unexpiredCreditAccount(
       throw new Error(`Model credit account not found for organization ${organizationId}`);
     }
   }
-  const funded = snapshot.account.balanceMicros > 0n ? snapshot.account.balanceMicros : 0n;
-  const unsynced = snapshot.total - funded;
-  const expiring = snapshot.lapsed - (unsynced > 0n ? unsynced : 0n);
   return {
     ...snapshot.account,
-    balanceMicros: snapshot.account.balanceMicros - (expiring > 0n ? expiring : 0n),
+    balanceMicros: subtractLapsed(snapshot.account.balanceMicros, snapshot.total, snapshot.lapsed),
   };
 }
 
