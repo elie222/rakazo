@@ -94,11 +94,13 @@ export function replaceSourceData(
     >;
     next[id] = { ...rest, snapshot, asOf };
   }
-  // "*/" inside a value would end the comment early.
-  const body = JSON.stringify(next).replaceAll("*/", "*\\/");
-  return source.replace(SOURCES_PRAGMA, (comment, old: string) =>
-    comment.replace(`${old}*/`, () => `${body}\n*/`),
-  );
+  return source.replace(SOURCES_PRAGMA, (comment, old: string) => {
+    // One line stays one line and an indented block stays indented, so an approval card shows
+    // only what changed.
+    const json = JSON.stringify(next, null, old.trim().includes("\n") ? 2 : 0);
+    // "*/" inside a value would end the comment early.
+    return comment.replace(`${old}*/`, () => `${json.replaceAll("*/", "*\\/")}\n*/`);
+  });
 }
 
 function checkSourceId(id: string) {
