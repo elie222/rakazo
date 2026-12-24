@@ -27,6 +27,7 @@ import { GlassSurface } from "../components/native/glass-surface";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SheetCloseButton } from "../components/native/sheet-close-button";
+import { MoneyCard } from "../components/thread/money-card";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { openMobileArtifact } from "../lib/artifacts/artifact-open";
@@ -184,7 +185,9 @@ export default function PeerChat() {
                 key={`${item.messageId}-${index}`}
                 style={[
                   styles.message,
-                  item.blocks?.some((block) => block.kind === "page") && { width: "85%" },
+                  item.blocks?.some((block) => ["page", "money"].includes(block.kind)) && {
+                    width: "85%",
+                  },
                   sent ? styles.sent : styles.received,
                   hasInlineImages ? { gap: 8 } : styles.bubble,
                 ]}
@@ -214,6 +217,8 @@ export default function PeerChat() {
                     );
                   if (block.kind === "chart")
                     return <Text key={index} style={styles.muted}>{`[chart: ${block.name}]`}</Text>;
+                  if (block.kind === "money")
+                    return <MoneyCard key={index} block={block} actionProps={{}} />;
                   if (block.kind === "products")
                     return (
                       <Text key={index} style={styles.muted}>

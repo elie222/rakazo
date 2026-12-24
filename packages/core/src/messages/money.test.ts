@@ -35,9 +35,9 @@ describe("moneySpending", () => {
     );
   });
 
-  it("folds everything past the largest four, the bot's own other included, into the last row", () => {
+  it("folds everything past the largest four into the last row, whatever their icon", () => {
     const categories = [
-      category("Misc", 500, "other"),
+      category("Education", 500, "other"),
       category("Fuel", 10),
       category("Rent", 100),
       category("Food", 90),
@@ -46,19 +46,19 @@ describe("moneySpending", () => {
     ];
     const card = spending([{ ...november, categories }]);
     expect(card.cardRows.map(({ name, amount, part }) => [name, amount, part])).toEqual([
-      ["Rent", "$100.00", 0],
-      ["Food", "$90.00", 1],
-      ["Clothes", "$80.00", 2],
-      ["Films", "$70.00", 3],
-      [undefined, "$510.00", 4],
+      ["Education", "$500.00", 0],
+      ["Rent", "$100.00", 1],
+      ["Food", "$90.00", 2],
+      ["Clothes", "$80.00", 3],
+      [undefined, "$80.00", 4],
     ]);
     expect(card.rows.map(({ name }) => name)).toEqual([
+      "Education",
       "Rent",
       "Food",
       "Clothes",
       "Films",
       "Fuel",
-      "Misc",
     ]);
   });
 
@@ -66,14 +66,12 @@ describe("moneySpending", () => {
     const categories = [category("Rent", 75), category("Food", 25), category("Clothes", -20)];
     const card = spending([{ ...november, categories }]);
     expect(card.total).toBe("$80.00");
-    expect(card.cardRows.map(({ amount, percent }) => [amount, percent])).toEqual([
-      ["$75.00", "75%"],
-      ["$25.00", "25%"],
-      ["-$20.00", undefined],
-    ]);
-    expect(card.ring).toEqual([
-      { part: 0, start: 0, length: 75 },
-      { part: 1, start: 75, length: 25 },
+    expect(
+      card.cardRows.map(({ amount, percent, start, length }) => [amount, percent, start, length]),
+    ).toEqual([
+      ["$75.00", "75%", 0, 75],
+      ["$25.00", "25%", 75, 25],
+      ["-$20.00", undefined, 100, 0],
     ]);
   });
 
@@ -85,14 +83,10 @@ describe("moneySpending", () => {
       total: "$1,076.00",
       pending: "$12.50",
       change: { percent: "+7.6%", from: "Oct" },
-      hasEarlier: true,
-      hasLater: false,
     });
     expect(spending(periods, 1)).toMatchObject({
       label: "October",
       change: undefined,
-      hasEarlier: false,
-      hasLater: true,
     });
   });
 
@@ -112,6 +106,7 @@ describe("moneySpending", () => {
     expect(spending([{ ...november, from: "2025-12-29", to: "2026-01-04" }]).label).toBe(
       "Dec 29, 2025 – Jan 4",
     );
+    expect(spending([{ ...november, to: "2026-11-07" }]).label).toBe("Nov 1 – Nov 7");
   });
 });
 

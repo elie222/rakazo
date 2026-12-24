@@ -319,6 +319,9 @@ function toAgentTool(
           settle_ms: settleMsArg(raw.settle_ms),
         };
       }
+      // The validator turns a null inside the card into the text "null" or a zero amount.
+      if (tool.name === "show_money")
+        return JSON.parse(JSON.stringify(raw, (_key, value) => value ?? undefined));
       if (tool.name === "list_files") return { path: String(raw.path ?? "") };
       if (tool.name === "read_file") {
         const offset = positiveIntegerArg(raw.offset);

@@ -68,7 +68,7 @@ export function MoneyCard({
             <Text style={total}>{newest.total}</Text>
             <Text style={muted}>{newest.label}</Text>
           </View>
-          <Ring parts={newest.ring} size={84} />
+          <Ring rows={newest.cardRows} size={84} />
         </View>
         <CategoryRows rows={newest.cardRows} />
         <Pending amount={newest.pending} />
@@ -155,15 +155,15 @@ function SpendingDetails({
   return (
     <>
       <View style={styles.row}>
-        {arrow(t`Earlier spending`, shown.hasEarlier, 1)}
+        {arrow(t`Earlier spending`, back < card.periods.length - 1, 1)}
         <View style={[styles.grow, styles.centered]}>
           <Text style={[styles.heading, { color: tokens.foreground }]}>{shown.label}</Text>
           {shown.range !== shown.label && <Text style={muted}>{shown.range}</Text>}
         </View>
-        {arrow(t`Later spending`, shown.hasLater, -1)}
+        {arrow(t`Later spending`, back > 0, -1)}
       </View>
       <View style={styles.ring}>
-        <Ring parts={shown.ring} size={220} />
+        <Ring rows={shown.cardRows} size={220} />
         <View style={[StyleSheet.absoluteFill, styles.centered]}>
           <Text style={[styles.ringTotal, { color: tokens.foreground }]}>{shown.total}</Text>
           {shown.change && (
@@ -188,8 +188,9 @@ function SpendingDetails({
 }
 
 /** Hidden from screen readers: the rows beside it say the same. */
-function Ring({ parts, size }: { parts: ReturnType<typeof moneySpending>["ring"]; size: number }) {
+function Ring({ rows, size }: { rows: readonly MoneyCategoryRow[]; size: number }) {
   const tokens = useMobileTokens();
+  const parts = rows.filter(({ length }) => length > 0);
   // This radius makes the ring 100 units around, the unit of its parts.
   const circle = { cx: 21, cy: 21, r: 15.9155, fill: "none", strokeWidth: 5 };
   return (

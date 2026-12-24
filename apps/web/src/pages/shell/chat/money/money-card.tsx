@@ -26,7 +26,6 @@ import {
   UserRound,
   Utensils,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import { useState } from "react";
 import { BuiCard } from "../../../../components/ai/primitives";
 
@@ -48,209 +47,158 @@ const partColor = (part: number) => chartStyle.series[part] ?? "var(--muted-fore
 const faded = (active: number | null, part: number) =>
   cn("transition-opacity", active !== null && active !== part && "opacity-30");
 
+type Spending = Extract<MoneyBlock["card"], { type: "spending" }>;
+
 /** A spending, balances or transactions card, with everything it holds behind Show more. */
-export function MoneyCard({ block }: { block: MoneyBlock }) {
-  const { i18n } = useLingui();
+export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) {
+  const { i18n, t } = useLingui();
   const [open, setOpen] = useState(false);
-  const { card, currency } = block;
-  const more = (
-    <Button
-      variant="secondary"
-      size="sm"
-      className="ms-auto shrink-0"
-      onClick={() => setOpen(true)}
-    >
-      <Trans>Show more</Trans>
-    </Button>
-  );
-  if (card.type === "spending")
-    return (
-      <SpendingCard card={card} currency={currency} more={more} open={open} setOpen={setOpen} />
-    );
-  const { total, rows } =
-    card.type === "balances"
-      ? moneyBalances(card.accounts, currency, i18n.locale)
-      : {
-          total: undefined,
-          rows: moneyTransactionRows(card.transactions, currency, i18n.locale),
-        };
-  const title = card.type === "balances" ? <Trans>Balances</Trans> : <Trans>Transactions</Trans>;
+  const title =
+    card.type === "spending"
+      ? t`Spending`
+      : card.type === "balances"
+        ? t`Balances`
+        : t`Transactions`;
   const subtitle = card.type === "transactions" ? card.subtitle : undefined;
+  const balances =
+    card.type === "balances" ? moneyBalances(card.accounts, currency, i18n.locale) : undefined;
+  const rows =
+    card.type === "transactions"
+      ? moneyTransactionRows(card.transactions, currency, i18n.locale)
+      : (balances?.rows ?? []);
+  const total = balances && <div className="text-heading1 tabular-nums">{balances.total}</div>;
   return (
     <>
       <BuiCard data-testid="money-card" className="w-[440px] max-w-full p-5">
         <div className="text-body-lg font-medium">{title}</div>
-        {total && <div className="text-heading1 tabular-nums">{total}</div>}
-        {subtitle && (
-          <div className="text-body-sm text-muted-foreground" dir="auto">
-            {subtitle}
-          </div>
+        {subtitle && <div className="text-body-sm text-muted-foreground">{subtitle}</div>}
+        {total}
+        {card.type === "spending" ? (
+          <SpendingSummary card={card} currency={currency} />
+        ) : (
+          <MoneyRows rows={rows.slice(0, CARD_ROWS)} />
         )}
-        <MoneyRows rows={rows.slice(0, CARD_ROWS)} className="my-3" />
-        <div className="flex">{more}</div>
+        <Button variant="secondary" size="sm" className="mt-3" onClick={() => setOpen(true)}>
+          <Trans>Show more</Trans>
+        </Button>
       </BuiCard>
-      <MoneyDialog open={open} setOpen={setOpen} title={title} subtitle={subtitle}>
-        {total && <div className="mb-3 text-heading1 tabular-nums">{total}</div>}
-        <MoneyRows rows={rows} />
-      </MoneyDialog>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent size="md" className={card.type === "spending" ? "w-[860px]" : undefined}>
+          <DialogHeader className="gap-0 p-6 pb-4">
+            <DialogTitle>{title}</DialogTitle>
+            {subtitle && <DialogDescription>{subtitle}</DialogDescription>}
+          </DialogHeader>
+          <div className="min-h-0 overflow-y-auto px-6 pb-6">
+            {total}
+            {card.type === "spending" ? (
+              <SpendingDetails card={card} currency={currency} />
+            ) : (
+              <MoneyRows rows={rows} />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
 
-function SpendingCard({
-  card,
-  currency,
-  more,
-  open,
-  setOpen,
-}: {
-  card: Extract<MoneyBlock["card"], { type: "spending" }>;
-  currency: string;
-  more: ReactNode;
-  open: boolean;
-  setOpen: (open: boolean) => void;
-}) {
+function SpendingSummary({ card, currency }: { card: Spending; currency: string }) {
+  const { i18n } = useLingui();
+  const [active, setActive] = useState<number | null>(null);
+  const { total, label, cardRows, pending } = moneySpending(card, currency, i18n.locale);
+  return (
+    <>
+      <div className="mb-3 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-heading1 tabular-nums">{total}</div>
+          <div className="text-body-sm text-muted-foreground">{label}</div>
+        </div>
+        <Ring rows={cardRows} active={active} className="-mt-5 size-22 shrink-0" />
+      </div>
+      <CategoryRows rows={cardRows} active={active} onActive={setActive} />
+      <Pending amount={pending} />
+    </>
+  );
+}
+
+function SpendingDetails({ card, currency }: { card: Spending; currency: string }) {
   const { i18n, t } = useLingui();
   const [back, setBack] = useState(0);
   const [active, setActive] = useState<number | null>(null);
-  const newest = moneySpending(card, currency, i18n.locale);
   const shown = moneySpending(card, currency, i18n.locale, back);
-  const step = (by: number) => {
-    setActive(null);
-    setBack(back + by);
-  };
+  const last = card.periods.length - 1;
   return (
-    <>
-      <BuiCard data-testid="money-card" className="w-[440px] max-w-full p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="text-body-lg font-medium">
-              <Trans>Spending</Trans>
-            </div>
-            <div className="text-heading1 tabular-nums">{newest.total}</div>
-            <div className="text-body-sm text-muted-foreground">{newest.label}</div>
+    <div className="grid gap-6 md:grid-cols-[3fr_2fr]">
+      <div className="order-last min-w-0 md:order-first">
+        <CategoryRows rows={shown.rows} active={active} onActive={setActive} percents />
+        <Pending amount={shown.pending} />
+      </div>
+      <div className="min-w-0">
+        <div className="flex items-center justify-between">
+          {last > 0 && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t`Earlier spending`}
+              disabled={back === last}
+              onClick={() => setBack(back + 1)}
+            >
+              <ChevronLeftIcon className="rtl:rotate-180" aria-hidden="true" />
+            </Button>
+          )}
+          <div className="flex-1 text-center" aria-live="polite">
+            <div className="text-body-lg font-medium">{shown.label}</div>
+            {shown.range !== shown.label && (
+              <div className="text-label text-muted-foreground">{shown.range}</div>
+            )}
           </div>
-          <Ring parts={newest.ring} active={active} className="size-22 shrink-0" />
+          {last > 0 && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t`Later spending`}
+              disabled={back === 0}
+              onClick={() => setBack(back - 1)}
+            >
+              <ChevronRightIcon className="rtl:rotate-180" aria-hidden="true" />
+            </Button>
+          )}
         </div>
-        <CategoryRows
-          rows={newest.cardRows}
-          active={active}
-          onActive={setActive}
-          className="my-3"
-        />
-        <div className="flex items-center gap-3">
-          <Pending amount={newest.pending} />
-          {more}
-        </div>
-      </BuiCard>
-      <MoneyDialog
-        open={open}
-        setOpen={(next) => {
-          setActive(null);
-          setBack(0);
-          setOpen(next);
-        }}
-        title={<Trans>Spending</Trans>}
-        subtitle={shown.range}
-        className="w-[860px]"
-      >
-        <div className="grid gap-6 md:grid-cols-[3fr_2fr]">
-          <div className="order-last min-w-0 md:order-first">
-            <CategoryRows rows={shown.rows} active={active} onActive={setActive} percents />
-            <Pending amount={shown.pending} />
-          </div>
-          <div className="min-w-0">
-            <div className="flex h-8 items-center justify-between">
-              {card.periods.length > 1 && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t`Earlier spending`}
-                  disabled={!shown.hasEarlier}
-                  onClick={() => step(1)}
-                >
-                  <ChevronLeftIcon className="rtl:rotate-180" aria-hidden="true" />
-                </Button>
-              )}
-              <span className="flex-1 text-center text-body-lg font-medium" aria-live="polite">
-                {shown.label}
-              </span>
-              {card.periods.length > 1 && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t`Later spending`}
-                  disabled={!shown.hasLater}
-                  onClick={() => step(-1)}
-                >
-                  <ChevronRightIcon className="rtl:rotate-180" aria-hidden="true" />
-                </Button>
-              )}
-            </div>
-            <div className="relative mx-auto mt-3 size-52">
-              <Ring parts={shown.ring} active={active} className="size-full" />
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <div className="text-heading3 font-semibold tabular-nums">{shown.total}</div>
-                {shown.change && (
-                  <div className="text-label text-muted-foreground">
-                    {t`${shown.change.percent} from ${shown.change.from}`}
-                  </div>
-                )}
-              </div>
-            </div>
-            {shown.largest.length > 0 && (
-              <div className="mt-6">
-                <div className="text-body-lg font-medium">
-                  <Trans>Largest transactions</Trans>
-                </div>
-                <MoneyRows rows={shown.largest} />
+        <div className="relative mx-auto mt-3 size-52">
+          <Ring rows={shown.cardRows} active={active} className="size-full" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <div className="text-heading3 font-semibold tabular-nums">{shown.total}</div>
+            {shown.change && (
+              <div className="text-label text-muted-foreground">
+                {t`${shown.change.percent} from ${shown.change.from}`}
               </div>
             )}
           </div>
         </div>
-      </MoneyDialog>
-    </>
-  );
-}
-
-function MoneyDialog({
-  open,
-  setOpen,
-  title,
-  subtitle,
-  className,
-  children,
-}: {
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  title: ReactNode;
-  subtitle?: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent size="md" className={className}>
-        <DialogHeader className="gap-0 p-6 pb-4">
-          <DialogTitle>{title}</DialogTitle>
-          {subtitle && <DialogDescription dir="auto">{subtitle}</DialogDescription>}
-        </DialogHeader>
-        <div className="min-h-0 overflow-y-auto px-6 pb-6">{children}</div>
-      </DialogContent>
-    </Dialog>
+        {shown.largest.length > 0 && (
+          <div className="mt-6">
+            <div className="text-body-lg font-medium">
+              <Trans>Largest transactions</Trans>
+            </div>
+            <MoneyRows rows={shown.largest} />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
 /** Hidden from screen readers: the rows beside it say the same. */
 function Ring({
-  parts,
+  rows,
   active,
   className,
 }: {
-  parts: ReturnType<typeof moneySpending>["ring"];
+  rows: readonly MoneyCategoryRow[];
   active: number | null;
   className: string;
 }) {
+  const parts = rows.filter(({ length }) => length > 0);
   // This radius makes the ring 100 units around, the unit of its parts.
   const circle = { cx: 21, cy: 21, r: 15.9155, fill: "none", strokeWidth: 5 };
   return (
@@ -275,17 +223,15 @@ function CategoryRows({
   active,
   onActive,
   percents = false,
-  className,
 }: {
   rows: readonly MoneyCategoryRow[];
   active: number | null;
   onActive: (part: number | null) => void;
   percents?: boolean;
-  className?: string;
 }) {
   const { t } = useLingui();
   return (
-    <ul className={cn("list-none divide-y divide-border", className)}>
+    <ul className="list-none divide-y divide-border">
       {rows.map(({ name, icon, amount, percent, part }, index) => {
         const Icon = ICONS[icon];
         return (
@@ -314,9 +260,9 @@ function CategoryRows({
   );
 }
 
-function MoneyRows({ rows, className }: { rows: readonly MoneyRow[]; className?: string }) {
+function MoneyRows({ rows }: { rows: readonly MoneyRow[] }) {
   return (
-    <ul className={cn("list-none divide-y divide-border", className)}>
+    <ul className="list-none divide-y divide-border">
       {rows.map(({ name, detail, amount }, index) => (
         <li key={index} className="flex items-center gap-3 py-2.5">
           <span
@@ -326,13 +272,11 @@ function MoneyRows({ rows, className }: { rows: readonly MoneyRow[]; className?:
             {Array.from(name)[0]?.toUpperCase()}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-body-lg" dir="auto" title={name}>
+            <span className="block truncate text-body-lg" title={name}>
               {name}
             </span>
             {detail && (
-              <span className="block truncate text-body-sm text-muted-foreground" dir="auto">
-                {detail}
-              </span>
+              <span className="block truncate text-body-sm text-muted-foreground">{detail}</span>
             )}
           </span>
           <span className="shrink-0 text-body-lg tabular-nums">{amount}</span>

@@ -17,6 +17,9 @@ export type MoneyCategoryRow = {
   amount: string;
   /** Absent when refunds leave nothing spent. */
   percent?: string;
+  /** Where its ring part starts and how long it is, in hundredths of the ring; 0 long for no part. */
+  start: number;
+  length: number;
   /** The ring part it belongs to: 0 to 3 for the largest categories, 4 for all the others. */
   part: number;
 };
@@ -50,26 +53,25 @@ const shortDate = (date: string, locale: string) =>
 const rangeText = ({ from, to }: Dates, locale: string) =>
   from === to ? shortDate(from, locale) : `${shortDate(from, locale)} – ${shortDate(to, locale)}`;
 
-const startsMonth = ({ from, to }: Dates) =>
-  from.endsWith("-01") && from.slice(0, 7) === to.slice(0, 7);
-
-const isFullMonth = (dates: Dates) => startsMonth(dates) && nextDay(dates.to).endsWith("-01");
-
-function accountText({ account, ending }: { account?: string; ending?: string }): string {
-  return [account, ending && `··${ending}`].filter(Boolean).join(" ");
-}
+const isFullMonth = ({ from, to }: Dates) =>
+  from.endsWith("-01") && from.slice(0, 7) === to.slice(0, 7) && nextDay(to).endsWith("-01");
 
 export function moneyTransactionRows(
   transactions: readonly MoneyTransaction[],
   currency: string,
   locale: string,
 ): MoneyRow[] {
-  return transactions.map(({ name, amount, date, ...account }) => {
+  return transactions.map(({ name, amount, date, account, ending }) => {
     const minor = minorUnits(amount, currency);
     const shown = formatMinorAmount(Math.abs(minor), currency, locale);
     return {
       name,
-      detail: [accountText(account), shortDate(date, locale)].filter(Boolean).join(" · "),
+      detail: [
+        [account, ending && `··${ending}`].filter(Boolean).join(" "),
+        shortDate(date, locale),
+      ]
+        .filter(Boolean)
+        .join(" · "),
       amount: minor < 0 ? `+${shown}` : shown,
     };
   });
@@ -105,36 +107,32 @@ export function moneySpending(
   const earlier = newestFirst[back + 1];
   const categories = period.categories
     .map((category) => ({ ...category, minor: minorUnits(category.amount, currency) }))
-    .sort((a, b) => Number(a.icon === "other") - Number(b.icon === "other") || b.minor - a.minor);
+    .sort((a, b) => b.minor - a.minor);
   const total = sum(categories.map(({ minor }) => minor));
-  const named = categories.filter(({ icon }) => icon !== "other").length;
-  const topCount = Math.min(TOP_CATEGORIES, named);
-  const rest = categories.slice(topCount);
+  const rest = categories.slice(TOP_CATEGORIES);
   const cardCategories: Array<{ name?: string; icon: MoneyCategoryIcon; minor: number }> = [
-    ...categories.slice(0, topCount),
+    ...categories.slice(0, TOP_CATEGORIES),
     ...(rest.length ? [{ icon: "other" as const, minor: sum(rest.map((row) => row.minor)) }] : []),
   ];
   const percent = new Intl.NumberFormat(locale, { style: "percent" });
   const toRows = (rows: typeof cardCategories): MoneyCategoryRow[] => {
     const spent = sum(rows.map(({ minor }) => Math.max(0, minor)));
-    return rows.map(({ name, icon, minor }, index) => ({
-      name,
-      icon,
-      amount: money(minor),
-      percent: minor > 0 ? percent.format(minor / spent) : undefined,
-      part: index < topCount ? index : TOP_CATEGORIES,
-    }));
+    let end = 0;
+    return rows.map(({ name, icon, minor }, index) => {
+      const share = minor > 0 ? minor / spent : 0;
+      const start = end;
+      end += share * 100;
+      return {
+        name,
+        icon,
+        amount: money(minor),
+        percent: share ? percent.format(share) : undefined,
+        start,
+        length: share * 100,
+        part: Math.min(index, TOP_CATEGORIES),
+      };
+    });
   };
-  const spent = sum(cardCategories.map(({ minor }) => Math.max(0, minor)));
-  let start = 0;
-  // Parts of a ring 100 units around.
-  const ring = cardCategories.flatMap(({ minor }, index) => {
-    if (minor <= 0) return [];
-    const length = (minor / spent) * 100;
-    const part = { part: index < topCount ? index : TOP_CATEGORIES, start, length };
-    start += length;
-    return [part];
-  });
   const earlierTotal = earlier
     ? sum(earlier.categories.map(({ amount }) => minorUnits(amount, currency)))
     : 0;
@@ -145,7 +143,7 @@ export function moneySpending(
     isFullMonth(earlier) &&
     nextDay(earlier.to) === period.from;
   return {
-    label: startsMonth(period)
+    label: isFullMonth(period)
       ? dateText(period.from, locale, { month: "long" })
       : rangeText(period, locale),
     range: rangeText(period, locale),
@@ -162,11 +160,8 @@ export function moneySpending(
       : undefined,
     cardRows: toRows(cardCategories),
     rows: toRows(categories),
-    ring,
     pending: period.pending ? money(minorUnits(period.pending, currency)) : undefined,
     largest: moneyTransactionRows(period.largest ?? [], currency, locale),
-    hasEarlier: Boolean(earlier),
-    hasLater: back > 0,
   };
 }
 
