@@ -43,6 +43,7 @@ export type HomeCopy = {
     docs: string;
     integrations: string;
     pricing: string;
+    services: string;
     github: string;
     getStarted: string;
     openInNewTab: string;
@@ -59,6 +60,7 @@ export type HomeCopy = {
     setupWithAgent: string;
     copiedForAgent: string;
     copyFailed: string;
+    doneForYou: string;
     usedBy: string;
   };
   models: {
@@ -966,6 +968,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "Dokumentacja",
       integrations: "Integracje",
       pricing: "Cennik",
+      services: "Usługi AI",
       github: "GitHub",
       getStarted: "Zacznij",
       openInNewTab: "Otwórz w nowej karcie",
@@ -988,6 +991,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Skonfiguruj ze swoim agentem",
       copiedForAgent: "Skopiowano dla agenta",
       copyFailed: "Nie udało się skopiować. Spróbuj ponownie.",
+      doneForYou: "Wolisz, żebyśmy zrobili to za Ciebie? Zobacz usługi AI",
       usedBy: "Dołącz do ponad 18 000 profesjonalistów, w tym osób z:",
     },
     models: {
@@ -1152,6 +1156,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "Docs",
       integrations: "Integrations",
       pricing: "Pricing",
+      services: "AI services",
       github: "GitHub",
       getStarted: "Get started",
       openInNewTab: "Open in new tab",
@@ -1174,6 +1179,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Set up with your agent",
       copiedForAgent: "Copied for your agent",
       copyFailed: "Copy failed. Try again.",
+      doneForYou: "Want us to set it up and run it? See AI services",
       usedBy: "Join 18,000+ professionals, including people at:",
     },
     models: {
@@ -1336,6 +1342,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "Docs",
       integrations: "Integrationen",
       pricing: "Preise",
+      services: "KI-Services",
       github: "GitHub",
       getStarted: "Loslegen",
       openInNewTab: "In neuem Tab öffnen",
@@ -1358,6 +1365,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Mit deinem Agenten einrichten",
       copiedForAgent: "Für deinen Agenten kopiert",
       copyFailed: "Kopieren fehlgeschlagen. Erneut versuchen.",
+      doneForYou: "Sollen wir es für dich einrichten und betreiben? Zu den KI-Services",
       usedBy: "Schließ dich über 18.000 Profis an, darunter Leute von:",
     },
     models: {
@@ -1523,6 +1531,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "Docs",
       integrations: "통합",
       pricing: "가격",
+      services: "AI 서비스",
       github: "GitHub",
       getStarted: "시작하기",
       openInNewTab: "새 탭에서 열기",
@@ -1545,6 +1554,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "에이전트로 설정하기",
       copiedForAgent: "에이전트용으로 복사됨",
       copyFailed: "복사 실패. 다시 시도하세요.",
+      doneForYou: "설정과 운영을 맡기고 싶으신가요? AI 서비스 보기",
       usedBy: "18,000명 이상의 전문가와 함께하세요. 다음 회사의 사람들도 사용합니다:",
     },
     models: {
@@ -1710,6 +1720,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "文档",
       integrations: "集成",
       pricing: "价格",
+      services: "AI 服务",
       github: "GitHub",
       getStarted: "开始使用",
       openInNewTab: "在新标签页中打开",
@@ -1732,6 +1743,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "用你的智能体安装",
       copiedForAgent: "已为你的智能体复制",
       copyFailed: "复制失败。请重试。",
+      doneForYou: "想让我们替你搭建和运行？查看 AI 服务",
       usedBy: "加入 18,000+ 位专业人士，其中包括来自以下公司的人：",
     },
     models: {
@@ -1888,6 +1900,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "ドキュメント",
       integrations: "連携",
       pricing: "料金",
+      services: "AI サービス",
       github: "GitHub",
       getStarted: "はじめる",
       openInNewTab: "新しいタブで開く",
@@ -1910,6 +1923,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "エージェントでセットアップ",
       copiedForAgent: "エージェント用にコピーしました",
       copyFailed: "コピーできませんでした。もう一度お試しください。",
+      doneForYou: "設定と運用を任せたいですか？AI サービスを見る",
       usedBy: "18,000人以上のプロフェッショナルが利用中。利用者の所属先:",
     },
     models: {
@@ -2076,6 +2090,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "Documentación",
       integrations: "Integraciones",
       pricing: "Precios",
+      services: "Servicios de IA",
       github: "GitHub",
       getStarted: "Empezar",
       openInNewTab: "Abrir en una pestaña nueva",
@@ -2098,6 +2113,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurar con tu agente",
       copiedForAgent: "Copiado para tu agente",
       copyFailed: "No se pudo copiar. Inténtalo de nuevo.",
+      doneForYou: "¿Prefieres que lo configuremos y gestionemos nosotros? Ver servicios de IA",
       usedBy: "Únete a más de 18.000 profesionales, incluidas personas de:",
     },
     models: {
@@ -2264,6 +2280,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "Documentation",
       integrations: "Intégrations",
       pricing: "Tarifs",
+      services: "Services IA",
       github: "GitHub",
       getStarted: "Commencer",
       openInNewTab: "Ouvrir dans un nouvel onglet",
@@ -2286,6 +2303,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurer avec votre agent",
       copiedForAgent: "Copié pour votre agent",
       copyFailed: "Échec de la copie. Réessayez.",
+      doneForYou: "Vous préférez nous confier l'installation et la gestion ? Voir les services IA",
       usedBy: "Rejoignez plus de 18 000 professionnels, dont des personnes de :",
     },
     models: {
@@ -2452,6 +2470,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "Documentação",
       integrations: "Integrações",
       pricing: "Preços",
+      services: "Serviços de IA",
       github: "GitHub",
       getStarted: "Começar",
       openInNewTab: "Abrir em nova aba",
@@ -2474,6 +2493,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurar com seu agente",
       copiedForAgent: "Copiado para seu agente",
       copyFailed: "Falha ao copiar. Tente novamente.",
+      doneForYou: "Prefere que a gente configure e cuide de tudo? Ver serviços de IA",
       usedBy: "Junte-se a mais de 18.000 profissionais, incluindo pessoas da:",
     },
     models: {
@@ -2640,6 +2660,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "Docs",
       integrations: "Integraties",
       pricing: "Prijzen",
+      services: "AI-diensten",
       github: "GitHub",
       getStarted: "Aan de slag",
       openInNewTab: "Openen in nieuw tabblad",
@@ -2662,6 +2683,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Instellen met je agent",
       copiedForAgent: "Gekopieerd voor je agent",
       copyFailed: "Kopiëren mislukt. Probeer het opnieuw.",
+      doneForYou: "Zullen wij het voor je instellen en beheren? Bekijk onze AI-diensten",
       usedBy: "Sluit je aan bij meer dan 18.000 professionals, onder wie mensen van:",
     },
     models: {
@@ -2828,6 +2850,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "Документация",
       integrations: "Интеграции",
       pricing: "Цены",
+      services: "Услуги ИИ",
       github: "GitHub",
       getStarted: "Начать",
       openInNewTab: "Открыть в новой вкладке",
@@ -2850,6 +2873,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Настроить с помощью агента",
       copiedForAgent: "Скопировано для агента",
       copyFailed: "Не удалось скопировать. Попробуйте ещё раз.",
+      doneForYou: "Хотите, чтобы мы всё настроили и вели за вас? Смотрите услуги ИИ",
       usedBy: "Присоединяйтесь к более чем 18 000 профессионалов, включая сотрудников:",
     },
     models: {
@@ -3016,6 +3040,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "Belgeler",
       integrations: "Entegrasyonlar",
       pricing: "Fiyatlar",
+      services: "AI hizmetleri",
       github: "GitHub",
       getStarted: "Başlayın",
       openInNewTab: "Yeni sekmede aç",
@@ -3038,6 +3063,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Ajanınızla kurun",
       copiedForAgent: "Ajanınız için kopyalandı",
       copyFailed: "Kopyalanamadı. Tekrar deneyin.",
+      doneForYou: "Kurulumu ve yönetimi biz yapalım mı? AI hizmetlerine bakın",
       usedBy:
         "Aralarında şu şirketlerden kişilerin de olduğu 18.000'den fazla profesyonele katılın:",
     },
@@ -3204,6 +3230,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "תיעוד",
       integrations: "אינטגרציות",
       pricing: "מחירים",
+      services: "שירותי AI",
       github: "GitHub",
       getStarted: "להתחיל",
       openInNewTab: "פתיחה בכרטיסייה חדשה",
@@ -3226,6 +3253,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "הגדרה עם הסוכן שלך",
       copiedForAgent: "הועתק עבור הסוכן שלך",
       copyFailed: "ההעתקה נכשלה. אפשר לנסות שוב.",
+      doneForYou: "רוצים שנקים ונפעיל את זה בשבילכם? לשירותי ה-AI",
       usedBy: "הצטרפו ליותר מ-18,000 אנשי מקצוע, כולל אנשים מ:",
     },
     models: {
@@ -3388,6 +3416,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "दस्तावेज़",
       integrations: "इंटीग्रेशन",
       pricing: "मूल्य",
+      services: "AI सेवाएँ",
       github: "GitHub",
       getStarted: "शुरू करें",
       openInNewTab: "नए टैब में खोलें",
@@ -3410,6 +3439,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "अपने एजेंट से सेट अप करें",
       copiedForAgent: "आपके एजेंट के लिए कॉपी किया गया",
       copyFailed: "कॉपी नहीं हो सका। फिर से कोशिश करें।",
+      doneForYou: "चाहते हैं कि हम इसे सेट अप करें और चलाएँ? AI सेवाएँ देखें",
       usedBy: "18,000+ पेशेवरों से जुड़ें, जिनमें इन कंपनियों के लोग भी हैं:",
     },
     models: {
@@ -3572,6 +3602,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       docs: "說明文件",
       integrations: "整合",
       pricing: "價格",
+      services: "AI 服務",
       github: "GitHub",
       getStarted: "開始使用",
       openInNewTab: "在新分頁中開啟",
@@ -3594,6 +3625,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "用你的代理程式設定",
       copiedForAgent: "已為你的代理程式複製",
       copyFailed: "複製失敗，請重試。",
+      doneForYou: "想讓我們替你架設和營運？查看 AI 服務",
       usedBy: "加入 18,000+ 位專業人士，其中包括來自以下公司的人：",
     },
     models: {
