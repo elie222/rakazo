@@ -1660,7 +1660,14 @@ describe("run notification preference", () => {
             access: true,
           },
         },
-        thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
+        thread: {
+          select: {
+            groupId: true,
+            externalConversationId: true,
+            externalConversation: { select: { workspaceId: true, userId: true } },
+            memberUserId: true,
+          },
+        },
       },
     });
 

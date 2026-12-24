@@ -28,6 +28,7 @@ import {
   sendUserMessage as sendUserMessageTo,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { storeInboundAttachment } from "../content/artifacts.js";
 import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
 import { TeamChatBridge } from "./team-chat-bridge.js";
 
@@ -214,6 +215,31 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     );
     expect(stored.rows).toHaveLength(2);
     for (const record of stored.rows) expect(record.content).toMatch(/^rkz1:/);
+  });
+
+  it("keeps a Business chat's file to its person and a channel's shared", async () => {
+    const artifacts = { put: async () => ({ id: randomUUID() }), remove: async () => undefined };
+    const chat = bridge(teamChat(), ({ spaceId, userId, ...input }) =>
+      storeInboundAttachment(
+        { prisma: system, artifacts: artifacts as never },
+        { spaceId, userId },
+        input,
+      ),
+    );
+    const savedFor = async (workspaceId: string) => {
+      const name = `${randomUUID()}.txt`;
+      const file = {
+        name,
+        mimeType: "text/plain",
+        fetch: async () => new TextEncoder().encode("x"),
+      };
+      await chat.receive(
+        message({ workspaceId, conversationKey: `c-${randomUUID()}`, attachments: [file] }),
+      );
+      return (await system.artifact.findFirstOrThrow({ where: { name } })).memberUserId;
+    };
+    expect(await savedFor(`biz:conn-1:${identity.botId}`)).toBe(identity.userId);
+    expect(await savedFor("T-1")).toBeNull();
   });
 
   it("schedules the end of routine routing as a job that hands the message to the agent", async () => {

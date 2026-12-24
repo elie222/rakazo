@@ -3,7 +3,7 @@ import { PAGE_IMAGE_NAME, PAGE_IMAGES_MAX } from "@rakazo/contracts";
 import { resolveActionApprovalDetail, siteAlwaysAllowed } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
-import { pageImagesNamedIn } from "@rakazo/db";
+import { businessMemberOfRun, pageImagesNamedIn } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { MAX_FETCH_URL_LENGTH } from "../../approvals/approval-ask.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
@@ -56,8 +56,13 @@ async function addressGiven(ctx: RunContext, url: string, site: string): Promise
   return fetched !== null;
 }
 
-function reachableFiles(ctx: RunContext, ids: string[]) {
-  const { run, bot } = ctx;
+async function reachableFiles(ctx: RunContext, ids: string[]) {
+  const { run, bot, thread } = ctx;
+  // A Business chat's own files are saved as its person's.
+  const businessMember =
+    thread.externalConversationId || thread.helperBotId
+      ? await businessMemberOfRun(ctx.deps.prisma, { id: run.id, botId: bot.id })
+      : null;
   return {
     id: { in: ids },
     ...chatResourceScope({
@@ -65,7 +70,7 @@ function reachableFiles(ctx: RunContext, ids: string[]) {
       userId: run.userId,
       botId: bot.id,
       groupId: conversationGroupId(ctx),
-      memberUserId: ctx.privateMemberUserId,
+      memberUserId: ctx.privateMemberUserId ?? businessMember,
     }),
   };
 }
@@ -76,7 +81,7 @@ export async function pageImageSourceLabels(
 ): Promise<PageImageSources> {
   if (Object.keys(sources).length === 0) return sources;
   const files = await ctx.deps.prisma.artifact.findMany({
-    where: reachableFiles(ctx, Object.values(sources)),
+    where: await reachableFiles(ctx, Object.values(sources)),
     select: { id: true, name: true },
   });
   const names = new Map(files.map((file) => [file.id, file.name]));
@@ -99,7 +104,7 @@ export async function chatOrComputerFile(
 ): Promise<{ bytes: Uint8Array; mimeType: string | null } | string> {
   const { deps, bot, context } = ctx;
   const artifact = await deps.prisma.artifact.findFirst({
-    where: reachableFiles(ctx, [source]),
+    where: await reachableFiles(ctx, [source]),
     select: { storageKey: true, size: true, mimeType: true },
   });
   if (artifact) {
