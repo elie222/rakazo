@@ -1,9 +1,42 @@
-import type { CredentialProviderConnection, RpcOutput } from "@rakazo/contracts";
+import type {
+  CredentialProviderConnection,
+  MediaModelOption,
+  MediaModelsView,
+  RpcOutput,
+} from "@rakazo/contracts";
 import { itemHttpsSites, parseCreditBudget } from "@rakazo/contracts";
 import type { ExistingBotLook } from "@rakazo/core";
 import { createMessagingLinkGuard, newBotLook, reseedBotLook } from "@rakazo/core";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTimeout } from "./hooks.js";
+
+/** A server's image model can be absent from its chat catalog. Only save the ID the owner enters. */
+export function useImageModelPicker(media: MediaModelsView | undefined, enterLabel: string) {
+  const [editing, setEditing] = useState<string>();
+  const [modelId, setModelId] = useState("");
+  const custom = media?.image.customConnections ?? [];
+  const connection = custom.find((entry) => entry.credentialId === editing);
+  const trimmed = modelId.trim();
+  const choice =
+    connection && trimmed ? { ...connection, modelId: trimmed, label: trimmed } : undefined;
+  const options: MediaModelOption[] = [
+    ...(media?.image.options ?? []),
+    ...custom.map((entry) => ({ ...entry, label: enterLabel, modelId: "" })),
+  ];
+  return {
+    options,
+    connection,
+    modelId,
+    setModelId,
+    choice,
+    edit(credentialId: string) {
+      const selected = media?.image.selected;
+      setModelId(selected?.credentialId === credentialId ? selected.modelId : "");
+      setEditing(credentialId);
+    },
+    close: () => setEditing(undefined),
+  };
+}
 
 type MessagingLink = RpcOutput<"messaging/link/start"> & {
   botId: string;
