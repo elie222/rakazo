@@ -15,6 +15,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Notice } from "../../../components/Notice";
 import { withSpaceHeaders } from "../../../lib/query/rpc";
 import type { AppTriggerDraft } from "../../../lib/routines/routine-draft";
+import { useEventListener } from "../../../lib/use-event-listener";
 
 type AppTriggerProviderInfo = {
   id: string;
@@ -45,6 +46,20 @@ export function useAppTriggerCatalog(enabled: boolean): AppTriggerCatalog {
   const [connecting, setConnecting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const refreshAccounts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/v1/triggers/accounts", {
+        credentials: "include",
+        headers: withSpaceHeaders(),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { accounts?: AppTriggerAccountInfo[] };
+      setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+    } catch {
+      // Keep current accounts if refresh fails.
+    }
+  }, []);
+
   useEffect(() => {
     if (!enabled) return;
     let active = true;
@@ -73,6 +88,13 @@ export function useAppTriggerCatalog(enabled: boolean): AppTriggerCatalog {
     };
   }, [enabled]);
 
+  useEventListener(enabled ? window : null, "message", (event: MessageEvent) => {
+    if (event.origin !== window.location.origin) return;
+    if ((event.data as { type?: string } | null)?.type === "rakazo:app-trigger-connected") {
+      void refreshAccounts();
+    }
+  });
+
   const connect = useCallback(async (providerId: string) => {
     setConnecting(providerId);
     setError(null);
@@ -91,7 +113,14 @@ export function useAppTriggerCatalog(enabled: boolean): AppTriggerCatalog {
       }
       const data = (await response.json()) as { authorizationUrl?: string };
       if (data.authorizationUrl) {
-        window.location.assign(data.authorizationUrl);
+        const popup = window.open(
+          data.authorizationUrl,
+          "rakazo-app-trigger-oauth",
+          "popup,width=560,height=700",
+        );
+        if (!popup) {
+          setError("Allow pop-ups to connect an account without losing your edits.");
+        }
       }
     } catch {
       setError("Could not start account connection.");

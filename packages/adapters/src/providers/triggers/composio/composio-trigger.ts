@@ -30,6 +30,12 @@ export interface ComposioTriggersClient {
     body?: { connectedAccountId?: string },
   ): Promise<{ triggerId: string }>;
   delete(triggerId: string): Promise<unknown>;
+  listConnectedAccounts?(userId: string): Promise<
+    Array<{
+      id: string;
+      toolkit?: { slug?: string };
+    }>
+  >;
   verifyWebhook(params: {
     payload: string;
     signature: string;
@@ -99,6 +105,16 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
       return {
         create: (userId, slug, body) => sdk.triggers.create(userId, slug, body),
         delete: (triggerId) => sdk.triggers.delete(triggerId),
+        listConnectedAccounts: async (userId) => {
+          const page = await sdk.connectedAccounts.list({
+            userIds: [userId],
+            statuses: ["ACTIVE"],
+          });
+          return page.items.map((item) => ({
+            id: item.id,
+            toolkit: item.toolkit ? { slug: item.toolkit.slug } : undefined,
+          }));
+        },
         verifyWebhook: (params) => sdk.triggers.verifyWebhook(params),
       };
     })();
@@ -121,6 +137,23 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
 
   listTriggers() {
     return [];
+  }
+
+  async listConnectedAccounts(input: { userId: string }) {
+    const client = await this.getClient();
+    if (!client.listConnectedAccounts) return [];
+    const items = await client.listConnectedAccounts(input.userId);
+    return items
+      .filter((item) => Boolean(item.id && item.toolkit?.slug))
+      .map((item) => {
+        const app = item.toolkit!.slug!.trim().toLowerCase();
+        return {
+          app,
+          externalAccountId: item.id,
+          label: `${app} (${item.id.slice(0, 8)})`,
+          credentials: { composioUserId: input.userId },
+        };
+      });
   }
 
   async subscribe(input: AppTriggerSubscribeInput): Promise<AppTriggerSubscriptionResult> {

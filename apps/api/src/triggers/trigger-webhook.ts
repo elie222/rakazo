@@ -204,7 +204,9 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
         code,
         redirectUri: deps.appTriggers.oauthCallbackUrl(provider),
       });
-      return c.redirect("/app?triggerConnected=1", 303);
+      return c.html(
+        `<!doctype html><html><body><script>if(window.opener){window.opener.postMessage({type:"rakazo:app-trigger-connected"},window.location.origin);window.close();}else{window.location.replace("/app?triggerConnected=1");}</script></body></html>`,
+      );
     } catch (cause) {
       if (cause instanceof ClientError) {
         return c.text(cause.message, clientErrorStatus(cause.kind));

@@ -141,4 +141,26 @@ describe("ComposioTriggerProvider", () => {
       },
     });
   });
+
+  it("discovers active Composio connected accounts for a user", async () => {
+    const client = fakeClient({
+      listConnectedAccounts: vi.fn(async () => [
+        { id: "ca_123456789", toolkit: { slug: "SLACK" } },
+      ]),
+    });
+    const provider = new ComposioTriggerProvider(
+      { apiKey: "k", webhookSecret: "whsec_test" },
+      client,
+    );
+
+    const accounts = await provider.listConnectedAccounts({ userId: "user-1" });
+    expect(accounts).toEqual([
+      {
+        app: "slack",
+        externalAccountId: "ca_123456789",
+        label: "slack (ca_12345)",
+        credentials: { composioUserId: "user-1" },
+      },
+    ]);
+  });
 });
