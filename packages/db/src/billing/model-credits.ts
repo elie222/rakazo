@@ -24,6 +24,19 @@ export const MICROS_PER_DOLLAR = 1_000_000;
 export const RECONCILED_ESTIMATE_COST_SOURCE = "reconciled-estimate";
 
 export async function creditAccount(prisma: PrismaClient, organizationId: string) {
+  if (
+    typeof prisma.modelCreditAccount.findUnique === "function" &&
+    typeof prisma.modelCreditAccount.create === "function"
+  ) {
+    const existing = await prisma.modelCreditAccount.findUnique({ where: { organizationId } });
+    if (existing) return existing;
+    try {
+      return await prisma.modelCreditAccount.create({ data: { organizationId } });
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      return prisma.modelCreditAccount.findUniqueOrThrow({ where: { organizationId } });
+    }
+  }
   try {
     return await prisma.modelCreditAccount.upsert({
       where: { organizationId },
@@ -32,7 +45,6 @@ export async function creditAccount(prisma: PrismaClient, organizationId: string
     });
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
-    // Empty-update upserts can race; the organization primary key is the only unique constraint.
     return prisma.modelCreditAccount.findUniqueOrThrow({ where: { organizationId } });
   }
 }
@@ -46,28 +58,64 @@ export async function unexpiredCreditAccount(
   organizationId: string,
   now = new Date(),
 ) {
-  await creditAccount(prisma, organizationId);
-  const live = { organizationId, availableMicros: { gt: 0n } };
-  // One snapshot, so an expiry committing between the reads cannot be counted twice or missed.
-  const [account, lots, lapsed] = await prisma.$transaction(
-    (tx) =>
-      Promise.all([
-        tx.modelCreditAccount.findUniqueOrThrow({
-          where: { organizationId },
-          include: { freeByokTiers: FREE_BYOK_ACCOUNT_SELECT.freeByokTiers },
-        }),
-        tx.modelCreditLot.aggregate({ where: live, _sum: { availableMicros: true } }),
-        tx.modelCreditLot.aggregate({
-          where: { ...live, expiresAt: { lte: now } },
-          _sum: { availableMicros: true },
-        }),
-      ]),
-    { isolationLevel: "RepeatableRead" },
-  );
-  const funded = account.balanceMicros > 0n ? account.balanceMicros : 0n;
-  const unsynced = (lots._sum.availableMicros ?? 0n) - funded;
-  const expiring = (lapsed._sum.availableMicros ?? 0n) - (unsynced > 0n ? unsynced : 0n);
-  return { ...account, balanceMicros: account.balanceMicros - (expiring > 0n ? expiring : 0n) };
+  const readSnapshot = () =>
+    prisma.$transaction(
+      async (tx) => {
+        const accountPromise =
+          typeof tx.modelCreditAccount.findUnique === "function"
+            ? tx.modelCreditAccount.findUnique({
+                where: { organizationId },
+                include: { freeByokTiers: FREE_BYOK_ACCOUNT_SELECT.freeByokTiers },
+              })
+            : tx.modelCreditAccount.findUniqueOrThrow({
+                where: { organizationId },
+                include: { freeByokTiers: FREE_BYOK_ACCOUNT_SELECT.freeByokTiers },
+              });
+        if (typeof tx.$queryRaw === "function") {
+          const [account, [lotSums]] = await Promise.all([
+            accountPromise,
+            tx.$queryRaw<Array<{ total: bigint; lapsed: bigint }>>`
+              SELECT
+                COALESCE(SUM("availableMicros"), 0)::bigint AS "total",
+                COALESCE(SUM("availableMicros") FILTER (WHERE "expiresAt" <= ${now}), 0)::bigint AS "lapsed"
+              FROM model_credit_lots
+              WHERE "organizationId"=${organizationId} AND "availableMicros" > 0`,
+          ]);
+          return { account, total: lotSums?.total ?? 0n, lapsed: lotSums?.lapsed ?? 0n };
+        }
+        const live = { organizationId, availableMicros: { gt: 0n } };
+        const [account, lots, lapsed] = await Promise.all([
+          accountPromise,
+          tx.modelCreditLot.aggregate({ where: live, _sum: { availableMicros: true } }),
+          tx.modelCreditLot.aggregate({
+            where: { ...live, expiresAt: { lte: now } },
+            _sum: { availableMicros: true },
+          }),
+        ]);
+        return {
+          account,
+          total: lots._sum.availableMicros ?? 0n,
+          lapsed: lapsed._sum.availableMicros ?? 0n,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+
+  let snapshot = await readSnapshot();
+  if (!snapshot.account) {
+    await creditAccount(prisma, organizationId);
+    snapshot = await readSnapshot();
+    if (!snapshot.account) {
+      throw new Error(`Model credit account not found for organization ${organizationId}`);
+    }
+  }
+  const funded = snapshot.account.balanceMicros > 0n ? snapshot.account.balanceMicros : 0n;
+  const unsynced = snapshot.total - funded;
+  const expiring = snapshot.lapsed - (unsynced > 0n ? unsynced : 0n);
+  return {
+    ...snapshot.account,
+    balanceMicros: snapshot.account.balanceMicros - (expiring > 0n ? expiring : 0n),
+  };
 }
 
 /**
@@ -245,11 +293,29 @@ export async function reserveModelCredits(
   const callId = attribution?.callId ?? randomUUID();
   const source = `call:${callId}`;
   return prisma.$transaction(async (tx) => {
-    // Piggyback the nullable cap lookup on the account lock we already take. No extra
-    // journal scan or user lock for the normal uncapped path.
-    const [account] = await tx.$queryRaw<{ modelCreditCapMicros: bigint | null }[]>`
-      SELECT (SELECT "modelCreditCapMicros" FROM "user" WHERE id=${attribution?.userId ?? null}) AS "modelCreditCapMicros"
-      FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    // Piggyback the nullable cap lookup and lot-cleanliness check on the account lock we already
+    // take, avoiding 6 serial repair/expiry round trips when lots already match the balance.
+    const [account] = await tx.$queryRaw<
+      Array<{ modelCreditCapMicros: bigint | null; lotsClean: boolean }>
+    >`
+      SELECT
+        (SELECT "modelCreditCapMicros" FROM "user" WHERE id=${attribution?.userId ?? null}) AS "modelCreditCapMicros",
+        (
+          a."balanceMicros" >= 0
+          AND COALESCE((SELECT SUM("availableMicros") FROM model_credit_lots WHERE "organizationId"=${organizationId} AND "availableMicros" > 0), 0) = a."balanceMicros"
+          AND NOT EXISTS (SELECT 1 FROM model_credit_lots WHERE "organizationId"=${organizationId} AND "availableMicros" > 0 AND "expiresAt" <= ${now})
+          AND NOT EXISTS (
+            SELECT 1 FROM model_credit_entries e LEFT JOIN model_credit_lots l ON l.id = e.id
+            WHERE e."organizationId"=${organizationId} AND e.source LIKE 'purchase:%'
+              AND ((l.id IS NULL AND e."amountMicros" > 0) OR l."amountMicros" <> e."amountMicros")
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM model_credit_entries
+            WHERE "organizationId"=${organizationId} AND source LIKE 'call:%'
+              AND ((allocations IS NULL AND "amountMicros" < 0) OR "fundedMicros" > GREATEST(-"amountMicros", 0))
+          )
+        ) AS "lotsClean"
+      FROM model_credit_accounts a WHERE a."organizationId"=${organizationId} FOR UPDATE`;
     const existing = await tx.modelCreditEntry.findUnique({ where: { callId } });
     if (existing) {
       if (existing.organizationId !== organizationId)
@@ -270,8 +336,11 @@ export async function reserveModelCredits(
       await enforceMemberBudget(tx, organizationId, attribution.userId, amountMicros, now);
     if (attribution?.userId && account?.modelCreditCapMicros != null)
       await enforceModelCreditCap(tx, attribution.userId, amountMicros);
-    const withheldMicros = await prepareCreditLots(tx, organizationId, now);
-    await expireCreditLots(tx, organizationId, now);
+    let withheldMicros = 0n;
+    if (!account?.lotsClean) {
+      withheldMicros = await prepareCreditLots(tx, organizationId, now);
+      await expireCreditLots(tx, organizationId, now);
+    }
     const reserved = await tx.modelCreditAccount.updateMany({
       where: { organizationId, balanceMicros: { gte: amountMicros + withheldMicros } },
       data: { balanceMicros: { decrement: amountMicros } },
