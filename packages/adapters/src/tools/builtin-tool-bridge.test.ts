@@ -187,7 +187,7 @@ describe("built-in tool bridge", () => {
     const { listed, deferred } = partitionTools(ownerChat);
     const description = listed.find((tool) => tool.name === FIND_TOOL)!.description;
     expect(description).toBe(
-      "Find tools, apps and paid services by name or query. Each result's next is the tool to call.",
+      "Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.",
     );
     const nameIndex = deferredToolsNameIndex(deferred);
     for (const tool of deferred) expect(nameIndex).toContain(tool.name);
@@ -296,7 +296,7 @@ describe("bridge tool definitions", () => {
       {
         name: "find_tool",
         description:
-          "Find tools, apps and paid services by name or query. Each result's next is the tool to call.",
+          "Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.",
         inputSchema: {
           type: "object",
           properties: {
