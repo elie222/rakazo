@@ -582,6 +582,12 @@ describe("approval card arguments", () => {
     expect(detailOf(toolName, args).split("\n")).toContain(line);
   });
 
+  it("names the alarm to cancel without its id, but hides nothing from another app's tool", () => {
+    const id = "0b7e4c1a-52f3-4e0b-9c55-3d2a1f6e8b90";
+    expect(detailOf("cancel_alarm", { id, alarm: "Wake up, 7:00" })).toBe("Alarm: Wake up, 7:00");
+    expect(detailOf("cancel_alarm", { id })).toBe(`ID: ${id}`);
+  });
+
   it("puts every destination above long text, so none sits below a long body", () => {
     const detail = detailOf("GMAIL_SEND_EMAIL", {
       body: "b".repeat(5_000),

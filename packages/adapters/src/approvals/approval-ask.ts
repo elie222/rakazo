@@ -438,7 +438,9 @@ function formatApprovalDetail(
         ? ["name", "description"]
         : SITE_SENDING_TOOLS.has(toolName)
           ? ["url", "method", "headers", "body"]
-          : undefined,
+          : toolName === "cancel_alarm" && args.alarm
+            ? Object.keys(values).filter((key) => key !== "id")
+            : undefined,
     );
   const value = batch ? args[batch.items] : undefined;
   const items = Array.isArray(value) ? value : batch?.acceptsSingle ? [value] : undefined;

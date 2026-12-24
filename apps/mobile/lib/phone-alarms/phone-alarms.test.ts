@@ -16,7 +16,10 @@ const wake: PhoneAlarmOperation = {
   action: "set_alarm",
   input: { hour: 7, minute: 0, label: "Wake up" },
 };
-const cancel: PhoneAlarmOperation = { action: "cancel_alarm", input: { id } };
+const cancel: PhoneAlarmOperation = {
+  action: "cancel_alarm",
+  input: { id, alarm: "Wake up, 7:00" },
+};
 
 async function serve(operation: PhoneAlarmOperation, android: boolean) {
   const prepared = await preparePhoneAlarm(operation, android);

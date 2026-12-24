@@ -10,7 +10,8 @@ export const PhoneAlarmActions = {
   set_alarm: z.strictObject({ hour, minute, label }),
   start_timer: z.strictObject({ seconds, label }),
   list_alarms: z.strictObject({}),
-  cancel_alarm: z.strictObject({ id: z.uuid() }),
+  /** `alarm` is what the approval card shows in place of the id. */
+  cancel_alarm: z.strictObject({ id: z.uuid(), alarm: label }),
 };
 
 export const PhoneAlarmOperation = z.discriminatedUnion("action", [
