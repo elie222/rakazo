@@ -121,6 +121,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
 });
 
 import { rpc } from "../../lib/query/rpc";
+import { organizationsChanged } from "../../lib/spaces/organizations";
 import { ModelSettingsOverlay } from "./ModelSettingsOverlay";
 
 const STORED_PLACEHOLDER = "Paste a replacement key";
@@ -695,6 +696,65 @@ it.each([false, true])(
     }
   },
 );
+
+it("closes an open form and cancels its sign-in when personal models are turned off", async () => {
+  const oauth = { ...deepseekEntry, auth: "oauth" as const, signIn: "auth-url" as const };
+  models.list.mockResolvedValue([oauth]);
+  models.beginOAuth.mockResolvedValue({
+    loginId: "login-1",
+    mode: "auth-url",
+    verificationUri: "https://example.test/sign-in",
+    expiresInSeconds: 900,
+  });
+  models.completeOAuth.mockReturnValue(new Promise(() => {}));
+  const client = testQueryClient();
+  const view = await renderSettings(true, client);
+  const form = () => view.container.querySelector('[data-testid="model-connection"]');
+  try {
+    await pick("Change Main model", "DeepSeek");
+    await click(form()!.querySelector("button:not([aria-label])"));
+    expect(models.beginOAuth).toHaveBeenCalledOnce();
+    vi.mocked(rpc.me).mockResolvedValue({
+      ...account("deepseek", "deepseek-chat"),
+      personalModelsEnabled: false,
+    });
+    await act(async () => organizationsChanged(client));
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(view.container.textContent).toContain("doesn't allow personal model connections"),
+      ),
+    );
+    expect(form()).toBeNull();
+    expect(models.cancelOAuth).toHaveBeenCalledWith({ loginId: "login-1", reason: "left" });
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("lists a saved connection's models again when personal models are turned back on", async () => {
+  const own = { ...openrouterEntry, id: "fixture/own-model", label: "Own model" };
+  vi.mocked(rpc.me).mockResolvedValue({
+    ...account("deepseek", "deepseek-chat"),
+    personalModelsEnabled: false,
+  });
+  const client = testQueryClient();
+  const view = await renderSettings(true, client);
+  try {
+    vi.mocked(rpc.me).mockResolvedValue(account("deepseek", "deepseek-chat"));
+    models.credentials.mockResolvedValue([
+      { ...deepseekCredential, id: "cred-own", provider: "openrouter", modelId: own.id },
+    ]);
+    models.list.mockResolvedValue([deepseekEntry, own]);
+    await act(async () => organizationsChanged(client));
+    await act(async () =>
+      vi.waitFor(() => expect(view.container.textContent).toContain("Add provider")),
+    );
+    await openPicker("Change Main model");
+    expect(pickerOptions()).toContain("Own model");
+  } finally {
+    await view.unmount();
+  }
+});
 
 it("shows the approval model only in Auto", async () => {
   const asking = await renderSettings();

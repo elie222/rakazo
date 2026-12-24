@@ -274,6 +274,10 @@ export function ModelSettingsOverlay({
     setConnectionAt(null);
     model.leaveForm();
   }
+  // An owner can turn personal models off while a form or sign-in is open.
+  useEffect(() => {
+    if (!personalModels) closeConnection();
+  }, [personalModels]);
 
   function openProvider(credentialId: string) {
     const target = credentials.find((entry) => entry.id === credentialId);
