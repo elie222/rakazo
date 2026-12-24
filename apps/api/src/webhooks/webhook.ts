@@ -26,6 +26,7 @@ export {
   formatUntrustedDeliveryPayload,
   formatWebhookPrompt,
 } from "../messaging/inbound-delivery.prompt.js";
+export { createAppTriggerService } from "../triggers/trigger-webhook.js";
 export {
   formatGithubEventPrompt,
   hasValidGithubSignature,

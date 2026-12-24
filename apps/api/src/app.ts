@@ -167,8 +167,7 @@ import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { desktopSsoRoutes } from "./telemetry/desktop-sso.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
-import { createAppTriggerService } from "./triggers/trigger-webhook.js";
-import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
+import { createAppTriggerService, mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
@@ -540,6 +539,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       billingEnabled: modelCreditsEnabled,
       phoneCalls: phoneCalls.service,
       analytics,
+      appTriggers,
       experiments,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),

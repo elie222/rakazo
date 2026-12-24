@@ -150,6 +150,16 @@ function whereFieldsFor(kind: Exclude<RoutineSubscriptionKind, "event" | "app">)
   });
 }
 
+export const AppTriggerRoutineSubscriptionSchema = z.object({
+  kind: z.literal("app"),
+  provider: AppTriggerSlugSchema,
+  app: AppTriggerSlugSchema,
+  event: AppTriggerEventSchema,
+  accountId: AppTriggerAccountIdSchema,
+  contains: SubscriptionContains,
+  where: SubscriptionWhere,
+});
+
 const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("webhook"),
@@ -179,15 +189,7 @@ const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
     contains: SubscriptionContains,
     where: SubscriptionWhere,
   }),
-  z.object({
-    kind: z.literal("app"),
-    provider: AppTriggerSlugSchema,
-    app: AppTriggerSlugSchema,
-    event: AppTriggerEventSchema,
-    accountId: AppTriggerAccountIdSchema,
-    contains: SubscriptionContains,
-    where: SubscriptionWhere,
-  }),
+  AppTriggerRoutineSubscriptionSchema,
 ]);
 export type RoutineSubscription = z.infer<typeof RoutineSubscriptionSchema>;
 export type AppTriggerRoutineSubscription = Extract<RoutineSubscription, { kind: "app" }>;
