@@ -76,8 +76,9 @@ export function userComputerOwner(input: {
 /**
  * The user's own computer asks a person first in Ask and Auto, whatever the rules allow, until they
  * choose "Allow in this space"; Never ask runs it, since pairing was consent, and a block refuses
- * it. In Auto mode, routine runs send computer actions through the AI approval model ("judge")
- * against the owner's prompt instead of relying on an earlier space-level chat approval.
+ * it. Routine runs are unattended and never reuse an earlier space-level chat approval: in Auto
+ * mode with a reviewer configured they go through the AI approval model ("judge") against the
+ * owner's prompt, and in Ask mode or when no reviewer is configured they ask the owner.
  */
 export async function userComputerGate(
   ctx: RunContext,
@@ -90,7 +91,9 @@ export async function userComputerGate(
   if (blocked) return "deny";
   // Pairing the desktop was the owner's consent; Never ask does not ask again.
   if (mode === "never") return "allow";
-  if (mode === "auto" && checkerConfigured && ctx.run.trigger === "routine") return "judge";
+  if (ctx.run.trigger === "routine") {
+    return mode === "auto" && checkerConfigured ? "judge" : "ask";
+  }
   const { deps, run } = ctx;
   const pairedSince = await deps.userDevices?.pairedSince(run.userId);
   if (!pairedSince) return "ask";
