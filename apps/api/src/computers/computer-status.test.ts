@@ -25,6 +25,27 @@ describe("toComputerStatus", () => {
       }),
     ).toMatchObject({ state: "running", canUpdate: true, repairBlocked: true });
   });
+  // Web and mobile wait on "booting" instead of starting again, so it must not outlive the start.
+  it("shows a start whose process died as failed, but not one a slow provider still works on", () => {
+    const starting = (minutes: number, changes = {}) =>
+      toComputerStatus("bot", {
+        kind: "docker",
+        state: "booting",
+        scope: "team",
+        controlHolder: "none",
+        homeRevision: "saved",
+        updatedAt: new Date(Date.now() - minutes * 60_000),
+        ...changes,
+      });
+    expect(starting(20)).toMatchObject({ state: "booting", screenAvailable: true });
+    // Restoring the last save is refused until a start reclaims the computer.
+    expect(starting(31)).toMatchObject({
+      state: "error",
+      screenAvailable: false,
+      repairBlocked: true,
+    });
+    expect(starting(31, { maintenanceId: "update" }).state).toBe("booting");
+  });
   it("reads a computer whose provider this build does not have without throwing", () => {
     const status = toComputerStatus("bot", {
       kind: "a-provider-since-removed",

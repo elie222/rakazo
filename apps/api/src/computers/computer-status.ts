@@ -58,6 +58,12 @@ interface ComputerWork {
   takeoverUserId?: string | null;
 }
 
+/**
+ * Twice what the slowest provider allows for creating a machine. A restore renews the claim, so an
+ * older one is a start whose process died: the row stays "booting" until another start takes over.
+ */
+const DEAD_START_MS = 30 * 60_000;
+
 /** Only an explicit null confirms a first boot with no machine to stop. */
 export function providerAllowsForceRestart(computer: {
   kind: string;
@@ -88,6 +94,7 @@ export function toComputerStatus(
     screenGeneration?: number;
     providerRef?: string | null;
     maintenanceId?: string | null;
+    updatedAt?: Date;
     diskUsedBytes?: bigint | null;
     diskFreeBytes?: bigint | null;
     diskDismissedPercent?: number | null;
@@ -111,13 +118,17 @@ export function toComputerStatus(
     holdsUserControl(computer, viewerId)
       ? computer.controlLeaseId
       : undefined;
+  const startDied =
+    computer?.state === "booting" &&
+    computer.updatedAt !== undefined &&
+    Date.now() - computer.updatedAt.getTime() >= DEAD_START_MS;
   const kind = computer?.kind ?? "fake";
   const capabilities = sandboxKindCapabilities(kind);
   const state = capabilities.unavailable
     ? "stopped"
     : computer?.maintenanceId
       ? "booting"
-      : computer?.state === "quarantined"
+      : computer?.state === "quarantined" || startDied
         ? "error"
         : computer?.state === "suspending"
           ? "running"
@@ -170,7 +181,7 @@ export function toComputerStatus(
     homeRevision: computer?.homeRevision ?? null,
     busyBotName: work.busyBotName,
     canUpdate: capabilities.inPlaceUpdate,
-    ...(capabilities.inPlaceUpdate && computer?.state === "suspending"
+    ...(capabilities.inPlaceUpdate && (computer?.state === "suspending" || startDied)
       ? { repairBlocked: true }
       : {}),
     ...(forceRestartUnavailable ? { forceRestartUnavailable: true } : {}),
