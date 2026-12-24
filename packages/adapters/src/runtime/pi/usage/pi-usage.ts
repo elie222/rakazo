@@ -33,8 +33,10 @@ import type { Upstream } from "./pi-cache-observation.js";
 import { cacheGateway, reportedUpstream } from "./pi-cache-observation.js";
 import {
   markBeforePrompt,
+  markStaticSystemPrefix,
   requestedPiCacheWriteRetention,
   resolvePiCacheRetention,
+  usesAnthropicMarkers,
 } from "./pi-cache-retention.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "./pi-telemetry.js";
 
@@ -424,6 +426,7 @@ export function observedPiStream(
     /** Provider failures only; excludes context, reservations and usage settlement. */
     onProviderError?: (message: AssistantMessage) => void;
     onRejectedRequest?: (rejection: RejectedProviderRequest | undefined, model: Model<Api>) => void;
+    staticInstructionsLength?: number;
   },
 ) {
   const stream = createAssistantMessageEventStream();
@@ -562,10 +565,14 @@ export function observedPiStream(
             withChatCompletionsCompatibility(model, {
               ...options,
               ...(cacheRetention ? { cacheRetention } : {}),
-              ...(model.api === "anthropic-messages" && cacheRetention !== "none"
+              ...(usesAnthropicMarkers(model) && cacheRetention !== "none"
                 ? {
-                    onPayload: async (payload: unknown, target: Model<Api>) =>
-                      markBeforePrompt((await options?.onPayload?.(payload, target)) ?? payload),
+                    onPayload: async (payload: unknown, target: Model<Api>) => {
+                      const base = (await options?.onPayload?.(payload, target)) ?? payload;
+                      const marked =
+                        model.api === "anthropic-messages" ? markBeforePrompt(base) : base;
+                      return markStaticSystemPrefix(marked, hooks?.staticInstructionsLength);
+                    },
                   }
                 : {}),
               ...(observer ? { maxRetries: 0 } : {}),
