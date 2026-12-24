@@ -430,7 +430,10 @@ export async function sendThreadMessage(
         });
         const routineIds = [
           ...new Set(
-            activeRunRows.map((row) => row.routineId).filter((id): id is string => id !== null),
+            activeRunRows
+              .filter((row) => !("routine" in row && row.routine !== undefined))
+              .map((row) => row.routineId)
+              .filter((id): id is string => typeof id === "string" && id.length > 0),
           ),
         ];
         const routineInChat =
@@ -446,7 +449,12 @@ export async function sendThreadMessage(
             : undefined;
         const activeRuns = activeRunRows.map(({ routineId, ...row }) => ({
           ...row,
-          routine: routineId ? (routineInChat?.get(routineId) ?? null) : null,
+          routine:
+            "routine" in row && row.routine !== undefined
+              ? (row as { routine: { inChat: boolean } | null }).routine
+              : routineId
+                ? (routineInChat?.get(routineId) ?? null)
+                : null,
         }));
         if (wakeBot && input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
