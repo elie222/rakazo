@@ -339,20 +339,13 @@ export async function reserveModelCredits(
   const callId = attribution?.callId ?? randomUUID();
   const source = `call:${callId}`;
   return prisma.$transaction(async (tx) => {
-    // Piggyback the nullable cap, member budget, idempotency check, and lot-cleanliness check on
-    // the account lock we already take, avoiding serial round trips on the common fresh uncapped path.
+    // Piggyback the nullable cap lookup and lot-cleanliness check on the account lock we already
+    // take, avoiding 6 serial repair/expiry round trips when lots already match the balance.
     const [account] = await tx.$queryRaw<
-      Array<{
-        modelCreditCapMicros: bigint | null;
-        monthlyCreditBudgetCents: number | null;
-        hasExistingCall: boolean;
-        lotsClean: boolean;
-      }>
+      Array<{ modelCreditCapMicros: bigint | null; lotsClean: boolean }>
     >`
       SELECT
         (SELECT "modelCreditCapMicros" FROM "user" WHERE id=${attribution?.userId ?? null}) AS "modelCreditCapMicros",
-        (SELECT "monthlyCreditBudgetCents" FROM member WHERE "organizationId"=${organizationId} AND "userId"=${attribution?.userId ?? null}) AS "monthlyCreditBudgetCents",
-        EXISTS (SELECT 1 FROM model_credit_entries WHERE "callId"=${callId}) AS "hasExistingCall",
         (
           a."balanceMicros" >= 0
           AND COALESCE((SELECT SUM("availableMicros") FROM model_credit_lots WHERE "organizationId"=${organizationId} AND "availableMicros" > 0), 0) = a."balanceMicros"
@@ -369,10 +362,7 @@ export async function reserveModelCredits(
           )
         ) AS "lotsClean"
       FROM model_credit_accounts a WHERE a."organizationId"=${organizationId} FOR UPDATE`;
-    const existing =
-      account?.hasExistingCall === false
-        ? null
-        : await tx.modelCreditEntry.findUnique({ where: { callId } });
+    const existing = await tx.modelCreditEntry.findUnique({ where: { callId } });
     if (existing) {
       if (existing.organizationId !== organizationId)
         throw new Error("Model call belongs to another account");
@@ -388,7 +378,7 @@ export async function reserveModelCredits(
         throw new Error("Model call funding snapshot changed");
       return existing.id;
     }
-    if (attribution?.userId && (!account || account.monthlyCreditBudgetCents != null))
+    if (attribution?.userId)
       await enforceMemberBudget(tx, organizationId, attribution.userId, amountMicros, now);
     if (attribution?.userId && account?.modelCreditCapMicros != null)
       await enforceModelCreditCap(tx, attribution.userId, amountMicros);
