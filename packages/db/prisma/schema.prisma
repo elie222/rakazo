@@ -1355,6 +1355,7 @@ model UserVoiceCredential {
   user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   provider    String
   secretId    String
+  transcriptionEnabled Boolean      @default(true)
   createdAt   DateTime               @default(now())
   updatedAt   DateTime               @updatedAt
   preferences SpaceVoicePreference[]
@@ -3601,6 +3602,8 @@ model VaultCredential {
   auth       Json
   ciphertext String
   policy     String   @default("allow")
+  /// Fixed collection grant across all Spaces, including future ones (`["*"]` for any-bot shared collections). Empty for unshared providers and local items.
+  providerBotIds String[] @default([])
   /// Spaces where only the owner's bots in `bots` may use it; none chosen means none may.
   limits     VaultCredentialLimit[]
   bots       VaultCredentialBot[]

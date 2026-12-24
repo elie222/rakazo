@@ -120,20 +120,32 @@ export interface ModelProviderDefinition {
   /** A connection can ask that requests only reach endpoints that keep no prompts or replies. */
   dataRetentionControl?: true;
   /** A connection can also generate media, which bots then use instead of the hosted provider. */
-  media?: {
-    images?: MediaModelList;
-    video?: MediaModelList;
-    /** True when this main chat model itself generates images (e.g. via a built-in tool). */
-    supportsMainModel?: (modelId: string) => boolean;
-    /** A model left out is the list's default. */
-    create(connection: {
-      apiKey: string;
-      accountId?: string;
-      zeroDataRetention?: boolean;
-      imageModel?: string;
-      videoModel?: string;
-    }): MediaGenerationProvider;
-  };
+  media?:
+    | {
+        images: "manual";
+        video?: never;
+        supportsMainModel?: never;
+        create(connection: {
+          apiKey: string;
+          imageModel: string;
+          baseUrl: string;
+          gatewayFetch: typeof fetch;
+        }): MediaGenerationProvider;
+      }
+    | {
+        images?: MediaModelList;
+        video?: MediaModelList;
+        /** True when this main chat model itself generates images (e.g. via a built-in tool). */
+        supportsMainModel?: (modelId: string) => boolean;
+        /** A model left out is the list's default. */
+        create(connection: {
+          apiKey: string;
+          accountId?: string;
+          zeroDataRetention?: boolean;
+          imageModel?: string;
+          videoModel?: string;
+        }): MediaGenerationProvider;
+      };
 }
 
 const bearer = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` });
@@ -164,7 +176,13 @@ const subscriptionNames = {
 
 export const modelProviders = {
   local: { requiresHostConfiguration: true },
-  "openai-compatible": { preserveModelOrder: true },
+  "openai-compatible": {
+    preserveModelOrder: true,
+    media: {
+      images: "manual",
+      create: (connection) => new OpenAIMediaGenerationProvider(connection),
+    },
+  },
   "openai-codex": {
     displayName: "OpenAI Codex",
     subscriptionName: subscriptionNames.codex.message,

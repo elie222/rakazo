@@ -81,6 +81,8 @@ function matches<T extends object>(
     if (value && typeof value === "object" && "notIn" in value)
       return !(value.notIn as unknown[]).includes(field);
     if (value && typeof value === "object" && "not" in value) return field !== value.not;
+    if (value && typeof value === "object" && "isEmpty" in value)
+      return (((field as string[] | undefined)?.length ?? 0) === 0) === value.isEmpty;
     if (value && typeof value === "object" && "has" in value)
       return ((field as string[] | undefined) ?? []).includes(String(value.has));
     if (value && typeof value === "object" && "startsWith" in value)
