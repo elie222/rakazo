@@ -1,11 +1,13 @@
 import type { TaughtSkill } from "@rakazo/contracts";
 import { DEFAULT_COMPUTER_SCREEN, mapTeachPointer, teachCaptureKey } from "@rakazo/core";
 import { useEffect, useRef } from "react";
+import { useChatKey } from "../../lib/platform/use-chat-key";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { enqueueTeachComputerInput } from "./teach-computer-input-chain";
 
-// An Escape inside one of these belongs to that popup, not to the demo.
-const POPUP_SELECTOR = "[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']";
+// A key pressed inside one of these belongs to the page, not to the demo.
+const PAGE_SELECTOR =
+  "button, input, textarea, select, a, [contenteditable], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']";
 
 export function TeachCaptureOverlay({
   botId,
@@ -22,6 +24,7 @@ export function TeachCaptureOverlay({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const rpc = useSpaceRpc();
+  const isChatKey = useChatKey();
   const width = screenWidth ?? DEFAULT_COMPUTER_SCREEN.width;
   const height = screenHeight ?? DEFAULT_COMPUTER_SCREEN.height;
 
@@ -80,6 +83,8 @@ export function TeachCaptureOverlay({
 
     function onPointerDown(event: PointerEvent) {
       event.preventDefault();
+      // That also keeps the focus where it was, so a button pressed before would get the next keys.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       const button = event.button === 0 ? "left" : event.button === 2 ? "right" : null;
       if (!button || pressed) return;
       pressed = { id: event.pointerId, button };
@@ -157,17 +162,8 @@ export function TeachCaptureOverlay({
       // Keys aimed at page controls (the Stop teaching button, dialogs) must keep working;
       // only keystrokes with no other target belong to the demo. The chat beside it keeps its own.
       if (
-        event.target instanceof HTMLElement &&
-        event.target.closest(
-          'button, input, textarea, select, a, [contenteditable], [data-space-switch="main"]',
-        )
-      ) {
-        return;
-      }
-      if (
-        event.key === "Escape" &&
-        event.target instanceof HTMLElement &&
-        event.target.closest(POPUP_SELECTOR)
+        isChatKey(event) ||
+        (event.target instanceof HTMLElement && event.target.closest(PAGE_SELECTOR))
       ) {
         return;
       }
@@ -199,7 +195,7 @@ export function TeachCaptureOverlay({
       target.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [botId, enabled, height, rpc, skill, width]);
+  }, [botId, enabled, height, isChatKey, rpc, skill, width]);
 
   if (!enabled || !skill || skill.status !== "recording") return null;
 

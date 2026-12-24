@@ -19,6 +19,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import type { SpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import type { ComputerState } from "../computers/use-computer";
 import { useMessageJump } from "./use-message-jump";
 import type { ThreadState } from "./use-thread-state";
 
@@ -64,11 +65,15 @@ function Harness({
   navigateRef,
   jumpRef,
   commitSnapshot = () => undefined,
+  commitComputer = () => undefined,
+  computerOpen = false,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   locations: string[];
   jumpRef?: { current: ((id: string) => void) | null };
   commitSnapshot?: ThreadState["commitSnapshot"];
+  commitComputer?: ComputerState["commitComputer"];
+  computerOpen?: boolean;
   navigateRef: { current: NavigateFunction | null };
 }) {
   const { kind, id } = useParams();
@@ -96,7 +101,7 @@ function Harness({
     rpc,
     queries,
     thread,
-    commitComputer: () => undefined,
+    computerState: { commitComputer, computerOpenRef: { current: computerOpen } },
     transcript,
     active: inGroup ? undefined : ({ id } as Bot),
     inGroup,
@@ -225,6 +230,43 @@ it("keeps a reply click ahead of a pending link when routines refresh", async ()
   expect(commitSnapshot).toHaveBeenCalledTimes(1);
   expect(commitSnapshot.mock.calls[0]?.[0].messages[0]?.id).toBe("message-b");
   expect(locations.at(-1)).toBe("/app/bot/bot-a");
+});
+
+it("keeps a group member's open computer when a reply jump loads older messages", async () => {
+  const { rpc, release } = heldRpc(true);
+  const commitSnapshot = vi.fn();
+  const commitComputer = vi.fn();
+  const jumpRef: { current: ((id: string) => void) | null } = { current: null };
+  root = createRoot(document.createElement("div"));
+  act(() =>
+    root?.render(
+      <MemoryRouter initialEntries={["/app/group/group-a"]}>
+        <Routes>
+          <Route
+            path="/app/:kind/:id"
+            element={
+              <Harness
+                rpc={rpc}
+                locations={[]}
+                navigateRef={{ current: null }}
+                jumpRef={jumpRef}
+                commitSnapshot={commitSnapshot}
+                commitComputer={commitComputer}
+                computerOpen
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  act(() => jumpRef.current?.("message-old"));
+  await act(async () => {
+    release();
+    await flush();
+  });
+  expect(commitSnapshot).toHaveBeenCalledOnce();
+  expect(commitComputer).not.toHaveBeenCalled();
 });
 
 function Elsewhere({ locations }: { locations: string[] }) {

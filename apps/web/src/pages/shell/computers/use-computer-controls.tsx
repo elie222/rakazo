@@ -18,6 +18,7 @@ import { ComputerRestartButton } from "../../../components/computers/ComputerRes
 import { computersAreUnavailable } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { bootComputerOnce, embeddableScreenUrl } from "../../../lib/computers/computer-screen";
+import { useChatKey } from "../../../lib/platform/use-chat-key";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
   computerBusyWithRun,
@@ -318,6 +319,7 @@ export function useComputerControls({
     }).catch(() => undefined);
   }, [computerBlockedByRun]);
 
+  const isChatKey = useChatKey();
   useEventListener(computerOpen ? document : null, "keydown", (event) => {
     if (
       event.key !== "Escape" ||
@@ -326,7 +328,7 @@ export function useComputerControls({
       isComposingKey(event) ||
       hasOpenDismissOverlay(document) ||
       // Beside the computer, Escape in the chat cancels a reply or a quote there.
-      (event.target instanceof Element && event.target.closest('[data-space-switch="main"]'))
+      isChatKey(event)
     ) {
       return;
     }

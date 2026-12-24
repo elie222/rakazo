@@ -1,4 +1,4 @@
-import type { Bot, ComputerStatus, Routine } from "@rakazo/contracts";
+import type { Bot, Routine } from "@rakazo/contracts";
 import {
   foldPeerReplies,
   jumpTargetId,
@@ -13,6 +13,7 @@ import type { SetURLSearchParams } from "react-router-dom";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { queryClient } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import type { ComputerState } from "../computers/use-computer";
 import type { Panel } from "../right-panel-state";
 import type { ThreadState } from "./use-thread-state";
 
@@ -26,7 +27,7 @@ export function useMessageJump({
   rpc,
   queries,
   thread,
-  commitComputer,
+  computerState: { commitComputer, computerOpenRef },
   transcript,
   active,
   inGroup,
@@ -43,7 +44,7 @@ export function useMessageJump({
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
   thread: ThreadState;
-  commitComputer: (next: ComputerStatus | null) => void;
+  computerState: Pick<ComputerState, "commitComputer" | "computerOpenRef">;
   transcript: ReturnType<typeof foldPeerReplies>;
   active: Bot | undefined;
   inGroup: boolean;
@@ -156,7 +157,7 @@ export function useMessageJump({
         })
         .catch(() => undefined);
     } else {
-      commitComputer(null);
+      if (!computerOpenRef.current) commitComputer(null);
       setRoutines([]);
       setRoutinesBotId(null);
     }

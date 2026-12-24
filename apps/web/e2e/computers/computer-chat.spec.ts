@@ -52,6 +52,10 @@ test("the chat stays usable beside the fullscreen computer", async ({ page }, te
   await expect(composer).toHaveValue("a draft from before, continued");
   await page.keyboard.press("Escape");
   await expect(chrome).toBeVisible();
+  // Plain chat space takes no focus of its own.
+  await page.getByTestId("transcript").click({ position: { x: 4, y: 40 } });
+  await page.keyboard.press("Escape");
+  await expect(chrome).toBeVisible();
   await captureScreenshot(page, testInfo, "computer-chat-beside");
 
   await chrome.getByRole("button", { name: "Hide chat", exact: true }).click();
@@ -72,4 +76,49 @@ test("the chat stays usable beside the fullscreen computer", async ({ page }, te
   await page.getByRole("button", { name: "Allow once", exact: true }).click();
   await expect(page.getByText("Allowed once", { exact: true })).toBeVisible();
   await expect(chrome).toBeVisible();
+});
+
+test("teaching beside the chat records only what is aimed at the computer", async ({ page }) => {
+  await signup(page, `computer-teach-${Date.now()}@rakazo.test`, "password12", "Computer Teach");
+  await completeOnboarding(page);
+  await openBotPanel(page);
+  await page.getByTestId("computer-preview-open").click();
+  const chrome = page.getByTestId("computer-chrome");
+  await chrome.getByRole("button", { name: "Take control", exact: true }).click();
+  await chrome.getByRole("button", { name: "Show chat", exact: true }).click();
+  await chrome.getByTestId("teach-start-button").click();
+  await page.getByTestId("teach-goal-input").fill("Export weekly CRM list");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  const capture = page.getByTestId("teach-capture-overlay");
+  await expect(capture).toBeVisible();
+
+  const keys: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/rpc/computer/input")) return;
+    const { json } = request.postDataJSON() as { json: { kind: string; payload: { key: string } } };
+    if (json.kind === "key") keys.push(json.payload.key);
+  });
+  const composer = (await page.locator('textarea[name="chat-message"]').boundingBox())!;
+  await page.mouse.click(composer.x + composer.width / 2, composer.y + composer.height / 2);
+  await page.keyboard.type("abc");
+  await page.getByTestId("transcript").click({ position: { x: 4, y: 40 } });
+  await page.keyboard.type("def");
+  await chrome.getByRole("button", { name: "Hide chat", exact: true }).click();
+  await chrome.getByRole("button", { name: "Show chat", exact: true }).click();
+  await capture.click({ position: { x: 200, y: 200 } });
+  await page.keyboard.type("xyz");
+  await expect.poll(() => keys.join("")).toBe("xyz");
+
+  await page.getByTestId("teach-stop-overlay").click();
+  await expect(chrome).toHaveCount(0);
+
+  // The routine editor is behind the computer, so opening it from the chat leaves the computer.
+  await page.getByTestId("computer-preview-open").click();
+  await expect(chrome.getByRole("button", { name: "Hide chat", exact: true })).toBeVisible();
+  await page
+    .getByTestId("skill-draft-card")
+    .getByRole("button", { name: "Add to routine" })
+    .click();
+  await expect(chrome).toHaveCount(0);
+  await expect(page.getByTestId("side-panel")).toHaveAttribute("data-panel", "routine");
 });

@@ -313,7 +313,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     setBots,
     refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
-    setPanel,
+    setPanel: openPanel,
     messagingIdentities,
     chatConnections,
     messagingProviders,
@@ -452,7 +452,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     rpc,
     queries,
     thread,
-    commitComputer,
+    computerState,
     transcript,
     active,
     inGroup,
@@ -466,7 +466,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     editRoutine,
     resetRoutineTarget,
   });
-  const helper = useHelperDetails(activeSnapshot?.messages, panel, openPanel, jumpToReplyMessage);
+  const helper = useHelperDetails(view, computerOpen ? null : panel, openPanel, jumpToReplyMessage);
   const computerControls = useComputerControls({
     rpc,
     state: computerState,

@@ -63,6 +63,7 @@ export function ChatColumn({
     <main
       ref={setDropZone}
       data-space-switch="main"
+      data-beside-computer={besideComputer || undefined}
       aria-hidden={drawerOpen || undefined}
       inert={drawerOpen || covered}
       className={`isolate flex min-w-0 flex-col bg-background ${

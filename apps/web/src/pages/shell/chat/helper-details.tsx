@@ -7,6 +7,7 @@ import type { SubagentBlock } from "../../../components/messages/SubagentCard";
 import { HelperDetails, HelperStatus } from "../../../components/messages/SubagentCard";
 import { ChatPanelHeader } from "../panel-header";
 import type { Panel } from "../right-panel-state";
+import type { useTranscriptView } from "./use-transcript-view";
 
 export { HelperDetailsContext } from "../../../components/messages/SubagentCard";
 
@@ -40,11 +41,12 @@ export function selectedHelper(messages: readonly ThreadMessage[], selected: Sel
 }
 
 export function useHelperDetails(
-  messages: readonly ThreadMessage[] | undefined,
+  { activeSnapshot }: ReturnType<typeof useTranscriptView>,
   panel: Panel,
   setPanel: (next: Panel) => void,
   jump: (id: string) => void,
 ) {
+  const messages = activeSnapshot?.messages;
   const [selection, select] = useState<Selection>();
   const selected =
     panel === "helper" && messages && selection ? selectedHelper(messages, selection) : undefined;

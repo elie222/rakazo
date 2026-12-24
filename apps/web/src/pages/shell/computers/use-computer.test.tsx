@@ -797,7 +797,7 @@ it("closes the computer view on Escape, but not on the Escape that ends an IME c
   expect(dismissReply).toHaveBeenCalledOnce();
 });
 
-it("stays open on an Escape in the chat beside it, and closes when another group opens", async () => {
+it("closes on an Escape in the chat only while the chat is covered, and when another group opens", async () => {
   function Controls({ groupId }: { groupId: string }) {
     state = useComputerState({
       rpc: {} as never,
@@ -822,23 +822,26 @@ it("stays open on an Escape in the chat beside it, and closes when another group
       onUpgrade: vi.fn(),
       onSendError: vi.fn(),
     });
-    return (
-      <main data-space-switch="main">
-        <textarea aria-label="Message" />
-      </main>
-    );
+    return <main data-beside-computer={groupId === "group-1" || undefined} />;
   }
   await act(async () => root.render(<Controls groupId="group-1" />));
-  await act(async () => state.setComputerOpen(true));
-  await act(async () => {
-    container
-      .querySelector("textarea")!
-      .dispatchEvent(
+  // Plain chat text takes no focus, so the key lands on the page.
+  const escapeInChat = () =>
+    act(async () => {
+      container
+        .querySelector("main")!
+        .dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      document.body.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
-  });
+    });
+  await act(async () => state.setComputerOpen(true));
+  await escapeInChat();
   expect(state.computerOpen).toBe(true);
   await act(async () => root.render(<Controls groupId="group-2" />));
+  expect(state.computerOpen).toBe(false);
+  await act(async () => state.setComputerOpen(true));
+  await escapeInChat();
   expect(state.computerOpen).toBe(false);
 });
 
