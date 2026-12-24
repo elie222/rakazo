@@ -691,18 +691,6 @@ export function callExpireJob(
   };
 }
 
-export function historyCompactJobKey(threadId: string): string {
-  return `history.compact:${threadId}`;
-}
-
-/**
- * Each attempt runs a summarizer completion that can take up to the summarizer
- * timeout, so the job queue's default attempt count turns one permanently
- * failing thread into hours of paid retries. A few tries ride out transient
- * provider errors without storming.
- */
-export const HISTORY_COMPACT_MAX_ATTEMPTS = 4;
-
 export function messagingSendJobKey(outboundId: string): string {
   return `messaging.send:${outboundId}`;
 }
@@ -795,19 +783,6 @@ export function teamChatAmbientJob(conversationId: string, availableAt: Date): B
     availableAt,
     replaceKey: `team_chat.ambient:${conversationId}`,
     queueName: `team_chat.ambient:${conversationId}`,
-  };
-}
-
-export function historyCompactJob(
-  threadId: string,
-  userId?: string,
-  sourceRunId?: string,
-): BackgroundJob {
-  return {
-    name: "history.compact",
-    payload: userId ? { threadId, userId, ...(sourceRunId ? { sourceRunId } : {}) } : { threadId },
-    replaceKey: historyCompactJobKey(threadId),
-    maxAttempts: HISTORY_COMPACT_MAX_ATTEMPTS,
   };
 }
 

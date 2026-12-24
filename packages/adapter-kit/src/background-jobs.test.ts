@@ -4,9 +4,6 @@ import {
   connectionCleanupJob,
   connectionCleanupJobKey,
   dispatchBackgroundJob,
-  HISTORY_COMPACT_MAX_ATTEMPTS,
-  historyCompactJob,
-  historyCompactJobKey,
   MACHINE_CLEANUP_MAX_ATTEMPTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
@@ -24,6 +21,11 @@ import {
   teamChatAmbientJob,
   teamChatEngageJob,
 } from "./background-jobs.js";
+import {
+  HISTORY_COMPACT_MAX_ATTEMPTS,
+  historyCompactJob,
+  historyCompactJobKey,
+} from "./jobs/history-compaction.js";
 
 it("keeps single-profile cleanup distinct from account deletion", () => {
   const name = "cli.profile.cleanup";
