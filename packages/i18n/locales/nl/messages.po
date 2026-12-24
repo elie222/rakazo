@@ -1348,6 +1348,10 @@ msgstr "Accessoire"
 msgid "Account"
 msgstr "Account"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "Accountacties voor {name}"
+
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
 msgstr "Accountstandaard"
@@ -4355,6 +4359,11 @@ msgstr "Codemodus voor deze run"
 msgid "Coffee"
 msgstr "Koffie"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "Inklappen"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -8737,10 +8746,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "Uitgesloten"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "Uitklappen"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -11489,6 +11500,7 @@ msgstr "Meer providers"
 msgid "Morning briefing"
 msgstr "Ochtendbriefing"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11520,6 +11532,7 @@ msgstr "Naar Postvak IN verplaatsen"
 msgid "Move to inbox (e)"
 msgstr "Naar Postvak IN verplaatsen (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx

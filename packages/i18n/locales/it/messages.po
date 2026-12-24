@@ -1342,6 +1342,10 @@ msgstr "Accessorio"
 msgid "Account"
 msgstr "Account"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "Azioni dell'account per {name}"
+
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
 msgstr "Predefinito dell'account"
@@ -4349,6 +4353,11 @@ msgstr "Code Mode per questa esecuzione"
 msgid "Coffee"
 msgstr "Caffè"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "Comprimi"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -8731,10 +8740,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "Escluso"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "Espandi"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -11483,6 +11494,7 @@ msgstr "Altri provider"
 msgid "Morning briefing"
 msgstr "Briefing mattutino"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11514,6 +11526,7 @@ msgstr "Sposta in Posta in arrivo"
 msgid "Move to inbox (e)"
 msgstr "Sposta in Posta in arrivo (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx

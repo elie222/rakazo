@@ -1348,6 +1348,10 @@ msgstr "Aksesuar"
 msgid "Account"
 msgstr "Hesap"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "{name} için hesap işlemleri"
+
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
 msgstr "Hesap varsayılanı"
@@ -4355,6 +4359,11 @@ msgstr "Bu çalıştırma için Kod Modu"
 msgid "Coffee"
 msgstr "Kahve"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "Daralt"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -8737,10 +8746,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "Hariç tutuldu"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "Genişlet"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -11489,6 +11500,7 @@ msgstr "Daha fazla sağlayıcı"
 msgid "Morning briefing"
 msgstr "Sabah özeti"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11520,6 +11532,7 @@ msgstr "Gelen kutusuna taşı"
 msgid "Move to inbox (e)"
 msgstr "Gelen kutusuna taşı (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx

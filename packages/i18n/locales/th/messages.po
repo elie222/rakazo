@@ -1342,6 +1342,10 @@ msgstr "เครื่องประดับ"
 msgid "Account"
 msgstr "บัญชี"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Account actions for {name}"
+msgstr "การดำเนินการของบัญชีสำหรับ {name}"
+
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Account default"
 msgstr "ค่าเริ่มต้นของบัญชี"
@@ -4349,6 +4353,11 @@ msgstr "Code Mode สำหรับการรันนี้"
 msgid "Coffee"
 msgstr "กาแฟ"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
+msgid "Collapse"
+msgstr "ยุบ"
+
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -8731,10 +8740,12 @@ msgstr "exact-model-id"
 msgid "Excluded"
 msgstr "ไม่รวม"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
 msgstr "ขยาย"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-space.tsx
@@ -11483,6 +11494,7 @@ msgstr "ผู้ให้บริการเพิ่มเติม"
 msgid "Morning briefing"
 msgstr "บทสรุปประจำเช้า"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -11514,6 +11526,7 @@ msgstr "ย้ายไปกล่องจดหมายเข้า"
 msgid "Move to inbox (e)"
 msgstr "ย้ายไปกล่องจดหมายเข้า (e)"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
