@@ -12,7 +12,7 @@ import {
   storedPiProviderIds,
   usableModelId,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, isRecord } from "@rakazo/core";
 import type { ModelRoleTarget, PrismaClient } from "@rakazo/db";
 import {
   appliedModelRole,
@@ -358,6 +358,7 @@ function activeInbound(userId?: string) {
     active: true,
     OR: [
       { NOT: { spaceEvents: { equals: [] } } },
+      { subscriptions: { array_contains: [{ kind: "app" }] } },
       { webhookEnabled: true },
       { githubEnabled: true },
       {
@@ -389,6 +390,7 @@ async function spaceInboundChoices(
       modelId: true,
       messageProvider: true,
       spaceEvents: true,
+      subscriptions: true,
       webhookEnabled: true,
       githubEnabled: true,
       emailSenders: true,
@@ -399,6 +401,8 @@ async function spaceInboundChoices(
     (row) =>
       !row.messageProvider ||
       (Array.isArray(row.spaceEvents) && row.spaceEvents.length > 0) ||
+      (Array.isArray(row.subscriptions) &&
+        row.subscriptions.some((sub) => isRecord(sub) && sub.kind === "app")) ||
       row.webhookEnabled ||
       row.githubEnabled ||
       row.emailSenders != null ||

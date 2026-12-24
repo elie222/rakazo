@@ -136,6 +136,8 @@ it.skipIf(process.platform !== "linux")(
     const target = { botId: "bot", spaceId: scope.spaceId };
     let following = true;
     let privateChat = false;
+    const subscriptions: { kind: string }[] = [];
+    const appFilter = { subscriptions: { array_contains: [{ kind: "app" }] } };
     const spaceEvents: { botId: string; topic: string }[] = [];
     const connected = new Set([scope.userId]);
     const owner = "member";
@@ -143,12 +145,13 @@ it.skipIf(process.platform !== "linux")(
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([]),
       routine: {
-        findMany: async () =>
+        findMany: vi.fn(async () =>
           following
             ? [
                 {
                   userId: owner,
                   spaceEvents,
+                  subscriptions,
                   messageProvider: "chat",
                   modelProvider: null,
                   bot: {
@@ -159,7 +162,8 @@ it.skipIf(process.platform !== "linux")(
                 },
               ]
             : [],
-        findFirst: async () => ({ id: "active" }),
+        ),
+        findFirst: vi.fn(async () => ({ id: "active" })),
       },
       userModelCredential: {
         findMany: async ({ where }: { where: { userId: string } }) =>
@@ -181,6 +185,17 @@ it.skipIf(process.platform !== "linux")(
     } as unknown as PrismaClient;
     try {
       await expect(assertInboundBotModel(tx, target, undefined)).resolves.toBeUndefined();
+      subscriptions.push({ kind: "app" });
+      await expect(assertInboundBotModel(tx, target, personal)).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+      expect(tx.routine.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ OR: expect.arrayContaining([appFilter]) }),
+          select: expect.objectContaining({ subscriptions: true }),
+        }),
+      );
+      subscriptions.pop();
       spaceEvents.push({ botId: "sender", topic: "update" });
       await expect(assertInboundBotModel(tx, target, personal)).rejects.toMatchObject({
         code: "BAD_REQUEST",
@@ -208,6 +223,14 @@ it.skipIf(process.platform !== "linux")(
       await expect(assertInheritedInboundModel(tx, member)).rejects.toMatchObject({
         code: "BAD_REQUEST",
       });
+      expect(tx.routine.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            userId: owner,
+            OR: expect.arrayContaining([appFilter]),
+          }),
+        }),
+      );
       organization.mockResolvedValue({
         organizationModelConnectionId: "shared",
         organizationModelProvider: "other",
