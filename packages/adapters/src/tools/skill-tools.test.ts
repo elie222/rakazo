@@ -152,7 +152,7 @@ function makePrisma(
   });
 }
 
-const owner = { spaceId: "ws-1", userId: "user-1", botId: "bot-1" };
+const owner = { spaceId: "ws-1", userId: "user-1", botName: "Bot" };
 
 describe("skill tools", () => {
   it.each(["recipe-한글", "recipe-café"])(

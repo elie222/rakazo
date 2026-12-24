@@ -521,12 +521,10 @@ it("shows the rolled back text in the skill screen underneath", async () => {
         {
           id: "edit-1",
           path: null,
-          byBot: true,
           createdAt: new Date(0).toISOString(),
           undone,
           canToggle: true,
-          hiddenChanges: 2,
-          lines: [{ kind: "added", text: "after" }],
+          diff: "+ after",
         },
       ];
     throw new Error(`Unexpected ${proc}`);
@@ -540,9 +538,7 @@ it("shows the rolled back text in the skill screen underneath", async () => {
     ),
   );
   await settle();
-  await type(`${own.content}x`);
-  await type(own.content);
-  expect(container.textContent).toContain("2 changed lines not shown");
+  expect(editor().value).toBe(own.content);
   await act(async () => button("Roll back").click());
   await settle();
   expect(mocks.rpc).toHaveBeenCalledWith(

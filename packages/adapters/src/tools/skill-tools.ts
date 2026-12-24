@@ -26,7 +26,7 @@ import {
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
 import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES } from "../integrations/plugin-connectors.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
@@ -43,7 +43,7 @@ type SkillOwner = {
   userId: string;
 };
 
-type SkillEditor = SkillOwner & { botId: string };
+type SkillEditor = SkillOwner & { botName: string };
 
 const MAX_SKILL_EDITS = 20;
 
@@ -129,7 +129,7 @@ const StoredSkillEdit = z.object({
   before: z.string().nullable(),
   after: z.string().nullable(),
   /** Set when a bot made the edit, else `userId` is. */
-  botId: z.string().optional(),
+  botName: z.string().optional(),
   userId: z.string().optional(),
   undone: z.boolean(),
   createdAt: z.string(),
@@ -153,7 +153,7 @@ export async function lockSkillEdits(
 
 export function addSkillEdit(
   edits: StoredSkillEdit[],
-  edit: Pick<StoredSkillEdit, "path" | "before" | "after" | "botId" | "userId">,
+  edit: Pick<StoredSkillEdit, "path" | "before" | "after" | "botName" | "userId">,
 ): StoredSkillEdit[] {
   if (edit.before === edit.after) return edits;
   const added = { ...edit, id: randomUUID(), undone: false, createdAt: new Date().toISOString() };
@@ -634,7 +634,7 @@ export async function skillUpdateFromTool(
             path: null,
             before: existing.content,
             after: nextContent,
-            botId: owner.botId,
+            botName: owner.botName,
           }),
         },
       });
@@ -732,7 +732,7 @@ async function saveSupportingFiles(
           path,
           before: skillFileAt(row.files, path),
           after: writtenContent ?? null,
-          botId: owner.botId,
+          botName: owner.botName,
         }),
       },
     });
@@ -805,21 +805,6 @@ async function findEditableSkillWithFiles(
 }
 
 export async function skillManageFromTool(
-  prisma: PrismaClient,
-  owner: SkillEditor,
-  input: Parameters<typeof manageSkill>[2],
-  events?: Pick<ThreadEvents, "publishSpaceChange">,
-): Promise<Record<string, unknown>> {
-  const result = await manageSkill(prisma, owner, input, events);
-  if (!("error" in result) && events?.publishSpaceChange)
-    void bestEffort(
-      "publish skill change",
-      events.publishSpaceChange(owner.spaceId, "capabilities"),
-    );
-  return result;
-}
-
-async function manageSkill(
   prisma: PrismaClient,
   owner: SkillEditor,
   input: {

@@ -156,7 +156,11 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
     const { id: skillId } = await service.create(actor, { content: document(name, "One") });
     const bot = async (input: Parameters<typeof skillManageFromTool>[2]) =>
       expect(
-        await skillManageFromTool(db.prisma, { ...actor, botId }, { skillId, ...input }),
+        await skillManageFromTool(
+          db.prisma,
+          { ...actor, botName: "Review bot" },
+          { skillId, ...input },
+        ),
       ).toMatchObject({ ok: true });
     const content = async () => (await service.get(actor, { skillId })).content;
     const files = async () =>
@@ -174,19 +178,14 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
       const skill = await setup("text");
       await skill.bot({ action: "patch", old_string: "One", new_string: "Two" });
       const [edit] = await skill.history();
-      expect(edit).toMatchObject({ byBot: true, editorName: "Review bot", canToggle: true });
+      expect(edit).toMatchObject({ editorName: "Review bot", canToggle: true });
       expect(
         await db.prisma.agentSkill.findUniqueOrThrow({
           where: { id: skill.skillId },
           include: { availableIn: true },
         }),
       ).not.toHaveProperty("edits");
-      expect(
-        edit!.lines.filter((line) => line.kind === "added" || line.kind === "removed"),
-      ).toEqual([
-        { kind: "removed", text: "One" },
-        { kind: "added", text: "Two" },
-      ]);
+      expect(edit!.diff).toContain("\n- One\n+ Two");
       await skill.undo();
       await skill.undo();
       expect(await skill.content()).toBe(document("text", "One"));
@@ -201,17 +200,18 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
     asActor(async () => {
       const skill = await setup("files");
       const file = "references/a.md";
-      await skill.bot({ action: "write_file", file, file_content: "a" });
+      await skill.bot({ action: "write_file", file, file_content: "- a\n- c" });
+      expect((await skill.history())[0]!.diff).toBe("+ - a\n+ - c");
       await skill.undo();
       expect(await skill.files()).toEqual({});
       await skill.undo(false);
       await skill.bot({ action: "patch", file, old_string: "a", new_string: "b" });
       await skill.undo();
-      expect(await skill.files()).toEqual({ [file]: "a" });
+      expect(await skill.files()).toEqual({ [file]: "- a\n- c" });
       await skill.bot({ action: "remove_file", file });
       expect((await skill.history())[0]).toMatchObject({ path: file, canToggle: true });
       await skill.undo();
-      expect(await skill.files()).toEqual({ [file]: "a" });
+      expect(await skill.files()).toEqual({ [file]: "- a\n- c" });
     }),
   );
 
@@ -232,8 +232,8 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
 
       await service.update(actor, { skillId: skill.skillId, body: "Mine" });
       expect(await skill.history()).toMatchObject([
-        { byBot: false, editorName: "Person", canToggle: false },
-        { byBot: true, canToggle: false },
+        { editorName: "Person", canToggle: false },
+        { editorName: "Review bot", canToggle: false },
       ]);
       await refused();
       expect(await skill.content()).toBe(document("newer", "Mine"));
@@ -321,35 +321,9 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
       for (let n = 0; n < 22; n++) await skill.bot({ action: "update", body: `Body ${n}` });
       const history = await skill.history();
       expect(history).toHaveLength(20);
-      expect(history[0]!.lines).toContainEqual({ kind: "added", text: "Body 21" });
+      expect(history[0]!.diff).toContain("+ Body 21");
     }),
   );
-
-  it("names the owner's bot that edited the skill from another Space", async () => {
-    const other = await fixtures.space.create({
-      data: { id: randomUUID(), organizationId, name: "Other" },
-    });
-    const bot = await fixtures.bot.create({
-      data: { spaceId: other.id, userId: actor.userId, name: "Other bot", color: "gray" },
-    });
-    await runAsTenant(actor, async () => {
-      const skill = await setup("elsewhere");
-      await fixtures.agentSkill.update({
-        where: { id: skill.skillId },
-        data: { allSpaces: true },
-      });
-      await runAsTenant({ ...actor, spaceId: other.id }, async () => {
-        expect(
-          await skillManageFromTool(
-            db.prisma,
-            { spaceId: other.id, userId: actor.userId, botId: bot.id },
-            { action: "update", skillId: skill.skillId, body: "Two" },
-          ),
-        ).toMatchObject({ ok: true });
-      });
-      expect((await skill.history())[0]).toMatchObject({ byBot: true, editorName: "Other bot" });
-    });
-  });
 
   it("hides a skill's history from everyone else", async () => {
     let skillId = "";

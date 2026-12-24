@@ -430,30 +430,6 @@ export function AgentSkills({
     }
   }
 
-  /** Moves the editor to the skill as saved now. Unsaved text stays; untouched text follows it. */
-  function follow(before: AgentSkill, saved: AgentSkill) {
-    setDraft((text) => (text === before.content ? saved.content : text));
-    setOpen(saved);
-  }
-
-  async function closeHistory(skill: AgentSkill) {
-    const current = selection.current;
-    setHistoryOpen(false);
-    setBusy(true);
-    setError(null);
-    try {
-      const saved = await rpc.agentSkills.get({ skillId: skill.id });
-      if (current === selection.current) follow(skill, saved);
-    } catch {
-      if (current !== selection.current) return;
-      setError(t`Could not load skill`);
-      // Without unsaved text to keep, do not leave text that may be out of date open for editing.
-      if (draft === skill.content) setOpen(null);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function save() {
     if (busy || !draft.trim()) return;
     setBusy(true);
@@ -511,7 +487,16 @@ export function AgentSkills({
 
   const editorOpen = creating || open;
   if (open && historyOpen)
-    return <SkillHistory key={open.id} skillId={open.id} onBack={() => void closeHistory(open)} />;
+    return (
+      <SkillHistory
+        key={open.id}
+        skillId={open.id}
+        onBack={() => {
+          setOpen(null);
+          void openSkill(open);
+        }}
+      />
+    );
   return (
     <div data-testid="bot-knowledge-skills">
       {error ? <div className="px-2.5 pb-2 text-body-sm text-destructive">{error}</div> : null}
@@ -593,7 +578,7 @@ export function AgentSkills({
                         return;
                       }
                       const fresh = await rpc.agentSkills.get({ skillId: open.id });
-                      if (selection.current === opened) follow(open, fresh);
+                      if (selection.current === opened) setOpen(fresh);
                     }}
                   />
                 </div>
@@ -616,7 +601,7 @@ export function AgentSkills({
               size="sm"
               type="button"
               className="mt-2 px-0"
-              disabled={busy}
+              disabled={busy || draft !== open.content}
               onClick={() => setHistoryOpen(true)}
             >
               <Trans>See edit history</Trans>

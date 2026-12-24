@@ -12,8 +12,6 @@ function sameLine(a: string, b: string): boolean {
   return a === b && !a.includes(REDACTED_MARKER);
 }
 
-type SameLine = (before: string, after: string) => boolean;
-
 type DiffLine = { sign: " " | "-" | "+"; text: string };
 
 /**
@@ -21,7 +19,7 @@ type DiffLine = { sign: " " | "-" | "+"; text: string };
  * work grows with how much changed rather than with the length of the text. Undefined when more
  * than MAX_CHANGED_LINES lines change.
  */
-function shortestEdit(before: string[], after: string[], same: SameLine): DiffLine[] | undefined {
+function shortestEdit(before: string[], after: string[]): DiffLine[] | undefined {
   const limit = Math.min(before.length + after.length, MAX_CHANGED_LINES);
   const offset = limit + 1;
   // furthest[offset + k]: how far into `before` the best path on diagonal k (x - y) has reached.
@@ -35,7 +33,7 @@ function shortestEdit(before: string[], after: string[], same: SameLine): DiffLi
           ? furthest[offset + k + 1]!
           : furthest[offset + k - 1]! + 1;
       let y = x - k;
-      while (x < before.length && y < after.length && same(before[x]!, after[y]!)) {
+      while (x < before.length && y < after.length && sameLine(before[x]!, after[y]!)) {
         x++;
         y++;
       }
@@ -103,20 +101,16 @@ function removalsFirst(lines: DiffLine[]): DiffLine[] {
 }
 
 /** The lines both sides share are kept; everything else is a removal then an addition. */
-export function diffLines(
-  before: string[],
-  after: string[],
-  same: SameLine = Object.is,
-): DiffLine[] {
+function diffLines(before: string[], after: string[]): DiffLine[] {
   let start = 0;
-  while (start < before.length && start < after.length && same(before[start]!, after[start]!))
+  while (start < before.length && start < after.length && sameLine(before[start]!, after[start]!))
     start++;
   let endBefore = before.length;
   let endAfter = after.length;
   while (
     endBefore > start &&
     endAfter > start &&
-    same(before[endBefore - 1]!, after[endAfter - 1]!)
+    sameLine(before[endBefore - 1]!, after[endAfter - 1]!)
   ) {
     endBefore--;
     endAfter--;
@@ -125,7 +119,7 @@ export function diffLines(
   const tail = before.slice(endBefore).map((text): DiffLine => ({ sign: " ", text }));
   const removed = before.slice(start, endBefore);
   const added = after.slice(start, endAfter);
-  const middle = shortestEdit(removed, added, same) ?? [
+  const middle = shortestEdit(removed, added) ?? [
     ...removed.map((text): DiffLine => ({ sign: "-", text })),
     ...added.map((text): DiffLine => ({ sign: "+", text })),
   ];
@@ -139,7 +133,7 @@ export function diffLines(
  */
 export function instructionUpdateDiff(before: string, after: string): string {
   if (!before.trim()) return after;
-  const lines = diffLines(before.split(/\r?\n/), after.split(/\r?\n/), sameLine);
+  const lines = diffLines(before.split(/\r?\n/), after.split(/\r?\n/));
   const shown = lines.map(() => false);
   lines.forEach((line, index) => {
     if (line.sign === " ") return;

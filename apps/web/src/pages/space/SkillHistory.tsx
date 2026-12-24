@@ -1,4 +1,4 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { AgentSkillEdit } from "@rakazo/contracts";
 import {
   Button,
@@ -18,12 +18,11 @@ import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 
-const LINE_VARIANTS = {
-  same: "default",
-  added: "added",
-  removed: "removed",
-  gap: "highlighted",
-} as const;
+const LINE_VARIANTS: Record<string, "added" | "removed" | "highlighted"> = {
+  "+": "added",
+  "-": "removed",
+  "…": "highlighted",
+};
 
 /** Each edit to a skill, with roll back or redo on the bot's latest one. */
 export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () => void }) {
@@ -72,21 +71,12 @@ export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () 
         <div key={edit.id} className="space-y-1.5">
           <div className="flex min-h-7 flex-wrap items-center gap-x-2 text-body-sm text-muted-foreground">
             <span className="text-foreground" dir="auto">
-              {edit.editorName ?? (edit.byBot ? t`Bot` : t`Member`)}
+              {edit.editorName ?? t`Member`}
             </span>
             <time dateTime={edit.createdAt}>{formatRelativeTime(edit.createdAt)}</time>
             {edit.undone ? (
               <span>
                 <Trans>Rolled back</Trans>
-              </span>
-            ) : null}
-            {edit.hiddenChanges ? (
-              <span>
-                <Plural
-                  value={edit.hiddenChanges}
-                  one="# changed line not shown"
-                  other="# changed lines not shown"
-                />
               </span>
             ) : null}
           </div>
@@ -108,9 +98,9 @@ export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () 
               ) : null}
             </CodeBlockHeader>
             <CodeBlockContent wrap>
-              {edit.lines.map((line, index) => (
-                <CodeBlockLine key={index} variant={LINE_VARIANTS[line.kind]}>
-                  {line.kind === "gap" ? "…" : line.text}
+              {edit.diff.split("\n").map((line, index) => (
+                <CodeBlockLine key={index} variant={LINE_VARIANTS[line.charAt(0)]}>
+                  {line.slice(2)}
                 </CodeBlockLine>
               ))}
             </CodeBlockContent>

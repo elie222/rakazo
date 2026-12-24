@@ -50,12 +50,10 @@ const skill = (content: string): AgentSkill => ({
 const edit: AgentSkillEdit = {
   id: "edit-1",
   path: null,
-  byBot: true,
   createdAt: new Date(0).toISOString(),
   undone: false,
   canToggle: true,
-  hiddenChanges: 2,
-  lines: [{ kind: "added", text: "two" }],
+  diff: "+ two",
 };
 
 let container: HTMLDivElement;
@@ -98,9 +96,8 @@ async function press(label: string) {
   await act(flush);
 }
 const editor = () => container.querySelector("textarea")!;
-async function rollBack() {
+it("shows the saved text in the editor after Back", async () => {
   await press("See edit history");
-  expect(container.textContent).toContain("2 changed lines not shown");
   await press("Roll back");
   expect(api.setEditUndone.mock.calls[0]?.[0]).toEqual({
     skillId: "skill-1",
@@ -108,28 +105,5 @@ async function rollBack() {
     undone: true,
   });
   await press("Back");
-}
-
-it("shows the rolled back text in the editor", async () => {
-  await rollBack();
   expect(editor().value).toBe("one");
-});
-
-it("shows the bot's newer text in the editor after its history", async () => {
-  await press("See edit history");
-  api.get.mockResolvedValue(skill("three"));
-  await press("Back");
-  expect(editor().value).toBe("three");
-});
-
-it("keeps unsaved text across a roll back", async () => {
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
-      editor(),
-      "my draft",
-    );
-    editor().dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await rollBack();
-  expect(editor().value).toBe("my draft");
 });

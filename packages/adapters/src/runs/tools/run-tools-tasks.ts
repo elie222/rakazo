@@ -350,7 +350,7 @@ export const taskTools: ToolHandlers = {
         {
           spaceId: run.spaceId,
           userId: run.userId,
-          botId: ctx.bot.id,
+          botName: ctx.bot.name,
         },
         {
           action: args.action ? String(args.action) : undefined,

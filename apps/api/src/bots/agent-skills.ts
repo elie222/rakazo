@@ -18,6 +18,7 @@ import {
   buildSkillMd,
   ClientError,
   findSkillByName,
+  instructionUpdateDiff,
   isSkillReadOnly,
   mergeBuiltinSkills,
   parseSkillMd,
@@ -37,7 +38,6 @@ import {
   personalOrOrganizationItemIn,
   readJsonColumn,
   requireManagedOrganizationId,
-  runAsSystem,
   runAsSystemInTransaction,
   spaceAvailability,
   TransactionConflictError,
@@ -49,7 +49,6 @@ import {
   signalCapabilitiesChange,
   signalSpaceCapabilities,
 } from "../spaces/organization-capabilities.js";
-import { diffSkillLines } from "./skill-diff.js";
 
 type AgentSkillRow = {
   id: string;
@@ -589,36 +588,25 @@ export function createAgentSkillsService(
 
     async history(actor: Actor, skillId: string): Promise<AgentSkillEdit[]> {
       const { skill, edits } = await skillEdits(actor, skillId);
-      const latestByBot = edits.find((edit) => edit.botId)?.id;
-      const ids = (key: "botId" | "userId") => [
-        ...new Set(edits.flatMap((edit) => edit[key] ?? [])),
-      ];
-      const select = { id: true, name: true } as const;
-      const [bots, users] = await Promise.all([
-        // A skill can be available in several Spaces, where the actor's other bots edit it.
-        runAsSystem("name the actor's bots that edited a skill", () =>
-          prisma.bot.findMany({
-            where: {
-              id: { in: ids("botId") },
-              OR: [{ spaceId: actor.spaceId }, { userId: actor.userId }],
-            },
-            select,
-          }),
-        ),
-        prisma.user.findMany({ where: { id: { in: ids("userId") } }, select }),
-      ]);
-      const names = new Map([...bots, ...users].map(({ id, name }) => [id, name]));
+      const latestByBot = edits.find((edit) => edit.botName)?.id;
+      const users = await prisma.user.findMany({
+        where: { id: { in: edits.flatMap((edit) => edit.userId ?? []) } },
+        select: { id: true, name: true },
+      });
+      const names = new Map(users.map(({ id, name }) => [id, name]));
       return edits.map((edit) => ({
         id: edit.id,
         path: edit.path,
-        byBot: edit.botId !== undefined,
-        editorName: names.get(edit.botId ?? edit.userId ?? ""),
+        editorName: edit.botName ?? names.get(edit.userId ?? ""),
         createdAt: edit.createdAt,
         undone: edit.undone,
         canToggle:
           edit.id === latestByBot &&
           textAt(skill, edit.path) === (edit.undone ? edit.before : edit.after),
-        ...diffSkillLines(edit.before, edit.after),
+        // With nothing before it, the diff is the plain new text.
+        diff: edit.before?.trim()
+          ? instructionUpdateDiff(edit.before, edit.after ?? "")
+          : `+ ${(edit.after ?? "").replaceAll("\n", "\n+ ")}`,
       }));
     },
 
@@ -627,7 +615,7 @@ export function createAgentSkillsService(
       input: { skillId: string; editId: string; undone: boolean },
     ): Promise<AgentSkill> {
       const { skillId, editId, undone } = input;
-      const edit = (await skillEdits(actor, skillId)).edits.find((row) => row.botId);
+      const edit = (await skillEdits(actor, skillId)).edits.find((row) => row.botName);
       if (edit?.id !== editId) throw skillChangedSince();
       // A retry of a request that got through.
       if (edit.undone === undone) return service.get(actor, { skillId });

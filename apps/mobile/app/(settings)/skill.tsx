@@ -67,8 +67,7 @@ function SkillEditor({ id }: { id?: string }) {
       if (saved) return set(skillRead.queryKey, () => saved);
     },
     onSaved: (saved) => {
-      if (saved) setDraft(null);
-      else router.back();
+      if (!saved) router.back();
     },
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
@@ -148,7 +147,7 @@ function SkillEditor({ id }: { id?: string }) {
       ) : unloaded ? null : (
         <TextInput
           value={draft}
-          onChangeText={(text) => setDraft(text === skill?.content ? null : text)}
+          onChangeText={setDraft}
           accessibilityLabel="SKILL.md"
           editable={!readOnly && !busy}
           multiline
