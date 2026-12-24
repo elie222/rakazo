@@ -1,6 +1,10 @@
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../generated/prisma/client.js";
-import { withDeploymentConfigCache } from "./deployment-config-cache.js";
+import {
+  withDeploymentConfigCache,
+  withDeploymentConfigTransactionTracking,
+} from "./deployment-config-cache.js";
 
 type QueryCallback = (params: {
   model?: string;
@@ -99,6 +103,63 @@ describe("withDeploymentConfigCache", () => {
       }),
     ).toEqual({ id: "default", version: 2 });
     expect(query).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not cache pre-commit reads while a write transaction is open and invalidates on commit", async () => {
+    let committedVersion = 1;
+    const reader = makeWrappedClient("test-tx-commit-scope", () => 1_000);
+    const writer = makeWrappedClient("test-tx-commit-scope", () => 1_000);
+    const txClient = withDeploymentConfigTransactionTracking({
+      $transaction: async <R>(fn: () => Promise<R>) => fn(),
+    });
+    const readQuery = vi.fn(async () => ({ id: "composio", ciphertext: `v${committedVersion}` }));
+
+    // Prime cache with v1.
+    expect(
+      await reader({
+        model: "IntegrationProviderConfig",
+        operation: "findUnique",
+        args: { where: { id: "composio" } },
+        query: readQuery,
+      }),
+    ).toEqual({ id: "composio", ciphertext: "v1" });
+
+    const commitGate = deferred();
+
+    const txPromise = txClient.$transaction(async () => {
+      await writer({
+        model: "IntegrationProviderConfig",
+        operation: "upsert",
+        args: { where: { id: "composio" } },
+        query: vi.fn(async () => ({ id: "composio", ciphertext: "v2" })),
+        __internalParams: { transaction: { kind: "itx" } },
+      });
+      // Concurrent read before commit sees v1 from Postgres but must NOT refill the cache.
+      expect(
+        await reader({
+          model: "IntegrationProviderConfig",
+          operation: "findUnique",
+          args: { where: { id: "composio" } },
+          query: readQuery,
+        }),
+      ).toEqual({ id: "composio", ciphertext: "v1" });
+      await commitGate.promise;
+      committedVersion = 2;
+    });
+
+    commitGate.resolve();
+    await txPromise;
+
+    // After commit, the next read must see v2, not the pre-commit v1.
+    expect(
+      await reader({
+        model: "IntegrationProviderConfig",
+        operation: "findUnique",
+        args: { where: { id: "composio" } },
+        query: readQuery,
+      }),
+    ).toEqual({ id: "composio", ciphertext: "v2" });
+    expect(readQuery).toHaveBeenCalledTimes(3);
   });
 
   it("does not cache non-config models", async () => {

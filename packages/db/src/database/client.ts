@@ -15,7 +15,10 @@ import {
   PgSpaceKeyStore,
 } from "../encryption/content-keys.js";
 import { PrismaClient } from "../generated/prisma/client.js";
-import { withDeploymentConfigCache } from "./deployment-config-cache.js";
+import {
+  withDeploymentConfigCache,
+  withDeploymentConfigTransactionTracking,
+} from "./deployment-config-cache.js";
 import { beginDriverCall } from "./query-timing.js";
 import {
   currentDbContext,
@@ -201,7 +204,7 @@ export function createDb(
       rlsBypassKey(connectionString),
     ),
   );
-  return { prisma, pool, contentKeys };
+  return { prisma: withDeploymentConfigTransactionTracking(prisma), pool, contentKeys };
 }
 
 type AdapterQueryable = Pick<Awaited<ReturnType<PrismaPg["connect"]>>, "queryRaw" | "executeRaw">;
