@@ -1028,6 +1028,9 @@ importers:
 
   packages/adapters:
     dependencies:
+      '@1password/sdk':
+        specifier: 0.6.0
+        version: 0.6.0
       '@alicloud/appstream-center20210218':
         specifier: 1.2.1
         version: 1.2.1(supports-color@8.1.1)
@@ -1824,6 +1827,12 @@ packages:
     peerDependenciesMeta:
       graphql:
         optional: true
+
+  '@1password/sdk-core@0.6.0':
+    resolution: {integrity: sha512-2I+0iM+J3vbYeFMWnErO6nNImDt5lf+4vzpSIzmvYNb6zMgW+PcKUoUgqy5aDkM905aHgDKEp0DWG3kSBnGJ6g==}
+
+  '@1password/sdk@0.6.0':
+    resolution: {integrity: sha512-DepkV5h/qW0WtZIDrLJkBvbHnu+Fow80k0Ap3OJil+8C72EF7nRtHDmTgv8+HtQgohUf81k7D6MTw7mx9bR8qA==}
 
   '@adraffy/ens-normalize@1.11.1':
     resolution: {integrity: sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ==}
@@ -14200,6 +14209,12 @@ snapshots:
   '@0no-co/graphql.web@1.3.4(graphql@16.8.1)':
     optionalDependencies:
       graphql: 16.8.1
+
+  '@1password/sdk-core@0.6.0': {}
+
+  '@1password/sdk@0.6.0':
+    dependencies:
+      '@1password/sdk-core': 0.6.0
 
   '@adraffy/ens-normalize@1.11.1': {}
 

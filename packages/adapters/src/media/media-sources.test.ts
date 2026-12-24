@@ -54,6 +54,31 @@ const settle = async (source: MediaSource | undefined) => {
 };
 
 describe("run media sources", () => {
+  it("only sends pictures to a compatible server when its image model was chosen", async () => {
+    const server = { id: "server", provider: "openai-compatible" };
+    const keys = [server, { id: "older", provider: "openai" }];
+    const automatic = await resolveRunMediaSources(deps(keys), scope);
+    expect((await automatic.image?.())?.record).toMatchObject({ connectionId: "older" });
+    const saved = deps(keys, [
+      { role: "image", credentialId: "server", modelId: "dall-e-studio/draw v2" },
+    ]);
+    saved.secretStore.load = async () =>
+      serializeModelSecret({ kind: "openai_compatible", baseUrl: "https://gateway.example/v1" });
+    const selected = await resolveRunMediaSources(saved, scope);
+    const resolved = await selected.image?.();
+    expect(resolved?.record).toEqual({
+      kind: "connection",
+      connectionId: "server",
+      model: "dall-e-studio/draw v2",
+    });
+    expect(resolved?.provider.capabilities).toMatchObject({ imageEdits: true, video: false });
+    saved.secretStore.load = async () => "not a compatible credential";
+    const unavailable = await resolveRunMediaSources(saved, scope);
+    expect(await unavailable.image?.()).toBeUndefined();
+    vi.mocked(saved.prisma.userModelCredential.findMany).mockResolvedValue([]);
+    expect((await resolveRunMediaSources(saved, scope)).image).toBeUndefined();
+  });
+
   it("makes images with the owner's connection and leaves video it cannot make to the deployment", async () => {
     const sources = await resolveRunMediaSources(
       deps({ id: "connection", provider: "openai" }),

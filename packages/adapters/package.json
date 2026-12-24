@@ -22,6 +22,7 @@
     "test": "vitest run --root ../.. packages/adapters/src"
   },
   "dependencies": {
+    "@1password/sdk": "0.6.0",
     "@alicloud/appstream-center20210218": "1.2.1",
     "@alicloud/ecd20200930": "5.14.0",
     "@alicloud/openapi-core": "1.0.11",

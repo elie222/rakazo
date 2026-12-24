@@ -13,6 +13,7 @@ const syncedAt = new Date(Date.now() - 5 * 60_000).toISOString();
 const status = {
   available: true,
   origins: [ORIGIN],
+  tokenProviders: [{ id: "1password", label: "1Password" }],
   connections: [
     {
       id: "conn-home",
@@ -55,6 +56,12 @@ test("shows a connected credential provider in the vault and offers a login from
   await expect(provider.getByTestId("credential-provider-state")).toContainText("Last synced");
   await expect(provider.getByTestId("credential-provider-refresh")).toBeVisible();
   await captureScreenshot(page, testInfo, "vault-credential-providers");
+
+  await vault.getByTestId("credential-provider-add").click();
+  const connect = vault.getByTestId("credential-provider-connect");
+  await expect(connect.getByLabel("Service account token")).toHaveAttribute("type", "password");
+  await captureScreenshot(page, testInfo, "vault-service-account");
+  await connect.getByRole("button", { name: "Cancel" }).click();
 
   await vault.getByTestId("vault-new").click();
   await page.getByTestId("vault-new-provider-login").click();
