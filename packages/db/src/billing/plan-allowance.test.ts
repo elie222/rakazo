@@ -45,8 +45,8 @@ describe("unified plan pricing and credits helpers", () => {
     expect(isUnifiedPlanPrice("standard", "year", 14400)).toBe(false);
     expect(isUnifiedPlanPrice("pro", "month", 4900)).toBe(false);
     expect(isUnifiedPlanPrice("standard", "month", 2000)).toBe(true);
-    expect(isUnifiedPlanPrice("standard", "year", 20000)).toBe(true);
-    expect(isUnifiedPlanPrice("ultra", "year", 200000)).toBe(true);
+    expect(isUnifiedPlanPrice("standard", "year", 19200)).toBe(true);
+    expect(isUnifiedPlanPrice("ultra", "year", 192000)).toBe(true);
   });
 
   it("converts internal dollar tariff balances into abstract credits", () => {

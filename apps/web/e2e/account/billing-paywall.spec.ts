@@ -21,7 +21,7 @@ const tiers: NonNullable<BillingStatus["byokTiers"]> = [
     tier: "standard",
     name: "Standard",
     monthlyPriceCents: 2000,
-    annualPriceCents: 20000,
+    annualPriceCents: 19200,
     computerSize: "standard",
     computerHours: 25,
     aiUsageMultiple: 1,
@@ -30,7 +30,7 @@ const tiers: NonNullable<BillingStatus["byokTiers"]> = [
     tier: "pro",
     name: "Pro",
     monthlyPriceCents: 5000,
-    annualPriceCents: 50000,
+    annualPriceCents: 48000,
     computerSize: "large",
     computerHours: 100,
     aiUsageMultiple: 3,
@@ -39,7 +39,7 @@ const tiers: NonNullable<BillingStatus["byokTiers"]> = [
     tier: "max",
     name: "Max",
     monthlyPriceCents: 10000,
-    annualPriceCents: 100000,
+    annualPriceCents: 96000,
     computerSize: "xlarge",
     computerHours: 200,
     aiUsageMultiple: 7,
@@ -48,7 +48,7 @@ const tiers: NonNullable<BillingStatus["byokTiers"]> = [
     tier: "ultra",
     name: "Ultra",
     monthlyPriceCents: 20000,
-    annualPriceCents: 200000,
+    annualPriceCents: 192000,
     computerSize: "xlarge",
     computerHours: 600,
     aiUsageMultiple: 20,
@@ -144,7 +144,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   let status = billingStatus({
     creditPurchasesEnabled: true,
     byokPriceCents: 2000,
-    byokAnnualPriceCents: 20000,
+    byokAnnualPriceCents: 19200,
     byokTiers: tiers,
     funding: null,
     balanceUsd: 0,
@@ -155,8 +155,8 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await expect(page.getByRole("heading", { name: "Choose a plan" })).toBeVisible();
   const planSelect = page.getByRole("combobox", { name: "Plan", exact: true });
   await expect(planSelect).toHaveCSS("height", "48px");
-  await expect(planSelect).toContainText("$16.67 / month");
-  await expect(page.getByText("Billed $200 yearly", { exact: true })).toBeVisible();
+  await expect(planSelect).toContainText("$16 / month");
+  await expect(page.getByText("Billed $192 yearly", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Choose plan", exact: true })).toContainText(
     "Start 7-day free trial",
   );

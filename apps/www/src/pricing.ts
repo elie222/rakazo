@@ -40,8 +40,8 @@ const COMPUTER_TIME_NOTE =
 
 function yearlyPrice(annualCents: number) {
   return {
-    price: `${dollars(Math.round(annualCents / 12))}/mo`,
-    note: `${dollars(annualCents)} billed yearly · 2 months free`,
+    price: `${dollars(annualCents / 12)}/mo`,
+    note: `${dollars(annualCents)} billed yearly`,
   };
 }
 
@@ -88,7 +88,7 @@ const STANDARD_YEARLY =
 const OWN_MODEL_PLAN: PricingPlan = {
   name: "Cloud",
   price: STANDARD.monthlyPriceCents === null ? "Free" : `${dollars(STANDARD.monthlyPriceCents)}/mo`,
-  note: STANDARD_YEARLY && `${STANDARD_YEARLY.price} · 2 months free`,
+  note: STANDARD_YEARLY && `${STANDARD_YEARLY.price} billed yearly`,
   yearly: STANDARD_YEARLY,
   features: [
     "Built-in AI included",

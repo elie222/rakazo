@@ -92,7 +92,7 @@ export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
   standard: {
     name: "Standard",
     monthlyPriceCents: 2000,
-    annualPriceCents: 20000,
+    annualPriceCents: 19200,
     computerAllowanceCents: 750,
     computerSize: "standard",
     aiUsageMultiple: 1,
@@ -101,7 +101,7 @@ export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
   pro: {
     name: "Pro",
     monthlyPriceCents: 5000,
-    annualPriceCents: 50000,
+    annualPriceCents: 48000,
     computerAllowanceCents: 2000,
     computerSize: "large",
     aiUsageMultiple: 3,
@@ -110,7 +110,7 @@ export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
   max: {
     name: "Max",
     monthlyPriceCents: 10000,
-    annualPriceCents: 100000,
+    annualPriceCents: 96000,
     computerAllowanceCents: 4000,
     computerSize: "xlarge",
     aiUsageMultiple: 7,
@@ -119,7 +119,7 @@ export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
   ultra: {
     name: "Ultra",
     monthlyPriceCents: 20000,
-    annualPriceCents: 200000,
+    annualPriceCents: 192000,
     computerAllowanceCents: 12000,
     computerSize: "xlarge",
     aiUsageMultiple: 20,
