@@ -14,7 +14,6 @@ import {
   AppTriggerRoutineSubscriptionSchema,
   filtersForActiveTriggers,
   ROUTINE_DESCRIBED_TRIGGERS,
-  ROUTINE_DESCRIPTION_UNSUPPORTED,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH,
   ROUTINE_EVENT_FIELD_VALUES_MAX,
@@ -517,10 +516,14 @@ function toolTrigger(
     return { error: `on.${name} needs ${key} beside its condition.` };
   }
   const read = toolCondition(fields, name, `on.${name}`);
-  return "error" in read ? read : { value: key ? fields[key] : true, ...read };
+  if ("error" in read) return read;
+  const description = toolEventDescription(fields.description);
+  if (description === undefined) return { error: `on.${name}.${DESCRIPTION_ERROR}` };
+  const filter = description ? { ...read.filter, description } : read.filter;
+  return { value: key ? fields[key] : true, ...(filter ? { filter } : {}) };
 }
 
-/** What narrows a tool's trigger object, as `name`'s stored condition. */
+/** The `contains` and `where` of a tool's trigger object, as `name`'s stored condition. */
 function toolCondition(
   fields: Record<string, unknown>,
   name: RoutineEventTrigger,
@@ -533,14 +536,9 @@ function toolCondition(
   const named = ROUTINE_EVENT_FIELDS[name];
   const field = named && Object.keys(where).find((item) => !named.includes(item));
   if (field) return { error: `${label}.where takes ${named.join(", ")}, not ${field}.` };
-  const description = toolEventDescription(fields.description);
-  if (description === undefined) return { error: `${label}.${DESCRIPTION_ERROR}` };
-  if (description && !ROUTINE_DESCRIBED_TRIGGERS.includes(name))
-    return { error: `${ROUTINE_DESCRIPTION_UNSUPPORTED}.` };
   const filter = {
     ...(contains.length ? { contains } : {}),
     ...(Object.keys(where).length ? { where } : {}),
-    ...(description ? { description } : {}),
   };
   return Object.keys(filter).length ? { filter } : {};
 }

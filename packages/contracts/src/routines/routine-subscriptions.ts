@@ -67,8 +67,6 @@ export const ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH = 500;
 
 /** The triggers whose events a model can check against the owner's description. */
 export const ROUTINE_DESCRIBED_TRIGGERS: readonly RoutineEventTrigger[] = ["webhook", "email"];
-export const ROUTINE_DESCRIPTION_UNSUPPORTED =
-  "Only email and webhook events can be narrowed by a description";
 
 /** Which events count, in the owner's own words. */
 export const RoutineEventDescriptionSchema = z
@@ -95,7 +93,7 @@ export const RoutineEventFiltersSchema = z
       if (filters[trigger]?.description && !ROUTINE_DESCRIBED_TRIGGERS.includes(trigger)) {
         ctx.addIssue({
           code: "custom",
-          message: ROUTINE_DESCRIPTION_UNSUPPORTED,
+          message: "Only email and webhook events can be narrowed by a description",
           path: [trigger, "description"],
         });
       }
