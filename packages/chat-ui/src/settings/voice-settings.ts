@@ -1,12 +1,19 @@
 import type { VoiceCredential, VoiceDraftField, VoiceInfo } from "@rakazo/contracts";
-import { remainingVoiceDraftEdits } from "@rakazo/contracts";
+import { OPENAI_COMPATIBLE_PROVIDER_ID, remainingVoiceDraftEdits } from "@rakazo/contracts";
 import { useCallback, useMemo, useRef, useState } from "react";
+
+function speechConnection(credential?: VoiceCredential) {
+  return credential?.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+    ? (credential.modelCredentialId ?? "")
+    : "";
+}
 
 export function useVoiceDraft(credential?: VoiceCredential) {
   const edited = useRef(new Set<VoiceDraftField>());
   const [apiKey, setApiKey] = useState("");
   const [speechModel, setSpeechModel] = useState(credential?.speechModel ?? "");
-  const [baseUrl, setBaseUrl] = useState(credential?.endpoint ?? "");
+  const [speechConnectionId, setSpeechConnectionId] = useState(speechConnection(credential));
+  const [baseUrl, setBaseUrl] = useState(speechConnectionId ? "" : (credential?.endpoint ?? ""));
   const [ttsModel, setTtsModel] = useState(credential?.ttsModel ?? "");
   const [transcriptionEnabled, setTranscriptionEnabled] = useState(credential?.transcribe ?? true);
   const [transcriptionVocabulary, setTranscriptionVocabulary] = useState<string>();
@@ -15,6 +22,7 @@ export function useVoiceDraft(credential?: VoiceCredential) {
   const [sttApiKey, setSttApiKey] = useState("");
   // The connection fields as last rendered, read when a connect finishes.
   const draft = {
+    speechConnectionId,
     speechModel,
     baseUrl,
     ttsModel,
@@ -30,7 +38,9 @@ export function useVoiceDraft(credential?: VoiceCredential) {
 
   const restoreDraft = useCallback((cred?: VoiceCredential) => {
     if (!edited.current.has("speechModel")) setSpeechModel(cred?.speechModel ?? "");
-    if (!edited.current.has("baseUrl")) setBaseUrl(cred?.endpoint ?? "");
+    if (!edited.current.has("speechConnectionId")) setSpeechConnectionId(speechConnection(cred));
+    if (!edited.current.has("baseUrl"))
+      setBaseUrl(speechConnection(cred) ? "" : (cred?.endpoint ?? ""));
     if (!edited.current.has("ttsModel")) setTtsModel(cred?.ttsModel ?? "");
     if (!edited.current.has("transcriptionEnabled"))
       setTranscriptionEnabled(cred?.transcribe ?? true);
@@ -51,6 +61,10 @@ export function useVoiceDraft(credential?: VoiceCredential) {
     edited,
     restoreDraft,
     settleDraft,
+    chooseSpeechConnection: (id: string) => {
+      edited.current.add("speechConnectionId");
+      setSpeechConnectionId(id);
+    },
     setApiKey,
     setSpeechModel,
     setBaseUrl,

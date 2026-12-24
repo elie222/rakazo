@@ -27,6 +27,45 @@ test("Voice offers subscription sign-in and reveals the API-key field on request
   await expect(key).toBeFocused();
 });
 
+test("choosing a saved speech server keeps recordings and manual keys out of the request", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `voice-saved-${Date.now()}@rakazo.test`, "password12", "Speech Preview");
+  await completeOnboarding(page);
+  await page.route("**/rpc/voice/catalog", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const server = body.json.find((entry: { id: string }) => entry.id === "openai-compatible");
+    server.speechConnections = [{ id: "home", label: "Home" }];
+    await route.fulfill({ response, json: body });
+  });
+  await openUserSettings(page, "voice");
+  const voice = page.getByTestId("voice-settings");
+  await chooseOption(voice.getByRole("combobox", { name: "Provider" }), "Self-hosted");
+  await voice.getByLabel("API key", { exact: true }).fill("manual-test-key");
+  await chooseOption(voice.getByRole("combobox", { name: "Speech server" }), "Home (speech only)");
+  await expect(voice.getByLabel("Server URL", { exact: true })).toHaveCount(0);
+  await expect(voice.getByRole("checkbox", { name: "Transcribe audio" })).toHaveCount(0);
+  await voice.getByLabel("Speech model", { exact: true }).fill("speech-v1");
+  await captureScreenshot(page, testInfo, "voice-saved-speech-server");
+  await page.route("**/rpc/voice/connect", (route) =>
+    route.fulfill({
+      status: 400,
+      json: { json: { code: "BAD_REQUEST", message: "Test server offline" } },
+    }),
+  );
+  const sent = page.waitForRequest("**/rpc/voice/connect");
+  await voice.getByRole("button", { name: "Connect", exact: true }).click();
+  expect((await sent).postDataJSON().json).toEqual({
+    scope: "account",
+    provider: "openai-compatible",
+    modelCredentialId: "home",
+    ttsModel: "speech-v1",
+    apiKey: "",
+    transcriptionEnabled: false,
+  });
+});
+
 test("a self-hosted voice connection offers a separate transcription server", async ({
   page,
 }, testInfo) => {

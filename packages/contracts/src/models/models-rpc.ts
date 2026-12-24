@@ -270,7 +270,23 @@ export const modelsRpc = {
           })
           .superRefine((input, ctx) => {
             // Hosted keys are checked by the server, which knows which providers are keyless.
-            if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID && !input.baseUrl?.trim()) {
+            if (input.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) return;
+            if (input.modelCredentialId) {
+              if (
+                input.transcriptionEnabled !== false ||
+                input.baseUrl ||
+                input.apiKey ||
+                input.sttBaseUrl ||
+                input.sttApiKey ||
+                input.sttModel ||
+                input.transcriptionVocabulary
+              )
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["modelCredentialId"],
+                  message: "Use a saved connection for speech only.",
+                });
+            } else if (!input.baseUrl?.trim()) {
               ctx.addIssue({ code: "custom", path: ["baseUrl"], message: "Enter a server URL." });
             }
           }),

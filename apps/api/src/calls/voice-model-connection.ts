@@ -52,6 +52,7 @@ export async function accountVoiceCatalog(
           id: row.id,
           label: connectionDisplayName(row, providerName),
         }));
+        if (entry.serverEndpoint) return { ...entry, speechConnections: modelConnections };
         return { ...entry, modelConnection, modelConnections };
       }
       const modelSignIn = models.find((model) => model.signIn)?.oauthLabel;

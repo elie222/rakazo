@@ -613,6 +613,48 @@ it("keeps a field typed into while the opening refresh is in flight", async () =
   );
 });
 
+it("keeps an unavailable speech link explicit until the user chooses another server", async () => {
+  state.load.mockResolvedValue(false);
+  activeProvider = "openai-compatible";
+  const original = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(async (proc: string, args?: { provider: string }) => {
+    if (proc === "voice/catalog")
+      return [
+        {
+          id: activeProvider,
+          name: "Self-hosted",
+          transcribe: true,
+          optionalTranscription: true,
+          speechConnections: [{ id: "current", label: "Home" }],
+        },
+      ];
+    if (proc === "voice/credentials")
+      return [
+        {
+          id: "voice",
+          provider: activeProvider,
+          modelCredentialId: "missing",
+          hasKey: false,
+          endpoint: "http://127.0.0.1:8000/v1",
+          transcribe: false,
+          voiceId: "voice",
+        },
+      ];
+    return original(proc, args);
+  });
+  await render();
+  selected("Unavailable connection");
+  expect(button("Reconnect").disabled).toBe(true);
+  await click("Home (speech only)");
+  expect(button("Reconnect").disabled).toBe(false);
+  expect(keyField()).toBeNull();
+  await click("Enter a URL");
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="Server URL"]')?.value).toBe(
+    "",
+  );
+  expect(button("Reconnect").disabled).toBe(true);
+});
+
 it("keeps a typed transcription key with the address it was typed for", async () => {
   state.load.mockResolvedValue(false);
   activeProvider = "openai-compatible";
