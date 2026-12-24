@@ -162,7 +162,7 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
     return c.json({ accounts });
   });
 
-  app.post("/api/v1/triggers/:provider/oauth/begin", async (c) => {
+  app.post("/api/v1/triggers/oauth/:provider/begin", async (c) => {
     c.header("Cache-Control", "no-store");
     const actor = await authenticate(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
@@ -184,19 +184,19 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
     }
   });
 
-  app.get("/api/v1/triggers/:provider/oauth/callback", async (c) => {
+  app.get("/api/v1/triggers/oauth/:provider/callback", async (c) => {
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
+    const actor = await authenticate(c.req.raw);
+    if (!actor) {
+      return c.text("Sign in to Rakazo in this browser, then connect the account again.", 401);
+    }
     const provider = c.req.param("provider")?.trim();
     const { state, code, error } = c.req.query();
     if (!provider || !state || state.length > 512 || (code && code.length > 8192)) {
       return c.text("Invalid trigger authorization.", 400);
     }
     if (error || !code) return c.redirect("/app?triggerError=denied", 303);
-    const actor = await authenticate(c.req.raw);
-    if (!actor) {
-      return c.text("Sign in to Rakazo in this browser, then connect the account again.", 401);
-    }
     try {
       await deps.appTriggers.completeOAuthFromBrowser(actor.userId, {
         provider,
@@ -215,7 +215,7 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
     }
   });
 
-  app.post("/api/v1/triggers/:provider/oauth/complete", async (c) => {
+  app.post("/api/v1/triggers/oauth/:provider/complete", async (c) => {
     c.header("Cache-Control", "no-store");
     const actor = await authenticate(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
