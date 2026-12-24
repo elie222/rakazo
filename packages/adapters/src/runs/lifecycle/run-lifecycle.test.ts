@@ -23,6 +23,7 @@ import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import { RunComputerFailedError } from "../assembly/run-computer.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
+import { resumeQuotaWait } from "../wakeups/wake-run.js";
 import {
   failRunBeforeTurn,
   PausedTurnToolsUnavailableError,
@@ -284,6 +285,62 @@ describe("requeueing an interrupted run", () => {
       wakeAt,
       leaseOwner: null,
     });
+  });
+
+  it("wakes both waiting_takeover and answered takeover quota waits on a model switch", async () => {
+    const now = new Date("2026-11-01T12:00:00Z");
+    vi.useFakeTimers({ now });
+    try {
+      const updateManyAndReturn = vi
+        .fn()
+        .mockResolvedValueOnce([{ id: "held-run" }])
+        .mockResolvedValueOnce([{ id: "answered-run" }]);
+      const enqueue = vi.fn(async () => undefined);
+      await resumeQuotaWait(
+        {
+          prisma: { run: { updateManyAndReturn } } as unknown as ExecutorDeps["prisma"],
+          jobs: { enqueue } as unknown as ExecutorDeps["jobs"],
+        },
+        { spaceId: "space-1", userId: "user-1" },
+        "bot-1",
+      );
+
+      expect(updateManyAndReturn).toHaveBeenNthCalledWith(1, {
+        where: {
+          botId: "bot-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          modelPinned: false,
+          status: { in: ["queued", "waiting_takeover"] },
+          checkpoint: "quota",
+        },
+        data: { wakeAt: now, checkpoint: null },
+        select: { id: true },
+      });
+      expect(updateManyAndReturn).toHaveBeenNthCalledWith(2, {
+        where: {
+          botId: "bot-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          modelPinned: false,
+          status: "queued",
+          checkpoint: { in: ["takeover", "takeover-skipped"] },
+          wakeAt: { gt: now },
+        },
+        data: { wakeAt: now },
+        select: { id: true },
+      });
+      expect(enqueue).toHaveBeenCalledWith({
+        ...runContinueJob("held-run"),
+        keepExisting: true,
+      });
+      expect(enqueue).toHaveBeenCalledWith({
+        ...runContinueJob("answered-run"),
+        keepExisting: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
