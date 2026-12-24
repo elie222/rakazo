@@ -18009,6 +18009,11 @@ msgstr "המודל הזה לא יכול לקרוא תמונות. בחרו מוד
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "המודל הזה אינו זמין זמנית. אפשר לנסות שוב אחרי {time}."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "חלון ההקשר של המודל הזה קטן מדי. יש לבחור מודל אחר."
 
