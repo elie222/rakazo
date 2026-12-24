@@ -316,6 +316,17 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     expect(await useProvider("sign-in/social", hostedEmail)).toBe("/app");
   });
 
+  it("keeps an unconfirmed first account closed to provider sign-in after its admin grant is revoked", async () => {
+    expect((await claim(await issueToken(), { email: hostedEmail, password })).status).toBe(204);
+    await runAsSystem("revoke the first account's admin grant", () =>
+      handles.prisma.user.update({
+        where: { email: hostedEmail },
+        data: { serverAdmin: false },
+      }),
+    );
+    expect(await useProvider("sign-in/social", hostedEmail)).toContain("error=account_not_linked");
+  });
+
   it("sends the first account no sign-in email until its owner confirms the address", async () => {
     expect((await claim(await issueToken())).status).toBe(204);
     await createVerifiedAccount(otherEmail);

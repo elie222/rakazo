@@ -3,6 +3,7 @@ import type { PrismaClient } from "@rakazo/db";
 import type { AppleProfile } from "better-auth/social-providers";
 import { appleSigningKey } from "./apple-client-secret.js";
 import { socialPresentation } from "./social-presentation.js";
+import { addressUnproven } from "./unproven-address.js";
 
 interface AppleAccountLookup {
   account: {
@@ -263,6 +264,7 @@ export async function socialLinkRefusal(
   if (!link.verified || !target?.emailVerified) return { error: "unable_to_link_account" };
   if (target.email.toLowerCase() !== link.email) return { error: "email_does_not_match" };
   // First-account setup accepts the admin's address as typed, so a matching address is not
-  // enough here: the admin links the provider while signed in.
-  if (target.serverAdmin && !link.requested) return { error: "account_not_linked" };
+  // enough here, even after the grant is revoked: the owner links the provider while signed in.
+  if (!link.requested && (target.serverAdmin || (await addressUnproven(prisma, userId))))
+    return { error: "account_not_linked" };
 }
