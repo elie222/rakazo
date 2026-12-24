@@ -1,5 +1,5 @@
 import type { BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
-import type { ByokTier, EXPERIMENTS } from "@rakazo/contracts";
+import type { ByokTier } from "@rakazo/contracts";
 import { BYOK_TIERS, ByokTierSchema } from "@rakazo/contracts";
 import type { BillingAccount, PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -535,7 +535,6 @@ export async function syncBillingSnapshot(
   customerId: string,
   load: () => Promise<BillingSubscriptionSnapshot | null>,
   store?: { accountId: string; token: string; replaces: string | null },
-  trialPicker?: (userId: string) => (typeof EXPERIMENTS)["trial-model-picker"][number],
 ) {
   // The database clock, so API instances with skewed clocks still order correctly.
   const [{ startedAt }] = await prisma.$queryRaw<[{ startedAt: Date }]>(
@@ -614,24 +613,6 @@ export async function syncBillingSnapshot(
         syncedAt: startedAt,
       },
     });
-    // Assign under the snapshot lock, before either client can see trial access. A later
-    // refresh of an existing trial must never change the owner's picker.
-    let enrolledOwner: string | undefined;
-    if (
-      trialPicker &&
-      written.count > 0 &&
-      snapshot?.status === "trialing" &&
-      (previous.subscriptionId !== snapshot.subscriptionId || previous.status === "incomplete")
-    ) {
-      const owner = await organizationOwnerId(tx, previous.organizationId);
-      if (owner) {
-        const enrolled = await tx.user.updateMany({
-          where: { id: owner, trialModelPicker: null },
-          data: { trialModelPicker: trialPicker(owner) },
-        });
-        if (enrolled.count) enrolledOwner = owner;
-      }
-    }
     // Record use before releasing the owner locks. Pending and abandoned payments do not count.
     if (snapshot && (!store || (written.count > 0 && hasBillingAccess(snapshot.status)))) {
       await tx.billingAccount.updateMany({
@@ -640,7 +621,7 @@ export async function syncBillingSnapshot(
       });
       await markOwnersTrialUsed(tx, { id: previous.organizationId });
     }
-    return { previous, snapshot, applied: written.count > 0, enrolledOwner };
+    return { previous, snapshot, applied: written.count > 0 };
   });
   if (!result) return null;
   if (snapshot?.paidAt) {

@@ -235,6 +235,12 @@ export interface AgentRunRequest {
    */
   promptSpeaker?: string;
   instructions: string;
+  /**
+   * Character length of the leading shared-platform prefix of `instructions`, before per-bot,
+   * per-space and per-chat blocks. Providers with explicit cache breakpoints can mark this
+   * boundary so the shared prefix stays warm across users.
+   */
+  staticInstructionsLength?: number;
   /** Fingerprints of dynamic instructions for cache diagnostics. Never sent to the model. */
   instructionDigests?: Record<string, string>;
   history: Array<{

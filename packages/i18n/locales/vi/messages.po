@@ -18009,6 +18009,11 @@ msgstr "Mô hình này không đọc được ảnh. Hãy chọn mô hình hỗ 
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "Mô hình này tạm thời không khả dụng. Thử lại sau {time}."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "Cửa sổ ngữ cảnh của mô hình này quá nhỏ. Hãy chọn mô hình khác."
 

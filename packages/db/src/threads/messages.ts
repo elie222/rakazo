@@ -254,6 +254,7 @@ export async function loadRunHistory(
      * Skip selecting and decrypting `toolHistory` (and its run-owner lookup) when the caller
      * already knows this run will not replay earlier tool calls. Defaults to `true`.
      */
+    afterSeq?: number;
     throughSeq?: number;
     includeToolHistory?: boolean;
     inboundSources?: InboundSource[];
@@ -280,8 +281,17 @@ export async function loadRunHistory(
       ).map(({ id }) => id)
     : undefined;
   const recentLimit = limit > 0 ? limit + (routine?.ownerMessages ?? 0) : 0;
+  const seqRange =
+    options?.afterSeq !== undefined || options?.throughSeq !== undefined
+      ? {
+          seq: {
+            ...(options.afterSeq === undefined ? {} : { gt: options.afterSeq }),
+            ...(options.throughSeq === undefined ? {} : { lte: options.throughSeq }),
+          },
+        }
+      : {};
   const recentWhere = {
-    ...(options?.throughSeq === undefined ? {} : { seq: { lte: options.throughSeq } }),
+    ...seqRange,
     threadId: run.threadId,
     ...(readableIds ? { id: { in: readableIds } } : {}),
     ...(groupTurn

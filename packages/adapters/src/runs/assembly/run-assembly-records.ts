@@ -61,7 +61,10 @@ import {
 import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
-import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
+import {
+  LEGACY_HISTORY_WINDOW_SIZE,
+  MAX_COMPACTED_SUMMARY_CHARS,
+} from "../../runtime/context/history-compaction.js";
 import {
   restoreComputerModels,
   restoreTurnModel,
@@ -209,6 +212,29 @@ export function tracksRoutineItemsIn(
   );
 }
 
+/** Compaction cursor a normal chat read can start after without loading discarded rows. */
+export function compactedHistoryCursor(
+  thread: {
+    externalConversationId?: string | null;
+    historyCompactedUpToSeq?: number | null;
+    historyCompactionSummary?: string | null;
+  },
+  options: { routine: boolean; groupTurn: boolean; inbound?: boolean },
+): number | undefined {
+  // An inbound delivery may have to discard a summary containing another group’s inputs.
+  if (options.routine || options.groupTurn || options.inbound || thread.externalConversationId)
+    return undefined;
+  const cursor = thread.historyCompactedUpToSeq;
+  const summary = thread.historyCompactionSummary?.trim();
+  if (cursor == null || !summary || summary.length > MAX_COMPACTED_SUMMARY_CHARS) return undefined;
+  return cursor;
+}
+
+/** Whether descending `rows` cover `cursor + 1 .. cursor + rows.length` with no gaps. */
+export function isContiguousAfterCursor(rows: ReadonlyArray<{ seq: number }>, cursor: number) {
+  return rows.every((row, index) => row.seq === cursor + rows.length - index);
+}
+
 export async function loadRunRecords(
   services: RunExecutorServices,
   hold: RunHold,
@@ -255,6 +281,30 @@ export async function loadRunRecords(
     botId: run.botId,
     vault,
   }));
+  const threadPromise = deps.prisma.thread.findUniqueOrThrow({
+    where: { id: run.threadId },
+    // Two members are enough to tell a shared Space from a personal one.
+    include: { space: { select: { memberships: { select: { id: true }, take: 2 } } } },
+  });
+  const historyLimit =
+    historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : LEGACY_HISTORY_WINDOW_SIZE;
+  const historyGroupTurn =
+    run.trigger === BACKGROUND_HELPER_TRIGGER
+      ? undefined
+      : channelId
+        ? { channelId }
+        : unknownChannelSourceId
+          ? { sourceMessageId: unknownChannelSourceId }
+          : undefined;
+  const historyRoutine =
+    run.trigger === "routine" && run.routineId
+      ? {
+          routineId: run.routineId,
+          // Keep recent owner decisions visible even when scheduled reports fill the window.
+          ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
+          earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
+        }
+      : undefined;
   const [
     policy,
     sourceMessage,
@@ -290,34 +340,35 @@ export async function loadRunRecords(
         (value) => ({ ok: true as const, value }),
         () => ({ ok: false as const, value: null }),
       ),
-    deps.prisma.thread.findUniqueOrThrow({
-      where: { id: run.threadId },
-      // Two members are enough to tell a shared Space from a personal one.
-      include: { space: { select: { memberships: { select: { id: true }, take: 2 } } } },
-    }),
-    parts.timing.measure("history_load", () =>
-      measureContentRead(parts.timing.historyRead, () =>
-        loadRunHistory(
-          deps.prisma,
-          run,
-          historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : LEGACY_HISTORY_WINDOW_SIZE,
-          run.trigger === BACKGROUND_HELPER_TRIGGER
-            ? undefined
-            : channelId
-              ? { channelId }
-              : unknownChannelSourceId
-                ? { sourceMessageId: unknownChannelSourceId }
-                : undefined,
-          run.trigger === "routine" && run.routineId
-            ? {
-                routineId: run.routineId,
-                // Keep recent owner decisions visible even when scheduled reports fill the window.
-                ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
-                earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
-              }
-            : undefined,
-          { includeToolHistory: mayReplayToolHistory, inboundSources },
-        ),
+    threadPromise,
+    threadPromise.then((loadedThread) =>
+      parts.timing.measure("history_load", () =>
+        measureContentRead(parts.timing.historyRead, async () => {
+          const compactedCursor = compactedHistoryCursor(loadedThread, {
+            routine: Boolean(historyRoutine),
+            groupTurn: Boolean(historyGroupTurn),
+            inbound: Boolean(inboundSources?.length),
+          });
+          const readHistory = (afterSeq?: number) =>
+            loadRunHistory(deps.prisma, run, historyLimit, historyGroupTurn, historyRoutine, {
+              includeToolHistory: mayReplayToolHistory,
+              inboundSources,
+              ...(afterSeq !== undefined ? { afterSeq } : {}),
+            });
+          const history = await readHistory(compactedCursor);
+          const rows = history.messages;
+          if (
+            compactedCursor === undefined ||
+            rows.length === historyLimit ||
+            (isContiguousAfterCursor(rows, compactedCursor) &&
+              (!run.sourceMessageId || rows.some((row) => row.id === run.sourceMessageId)))
+          ) {
+            return history;
+          }
+          // Fall back to the full legacy window if the uncompacted range has a gap or predates the
+          // current source message, matching selectCompactedHistory.
+          return readHistory();
+        }),
       ),
     ),
     run.trigger === "bot_message"

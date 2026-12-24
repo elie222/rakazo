@@ -18009,6 +18009,11 @@ msgstr "이 모델은 이미지를 읽을 수 없습니다. 이미지를 지원�
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "이 모델은 일시적으로 사용할 수 없습니다. {time} 이후에 다시 시도하세요."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "이 모델의 컨텍스트 창이 너무 작습니다. 다른 모델을 선택하세요."
 
