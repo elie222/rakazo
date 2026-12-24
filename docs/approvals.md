@@ -16,6 +16,9 @@ Open **Settings → Approvals** and pick a **Mode**:
   data out: commands, typing into a page or app, and opening a site you didn't name. It never
   treats that text as your request, and asks when an action would send your data somewhere you
   didn't point to.
+  A run started by someone else's message in a channel or by another bot holds no request of yours to
+  check against, so there it asks before an action that changes something, costs money or sends
+  something out, and before the first read of a connected app, unless you chose **Always allow**.
 - **Never ask**: every action runs without waiting, except sending a text as you (see
   [What always asks](#what-always-asks)). Only Block rules and your spending limit stop one.
 

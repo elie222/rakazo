@@ -5,6 +5,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   containsMeetingTranscript,
   HELPER_RESULT_TRIGGER,
+  isAppConnectionFollowUp,
   lastingWriteKind,
   redactSecrets,
 } from "@rakazo/core";
@@ -46,6 +47,22 @@ export type ToolReview = {
 // compat-shim(after v0.41.0): "call_end".
 const PRODUCT_PROMPT_TRIGGERS = new Set(["created", "call_end"]);
 
+/** Runs whose task another bot wrote: its message, or a new bot's first task. */
+const BOT_TASK_TRIGGERS = new Set(["bot_message", "spawn"]);
+
+/**
+ * Whether another person or bot wrote this run's task. Such a task is not the owner's request, so
+ * it cannot authorize an action.
+ */
+function taskFromOthers({ run, source }: RunContext): boolean {
+  if (source.ownerStartedRun) return false;
+  return (
+    source.messagingChannelRun ||
+    BOT_TASK_TRIGGERS.has(run.trigger) ||
+    (run.trigger === "follow_up" && !isAppConnectionFollowUp(run))
+  );
+}
+
 /**
  * Run the configured reviewer (and its backups) on a call and store its verdict on the
  * effect. Returns nothing when there is no reviewer or the run was cancelled.
@@ -63,7 +80,8 @@ export async function reviewToolCall(
       run.trigger === BACKGROUND_HELPER_TRIGGER || run.trigger === HELPER_RESULT_TRIGGER;
     // A follow-up's task is a fixed "continue" prompt; the owner's latest words are its message.
     const continuation = run.trigger === "follow_up" || run.trigger === "messaging";
-    const userTask = delegated
+    const ownerTaskOnly = delegated || taskFromOthers(ctx);
+    const userTask = ownerTaskOnly
       ? await ctx.trust.loadOwnerWords()
       : (continuation && (await ctx.trust.loadOwnerWords()).trim()) || ctx.task.prompt;
     // Older helpers and deleted origins cannot establish authorization from their brief.
@@ -86,6 +104,8 @@ export async function reviewToolCall(
         Boolean(
           lastingWriteKind({ toolName: name, args, savedContextWrite: review.savedContextWrite }),
         ));
+    if (ownerTaskOnly && !ownerWordsOnly && !userTask.trim())
+      return { reason: undefined, decision: "ask" };
     const redacted = redactToolArgsForReview(args, ctx.secrets);
     // Targets come from the whole call: an edit's changes list addresses it removes or keeps too.
     const targetArgs = newSiteUrl
