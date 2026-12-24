@@ -263,6 +263,14 @@ const visibleBlocks: Array<[MessageBlock, string]> = [
     "Release notes",
   ],
   [{ kind: "chart", name: "Adoption", spec: {}, data: [] }, "Adoption"],
+  [
+    {
+      kind: "money",
+      currency: "USD",
+      card: { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] },
+    },
+    "Balances: $5.00",
+  ],
   [{ kind: "choice", question: "Choose a version", options: [] }, "Choose a version"],
   [{ kind: "card", lines: [{ k: "Version", v: "One" }] }, "Version: One"],
   [{ kind: "connect", name: "Mail", initial: "M", color: "test", status: "pending" }, "Mail"],

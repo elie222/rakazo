@@ -1,0 +1,175 @@
+import type { MoneySpending } from "@rakazo/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { moneyBalances, moneySpending, moneyTextLines, moneyTransactionRows } from "./money.js";
+
+type Period = MoneySpending["periods"][number];
+type Category = Period["categories"][number];
+
+const category = (name: string, amount: number, icon: Category["icon"] = "home"): Category => ({
+  name,
+  amount,
+  icon,
+});
+const october: Period = {
+  from: "2026-10-01",
+  to: "2026-10-31",
+  categories: [category("Rent", 1000)],
+};
+const november: Period = {
+  from: "2026-11-01",
+  to: "2026-11-30",
+  categories: [category("Rent", 1076)],
+};
+const spending = (periods: Period[], back = 0, currency = "USD") =>
+  moneySpending({ periods }, currency, "en-US", back);
+
+beforeEach(() => vi.useFakeTimers({ now: new Date("2026-12-24T12:00:00Z") }));
+afterEach(() => vi.useRealTimers());
+
+describe("moneySpending", () => {
+  it("adds amounts without floating point drift", () => {
+    const categories = [category("A", 0.1), category("B", 0.2), category("C", 1.01)];
+    expect(spending([{ ...november, categories }]).total).toBe("$1.31");
+    expect(spending([{ ...november, categories: [category("A", 1500)] }], 0, "JPY").total).toBe(
+      "¥1,500",
+    );
+  });
+
+  it("folds everything past the largest four, the bot's own other included, into the last row", () => {
+    const categories = [
+      category("Misc", 500, "other"),
+      category("Fuel", 10),
+      category("Rent", 100),
+      category("Food", 90),
+      category("Clothes", 80),
+      category("Films", 70),
+    ];
+    const card = spending([{ ...november, categories }]);
+    expect(card.cardRows.map(({ name, amount, part }) => [name, amount, part])).toEqual([
+      ["Rent", "$100.00", 0],
+      ["Food", "$90.00", 1],
+      ["Clothes", "$80.00", 2],
+      ["Films", "$70.00", 3],
+      [undefined, "$510.00", 4],
+    ]);
+    expect(card.rows.map(({ name }) => name)).toEqual([
+      "Rent",
+      "Food",
+      "Clothes",
+      "Films",
+      "Fuel",
+      "Misc",
+    ]);
+  });
+
+  it("keeps a refunded category in the rows and out of the ring", () => {
+    const categories = [category("Rent", 75), category("Food", 25), category("Clothes", -20)];
+    const card = spending([{ ...november, categories }]);
+    expect(card.total).toBe("$80.00");
+    expect(card.cardRows.map(({ amount, percent }) => [amount, percent])).toEqual([
+      ["$75.00", "75%"],
+      ["$25.00", "25%"],
+      ["-$20.00", undefined],
+    ]);
+    expect(card.ring).toEqual([
+      { part: 0, start: 0, length: 75 },
+      { part: 1, start: 75, length: 25 },
+    ]);
+  });
+
+  it("opens on the newest period in any order and leaves pending out of the total", () => {
+    const periods = [october, { ...november, pending: 12.5 }];
+    expect(spending(periods)).toMatchObject({
+      label: "November",
+      range: "Nov 1 – Nov 30",
+      total: "$1,076.00",
+      pending: "$12.50",
+      change: { percent: "+7.6%", from: "Oct" },
+      hasEarlier: true,
+      hasLater: false,
+    });
+    expect(spending(periods, 1)).toMatchObject({
+      label: "October",
+      change: undefined,
+      hasEarlier: false,
+      hasLater: true,
+    });
+  });
+
+  it.each<[string, Period, Period]>([
+    ["an unfinished month", november, { ...november, from: "2026-12-01", to: "2026-12-24" }],
+    ["months that do not touch", october, { ...november, from: "2026-12-01", to: "2026-12-31" }],
+    [
+      "an earlier month with nothing spent",
+      { ...october, categories: [category("A", 0)] },
+      november,
+    ],
+  ])("gives no change for %s", (_, earlier, later) => {
+    expect(spending([earlier, later]).change).toBeUndefined();
+  });
+
+  it("names a period that is not a month by its dates, with the year when it is another one", () => {
+    expect(spending([{ ...november, from: "2025-12-29", to: "2026-01-04" }]).label).toBe(
+      "Dec 29, 2025 – Jan 4",
+    );
+  });
+});
+
+it("totals balances with debts taken off", () => {
+  expect(
+    moneyBalances(
+      [
+        { name: "Everyday", ending: "0001", type: "Checking", amount: 250.1 },
+        { name: "Card", amount: -100.05 },
+      ],
+      "USD",
+      "en-US",
+    ),
+  ).toEqual({
+    total: "$150.05",
+    rows: [
+      { name: "Everyday", detail: "Checking · ··0001", amount: "$250.10" },
+      { name: "Card", detail: "", amount: "-$100.05" },
+    ],
+  });
+});
+
+it("marks money coming in", () => {
+  const paid = {
+    name: "Example Shop",
+    amount: 5,
+    date: "2026-11-27",
+    account: "Card",
+    ending: "0002",
+  };
+  expect(
+    moneyTransactionRows(
+      [paid, { name: "Salary", amount: -900, date: "2026-11-28" }],
+      "USD",
+      "en-US",
+    ),
+  ).toEqual([
+    { name: "Example Shop", detail: "Card ··0002 · Nov 27", amount: "$5.00" },
+    { name: "Salary", detail: "Nov 28", amount: "+$900.00" },
+  ]);
+});
+
+describe("moneyTextLines", () => {
+  it("writes every period, newest first", () => {
+    const largest = [{ name: "Example\nHomes", amount: 1050, date: "2026-11-01" }];
+    const card = { type: "spending", periods: [october, { ...november, pending: 3, largest }] };
+    expect(moneyTextLines({ kind: "money", currency: "USD", card })).toEqual([
+      "Spending, Nov 1 – Nov 30: $1,076.00",
+      "Rent: $1,076.00",
+      "Pending, not in the total: $3.00",
+      "Largest transactions:",
+      "Example Homes (Nov 1): $1,050.00",
+      "Spending, Oct 1 – Oct 31: $1,000.00",
+      "Rent: $1,000.00",
+    ]);
+  });
+
+  it("skips a malformed stored card", () => {
+    expect(moneyTextLines({ kind: "money", currency: "USD" })).toEqual([]);
+  });
+});

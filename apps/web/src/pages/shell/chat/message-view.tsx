@@ -89,6 +89,10 @@ const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
 );
 
+const MoneyCard = lazyComponent(() =>
+  import("./money/money-card").then((module) => module.MoneyCard),
+);
+
 const McpAppCard = lazyComponent(() =>
   import("../../../components/messages/McpAppCard").then((module) => module.McpAppCard),
 );
@@ -619,6 +623,15 @@ export const MessageView = memo(function MessageView({
                     offset={productOffset(blocks, i)}
                     target={artifactTarget}
                   />
+                </Suspense>
+              </ErrorBoundary>
+            );
+          }
+          if (block.kind === "money") {
+            return (
+              <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
+                <Suspense fallback={null}>
+                  <MoneyCard block={block} />
                 </Suspense>
               </ErrorBoundary>
             );

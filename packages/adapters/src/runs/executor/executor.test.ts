@@ -1698,6 +1698,7 @@ describe("userTurnInstructions", () => {
   const stableTail = [
     "For charts, load render_plot with find_tool and pass the chart spec and data directly.",
     expect.stringContaining("show_products"),
+    expect.stringContaining("show_money"),
     'For a dashboard, report, tracker or comparison, build a page with save_page (load it with find_tool, then call it with {"help": true} for the kit guide). To change a page, pass its pageId with edits or new source instead of making a new page. {"list": true} lists your pages with their pageIds. In your reply, mention the page by its title; never paste its source.',
     "For a remote MCP server, pass its URL as app to connect_app. Wait for the user to approve the card.",
     "Never print API keys, access tokens, or secret values. Prefer tools over claiming you already did the work. Before you say a task is done, open what you made and check it holds what you will say it does; say plainly what failed or is missing.",
@@ -1984,6 +1985,7 @@ describe("userTurnInstructions", () => {
         "archive_bot",
         "render_plot",
         "show_products",
+        "show_money",
         "add_mcp_server",
         "message_user",
         "schedule_create",
@@ -1998,6 +2000,7 @@ describe("userTurnInstructions", () => {
     expect(text).not.toContain("fill_secret");
     expect(text).not.toContain("browser_act");
     expect(text).not.toContain("show_products");
+    expect(text).not.toContain("show_money");
     expect(text).not.toContain("Use remember");
     expect(text).not.toContain("scratchpad_");
     expect(text).not.toContain("schedule_");

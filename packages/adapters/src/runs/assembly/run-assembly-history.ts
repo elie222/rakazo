@@ -72,6 +72,7 @@ function historyTurn(
     case "image":
     case "chart":
     case "products":
+    case "money":
     case "app":
       return { runId, kind: "outbound" } as const;
   }

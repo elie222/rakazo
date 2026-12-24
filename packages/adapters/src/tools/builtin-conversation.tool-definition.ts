@@ -5,6 +5,7 @@ import {
   GenerateSecretInput,
   LOGIN_FIELD_LIMIT,
   MEMORY_INDEX_PATH,
+  MoneyInputSchema,
   PAGE_ICON_COLORS,
   PAGE_LIST_MAX_LIMIT,
   ProductsInputSchema,
@@ -284,6 +285,12 @@ export const conversationTools: ConnectorTool[] = [
     description:
       "Show product or hotel cards. Only show listings you found. Copy exact links (href), prices and photos (images, best first) from the source. Use [] for missing photos and omit unknown prices. For hotels set isHotel: true, price to the nightly rate and variant to known dates and guests. Set inStock: false for sold-out items. For an item already ordered, add the order's page as orderHref. The cards show only these details, so say why you picked each one in your reply.",
     inputSchema: z.toJSONSchema(ProductsInputSchema, { io: "input" }),
+  },
+  {
+    name: "show_money",
+    description:
+      "Show a card with the user's spending, account balances or transactions. Use only figures you read from a connected finance service, never guesses, in one currency per card. The card adds up totals and changes itself. Give the main figure in your reply.",
+    inputSchema: z.toJSONSchema(MoneyInputSchema, { io: "input" }),
   },
   {
     name: "save_page",

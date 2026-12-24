@@ -19,7 +19,7 @@ export function feedbackReceiptText(
 export function isMidTurnCardMessage(blocks: readonly MessageBlock[]): boolean {
   return (
     blocks.length > 0 &&
-    blocks.every((block) => block.kind === "feedback_receipt" || block.kind === "products")
+    blocks.every((block) => ["feedback_receipt", "products", "money"].includes(block.kind))
   );
 }
 

@@ -496,13 +496,14 @@ export async function returnHelperOutcome(
 
 type ShownBlock = Extract<
   MessageBlock,
-  { kind: "file" | "image" | "app" | "products" | "chart" | "page" }
+  { kind: "file" | "image" | "app" | "products" | "money" | "chart" | "page" }
 >;
 const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
   "file",
   "image",
   "app",
   "products",
+  "money",
   "chart",
   "page",
 ]);

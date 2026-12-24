@@ -19,6 +19,7 @@ import { positiveIntFromEnv } from "../deployment/env-flag.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { skippedImageMarker } from "./attachments.prompt.js";
+import { moneyTextLines } from "./money.js";
 import { pointSourceNote } from "./point-sources.prompt.js";
 import { productTextLines } from "./product-text.js";
 
@@ -277,6 +278,7 @@ function blockHistoryText(block: MessageBlock): string {
   if (block.kind === "chart") return `[chart: ${block.name}]`;
   if (block.kind === "point_source") return pointSourceNote(block);
   if (block.kind === "products") return `[products: ${productTextLines(block).join("; ")}]`;
+  if (block.kind === "money") return `[money: ${moneyTextLines(block).join("; ")}]`;
   if (block.kind === "app") return `[app: ${block.server} showed ${block.tool}]`;
   if (block.kind === "image") {
     return block.skipModel ? skippedImageMarker(block.name) : `[image: ${block.name}]`;
