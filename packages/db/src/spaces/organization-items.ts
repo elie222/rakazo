@@ -94,18 +94,43 @@ export async function sharingOrganizationId(
 
 /** `connectionIn` for lists: the same rows, read through indexes. */
 export async function connectionListIn(db: Pick<PrismaClient, "space">, scope: Scope) {
-  const organizationId = await sharingOrganizationId(db, scope);
-  return {
+  return (await agentListFilters(db, scope)).connections;
+}
+
+/** One membership and plugin policy snapshot for both lists in a turn. */
+export async function agentListFilters(db: Pick<PrismaClient, "space">, scope: Scope) {
+  const { organizationId, allowPersonalPlugins } = await sharingContext(db, scope);
+  const connections = {
     OR: [
       { spaceId: scope.spaceId, userId: scope.userId },
       ...(organizationId ? [{ organizationId }] : []),
     ],
   };
+  const skills = {
+    ...personalOrManagedOrganizationItemIn(scope, organizationId),
+    ...(!allowPersonalPlugins ? { NOT: { source: "plugin", organizationId: null } } : {}),
+  };
+  return { connections, skills };
+}
+
+/** The items a member's agents can use in this Space: their own and the organization's. */
+export function personalOrOrganizationItemIn(scope: Scope) {
+  return { OR: [availableInSpace(scope), organizationItemIn(scope)] };
+}
+
+/** An organization's MCP server reaches every Space of it, or only those its admins chose. */
+export function organizationServerIn(scope: Scope) {
+  return {
+    ...organizationItemIn(scope),
+    OR: [{ organizationWide: true }, { organizationSpaces: { some: { spaceId: scope.spaceId } } }],
+  } satisfies Prisma.McpServerWhereInput;
 }
 
 /** The MCP servers a member's agents can use in this Space: their own and the organization's. */
-export function personalOrOrganizationItemIn(scope: Scope) {
-  return { OR: [availableInSpace(scope), organizationItemIn(scope)] };
+export function mcpServerIn(scope: Scope) {
+  return {
+    OR: [availableInSpace(scope), organizationServerIn(scope)],
+  } satisfies Prisma.McpServerWhereInput;
 }
 
 /** A server's secret, which is the member's own or, for an organization's server, the organization's. */
@@ -137,11 +162,7 @@ export async function managedOrganizationId(
 
 /** Filter before resolving a name, so a disabled personal plugin cannot shadow a shared skill. */
 export async function availableSkillsIn(db: Pick<PrismaClient, "space">, scope: Scope) {
-  const { organizationId, allowPersonalPlugins } = await sharingContext(db, scope);
-  return {
-    ...personalOrManagedOrganizationItemIn(scope, organizationId),
-    ...(!allowPersonalPlugins ? { NOT: { source: "plugin", organizationId: null } } : {}),
-  };
+  return (await agentListFilters(db, scope)).skills;
 }
 
 /** Hold authorization through an organization item write. */
@@ -204,7 +225,7 @@ export async function organizationServerAt(
   const href = (url: string) => (URL.canParse(url) ? new URL(url).href : url);
   const rows = await db.mcpServer.findMany({
     where: {
-      ...organizationItemIn(scope),
+      ...organizationServerIn(scope),
       endpoint: { not: null },
       ...(exceptId ? { NOT: { id: exceptId } } : {}),
     },

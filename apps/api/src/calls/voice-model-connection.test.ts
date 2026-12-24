@@ -216,6 +216,18 @@ describe("live calls on a ChatGPT sign-in", () => {
     });
   });
 
+  it("refuses renewal after the preferred subscription changes", async () => {
+    const credentials = [{ ...xaiModelCredential, provider: "openai-codex" }];
+    const { deps, open } = callDeps(credentials);
+    const { account } = await openInAppRealtime(deps, actor, request);
+    await openInAppRealtime(deps, actor, request, account);
+    credentials[0] = { ...xaiModelCredential, provider: "openai-codex", id: "another-sign-in" };
+    await expect(openInAppRealtime(deps, actor, request, account)).rejects.toThrow(
+      "voice settings changed",
+    );
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
   it("tries neither the key nor a backup when the service is down", async () => {
     const { deps, open } = callDeps([{ ...xaiModelCredential, provider: "openai-codex" }]);
     const price = { unit: "seconds", microsPerUnit: 1, maxRequestMicros: 600 };
@@ -369,6 +381,7 @@ describe("accountVoiceCatalog", () => {
       expect(openai?.realtimeModels?.map((model) => model.id)).toEqual([
         "gpt-realtime",
         "gpt-live",
+        "gpt-live-1.1",
       ]);
     }
   });

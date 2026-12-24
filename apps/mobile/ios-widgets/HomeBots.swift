@@ -11,7 +11,7 @@ struct HomeBots: Widget {
     }
     .configurationDisplayName("Bots")
     .description("See pinned and recent chats or choose bots from your current inbox.")
-    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
   }
 }
 
@@ -19,6 +19,7 @@ struct HomeBotsIntent: WidgetConfigurationIntent {
   static let title: LocalizedStringResource = "Bots"
 
   @Parameter(title: "Bots", size: [
+    .accessoryRectangular: .init(min: 0, max: 1),
     .systemSmall: .init(min: 0, max: 1),
     .systemMedium: .init(min: 0, max: 3),
     .systemLarge: .init(min: 0, max: 6),
@@ -166,7 +167,7 @@ struct HomeBotsProvider: AppIntentTimelineProvider {
 
   private func selection(_ configuration: HomeBotsIntent, family: WidgetFamily) -> (bots: [HomeBot?], automatic: Bool) {
     // Resizing can leave a longer selection saved by the previous family.
-    let limit = family == .systemSmall ? 1 : family == .systemMedium ? 3 : 6
+    let limit = family == .systemLarge ? 6 : family == .systemMedium ? 3 : 1
     let ids = configuration.bots?.prefix(limit).map(\.id) ?? []
     guard let bots = HomeBot.load() else { return ([], true) }
     if ids.isEmpty { return (bots, true) }
@@ -184,7 +185,14 @@ struct HomeBotsView: View {
 
   var body: some View {
     if let first = bots.compactMap({ $0 }).first {
-      if family == .systemSmall {
+      if family == .accessoryRectangular {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(first.name).font(.headline).lineLimit(1)
+          detail(first)
+        }
+        .widgetURL(first.link)
+        .privacySensitive()
+      } else if family == .systemSmall {
         VStack(alignment: .leading, spacing: 3) {
           avatar(first, size: 54)
           Spacer(minLength: 2)
@@ -212,7 +220,7 @@ struct HomeBotsView: View {
       }
     } else {
       VStack(spacing: 8) {
-        appMark(size: 36)
+        if family != .accessoryRectangular { appMark(size: 36) }
         Group {
           if missingPicks { Text("Edit the widget to choose another bot") }
           else { Text("Open Rakazo to see your bots") }

@@ -1,11 +1,12 @@
 import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adapter-kit";
-import type { HeldLease, Prisma } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld } from "@rakazo/db";
 import { meetingUtcDayStart } from "../meeting-service.js";
 import { releaseSessionBooking } from "./calendar-release.js";
 import type { CalendarRule } from "./calendar-rules.js";
 import {
   calendarLink,
+  isInternalMeeting,
   matchCalendarRule,
   meetingBookingKey,
   pendingRemovalDigest,
@@ -138,13 +139,14 @@ export async function reconcileBookingOwner(
   }
 }
 
-export async function shouldCancelPastBooking(
-  db: Prisma.TransactionClient,
+export async function reconcileStartedBooking(
+  db: PrismaClient,
   provider: MeetingCalendarProvider,
   connection: { id: string; spaceId: string; userId: string },
   calendarId: string,
-  booking: Booking,
-  signal: AbortSignal,
+  booking: Booking & { internalMeeting: boolean },
+  members: ReadonlySet<string>,
+  lease: HeldLease,
 ) {
   const session = await db.meetingSession.findFirst({
     where: { id: booking.sessionId, OR: [{ closedAt: null }, { status: "processing" }] },
@@ -152,37 +154,43 @@ export async function shouldCancelPastBooking(
   });
   if (!session) return false;
   const pending = ["scheduled", "joining", "waiting"].includes(session.status);
-  if (!pending) {
-    // Confirm the current selection before interrupting a live call. A booking
-    // can predate its series metadata or move to a different series.
-    const withdrawn = await db.meetingCalendarBooking.findFirst({
-      where: {
-        connectionId: connection.id,
-        eventId: booking.eventId,
-        sessionId: booking.sessionId,
-        withdrawn: true,
-      },
+  const where = {
+    connectionId: connection.id,
+    eventId: booking.eventId,
+    sessionId: booking.sessionId,
+  };
+  const checkSelection =
+    pending ||
+    Boolean(
+      await db.meetingCalendarBooking.findFirst({
+        where: { ...where, withdrawn: true },
+        select: { eventId: true },
+      }),
+    );
+  if (!checkSelection && session.status !== "joined") return false;
+
+  const event = await provider.getEvent(booking.eventId, lease.signal);
+  const link =
+    event &&
+    event.calendarId === calendarId &&
+    !event.cancelled &&
+    !event.declined &&
+    calendarLink(event);
+  const sameCall =
+    event &&
+    link &&
+    session.activeKey ===
+      meetingBookingKey(connection.spaceId, session.botId, link.key, event.startsAt);
+  const internalMeeting = Boolean(sameCall && isInternalMeeting(event.participantEmails, members));
+  if (booking.internalMeeting !== internalMeeting) {
+    await db.$transaction(async (tx) => {
+      await assertLeaseHeld(tx, lease);
+      await tx.meetingCalendarBooking.updateMany({ where, data: { internalMeeting } });
     });
-    if (!withdrawn) return false;
   }
-  const event = await provider.getEvent(booking.eventId, signal);
-  if (
-    !event ||
-    event.calendarId !== calendarId ||
-    event.cancelled ||
-    event.declined ||
-    !event.meetingUrl
-  )
-    return true;
-  if (pending) {
-    const link = calendarLink(event);
-    if (
-      !link ||
-      session.activeKey !==
-        meetingBookingKey(connection.spaceId, session.botId, link.key, event.startsAt)
-    )
-      return true;
-  }
+  // A live call keeps taking notes even if its invitation changes.
+  if (!checkSelection) return false;
+  if (!event || !link || (pending && !sameCall)) return true;
   const rule = await selectedCalendarRule(db, connection, event);
   return !rule?.botId || rule.botId !== session.botId;
 }

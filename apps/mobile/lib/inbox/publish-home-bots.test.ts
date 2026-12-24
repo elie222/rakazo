@@ -85,6 +85,18 @@ describe("widget destinations", () => {
     expect(setHomeBots).toHaveBeenLastCalledWith(null);
   });
 
+  it("can switch to the installed Page's Space even when it has no home bots", async () => {
+    const store = await start("work");
+    const empty = { ...team, bots: [] };
+    vi.stubGlobal("fetch", async (url: string) =>
+      String(url).endsWith("/organizations/list")
+        ? jsonResponse({ json: { organizations: [] } })
+        : jsonResponse({ json: { current: empty, spaces: [empty] } }),
+    );
+    expect(await selectWidgetSpace("team", null, new AbortController().signal)).toBe(true);
+    expect(store.get("rakazo.space_id")).toBe("team");
+  });
+
   it("remembers a paused space on a cold widget switch and publishes the destination roster", async () => {
     const store = await start("work");
     const epoch = organizationSwitchEpoch();

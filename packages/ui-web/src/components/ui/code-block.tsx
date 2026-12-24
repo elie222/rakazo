@@ -103,7 +103,7 @@ function CodeBlockCopyButton({
         variant={variant}
         size={size}
         aria-label={copied ? copiedLabel : copyLabel}
-        className={cn(className)}
+        className={className}
         onClick={(event) => {
           onClick?.(event);
           void copy(value);

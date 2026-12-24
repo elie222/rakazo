@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { connectRun, tracksRoutineItemsIn } from "./run-assembly-records.js";
+import { assemblyTiming } from "./assembly-timing.js";
+import {
+  compactedHistoryCursor,
+  connectRun,
+  isContiguousAfterCursor,
+  isFreshChat,
+  tracksRoutineItemsIn,
+} from "./run-assembly-records.js";
 
 type ConnectRunInput = Parameters<typeof connectRun>;
 
@@ -17,6 +24,7 @@ describe("connecting a run", () => {
         run: { spaceId: "space-1", userId: "user-1", trigger: "user", routineId: null },
         runId: "run-1",
         fence: 1,
+        current: { startedAt: null },
         computerLease: null,
         lease: { valid: true },
         abort: { controller: null },
@@ -31,7 +39,7 @@ describe("connecting a run", () => {
       const connected = await connectRun(
         { executorDeps: {} } as unknown as ConnectRunInput[0],
         hold,
-        { records },
+        { records, timing: assemblyTiming() },
       );
       // The steps that read history run here; one of them throwing leaves discovery unawaited.
       await new Promise((resolve) => setImmediate(resolve));
@@ -62,5 +70,61 @@ describe("where a routine tracks items", () => {
         "bot-1",
       ),
     ).toBe(false);
+  });
+});
+
+it("only skips recovery reads for a never-started user run on its first lease", () => {
+  const run = {
+    trigger: "user",
+    status: "queued",
+    leaseFence: 0,
+    startedAt: null,
+    checkpoint: null,
+  };
+  const fresh = (overrides: Partial<Record<keyof typeof run, unknown>>, fence = 1) =>
+    isFreshChat({ run: { ...run, ...overrides }, fence } as unknown as ConnectRunInput[1]);
+  expect(fresh({})).toBe(true);
+  expect(fresh({ leaseFence: 1 }, 2)).toBe(false);
+  expect(fresh({ startedAt: new Date(0) })).toBe(false);
+  expect(fresh({ checkpoint: "resume" })).toBe(false);
+  expect(fresh({ status: "waiting_input" })).toBe(false);
+  expect(fresh({ trigger: "routine" })).toBe(false);
+});
+
+describe("skipping already-compacted history rows", () => {
+  it("uses the compaction cursor only for normal threads with a valid summary", () => {
+    const compacted = {
+      externalConversationId: null,
+      historyCompactedUpToSeq: 149,
+      historyCompactionSummary: "Earlier summary",
+    };
+    expect(compactedHistoryCursor(compacted, { routine: false, groupTurn: false })).toBe(149);
+    expect(compactedHistoryCursor(compacted, { routine: true, groupTurn: false })).toBeUndefined();
+    expect(compactedHistoryCursor(compacted, { routine: false, groupTurn: true })).toBeUndefined();
+    expect(
+      compactedHistoryCursor(
+        { ...compacted, externalConversationId: "team-chat" },
+        { routine: false, groupTurn: false },
+      ),
+    ).toBeUndefined();
+    expect(
+      compactedHistoryCursor(
+        { ...compacted, historyCompactionSummary: "   " },
+        { routine: false, groupTurn: false },
+      ),
+    ).toBeUndefined();
+    expect(
+      compactedHistoryCursor(
+        { ...compacted, historyCompactedUpToSeq: null },
+        { routine: false, groupTurn: false },
+      ),
+    ).toBeUndefined();
+  });
+
+  it("verifies descending rows are contiguous immediately after the cursor", () => {
+    expect(isContiguousAfterCursor([], 149)).toBe(true);
+    expect(isContiguousAfterCursor([{ seq: 152 }, { seq: 151 }, { seq: 150 }], 149)).toBe(true);
+    expect(isContiguousAfterCursor([{ seq: 152 }, { seq: 151 }], 149)).toBe(false);
+    expect(isContiguousAfterCursor([{ seq: 153 }, { seq: 151 }, { seq: 150 }], 149)).toBe(false);
   });
 });

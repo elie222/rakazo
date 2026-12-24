@@ -16,7 +16,7 @@ import {
 } from "@rakazo/ui-web";
 import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
 import type { RefObject } from "react";
-import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Suspense, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { useCopyText } from "../../lib/copy-text";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
@@ -28,6 +28,7 @@ import {
 } from "../../lib/pages/artifact-open";
 import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { errorText } from "../../lib/query/user-error";
 import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
@@ -36,7 +37,10 @@ import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
-import { TextArtifactPreview } from "./TextArtifactPreview";
+
+const TextArtifactPreview = lazyComponent(() =>
+  import("./TextArtifactPreview").then((module) => module.TextArtifactPreview),
+);
 
 type ArtifactFileCardProps = {
   target: ArtifactTarget;
@@ -236,6 +240,11 @@ function FilePreview({
     };
   }, [artifactId, targetBotId, targetGroupId, mimeType, t]);
   const kind = artifactPreviewKind(mimeType);
+  const loadingPreview = (
+    <div className="absolute inset-0 grid place-items-center text-muted-foreground">
+      <Spinner aria-label={t`Loading preview…`} />
+    </div>
+  );
 
   return (
     <>
@@ -302,19 +311,19 @@ function FilePreview({
       ) : null}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         {state.status === "loading" ? (
-          <div className="absolute inset-0 grid place-items-center text-muted-foreground">
-            <Spinner aria-label={t`Loading preview…`} />
-          </div>
+          loadingPreview
         ) : state.status === "error" ? (
           <Notice tone="error" className="m-5">
             {state.message}
           </Notice>
         ) : kind === "html" && state.text !== undefined ? (
-          <SandboxedHtmlViewer html={state.text} title={name} onEscape={onClose} />
+          <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
         ) : kind === "pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
         ) : state.text !== undefined && kind === "text" ? (
-          <TextArtifactPreview text={state.text} name={name} />
+          <Suspense fallback={loadingPreview}>
+            <TextArtifactPreview text={state.text} name={name} />
+          </Suspense>
         ) : state.text !== undefined ? (
           <article
             data-file-preview-body
@@ -377,7 +386,7 @@ type PlayableArtifactProps = ArtifactFileCardProps & {
 function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { t } = useLingui();
   const { name } = props;
-  const { state, loadMedia } = useArtifactPlayback(props);
+  const { state, loadMedia, playbackFailed } = useArtifactPlayback(props);
   const audio = useRef<HTMLAudioElement>(null);
   function applyRate() {
     if (audio.current) audio.current.playbackRate = speechRate.get();
@@ -431,6 +440,7 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
         <audio
           ref={audio}
+          onError={playbackFailed}
           onLoadedMetadata={applyRate}
           onPlay={applyRate}
           src={state.src}

@@ -249,7 +249,10 @@ export function useHeaderSearch({
     latest.current = onChange;
   });
   useLayoutEffect(() => {
-    const change = (text: string) => latest.current(text);
+    let active = true;
+    const change = (text: string) => {
+      if (active) latest.current(text);
+    };
     if (!shown) change("");
     navigation.setOptions({
       headerSearchBarOptions: shown
@@ -264,5 +267,8 @@ export function useHeaderSearch({
           }
         : undefined,
     });
+    return () => {
+      active = false;
+    };
   }, [navigation, placeholder, shown]);
 }

@@ -123,7 +123,15 @@ function toolNames(
     (name) => name === tool.toLowerCase() && !RUNTIME_TOOLS.has(name),
   );
   if (builtin) return { value: builtin, names: [builtin] };
-  const connector = ctx.tools.connector.get(tool);
+  let connector = ctx.tools.connector.get(tool);
+  // A connected action may be listed with an account suffix. Its plain action name is
+  // sufficient only when it identifies one offered action with an app-scoped rule.
+  if (!connector && !RUNTIME_TOOLS.has(tool.toLowerCase())) {
+    const matches = [...ctx.tools.connector.values()].filter(
+      (candidate) => candidate.route?.toolName === tool,
+    );
+    if (matches.length === 1 && appToolApprovalKey(matches[0]?.route)) connector = matches[0];
+  }
   // As in an app's permissions: a batch or catalog control runs other actions, which rules match.
   if (!connector || connector.batch || isLazyCatalogControlRoute(connector.route)) return undefined;
   const identity = connectorToolApprovalIdentity(connector.name, connector.route);
@@ -171,11 +179,14 @@ function currentEffect(rules: ReadonlyArray<{ effect: string }>): Effect | "defa
 export async function prepareApprovalRuleSuggestion(
   ctx: RunContext,
   args: Record<string, unknown>,
-): Promise<{ error: string } | { args: Record<string, unknown>; summary: FleetCardSummary }> {
+): Promise<
+  { error: string; code: string } | { args: Record<string, unknown>; summary: FleetCardSummary }
+> {
   const { deps, run } = ctx;
   const parsed = SuggestionSchema.safeParse(args);
   if (!parsed.success)
     return {
+      code: "approval_rule_invalid_input",
       error: parsed.error.issues
         .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
         .join(" "),
@@ -188,11 +199,12 @@ export async function prepareApprovalRuleSuggestion(
       : ((value) => (value ? { value, names: [value] } : undefined))(siteValue(site!));
   if (!resolved)
     return {
+      code: "approval_rule_invalid_target",
       error:
         tool !== undefined && RUNTIME_TOOLS.has(tool.toLowerCase())
           ? `${tool} only turns to the user, so approval rules do not apply to it.`
           : tool !== undefined
-            ? `${tool} is not a tool this bot has. Use the exact tool name; an app action found through the app catalog is set in that app's permissions in Settings.`
+            ? `${tool} is not a tool this bot has. Use the exact listed name from find_tool. For catalog actions, direct the user to the app's permissions in Settings.`
             : `${site} is not a web address.`,
     };
   const { value: matchValue, names } = resolved;
@@ -211,13 +223,19 @@ export async function prepareApprovalRuleSuggestion(
     (!approvalRuleEffectChoices({ effect, matchKind, matchValue }).includes(effect) ||
       (effect === "always_allow" && asksEveryTime))
   )
-    return { error: `${tool} asks every time, so a rule cannot allow it. Leave it as it is.` };
+    return {
+      code: "approval_rule_always_ask",
+      error: `${tool} asks every time, so a rule cannot allow it. Leave it as it is.`,
+    };
   const scope = { userId: run.userId, spaceId: run.spaceId };
   if (
     effect === "always_allow" &&
     !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals
   )
-    return { error: new OrganizationApprovalError("permanent approvals").message };
+    return {
+      code: "approval_rule_organization_policy",
+      error: new OrganizationApprovalError("permanent approvals").message,
+    };
   const { target, rules, preference } = await readEffectiveApprovalRules(deps.prisma, scope);
   const shown = rulesFor(rules, matchKind, names);
   const label = approvalRuleLabel({ effect: effect ?? "deny", matchKind, matchValue });
@@ -225,6 +243,7 @@ export async function prepareApprovalRuleSuggestion(
   // changing it here would change more than the card shows.
   if (shown.some((rule) => rule.matchValue.toLowerCase() !== matchValue.toLowerCase()))
     return {
+      code: "approval_rule_shared_name",
       error: `The user's rule for ${label} also covers other apps' actions with that name. Tell them to change it in Settings → Approvals.`,
     };
   const now = currentEffect(shown);
@@ -232,16 +251,19 @@ export async function prepareApprovalRuleSuggestion(
   // Never ask honours only blocks, so any other rule, or removing one, would change nothing.
   if (mode === "never" && (effect ? !approvalRuleApplies(mode, effect) : now !== "deny"))
     return {
+      code: "approval_rule_never_ask",
       error:
         "This space never asks, so only a block rule takes effect. Tell the user to change the approval mode in Settings → Approvals instead.",
     };
   if (change === "remove" ? shown.length === 0 : now === effect && shown.length === 1)
     return {
+      code: "approval_rule_unchanged",
       error: `Nothing to change for ${label}: ${NOW[now]}. Tell the user it is already set that way.`,
     };
   // A page, email or tool result could have asked for a looser rule; only the user can.
   if (LOOSENESS[effect ?? "default"] > LOOSENESS[now] && (await isRunTainted(ctx)))
     return {
+      code: "approval_rule_outside_content",
       error:
         "This conversation already holds tool results or outside content, so it cannot suggest loosening a rule. Tell the user they can change it in Settings → Approvals.",
     };

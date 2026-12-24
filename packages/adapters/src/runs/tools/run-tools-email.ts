@@ -5,10 +5,12 @@ import {
   BotEmailRecipientSchema,
 } from "@rakazo/contracts";
 import { attachmentComputerPath, redactSecrets } from "@rakazo/core";
-import { claimBotEmailName, storedEmailAttachments } from "@rakazo/db";
+import { emailHtmlFromMarkdown } from "@rakazo/core/email-markdown";
+import { botEmailApprovalRecipients, claimBotEmailName, storedEmailAttachments } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
+import { botEmailSubject, botReplySender } from "../../providers/mail/bot/bot-mail-provider.js";
 import {
   BOT_EMAIL_SEND_RECIPIENTS_MAX,
   BOT_EMAIL_SEND_TEXT_MAX_CHARS,
@@ -253,6 +255,9 @@ async function claimEmailAddress(ctx: RunContext, call: ToolCall) {
   return call.finish({ address: `${parsed.data}@${domain}` });
 }
 
+/** Reference links repeat their address wherever they are used, so the HTML has its own limit. */
+const SEND_HTML_MAX_CONTENT_CHARS = 500_000;
+
 const Recipients = z
   .union([BotEmailRecipientSchema, z.array(BotEmailRecipientSchema)])
   .transform((value) => (Array.isArray(value) ? value : [value]));
@@ -262,9 +267,46 @@ const SendEmailSchema = z
     cc: Recipients.optional(),
     subject: z.string().trim().max(BOT_EMAIL_SUBJECT_MAX_CHARS).optional(),
     text: z.string().trim().min(1).max(BOT_EMAIL_SEND_TEXT_MAX_CHARS),
+    markdown: z.boolean().optional(),
     inReplyTo: z.string().trim().min(1).max(100).optional(),
   })
   .strict();
+
+export async function emailApprovalPreview(ctx: RunContext, args: Record<string, unknown>) {
+  const { bot, run, deps } = ctx;
+  if (!deps.email || !deps.inboundEmailDomain || bot.userId !== run.userId) return;
+  const parsed = SendEmailSchema.safeParse(args);
+  if (!parsed.success) return;
+  const { to, cc = [], inReplyTo, subject, text } = parsed.data;
+  const recipients = [...to, ...cc];
+  const secrets = ctx.secrets.map((s) => s.toLowerCase());
+  if (
+    recipients.length > BOT_EMAIL_SEND_RECIPIENTS_MAX ||
+    recipients.some((a) => redactSecrets(a.toLowerCase(), secrets) !== a.toLowerCase())
+  )
+    return;
+  const original = inReplyTo
+    ? await deps.prisma.botEmailMessage.findFirst({
+        where: { id: inReplyTo, botId: bot.id },
+        select: { subject: true, verified: true, sent: true, receivedAt: true, fromAddress: true },
+      })
+    : null;
+  if (inReplyTo && !original) return;
+  const blocked = await botEmailApprovalRecipients(deps.prisma, {
+    botId: bot.id,
+    userId: run.userId,
+    recipients,
+    verifiedReplySender: botReplySender(original, deps.inboundEmailDomain),
+  });
+  if (!blocked.length) return;
+  return {
+    blocked,
+    to,
+    cc,
+    subject: botEmailSubject(subject, original, ctx.secrets),
+    text: redactSecrets(text, ctx.secrets),
+  };
+}
 
 /** Email from the bot's own address; replies come back to its inbox. */
 async function sendEmail(ctx: RunContext, call: ToolCall) {
@@ -296,6 +338,27 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   if (text.length > BOT_EMAIL_SEND_TEXT_MAX_CHARS) {
     return call.finish({ error: "The email is too long once secrets are removed. Shorten it." });
   }
+  let html: string | undefined;
+  if (input.markdown) {
+    let formatted: ReturnType<typeof emailHtmlFromMarkdown>;
+    try {
+      formatted = emailHtmlFromMarkdown(text, {
+        redact: (value) => redactSecrets(value, ctx.secrets),
+        maxChars: SEND_HTML_MAX_CONTENT_CHARS,
+      });
+    } catch (error) {
+      // Markdown nested deeply enough overflows the renderer's stack.
+      if (!(error instanceof RangeError)) throw error;
+      return call.finish({ error: "This email can't be formatted. Simplify its Markdown." });
+    }
+    if (!formatted) {
+      return call.finish({ error: "The formatted email is too long. Shorten it." });
+    }
+    if (redactSecrets(formatted.visibleText, ctx.secrets) !== formatted.visibleText) {
+      return call.finish({ error: "The formatted email would show a secret. Don't send it." });
+    }
+    html = formatted.html;
+  }
   const subject = input.subject ? redactSecrets(input.subject, ctx.secrets) : undefined;
 
   const outcome = await sendBotEmailCore(
@@ -307,14 +370,26 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
       cc,
       subject,
       text,
+      html,
       inReplyToMessageId: input.inReplyTo,
+      approvedRecipients:
+        call.applied?.effect.status === "approved"
+          ? call.applied.effect.approvedEmailRecipients
+          : undefined,
       idempotencyKey: call.effectKey,
       secrets: ctx.secrets,
     },
   );
   if (!outcome.ok) {
     return call.finish({
-      error: outcome.message,
+      error:
+        outcome.code === "recipient_disabled"
+          ? outcome.message +
+            " Do not retry. Tell the owner external recipient approvals are disabled for this account by the server administrator."
+          : outcome.code === "recipient"
+            ? outcome.message +
+              " Do not retry. Tell the owner the bot mailbox cannot send to this address."
+            : outcome.message,
       ...(outcome.existingId ? { id: outcome.existingId } : {}),
     });
   }

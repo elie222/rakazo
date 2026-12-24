@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 import { defaultApiBase, displaySavedServer } from "./endpoint";
 import type { SavedServer } from "./saved-servers";
 import {
-  ACCOUNT_ACTION_PREFIX,
-  accountFromAction,
-  accountSwitchActions,
+  accountTitle,
   accountToDropForNew,
+  inboxAccountTitle,
   otherAccounts,
   serverMenuActions,
   serverMenuEntries,
@@ -65,16 +64,11 @@ describe("server menu", () => {
     },
   ];
 
-  it("lists parked accounts with their server when not the default", () => {
-    const others = otherAccounts(defaultApiBase(), me, parked);
-    const actions = accountSwitchActions(others);
-    expect(actions.map((a) => [a.title, a.state])).toEqual([
-      ["work@example.com", "off"],
-      ["home@example.com on rakazo.example.com", "off"],
+  it("names an account by its server only when not the default", () => {
+    expect(parked.map(accountTitle)).toEqual([
+      "work@example.com",
+      "home@example.com on rakazo.example.com",
     ]);
-    const id = actions[1]?.id ?? "";
-    expect(id.startsWith(ACCOUNT_ACTION_PREFIX)).toBe(true);
-    expect(accountFromAction(id, parked)).toBe(parked[1]);
   });
 
   it("does not count a parked copy of the account in use as another account", () => {
@@ -100,4 +94,20 @@ describe("server menu", () => {
       headers: {},
     });
   });
+});
+
+it("only adds email to inbox headings for accounts sharing a server", () => {
+  const cloud = { apiBase: defaultApiBase(), email: "one@example.org" };
+  const self = { apiBase: "https://chat.example.org:8443", email: cloud.email };
+  const accounts = [cloud, self];
+  expect(accounts.map((account) => inboxAccountTitle(account, accounts))).toEqual([
+    { server: "Rakazo" },
+    { server: "chat.example.org:8443" },
+  ]);
+  accounts.push({ ...cloud, email: "two@example.org" });
+  expect(accounts.map((account) => inboxAccountTitle(account, accounts))).toEqual([
+    { server: "Rakazo", email: cloud.email },
+    { server: "chat.example.org:8443" },
+    { server: "Rakazo", email: "two@example.org" },
+  ]);
 });

@@ -16,6 +16,7 @@ import type {
 import { deadlineSignal } from "@rakazo/core";
 import { parsePcmContentType, pcmToWav } from "../../../voice/pcm-wav.js";
 import {
+  MAX_VOICE_AUDIO_JSON_BYTES,
   readVoiceJson,
   VoiceProviderRefusedError,
   verifyVoiceHttpGet,
@@ -23,7 +24,8 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
-import { openGoogleRealtimeSession } from "./google-realtime.js";
+import { DUPLEX_MODEL } from "./google-duplex.js";
+import { GOOGLE_REALTIME_MODEL, openGoogleRealtimeSession } from "./google-realtime.js";
 import { googleTranscribePrompt } from "./google-voice.prompt.js";
 
 const GOOGLE_VOICE_PROVIDER_ID = "google";
@@ -87,8 +89,8 @@ function transcriptionUsage(
   };
 }
 
-async function readGeneration(res: Response, operation: string) {
-  const body = await readVoiceJson(res, { requireValid: res.ok });
+async function readGeneration(res: Response, operation: string, maxBytes?: number) {
+  const body = await readVoiceJson(res, { requireValid: res.ok, maxBytes });
   if (res.ok) return body as GenerateContentResponse;
   // A quota rejection may link to billing even when the limit is temporary.
   if (res.status === 429) {
@@ -193,7 +195,7 @@ export class GoogleVoiceProvider implements VoiceProvider {
       }),
       signal,
     });
-    const body = await readGeneration(res, "speaking");
+    const body = await readGeneration(res, "speaking", MAX_VOICE_AUDIO_JSON_BYTES);
     const inline = body?.candidates?.[0]?.content?.parts?.find(
       (part) => part.inlineData?.data,
     )?.inlineData;
@@ -266,6 +268,17 @@ export class GoogleVoiceProvider implements VoiceProvider {
 }
 
 export const googleVoice: VoiceProviderDefinition = {
+  customRealtime: true,
+  validateConnection({ realtimeModel }) {
+    if (realtimeModel && !googleVoice.catalog.realtimeModels?.some((m) => m.id === realtimeModel))
+      throw new Error("Unknown Gemini Live model");
+  },
+  liveRate: {
+    model: GOOGLE_REALTIME_MODEL,
+    microsPerUnit: 400,
+    source: "https://ai.google.dev/gemini-api/docs/pricing",
+    version: "2026-12-17",
+  },
   catalog: {
     name: "Google Gemini",
     description: "Gemini Live voice, TTS, and transcription. Reuse a Google connection or key.",
@@ -275,6 +288,11 @@ export const googleVoice: VoiceProviderDefinition = {
     defaultSpeechModel: TTS_MODEL,
     modelConnection: true,
     realtime: true,
+    realtimeModels: [
+      { id: GOOGLE_REALTIME_MODEL.slice("models/".length), label: "Gemini 2.5 Flash Native Audio" },
+      { id: "gemini-live-1", label: "Gemini Live 1" },
+      { id: DUPLEX_MODEL, label: "Gemini Live Duplex 1" },
+    ],
   },
   create: () => new GoogleVoiceProvider(),
 };

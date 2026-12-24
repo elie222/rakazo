@@ -10,6 +10,7 @@ import {
   ModelOutputError,
   TransientModelError,
 } from "@rakazo/adapter-kit";
+import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/core";
 import {
   legacyScopedToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
@@ -354,6 +355,13 @@ describe("retrying a failed typed reply", () => {
     const finalize = await fixture().failFromModel(
       new ModelOutputError("Provider returned an empty response"),
     );
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", retryable: true }),
+    );
+  });
+
+  it("offers a fresh reply when the model sign-in expired, for once it is renewed", async () => {
+    const finalize = await fixture().failFromModel(new Error(MODEL_SIGN_IN_EXPIRED_ERROR));
     expect(finalize).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "failed", retryable: true }),
     );
@@ -885,6 +893,18 @@ describe("mutating tool effect idempotency keys", () => {
 });
 
 describe("add_mcp_server", () => {
+  it("routes a connection URL through the server approval path", async () => {
+    const f = fixture();
+    f.setCalls([
+      {
+        name: "connect_app",
+        args: { app: "https://mcp.example.test/mcp", transport: "stdio" },
+        executionId: "call_0",
+      },
+    ]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("stdio") });
+  });
   it("never adds a local (stdio) server", async () => {
     const f = fixture();
     f.setCalls([

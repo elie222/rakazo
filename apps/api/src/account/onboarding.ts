@@ -115,29 +115,40 @@ export async function managedAppCatalog(
   botId?: string,
   timeoutMs = 15_000,
 ): Promise<ConnectionCatalogItem[]> {
-  const signal = AbortSignal.timeout(timeoutMs);
+  const providers = connectors.managedProviders();
+  if (providers.length === 0) return [];
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let onAbort: (() => void) | undefined;
   // A provider may ignore the signal, so the wait itself gives up when it fires.
   const givenUp = new Promise<ConnectionCatalogItem[]>((resolve) => {
-    signal.addEventListener("abort", () => resolve([]), { once: true });
+    onAbort = () => resolve([]);
+    signal.addEventListener("abort", onAbort, { once: true });
   });
-  const catalogs = await Promise.all(
-    connectors.managedProviders().map((provider) =>
-      Promise.race([
-        provider
-          .catalog({
-            operationId,
-            traceId: operationId,
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            botId,
-            signal,
-          })
-          .catch(() => []),
-        givenUp,
-      ]),
-    ),
-  );
-  return catalogs.flat();
+  try {
+    const catalogs = await Promise.all(
+      providers.map((provider) =>
+        Promise.race([
+          provider
+            .catalog({
+              operationId,
+              traceId: operationId,
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+              botId,
+              signal,
+            })
+            .catch(() => []),
+          givenUp,
+        ]),
+      ),
+    );
+    return catalogs.flat();
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
 }
 
 /** Sentinel answerId for a focus card the user dismissed without choosing. */

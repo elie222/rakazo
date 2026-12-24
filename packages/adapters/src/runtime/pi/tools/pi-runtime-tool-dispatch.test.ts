@@ -331,25 +331,25 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
 
       if (fakeAgentState.mode === "parallel-steps") {
         const result = { content: [] };
-        const start = (toolCallId: string, command: string) =>
+        const start = (toolCallId: string, toolName: string) =>
           this.emit({
             type: "tool_execution_start",
             toolCallId,
-            toolName: "shell",
-            args: { command },
+            toolName,
+            args: {},
           });
-        const end = (toolCallId: string) =>
+        const end = (toolCallId: string, toolName: string) =>
           this.emit({
             type: "tool_execution_end",
             toolCallId,
-            toolName: "shell",
+            toolName,
             result,
             isError: false,
           });
-        start("call-a", "echo a");
-        start("call-b", "echo b");
-        end("call-b");
-        end("call-a");
+        start("call-a", "shell");
+        start("call-b", "web_search");
+        end("call-b", "web_search");
+        end("call-a", "shell");
         return;
       }
 
@@ -405,19 +405,24 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
         const askArgs = {
           question: "Which option?",
           options: ["Keep going", "Stop here"],
+          detail: "**Choose** a plan.",
+          detail_markdown: true,
+          multiple: true,
         };
         this.emit({
           type: "tool_execution_start",
           toolName: askUser.name,
           args: askArgs,
         });
-        if (!this.aborted) await askUser.execute("ask-1", askArgs);
+        // Pi prepares the model's arguments before it runs the tool.
+        const preparedAsk = askUser.prepareArguments?.(askArgs) ?? askArgs;
+        if (!this.aborted) await askUser.execute("ask-1", preparedAsk);
         return;
       }
 
       const delegation = this.tools.find((tool) => tool.name === "run_subagent");
       if (delegation && fakeAgentState.mode === "background-subagent") {
-        const args = { name: "scout", task: "compare the venues" };
+        const args = { name: "scout", task: "compare the venues", thinking_level: "high" };
         this.emit({ type: "tool_execution_start", toolName: delegation.name, args });
         // Pi prepares the model's arguments before it runs the tool.
         await delegation.execute("delegate-bg", delegation.prepareArguments?.(args) ?? args);
@@ -1312,7 +1317,7 @@ describe("Pi connector tool dispatch", () => {
     };
 
     const reason =
-      "message_bot is not available in group threads. Use handoff_to_bot with the group_id and the member's bot_id instead.";
+      "message_bot is not available in group threads. Use message_group with the member's bot_id instead.";
     const withReason = runWithUnavailable({ message_bot: reason });
     await expect(withReason.run()).rejects.toThrow(reason);
     expect(withReason.executeTool).not.toHaveBeenCalled();
@@ -1575,9 +1580,8 @@ describe("Pi connector tool dispatch", () => {
     );
     // A concurrent batch can read the routine list before schedule_create writes
     // the row, so the bot reports "no schedules" for a reminder it just made.
-    expect(modes.get("schedule_create")).toBe("sequential");
+    // schedule_create and schedule_cancel are deferred, so the use_tool that runs them is sequential.
     expect(modes.get("schedule_list")).toBe("sequential");
-    // schedule_cancel is deferred, so the use_tool that runs it is sequential.
     expect(modes.get("use_tool")).toBe("sequential");
     expect(modes.get("remember")).toBe("sequential");
     // Two code requests in one batch would each wait on a card that one answer approves.
@@ -2487,7 +2491,7 @@ describe("Pi connector tool dispatch", () => {
       if (event.type === "progress" && event.activity) steps.push(event.text);
     }
 
-    expect(steps).toEqual(["Running: echo a", "Running: echo b", "Running: echo a", ""]);
+    expect(steps).toEqual(["Running a command", "Searching the web", "Running a command", ""]);
   });
 
   it("ends the run with the reply a terminating tool result carries", async () => {
@@ -2573,7 +2577,7 @@ describe("Pi connector tool dispatch", () => {
           prompt: "resume the turn",
           instructions: "Use update_bot.",
           history: [],
-          tools: [updateBotTool, listFilesTool],
+          tools: [{ ...updateBotTool, deferred: false }, listFilesTool],
           model: { provider: "test", id: "dispatch-test-model" },
           turnCheckpoint: checkpoint,
           executeTool,
@@ -2633,7 +2637,7 @@ describe("Pi connector tool dispatch", () => {
         prompt: "resume the turn",
         instructions: "Use update_bot.",
         history: [],
-        tools: [updateBotTool, listFilesTool],
+        tools: [{ ...updateBotTool, deferred: false }, listFilesTool],
         model: { provider: "test", id: "dispatch-test-model" },
         turnCheckpoint: checkpoint,
         executeTool,
@@ -2690,6 +2694,7 @@ describe("Pi connector tool dispatch", () => {
         task: "compare the venues",
         model_provider: "",
         model_id: "",
+        thinking_level: "high",
       }),
     ]);
     // No helper ran inside this turn.
@@ -2862,6 +2867,9 @@ describe("Pi connector tool dispatch", () => {
       expect.objectContaining({
         type: "ask",
         text: "Which option?",
+        detail: "**Choose** a plan.",
+        detailMarkdown: true,
+        multiple: true,
       }),
     );
 

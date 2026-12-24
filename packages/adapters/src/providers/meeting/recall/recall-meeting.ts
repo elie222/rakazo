@@ -108,7 +108,7 @@ export function buildRecallBotConfig(input: MeetingJoinRequest) {
   const liveVoice = Boolean(input.mediaUrl && input.liveVoice);
   const recordingNotice = "Rakazo is capturing audio to create a meeting transcript.";
   const liveNotice =
-    " It also processes speech in real time with AI services and may reply aloud when addressed by name.";
+    " If enabled, it also processes speech in real time with AI services and may reply aloud when addressed by name.";
   return {
     meeting_url: input.meetingUrl,
     bot_name: input.botName.slice(0, 100),

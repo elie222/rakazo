@@ -176,6 +176,8 @@ export type EvalCase = {
   /** With `webhook`, the routine runs on webhook deliveries instead of a schedule. */
   routine?: { prompt: string; name?: string; webhook?: true };
   teammates?: Array<{ name: string; description: string }>; // Other bots in the space; never run.
+  /** Skills the user added before the first step: a SKILL.md, or one with files beside it. */
+  skills?: Array<string | { content: string; files: Record<string, string> }>;
   wallet?: true; // The owner connected the offline wallet emulator, so purchase tools appear.
   /**
    * The only website the bot's page browser reaches; it emails a sign-in code to the address typed,

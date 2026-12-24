@@ -101,6 +101,22 @@ afterEach(() => {
 });
 
 describe("screen-owned mention catalog", () => {
+  it("keeps cached routine labels and membership aligned with the roster after a partial failure", async () => {
+    state.rpc.mockImplementation(async (proc: string, body: { botId: string }) => {
+      if (proc === "connections/catalog") throw new Error("Unavailable");
+      return proc === "routines/list" ? [{ ...routine(body.botId), name: "Daily" }] : [];
+    });
+    await render("thread-a", bots.slice(0, 3));
+    await activate();
+    expect(visible().routines).toHaveLength(3);
+
+    await render("thread-a", [bots[2]!, { ...bots[0]!, name: "Renamed" }]);
+    expect(visible().routines).toMatchObject([
+      { botId: "bot-2", botName: "Bot 2" },
+      { botId: "bot-0", botName: "Renamed" },
+    ]);
+  });
+
   it("lazily loads a large roster with one batch and preserves roster and routine order", async () => {
     const roster = Array.from({ length: 100 }, (_, index) => ({
       id: `bot-${index}`,

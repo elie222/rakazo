@@ -4,8 +4,13 @@ import type {
   RpcOutput,
   ActionApprovalRule as StoredActionApprovalRule,
 } from "@rakazo/contracts";
-import { BUILTIN_TOOL_NAMES, parseConnectionToolRuleValue } from "@rakazo/contracts";
+import {
+  APPROVAL_RULES_CHANGED,
+  BUILTIN_TOOL_NAMES,
+  parseConnectionToolRuleValue,
+} from "@rakazo/contracts";
 import { humanizeToolName } from "../../messages/events.js";
+import { errorCode } from "../../primitives/user-error.js";
 import type { ActionApprovalRule, ApprovalMode } from "../action-approval.js";
 import { connectorToolRequiresApproval, toolAllowsStandingApproval } from "../action-approval.js";
 
@@ -83,6 +88,32 @@ export function appToolPermissionRequest(
   return {
     kind: "set",
     input: { effect: permission, matchKind: "tool", matchValue: key, expectedTarget },
+  };
+}
+
+export function appToolPermissionActions(permissions: {
+  data: RpcOutput<"approvalRules/effective"> | undefined;
+  refetch: () => Promise<unknown>;
+}) {
+  const snapshot = permissions.data;
+  const rules = appToolRules(snapshot?.rules ?? []);
+  return {
+    rules,
+    async save(
+      selection: AppToolPermissionChange,
+      rpc: {
+        set(input: RpcInput<"approvalRules/set">): Promise<unknown>;
+        remove(input: RpcInput<"approvalRules/remove">): Promise<unknown>;
+      },
+    ) {
+      if (!snapshot) return;
+      const request = appToolPermissionRequest(selection, rules, snapshot.target);
+      if (request?.kind === "remove") await rpc.remove(request.input);
+      if (request?.kind === "set") await rpc.set(request.input);
+    },
+    onFailed(error: unknown) {
+      if (errorCode(error) === APPROVAL_RULES_CHANGED) return permissions.refetch();
+    },
   };
 }
 

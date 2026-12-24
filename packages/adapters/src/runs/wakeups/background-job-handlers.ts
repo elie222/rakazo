@@ -21,8 +21,15 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { runAsSystem, runAsTenant, SpacePausedError, spacePaused } from "@rakazo/db";
+import {
+  currentDbContext,
+  runAsSystem,
+  runAsTenant,
+  SpacePausedError,
+  spacePaused,
+} from "@rakazo/db";
 import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
@@ -38,6 +45,7 @@ import {
   sleepComputerIfIdle,
 } from "../../computers/computer-idle.js";
 import { performComputerUpdate } from "../../computers/computer-update.js";
+import { checkpointRunComputerWorkspace } from "../../computers/computer-workspace.js";
 import {
   cleanupDevSandbox,
   deleteDevSandboxMachine,
@@ -73,6 +81,11 @@ import { compactHistory } from "../../runtime/context/history-compaction.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
 import { deliverTaskCallback } from "../../tasks/task-callbacks.js";
+import {
+  replySaveTimeout,
+  runningComputerForSave,
+  workspaceSaveTarget,
+} from "../assembly/run-computer.js";
 import type { createRunExecutor } from "../executor/executor.js";
 
 type Tenant = { spaceId: string; userId: string };
@@ -242,21 +255,32 @@ export function createBackgroundJobHandlers(deps: {
         deps.prisma.pageApp.deleteMany({ where: { id: appId, lastUsedAt: null } }),
       );
     },
-    "run.continue": asOwner(run, async (payload, execution, { spaceId }) => {
-      try {
-        if (execution)
-          await deps.executor.continueRun(payload.runId, deps.workerId, execution.onRunStarted);
-        else await deps.executor.continueRun(payload.runId, deps.workerId);
-      } finally {
-        // Whatever this turn did to its run (waited, paused, requeued, ended), apps read it again.
-        await deps.events.publishSpaceChange?.(spaceId, "runs");
+    "run.continue": async (payload, execution) => {
+      const continueAsTenant = async ({ spaceId }: { spaceId: string }) => {
+        try {
+          if (execution)
+            await deps.executor.continueRun(payload.runId, deps.workerId, execution.onRunStarted);
+          else await deps.executor.continueRun(payload.runId, deps.workerId);
+        } finally {
+          // Whatever this turn did to its run (waited, paused, requeued, ended), apps read it again.
+          await deps.events.publishSpaceChange?.(spaceId, "runs");
+        }
+        // The process that ran the turn sends what it said straight away. An ended run's reply
+        // job, scheduled with its status, covers a failure here; it never fails the run.
+        await delivery?.deliverRun(payload.runId).catch((error) => {
+          delivery.reportFailure("messaging reply delivery error", error);
+        });
+      };
+      const current = currentDbContext();
+      if (current?.kind === "tenant") {
+        await continueAsTenant(current);
+        return;
       }
-      // The process that ran the turn sends what it said straight away. An ended run's reply
-      // job, scheduled with its status, covers a failure here; it never fails the run.
-      await delivery?.deliverRun(payload.runId).catch((error) => {
-        delivery.reportFailure("messaging reply delivery error", error);
-      });
-    }),
+      const tenant = await runAsSystem("find the tenant a background job acts for", () =>
+        run(payload),
+      );
+      if (tenant) await runAsTenant(tenant, () => continueAsTenant(tenant));
+    },
     "messaging.send": async ({ outboundId }, _execution, attempt) => {
       await holdForSpaceOf(async () => {
         const outbound = await deps.prisma.messagingOutbound.findUnique({
@@ -407,8 +431,29 @@ export function createBackgroundJobHandlers(deps: {
         taskId,
       );
     }),
+    "computer.checkpoint": asOwner(computer, async ({ computerId, target }, _execution, tenant) => {
+      const ref = await runningComputerForSave(deps.prisma, computerId);
+      if (!ref || workspaceSaveTarget(computerId, ref) !== target) return;
+      const record = await deps.prisma.computer.findUnique({
+        where: { id: computerId },
+        select: { id: true, homeKey: true, scope: true, spaceId: true },
+      });
+      if (!record) return;
+      await checkpointRunComputerWorkspace(
+        deps,
+        record,
+        ref,
+        {
+          ...tenant,
+          operationId: "computer.checkpoint",
+          traceId: "computer.checkpoint",
+          signal: deadlineSignal(replySaveTimeout(deps.home)),
+        },
+        { resumedSave: true },
+      );
+    }),
     "computer.sleep": asOwner(computer, async (payload) => {
-      await sleepComputerIfIdle(deps, payload.computerId);
+      await sleepComputerIfIdle(deps, payload.computerId, payload.renewHold ? "renew" : "idle");
     }),
     "computer.control-expire": asOwner(computer, async ({ computerId, leaseId }) => {
       try {

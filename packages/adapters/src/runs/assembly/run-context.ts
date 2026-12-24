@@ -53,6 +53,8 @@ import type { selectRunConnections } from "../../integrations/connection-context
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
 import { routineItemNotes } from "../../routines/items/routine-items.tool-definition.js";
+import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
+import { checklistTool } from "../../runtime/pi/tools/checklist.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
@@ -99,6 +101,9 @@ export interface RunLeaseState {
 }
 
 export interface RunComputerUseState {
+  leaseWaitMs?: number;
+  firstUseMs?: number;
+  afterProvisionMs?: number;
   reason: "none" | "tool" | "takeover" | "script";
   tool: string | undefined;
   /** Set once the computer started, so cleanup releases its screen. */
@@ -157,7 +162,7 @@ export interface ReplyState {
    */
   pendingToolNames: string[];
   /** Every step label a call made, in call order, so its outcome can be saved on its step. */
-  toolCalls: { label: string; executionId: string; tool?: string }[];
+  toolCalls: { label: string; executionId: string; tool?: string; viaCodeMode?: true }[];
   /** How each finished call ended, by execution id. */
   toolOutcomes: Map<string, ToolStepOutcome>;
   /** What each call that shows as its own step was called with and returned, by execution id. */
@@ -191,6 +196,7 @@ export interface ApprovalState {
 
 /** Which occurrence of an identical effect each tool call claims, across pauses. */
 export interface EffectState {
+  freshChat?: boolean;
   /** Next free occurrence per effect fingerprint. */
   counts: Map<string, number>;
   /** Occurrences assigned in this turn, saved with its checkpoint. */
@@ -351,6 +357,8 @@ export interface RunSource {
   userComputerOwner: string | undefined;
   /** A routine run its owner let use their computer: it may call only the tools it was offered. */
   ownerComputerRoutine: boolean;
+  /** True when this turn ran with deferred connector discovery (no direct connector tools). */
+  deferredDiscovery?: boolean;
 }
 
 export interface RunTools {
@@ -397,10 +405,14 @@ export interface RunContext {
   thread: Thread;
   /** The member this chat is private to (a background helper inherits it), or null when shared. */
   privateMemberUserId: string | null;
+  /** Whether this run may use lists; off until the owner turns the lab on. */
+  collectionsEnabled: boolean;
   task: Task;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
   abortController: AbortController;
+  /** Stops unfinished tools when the stream fails without cancelling the backup. */
+  toolAbortController: AbortController;
   /** Stops the model and its next tool calls; the run's own signal stays live to save and finish. */
   runtimeAbortController: AbortController;
   fleetRun: FleetRun;
@@ -411,6 +423,7 @@ export interface RunContext {
   tools: RunTools;
   trust: RunTrust;
   memory: {
+    native: boolean;
     semantic: SemanticMemoryProvider | null;
     scope: ReturnType<typeof effectiveMemoryScope> | null;
   };
@@ -620,20 +633,39 @@ export async function saveTurnCheckpoint(
   ctx: RunContext,
   checkpoint: string,
   reply?: ReplySnapshot,
+  pendingWorkspaceSave?: string,
 ) {
   const { deps, run, workerId, fence } = ctx;
   const effects = ctx.state.effects;
   const saved = JSON.parse(checkpoint);
+  // An intermediate pause can replace the transcript before the inherited save runs.
+  saved.pendingWorkspaceSave = pendingWorkspaceSave ?? ctx.computer.checkpoint.pendingTarget();
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (reply) saved.reply = reply;
   if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
   if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
+  if (ctx.source?.deferredDiscovery) saved.deferredDiscovery = true;
   const blob = ctx.state.locationSecrets
     ? serializeTurnCheckpoint(saved, ctx.state.locationSecrets)
     : JSON.stringify(saved);
   await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, blob);
   effects.storedTurnCheckpoint = true;
+}
+
+export async function saveTurnForHandback(
+  ctx: RunContext,
+  checkpoint: string,
+  reply: ReplySnapshot | undefined,
+  target: string | undefined,
+) {
+  await saveTurnCheckpoint(ctx, checkpoint, reply, target);
+  if (target) return;
+  // Persist progress first so an interrupted export remains retryable. Clear the
+  // inherited target under the same lease before another worker can resume.
+  const workspace = ctx.computer.checkpoint;
+  const inherited = workspace.pendingTarget();
+  if ((await workspace.flush()) && inherited) await saveTurnCheckpoint(ctx, checkpoint, reply);
 }
 
 export async function persistTurnCheckpoint(ctx: RunContext, executionId?: string) {
@@ -690,8 +722,17 @@ export function restoreTurnCheckpointEffects(
     }
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
     const { listed, deferred } = partitionTools(ctx.tools.offered);
-    const namedTools = namedAgentTools(listed, deferred);
+    const namedTools = namedAgentTools(listed, deferred, ctx.run.botId);
     const available = new Set(namedTools.map((tool) => tool.name));
+    if (saved.checklist) {
+      // A local call waiting behind an approval must never resume as a connector call.
+      if (
+        available.has(checklistTool.name) ||
+        deferred.some((tool) => tool.name === checklistTool.name)
+      )
+        return undefined;
+      if (offersChecklist(ctx.run.trigger, ctx.tools.offered)) available.add(checklistTool.name);
+    }
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not
       // add it to the executor's tool table or mask a connector wire-name collision.
@@ -757,7 +798,12 @@ export function restoreTurnCheckpointEffects(
     // baseline must match it, not the current row. Checkpoints without one (older saves)
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
-    restoreReply(ctx.state.reply, saved.reply, ctx.runId);
+    const { reply } = ctx.state;
+    restoreReply(reply, saved.reply, ctx.runId);
+    if (typeof saved.pendingWorkspaceSave === "string")
+      ctx.computer.checkpoint.resume(saved.pendingWorkspaceSave);
+    // The first progress event replaces the wait status. The runtime only streams the suffix.
+    if (saved.quotaContinuation) reply.pendingProgress = reply.redactor.push(reply.assembled);
     if (ctx.tools.routineItems) {
       ctx.state.routineItemNotes = routineItemNotes.safeParse(saved.routineItemNotes).data;
     }

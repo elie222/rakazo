@@ -1,12 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { MIMEType } from "node:util";
-import {
-  ipVersion,
-  isCloudMetadataHost,
-  isInternalHostname,
-  isNonPublicAddress,
-  normalizeHost,
-} from "@rakazo/contracts";
+import { isBlockedHostname, isNonPublicAddress } from "@rakazo/contracts";
 import {
   parseRetryAfter,
   ResponseTooLargeError,
@@ -111,11 +105,7 @@ async function resolvePublicHost(
   return addresses;
 }
 
-export function isBlockedHostname(hostname: string): boolean {
-  const host = normalizeHost(hostname);
-  if (isInternalHostname(host) || isCloudMetadataHost(host)) return true;
-  return ipVersion(host) !== 0 && isNonPublicAddress(host);
-}
+export { isBlockedHostname };
 
 type SafeWebResponse<Body> = {
   url: string;

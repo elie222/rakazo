@@ -429,7 +429,7 @@ describe("bot settings device voice menu", () => {
     });
   });
 
-  it("hides read aloud and permission switches for a bot on the defaults", async () => {
+  it("hides retired switches at defaults and lets the user turn off bot management", async () => {
     mocks.crossSpaceCommunication = true;
     mocks.fleetManagement = true;
     await render();
@@ -437,11 +437,30 @@ describe("bot settings device voice menu", () => {
       "Read replies aloud",
       "Daily check-ins on unfinished work",
       "Allow cross-space bot communication",
-      "Manage other bots",
     ])
       expect(container.querySelector(`[aria-label="${label}"]`)).toBeNull();
-    expect(container.textContent).not.toContain("Permissions");
+    expect(container.textContent).toContain("Permissions");
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle.click());
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("bots/update", {
+      botId: "bot-fixture",
+      fleetManagement: false,
+    });
     expect(menu()).not.toBeNull();
+  });
+
+  it("does not offer Manage other bots until the bot has loaded", async () => {
+    mocks.fleetManagement = false;
+    const pending = deferred();
+    mocks.loadBot.mockReturnValue(pending.promise);
+    await render();
+    expect(container.textContent).not.toContain("Permissions");
+    expect(container.querySelector('[aria-label="Manage other bots"]')).toBeNull();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    await act(async () => pending.resolve());
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
   it("keeps a turned-off daily check-ins switch so it can be turned back on", async () => {
@@ -797,6 +816,28 @@ describe("bot settings device voice menu", () => {
     expect(container.querySelector('[aria-label="Name"]')).toBeNull();
   });
 
+  it.each([
+    ["whitespace-only edit", "Original", "Original "],
+    ["untouched padded description", " Original ", null],
+  ])("follows a new description with %s", async (_, original, edit) => {
+    mocks.description = original;
+    await render();
+    const input = container.querySelector<HTMLTextAreaElement>(
+      '[aria-label="How other bots see it"]',
+    )!;
+    if (edit !== null) {
+      await act(async () => {
+        input.value = edit;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    expect(headerButton("Save")).toBeFalsy();
+    mocks.description = "Updated";
+    await act(async () => queryClient.refetchQueries({ type: "active" }));
+    expect(input.value).toBe("Updated");
+    expect(headerButton("Save")).toBeFalsy();
+  });
+
   it("sizes multiline editors from an unconstrained copy of their loaded content", async () => {
     mocks.instructions = "First line\nSecond line\nThird line\nFourth line\nFifth line";
     mocks.description = mocks.instructions;
@@ -902,7 +943,9 @@ describe("bot settings device voice menu", () => {
       {
         request: {
           identifier: "direct-chat",
-          content: { data: { botId: "bot-fixture", threadId: "thread-fixture" } },
+          content: {
+            data: { botId: "bot-fixture", threadId: "thread-fixture", kind: "completion" },
+          },
         },
       },
       {
@@ -961,13 +1004,25 @@ describe("bot settings device voice menu", () => {
       {
         request: {
           identifier: "direct-chat",
-          content: { data: { "rakazo.botId": "bot-fixture", "rakazo.threadId": "thread-fixture" } },
+          content: {
+            data: {
+              "rakazo.botId": "bot-fixture",
+              "rakazo.threadId": "thread-fixture",
+              kind: "completion",
+            },
+          },
         },
       },
       {
         request: {
           identifier: "group-chat",
-          content: { data: { "rakazo.botId": "bot-fixture", "rakazo.threadId": "group-thread" } },
+          content: {
+            data: {
+              "rakazo.botId": "bot-fixture",
+              "rakazo.threadId": "group-thread",
+              "rakazo.groupId": "group-fixture",
+            },
+          },
         },
       },
     ] as never);
@@ -1388,6 +1443,14 @@ describe("bot settings device voice menu", () => {
       expect(row.querySelector('i[data-ios="chevron.up.chevron.down"]')).toBeNull();
     },
   );
+
+  it("offers the only voice when the bot has none assigned", async () => {
+    mocks.deviceVoices.mockResolvedValue(offered.slice(0, 1));
+    mocks.voiceForBot.mockResolvedValue(undefined);
+    await render();
+    await act(async () => menu()!.querySelector("button")!.click());
+    expect(mocks.setVoiceForBot).toHaveBeenCalledWith("bot-fixture", "voice-a");
+  });
 
   it("keeps a destructive retry row after failure and replaces it with a menu on success", async () => {
     mocks.deviceVoices.mockRejectedValueOnce(new Error("Load failed"));

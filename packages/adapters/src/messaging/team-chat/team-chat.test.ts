@@ -19,9 +19,9 @@ import {
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   TeamChat,
-  teamChatAttachmentNonce,
   teamChatMirrorLeaseKey,
 } from "./team-chat.js";
+import { teamChatAttachmentNonce } from "./team-chat-files.js";
 import type { TeamChatEngagementDecision, TeamChatEngagementInput } from "./team-chat-judge.js";
 
 const DEBOUNCE_MS = 10_000;
@@ -630,7 +630,7 @@ describe("TeamChat.mirrorTranscript", () => {
       if (failure === "write")
         chat.sendUserMessage.mockRejectedValueOnce(new Error("write failed"));
       else
-        vi.spyOn(chat.tables.externalMessage, "update").mockRejectedValueOnce(
+        vi.spyOn(chat.tables.externalMessage, "updateMany").mockRejectedValueOnce(
           new Error("link failed"),
         );
 
@@ -735,6 +735,16 @@ describe("TeamChat.routeToAgent and drop", () => {
     const decision = chat.jobs.get(`team_chat.ambient:${chat.conversation.id}`);
     expect(decision?.availableAt?.getTime()).toBeGreaterThanOrEqual(before + DEBOUNCE_MS);
     expect(chat.sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("keeps a deferred message an edit made a mention from an earlier ambient fallback", async () => {
+    const chat = setup();
+    const message = chat.record({ kind: "mention", status: "deferred" });
+
+    await chat.teamChat.routeToAgent(message.id, "ambient");
+
+    expect(chat.row(message.id)?.status).toBe("deferred");
+    expect(chat.jobs.has(`team_chat.ambient:${chat.conversation.id}`)).toBe(false);
   });
 
   it.each(["mention", "ambient"])(

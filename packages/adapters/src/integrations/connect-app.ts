@@ -10,8 +10,8 @@ import {
   MCP_PRESET_CONNECTOR_ID,
   matchAppCatalog,
   matchesAppConnection,
-  mcpEndpointRequiresOAuthClient,
   mcpPresetCatalogItem,
+  mcpPresetClientRequirement,
   normalizeMcpEndpoint,
   presetsOutsideCatalog,
 } from "@rakazo/core";
@@ -21,6 +21,7 @@ import {
   appendEventInTransaction,
   assertToolAllowed,
   createThreadMessageInTransaction,
+  mcpServerIn,
   organizationPolicyForSpace,
   personalOrOrganizationItemIn,
   storedMessageBlocks,
@@ -234,7 +235,7 @@ export async function connectApp(
     ? (
         await deps.prisma.mcpServer.findMany({
           where: {
-            ...personalOrOrganizationItemIn(context),
+            ...mcpServerIn(context),
             userId: context.userId,
             organizationId: null,
             enabled: true,
@@ -324,16 +325,20 @@ export async function connectApp(
   }
   // A saved secret may already contain a client. Let sign-in discover whether setup is needed.
   const presetUrl = parent?.secretId ? undefined : preset?.url;
+  const requirement = mcpPresetClientRequirement(presetUrl);
   const hasDefaultClient =
-    presetUrl && mcpEndpointRequiresOAuthClient(presetUrl) && deps.hasDefaultMcpOAuthClient
+    presetUrl && requirement && deps.hasDefaultMcpOAuthClient
       ? ((await bestEffort(
           "check default MCP OAuth client",
           deps.hasDefaultMcpOAuthClient(presetUrl),
         )) ?? false)
       : false;
-  const needsOAuthClient =
-    Boolean(presetUrl && mcpEndpointRequiresOAuthClient(presetUrl)) && !hasDefaultClient;
-  if (needsOAuthClient) {
+  if (requirement && !hasDefaultClient) {
+    if (!requirement.requiresClientSecret)
+      return {
+        status: "pending",
+        message: `${shown} The user needs an OAuth client ID only. Connect opens setup with the redirect URI and provider guide. Wait for the user to finish setup.`,
+      };
     const hasComposio = presets.some((candidate) => candidate.id === "composio");
     return {
       status: "pending",

@@ -25,6 +25,9 @@ let call: { url?: string; headers: IncomingHttpHeaders; body: Record<string, unk
 let side: { url?: string; headers: IncomingHttpHeaders } | undefined;
 /** What the service answers to a new call. */
 let callReply: { status: number; body: string };
+/** How many calls the service fails before it takes one. */
+let failures: number;
+let calls: number;
 let received: Record<string, unknown>[];
 let events: RealtimeVoiceEvent[];
 /** The server's end of the audio connection. */
@@ -42,13 +45,17 @@ beforeEach(async () => {
   events = [];
   service = call = side = undefined;
   callReply = { status: 201, body: "answer-sdp" };
+  failures = calls = 0;
   http = createServer(async (request, response) => {
     call = {
       url: request.url,
       headers: request.headers,
       body: JSON.parse(await text(request)) as Record<string, unknown>,
     };
-    response.writeHead(callReply.status, { location: "/v1/realtime/calls/rtc_u1_abc-9" });
+    calls += 1;
+    response.writeHead(calls > failures ? callReply.status : 503, {
+      location: "/v1/realtime/calls/rtc_u1_abc-9",
+    });
     response.end(callReply.body);
   });
   wss = new WebSocketServer({ server: http });
@@ -80,7 +87,12 @@ function server(event: Record<string, unknown>) {
 }
 
 function open(
-  overrides: { apiKey?: string; voiceId?: string; connects?: (connect: () => void) => void } = {},
+  overrides: {
+    apiKey?: string;
+    voiceId?: string;
+    initialHistory?: string;
+    connects?: (connect: () => void) => void;
+  } = {},
 ) {
   const { connects = (connect) => connect(), ...request } = overrides;
   const heardEvents = events;
@@ -164,6 +176,21 @@ it("starts the call as Rakazo on the ChatGPT account, over WebRTC and a socket b
       originator: "rakazo",
       "user-agent": "rakazo",
     });
+  }
+});
+
+it("gives the earlier chat silently, once, when the caller first speaks", async () => {
+  const history = "Earlier chat: zażółć gęślą jaźń. ".repeat(30);
+  const session = await open({ initialHistory: history });
+  const given = () => sent("session.context.append").slice(1);
+  await deliver(said("Hello."), heard("[noise]"));
+  expect(given()).toEqual([]);
+  await deliver(heard("Hi"), heard(" there."));
+  await session.close();
+  expect(given().map(textOf).join("")).toBe(history);
+  for (const message of given()) {
+    expect(message.channel).toBe("commentary");
+    expect(Buffer.byteLength(textOf(message))).toBeLessThanOrEqual(500);
   }
 });
 
@@ -282,6 +309,7 @@ it.each([
   const refusal = open();
   await expect(refusal).rejects.toBeInstanceOf(VoiceAccountError);
   await expect(refusal).rejects.toThrow(message);
+  expect(calls).toBe(1);
   expect(audio.close).toHaveBeenCalled();
   expect(service).toBeUndefined();
 });
@@ -289,6 +317,16 @@ it.each([
 it("reports a ChatGPT outage as one to wait out", async () => {
   callReply = { status: 503, body: "" };
   await expect(open()).rejects.toBeInstanceOf(VoiceProviderUnavailableError);
+  expect(calls).toBe(2);
+});
+
+it("starts the call on a second try when the service fails the first at once", async () => {
+  failures = 1;
+  const session = await open();
+  expect(calls).toBe(2);
+  await deliver();
+  expect(sent("session.context.append")).toHaveLength(1);
+  await session.close();
 });
 
 it("sends nothing to ChatGPT with a key that is not a ChatGPT sign-in", async () => {
@@ -315,7 +353,9 @@ it("ends the call when its audio breaks off", async () => {
   await open();
   audio.onLost();
   await until(() => events.length > 0);
-  expect(events).toEqual([{ type: "closed", error: expect.stringContaining("audio connection") }]);
+  expect(events).toEqual([
+    { type: "closed", error: expect.stringContaining("audio connection"), renewable: true },
+  ]);
   expect(audio.close).toHaveBeenCalled();
 });
 

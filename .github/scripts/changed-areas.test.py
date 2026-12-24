@@ -63,7 +63,7 @@ def vitest_config_files(config):
     return sorted(paths)
 
 
-AREAS = ("web", "e2e", "www", "native", "compose", "all_packages")
+AREAS = ("web", "e2e", "www", "native", "compose", "all_packages", "computer_lifecycle")
 EVERY_SHARD = "[1,2,3,4]"
 
 
@@ -86,11 +86,22 @@ class ChangedAreasTests(unittest.TestCase):
             ("apps/www/src/page.astro", expect("www", unit="[1]")),
             ("apps/www/package.json", expect(*EVERY_BROWSER_AREA, "all_packages")),
             ("apps/exact/app.forma", expect("web")),
-            ("apps/worker/src/index.ts", expect("web")),
+            ("apps/worker/src/index.ts", expect("web", "computer_lifecycle")),
+            ("apps/api/src/app.ts", expect(*PRODUCT, "computer_lifecycle")),
+            ("apps/api/src/http/run-drain.postgres.test.ts", expect("computer_lifecycle")),
+            ("packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts", expect("computer_lifecycle")),
+            ("packages/adapters/src/runs/turn/run-model-turn.ts", expect(*PRODUCT, "computer_lifecycle")),
             ("packages/adapters/src/slack.ts", expect("web", "e2e")),
             ("packages/adapters/src/runtime/scripted-runtime.ts", expect("web", "e2e")),
             ("packages/adapters/src/computers/host/host-computer-runner.ts", expect("web", "e2e", "native")),
-            ("packages/adapters/src/computers/computer-workspace.ts", expect("web", "e2e", "native")),
+            ("packages/db/prisma/migrations/20260101000000_update/migration.sql", expect(*PRODUCT, "computer_lifecycle")),
+            ("apps/api/src/routes/computer.ts", expect("web", "e2e", "computer_lifecycle")),
+            ("apps/api/src/computers/computer-stop.postgres.test.ts", expect("computer_lifecycle")),
+            ("packages/testkit/src/computers/computer-approval.postgres.test.ts", expect("computer_lifecycle")),
+            ("packages/adapters/src/computers/computer-workspace.ts", expect("web", "e2e", "native", "computer_lifecycle")),
+            ("packages/adapters/src/computers/computer-lifecycle.postgres.test.ts", expect("computer_lifecycle")),
+            ("packages/adapters/src/computers/computer-execution-lease.ts", expect(*PRODUCT, "native", "computer_lifecycle")),
+            ("packages/adapters/src/providers/computer/boat/boat-restore.ts", expect(*PRODUCT, "computer_lifecycle")),
             ("packages/adapters/src/providers/computer/e2b/e2b-sandbox.ts", expect("web", "e2e")),
             ("packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts", expect("web", "e2e", "native")),
             (
@@ -98,7 +109,7 @@ class ChangedAreasTests(unittest.TestCase):
                 expect("web", "e2e", "native"),
             ),
             ("packages/adapters/src/storage/file-handle-path.ts", expect("web", "e2e", "native")),
-            ("packages/adapters/src/storage/workspace-save-policy.ts", expect("web", "e2e", "native")),
+            ("packages/adapters/src/storage/workspace-save-policy.ts", expect(*PRODUCT, "native", "computer_lifecycle")),
             ("packages/core/src/node/desktop-runtime.ts", expect(*EVERY_BROWSER_AREA, "native")),
             (
                 "infra/compose/docker-compose.prod.yml",
@@ -108,7 +119,8 @@ class ChangedAreasTests(unittest.TestCase):
             ("apps/web/src/components/Button.test.tsx", expect()),
             ("packages/core/src/runs/run-error.test.ts", expect()),
             ("packages/adapters/src/computers/host/host-computer.test.ts", expect("native")),
-            ("apps/web/e2e/chat/basic.spec.ts", expect("web", "e2e")),
+            ("apps/web/e2e/chat/basic.spec.ts", expect("e2e", unit="[]")),
+            ("apps/web/e2e/fixtures/app-marks/slack.svg", expect("e2e")),
             ("infra/sandboxes/computer/start.sh", expect(*PRODUCT, "all_packages")),
             ("infra/sandboxes/computer/Dockerfile", expect(*PRODUCT, "all_packages")),
             ("infra/sandboxes/supervisor/Dockerfile", expect(*PRODUCT, "all_packages")),

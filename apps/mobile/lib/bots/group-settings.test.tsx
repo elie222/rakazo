@@ -60,16 +60,43 @@ vi.mock("react-native", () => {
     TextInput: ({
       value,
       onChangeText,
+      editable,
     }: {
       value: string;
+      editable?: boolean;
       onChangeText: (value: string) => void;
-    }) => <input value={value} onChange={(event) => onChangeText(event.target.value)} />,
+    }) => (
+      <input
+        readOnly={editable === false}
+        value={value}
+        onChange={(event) => onChangeText(event.target.value)}
+      />
+    ),
   };
 });
 vi.mock("../../components/native/glass-title", () => ({ glassHeaderOptions: () => ({}) }));
 vi.mock("../../components/bots/bot-member-picker", () => ({
-  BotMemberPicker: ({ selected, disabled }: { selected: string[]; disabled?: boolean }) => (
-    <output data-disabled={String(Boolean(disabled))}>{selected.join(",")}</output>
+  BotMemberPicker: ({
+    bots,
+    selected,
+    disabled,
+    onChange,
+  }: {
+    bots: { id: string; name: string }[];
+    selected: string[];
+    disabled?: boolean;
+    onChange: (next: string[]) => void;
+  }) => (
+    <>
+      {bots
+        .filter((bot) => !selected.includes(bot.id))
+        .map((bot) => (
+          <button key={bot.id} type="button" onClick={() => onChange([...selected, bot.id])}>
+            {bot.name}
+          </button>
+        ))}
+      <output data-disabled={String(Boolean(disabled))}>{selected.join(",")}</output>
+    </>
   ),
 }));
 vi.mock("../../components/native/native-action-button", () => ({
@@ -140,6 +167,22 @@ async function rename(value: string) {
   });
 }
 
+it("accepts name edits only after loading and until Save, reopening on failure", async () => {
+  const read = deferred<(typeof group)[]>();
+  rpc.mockImplementationOnce(() => read.promise);
+  await act(async () => root.render(<GroupSettingsScreen />));
+  const input = container.querySelector("input")!;
+  expect(input.readOnly).toBe(true);
+  await act(async () => read.resolve([group]));
+  expect(input.readOnly).toBe(false);
+  await rename("Draft");
+  await act(async () => headerButton("Save")!.click());
+  expect(input.readOnly).toBe(true);
+  await act(async () => write.reject(new Error("Offline")));
+  expect(input.readOnly).toBe(false);
+  expect(input.value).toBe("Draft");
+});
+
 it("saves once on a double tap to the group's Space, holds the form, then goes back", async () => {
   await act(async () => root.render(<GroupSettingsScreen />));
   expect(container.querySelector("output")!.textContent).toBe("bot-1,bot-2");
@@ -172,6 +215,22 @@ it("shows a failed save and offers Save again", async () => {
   expect(alert).toHaveBeenCalledExactlyOnceWith("Name taken");
   expect(headerButton("Save")!.disabled).toBe(false);
   expect(router.back).not.toHaveBeenCalled();
+});
+
+it("drops a pending addition when the bot becomes restricted during editing", async () => {
+  await act(async () => root.render(<GroupSettingsScreen />));
+  await act(async () => button("Cy")!.click());
+  expect(container.querySelector("output")!.textContent).toBe("bot-1,bot-2,bot-3");
+  rpc.mockImplementation(async (procedure: string) =>
+    procedure === "groups/list"
+      ? [group]
+      : bots.map((bot) => (bot.id === "bot-3" ? { ...bot, access: "selected" } : bot)),
+  );
+  await act(async () => {
+    for (const listener of archivedListeners) listener();
+  });
+  expect(button("Cy")).toBeUndefined();
+  expect(container.querySelector("output")!.textContent).toBe("bot-1,bot-2");
 });
 
 it("keeps an edited name when the group is read again", async () => {
@@ -246,4 +305,22 @@ it("announces a failed load once, when it appears", async () => {
   await act(async () => root.render(<GroupSettingsScreen />));
   expect(container.textContent).toContain("Groups are unavailable");
   expect(announce).toHaveBeenCalledExactlyOnceWith("Groups are unavailable");
+});
+
+it.each(["success", "failure"])("keeps a previous group's %s off the new form", async (result) => {
+  await act(async () => root.render(<GroupSettingsScreen />));
+  await rename("Draft");
+  await act(async () => headerButton("Save")!.click());
+  params.groupId = otherGroup.id;
+  await act(async () => root.render(<GroupSettingsScreen />));
+  await rename("Second draft");
+  await act(async () => {
+    if (result === "success") write.resolve({});
+    else write.reject(new Error("Name taken"));
+  });
+  expect(router.back).not.toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("Name taken");
+  expect(headerButton("Save")!.disabled).toBe(false);
+  expect(container.querySelector("input")!.value).toBe("Second draft");
 });

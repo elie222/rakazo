@@ -1,0 +1,22 @@
+# Optional CPU model server for Linux x86-64. Configure the embedding connection
+# separately so adding this file never redirects an existing chat connection.
+services:
+  api:
+    networks: [memory-vectors]
+  worker:
+    networks: [memory-vectors]
+  memory-embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f
+    restart: unless-stopped
+    command:
+      - --model-id
+      - sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+      - --revision
+      - e8f8c211226b894fcb81acc59f3b34ba3efd5f42
+    networks: [memory-vectors]
+    volumes:
+      - memory-model:/data
+networks:
+  memory-vectors:
+volumes:
+  memory-model:

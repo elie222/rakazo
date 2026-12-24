@@ -68,10 +68,12 @@ describe("userComputerGate", () => {
       const start = cursor ? effects.findIndex((effect) => effect.id === cursor.id) + 1 : 0;
       return effects.slice(start, start + take);
     });
+    let allowPermanentApprovals = true;
+    const findUniqueOrThrow = async () => ({ organization: { allowPermanentApprovals } });
     const ctx = {
       deps: {
         userDevices: { pairedSince: async () => new Date(0) },
-        prisma: { externalEffect: { findMany } },
+        prisma: { externalEffect: { findMany }, space: { findUniqueOrThrow } },
       },
       run: { spaceId: "space-1", userId: "user-1" },
     } as unknown as RunContext;
@@ -82,6 +84,32 @@ describe("userComputerGate", () => {
     await expect(
       userComputerGate(ctx, false, "user_computer_observe", { app: "Notes" }, "ask"),
     ).resolves.toBe("ask");
+    allowPermanentApprovals = false;
+    await expect(
+      userComputerGate(ctx, false, "user_computer_observe", { app: "mail" }, "ask"),
+    ).resolves.toBe("ask");
+  });
+
+  it("judges routine computer calls in Auto mode when a reviewer is configured, asks in Ask or unconfigured Auto even with prior chat approval, and allows in Never ask", async () => {
+    const ctx = {
+      deps: {
+        userDevices: { pairedSince: async () => new Date(0) },
+        prisma: { externalEffect: { findFirst: async () => ({ id: "prior-chat-approval" }) } },
+      },
+      run: { spaceId: "space-1", userId: "user-1", trigger: "routine" },
+    } as unknown as RunContext;
+    await expect(
+      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "auto", true),
+    ).resolves.toBe("judge");
+    await expect(
+      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "auto", false),
+    ).resolves.toBe("ask");
+    await expect(
+      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "ask", true),
+    ).resolves.toBe("ask");
+    await expect(
+      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "never", true),
+    ).resolves.toBe("allow");
   });
 });
 

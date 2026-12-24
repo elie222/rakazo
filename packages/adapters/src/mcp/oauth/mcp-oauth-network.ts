@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
+import { mcpOAuthIssuerHint } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { combineSignals, sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { isUnreachableHost } from "../../integrations/connector-source.js";
@@ -107,7 +108,14 @@ export function oauthFetch(
           status: response.status,
         };
         const next = await readOAuthRejection(response);
-        if (next) rejection = next;
+        if (next) {
+          rejection = next;
+          lastFailedRequest.registrationUnavailable =
+            next.code === "invalid_client_metadata" &&
+            /^dynamic (?:client )?registration is not available for this client\.?$/i.test(
+              next.description.trim(),
+            );
+        }
         lastRejection = next;
       }
       return response;
@@ -304,7 +312,10 @@ export async function inspectOAuthRequirements(
       advertisedAuthMethods.length > 0 &&
       !REGISTRATION_AUTH_METHODS.some((method) => advertisedAuthMethods.includes(method));
     return {
-      oauthClientRequired: !metadata.registration_endpoint || unsupportedAuthMethods,
+      oauthClientRequired:
+        !metadata.registration_endpoint ||
+        unsupportedAuthMethods ||
+        mcpOAuthIssuerHint(advertised)?.restrictedRegistration === true,
       authorizationServer: advertised,
     };
   } catch {

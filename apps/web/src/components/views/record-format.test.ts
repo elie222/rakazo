@@ -1,14 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { fieldDateKey, localDateKey } from "./record-format";
+import { fieldDateKey } from "./record-format";
 
 afterEach(() => {
   vi.unstubAllEnvs();
-});
-
-it("pads years before 1000 so date inputs accept the key", () => {
-  const date = new Date(2000, 5, 15);
-  date.setFullYear(999);
-  expect(localDateKey(date)).toBe("0999-06-15");
 });
 
 it("gives the date input the viewer's day of a stored date", () => {

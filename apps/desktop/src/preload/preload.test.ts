@@ -70,6 +70,7 @@ describe("desktop preload bridge", () => {
       "monitoring",
       "nativeWindowFrame",
       "oauth",
+      "openCheckout",
       "passkeys",
       "phoneAccess",
       "platform",
@@ -86,7 +87,13 @@ describe("desktop preload bridge", () => {
       "state",
       "toggleMaximize",
     ]);
-    expect(Object.keys(bridge.update).sort()).toEqual(["check", "download", "install", "state"]);
+    expect(Object.keys(bridge.update).sort()).toEqual([
+      "check",
+      "download",
+      "install",
+      "onChange",
+      "state",
+    ]);
 
     await bridge.appIcon!.get();
     await bridge.appIcon!.set("cap");

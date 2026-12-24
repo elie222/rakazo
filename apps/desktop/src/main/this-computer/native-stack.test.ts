@@ -229,6 +229,22 @@ describe("choosePort", () => {
 });
 
 describe("NativeStackController", () => {
+  it("waits for the database when quitting during a stop", async () => {
+    const { deps, children } = harness();
+    const stack = new NativeStackController(deps);
+    expect((await stack.start()).phase).toBe("ready");
+
+    const exited = deferred<void>();
+    children[1]!.once("exit", () => exited.resolve());
+    const stopping = stack.stop();
+    await exited.promise;
+    const quitting = stack.stopBeforeQuit();
+    await stopping;
+    expect(quitting).not.toBeNull();
+    await quitting;
+    expect(stack.stopBeforeQuit()).toBeNull();
+  });
+
   it("offers a stop for a native stack reclaimed at a saved alias", async () => {
     const { deps } = harness();
     const stack = new NativeStackController({ ...deps, verifyAlias: async () => true });
@@ -895,6 +911,49 @@ describe("NativeStackController", () => {
     await third.start();
     expect(imported).toHaveLength(2);
     await third.stop();
+  });
+
+  it("sends the worker the computer-stop signal on quit and SIGTERM on a restart", async () => {
+    const { deps, byName } = harness();
+    const controller = new NativeStackController(deps);
+    await controller.start();
+    await controller.stop();
+    expect(byName("apps/worker/dist/index.js")[0]?.signals).toEqual(["SIGUSR2"]);
+
+    await controller.start();
+    await controller.start();
+    expect(byName("apps/worker/dist/index.js")[1]?.signals).toEqual(["SIGTERM"]);
+    await controller.stop();
+  });
+
+  it("on quit stops the API, then the worker with its computers, then Postgres", async () => {
+    const { deps, byName } = harness();
+    const controller = new NativeStackController(deps);
+    await controller.start();
+    const [api] = byName("apps/api/dist/index.js");
+    const [worker] = byName("apps/worker/dist/index.js");
+    const [postgres] = byName(DATABASE_CONTAINER);
+    const hold = (child: typeof api) => {
+      const signalled = deferred<void>();
+      child!.kill = (signal = "SIGTERM") => {
+        child!.signals.push(signal);
+        signalled.resolve();
+        return true;
+      };
+      return signalled.promise;
+    };
+    const apiSignalled = hold(api);
+    const workerSignalled = hold(worker);
+
+    const stopping = controller.stop();
+    await apiSignalled;
+    expect(worker!.signals).toEqual([]);
+    api!.exit();
+    await workerSignalled;
+    expect(postgres!.signals).toEqual([]);
+    worker!.exit();
+    await stopping;
+    expect(postgres!.signals).toEqual(["SIGINT"]);
   });
 });
 

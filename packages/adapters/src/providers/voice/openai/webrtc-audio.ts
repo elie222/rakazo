@@ -1,5 +1,5 @@
 import type { RtpPacket } from "werift";
-import { isLoud } from "./live-conversation.js";
+import { CallerLoudness } from "../../../voice/pcm-loudness.js";
 
 const SAMPLE_RATE = 24_000;
 const FRAME_MS = 20;
@@ -13,7 +13,8 @@ const OPUS_PAYLOAD_TYPE = 111;
 const LEAD_FRAMES = 3;
 /** Beyond this the caller is heard late, so quiet frames are skipped until it catches up. */
 const BEHIND_FRAMES = 10;
-const MAX_QUEUED_BYTES = FRAME_BYTES * 100;
+/** All that a caller can say while their connection is gone comes at once, up to 40 s of it. */
+const MAX_QUEUED_FRAMES = 2_000;
 /** A stalled process skips the time it missed rather than sending it in one burst. */
 const MAX_CATCH_UP_MS = 200;
 /** Lost packets to fill in; a longer gap is silence the listener hears anyway. */
@@ -23,34 +24,32 @@ const CHUNK_BYTES = FRAME_BYTES * 5;
 
 /** The caller's audio, cut into frames for a clock that never pauses. */
 export class FrameQueue {
-  private queued: Buffer = Buffer.alloc(0);
+  private frames: { pcm: Buffer; speech: boolean }[] = [];
+  private readonly loudness = new CallerLoudness();
+  /** The start of a frame that is yet to be filled. */
+  private rest: Buffer = Buffer.alloc(0);
   private waited = 0;
 
   push(pcm: Buffer): void {
-    const joined = Buffer.concat([this.queued, pcm]);
-    this.queued = joined.subarray(Math.max(0, joined.length - MAX_QUEUED_BYTES));
+    const joined = Buffer.concat([this.rest, pcm]);
+    const whole = joined.length - (joined.length % FRAME_BYTES);
+    for (let start = 0; start < whole; start += FRAME_BYTES) {
+      const pcm = joined.subarray(start, start + FRAME_BYTES);
+      this.frames.push({ pcm, speech: this.loudness.isSpeech(pcm) });
+    }
+    this.rest = joined.subarray(whole);
+    if (this.frames.length > MAX_QUEUED_FRAMES) this.frames = this.frames.slice(-MAX_QUEUED_FRAMES);
   }
 
   /** The next frame to send, silence when there is nothing to say. */
   next(): Buffer {
-    const frame = Buffer.alloc(FRAME_BYTES);
-    if (!this.queued.length) {
-      this.waited = 0;
-      return frame;
+    if (!this.frames.length) this.waited = 0;
+    else if (this.waited < LEAD_FRAMES) this.waited += 1;
+    else {
+      while (this.frames.length > BEHIND_FRAMES && !this.frames[0]!.speech) this.frames.shift();
+      return this.frames.shift()!.pcm;
     }
-    if (this.waited < LEAD_FRAMES) {
-      this.waited += 1;
-      return frame;
-    }
-    while (
-      this.queued.length > FRAME_BYTES * BEHIND_FRAMES &&
-      !isLoud(this.queued.subarray(0, FRAME_BYTES))
-    ) {
-      this.queued = this.queued.subarray(FRAME_BYTES);
-    }
-    this.queued.copy(frame, 0, 0, FRAME_BYTES);
-    this.queued = this.queued.subarray(FRAME_BYTES);
-    return frame;
+    return Buffer.alloc(FRAME_BYTES);
   }
 }
 

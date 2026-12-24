@@ -1,7 +1,8 @@
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import { ROUTINE_NAME_MAX_LENGTH, TimeZoneSchema } from "@rakazo/contracts";
-import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
+import { isOneShotRoutineCrons, nextCronDateAcross, offsetDateTime } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../../mcp/events/event-client.js";
 import {
   routineEndError,
@@ -19,6 +20,7 @@ import {
 import {
   hasRoutineEvents,
   routineEventsView,
+  routineSubscriptionWriteData,
   storedRoutineEvents,
   withStoredWatchFilter,
 } from "../../routines/routine-triggers.js";
@@ -93,6 +95,7 @@ export async function updateScheduleFromTool(
     prompt?: string;
     /** Changes to the stored prompt, in place of a whole new one. */
     promptEdits?: unknown;
+    sendToMessagingApp?: boolean;
     inChat?: boolean;
     active?: boolean;
     timezone?: string;
@@ -160,6 +163,7 @@ export async function updateScheduleFromTool(
     (input.name !== undefined ||
       input.prompt !== undefined ||
       editsPrompt ||
+      input.sendToMessagingApp !== undefined ||
       input.inChat !== undefined ||
       input.timezone !== undefined ||
       input.on !== undefined ||
@@ -202,6 +206,8 @@ export async function updateScheduleFromTool(
   );
   const retime =
     hasTiming || isScheduleValueProvided(input.schedule.startAt) || timezone !== existing.timezone;
+  const sendToMessagingApp =
+    input.sendToMessagingApp === existing.sendToMessagingApp ? undefined : input.sendToMessagingApp;
   const inChat = input.inChat === existing.inChat ? undefined : input.inChat;
   const existingWatch = parseRoutineWatch(existing.watch);
   let watch = existingWatch;
@@ -223,6 +229,7 @@ export async function updateScheduleFromTool(
     !edit.filters &&
     name === undefined &&
     prompt === undefined &&
+    sendToMessagingApp === undefined &&
     inChat === undefined &&
     input.active === undefined &&
     input.on === undefined &&
@@ -332,7 +339,7 @@ export async function updateScheduleFromTool(
     name: name ?? existing.name,
     active,
     crons,
-    nextRunAt: nextRunAt?.toISOString() ?? null,
+    nextRunAt: nextRunAt ? offsetDateTime(nextRunAt, timezone) : null,
     oneShot: isOneShotRoutineCrons(crons),
     ...timing,
     ...(watch ? { everyMinutes: watch.everyMinutes } : {}),
@@ -343,6 +350,7 @@ export async function updateScheduleFromTool(
       {
         name: existing.name,
         prompt: existing.prompt,
+        sendToMessagingApp: existing.sendToMessagingApp,
         inChat: existing.inChat,
         active: existing.active,
         ...describeRoutineTiming(existing),
@@ -352,6 +360,7 @@ export async function updateScheduleFromTool(
       {
         name: name ?? existing.name,
         prompt: prompt ?? existing.prompt,
+        sendToMessagingApp: sendToMessagingApp ?? existing.sendToMessagingApp,
         inChat: inChat ?? existing.inChat,
         active,
         ...timing,
@@ -398,7 +407,7 @@ export async function updateScheduleFromTool(
   // The owner is part of the write, so a routine that changed hands since the read is left alone.
   // A name or prompt edit writes only those fields, so a run claimed meanwhile keeps its advance;
   // a timing edit applies only if no run advanced the routine since the read.
-  const { count } = await deps.prisma.routine.updateMany({
+  const change = {
     where: {
       ...scope,
       userId: existing.userId,
@@ -420,14 +429,26 @@ export async function updateScheduleFromTool(
     data: {
       ...(name === undefined ? {} : { name }),
       ...(prompt === undefined ? {} : { prompt }),
+      ...(sendToMessagingApp === undefined ? {} : { sendToMessagingApp }),
       ...(inChat === undefined ? {} : { inChat }),
       ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
       ...(watchChanged && savedWatch ? { watch: savedWatch as Prisma.InputJsonValue } : {}),
       ...(edit.eventChanged ? { watchState: Prisma.DbNull } : {}),
-      ...(eventsChanged ? events : {}),
+      ...(eventsChanged ? routineSubscriptionWriteData(events) : {}),
       ...(endChanged ? { endsAt } : {}),
     },
-  });
+  } satisfies Prisma.RoutineUpdateManyArgs;
+  // A later resume must never lose its wake to a pause still publishing its change.
+  const { count } = timingChanged
+    ? await deps.prisma.$transaction(async (tx) => {
+        const updated = await tx.routine.updateMany(change);
+        if (!updated.count) return updated;
+        if (active && nextRunAt)
+          await deps.jobs.enqueueIn(tx, routineWakeupJob(existing.id, nextRunAt));
+        else if (existing.active) await deps.jobs.cancelIn(tx, routineJobKey(existing.id));
+        return updated;
+      })
+    : await deps.prisma.routine.updateMany(change);
   if (count === 0) {
     return {
       error:
@@ -436,12 +457,17 @@ export async function updateScheduleFromTool(
           : "Schedule not found.",
     };
   }
+  if (
+    deps.appTriggers &&
+    (storedEvents.appSubscriptions?.length || events.appSubscriptions?.length)
+  ) {
+    await bestEffort(
+      "reconcile app triggers after schedule_update",
+      deps.appTriggers.reconcileForOwner(input.spaceId, existing.userId),
+    );
+  }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
 
-  if (timingChanged) {
-    if (active && nextRunAt) await deps.jobs.enqueue(routineWakeupJob(existing.id, nextRunAt));
-    else if (existing.active) await deps.jobs.cancel(routineJobKey(existing.id));
-  }
   try {
     await deps.events.append({
       spaceId: input.spaceId,
@@ -457,6 +483,7 @@ export async function updateScheduleFromTool(
     ...existing,
     ...(name === undefined ? {} : { name }),
     ...(prompt === undefined ? {} : { prompt }),
+    ...(sendToMessagingApp === undefined ? {} : { sendToMessagingApp }),
     ...(inChat === undefined ? {} : { inChat }),
     ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
     ...(watchChanged ? { watch } : {}),
@@ -519,6 +546,12 @@ export async function cancelScheduleFromTool(
   // The scope is part of the delete, so the routine cannot change hands between the read and it.
   const { count } = await deps.prisma.routine.deleteMany({ where: { ...scope, id: existing.id } });
   if (count === 0) return { error: "Schedule not found." };
+  if (deps.appTriggers && storedRoutineEvents(existing).appSubscriptions?.length) {
+    await bestEffort(
+      "reconcile app triggers after schedule_cancel",
+      deps.appTriggers.reconcileForOwner(input.spaceId, existing.userId),
+    );
+  }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await deps.jobs.cancel(routineJobKey(existing.id));
   await postRoutineNotice(deps, {

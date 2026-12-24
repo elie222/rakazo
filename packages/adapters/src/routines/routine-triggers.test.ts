@@ -53,11 +53,41 @@ describe("toolEventsFromArg", () => {
       ok: true,
       on: { ...none, git: true, email: "domain" },
     });
+    expect(
+      toolEventsFromArg({
+        app: {
+          provider: "gmail",
+          app: "gmail",
+          event: "message.received",
+          accountId: "acc-1",
+          contains: ["invoice"],
+        },
+      }),
+    ).toEqual({
+      ok: true,
+      on: {
+        webhook: false,
+        git: false,
+        chat: null,
+        email: null,
+        filters: {},
+        appEvents: [
+          {
+            kind: "app",
+            provider: "gmail",
+            app: "gmail",
+            event: "message.received",
+            accountId: "acc-1",
+            contains: ["invoice"],
+          },
+        ],
+      },
+    });
   });
 
   it("refuses unknown fields and senders the editor does not offer", () => {
     expect(toolEventsFromArg({ cron: "0 9 * * *" })).toEqual({
-      error: "on takes webhook, git, chat or email, not cron.",
+      error: "on takes webhook, git, chat, email, event or app, not cron.",
     });
     expect(toolEventsFromArg({ email: "anyone" })).toEqual({
       error: 'on.email is "owner" or "domain".',

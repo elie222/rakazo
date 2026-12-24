@@ -168,6 +168,34 @@ describe("the model an admin sets for everyone", () => {
     ).rejects.toBe(reason);
   });
 
+  it("keeps a key only on the same server and supports keyless endpoints", async () => {
+    const { deps, secrets } = setup();
+    secrets.load.mockImplementation(async () => secrets.put.mock.calls.at(-1)![0]);
+    const endpoint = {
+      provider: "openai-compatible",
+      baseUrl: "https://gateway.example.com/v1",
+      modelId: "custom",
+    };
+    const settings = await updateDeploymentModelSettings(deps, admin, {
+      ...endpoint,
+      apiKey: "fake-gateway-key",
+    });
+    expect(settings).toMatchObject({ ...endpoint, keySaved: true });
+    expect(JSON.stringify(settings)).not.toContain("fake-gateway-key");
+    await updateDeploymentModelSettings(deps, admin, { ...endpoint, modelId: "other" });
+    expect(secrets.put).toHaveBeenCalledTimes(1);
+    const changed = await updateDeploymentModelSettings(deps, admin, {
+      ...endpoint,
+      baseUrl: "https://other.example.com/v1",
+    });
+    expect(changed.keySaved).toBe(false);
+    expect(secrets.put.mock.calls.at(-1)![0]).not.toContain("fake-gateway-key");
+    await expect(
+      updateDeploymentModelSettings(deps, admin, { ...endpoint, baseUrl: "http://127.0.0.1/v1" }),
+    ).rejects.toThrow();
+    expect(secrets.put).toHaveBeenCalledTimes(2);
+  });
+
   it("refuses a model the provider does not list and a provider the allowlist leaves out", async () => {
     const { deps } = setup();
     await expect(
@@ -183,7 +211,7 @@ describe("the model an admin sets for everyone", () => {
         modelId: "custom",
         apiKey: "fake-admin-key",
       }),
-    ).rejects.toThrow("Choose a provider that connects with a key");
+    ).rejects.toThrow("Base URL is required");
     vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "openrouter");
     await expect(
       updateDeploymentModelSettings(deps, admin, { ...choice, apiKey: "fake-admin-key" }),

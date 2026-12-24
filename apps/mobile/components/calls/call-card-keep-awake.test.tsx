@@ -6,7 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../../lib/api/api";
-import type { CallDeps } from "../../lib/calls/call-session";
+import type { CallDeps } from "../../lib/calls/call-deps";
 import { endCall, startCall, toggleTranscript, useCallActive } from "../../lib/calls/call-session";
 import { saveSpeechRate } from "../../lib/calls/speech-rate-preference";
 import { hapticImpact } from "../../lib/native/haptics";
@@ -118,7 +118,7 @@ vi.mock("../../lib/api/session", () => ({
   },
 }));
 vi.mock("../../lib/native/native", () => ({
-  useMobileTokens: () => ({}),
+  useMobileTokens: () => ({ foreground: "#000000" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));

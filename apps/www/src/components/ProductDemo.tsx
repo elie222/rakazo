@@ -84,13 +84,12 @@ type LiveBot = DemoBot & {
   onboarding: boolean;
   answers: string[];
 };
-type Trigger = DemoTrigger;
 type RoutineDraft = {
   index: number | null;
   name: string;
   instruction: string;
   active: boolean;
-  triggers: Trigger[];
+  triggers: DemoTrigger[];
   runs: DemoRoutineRun[];
   /** Original English `when` from the bot; kept when triggers are unchanged. */
   sourceWhen?: string;
@@ -674,7 +673,7 @@ export function ProductDemo({
       name: routine?.name ?? "",
       instruction: routine?.instruction ?? "",
       active: routine?.active ?? true,
-      triggers: routine ? [parseWhen(routine.when)] : [],
+      triggers: routine?.triggers ?? (routine ? [parseWhen(routine.when)] : []),
       runs: routine?.runs?.map((run) => ({ ...run })) ?? [],
       sourceWhen: routine?.when,
     });
@@ -699,6 +698,7 @@ export function ProductDemo({
   function persistRoutine(draftState: RoutineDraft) {
     const index = draftState.index ?? active.routines.length;
     const next: DemoRoutine = {
+      triggers: draftState.triggers,
       name: draftState.name.trim() || text("Untitled routine"),
       when: resolveRoutineWhen(draftState.triggers, draftState.sourceWhen),
       instruction: draftState.instruction,
@@ -821,7 +821,7 @@ export function ProductDemo({
     }
   }
 
-  function patchTrigger(index: number, patch: Partial<Trigger>) {
+  function patchTrigger(index: number, patch: Partial<DemoTrigger>) {
     changeRoutine({
       triggers: (routineDraft?.triggers ?? []).map((trigger, triggerIndex) =>
         triggerIndex === index ? { ...trigger, ...patch } : trigger,

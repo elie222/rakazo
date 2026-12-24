@@ -10,6 +10,7 @@ import { blocksToAgentHistoryText, textWithoutQuoteComments } from "@rakazo/core
 import { MODEL_IMAGE_MAX_RAW_BYTES, prepareImageForModel } from "../../media/tool-result-image.js";
 import { listCurrentTurnFiles } from "../../storage/thread-artifacts.js";
 import { currentTurnFilesInstruction } from "../../storage/thread-artifacts.prompt.js";
+import type { AssemblyTiming } from "../assembly/assembly-timing.js";
 import { loadReplyContext } from "../assembly/reply-context.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
@@ -480,4 +481,25 @@ export async function withLatestStepScreenshot(
     return history.map((item, at) => (at === index ? { ...item, images: [image] } : item));
   }
   return history;
+}
+
+/** Recent user attachments and assistant screenshots affect disjoint entries. */
+export async function withPromptImages(
+  deps: ExecutorDeps,
+  history: AgentRunRequest["history"],
+  messages: Parameters<typeof withRecentTurnImages>[2],
+  context: Parameters<typeof withRecentTurnImages>[3],
+  options: Parameters<typeof withRecentTurnImages>[4],
+  timing: AssemblyTiming,
+) {
+  if (!deps.artifacts) return history;
+  const [recent, steps] = await Promise.all([
+    timing.measure("prompt_recent_images", () =>
+      withRecentTurnImages(deps, history, messages, context, options),
+    ),
+    timing.measure("prompt_screenshot", () => withLatestStepScreenshot(deps, history, context)),
+  ]);
+  if (steps === history) return recent;
+  if (recent === history) return steps;
+  return recent.map((entry, index) => (entry.role === "assistant" ? steps[index]! : entry));
 }

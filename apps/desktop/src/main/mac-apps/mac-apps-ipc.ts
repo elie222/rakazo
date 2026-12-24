@@ -1,9 +1,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
-import type { MessageBoxOptions } from "electron";
-import { app, BrowserWindow, dialog } from "electron";
+import { app } from "electron";
 import { desktop } from "../desktop-state.js";
-import { t } from "../i18n.js";
 import { handleIpc, sentFrom } from "../ipc/ipc.js";
 import { serverHeadersFor } from "../setup/setup-config.js";
 import { reportDesktopError } from "../system/monitoring.js";
@@ -46,23 +44,6 @@ export function registerMacApps() {
         report,
         signal,
       ),
-    confirm: async (sender, { title, detail, action }, signal) => {
-      const options: MessageBoxOptions = {
-        type: "question",
-        message: title,
-        detail,
-        buttons: [action, t("Cancel")],
-        // A bot opens this while the person may be typing, so Return must not approve it.
-        defaultId: 1,
-        cancelId: 1,
-        noLink: true,
-        signal,
-      };
-      const win = BrowserWindow.fromWebContents(sender);
-      if (!win || win.isDestroyed() || !win.isFocused()) return undefined;
-      const { response } = await dialog.showMessageBox(win, options);
-      return response === 0;
-    },
     stillFromApp: (event) => sentFrom("app", event),
     report,
   });
