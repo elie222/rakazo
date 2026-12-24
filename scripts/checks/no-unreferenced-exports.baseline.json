@@ -586,7 +586,6 @@
   "packages/contracts/src/threads/external-conversations.ts:AutomatedSenderPolicyModeSchema",
   "packages/contracts/src/threads/external-conversations.ts:AutomatedSenderPolicySchema",
   "packages/contracts/src/threads/external-conversations.ts:AutomatedSenderSchema",
-  "packages/contracts/src/threads/search.ts:SearchHitKindSchema",
   "packages/contracts/src/threads/thread-message.ts:ReplyQuoteSchema",
   "packages/core/src/account/first-bot.ts:FirstBotNavigation",
   "packages/core/src/agent-import/grok-bot.ts:GrokBotApp",

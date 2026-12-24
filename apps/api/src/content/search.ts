@@ -1,5 +1,5 @@
 import type { Actor, MessageBlock, SearchHit } from "@rakazo/contracts";
-import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import { CHAT_SEARCH_LIMIT, GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import {
   displayName,
   escapeJsonSearchWildcards,
@@ -28,6 +28,8 @@ const SEARCH_LIMIT = 25;
 const CONVERSATION_HIT_LIMIT = 5;
 /** Recent encrypted messages scanned when no query term is long enough to be indexed. */
 const UNINDEXED_SCAN_LIMIT = 200;
+/** For a match the database can only narrow down: rows it returns may not contain the phrase. */
+const CANDIDATE_PAGES = { limit: SEARCH_LIMIT * 4, pages: 5 };
 
 /**
  * A delivery is the bot's prompt, hidden in chat, so it is never a result. Filtered before
@@ -46,16 +48,19 @@ async function messageMatch(
   prisma: PrismaClient,
   spaceId: string,
   query: string,
+  textOnly: boolean,
 ): Promise<MessageMatch> {
   const plaintext = Prisma.sql`m.blocks::text ILIKE ${`%${escapeJsonSearchWildcards(query)}%`}`;
+  // The stored JSON also holds block kinds and tool details, which are not message text.
+  const plaintextPages = textOnly ? CANDIDATE_PAGES : { limit: SEARCH_LIMIT, pages: 1 };
   const encryption = contentEncryptionOf(prisma);
-  if (!encryption) return { sql: plaintext, limit: SEARCH_LIMIT, pages: 1 };
+  if (!encryption) return { sql: plaintext, ...plaintextPages };
   const [prefixTokens, pairTokens] = await Promise.all([
     encryption.messageSearchTokens(spaceId, query, "prefix"),
     encryption.messageSearchTokens(spaceId, query, "han-pair"),
   ]);
   // No keys: nothing in the space was ever encrypted (encryption off from the start).
-  if (!prefixTokens.length) return { sql: plaintext, limit: SEARCH_LIMIT, pages: 1 };
+  if (!prefixTokens.length) return { sql: plaintext, ...plaintextPages };
   const indexed = (sets: number[][]) =>
     sets
       .filter((tokens) => tokens.length)
@@ -71,9 +76,7 @@ async function messageMatch(
   return {
     sql: Prisma.sql`(${Prisma.join([...prefixes, Prisma.sql`(${UNINDEXED_MESSAGE} AND ${plaintext})`], " OR ")})`,
     pairs: pairs.length ? Prisma.sql`(${Prisma.join(pairs, " OR ")})` : undefined,
-    limit: SEARCH_LIMIT * 4,
-    // Candidates can share the query's tokens without containing the phrase.
-    pages: 5,
+    ...CANDIDATE_PAGES,
   };
 }
 
@@ -182,7 +185,14 @@ export async function querySpaceSearch(
   actor: Actor,
   q: string,
   signal?: AbortSignal,
+  filter: { kind?: SearchHit["kind"]; botId?: string; groupId?: string } = {},
 ): Promise<SearchHit[]> {
+  const { botId, groupId } = filter;
+  const inChat = Boolean(botId || groupId);
+  const kind = inChat ? "message" : filter.kind;
+  const wants = (candidate: SearchHit["kind"]) => !kind || kind === candidate;
+  const limit = inChat ? CHAT_SEARCH_LIMIT : SEARCH_LIMIT;
+  const conversationLimit = kind ? SEARCH_LIMIT : CONVERSATION_HIT_LIMIT;
   const query = q.trim();
   // Postgres stores no NUL byte in text or jsonb, so a query containing one matches nothing.
   if (!query || query.includes("\u0000")) return [];
@@ -216,18 +226,20 @@ export async function querySpaceSearch(
       ? await isSpaceOwner(prisma, actor)
       : false;
   const botVisibility = visibleBotWhere(actor.userId, spaceOwner);
-  const bots = await prisma.bot.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      archivedAt: null,
-      OR: [
-        { name: { contains: likeQuery, mode: "insensitive" } },
-        { description: { contains: likeQuery, mode: "insensitive" } },
-      ],
-      AND: [botVisibility],
-    },
-    take: CONVERSATION_HIT_LIMIT,
-  });
+  const bots = !wants("conversation")
+    ? []
+    : await prisma.bot.findMany({
+        where: {
+          spaceId: actor.spaceId,
+          archivedAt: null,
+          OR: [
+            { name: { contains: likeQuery, mode: "insensitive" } },
+            { description: { contains: likeQuery, mode: "insensitive" } },
+          ],
+          AND: [botVisibility],
+        },
+        take: conversationLimit,
+      });
   for (const bot of bots) {
     pushInto(
       conversationHits,
@@ -238,7 +250,7 @@ export async function querySpaceSearch(
         title: bot.name,
         snippet: bot.description || displayName(bot.name, ""),
       },
-      CONVERSATION_HIT_LIMIT * 2,
+      conversationLimit * 2,
     );
   }
 
@@ -259,14 +271,16 @@ export async function querySpaceSearch(
     `,
   );
   const openableGroupIds = openableGroups.map(({ id }) => id);
-  const groups = await prisma.chatGroup.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      id: { in: openableGroupIds },
-      name: { contains: likeQuery, mode: "insensitive" },
-    },
-    take: CONVERSATION_HIT_LIMIT,
-  });
+  const groups = !wants("conversation")
+    ? []
+    : await prisma.chatGroup.findMany({
+        where: {
+          spaceId: actor.spaceId,
+          id: { in: openableGroupIds },
+          name: { contains: likeQuery, mode: "insensitive" },
+        },
+        take: conversationLimit,
+      });
   for (const group of groups) {
     pushInto(
       conversationHits,
@@ -277,27 +291,29 @@ export async function querySpaceSearch(
         title: group.name,
         snippet: displayName(group.name, ""),
       },
-      CONVERSATION_HIT_LIMIT * 2,
+      conversationLimit * 2,
     );
   }
 
-  const contentBudget = Math.max(0, SEARCH_LIMIT - conversationHits.length);
+  const contentBudget = Math.max(0, limit - conversationHits.length);
   const full = () => contentHits.length >= contentBudget;
 
   signal?.throwIfAborted();
-  const artifacts = await prisma.artifact.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      groupId: null,
-      botId: { not: null },
-      name: { contains: likeQuery, mode: "insensitive" },
-      bot: { archivedAt: null, AND: [botVisibility] },
-      AND: [memberVisibleWhere(actor.userId)],
-      ...LISTED_ARTIFACT,
-    },
-    include: { bot: { select: { name: true } } },
-    take: SEARCH_LIMIT,
-  });
+  const artifacts = !wants("file")
+    ? []
+    : await prisma.artifact.findMany({
+        where: {
+          spaceId: actor.spaceId,
+          groupId: null,
+          botId: { not: null },
+          name: { contains: likeQuery, mode: "insensitive" },
+          bot: { archivedAt: null, AND: [botVisibility] },
+          AND: [memberVisibleWhere(actor.userId)],
+          ...LISTED_ARTIFACT,
+        },
+        include: { bot: { select: { name: true } } },
+        take: SEARCH_LIMIT,
+      });
   const botArtifactMessages = await findArtifactMessages(
     prisma,
     actor,
@@ -329,16 +345,18 @@ export async function querySpaceSearch(
   if (full()) return [...conversationHits, ...contentHits];
 
   signal?.throwIfAborted();
-  const groupArtifacts = await prisma.artifact.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      groupId: { in: openableGroupIds },
-      name: { contains: likeQuery, mode: "insensitive" },
-      ...LISTED_ARTIFACT,
-    },
-    include: { group: { select: { name: true } } },
-    take: SEARCH_LIMIT,
-  });
+  const groupArtifacts = !wants("file")
+    ? []
+    : await prisma.artifact.findMany({
+        where: {
+          spaceId: actor.spaceId,
+          groupId: { in: openableGroupIds },
+          name: { contains: likeQuery, mode: "insensitive" },
+          ...LISTED_ARTIFACT,
+        },
+        include: { group: { select: { name: true } } },
+        take: SEARCH_LIMIT,
+      });
   const groupArtifactMessages = await findArtifactMessages(
     prisma,
     actor,
@@ -370,20 +388,22 @@ export async function querySpaceSearch(
   if (full()) return [...conversationHits, ...contentHits];
 
   signal?.throwIfAborted();
-  const routines = await prisma.routine.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      OR: [
-        { name: { contains: likeQuery, mode: "insensitive" } },
-        { prompt: { contains: likeQuery, mode: "insensitive" } },
-      ],
-      bot: { archivedAt: null, AND: [botVisibility] },
-      // As each bot's routine list shows them: never another member's private routines.
-      AND: [routineActorVisibleWhere(actor.userId)],
-    },
-    include: { bot: { select: { name: true } } },
-    take: SEARCH_LIMIT,
-  });
+  const routines = !wants("routine")
+    ? []
+    : await prisma.routine.findMany({
+        where: {
+          spaceId: actor.spaceId,
+          OR: [
+            { name: { contains: likeQuery, mode: "insensitive" } },
+            { prompt: { contains: likeQuery, mode: "insensitive" } },
+          ],
+          bot: { archivedAt: null, AND: [botVisibility] },
+          // As each bot's routine list shows them: never another member's private routines.
+          AND: [routineActorVisibleWhere(actor.userId)],
+        },
+        include: { bot: { select: { name: true } } },
+        take: SEARCH_LIMIT,
+      });
   for (const routine of routines) {
     pushInto(
       contentHits,
@@ -399,14 +419,13 @@ export async function querySpaceSearch(
     );
   }
 
-  if (full()) return [...conversationHits, ...contentHits];
+  if (full() || !(wants("message") || wants("link"))) return [...conversationHits, ...contentHits];
 
   signal?.throwIfAborted();
-  const match = await messageMatch(prisma, actor.spaceId, query);
-  const scopes: MessageScope[] = [
-    {
-      destination: Prisma.sql`b.id AS "botId", b.name AS "botName"`,
-      from: Prisma.sql`
+  const match = await messageMatch(prisma, actor.spaceId, query, inChat);
+  const botChats: MessageScope = {
+    destination: Prisma.sql`b.id AS "botId", b.name AS "botName"`,
+    from: Prisma.sql`
         FROM messages m
         INNER JOIN threads t ON t.id = m."threadId"
         INNER JOIN bots b ON b.id = COALESCE(t."botId", t."memberBotId") AND b."spaceId" = t."spaceId"
@@ -414,19 +433,21 @@ export async function querySpaceSearch(
           AND ${visibleBotSql(actor.userId, spaceOwner, "b")}
           -- The chat each member sees: a private bot's is their own, never the shared one.
           AND ((t."botId" IS NOT NULL AND b."conversationMode" = 'shared')
-            OR (t."memberUserId" = ${actor.userId} AND b."conversationMode" = 'private'))`,
-    },
-    {
-      destination: Prisma.sql`g.id AS "groupId", g.name AS "groupName"`,
-      from: Prisma.sql`
+            OR (t."memberUserId" = ${actor.userId} AND b."conversationMode" = 'private'))
+          ${botId ? Prisma.sql`AND b.id = ${botId}` : Prisma.empty}`,
+  };
+  const groupChats: MessageScope = {
+    destination: Prisma.sql`g.id AS "groupId", g.name AS "groupName"`,
+    from: Prisma.sql`
         FROM messages m
         INNER JOIN threads t ON t.id = m."threadId"
         INNER JOIN chat_groups g ON g.id = t."groupId" AND g."spaceId" = t."spaceId"
         WHERE t."spaceId" = ${actor.spaceId}
           AND g.id IN (${Prisma.join(openableGroupIds.length ? openableGroupIds : [null])})
-          AND ${NOT_DELIVERY}`,
-    },
-  ];
+          AND ${NOT_DELIVERY}
+          ${groupId ? Prisma.sql`AND g.id = ${groupId}` : Prisma.empty}`,
+  };
+  const scopes = botId ? [botChats] : groupId ? [groupChats] : [botChats, groupChats];
   for (const scope of scopes) {
     for await (const rows of messagePages(prisma, match, scope, signal)) {
       for (const row of rows) {
@@ -438,14 +459,17 @@ export async function querySpaceSearch(
           messageId: row.id,
           seq: row.seq,
           query,
-          push: (hit) => pushInto(contentHits, hit, contentBudget),
+          textOnly: inChat,
+          push: (hit) => {
+            if (wants(hit.kind)) pushInto(contentHits, hit, contentBudget);
+          },
         });
       }
       if (full()) return [...conversationHits, ...contentHits];
     }
   }
 
-  return [...conversationHits, ...contentHits].slice(0, SEARCH_LIMIT);
+  return [...conversationHits, ...contentHits].slice(0, limit);
 }
 
 function pushMessageHits(
@@ -458,6 +482,7 @@ function pushMessageHits(
     messageId: string;
     seq: number;
     query: string;
+    textOnly: boolean;
     push: (hit: SearchHit) => void;
   },
 ) {
@@ -495,7 +520,7 @@ function pushMessageHits(
       }
     }
   }
-  if (!messageHit && matchesSearchQuery(ctx.query, JSON.stringify(blocks))) {
+  if (!messageHit && !ctx.textOnly && matchesSearchQuery(ctx.query, JSON.stringify(blocks))) {
     ctx.push({
       kind: "message",
       ...destination,

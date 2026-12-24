@@ -83,4 +83,26 @@ describe("instant mobile roster search", () => {
       "Remote message",
     ]);
   });
+
+  it("keeps only the picked kind, whatever the server sent, and links only under All", () => {
+    const target = { botId: bot.id, title: "Hit", snippet: "" };
+    const hits: SearchHit[] = [
+      { ...target, kind: "message", messageId: "m" },
+      { ...target, kind: "link", messageId: "m", url: "https://example.test" },
+      { ...target, kind: "file", artifactId: "f" },
+      { ...target, kind: "routine", routineId: "r" },
+      { kind: "conversation", groupId: "group-2", title: "Hit", snippet: "" },
+      { kind: "conversation", botId: "bot-2", title: "Hit", snippet: "" },
+    ];
+    const labels = (filter?: Parameters<typeof searchSheetRows>[3], query = "caf\u00e9") =>
+      searchSheetRows(spaces, query, hits, filter).map((row) => row.label);
+    expect(labels()).toHaveLength(8);
+    expect(labels("message")).toEqual(["Message"]);
+    expect(labels("file")).toEqual(["File"]);
+    expect(labels("routine")).toEqual(["Routine"]);
+    expect(labels("bot")).toEqual(["Bot", "Bot"]);
+    expect(labels("group")).toEqual(["Group", "Group"]);
+    expect(labels("bot", "")).toEqual(["Bot"]);
+    expect(labels("message", "")).toEqual([]);
+  });
 });

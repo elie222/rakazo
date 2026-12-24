@@ -227,4 +227,58 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       // Check the actual tail without assuming every pair fits in a diverse long message.
       expect(await messageIds(on.prisma, "999部署API")).toEqual([target.id]);
     }));
+
+  it("finds only message text of the chat asked for, past newer rows that match in their JSON", () =>
+    system(async () => {
+      const chat = async (name: string) => {
+        const bot = await on.prisma.bot.create({ data: { spaceId, userId, name, color: "ink" } });
+        const thread = await on.prisma.thread.create({
+          data: { spaceId, userId, botId: bot.id },
+        });
+        return { botId: bot.id, threadId: thread.id };
+      };
+      const here = await chat("Here");
+      const other = await chat("Other");
+      const group = await on.prisma.chatGroup.create({
+        data: {
+          spaceId,
+          userId,
+          name: "Both",
+          members: { create: [{ botId: here.botId }, { botId: other.botId }] },
+        },
+      });
+      const groupThread = await on.prisma.thread.create({
+        data: { spaceId, userId, groupId: group.id },
+      });
+      for (const db of [off, on]) {
+        const say = (threadId: string, text: string) =>
+          createThreadMessage(db.prisma, {
+            threadId,
+            role: "bot",
+            botId: here.botId,
+            blocks: [{ kind: "text", text }],
+          });
+        const wanted = await say(here.threadId, "be kind to https://kind.example.test");
+        await say(other.threadId, "kind elsewhere");
+        const inGroup = await say(groupThread.id, "kind in the group");
+        for (let index = 0; index < 101; index++) await say(here.threadId, `filler ${index}`);
+
+        const find = async (filter: { botId?: string; groupId?: string }) =>
+          (await querySpaceSearch(db.prisma, actor, "kind", undefined, filter)).map((hit) => [
+            hit.kind,
+            hit.messageId,
+          ]);
+        expect(await find({ botId: here.botId })).toContainEqual(["message", wanted.id]);
+        expect(await find({ groupId: group.id })).toContainEqual(["message", inGroup.id]);
+        // One message per pass so far, and never a link, a filler row or another chat's message.
+        const passes = db === off ? 1 : 2;
+        expect(await find({ botId: here.botId })).toHaveLength(passes);
+        expect(await find({ groupId: group.id })).toHaveLength(passes);
+      }
+      const all = await querySpaceSearch(off.prisma, actor, "filler", undefined, {
+        botId: here.botId,
+      });
+      expect(all).toHaveLength(100);
+      expect(await querySpaceSearch(off.prisma, actor, "filler")).toHaveLength(25);
+    }));
 });

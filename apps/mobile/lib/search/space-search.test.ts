@@ -26,3 +26,20 @@ it("sends a short query trimmed and unchanged", async () => {
   await querySpaceSearch("  quarterly plan  ");
   expect(sentQuery().q).toBe("quarterly plan");
 });
+
+it("drops hits from other chats when an older server ignores the chat it was asked for", async () => {
+  const hit = { kind: "message" as const, title: "", snippet: "", messageId: "m" };
+  const wanted = { ...hit, botId: "bot-1" };
+  vi.mocked(rpc).mockResolvedValueOnce({
+    hits: [
+      wanted,
+      { ...hit, botId: "bot-2" },
+      { ...hit, groupId: "group-1" },
+      { ...wanted, kind: "file" as const },
+    ],
+  });
+  expect(await querySpaceSearch("plan", undefined, { kind: "message", botId: "bot-1" })).toEqual([
+    wanted,
+  ]);
+  expect(vi.mocked(rpc).mock.calls[0]![1]).toEqual({ q: "plan", kind: "message", botId: "bot-1" });
+});

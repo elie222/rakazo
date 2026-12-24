@@ -33,6 +33,7 @@ import { GroupAvatar } from "../components/bots/group-avatar";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeSymbol } from "../components/native/native-symbol";
 import { EmptyState } from "../components/ui/empty-state";
+import { FilterChips } from "../components/ui/filter-chips";
 import { LoadFailure } from "../components/ui/load-failure";
 import { currentApiBase, selectedSpaceId, spaceSelectionSeq } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
@@ -44,7 +45,7 @@ import { readableGutters } from "../lib/layout/adaptive-layout";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
 import { native, useThemedStyles } from "../lib/native/native";
 import { getSearchInbox, subscribeSearchInbox } from "../lib/search/search-inbox";
-import type { SearchSheetRow } from "../lib/search/search-sheet";
+import type { SearchFilter, SearchSheetRow } from "../lib/search/search-sheet";
 import { searchSheetRows } from "../lib/search/search-sheet";
 import { useSearch } from "../lib/search/use-search";
 import { selectSpaceAcrossOrganizations } from "../lib/spaces/organizations";
@@ -76,8 +77,16 @@ export default function SearchSheet() {
   const focused = useRef(false);
   const [query, setQuery] = useState("");
   const spaces = useSyncExternalStore(subscribeSearchInbox, getSearchInbox);
-  const { hits, loading, error, retry } = useSearch(query);
-  const rows = useMemo(() => searchSheetRows(spaces, query, hits), [spaces, query, hits, locale]);
+  const [filter, setFilter] = useState<SearchFilter>("all");
+  const kind =
+    filter === "all" ? undefined : filter === "bot" || filter === "group" ? "conversation" : filter;
+  const { hits, loading, error, retry } = useSearch(query, { kind });
+  const rows = useMemo(
+    () => searchSheetRows(spaces, query, hits, filter),
+    [spaces, query, hits, filter, locale],
+  );
+  // Only bots and groups are listed before anything is typed.
+  const awaitsQuery = !query.trim() && Boolean(kind) && kind !== "conversation";
   // The search field keeps focus, so tell screen readers once when a typed query finishes with no
   // rows. Keyed to the loading edge: `loading` only falls after a response, so a query typed before
   // its debounce ends (or cleared mid-search) is never announced.
@@ -260,6 +269,20 @@ export default function SearchSheet() {
           ) : null}
         </View>
       </View>
+      <FilterChips
+        value={filter}
+        onChange={setFilter}
+        style={styles.filters}
+        contentStyle={{ paddingLeft: 16 + gutters.left, paddingRight: 16 + gutters.right }}
+        options={[
+          { value: "all", label: t`All` },
+          { value: "message", label: t`Messages` },
+          { value: "bot", label: t`Bots` },
+          { value: "group", label: t`Group Chats` },
+          { value: "file", label: t`Files` },
+          { value: "routine", label: t`Routines` },
+        ]}
+      />
       <FlatList
         data={rows}
         keyExtractor={(row) => row.key}
@@ -272,7 +295,9 @@ export default function SearchSheet() {
           paddingBottom: contentBottomInset + 16,
         }}
         ListEmptyComponent={
-          error ? undefined : <EmptyState message={loading ? t`Searching…` : t`No results`} />
+          error || awaitsQuery ? undefined : (
+            <EmptyState message={loading ? t`Searching…` : t`No results`} />
+          )
         }
         ListFooterComponent={
           error ? (
@@ -330,6 +355,7 @@ function createStyles() {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: native.page },
     top: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 12 },
+    filters: { flexShrink: 0, marginBottom: 8 },
     fieldPill: {
       flex: 1,
       flexDirection: "row",

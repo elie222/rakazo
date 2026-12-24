@@ -486,6 +486,12 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       querySpaceSearch(db, actor(carol), token),
     );
     expect(carolHits).toEqual([]);
+    const findIn = (user: string) =>
+      runAsTenant(actor(user), () =>
+        querySpaceSearch(db, actor(user), token, undefined, { botId: restrictedA }),
+      );
+    expect(await findIn(carol)).toEqual([]);
+    expect(await findIn(bob)).toMatchObject([{ kind: "message", botId: restrictedA }]);
     const bobHits = await runAsTenant(actor(bob), () => querySpaceSearch(db, actor(bob), token));
     expect(bobHits.length).toBeGreaterThan(0);
 
