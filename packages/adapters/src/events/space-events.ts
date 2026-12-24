@@ -5,10 +5,12 @@ import {
   SpaceEventTopicSchema,
 } from "@rakazo/contracts";
 import {
+  botMessageHopExhausted,
   containsSecret,
   INBOUND_PAYLOAD_TAG,
   inboundRoutineBlock,
   jsonRoutineEvent,
+  nextBotMessageHop,
   routinesMatchingSpaceEvent,
 } from "@rakazo/core";
 import {
@@ -60,7 +62,7 @@ export async function emitSpaceEvent(
     botId: string;
     botName: string;
     userId: string;
-    trigger: string;
+    hop?: number;
   },
   input: {
     topic: unknown;
@@ -69,8 +71,9 @@ export async function emitSpaceEvent(
     secrets: readonly string[];
   },
 ): Promise<EmitSpaceEventResult> {
-  if (sender.trigger === "webhook") {
-    return { ok: false, error: "Inbound event runs cannot emit further events." };
+  const nextHop = nextBotMessageHop(sender.hop);
+  if (botMessageHopExhausted(nextHop)) {
+    return { ok: false, error: "Event chain limit reached; nothing was emitted." };
   }
   const parsedTopic = SpaceEventTopicSchema.safeParse(input.topic);
   if (!parsedTopic.success) {
@@ -163,7 +166,10 @@ export async function emitSpaceEvent(
         "Inbound space event:",
         eventPayloadPrompt,
       ].join("\n");
-      const blocks: MessageBlock[] = [{ kind: "delivery" }, { kind: "text", text: promptText }];
+      const blocks: MessageBlock[] = [
+        { kind: "delivery", hop: nextHop },
+        { kind: "text", text: promptText },
+      ];
       const clientNonce = inboundDeliveryClientNonce("space_event", targetBotId, idempotencyKey);
       const pin = inboundRoutineModelPin(eligible);
       const privateOnly = eligible.some((routine) => routine.memberUserId != null);

@@ -357,6 +357,8 @@ export interface RunSource {
   userComputerOwner: string | undefined;
   /** A routine run its owner let use their computer: it may call only the tools it was offered. */
   ownerComputerRoutine: boolean;
+  /** Bot/event chain depth from the wake message (0 for human, schedule, or external webhook runs). */
+  hop: number;
 }
 
 export interface RunTools {

@@ -12,6 +12,7 @@ import {
   isQuietPeerRequest,
   isQuietPeerUpdate,
   isToolActivityBlock,
+  messageDeliveryHop,
   nextBotMessageHop,
   resolveBotAddress,
   retry,
@@ -55,7 +56,7 @@ export async function currentBotMessageHop(
     select: { blocks: true },
   });
   const blocks = source ? storedMessageBlocks({ id: sourceMessageId, blocks: source.blocks }) : [];
-  return botMessageContext(blocks)?.hop ?? 0;
+  return messageDeliveryHop(blocks);
 }
 
 export async function loadBotMessageContext(

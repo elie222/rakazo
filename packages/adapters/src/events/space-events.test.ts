@@ -1,3 +1,4 @@
+import { BOT_MESSAGE_MAX_HOPS, messageDeliveryHop } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { emitSpaceEvent, formatSpaceEventPrompt } from "./space-events.js";
 
@@ -18,19 +19,43 @@ describe("emitSpaceEvent", () => {
     botId: "bot-sender",
     botName: "Monitor",
     userId: "user-1",
-    trigger: "user",
+    hop: 0,
   };
 
-  it("rejects recursive emission from inbound webhook runs", async () => {
-    const result = await emitSpaceEvent(
-      fakeDeps(),
-      { ...sender, trigger: "webhook" },
+  it("allows multi-hop emissions up to BOT_MESSAGE_MAX_HOPS and refuses past the cap", async () => {
+    const allowed = await emitSpaceEvent(
+      fakeDeps([]),
+      { ...sender, hop: BOT_MESSAGE_MAX_HOPS - 1 },
       { topic: "server.cpu.high", data: { cpu: 94 }, deliveryKey: "k1", secrets: [] },
     );
-    expect(result).toEqual({
+    expect(allowed).toEqual({ ok: true, topic: "server.cpu.high" });
+
+    const refused = await emitSpaceEvent(
+      fakeDeps([]),
+      { ...sender, hop: BOT_MESSAGE_MAX_HOPS },
+      { topic: "server.cpu.high", data: { cpu: 94 }, deliveryKey: "k2", secrets: [] },
+    );
+    expect(refused).toEqual({
       ok: false,
-      error: "Inbound event runs cannot emit further events.",
+      error: "Event chain limit reached; nothing was emitted.",
     });
+  });
+
+  it("reads delivery hops from both Space event delivery blocks and bot messages", () => {
+    expect(messageDeliveryHop([{ kind: "delivery" }])).toBe(0);
+    expect(messageDeliveryHop([{ kind: "delivery", hop: 3 }])).toBe(3);
+    expect(
+      messageDeliveryHop([
+        { kind: "delivery", hop: 2 },
+        {
+          kind: "bot_message_received",
+          fromBotId: "b1",
+          fromBotName: "B1",
+          text: "hi",
+          hop: 4,
+        },
+      ]),
+    ).toBe(4);
   });
 
   it("rejects invalid topics, non-object data, and payloads containing secrets", async () => {
