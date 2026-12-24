@@ -33,6 +33,7 @@ vi.mock("../setup/setup-window.js", () => ({
   leftBehindStopSettled: mocks.leftBehindStopSettled,
   destroySetupWindow: vi.fn(),
   isSetupSaveInProgress: () => false,
+  openSetupInsteadOfOfflineSettings: () => false,
   showSetupWindow: vi.fn(),
   switchToSavedServer: mocks.switchToSavedServer,
   pendingServerOpen: mocks.pendingServerOpen,

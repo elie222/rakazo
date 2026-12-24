@@ -378,6 +378,20 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
       previous !== null && !previous.isDestroyed() && previous !== win ? previous : null;
     // On launch the window stays up: the web app shows its own loading, reconnecting or error
     // screen and recovers from it. Switching to a server that is not ready keeps the previous one.
+    // A server that accepts connections but never answers leaves that page waiting forever with
+    // nothing on screen, so launch also checks the server, under a deadline, while the page loads.
+    if (!switching) {
+      const unreachable = await probeDocument(
+        targetUrl,
+        serverHeadersFor(targetUrl, desktop.currentSetup),
+        true,
+      );
+      if (unreachable !== null) {
+        // The offline page replaces this load, which then rejects with nobody waiting on it.
+        created.loaded.catch(() => undefined);
+        throw unreachable;
+      }
+    }
     const state = await created.loaded;
     if (switching && (state === "pending" || state === "failed")) {
       const reason = "The server page did not become ready.";
