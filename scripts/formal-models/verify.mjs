@@ -85,6 +85,38 @@ const MODELS = [
       },
     ],
   },
+  {
+    name: "run-lease",
+    tla: "run-lease.tla",
+    cfg: "run-lease.cfg",
+    minDistinctStates: 250,
+    mutations: [
+      {
+        name: "skip-claim-fence-cas",
+        replace: ["SkipClaimFenceCAS = FALSE", "SkipClaimFenceCAS = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "UniqueActiveLease",
+      },
+      {
+        name: "skip-finalize-fence-guard",
+        replace: ["SkipFinalizeFenceGuard = FALSE", "SkipFinalizeFenceGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleFinalize",
+      },
+      {
+        name: "skip-requeue-fence-guard",
+        replace: ["SkipRequeueFenceGuard = FALSE", "SkipRequeueFenceGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleRequeue",
+      },
+      {
+        name: "skip-expired-takeover",
+        replace: ["SkipExpiredTakeover = FALSE", "SkipExpiredTakeover = TRUE"],
+        expectedStatus: "liveness-violation",
+        expectedViolation: "EventualCompletion",
+      },
+    ],
+  },
 ];
 
 function applyMutation(configText, [from, to], mutationName) {
