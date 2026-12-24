@@ -426,24 +426,14 @@ async function mirror(
       catalog?.sharing && scope.vault !== "account"
         ? undefined
         : catalog?.items.find((entry) => entry.id === login.reference.item);
-    const auto = login.reference.auto === true;
-    // A login the app made goes with its item or connection, or when the item no longer lists
-    // its site.
-    if (auto && (!item || !itemHttpsSites(item.urls).includes(login.origin))) {
-      if (await forgetMirroredLogin(deps.prisma, scope, login, lease))
-        await event("credential.deleted", connection, login.name);
+    const obsolete =
+      login.reference.auto && (!item || !itemHttpsSites(item.urls).includes(login.origin));
+    if (obsolete && (await forgetMirroredLogin(deps.prisma, scope, login, lease))) {
+      await event("credential.deleted", connection, login.name);
       continue;
     }
-    if (!item) continue;
-    covered.add(itemKey(connection, item.id));
-    const { code: _code, ...rest } = login.reference;
-    const wanted: ExternalLoginReference = {
-      ...rest,
-      fields: item.fields,
-      ...(item.code && { code: true }),
-    };
-    // A login kept across pairing can match a newly shared item. Restrict its stable row id
-    // independently of the value so a concurrent owner edit cannot defer the restriction.
+    // A grant also limits retained logins absent from the new collection. Restrict the
+    // stable row id independently of the value so a concurrent edit cannot defer it.
     const providerBotIds = restrictedBots(catalog?.sharing);
     let restricted = false;
     if (providerBotIds && !isDeepStrictEqual(providerBotIds, login.providerBotIds)) {
@@ -451,16 +441,26 @@ async function mirror(
         await assertLeaseHeld(tx, lease);
         await lockVault(tx, scope);
         return tx.vaultCredential.updateMany({
-          where: { id: login.id, userId: scope.userId, spaceId: null },
+          where: { id: login.id, ...(await vaultFields(tx, scope)) },
           data: { providerBotIds },
         });
       });
       restricted = count > 0;
     }
-    // Only overwrite fields on the exact value read, keeping any edits made meanwhile.
-    const updated =
-      !isDeepStrictEqual(wanted, login.reference) &&
-      (await save(deps, scope, login.name, login.origin, wanted, { unchanged: login, lease }));
+    let updated = false;
+    if (item && !obsolete) {
+      covered.add(itemKey(connection, item.id));
+      const { code: _code, ...rest } = login.reference;
+      const wanted: ExternalLoginReference = {
+        ...rest,
+        fields: item.fields,
+        ...(item.code && { code: true }),
+      };
+      // Only overwrite fields on the exact value read, keeping any edits made meanwhile.
+      updated =
+        !isDeepStrictEqual(wanted, login.reference) &&
+        (await save(deps, scope, login.name, login.origin, wanted, { unchanged: login, lease }));
+    }
     if (restricted || updated) await event("credential.changed", connection, login.name);
   }
   for (const [connectionId, { items, sharing }] of lists) {

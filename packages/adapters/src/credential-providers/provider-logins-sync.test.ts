@@ -154,6 +154,7 @@ describe("provider logins mirrored from the provider's items", () => {
     // A login kept across pairing may already refer to the same item, with unchanged fields.
     const reference: ExternalLoginReference = { v: 1, connection: id, item: OTHER, fields };
     await saveProviderLogin("mine", reference, "Mine");
+    await saveProviderLogin("retained", { ...reference, item: "outside" }, "Outside collection");
     const find = deps.prisma.vaultCredential.findMany as unknown as Mock;
     const read = find.getMockImplementation()!;
     find.mockImplementationOnce(async (args) => {
@@ -176,12 +177,14 @@ describe("provider logins mirrored from the provider's items", () => {
     expect(await listVaultItems(deps.prisma, deps.secretStore, scope)).toMatchObject([
       { name: "bank", allBots: false, botIds: [allowed.botId] },
       { name: "mine", title: "Renamed during sync", allBots: false, botIds: [allowed.botId] },
+      { name: "retained", allBots: false, botIds: [allowed.botId] },
     ]);
     expect(await listBotSecrets(deps.prisma, deps.secretStore, other)).toEqual([]);
     expect(await findSiteLogins(deps.prisma, other, SITE)).toEqual([]);
     expect(await forgetBotSecret(deps.prisma, other, "bank")).toEqual({ removed: false });
     expect(await forgetBotSecret(deps.prisma, other, "mine")).toEqual({ removed: false });
-    expect(await findSiteLogins(deps.prisma, allowed, SITE)).toHaveLength(2);
+    expect(await forgetBotSecret(deps.prisma, other, "retained")).toEqual({ removed: false });
+    expect(await findSiteLogins(deps.prisma, allowed, SITE)).toHaveLength(3);
     db.useOwnVault(scope.spaceId);
     await mirrorProviderLogins(deps, scope);
     expect(await listVaultItems(deps.prisma, deps.secretStore, scope)).toEqual([]);
