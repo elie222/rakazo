@@ -14,6 +14,7 @@ import { kubernetesComputer } from "../providers/computer/kubernetes/kubernetes-
 import { appleContainerComputer } from "../providers/computer/local-vm/apple-container-computer.js";
 import { noneComputer } from "../providers/computer/none/none-computer.js";
 import { novitaComputer } from "../providers/computer/novita/novita-computer.js";
+import { pcplaceComputer } from "../providers/computer/pcplace/pcplace-computer.js";
 import { railwayComputer } from "../providers/computer/railway/railway-computer.js";
 import { wuyingComputer } from "../providers/computer/wuying/wuying-computer.js";
 import type { ComputerProviderDefinition } from "./computer-provider-descriptor.js";
@@ -35,6 +36,7 @@ export const computerProviders = {
   instabox: instaboxComputer,
   railway: railwayComputer,
   digitalocean: digitaloceanComputer,
+  pcplace: pcplaceComputer,
   kubernetes: kubernetesComputer,
   incus: incusComputer,
   exe: exeComputer,

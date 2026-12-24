@@ -10,15 +10,15 @@ keep their computer. Private Computers count toward `SANDBOX_MAX_COMPUTERS_PER_U
 
 ## Quick pick
 
-| Goal                                                    | Set                                                                                       | Also need                                                                                                                             |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                                 | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |
-| UI only, no computers                                   | `SANDBOX_PROVIDER=none`                                                                   | No provider credential; published-images Compose still requires `SANDBOX_SUPERVISOR_TOKEN`                                            |
-| Managed remote desktop                                  | `e2b` / `novita` / `daytona` / `createos` / `boat` / `boxd` / `instabox` / `digitalocean` | `SANDBOX_SUPERVISOR_TOKEN` (published-images Compose), matching API key (and optional URL knobs for Daytona/CreateOS/Boat)            |
-| One pod per computer on your own cluster                | `SANDBOX_PROVIDER=kubernetes`                                                             | API and worker running in the cluster, a namespace and a Role that can create, read, delete and exec into pods                        |
-| One app container per computer on your own Incus server | `SANDBOX_PROVIDER=incus`                                                                  | Incus API address, a client certificate restricted to one project, and a route from the API, worker and web to the computers' network |
-| One VM per computer on exe.dev                          | `SANDBOX_PROVIDER=exe`                                                                    | A tag-scoped exe.dev API token or SSH private key                                                                                     |
-| One VM per computer on an Apple silicon Mac             | `SANDBOX_PROVIDER=local-vm`                                                               | macOS 26 or newer and Apple's `container` runtime with its system service started                                                     |
+| Goal                                                    | Set                                                                                                   | Also need                                                                                                                             |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                                             | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |
+| UI only, no computers                                   | `SANDBOX_PROVIDER=none`                                                                               | No provider credential; published-images Compose still requires `SANDBOX_SUPERVISOR_TOKEN`                                            |
+| Managed remote desktop                                  | `e2b` / `novita` / `daytona` / `createos` / `boat` / `boxd` / `instabox` / `digitalocean` / `pcplace` | `SANDBOX_SUPERVISOR_TOKEN` (published-images Compose), matching API key (and optional URL knobs for Daytona/CreateOS/Boat)            |
+| One pod per computer on your own cluster                | `SANDBOX_PROVIDER=kubernetes`                                                                         | API and worker running in the cluster, a namespace and a Role that can create, read, delete and exec into pods                        |
+| One app container per computer on your own Incus server | `SANDBOX_PROVIDER=incus`                                                                              | Incus API address, a client certificate restricted to one project, and a route from the API, worker and web to the computers' network |
+| One VM per computer on exe.dev                          | `SANDBOX_PROVIDER=exe`                                                                                | A tag-scoped exe.dev API token or SSH private key                                                                                     |
+| One VM per computer on an Apple silicon Mac             | `SANDBOX_PROVIDER=local-vm`                                                                           | macOS 26 or newer and Apple's `container` runtime with its system service started                                                     |
 
 Published-images [Compose](../infra/compose/docker-compose.images.yml) defaults to **`docker`**.
 It always starts the supervisor and requires `SANDBOX_SUPERVISOR_TOKEN`, including for `none`
@@ -569,6 +569,7 @@ Set `SANDBOX_PROVIDER` to exactly one of:
 | `instabox`     | `INSTABOX_API_KEY`                               | Computers start in the key's organization; see [instabox computers](#instabox-computers)                                                                                                                                                                  |
 | `createos`     | `CREATEOS_SANDBOX_API_KEY`                       | Optional `CREATEOS_SANDBOX_BASE_URL`, `CREATEOS_SANDBOX_SHAPE`, `CREATEOS_SANDBOX_ROOTFS`                                                                                                                                                                 |
 | `digitalocean` | `DIGITALOCEAN_TOKEN`                             | DigitalOcean Harness Runtime sandboxes; see [DigitalOcean computers](#digitalocean-computers)                                                                                                                                                             |
+| `pcplace`      | `PCPLACE_API_KEY`                                | PC Place virtual machines; see [PC Place computers](#pc-place-computers)                                                                                                                                                                                  |
 | `railway`      | `RAILWAY_API_TOKEN` and `RAILWAY_ENVIRONMENT_ID` | Optional `RAILWAY_SANDBOX_REGION`; `RAILWAY_MAX_WORKSPACE_FILE_BYTES` (default 64 MiB) caps each workspace file Rakazo reads or saves. Railway supplies the environment ID when Rakazo runs there; see the [Railway template](../infra/railway/README.md) |
 | `wuying`       | `WUYING_*` (below)                               | One existing Wuying cloud computer (Windows)                                                                                                                                                                                                              |
 
@@ -848,6 +849,22 @@ no large size, so those start at standard. A command runs for at most 15 minutes
 never picks the computer provider: computers stay on `SANDBOX_PROVIDER`. See
 [Everything on DigitalOcean](./self-host.md#everything-on-digitalocean).
 
+### PC Place computers
+
+PC Place computers are virtual machines on PC Place's stock Ubuntu image, which already has
+Chrome; the first start installs the rest of the desktop tools. Each is a PC named
+`rakazo-…` on the account whose API token is in `PCPLACE_API_KEY`, listed with the account's
+other PCs. The account's limits on PCs and memory apply, and an account without a card on file
+cannot make PCs.
+
+Every port of a PC is served on its own public HTTPS address; every screen and terminal still
+needs its own token, which the desktop gateway checks. Stopping a computer pauses the PC with
+its memory, and it then bills for its disk only. Commands run as jobs on the PC, so one can run
+for up to the command timeout; each keeps the first 1 MiB of its output and of its errors.
+
+New computers get the memory of the plan's size: 8 GB for standard, 16 GB for large and 32 GB
+for xlarge, with 2, 4 and 8 vCPUs. A computer keeps the size it started at.
+
 ## Verify a provider change
 
 After changing provider or keys (from the published-images drop directory that
@@ -858,7 +875,7 @@ docker compose --env-file .env -f docker-compose.images.yml up -d
 curl -fsS http://127.0.0.1:3100/internal/health
 ```
 
-Confirm `sandbox` equals the intended provider (`e2b`, `novita`, `daytona`, `boat`, `boxd`, `instabox`, or `digitalocean`).
+Confirm `sandbox` equals the intended provider (`e2b`, `novita`, `daytona`, `boat`, `boxd`, `instabox`, `digitalocean`, or `pcplace`).
 HTTP 200 alone does not verify a remote provider: a missing API key falls back to `sandbox: "none"`.
 A present but invalid key still reports the selected provider. Open a bot's computer to verify
 provisioning and desktop access.

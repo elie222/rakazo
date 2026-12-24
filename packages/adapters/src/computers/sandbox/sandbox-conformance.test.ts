@@ -28,6 +28,7 @@ import {
   emulatedNovita,
   fakeNovita,
 } from "../../providers/computer/novita/novita-sandbox.test-support.js";
+import { emulatedPcplace } from "../../providers/computer/pcplace/pcplace-sandbox.test-support.js";
 import { emulatedRailway } from "../../providers/computer/railway/railway-sandbox.test-support.js";
 import { FakeWuyingDesktop } from "../../providers/computer/wuying/wuying-sandbox.test-support.js";
 import { toComputerRef } from "../screens/computer-support.js";
@@ -117,6 +118,7 @@ const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
     workspace: true,
     unsetEnv: true,
   },
+  pcplace: { provider: () => emulatedPcplace().provider, workspace: true, unsetEnv: true },
   "local-vm": { provider: () => fakeCli().provider, workspace: false, unsetEnv: false },
 };
 

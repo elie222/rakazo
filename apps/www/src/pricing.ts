@@ -63,6 +63,7 @@ const SANDBOX_PROVIDERS = [
   "E2B",
   "InstaBox",
   "Novita",
+  "PC Place",
   "Railway",
   "Wuying",
   "Apple container",
