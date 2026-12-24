@@ -769,7 +769,7 @@ export class PhoneCallService {
           // A user may have requested hangup already. Keep their reason and the agent's summary.
           if (input.outcome) {
             await tx.phoneCall.updateMany({
-              where: { id: callId, status: { not: "ended" }, outcome: null },
+              where: { id: callId, status: { notIn: ["ended", ...TAKEN_OVER] }, outcome: null },
               data: { outcome: sliceWellFormed(input.outcome, 2000) },
             });
           }

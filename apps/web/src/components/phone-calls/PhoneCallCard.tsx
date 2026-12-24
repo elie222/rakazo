@@ -33,7 +33,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const { t } = useLingui();
   const live = phoneCallLive(block);
   const seconds = useSecondsSince(
-    block.status,
+    block.takeover === "joined" ? "joined" : block.status,
     block.status === "connected" || block.status === "on_hold",
   );
   const [open, setOpen] = useState(false);
@@ -139,7 +139,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           </Button>
         </div>
       ) : null}
-      {takeOverOpen ? (
+      {takeOverOpen && live ? (
         <PhoneCallTakeOver callId={block.callId} onClose={() => setTakeOverOpen(false)} />
       ) : null}
       {confirmOpen ? (
@@ -195,9 +195,12 @@ function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () =>
             type="tel"
             autoComplete="tel"
             value={phone}
-            onChange={(event) => setPhone(event.target.value)}
+            onChange={(event) => {
+              takeOver.reset();
+              setPhone(event.target.value);
+            }}
             maxLength={PHONE_NUMBER_MAX_CHARS}
-            disabled={takeOver.pending}
+            readOnly={takeOver.pending}
           />
         </Field>
       </form>

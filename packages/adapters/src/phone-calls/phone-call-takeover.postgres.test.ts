@@ -150,7 +150,8 @@ postgres("taking over a phone call (PostgreSQL)", () => {
       phoneCallLeaseKey(callId),
       { ttlMs: PHONE_CALL_LEASE_MS },
       async (lease) => {
-        expect(await calls.requestHangup(callId, { lease })).toBeUndefined();
+        expect(await calls.requestHangup(callId, { lease, outcome: "Early" })).toBeUndefined();
+        expect((await row(callId)).outcome).toBeNull();
         expect(await calls.redirect(callId, externalId, { lease })).toBe(false);
       },
     );

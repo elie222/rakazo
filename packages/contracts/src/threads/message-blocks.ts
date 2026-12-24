@@ -312,7 +312,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     outcome: z.string().optional(),
     /** What the call agent is waiting on the user for; their next message on the card answers it. */
     question: z.string().optional(),
-    /** The user's own phone is ringing, they are on the line, or they did not pick up. */
+    /** The user's own phone is ringing, they are on the line, or they did not join. */
     takeover: z.enum(["ringing", "joined", "missed"]).optional(),
     lines: z.number().int().nonnegative(),
     durationSeconds: z.number().int().nonnegative().optional(),

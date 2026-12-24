@@ -39,7 +39,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const readOnly = useThreadReadOnly();
   const live = phoneCallLive(block);
   const seconds = useSecondsSince(
-    block.status,
+    block.takeover === "joined" ? "joined" : block.status,
     block.status === "connected" || block.status === "on_hold",
   );
   const [open, setOpen] = useState(false);
