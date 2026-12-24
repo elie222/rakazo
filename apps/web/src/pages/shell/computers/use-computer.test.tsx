@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { Bot, ComputerStatus } from "@rakazo/contracts";
+import type { ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import { SCREEN_RECONNECT_STABLE_MS } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -795,100 +795,6 @@ it("closes the computer view on Escape, but not on the Escape that ends an IME c
   expect(dismissReply).not.toHaveBeenCalled();
   await press({ cancelable: true });
   expect(dismissReply).toHaveBeenCalledOnce();
-});
-
-it("closes on an Escape in the chat only while the chat is covered, and when another group opens", async () => {
-  function Controls({ groupId }: { groupId: string }) {
-    state = useComputerState({
-      rpc: {} as never,
-      panel: null,
-      activeId: undefined,
-      activeBotId: { current: undefined },
-    });
-    useComputerControls({
-      rpc: {} as never,
-      state,
-      panel: null,
-      active: undefined,
-      bots: [],
-      botsRef: { current: [] },
-      activeBotId: { current: undefined },
-      activeGroupId: { current: groupId },
-      groupId,
-      runStatus: undefined,
-      sandboxProvider: undefined,
-      refreshThread: vi.fn(),
-      refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
-      onSendError: vi.fn(),
-    });
-    return <main data-beside-computer={groupId === "group-1" || undefined} />;
-  }
-  await act(async () => root.render(<Controls groupId="group-1" />));
-  // Plain chat text takes no focus, so the key lands on the page.
-  const escapeInChat = () =>
-    act(async () => {
-      container
-        .querySelector("main")!
-        .dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-      document.body.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-      );
-    });
-  await act(async () => state.setComputerOpen(true));
-  await escapeInChat();
-  expect(state.computerOpen).toBe(true);
-  await act(async () => root.render(<Controls groupId="group-2" />));
-  expect(state.computerOpen).toBe(false);
-  await act(async () => state.setComputerOpen(true));
-  await escapeInChat();
-  expect(state.computerOpen).toBe(false);
-});
-
-it("closes on the first Escape after a button in the chat opened the computer", async () => {
-  const bot = { id: "bot-1" } as Bot;
-  const rpc = { computer: { boot: () => new Promise(() => {}) } } as never;
-  function Controls() {
-    state = useComputerState({ rpc, panel: null, activeId: bot.id, activeBotId });
-    const { openComputer } = useComputerControls({
-      rpc,
-      state,
-      panel: null,
-      active: bot,
-      bots: [bot],
-      botsRef: { current: [bot] },
-      activeBotId,
-      activeGroupId: { current: undefined },
-      runStatus: undefined,
-      sandboxProvider: undefined,
-      refreshThread: vi.fn(),
-      refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
-      onSendError: vi.fn(),
-    });
-    return (
-      <main data-beside-computer>
-        <button type="button" onClick={() => void openComputer()} />
-      </main>
-    );
-  }
-  await act(async () => root.render(<Controls />));
-  const button = container.querySelector("button")!;
-  // The chat was pressed last when the computer closed before.
-  await act(async () => state.setComputerOpen(true));
-  button.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-  await act(async () => state.setComputerOpen(false));
-  await act(async () => {
-    button.focus();
-    button.click();
-  });
-  expect(state.computerOpen).toBe(true);
-  await act(async () => {
-    button.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-  });
-  expect(state.computerOpen).toBe(false);
 });
 
 it("reads a running computer's screen for the bot panel without keeping it awake or waking it", async () => {

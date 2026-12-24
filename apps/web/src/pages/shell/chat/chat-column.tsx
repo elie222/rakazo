@@ -31,7 +31,7 @@ export function ChatColumn({
   drawerOpen: boolean;
   /** A side panel covers the chat. */
   covered: boolean;
-  /** Raised over the fullscreen computer, in the room its overlay leaves; that bar names the bot. */
+  /** Raised over the fullscreen computer, in the room its overlay leaves. */
   besideComputer: boolean;
   findOpen: boolean;
   findInputRef: RefObject<HTMLInputElement | null>;
@@ -68,7 +68,7 @@ export function ChatColumn({
       inert={drawerOpen || covered}
       className={`isolate flex min-w-0 flex-col bg-background ${
         besideComputer
-          ? "absolute inset-y-0 end-0 z-40 w-80 border-s border-sidebar-border [--chat-top-clearance:1.5rem] lg:w-96"
+          ? "absolute inset-y-0 end-0 z-40 w-80 border-s border-sidebar-border lg:w-96"
           : "relative flex-1"
       }`}
     >
@@ -107,7 +107,7 @@ export function ChatColumn({
             threadId={cartThreadId}
             composer={cartComposer}
           >
-            {besideComputer ? null : header}
+            {header}
             <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
               {children}
             </AttachmentPlaybackPausedContext>

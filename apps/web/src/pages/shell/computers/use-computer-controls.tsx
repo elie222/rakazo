@@ -40,7 +40,6 @@ export function useComputerControls({
   botsRef,
   activeBotId,
   activeGroupId,
-  groupId,
   runStatus,
   sandboxProvider,
   refreshThread,
@@ -56,7 +55,6 @@ export function useComputerControls({
   botsRef: RefObject<Bot[]>;
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
-  groupId?: string;
   runStatus: Run["status"] | undefined;
   sandboxProvider: Me["sandboxProvider"] | undefined;
   refreshThread: (
@@ -263,7 +261,7 @@ export function useComputerControls({
     setComputerError(null);
     setComputerErrorFromScreen(false);
     setComputerBotId(active?.id);
-  }, [active?.id, groupId]);
+  }, [active?.id]);
 
   // Showing the bot panel reads a running computer's screen; it never wakes one.
   const panelScreenBotId =
@@ -318,24 +316,13 @@ export function useComputerControls({
     }).catch(() => undefined);
   }, [computerBlockedByRun]);
 
-  // Plain chat text and a button that goes away once pressed leave the focus on the page, so a key
-  // belongs to the side last pressed or focused since the computer opened.
-  const keysInChat = useRef(false);
-  const noteSide = ({ target }: Event) => {
-    keysInChat.current =
-      target instanceof Element && target.closest("[data-beside-computer]") !== null;
-  };
-  useEventListener(computerOpen ? window : null, "pointerdown", noteSide, true);
-  useEventListener(computerOpen ? window : null, "focusin", noteSide, true);
   useEventListener(computerOpen ? document : null, "keydown", (event) => {
     if (
       event.key !== "Escape" ||
       event.repeat ||
       event.defaultPrevented ||
       isComposingKey(event) ||
-      hasOpenDismissOverlay(document) ||
-      // Beside the computer, Escape in the chat cancels a reply or a quote there.
-      keysInChat.current
+      hasOpenDismissOverlay(document)
     ) {
       return;
     }
@@ -416,7 +403,6 @@ export function useComputerControls({
     if (!id) return false;
     const bot = botsRef.current.find((candidate) => candidate.id === id);
     if (!bot) return false;
-    keysInChat.current = false;
     computerBotIdRef.current = id;
     setComputerBotId(id);
     const cached = computerCacheRef.current.get(id);
@@ -694,7 +680,7 @@ export function useComputerControls({
     };
   }
 
-  /** The full-screen computer for `bot`, apart from teaching and the open run. */
+  /** The full-screen computer for `bot`, apart from teaching, the open run and the chat beside it. */
   function overlayProps(bot: Bot) {
     return {
       ...screenProps,

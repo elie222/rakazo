@@ -7,16 +7,8 @@ import type { NavigateFunction } from "react-router-dom";
 import { hasOpenDialog } from "../../lib/platform/has-open-dialog";
 import type { Panel } from "./right-panel-state";
 import type { ShellOverlay } from "./shell-overlay-url";
-import type { ShellShortcut } from "./shell-shortcuts";
 import { cycleBotId, findPanelAction, useShellShortcuts } from "./shell-shortcuts";
 import { focusSidebarSearch } from "./sidebar/shell-sidebar";
-
-const CHAT_SHORTCUTS: ReadonlySet<ShellShortcut["type"]> = new Set([
-  "focus-composer",
-  "quote-selection",
-  "model-picker",
-  "thinking-level",
-]);
 
 /**
  * What each shell shortcut does, and the state the shortcuts open: the shortcut list, the chat's
@@ -39,7 +31,6 @@ export function useShellShortcutActions({
   setPanel,
   panelOverlays,
   computerOpen,
-  chatBesideComputer,
   isMobileSidebar,
   mobileSidebarOpen,
   setMobileSidebarOpen,
@@ -66,7 +57,6 @@ export function useShellShortcutActions({
   setPanel: (panel: Panel) => void;
   panelOverlays: boolean;
   computerOpen: boolean;
-  chatBesideComputer: boolean;
   isMobileSidebar: boolean;
   mobileSidebarOpen: boolean;
   setMobileSidebarOpen: Dispatch<SetStateAction<boolean>>;
@@ -134,9 +124,8 @@ export function useShellShortcutActions({
           void navigate(shortcut.type === "back" ? -1 : 1);
           return true;
       }
-      // The full-screen computer covers the sidebar and takes the keyboard; a chat beside it keeps
-      // its own chords. The desktop menu sends the others even while the computer has the keyboard.
-      if (computerOpen && !(chatBesideComputer && CHAT_SHORTCUTS.has(shortcut.type))) return false;
+      // The full-screen computer covers the sidebar and takes the keyboard.
+      if (computerOpen) return false;
       if (shortcut.type === "toggle-sidebar") {
         if (isMobileSidebar) setMobileSidebarOpen((open) => !open);
         else setSidebarCollapsed(!sidebarCollapsed);

@@ -1,38 +1,14 @@
-import type { Bot } from "@rakazo/contracts";
-import { useCallback, useRef } from "react";
-import { computerChatPreference } from "../../../lib/preferences/computer-chat-pref";
-import { useEventListener } from "../../../lib/use-event-listener";
+import type { Bot, Group } from "@rakazo/contracts";
+import { useCallback, useState } from "react";
 import type { Panel } from "../right-panel-state";
+import type { RightPanel } from "../use-right-panel";
 import type { ComputerState } from "./use-computer";
 
-/** The open chat beside the fullscreen computer, while `fits`: a wide window and no recording. */
-export function useComputerChat(
-  { computerOpen, computerBotId, setComputerOpen }: ComputerState,
-  active: Bot | undefined,
-  bots: Bot[],
-  fits: boolean,
-  setPanel: (panel: Panel) => void,
+/** The side panel sits behind the fullscreen computer, so opening one leaves the computer. */
+export function usePanelBehindComputer(
+  { panel, setPanel }: Pick<RightPanel, "panel" | "setPanel">,
+  { computerOpen, setComputerOpen }: Pick<ComputerState, "computerOpen" | "setComputerOpen">,
 ) {
-  const shown = computerChatPreference.use() && fits;
-  const chatBesideComputer =
-    computerOpen && shown && Boolean(active || bots.some((bot) => bot.id === computerBotId));
-  // A provider's screen page can focus itself when it connects, and Firefox lets it. With the mouse
-  // elsewhere nobody pressed the screen, so the keyboard goes back to the chat.
-  const mouseOffFrames = useRef(false);
-  const besideDocument = chatBesideComputer ? document : null;
-  useEventListener(besideDocument, "pointerover", ({ pointerType, target }) => {
-    mouseOffFrames.current = pointerType === "mouse" && !(target instanceof HTMLIFrameElement);
-  });
-  useEventListener(besideDocument, "focusout", ({ target }) => {
-    if (!(target instanceof HTMLElement) || !target.closest("[data-beside-computer]")) return;
-    // The frame becomes the active element only after this event.
-    requestAnimationFrame(() => {
-      if (mouseOffFrames.current && document.activeElement instanceof HTMLIFrameElement) {
-        target.focus();
-      }
-    });
-  });
-  // The side panel sits behind the fullscreen computer, so opening one from the chat leaves it.
   const openPanel = useCallback(
     (next: Panel) => {
       if (next) setComputerOpen(false);
@@ -40,13 +16,32 @@ export function useComputerChat(
     },
     [setComputerOpen, setPanel],
   );
+  return { topPanel: computerOpen ? null : panel, setPanel: openPanel };
+}
+
+/** Whether the open chat shows beside the fullscreen computer of a bot in it. */
+export function useComputerChat(
+  computerOpen: boolean,
+  computerBot: Bot | undefined,
+  chat: Bot | Group | undefined,
+  roomForBoth: boolean,
+) {
+  const [wanted, setWanted] = useState(false);
+  const hasBot =
+    chat && "members" in chat
+      ? chat.members.some((member) => member.botId === computerBot?.id)
+      : chat?.id === computerBot?.id;
+  const available = computerOpen && roomForBoth && hasBot;
+  const beside = available && wanted;
   return {
-    chatBesideComputer,
-    covered: computerOpen && !chatBesideComputer,
-    openPanel,
-    toggleProps: {
-      chatShown: shown,
-      onToggleChat: fits ? () => computerChatPreference.set(!shown) : undefined,
+    beside,
+    /** Behind the computer. */
+    covered: computerOpen && !beside,
+    /** It was wanted beside the computer but lost its place, maybe with its message box focused. */
+    displaced: computerOpen && !beside && wanted,
+    overlayProps: {
+      chatShown: beside,
+      onToggleChat: available ? () => setWanted(!wanted) : undefined,
     },
   };
 }

@@ -74,7 +74,6 @@ import { isHandoff, messageFrame } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
-import { useFollowedWidth } from "./use-followed-width";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
 
@@ -86,6 +85,7 @@ const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 export const Transcript = memo(function Transcript({
   scrollRef,
   floatingHeader = false,
+  besideComputer = false,
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
@@ -136,6 +136,8 @@ export const Transcript = memo(function Transcript({
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   floatingHeader?: boolean;
+  /** The chat is in its narrower place beside the fullscreen computer. */
+  besideComputer?: boolean;
   scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
@@ -527,8 +529,6 @@ export const Transcript = memo(function Transcript({
     element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
   }, [scrollRef]);
 
-  const followedWidth = useFollowedWidth(scrollRef, following, snapToEnd);
-
   const jumpToLatest = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -664,7 +664,7 @@ export const Transcript = memo(function Transcript({
     else if (element) {
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
-  }, [messages, running, showTail, scrollRef, snapToEnd]);
+  }, [messages, running, showTail, besideComputer, scrollRef, snapToEnd]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -778,11 +778,7 @@ export const Transcript = memo(function Transcript({
                 autoScrolling.current = false;
                 setAutoScrollFallback(null);
               }
-            } else if (
-              !autoScrolling.current &&
-              // The browser moved this one for a new width; useFollowedWidth follows it.
-              event.currentTarget.clientWidth === followedWidth.current
-            ) {
+            } else if (!autoScrolling.current) {
               following.current = false;
             }
           }}

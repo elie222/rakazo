@@ -47,7 +47,7 @@ import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
 import { ComputerPanel } from "./shell/computers/computer-panel";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
-import { useComputerChat } from "./shell/computers/use-computer-chat";
+import { useComputerChat, usePanelBehindComputer } from "./shell/computers/use-computer-chat";
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
 import { KeyboardShortcuts, ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
@@ -164,7 +164,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const { snapshot } = thread;
   const botsSidebarDensity = botsSidebarDensityPreference.use();
   const rightPanel = useRightPanel({ searchParams, setSearchParams });
-  const { panel, setPanel, modelFocusRequest, setModelFocusRequest } = rightPanel;
+  const { panel, modelFocusRequest, setModelFocusRequest } = rightPanel;
   const [peerConversation, setPeerConversation] = usePreloadRecoveryState<{
     peerBotId: string;
     peerBotName: string;
@@ -216,17 +216,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   );
   const computerState = useComputerState({ rpc, panel, activeId: active?.id, activeBotId });
   const { computerOpen, setComputerOpen, commitComputer } = computerState;
-  // Until this visit's read lands, a bot shows the skills it had last time.
-  const activeTaughtSkills = !active
-    ? []
-    : thread.taughtSkillsBotId === active.id
-      ? thread.taughtSkills
-      : (queryClient.getQueryData(queries.skills.list.queryKey({ input: { botId: active.id } })) ??
-        []);
-  const recordingSkill = activeTaughtSkills.find((skill) => skill.status === "recording") ?? null;
-  const chatFits = !isMobileSidebar && !recordingSkill;
-  const computerChat = useComputerChat(computerState, active, bots, chatFits, setPanel);
-  const { chatBesideComputer, openPanel } = computerChat;
+  const { topPanel, setPanel } = usePanelBehindComputer(rightPanel, computerState);
   useReportedUiLocale(rpc, bootstrapMe?.locale);
   const dialogs = useShellDialogs();
   const rosterSignals = useSpaceBootstrap({
@@ -322,11 +312,19 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     setBots,
     refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
-    setPanel: openPanel,
+    setPanel,
     messagingIdentities,
     chatConnections,
     messagingProviders,
   });
+  // Until this visit's read lands, a bot shows the skills it had last time.
+  const activeTaughtSkills = !active
+    ? []
+    : thread.taughtSkillsBotId === active.id
+      ? thread.taughtSkills
+      : (queryClient.getQueryData(queries.skills.list.queryKey({ input: { botId: active.id } })) ??
+        []);
+  const recordingSkill = activeTaughtSkills.find((skill) => skill.status === "recording") ?? null;
   const modelShortcuts = useComposerModelShortcuts({
     botId: inGroup ? undefined : active?.id,
     enabled: chatPreferences.composerModelPicker && !recordingSkill,
@@ -354,11 +352,10 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     setCommandPaletteOpen: dialogs.setCommandPaletteOpen,
     setCreateMenuOpen,
     setOverlay,
-    panel,
+    panel: topPanel,
     setPanel,
     panelOverlays: rightPanel.panelOverlays,
     computerOpen,
-    chatBesideComputer,
     isMobileSidebar,
     mobileSidebarOpen,
     setMobileSidebarOpen,
@@ -411,7 +408,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     meId: userId,
   });
   const { activeSnapshot, transcript, composerRunning } = view;
-  const sideChats = useSideChats(rpc, userId, view, openPanel);
+  const sideChats = useSideChats(rpc, userId, view, setPanel);
   const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
     activeBot: active ?? undefined,
     spaceId: openSpaceId,
@@ -462,12 +459,12 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     activeGroupId,
     searchParams,
     setSearchParams,
-    setPanel: openPanel,
+    setPanel,
     setPanelState: rightPanel.setPanelState,
     editRoutine,
     resetRoutineTarget,
   });
-  const helper = useHelperDetails(view, computerOpen ? null : panel, openPanel, jumpToReplyMessage);
+  const helper = useHelperDetails(activeSnapshot?.messages, topPanel, setPanel, jumpToReplyMessage);
   const computerControls = useComputerControls({
     rpc,
     state: computerState,
@@ -477,7 +474,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     botsRef,
     activeBotId,
     activeGroupId,
-    groupId,
     runStatus: snapshot?.run?.status,
     sandboxProvider: bootstrapMe?.sandboxProvider,
     refreshThread,
@@ -485,6 +481,9 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     onUpgrade: () => openSettings("billing"),
     onSendError: (message) => composer.setSendError(message),
   });
+  const { computerBot } = computerControls;
+  const chatFits = !isMobileSidebar && !recordingSkill;
+  const computerChat = useComputerChat(computerOpen, computerBot, activeGroup ?? active, chatFits);
   const composerOptions = {
     rpc,
     queries,
@@ -591,7 +590,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     me: bootstrapMe,
     messagingEnabled: messagingSurfaceEnabled,
     onNewBot: () => dialogs.setCreateBotOpen(true),
-    onNewGroup: () => openPanel("create-group"),
+    onNewGroup: () => setPanel("create-group"),
     onNewSection: () => dialogs.setNewSectionTarget({ kind: "empty" }),
     onNewSpace: () => dialogs.setNewSpaceOpen(true),
     onShortcuts: () => setShortcutsOpen(true),
@@ -668,13 +667,14 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     onSlashOpen: refreshAgentSkills,
     openSettings,
     openChatSettings,
-    setPanel: openPanel,
+    setPanel,
     onDismissPanel: () => rightPanel.dismissPanel(computerOpen, Boolean(helper.panel)),
     setModelFocusRequest,
   };
   const transcriptProps: React.ComponentProps<typeof Transcript> = {
     sideChats: sideChats.receipts,
     scrollRef: thread.messageScroll,
+    besideComputer: computerChat.beside,
     scrollRequest,
     onScrollRequestHandled: clearScrollRequest,
     ...view.transcriptProps,
@@ -826,8 +826,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         cartThreadId={view.shownThreadId}
         onJumpToMessage={jumpToReplyMessage}
         drawerOpen={mobileSidebarOpen}
-        covered={rightPanel.panelCoversChat && !chatBesideComputer}
-        besideComputer={chatBesideComputer}
+        covered={computerChat.displaced || (rightPanel.panelCoversChat && !computerChat.beside)}
+        besideComputer={computerChat.beside}
         findOpen={findOpen}
         findInputRef={findInputRef}
         onCloseFind={closeFind}
@@ -973,10 +973,10 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         dictation={Boolean(bootstrapMe?.phoneCallsEnabled)}
         modelPicker={chatPreferences.composerModelPicker}
       />
-      {computerOpen && computerControls.computerBot ? (
+      {computerOpen && computerBot ? (
         <ComputerOverlay
-          {...computerControls.overlayProps(computerControls.computerBot)}
-          {...computerChat.toggleProps}
+          {...computerControls.overlayProps(computerBot)}
+          {...computerChat.overlayProps}
           recordingSkill={recordingSkill}
           teachBusy={teachBusy}
           composerRunning={composerRunning}

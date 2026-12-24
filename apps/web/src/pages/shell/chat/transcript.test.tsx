@@ -18,13 +18,6 @@ let root: Root;
 let scrollRef: RefObject<HTMLDivElement | null>;
 
 beforeEach(() => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.matchMedia ??= ((query: string) => ({
     matches: false,
@@ -604,35 +597,17 @@ it("follows later messages to the end once a reply that fit has finished", () =>
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 5_000, behavior: "auto" });
 });
 
-it("stays at the latest message when the chat gets narrower, and leaves a reader who scrolled up", () => {
-  let resized = () => {};
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      constructor(callback: () => void) {
-        resized = callback;
-      }
-      observe() {}
-      disconnect() {}
-    },
-  );
-  act(() => root.unmount());
-  root = createRoot(container);
-  render(baseProps(history()));
+it("goes back to the end when the chat moves beside the computer, unless the reader scrolled up", () => {
+  const props = baseProps(history());
+  render(props);
   const { transcript, size, scrollTo } = measuredTranscript({});
-  const narrowTo = (width: number, content: number) => {
-    Object.defineProperty(transcript, "clientWidth", { configurable: true, value: width });
-    size.content = content;
-    // The browser may shift the scroll position for the new width first.
-    act(() => transcript.dispatchEvent(new Event("scroll", { bubbles: true })));
-    resized();
-  };
-  narrowTo(384, 4_000);
+  size.content = 4_000;
+  render({ ...props, besideComputer: true });
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 4_000, behavior: "auto" });
 
   scrollTo.mockClear();
   act(() => transcript.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 })));
-  narrowTo(320, 5_000);
+  render(props);
   expect(scrollTo).not.toHaveBeenCalled();
 });
 
