@@ -67,7 +67,8 @@ function SkillEditor({ id }: { id?: string }) {
       if (saved) return set(skillRead.queryKey, () => saved);
     },
     onSaved: (saved) => {
-      if (!saved) router.back();
+      if (saved) setDraft(null);
+      else router.back();
     },
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
@@ -147,7 +148,7 @@ function SkillEditor({ id }: { id?: string }) {
       ) : unloaded ? null : (
         <TextInput
           value={draft}
-          onChangeText={setDraft}
+          onChangeText={(text) => setDraft(text === skill?.content ? null : text)}
           accessibilityLabel="SKILL.md"
           editable={!readOnly && !busy}
           multiline
@@ -163,7 +164,7 @@ function SkillEditor({ id }: { id?: string }) {
           <SettingsRow
             title={t`See edit history`}
             chevron="right"
-            disabled={busy}
+            disabled={busy || edited !== null}
             onPress={() => router.push({ pathname: "/skill/changes", params: { id: skill.id } })}
           />
         </SettingsGroup>
