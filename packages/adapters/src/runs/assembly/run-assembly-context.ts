@@ -667,6 +667,7 @@ export async function buildTurnPrompt(
     resumeAnswerReplyContexts: resumeHistory?.answerReplyContexts,
     botDirectory,
     turnCheckpoint,
+    routineNextRunAt: routine?.active ? (routine.nextRunAt ?? undefined) : undefined,
   };
 }
 
