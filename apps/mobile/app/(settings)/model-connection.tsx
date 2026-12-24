@@ -105,7 +105,8 @@ export default function ModelConnection() {
     request?.auth === "key" ? request.provider : null,
   );
   const [modelId, setModelId] = useState("");
-  const form = useModelConnectionFields();
+  const credential = credentials.find((entry) => entry.id === credentialId);
+  const form = useModelConnectionFields(credential);
   const {
     enabledModelIds,
     apiKey,
@@ -128,8 +129,6 @@ export default function ModelConnection() {
   const [pending, setPending] = useState<"connect" | "disconnect" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-
-  const credential = credentials.find((entry) => entry.id === credentialId);
   const focused = useIsFocused();
   const isOpenAiCompatible = provider === OPENAI_COMPATIBLE_PROVIDER_ID;
   const endpointPresets = isOpenAiCompatible ? compatibleEndpointPresets(catalog) : [];
@@ -358,6 +357,7 @@ export default function ModelConnection() {
     const nextBaseUrl = compatibleServerUrlInput(raw, baseUrl, protocol, credential?.baseUrl);
     form.setBaseUrl(nextBaseUrl);
     if (sameCompatibleModelEndpoint(baseUrl, nextBaseUrl)) return;
+    form.setSessionAffinity(undefined);
     // A typed key belongs to the endpoint it was entered for.
     if (baseUrl.trim()) form.setApiKey("");
     setHeaderRows(null);
@@ -459,6 +459,7 @@ export default function ModelConnection() {
         enabledModelIds,
         baseUrl,
         apiProtocol,
+        sessionAffinity: form.sessionAffinity,
         headerRows,
         thinkingLevel,
         accountId,
@@ -551,10 +552,6 @@ export default function ModelConnection() {
     <Text style={styles.secondary}>{savedNotice}</Text>
   ) : null;
 
-  function toggleAdvanced() {
-    setShowAdvanced((visible) => !visible);
-  }
-
   const savedHeaderEndpointMatches = savedCompatibleEndpointMatches(baseUrl, credential?.baseUrl);
   const visibleHeaderRows =
     headerRows ??
@@ -624,6 +621,11 @@ export default function ModelConnection() {
       hasPreset={Boolean(endpointPreset)}
       apiProtocol={apiProtocol}
       onChangeProtocol={updateApiProtocol}
+      sessionAffinity={form.sessionAffinity}
+      onChangeSessionAffinity={(next) => {
+        form.setSessionAffinity(next);
+        clearFeedback();
+      }}
       probeError={probeError}
       onRetryProbe={discoverModels}
       keyField={compatKeySection}
@@ -639,7 +641,7 @@ export default function ModelConnection() {
       probeLabels={menuLabels}
       probeModels={probeModels}
       showAdvanced={showAdvanced}
-      onToggleAdvanced={toggleAdvanced}
+      onToggleAdvanced={() => setShowAdvanced((visible) => !visible)}
       headerRows={visibleHeaderRows}
       onChangeHeaderRows={changeHeaderRows}
       savedHeaderPlaceholder={(row) =>

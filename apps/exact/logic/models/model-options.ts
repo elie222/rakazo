@@ -7,15 +7,11 @@ import {
 import {
   catalogEntryFor,
   connectionServesModel,
-  credentialModelSettings,
   modelCapabilitiesConfigurable,
-  modelDefaultThinkingLevel,
   modelHasOwnSettings,
   modelSettingsDefaults,
   modelSettingsEditable,
-  modelSettingsFields,
-  modelSettingsRequest,
-  modelSettingsThinkingLevels,
+  modelSettingsForm,
 } from "@rakazo/core/model-settings-form";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
@@ -50,13 +46,8 @@ async function read(store: Store, credentialId: string, modelId: string) {
   if (!credential || !modelId || !connectionServesModel(credential, catalog, modelId)) return null;
   const entry = catalogEntryFor(catalog, credential.provider, modelId);
   if (!modelSettingsEditable(credential, entry, modelId)) return null;
-  const levels = modelSettingsThinkingLevels(credential, entry, modelId);
-  const own = credentialModelSettings(credential, modelId);
-  const saved = modelSettingsFields(own, entry, {
-    level: modelDefaultThinkingLevel(credential, modelId),
-    levels,
-  });
-  return { credential, entry, levels, own, saved };
+  const { fields: saved, thinkingLevels: levels } = modelSettingsForm(credential, entry, modelId);
+  return { credential, entry, levels, saved };
 }
 
 const INVALID: Record<string, string> = {
@@ -106,18 +97,14 @@ export const modelOptionsSources: Pick<Sources, "modelOptions" | "saveModelOptio
       if (!reset) {
         const found = await read(store, credentialId, modelId);
         if (!found) throw new Refusal("This connection no longer runs this model.");
-        const request = modelSettingsRequest({
-          fields: {
-            contextWindow,
-            maxTokens,
-            images,
-            maxImagesPerPrompt: maxImages,
-            thinkingLevel: thinking as ThinkingLevel,
-          },
-          provider: found.credential.provider,
-          entry: found.entry,
-          runs: found.credential.modelDefaults?.[modelId],
-          followedThinkingLevel: found.own.thinkingLevel ? undefined : found.saved.thinkingLevel,
+        const { request } = modelSettingsForm(found.credential, found.entry, modelId, {
+          contextWindow,
+          maxTokens,
+          images,
+          maxImagesPerPrompt: maxImages,
+          ...(thinking !== found.saved.thinkingLevel
+            ? { thinkingLevel: thinking as ThinkingLevel }
+            : {}),
         });
         if (request.status === "invalid")
           throw new Refusal(INVALID[request.field] ?? "Check the values.");

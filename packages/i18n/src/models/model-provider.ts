@@ -1,6 +1,11 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import type { MediaModelsView, ModelCatalogEntry, ModelRoleView } from "@rakazo/contracts";
+import type {
+  MediaModelsView,
+  ModelApiProtocol,
+  ModelCatalogEntry,
+  ModelRoleView,
+} from "@rakazo/contracts";
 import { organizationModelProviders, providerDisplayName } from "@rakazo/contracts";
 import { moreModelsSectionState, popularModelProvidersFirst } from "@rakazo/core";
 
@@ -38,6 +43,23 @@ export function organizationProviderChoices(catalog: readonly ModelCatalogEntry[
       (entry) => entry.name,
     ),
   );
+}
+
+export function modelProtocolChoices() {
+  return [
+    { key: "chat-completions", label: t`Chat Completions` },
+    { key: "responses", label: t`Responses` },
+    { key: "anthropic-messages", label: t`Anthropic Messages` },
+  ] as const;
+}
+
+export function modelProtocolOverrides(protocol: ModelApiProtocol = "chat-completions") {
+  const choices = modelProtocolChoices();
+  const defaultLabel = choices.find(({ key }) => key === protocol)?.label;
+  return [
+    { key: "" as const, label: defaultLabel ? t`Default (${defaultLabel})` : t`Default` },
+    ...choices,
+  ];
 }
 
 export function modelApiKeyAdvice(): string {

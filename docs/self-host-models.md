@@ -527,6 +527,14 @@ support. Existing token limits still apply; effort is not a separate reasoning-t
 
 ## Prompt cache capabilities
 
+For an OpenAI-compatible gateway that routes by session, enable **Advanced → Send a stable
+session ID per chat** on the connection, or pass `cacheCapabilities: { scope: "connection",
+sessionAffinity: true }` to `models/connect`. This is off by default. Rakazo sends an opaque
+`X-Session-ID` with model requests and gives Pi the same ID for its cache keys. It stays
+stable across turns and history compaction, and varies by user, space, bot, chat, connection
+and server URL. A custom header of the same name takes precedence. The gateway decides
+whether to reuse an upstream account or cached tokens.
+
 The model connection API accepts `cacheCapabilities`, including `scope`,
 `retentionMs`, `minimumTokens`, and `retentionMode`. Declare a positive
 `retentionMs` only when the endpoint supports prefix reuse for that window.
