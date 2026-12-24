@@ -42,6 +42,7 @@ import {
   byokFreeUntil,
   createBillingAccount,
   creditAccount,
+  evictReadCache,
   expireModelCredits,
   extendByokTrialCheckout,
   hasBillingAccess,
@@ -681,6 +682,9 @@ export function createBillingService(deps: {
           : false,
         unexpiredCreditBalance(prisma, organizationId),
       ]);
+      if (granted) {
+        evictReadCache(prisma, `memberBillingSummary:${actor.spaceId}:${actor.userId}`);
+      }
       const credits = granted
         ? await unexpiredCreditBalance(prisma, organizationId)
         : initialCredits;

@@ -11,13 +11,16 @@ import type {
   RealtimeFanout,
 } from "@rakazo/adapter-kit";
 import { dispatchBackgroundJob } from "@rakazo/adapter-kit";
-import type { DatabaseOutage, Prisma, PrismaClient } from "@rakazo/db";
+import type { DatabaseOutage, Prisma, PrismaClient, ReadCacheSnapshot } from "@rakazo/db";
 import {
   databaseOutage,
   endTakeoverWaits,
   isTooManyDatabaseConnections,
   runAsSystem,
   runAsTenant,
+  snapshotReadCache,
+  withoutReadCache,
+  withReadCache,
 } from "@rakazo/db";
 import { getLogger, runCorrelatedJob } from "@rakazo/logging";
 import type { Pool } from "pg";
@@ -112,7 +115,7 @@ export class RunStarter {
   start(runId: string, at?: Date, tenant?: { spaceId: string; userId: string }): void {
     const delay = at ? at.getTime() - Date.now() : 0;
     if (delay <= 0) {
-      void this.begin(runId, true, tenant);
+      void this.begin(runId, true, tenant, snapshotReadCache());
       return;
     }
     // Recovery starts a future run on time if this process is leaving.
@@ -154,6 +157,7 @@ export class RunStarter {
     runId: string,
     local: boolean,
     tenant?: { spaceId: string; userId: string },
+    readCache?: ReadCacheSnapshot,
   ): Promise<void> {
     if (this.inFlight.has(runId)) {
       if (local) this.dueAgain.add(runId);
@@ -186,7 +190,10 @@ export class RunStarter {
                 dispatchBackgroundJob(handlers, "run.continue", { runId }, execution).finally(
                   finish,
                 );
-              return tenant ? runAsTenant(tenant, dispatch) : runAsSystem("run dispatch", dispatch);
+              const scoped = readCache
+                ? () => withReadCache(dispatch, readCache)
+                : () => withoutReadCache(dispatch);
+              return tenant ? runAsTenant(tenant, scoped) : runAsSystem("run dispatch", scoped);
             },
           }),
         { waitForCapacity: false },

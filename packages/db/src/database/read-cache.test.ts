@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cachedRead, withReadCache } from "./read-cache.js";
+import { cachedRead, evictReadCache, snapshotReadCache, withReadCache } from "./read-cache.js";
 
 describe("withReadCache", () => {
   it("deduplicates concurrent and repeated reads per client within a scope and isolates scopes", async () => {
@@ -41,5 +41,33 @@ describe("withReadCache", () => {
     });
 
     expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("snapshots a scope into an isolated seeded scope and supports targeted eviction", async () => {
+    const db = {};
+    let version = 1;
+    const load = vi.fn(async () => `v${version++}`);
+
+    let snapshot: ReturnType<typeof snapshotReadCache>;
+    await withReadCache(async () => {
+      expect(await cachedRead(db, "k", load)).toBe("v1");
+      snapshot = snapshotReadCache();
+      evictReadCache(db, "k");
+      expect(await cachedRead(db, "k", load)).toBe("v2");
+    });
+
+    expect(snapshot).toBeDefined();
+    await withReadCache(async () => {
+      // Seeded scope sees the snapshotted entry, isolated from later parent mutations.
+      expect(await cachedRead(db, "k", load)).toBe("v1");
+      // New writes in the seeded scope do not leak back into the snapshot.
+      expect(await cachedRead(db, "other", load)).toBe("v3");
+    }, snapshot);
+
+    await withReadCache(async () => {
+      expect(await cachedRead(db, "other", load)).toBe("v4");
+    }, snapshot);
+
+    expect(load).toHaveBeenCalledTimes(4);
   });
 });
