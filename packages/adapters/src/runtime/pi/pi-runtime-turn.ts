@@ -24,7 +24,11 @@ import {
 } from "../../runs/turn/turn-checkpoint.js";
 import { deferredToolsNameIndex } from "../../tools/builtin-tool-bridge.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
-import { fallbackSystemPrompt, withInitialSteering } from "../runtime.prompt.js";
+import {
+  deferredToolsSection,
+  fallbackSystemPrompt,
+  withInitialSteering,
+} from "../runtime.prompt.js";
 import { sanitizeError } from "./pi-runtime-errors.js";
 import {
   HISTORY_ASSISTANT,
@@ -137,7 +141,7 @@ export async function preparePiTurn(
     ? basePrompt
     : [
         basePrompt,
-        deferredIndex ? `Deferred tools you can load with find_tool:\n${deferredIndex}` : undefined,
+        deferredToolsSection(deferredIndex),
         host.checklist ? checklistInstruction : undefined,
       ]
         .filter(Boolean)
