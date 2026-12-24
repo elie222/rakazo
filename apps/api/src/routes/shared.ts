@@ -216,23 +216,29 @@ export async function sendModelAccess(deps: RouterDeps, actor: Actor, confirming
 export async function modelSetup(deps: RouterDeps, actor: Actor) {
   const [[main, settings], billingAccess] = await Promise.all([
     modelInputs(deps, actor),
-    deps.billing?.modelFundingAccess
-      ? deps.billing.modelFundingAccess(actor).then((a) => ({
-          starterCredits: Boolean(a.starterCredits),
-          creditsAvailable: a.creditsAvailable,
-          creditPurchasesEnabled: a.creditPurchasesEnabled,
-        }))
-      : deps.billing
-        ? deps.billing.status(actor).then((funding) => ({
-            starterCredits: false,
-            creditsAvailable: modelCreditsUsd(funding) !== null,
-            creditPurchasesEnabled: Boolean(funding?.creditPurchasesEnabled),
-          }))
-        : Promise.resolve({
-            starterCredits: false,
-            creditsAvailable: false,
-            creditPurchasesEnabled: false,
-          }),
+    (async () => {
+      if (deps.billing?.modelFundingAccess) {
+        const access = await deps.billing.modelFundingAccess(actor);
+        return {
+          starterCredits: Boolean(access?.starterCredits),
+          creditsAvailable: Boolean(access?.creditsAvailable),
+          creditPurchasesEnabled: Boolean(access?.creditPurchasesEnabled),
+        };
+      }
+      if (deps.billing) {
+        const funding = await deps.billing.status(actor);
+        return {
+          starterCredits: false,
+          creditsAvailable: modelCreditsUsd(funding) !== null,
+          creditPurchasesEnabled: Boolean(funding?.creditPurchasesEnabled),
+        };
+      }
+      return {
+        starterCredits: false,
+        creditsAvailable: false,
+        creditPurchasesEnabled: false,
+      };
+    })(),
   ]);
   const hasDeployment =
     (Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&

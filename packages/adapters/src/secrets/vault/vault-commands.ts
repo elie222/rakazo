@@ -95,19 +95,18 @@ export async function loadCommandVariables(
   keyOutage: "throw" | "unset" = "throw",
 ): Promise<{ env: Record<string, string>; used: VaultItemUse[]; redactions: string[] }> {
   const { botId: _, ...owner } = scope;
-  const rows = await prisma.vaultCredential.findMany({
-    where: { ...(await vaultFields(prisma, owner)), ...commandAuthFilter },
-    select: commandRowFields,
-    orderBy: { name: "asc" },
-  });
-  if (rows.length === 0) return { env: {}, used: [], redactions: [] };
-  const usable = scope.botId
-    ? await prisma.vaultCredential.findMany({
-        where: { ...(await usableVaultFields(prisma, scope)), ...commandAuthFilter },
-        select: commandRowFields,
-        orderBy: { name: "asc" },
-      })
-    : rows;
+  const [usable, rows] = await Promise.all([
+    prisma.vaultCredential.findMany({
+      where: { ...(await usableVaultFields(prisma, scope)), ...commandAuthFilter },
+      select: commandRowFields,
+      orderBy: { name: "asc" },
+    }),
+    prisma.vaultCredential.findMany({
+      where: { ...(await vaultFields(prisma, owner)), ...commandAuthFilter },
+      select: commandRowFields,
+      orderBy: { name: "asc" },
+    }),
+  ]);
   const read = new Set(usable.map((row) => `${row.id}\0${row.ciphertext}`));
   const exported = await readCommandVariables(prisma, secretStore, usable, keyOutage);
   const others = await readCommandVariables(
