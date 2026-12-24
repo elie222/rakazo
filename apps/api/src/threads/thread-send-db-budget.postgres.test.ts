@@ -16,9 +16,9 @@ describePostgres("chat send to fetch DB query budget (PostgreSQL)", () => {
     });
 
     expect(result.totalCommands).toBeGreaterThan(0);
-    expect(result.totalCommands).toBeLessThanOrEqual(165);
-    expect(result.duplicateExtraCommands).toBeLessThanOrEqual(26);
-    expect(result.emptyRelationCommands).toBeLessThanOrEqual(6);
+    expect(result.totalCommands).toBeLessThanOrEqual(138);
+    expect(result.duplicateExtraCommands).toBeLessThanOrEqual(17);
+    expect(result.emptyRelationCommands).toBe(0);
   });
 
   it("stays within the SQL command budget for personal-key sends", async () => {
@@ -29,8 +29,8 @@ describePostgres("chat send to fetch DB query budget (PostgreSQL)", () => {
     });
 
     expect(result.totalCommands).toBeGreaterThan(0);
-    expect(result.totalCommands).toBeLessThanOrEqual(135);
-    expect(result.duplicateExtraCommands).toBeLessThanOrEqual(22);
-    expect(result.emptyRelationCommands).toBeLessThanOrEqual(6);
+    expect(result.totalCommands).toBeLessThanOrEqual(122);
+    expect(result.duplicateExtraCommands).toBeLessThanOrEqual(19);
+    expect(result.emptyRelationCommands).toBe(0);
   });
 });

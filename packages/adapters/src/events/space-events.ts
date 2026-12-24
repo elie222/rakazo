@@ -5,11 +5,13 @@ import {
   SpaceEventTopicSchema,
 } from "@rakazo/contracts";
 import {
+  botMessageHopExhausted,
   containsSecret,
   groupByRoutineModel,
   INBOUND_PAYLOAD_TAG,
   inboundRoutineBlock,
   jsonRoutineEvent,
+  nextBotMessageHop,
   routinesMatchingSpaceEvent,
 } from "@rakazo/core";
 import {
@@ -20,6 +22,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
+import { currentBotMessageHop } from "../messaging/bot-messages.js";
 import { routineRunModelPin } from "../models/model-selection.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -61,7 +64,7 @@ export async function emitSpaceEvent(
     botId: string;
     botName: string;
     userId: string;
-    trigger: string;
+    sourceMessageId?: string | null;
   },
   input: {
     topic: unknown;
@@ -70,8 +73,10 @@ export async function emitSpaceEvent(
     secrets: readonly string[];
   },
 ): Promise<EmitSpaceEventResult> {
-  if (sender.trigger === "webhook") {
-    return { ok: false, error: "Inbound event runs cannot emit further events." };
+  const currentHop = await currentBotMessageHop(deps.prisma, sender.sourceMessageId);
+  const nextHop = nextBotMessageHop(currentHop);
+  if (botMessageHopExhausted(nextHop)) {
+    return { ok: false, error: "Event chain limit reached; nothing was emitted." };
   }
   const parsedTopic = SpaceEventTopicSchema.safeParse(input.topic);
   if (!parsedTopic.success) {
@@ -165,7 +170,10 @@ export async function emitSpaceEvent(
         "Inbound space event:",
         eventPayloadPrompt,
       ].join("\n");
-      const blocks: MessageBlock[] = [{ kind: "delivery" }, { kind: "text", text: promptText }];
+      const blocks: MessageBlock[] = [
+        { kind: "delivery", hop: nextHop },
+        { kind: "text", text: promptText },
+      ];
       const clientNonce = inboundDeliveryClientNonce("space_event", targetBotId, idempotencyKey);
       const pin = groupByRoutineModel(eligible).length === 1 ? routineRunModelPin(first) : {};
       const privateOnly = eligible.some((routine) => routine.memberUserId != null);
