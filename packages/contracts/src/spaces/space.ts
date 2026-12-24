@@ -148,6 +148,8 @@ export const SpaceMemoryConfigSchema = z.object({
   defaultMemoryScope: MemoryScopeSchema,
   updatedAt: z.string(),
   connectionVersion: z.string().optional(),
+  /** Owner-only confirmation for the current Space, bound to this batch and connection. */
+  missedTurns: z.object({ count: z.number().int().positive(), token: z.string() }).optional(),
   /** One line naming the connection, written by the provider. Absent from older servers. */
   connectionLabel: z.string().optional(),
 });

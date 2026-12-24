@@ -1690,6 +1690,7 @@ model Message {
   /// A bot reply's tool calls as sent and returned (JSON, see ToolHistorySchema), encrypted like
   /// the blocks. Only the bot's runs read it: message reads leave it out unless they select it.
   toolHistory      String?
+  refusedMemoryTurns    RefusedMemoryTurn[]
   sourceRuns            Run[]             @relation("RunSourceMessage")
   externalTranscriptFor  ExternalMessage?
   steeringMessages SteeringMessage[]
@@ -1793,7 +1794,27 @@ model TaskCallback {
   @@map("task_callbacks")
 }
 
+/// Only references and delivery settings survive an account refusal. Clearing chat removes them.
+model RefusedMemoryTurn {
+  id              String   @id @default(cuid())
+  runId           String   @unique
+  run             Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  sourceMessageId String
+  sourceMessage   Message  @relation(fields: [sourceMessageId], references: [id], onDelete: Cascade)
+  destination     String
+  scope           String
+  storage         String
+  generation      Int
+  messageIds      String[]
+  createdAt       DateTime @default(now())
+
+  @@index([sourceMessageId])
+  @@index([destination, storage, createdAt])
+  @@map("refused_memory_turns")
+}
+
 model Run {
+  refusedMemoryTurn    RefusedMemoryTurn?
   id                   String            @id @default(cuid())
   spaceId              String
   space                Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)

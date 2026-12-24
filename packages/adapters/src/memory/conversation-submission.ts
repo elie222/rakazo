@@ -36,15 +36,31 @@ export async function prepareConversationRetention(ctx: RunContext) {
     storage: semantic.conversationStorage,
     generation: thread.historyCompactionGeneration,
   };
+  return conversationDelivery(deps, run.spaceId, {
+    runId,
+    messageIds: await answeredSteeringMessageIds(deps, runId),
+    target,
+  });
+}
+
+type DeliveryDeps = Pick<RunContext["deps"], "jobs" | "prisma" | "memoryProviders" | "events">;
+
+/** A resend has its own backup: an earlier attempt may still be retiring the original job. */
+export function conversationDelivery(
+  deps: DeliveryDeps,
+  spaceId: string,
+  payload: BackgroundJobPayloads["memory.submit-turn"],
+  refusalId?: string,
+) {
   const backup = {
     name: "memory.submit-turn" as const,
-    payload: { runId, messageIds: await answeredSteeringMessageIds(deps, runId), target },
-    replaceKey: `memory.submit-turn:${runId}`,
+    payload,
+    replaceKey: `memory.submit-turn:${payload.runId}${refusalId ? `:${refusalId}` : ""}`,
     maxAttempts: 16,
   };
   async function deliver() {
     try {
-      if (await spacePaused(deps.prisma, run.spaceId)) return;
+      if (await spacePaused(deps.prisma, spaceId)) return;
       await submitConversation(deps, backup.payload);
     } catch {
       // The worker retries the same target. If rescheduling fails, the original backup remains.
@@ -63,7 +79,7 @@ export async function prepareConversationRetention(ctx: RunContext) {
 
 /** The immediate attempt and the worker hand off the same cleanup record before retiring the backup. */
 export async function submitConversation(
-  deps: Pick<RunContext["deps"], "jobs" | "prisma" | "memoryProviders">,
+  deps: DeliveryDeps,
   payload:
     | BackgroundJobPayloads["memory.submit-turn"]
     | BackgroundJobPayloads["memory.retain-turn"],

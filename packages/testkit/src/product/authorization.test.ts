@@ -759,6 +759,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["memory/providers"],
       ["memory/connectProvider"],
       ["memory/updateProvider"],
+      ["memory/resendMissedTurns", { scope: "account", token: "a".repeat(64) }],
       ["memory/setDefaultScope"],
       ["memory/disconnectProvider"],
       ["routines/list", { botId: "missing-bot" }],

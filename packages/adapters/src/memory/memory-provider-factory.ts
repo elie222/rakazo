@@ -29,6 +29,8 @@ export interface PreparedMemoryProviderConnection {
 }
 
 export interface ConfiguredMemoryProvider {
+  /** Stable across key repair. Only a fresh owner confirmation may use it for delivery. */
+  retry?: { destination: string; accountOwner?: string };
   provider: SemanticMemoryProvider;
   defaultScope: DurableMemoryScope;
 }
@@ -207,6 +209,7 @@ export interface EffectiveMemoryProvider {
   defaultMemoryScope: "isolated" | "shared";
   /** Changes when the stored connection does, so work bound to the old one stops. */
   connectionVersion: string;
+  source: { spaceConfig: string } | { accountOwner: string };
   loadCredentials(): Promise<Record<string, string>>;
 }
 
@@ -234,6 +237,7 @@ export async function findEffectiveMemoryProvider(
     return {
       ...spaceMemoryConnection({ ...own, secret }, secrets),
       // Memory connection saves create a new secret ID when credentials change.
+      source: { spaceConfig: own.id },
       connectionVersion: JSON.stringify([own.id, own.secretId, own.provider]),
     };
   }
@@ -259,6 +263,7 @@ export async function findEffectiveMemoryProvider(
   if (!account) return null;
   const credentials = Object.entries(account.credentials).sort(([a], [b]) => a.localeCompare(b));
   return {
+    source: { accountOwner: ownerId },
     provider: account.provider,
     settings: account.settings,
     defaultMemoryScope: account.defaultMemoryScope,
@@ -298,14 +303,30 @@ export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
       getLogger().warn("Semantic memory disabled: endpoint revalidation failed");
       return null;
     }
+    const provider = createMemoryProvider(
+      config.provider,
+      settings,
+      await config.loadCredentials(),
+      config.connectionVersion,
+    );
     return {
-      provider: createMemoryProvider(
-        config.provider,
-        settings,
-        await config.loadCredentials(),
-        config.connectionVersion,
-      ),
+      provider,
       defaultScope: config.defaultMemoryScope,
+      ...(provider.retainConversation && {
+        retry: {
+          destination: createHash("sha256")
+            .update(
+              JSON.stringify([
+                spaceId,
+                config.source,
+                config.provider,
+                memoryProviderCredentialTarget(config.provider, settings),
+              ]),
+            )
+            .digest("hex"),
+          ...("accountOwner" in config.source && { accountOwner: config.source.accountOwner }),
+        },
+      }),
     };
   }
 }

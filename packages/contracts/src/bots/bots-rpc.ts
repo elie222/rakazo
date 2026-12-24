@@ -17,7 +17,7 @@ import {
 import { VaultImportInput, VaultImportResult } from "../integrations/vault-import.js";
 import { MemoryProviderDescriptorSchema } from "../models/provider-settings.js";
 import { botId } from "../rpc/inputs.js";
-import { settingsScopeInput } from "../settings-scope.js";
+import { SettingsScopeSchema, settingsScopeInput } from "../settings-scope.js";
 import { GroupSchema } from "../spaces/groups.js";
 import { SpaceMemoryConfigSchema } from "../spaces/space.js";
 import {
@@ -238,6 +238,9 @@ export const botsRpc = {
       .input(ReviewMemorySuggestionInput)
       .output(z.object({ ok: z.literal(true) })),
     exportMarkdown: oc.input(z.object({ botId: Id.optional() })).output(z.string()),
+    resendMissedTurns: oc
+      .input(z.object({ scope: SettingsScopeSchema, token: memoryConnectionVersion }))
+      .output(z.object({ ok: z.literal(true) })),
     providerConfig: oc
       .input(settingsScopeInput.optional())
       .output(SpaceMemoryConfigSchema.nullable()),
