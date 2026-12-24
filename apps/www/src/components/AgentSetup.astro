@@ -3,7 +3,7 @@ import type { HomeCopy } from "../i18n/home";
 import { SETUP_PROMPT_URL } from "../site";
 import chatgptLogo from "./provider-logos/chatgpt.svg?raw";
 import claudeLogo from "./provider-logos/claude.svg?raw";
-import grokLogo from "./provider-logos/grok.svg?raw";
+import cursorLogo from "./provider-logos/cursor.svg?raw";
 
 type Props = { copy: Pick<HomeCopy["hero"], "setupWithAgent" | "copiedForAgent" | "copyFailed"> };
 
@@ -11,8 +11,8 @@ const { copy } = Astro.props;
 const prompt = `Set up Rakazo for me. Follow the setup prompt at ${SETUP_PROMPT_URL}`;
 const AGENTS = [
   { logo: claudeLogo, color: "#d97757" },
-  { logo: chatgptLogo, color: "var(--ink)" },
-  { logo: grokLogo, color: "var(--ink)" },
+  { logo: chatgptLogo, color: "#10a37f" },
+  { logo: cursorLogo, color: "var(--ink)" },
 ];
 ---
 
@@ -26,18 +26,15 @@ const AGENTS = [
   data-attr="hero-agent-setup"
 >
   <span class="agent-setup__agents" aria-hidden="true">
-    {AGENTS.map(({ logo, color }) => <span style={`color: ${color}`}><Fragment set:html={logo} /></span>)}
+    {AGENTS.map(({ logo, color }) => <span style={`background: ${color}`}><Fragment set:html={logo} /></span>)}
   </span>
-  <span class="agent-setup__text">
+  <span class="agent-setup__prompt" dir="ltr" aria-hidden="true">{prompt}</span>
+  <span class="agent-setup__action">
     <span class="agent-setup__label" aria-live="polite">{copy.setupWithAgent}</span>
-    <span class="agent-setup__prompt" dir="ltr" aria-hidden="true"><i>&gt;</i><span>{prompt}</span></span>
-  </span>
-  <span class="agent-setup__copy" aria-hidden="true">
-    <svg viewBox="0 0 24 24">
-      <rect x="8" y="8" width="12" height="12" rx="2.5"></rect>
-      <path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"></path>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <g><rect x="8" y="8" width="12" height="12" rx="2.5"></rect><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"></path></g>
+      <path class="agent-setup__check" d="m5 12.5 4.5 4.5L19 7.5"></path>
     </svg>
-    <svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg>
   </span>
 </button>
 
@@ -66,40 +63,31 @@ const AGENTS = [
 
 <style>
   .agent-setup {
-    /* The rim is the border's own background, so it never shows through the fill. */
-    --rim: linear-gradient(#3c3c41, #18181a);
-
-    display: flex;
-    width: 100%;
-    max-width: 560px;
+    display: inline-flex;
+    max-width: 100%;
     align-items: center;
-    gap: 16px;
-    margin: 24px auto 0;
-    padding: 12px 12px 12px 16px;
-    border: 2px solid transparent;
-    border-radius: 20px;
-    background:
-      linear-gradient(#232326, #111113) padding-box,
-      var(--rim) border-box;
-    box-shadow: 0 18px 36px -20px rgba(0, 0, 0, 0.55);
-    color: #fff;
-    text-align: start;
+    gap: 12px;
+    margin-top: 18px;
+    padding: 6px 6px 6px 10px;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: 0 8px 24px -14px rgba(0, 0, 0, 0.25);
+    color: var(--ink);
     cursor: pointer;
     transition:
-      transform 200ms ease,
-      box-shadow 200ms ease;
+      border-color 150ms ease,
+      box-shadow 150ms ease;
   }
 
-  .agent-setup:is(:hover, :focus-visible, .is-copied) {
-    --rim: linear-gradient(100deg, var(--blue-bottom), #f5a03c, #d9508a);
-
-    transform: translateY(-2px);
-    box-shadow: 0 24px 44px -20px rgba(37, 99, 235, 0.5);
+  .agent-setup:hover {
+    border-color: #d4d4d4;
+    box-shadow: 0 12px 28px -14px rgba(0, 0, 0, 0.35);
   }
 
   .agent-setup:focus-visible {
     outline: 2px solid var(--blue);
-    outline-offset: 4px;
+    outline-offset: 3px;
   }
 
   .agent-setup__agents {
@@ -109,122 +97,65 @@ const AGENTS = [
 
   .agent-setup__agents > span {
     display: grid;
-    width: 36px;
-    height: 36px;
+    width: 28px;
+    height: 28px;
     margin-inline-start: -7px;
     place-items: center;
-    border: 2px solid #19191b;
+    border: 2px solid var(--surface);
     border-radius: 50%;
-    background: #fff;
-    font-size: 18px;
-    transition: margin 200ms ease;
+    color: #fff;
+    font-size: 14px;
   }
 
   .agent-setup__agents > span:first-child {
     margin-inline-start: 0;
   }
 
-  .agent-setup:hover .agent-setup__agents > span:not(:first-child) {
-    margin-inline-start: -3px;
-  }
-
-  .agent-setup__text {
-    display: grid;
-    min-width: 0;
-    flex: 1;
-    gap: 5px;
-  }
-
-  .agent-setup__label {
-    font-size: 16px;
-    font-weight: 500;
-    line-height: 1.25;
-  }
-
   .agent-setup__prompt {
-    display: flex;
     overflow: hidden;
-    gap: 8px;
-    color: #a3a3aa;
+    width: 190px;
+    color: var(--muted-2);
     font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    text-align: left;
     white-space: nowrap;
-    mask-image: linear-gradient(to right, #000 82%, transparent);
+    mask-image: linear-gradient(to right, #000 84%, transparent);
   }
 
-  .agent-setup__prompt i {
-    color: #f5a03c;
-    font-style: normal;
+  .agent-setup__action {
+    display: inline-flex;
+    min-height: 36px;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 500;
   }
 
-  .agent-setup__prompt span {
-    overflow: hidden;
-    animation: agent-setup-type 1.8s steps(48) 500ms backwards;
-  }
-
-  .agent-setup__copy {
-    display: grid;
-    width: 44px;
-    height: 44px;
+  .agent-setup svg {
     flex: none;
-    place-items: center;
-    border-radius: 13px;
-    background: linear-gradient(180deg, var(--blue-top), var(--blue-bottom));
-    transition: background-color 200ms ease;
   }
 
-  .agent-setup.is-copied .agent-setup__copy {
-    background: #3baa45;
-  }
-
-  .agent-setup__copy svg {
-    width: 20px;
-    height: 20px;
-    grid-area: 1 / 1;
+  .agent-setup__action svg {
+    width: 16px;
+    height: 16px;
     fill: none;
     stroke: currentColor;
     stroke-linecap: round;
     stroke-linejoin: round;
     stroke-width: 2;
-    transition:
-      opacity 180ms ease,
-      transform 180ms ease;
   }
 
-  .agent-setup:not(.is-copied) .agent-setup__copy svg:last-child,
-  .agent-setup.is-copied .agent-setup__copy svg:first-child {
-    opacity: 0;
-    transform: scale(0.5);
+  .agent-setup:not(.is-copied) .agent-setup__check,
+  .agent-setup.is-copied .agent-setup__action g {
+    display: none;
   }
 
-  @keyframes agent-setup-type {
-    from {
-      max-width: 0;
-    }
-
-    to {
-      max-width: 48ch;
-    }
-  }
-
-  @media (max-width: 480px) {
-    .agent-setup {
-      gap: 12px;
-      padding-inline-start: 12px;
-    }
-
-    .agent-setup__agents > span {
-      width: 30px;
-      height: 30px;
-      margin-inline-start: -7px;
-      font-size: 15px;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .agent-setup,
-    .agent-setup * {
-      animation: none;
-      transition: none;
+  @media (max-width: 560px) {
+    .agent-setup__prompt {
+      display: none;
     }
   }
 </style>

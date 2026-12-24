@@ -1,4 +1,5 @@
 ---
+import { CONTACT_LABEL } from "../i18n/contact";
 import { getHomeCopy } from "../i18n/home";
 import type { HomeCopy } from "../i18n/home";
 import { DEFAULT_LOCALE, isLocale, localeHomePath } from "../i18n/locales";
@@ -41,7 +42,7 @@ function isCurrent(href: string): boolean {
 }
 ---
 
-<header class="site-header">
+<header class:list={["site-header", section && "site-header--section"]}>
   <div class="site-header__left">
     <Logo href={homeHref} label={copy.home} />
     <div class="logo-menu" role="menu" aria-label={copy.home} data-logo-menu data-wordmark={WORDMARK_SVG_PATH} hidden>
@@ -85,6 +86,9 @@ function isCurrent(href: string): boolean {
       <span aria-hidden="true">★</span>
       <span>{starsLabel}</span>
     </a>
+    <a class="button button--secondary button--small site-header__contact" href="/contact/" data-attr="header-contact">
+      {CONTACT_LABEL[locale]}
+    </a>
     <div class="site-header__cta">
       <a class="button button--primary button--small" href={APP_URL}>
         {copy.getStarted}
@@ -110,6 +114,7 @@ function isCurrent(href: string): boolean {
             </a>
           ))
         }
+        <a href="/contact/" data-attr="menu-contact">{CONTACT_LABEL[locale]}</a>
         <a href={GITHUB_URL} target="_blank" rel="noopener" data-attr="menu-github">{copy.github}</a>
       </nav>
     </details>
@@ -199,14 +204,23 @@ function isCurrent(href: string): boolean {
 </script>
 
 <style>
-  .site-header__left {
-    gap: 36px;
+  @media (min-width: 1081px) {
+    .site-header__left {
+      gap: 36px;
+    }
   }
 
   .site-nav {
     gap: 24px;
     font-size: 15px;
     white-space: nowrap;
+  }
+
+  /* Below this the menu carries the link. */
+  @media (max-width: 860px) {
+    .site-header__contact {
+      display: none;
+    }
   }
 
   /* Six links need more room than the shared 860px menu breakpoint leaves them. */
@@ -216,6 +230,18 @@ function isCurrent(href: string): boolean {
     }
 
     .site-menu {
+      display: block;
+    }
+  }
+
+  /* Narrower laptops: the star count gives way, and a section header uses the menu. */
+  @media (min-width: 1081px) and (max-width: 1279px) {
+    .site-header:not(.site-header--section) .star-pill,
+    .site-header--section .site-nav {
+      display: none;
+    }
+
+    .site-header--section .site-menu {
       display: block;
     }
   }
