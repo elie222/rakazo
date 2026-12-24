@@ -3126,16 +3126,14 @@ button.product-demo__dock-icon {
   width: 15%;
 }
 
-/* Rules after the feature names and either side of the own-model tiers. */
+/* Rules after the feature names and Self-hosted column. */
 .pricing-compare__table tr > :nth-child(2),
-.pricing-compare__table tr > :nth-child(3),
-.pricing-compare__table tr > :last-child {
+.pricing-compare__table tr > :nth-child(3) {
   border-left: 1px solid var(--line);
 }
 
-/* Self-hosted and credits sit apart from the own-model tiers. */
-.pricing-compare__table tr > :nth-child(2),
-.pricing-compare__table tr > :last-child {
+/* Self-hosted sits apart from the hosted tiers. */
+.pricing-compare__table tr > :nth-child(2) {
   background: var(--surface-soft);
 }
 
