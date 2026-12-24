@@ -225,8 +225,21 @@ async function main() {
     calendar: meetingCalendar,
   } = await createMeetingServices({ prisma, jobs, events, env });
   const phoneCalls = await configuredPhoneCalls({ prisma, events, jobs, realtime, notifications });
+  const appTriggerOrigin = process.env.API_URL?.trim() || env.webOrigin;
+  const appTriggerRegistry = configuredAppTriggerRegistry({
+    ...process.env,
+    API_URL: appTriggerOrigin,
+  });
+  const appTriggers =
+    appTriggerRegistry.list().length > 0
+      ? new AppTriggerService(prisma, appTriggerRegistry, {
+          encryptionKey: env.encryptionKey,
+          apiOrigin: appTriggerOrigin,
+        })
+      : undefined;
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
     analytics,
+    appTriggers,
     experiments,
     phoneCalls,
     pageRevisionRuntime: new PiAgentRuntime(),
@@ -283,18 +296,6 @@ async function main() {
       }),
     );
 
-  const appTriggerOrigin = process.env.API_URL?.trim() || env.webOrigin;
-  const appTriggerRegistry = configuredAppTriggerRegistry({
-    ...process.env,
-    API_URL: appTriggerOrigin,
-  });
-  const appTriggers =
-    appTriggerRegistry.list().length > 0
-      ? new AppTriggerService(prisma, appTriggerRegistry, {
-          encryptionKey: env.encryptionKey,
-          apiOrigin: appTriggerOrigin,
-        })
-      : undefined;
   let lastTriggerRenewAt = 0;
 
   const reconciler = createRunReconciler(
