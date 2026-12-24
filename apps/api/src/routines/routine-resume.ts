@@ -87,6 +87,7 @@ export async function resumeRoutinesAfterRestore(
           messageProvider: true,
           emailSenders: true,
           spaceEvents: true,
+          subscriptions: true,
         },
       });
       if (!routine) return;

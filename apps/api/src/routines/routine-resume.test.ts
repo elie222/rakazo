@@ -107,8 +107,23 @@ describe("resumeRoutinesAfterRestore", () => {
         webhookEnabled: false,
         spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured" }],
       };
+      const appEvent = {
+        ...inbound,
+        id: "app-event",
+        crons: [],
+        webhookEnabled: false,
+        subscriptions: [
+          {
+            kind: "app",
+            provider: "fake",
+            app: "mail",
+            event: "message.received",
+            accountId: "acc-1",
+          },
+        ],
+      };
       const timer = routine("timer");
-      const { deps, tx, lock, enqueueIn } = fixture([inbound, botEvent, timer]);
+      const { deps, tx, lock, enqueueIn } = fixture([inbound, botEvent, appEvent, timer]);
       Object.assign(tx, {
         spacePolicy: { findUnique: async () => null },
         spaceMember: { findUnique: async () => null },
@@ -125,6 +140,7 @@ describe("resumeRoutinesAfterRestore", () => {
         expect(lock.mock.calls[0]?.[0].join("")).toMatch(/JOIN bots b .*FOR UPDATE OF r, b/s);
         expect(inbound).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
         expect(botEvent).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
+        expect(appEvent).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
         expect(timer.active).toBe(true);
         expect(enqueueIn).toHaveBeenCalledOnce();
       } finally {
