@@ -237,6 +237,8 @@ The API and worker append a row to `security_events` and write a `security.event
 - accounts the identity provider deactivated or reactivated ([SCIM](./self-host-accounts.md#directory-provisioning-scim))
 - model, MCP, connector, voice, memory, and secret credentials created, changed, or removed
 - deployment settings changes, approval decisions, and approval policy changes
+- server updates an admin starts from `/admin` (`deployment.settings.changed` with
+  `kind: server_update`)
 - refused private or internal destinations (`egress.refused`) and auth rate-limit hits
 
 Each event has the user, space, client address, user agent, time, and a few identifiers. Events

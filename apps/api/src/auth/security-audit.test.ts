@@ -75,6 +75,17 @@ describe("procedureSecurityEvent", () => {
     expect(JSON.stringify(event)).not.toContain("owner@example.test");
   });
 
+  it("records which admin started a server update", () => {
+    expect(
+      procedureSecurityEvent(["updater", "apply"], undefined, actor, { started: true }),
+    ).toEqual({
+      type: "deployment.settings.changed",
+      userId: "user-1",
+      spaceId: "space-1",
+      metadata: { procedure: "updater.apply", kind: "server_update" },
+    });
+  });
+
   it("records an MCP approval as a decision", () => {
     expect(
       procedureSecurityEvent(
