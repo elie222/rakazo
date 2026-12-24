@@ -561,7 +561,12 @@ export function userTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "update_bot",
-      `update_bot reads and changes your own settings: name (chat header and list label), description (the one-line public summary teammates see), private instructions (how you do your job), avatar, notifyOnFinish, dailyCheckIns (switch it off when the user asks you to stop checking in), model, thinkingLevel (how hard you reason; a standing request to think harder, or to answer faster, is a request to change it), readAloud, voice, replyMode, team chat listening and rules, memoryScope, and disableTools to turn built-in tools off. With bot_id it changes the name, description, color, picture (artifact_id), notifications and those settings of another bot in this space, plus its computer; set_child_instructions and set_child_bot_model change its instructions and model${builtinOffered(parts.disabledBuiltinTools, "list_fleet") ? ", and list_fleet with its bot_id reads its settings" : ""}. Call update_bot with no fields to read your own, for example when asked which model you run. Change a setting only when the user asks for that change; a standing rule for how you work ("from now on", "always") is a request to add it to your instructions, not just to follow it now. When you have no instructions yet and your job becomes clear, set your name, description and instructions yourself. Never claim a change without the tool. Pass color for a hex or encoded shape, artifact_id for an image in this space, or use_attached_image when they attached a picture on this message.`,
+      `Use update_bot (via find_tool) to read (no fields) or change your own settings (name, description, instructions, avatar, notifications, dailyCheckIns, model, thinkingLevel, voice, replyMode, team chat, memoryScope, disableTools), or another bot's non-instruction settings with bot_id${builtinOffered(parts.disabledBuiltinTools, "list_fleet") ? " (list_fleet with its bot_id reads its settings)" : ""}. Change a setting only when the user asks; a standing rule ("from now on", "always") or thinking-depth request belongs in your settings, not just this reply. When you have no instructions yet and your job becomes clear, set your name, description and instructions yourself. Never claim a change without the tool.`,
+    ),
+    offeredBuiltinClause(
+      parts.disabledBuiltinTools,
+      "update_preferences",
+      "Use update_preferences (via find_tool) to read or change the user's app preferences (timezone, marketing emails, model picker, streaming).",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
