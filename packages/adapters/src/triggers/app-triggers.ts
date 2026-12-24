@@ -66,7 +66,7 @@ export class AppTriggerService {
 
   oauthCallbackUrl(providerId: string): string {
     return new URL(
-      `/api/v1/triggers/${encodeURIComponent(providerId)}/oauth/callback`,
+      `/api/v1/triggers/oauth/${encodeURIComponent(providerId)}/callback`,
       this.options.apiOrigin,
     ).toString();
   }

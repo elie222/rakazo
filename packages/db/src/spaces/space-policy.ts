@@ -132,6 +132,74 @@ export async function usableMcpServerIn(
   return { ...enabled, AND: [...enabled.AND, organizationMcpServerWhere(scope.spaceId)] };
 }
 
+type BotMcpDb = Pick<PrismaClient, "spacePolicy" | "botMcpServer" | "mcpServer">;
+
+/**
+ * Loads usable MCP servers assigned to a bot or shared with all bots in one cached read-scope
+ * lookup, so connector discovery, cloud-agent listing, and verbatim-result checks share one
+ * query pair instead of repeating the same `usableMcpServerIn` scan three times per run.
+ */
+export async function loadUsableBotMcpServers(
+  db: BotMcpDb,
+  scope: SpaceRef & { botId: string },
+  policy?: SpacePolicy,
+) {
+  return cachedRead(
+    db,
+    `usableBotMcpServers:${scope.spaceId}:${scope.userId}:${scope.botId}`,
+    async () => {
+      const usable = await usableMcpServerIn(db, scope, policy);
+      const [assignedRows, shared] = await Promise.all([
+        db.botMcpServer.findMany({
+          where: {
+            botId: scope.botId,
+            spaceId: scope.spaceId,
+            userId: scope.userId,
+            // A server no longer available in this space stays assigned but unused until it is again.
+            server: usable,
+          },
+        }),
+        db.mcpServer.findMany({
+          where: {
+            ...usable,
+            allBots: true,
+            assignments: {
+              none: { botId: scope.botId, spaceId: scope.spaceId, userId: scope.userId },
+            },
+          },
+        }),
+      ]);
+      type AssignedWithServer = (typeof assignedRows)[number] & {
+        server: (typeof shared)[number];
+      };
+      const missingServerIds = [
+        ...new Set(
+          assignedRows.filter((row) => !("server" in row && row.server)).map((row) => row.serverId),
+        ),
+      ];
+      const serversById =
+        missingServerIds.length > 0
+          ? new Map(
+              (
+                await db.mcpServer.findMany({
+                  where: { id: { in: missingServerIds } },
+                })
+              ).map((server) => [server.id, server]),
+            )
+          : undefined;
+      const assigned: AssignedWithServer[] = [];
+      for (const row of assignedRows) {
+        const server =
+          ("server" in row && (row as { server?: (typeof shared)[number] }).server) ||
+          serversById?.get(row.serverId);
+        if (server) assigned.push({ ...row, server });
+      }
+      const servers = [...assigned.map((item) => item.server), ...shared];
+      return { assigned, shared, servers };
+    },
+  );
+}
+
 /** The app connections the Space's policy lets its runs use. */
 export async function allowedConnections<Row extends { provider: string }>(
   db: PolicyDb,

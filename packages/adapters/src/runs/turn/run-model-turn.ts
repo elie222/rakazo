@@ -225,6 +225,7 @@ function modelTurnRequest(
     hasHistoricalContext,
     pluginLine,
     prompt,
+    routineNextRunAt,
     runtimeHistory,
     resumeHistoryMessageIds,
     resumeAnswerReplyContexts,
@@ -302,6 +303,9 @@ function modelTurnRequest(
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
     isolateSession: turn.records.firstSiblingSeq != null,
+    ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)
+      ? { preferLongAnthropicCache: true }
+      : {}),
     ...turnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
@@ -552,6 +556,20 @@ async function saveInterruptedWorkspace(ctx: RunContext) {
     fence,
     blob ? JSON.stringify({ ...JSON.parse(blob), pendingWorkspaceSave }) : { pendingWorkspaceSave },
   );
+}
+
+const LONG_ROUTINE_CACHE_MIN_GAP_MS = 5 * 60_000;
+const LONG_ROUTINE_CACHE_MAX_GAP_MS = 55 * 60_000;
+
+/** Routines with a 6–55 minute gap miss Anthropic's 5m TTL every time and reliably hit 1h. */
+export function shouldUseLongRoutineCache(
+  trigger: string,
+  nextRunAt: Date | null | undefined,
+  now: Date,
+): boolean {
+  if (trigger !== "routine" || !nextRunAt) return false;
+  const gapMs = nextRunAt.getTime() - now.getTime();
+  return gapMs > LONG_ROUTINE_CACHE_MIN_GAP_MS && gapMs <= LONG_ROUTINE_CACHE_MAX_GAP_MS;
 }
 
 // Keep only fingerprints of the inputs to the changing parts of the system prompt.

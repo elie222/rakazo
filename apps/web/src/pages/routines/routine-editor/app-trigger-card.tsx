@@ -100,7 +100,7 @@ export function useAppTriggerCatalog(enabled: boolean): AppTriggerCatalog {
     setError(null);
     try {
       const response = await fetch(
-        `/api/v1/triggers/${encodeURIComponent(providerId)}/oauth/begin`,
+        `/api/v1/triggers/oauth/${encodeURIComponent(providerId)}/begin`,
         {
           method: "POST",
           credentials: "include",
