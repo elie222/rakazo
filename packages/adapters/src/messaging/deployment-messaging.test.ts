@@ -261,4 +261,20 @@ describe("DeploymentMessagingSettings and DeploymentMessagingSurface", () => {
         ?.defaultValue,
     ).toBe("off");
   });
+
+  it("keeps saved Linq WhatsApp markets when the edit form is resubmitted", () => {
+    const codec = deploymentMessagingCodecs.find((entry) => entry.provider === "linq-whatsapp")!;
+    const saved = codec.parse({
+      provider: "linq-whatsapp",
+      apiKey: "linq-key",
+      signingSecret: `whsec_${Buffer.alloc(32, 1).toString("base64")}`,
+      phoneNumber: "+33155500001",
+      allowedMarkets: "TR, BR",
+    });
+    const shown = deploymentMessagingDescriptor(
+      "linq-whatsapp",
+      codec.summarize(saved).details,
+    ).fields.find((field) => field.key === "allowedMarkets")?.defaultValue;
+    expect(codec.parse({ ...saved, allowedMarkets: shown })).toEqual(saved);
+  });
 });
