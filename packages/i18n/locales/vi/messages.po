@@ -2323,8 +2323,7 @@ msgstr "Đã trả lời"
 msgid "Answered: {answer}"
 msgstr "Đã trả lời: {answer}"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
@@ -3761,8 +3760,7 @@ msgstr "Hội thoại"
 msgid "Chat actions"
 msgstr "Thao tác hội thoại"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Chat Completions"
 msgstr "Chat Completions"
 
@@ -7467,6 +7465,7 @@ msgstr "Đã từ chối"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
+#: packages/i18n/src/model-provider.ts
 msgid "Default"
 msgstr "Mặc định"
 
@@ -7477,6 +7476,7 @@ msgstr "Mặc định ({0})"
 
 #: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Default ({defaultLabel})"
 msgstr "Mặc định ({defaultLabel})"
 
@@ -13885,9 +13885,11 @@ msgstr "Ô nhập được bảo vệ"
 msgid "Protected sign-in is unavailable."
 msgstr "Đăng nhập được bảo vệ không khả dụng."
 
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "Giao thức"
@@ -14919,8 +14921,7 @@ msgstr "Giải quyết"
 msgid "Resolved"
 msgstr "Đã giải quyết"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Responses"
 msgstr "Phản hồi"
 
@@ -15899,6 +15900,11 @@ msgstr "Hãy gửi một tin nhắn trước khi bắt đầu hội thoại ph�
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Gửi mã mới"
+
+#: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+msgid "Send a stable session ID per chat"
+msgstr "Gửi ID phiên ổn định cho mỗi hội thoại"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -18666,8 +18672,8 @@ msgstr "Thử lại."
 msgid "Try it"
 msgstr "Dùng thử"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "Dùng thử với tín dụng Rakazo"

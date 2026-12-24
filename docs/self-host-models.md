@@ -554,6 +554,17 @@ reconciler to flag. Every call appears in Usage under the `services` provider.
 
 ## Image and video generation
 
+To use your own OpenAI-compatible server, open **Settings → Models → More models →
+Image model**. Choose **Enter image model ID…** under the connection, enter the exact
+image alias and save. This can be a model the server omits from its chat catalog.
+Adding a chat connection alone never routes pictures to it.
+
+The server must support `POST /images/generations` and, for editing, JSON requests to
+`POST /images/edits` with image data URLs. These requests use the connection's current
+server URL, key and custom headers. Linked output images are downloaded separately
+without those credentials. Choosing a model that can read images in chat does not
+give it image generation support.
+
 Bot media tools are disabled by default. Configure the worker (and API for inline
 execution) with a provider and its generic HTTP connection:
 
