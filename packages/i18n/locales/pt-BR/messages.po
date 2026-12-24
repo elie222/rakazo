@@ -3185,6 +3185,11 @@ msgstr "Bots que trabalham no próprio computador enquanto você está ausente."
 msgid "Bots use the accounts of whoever messages them"
 msgstr "Os bots usam as contas de quem envia mensagens a eles"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager."
+msgstr "Os bots não poderão mais usar logins deste cofre. Lembre-se de revogar o token no seu gerenciador de senhas."
+
 #: apps/mobile/app/paywall.tsx
 msgid "Bots with their own computer"
 msgstr "Bots com computador próprio"
@@ -13362,6 +13367,11 @@ msgstr "As senhas não coincidem"
 msgid "Past due"
 msgstr "Em atraso"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault."
+msgstr "Cole um token somente leitura limitado a um único cofre. Os bots podem entrar com qualquer login desse cofre."
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -13896,7 +13906,9 @@ msgstr "Protocolo"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -14285,6 +14297,7 @@ msgstr "URI de redirecionamento"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 msgid "Refresh"
 msgstr "Atualizar"
@@ -14299,7 +14312,6 @@ msgid "Refresh credits"
 msgstr "Atualizar créditos"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
-#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
 msgstr "Atualizar itens"
@@ -16076,6 +16088,11 @@ msgstr "Servidor atualizado. Recarregue para usar a nova versão."
 msgid "Server URL"
 msgstr "URL do servidor"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Service account token"
+msgstr "Token da conta de serviço"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Session"
@@ -17418,6 +17435,11 @@ msgstr "Trocar de servidor exclui as mensagens não enviadas."
 #: apps/web/src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "Alternando…"
+
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Sync failed"
+msgstr "Falha na sincronização"
 
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Synced sessions"

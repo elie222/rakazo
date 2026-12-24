@@ -3179,6 +3179,11 @@ msgstr "บอทที่ทำงานบนคอมพิวเตอร์
 msgid "Bots use the accounts of whoever messages them"
 msgstr "บอทจะใช้บัญชีของผู้ที่ส่งข้อความถึงบอท"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager."
+msgstr "บอทจะไม่สามารถใช้ล็อกอินจากห้องนิรภัยนี้ได้อีก อย่าลืมเพิกถอนโทเคนในตัวจัดการรหัสผ่านของคุณ"
+
 #: apps/mobile/app/paywall.tsx
 msgid "Bots with their own computer"
 msgstr "บอทที่มีคอมพิวเตอร์ของตัวเอง"
@@ -13356,6 +13361,11 @@ msgstr "รหัสผ่านไม่ตรงกัน"
 msgid "Past due"
 msgstr "เกินกำหนดชำระ"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault."
+msgstr "วางโทเคนแบบอ่านอย่างเดียวที่จำกัดสิทธิ์ไว้กับห้องนิรภัยเดียว บอทจะลงชื่อเข้าใช้ด้วยล็อกอินใดก็ได้ในห้องนิรภัยนั้น"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -13890,7 +13900,9 @@ msgstr "โปรโตคอล"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -14279,6 +14291,7 @@ msgstr "URI เปลี่ยนเส้นทาง"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 msgid "Refresh"
 msgstr "รีเฟรช"
@@ -14293,7 +14306,6 @@ msgid "Refresh credits"
 msgstr "รีเฟรชเครดิต"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
-#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
 msgstr "รีเฟรชรายการ"
@@ -16070,6 +16082,11 @@ msgstr "อัปเดตเซิร์ฟเวอร์แล้ว โห�
 msgid "Server URL"
 msgstr "URL ของเซิร์ฟเวอร์"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Service account token"
+msgstr "โทเคนบัญชีบริการ"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Session"
@@ -17412,6 +17429,11 @@ msgstr "การสลับเซิร์ฟเวอร์จะลบข้
 #: apps/web/src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "กำลังสลับ…"
+
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Sync failed"
+msgstr "ซิงค์ไม่สำเร็จ"
 
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Synced sessions"

@@ -3185,6 +3185,11 @@ msgstr "자리를 비운 동안에도 자체 컴퓨터에서 일하는 봇."
 msgid "Bots use the accounts of whoever messages them"
 msgstr "봇은 메시지를 보낸 사람의 계정을 사용합니다"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager."
+msgstr "이제 봇은 이 보관함의 로그인 정보를 사용할 수 없습니다. 비밀번호 관리자에서 토큰을 해지하는 것을 잊지 마세요."
+
 #: apps/mobile/app/paywall.tsx
 msgid "Bots with their own computer"
 msgstr "자체 컴퓨터를 가진 봇"
@@ -13362,6 +13367,11 @@ msgstr "비밀번호가 일치하지 않습니다"
 msgid "Past due"
 msgstr "연체"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault."
+msgstr "단일 보관함으로 범위가 지정된 읽기 전용 토큰을 붙여넣으세요. 봇은 해당 보관함의 모든 로그인 정보로 로그인할 수 있습니다."
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -13896,7 +13906,9 @@ msgstr "프로토콜"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -14285,6 +14297,7 @@ msgstr "리디렉션 URI"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 msgid "Refresh"
 msgstr "새로고침"
@@ -14299,7 +14312,6 @@ msgid "Refresh credits"
 msgstr "크레딧 새로고침"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
-#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
 msgstr "항목 새로고침"
@@ -16076,6 +16088,11 @@ msgstr "서버가 업데이트되었습니다. 새 버전을 사용하려면 새
 msgid "Server URL"
 msgstr "서버 URL"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Service account token"
+msgstr "서비스 계정 토큰"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Session"
@@ -17418,6 +17435,11 @@ msgstr "서버를 전환하면 보내지 않은 메시지가 삭제됩니다."
 #: apps/web/src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "전환 중…"
+
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Sync failed"
+msgstr "동기화 실패"
 
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Synced sessions"

@@ -3185,6 +3185,11 @@ msgstr "Sen yokken kendi bilgisayarlarında çalışan botlar."
 msgid "Bots use the accounts of whoever messages them"
 msgstr "Botlar kendilerine mesaj gönderen kişinin hesaplarını kullanır"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager."
+msgstr "Botlar artık bu kasadaki girişleri kullanamayacak. Token'ı parola yöneticinde iptal etmeyi unutma."
+
 #: apps/mobile/app/paywall.tsx
 msgid "Bots with their own computer"
 msgstr "Kendi bilgisayarı olan botlar"
@@ -13362,6 +13367,11 @@ msgstr "Parolalar eşleşmiyor"
 msgid "Past due"
 msgstr "Gecikmiş"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault."
+msgstr "Tek bir kasayla sınırlı, salt okunur bir token yapıştır. Botlar o kasadaki her girişle oturum açabilir."
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -13896,7 +13906,9 @@ msgstr "Protokol"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -14285,6 +14297,7 @@ msgstr "Yönlendirme URI'si"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 msgid "Refresh"
 msgstr "Yenile"
@@ -14299,7 +14312,6 @@ msgid "Refresh credits"
 msgstr "Kredileri yenile"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
-#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
 msgstr "Öğeleri yenile"
@@ -16076,6 +16088,11 @@ msgstr "Sunucu güncellendi. Yeni sürümü kullanmak için yeniden yükle."
 msgid "Server URL"
 msgstr "Sunucu URL'si"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Service account token"
+msgstr "Hizmet hesabı tokenı"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Session"
@@ -17418,6 +17435,11 @@ msgstr "Sunucu değiştirmek gönderilmemiş mesajları siler."
 #: apps/web/src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "Geçiliyor…"
+
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Sync failed"
+msgstr "Senkronizasyon başarısız oldu"
 
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Synced sessions"
