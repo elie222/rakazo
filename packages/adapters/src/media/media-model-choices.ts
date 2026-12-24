@@ -4,6 +4,7 @@ import type {
   MediaModelRoleView,
   MediaModelsView,
 } from "@rakazo/contracts";
+import { distinctConnectionNames } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { ModelRoleTarget, ModelRoleWriteTarget, PrismaClient } from "@rakazo/db";
 import { getModelRole, updateModelRole } from "@rakazo/db";
@@ -41,21 +42,24 @@ export class MediaModelUnavailableError extends ClientError {
 
 /**
  * The connection's models for the media, its default first when the list leaves it out.
- * `listed` is false when the catalog could not be read, leaving only the default.
+ * A manual alias travels only in the JSON body and need not match a catalog ID.
  */
 async function offeredModels(
   role: MediaModelRole,
   connection: MediaConnection,
-): Promise<{ models: MediaModelOption[]; listed: boolean }> {
+): Promise<{ models: MediaModelOption[]; accepts: (id: string) => boolean }> {
   const list = connection.media[ROLE_KIND[role]];
-  if (!list) return { models: [], listed: true };
+  if (!list) return { models: [], accepts: () => false };
+  if (list === "manual")
+    return { models: [], accepts: (id) => Boolean(id.trim()) && !/\p{Cc}/u.test(id) };
   const read = await bestEffort(`read the ${role} model catalog`, list.models());
-  const models = read ?? [];
+  const models = read?.some((model) => model.id === list.defaultModel.id)
+    ? read
+    : [list.defaultModel, ...(read ?? [])];
   return {
-    models: models.some((model) => model.id === list.defaultModel.id)
-      ? models
-      : [list.defaultModel, ...models],
-    listed: read !== undefined,
+    models,
+    // Keep a pick from an earlier list when the catalog cannot be read.
+    accepts: read ? (id) => models.some((model) => model.id === id) : isMediaModelId,
   };
 }
 
@@ -81,12 +85,26 @@ async function roleView(
       connectionLabel: connection.label,
     })),
   );
+  const manual = offering.filter((connection) => connection.media[ROLE_KIND[role]] === "manual");
+  const names = distinctConnectionNames(
+    manual.map(({ id, label }) => [id, label]),
+    options.map((option) => option.connectionLabel),
+  );
+  const customConnections = manual.map(({ id, provider }) => ({
+    credentialId: id,
+    provider,
+    connectionLabel: names.get(id)!,
+  }));
   const usesMainModel = Boolean(mainModelMediaChoice(role, connections, main));
+  const view = {
+    options,
+    ...(customConnections.length ? { customConnections } : {}),
+  };
   if (isDisabledMediaChoice(chosen) || (!chosen && usesMainModel)) {
-    return { options, selected: null, ...(usesMainModel ? { usesMainModel: true } : {}) };
+    return { ...view, selected: null, ...(usesMainModel ? { usesMainModel: true } : {}) };
   }
   const choice = mediaChoice(role, connections, chosen, main);
-  if (!choice) return { options, selected: null };
+  if (!choice) return { ...view, selected: null };
   const selected = { credentialId: choice.connection.id, modelId: choice.model };
   // A chosen model a catalog no longer lists stays visible as what bots still use.
   if (
@@ -99,9 +117,9 @@ async function roleView(
       ...selected,
       label: selected.modelId,
       provider: choice.connection.provider,
-      connectionLabel: choice.connection.label,
+      connectionLabel: names.get(choice.connection.id) ?? choice.connection.label,
     });
-  return { options, selected, ...(usesMainModel ? { usesMainModel: true } : {}) };
+  return { ...view, selected, ...(usesMainModel ? { usesMainModel: true } : {}) };
 }
 
 /** The image and video models the member's own connections offer, and the ones bots use. */
@@ -145,12 +163,8 @@ export async function setMediaModel(
     (item) => item.id === choice.credentialId,
   );
   if (!connection?.media[ROLE_KIND[role]]) throw new MediaModelUnavailableError();
-  const { models, listed } = await offeredModels(role, connection);
-  // While the catalog is unreadable, a pick from an earlier list is kept rather than refused.
-  if (
-    listed ? !models.some((model) => model.id === choice.modelId) : !isMediaModelId(choice.modelId)
-  )
-    throw new MediaModelUnavailableError();
+  const { accepts } = await offeredModels(role, connection);
+  if (!accepts(choice.modelId)) throw new MediaModelUnavailableError();
   await updateModelRole(prisma, target, role, {
     primary: {
       provider: connection.provider,
