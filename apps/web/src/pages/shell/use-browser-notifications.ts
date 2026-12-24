@@ -1,7 +1,7 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
 import { chatSnoozed, followStream, retry, signalSpaceAvailabilityChange } from "@rakazo/core";
-import { notificationResumeCursor } from "@rakazo/core/query";
+import { notificationResumeState } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -238,11 +238,17 @@ export function useBrowserNotifications(
     showAlertRef.current = show;
     const desktop = desktopBridge();
     let cursor = "";
+    let attempt = 0;
     const stop = followStream(
-      (signal) =>
-        rpc.notifications.subscribe(
+      (signal) => {
+        const resume = notificationResumeState(queryClient, cursor, attempt++);
+        return rpc.notifications.subscribe(
           {
-            cursor: notificationResumeCursor(queryClient, cursor),
+            cursor: resume.cursor,
+            resume: {
+              attempt: resume.attempt,
+              ...(resume.reason ? { reason: resume.reason } : {}),
+            },
             ...(desktop?.push &&
             !desktop.pointAsk &&
             typeof Notification !== "undefined" &&
@@ -251,7 +257,8 @@ export function useBrowserNotifications(
               : {}),
           },
           { signal },
-        ),
+        );
+      },
       (frame) => {
         if (frame.cursor) cursor = frame.cursor;
         if (frame.type === "roster") {

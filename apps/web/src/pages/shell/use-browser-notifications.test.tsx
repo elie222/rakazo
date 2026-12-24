@@ -324,7 +324,10 @@ describe("useBrowserNotifications chat alerts", () => {
     await flush();
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(streams).toHaveLength(2);
-    expect(subscribe).toHaveBeenLastCalledWith({ cursor: "checkpoint" }, expect.anything());
+    expect(subscribe).toHaveBeenLastCalledWith(
+      { cursor: "checkpoint", resume: { attempt: 1 } },
+      expect.anything(),
+    );
     await send({});
     expect(shown()).toHaveLength(1);
   });
@@ -725,7 +728,7 @@ describe("useBrowserNotifications desktop push", () => {
     });
     await open({ botId: "bot-a" });
     expect(subscribe).toHaveBeenLastCalledWith(
-      { desktopAlerts: true, cursor: "" },
+      { desktopAlerts: true, cursor: "", resume: { attempt: 0, reason: "initial" } },
       expect.anything(),
     );
     expect(registerDesktopPush).toHaveBeenCalledWith({ token: "d".repeat(64) });
