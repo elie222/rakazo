@@ -18009,6 +18009,11 @@ msgstr "Dit model kan geen afbeeldingen lezen. Kies een model dat afbeeldingen o
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "Dit model is tijdelijk niet beschikbaar. Probeer het opnieuw na {time}."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "Het contextvenster van dit model is te klein. Kies een ander model."
 

@@ -116,6 +116,7 @@ export function CompatibleModelFields({
             id="model-base-url"
             value={baseUrl}
             onChange={(event) => updateBaseUrl(event.target.value)}
+            onBlur={() => updateBaseUrl(baseUrl)}
             aria-label={t`OpenAI-compatible server URL`}
             placeholder="http://127.0.0.1:8000/v1"
             autoComplete="off"

@@ -1399,6 +1399,33 @@ it("offers the three wire protocols only on a custom endpoint, keeping the saved
   }
 });
 
+it("clears the typed key when choosing Messages changes the gateway path", async () => {
+  models.probeOpenAiCompatible.mockResolvedValue({ models: ["model-a"] });
+  const view = await renderCompatible();
+  try {
+    const baseUrl = "https://gateway.example.test/team/v1";
+    await typeInto(baseUrlField(view.container), `${baseUrl}/messages`);
+    await typeInto(compatibleKeyField(view.container), "fixture-key");
+    await click(protocolField(view.container));
+    await choose("Anthropic Messages");
+    expect(baseUrlField(view.container).value).toBe(baseUrl);
+    expect(compatibleKeyField(view.container).value).toBe("");
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(models.probeOpenAiCompatible).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            baseUrl,
+            apiKey: undefined,
+            apiProtocol: "anthropic-messages",
+          }),
+        ),
+      ),
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
 it("keeps the chosen protocol when the endpoint changes and probes with it", async () => {
   models.probeOpenAiCompatible.mockResolvedValue({ models: ["model-a"] });
   const view = await renderCompatible({

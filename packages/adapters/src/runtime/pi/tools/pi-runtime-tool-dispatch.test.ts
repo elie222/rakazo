@@ -1580,9 +1580,8 @@ describe("Pi connector tool dispatch", () => {
     );
     // A concurrent batch can read the routine list before schedule_create writes
     // the row, so the bot reports "no schedules" for a reminder it just made.
-    expect(modes.get("schedule_create")).toBe("sequential");
+    // schedule_create and schedule_cancel are deferred, so the use_tool that runs them is sequential.
     expect(modes.get("schedule_list")).toBe("sequential");
-    // schedule_cancel is deferred, so the use_tool that runs it is sequential.
     expect(modes.get("use_tool")).toBe("sequential");
     expect(modes.get("remember")).toBe("sequential");
     // Two code requests in one batch would each wait on a card that one answer approves.
@@ -2578,7 +2577,7 @@ describe("Pi connector tool dispatch", () => {
           prompt: "resume the turn",
           instructions: "Use update_bot.",
           history: [],
-          tools: [updateBotTool, listFilesTool],
+          tools: [{ ...updateBotTool, deferred: false }, listFilesTool],
           model: { provider: "test", id: "dispatch-test-model" },
           turnCheckpoint: checkpoint,
           executeTool,
@@ -2638,7 +2637,7 @@ describe("Pi connector tool dispatch", () => {
         prompt: "resume the turn",
         instructions: "Use update_bot.",
         history: [],
-        tools: [updateBotTool, listFilesTool],
+        tools: [{ ...updateBotTool, deferred: false }, listFilesTool],
         model: { provider: "test", id: "dispatch-test-model" },
         turnCheckpoint: checkpoint,
         executeTool,

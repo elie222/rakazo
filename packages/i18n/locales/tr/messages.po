@@ -18009,6 +18009,11 @@ msgstr "Bu model görüntüleri okuyamıyor. Görüntüleri destekleyen bir mode
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "Bu model geçici olarak kullanılamıyor. {time} sonrasında tekrar deneyin."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "Bu modelin bağlam penceresi çok küçük. Başka bir model seçin."
 

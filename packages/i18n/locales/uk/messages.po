@@ -18004,6 +18004,11 @@ msgstr "Ця модель не читає зображення. Виберіть
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "This model is temporarily unavailable. Try again after {time}."
+msgstr "Ця модель тимчасово недоступна. Спробуйте ще раз після {time}."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "This model's context window is too small. Choose another model."
 msgstr "Вікно контексту цієї моделі замале. Виберіть іншу модель."
 

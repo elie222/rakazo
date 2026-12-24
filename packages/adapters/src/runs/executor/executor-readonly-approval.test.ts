@@ -2700,8 +2700,8 @@ describe("own instructions through update_bot", () => {
             {
               type: "toolCall",
               id: "call-1",
-              name: "update_bot",
-              arguments: { instructions: first },
+              name: "use_tool",
+              arguments: { name: "update_bot", arguments: { instructions: first } },
             },
           ],
           stopReason: "toolUse",

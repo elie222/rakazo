@@ -42,25 +42,6 @@ const walkthroughEvents = new Set<AnalyticsEvent["name"]>([
   "run_completed",
 ]);
 
-// Only trial_model_picker_assigned enrolls a subject. Join outcomes to it by person and time.
-const trialModelPickerEvents = new Set<AnalyticsEvent["name"]>([
-  "trial_model_picker_assigned",
-  "model_connected",
-  "message_sent",
-  "run_completed",
-  "tool_connected",
-  "trial_ended",
-  "subscription_first_paid",
-  "model_connect_started",
-  "model_connect_code_issued",
-  "model_connect_page_opened",
-  "model_connect_ended",
-  "model_connect_failed",
-  "starter_credits_recovery_shown",
-  "starter_credits_recovery_clicked",
-  "starter_credits_recovery_succeeded",
-]);
-
 // Judged on a routine made in the first days and on whether people come back to message.
 const firstRoutineOfferEvents = new Set<AnalyticsEvent["name"]>([
   "account_created",
@@ -74,18 +55,14 @@ export function addExperimentTags(
   experiments: Experiments,
 ): ProductAnalytics | undefined {
   const walkthrough = experiments.running("onboarding-walkthrough");
-  const trialModelPicker = experiments.running("trial-model-picker");
   const routineOffer = experiments.running("first-routine-offer");
-  if (!analytics || (!walkthrough && !trialModelPicker && !routineOffer)) return analytics;
+  if (!analytics || (!walkthrough && !routineOffer)) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
       let extra: Record<string, string> | undefined;
       if (walkthrough && walkthroughEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("onboarding-walkthrough", userId) };
-      }
-      if (trialModelPicker && trialModelPickerEvents.has(event.name)) {
-        extra = { ...extra, ...experiments.tags("trial-model-picker", userId) };
       }
       if (routineOffer && firstRoutineOfferEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("first-routine-offer", userId) };
