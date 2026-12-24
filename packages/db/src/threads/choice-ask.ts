@@ -1,7 +1,6 @@
 import type { AskQuestionAnswer, MessageBlock } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
-import { ClientError, isQuestionAskBlock, questionAnswerLabels } from "@rakazo/core";
-import { SKIPPED_QUESTION } from "./choice-ask.prompt.js";
+import { ClientError, isQuestionAskBlock } from "@rakazo/core";
 
 const CHOICE_ASK_CHECKPOINT_KIND = "choice_ask_v1";
 
@@ -55,8 +54,8 @@ export function multiSelectAnswer(
 }
 
 /**
- * Every question of a card answered at once: what the card stores, how it reads as text, and what
- * the bot is given. One answer that does not fit its question refuses them all.
+ * Every question of a card answered at once: what the card stores, and the numbered answers the bot
+ * is given. One answer that does not fit its question refuses them all.
  */
 export function questionCardAnswer(
   ask: Extract<MessageBlock, { kind: "ask" }>,
@@ -67,26 +66,25 @@ export function questionCardAnswer(
   const questions = isQuestionAskBlock(ask) ? ask.questions : undefined;
   if (!questions || clientNonce || questions.length !== answers.length)
     throw new ClientError("BAD_REQUEST", "Answer or skip every question on the card.");
-  const parts = questions.map((question, index) => {
-    const answer = answers[index]!;
-    const selected = question.options.filter((option) => answer.selectedIds.includes(option.id));
-    const given = selected.length + (answer.otherAnswer ? 1 : 0);
-    if (selected.length !== answer.selectedIds.length || (!question.multiple && given > 1))
+  const given = questions.map((question, index) => {
+    const { selectedIds, otherAnswer } = answers[index]!;
+    const selected = question.options.filter((option) => selectedIds.includes(option.id));
+    if (
+      selected.length !== selectedIds.length ||
+      (!question.multiple && selected.length + (otherAnswer ? 1 : 0) > 1)
+    )
       throw new ClientError("BAD_REQUEST", "Pick from the options offered for each question.");
-    const lines = selected
-      .map((option) => `Selected choice ${option.id}: ${resumeChoiceLabel(option, checkpoint)}`)
-      .concat(answer.otherAnswer ? [`Other: ${answer.otherAnswer}`] : []);
-    return {
-      answer: { ...answer, selectedIds: selected.map((option) => option.id) },
-      text: `${index + 1}. ${questionAnswerLabels(question, answer).join(", ") || "Skipped"}`,
-      prompt: [`${index + 1}. ${question.text}`, ...(given ? lines : [SKIPPED_QUESTION])].join(
-        "\n",
-      ),
-    };
+    return { selected, otherAnswer };
   });
+  const text = (label: (option: { id: string; label: string }) => string) =>
+    given
+      .map(({ selected, otherAnswer }, index) => {
+        const labels = selected.map(label).concat(otherAnswer ?? []);
+        return `${index + 1}. ${labels.join(", ") || "Skipped"}`;
+      })
+      .join("\n");
   return {
-    answers: parts.map((part) => part.answer),
-    text: parts.map((part) => part.text).join("\n"),
-    prompt: parts.map((part) => part.prompt).join("\n"),
+    stored: { answers, answer: text((option) => option.label) },
+    prompt: text((option) => resumeChoiceLabel(option, checkpoint)),
   };
 }

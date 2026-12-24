@@ -64,24 +64,6 @@ function askLines(block: Block<"ask">): string[] {
   const chosen = answer ? resolveAskChoice(answer, actions) : undefined;
   const text = closedText(block.text, closed);
   if (isQuestionAskBlock(block)) {
-    if (block.questions) {
-      return [
-        ...block.questions.flatMap((question, index) => {
-          const given = block.answers?.[index];
-          const skipped = given && !given.selectedIds.length && !given.otherAnswer;
-          return [
-            `${index + 1}. ${oneLine(question.text)}`,
-            question.options
-              .map(({ id, label }, at) =>
-                option(askOptionLetter(at), label, given?.selectedIds.includes(id) ?? false),
-              )
-              .join("\n"),
-            given?.otherAnswer ? `> ${oneLine(given.otherAnswer)}` : skipped ? "> Skipped" : "",
-          ];
-        }),
-        answer && !block.answers && !block.answerMessageId ? `> ${oneLine(answer)}` : "",
-      ];
-    }
     // A typed reply with its own message is already in the file.
     const reply = block.selectedIds
       ? block.otherAnswer

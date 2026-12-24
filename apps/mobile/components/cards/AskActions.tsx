@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { CardAnswer } from "@rakazo/contracts";
+import type { AskStep, OneAnswer } from "@rakazo/chat-ui/question-card";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import {
   approvalMenuAnswers,
@@ -39,6 +39,7 @@ export function AskActions({
   selectedIds,
   otherAnswer,
   answerIsSeparate,
+  step,
   onAnswer,
   accessibilityActions,
   onAccessibilityAction,
@@ -55,7 +56,8 @@ export function AskActions({
   selectedIds?: string[];
   otherAnswer?: string;
   answerIsSeparate?: boolean;
-  onAnswer: (answer: CardAnswer["answer"]) => Promise<void>;
+  step?: AskStep;
+  onAnswer: (answer: OneAnswer) => Promise<void>;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
 }) {
@@ -64,9 +66,9 @@ export function AskActions({
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(instructions ?? "");
-  const [customOpen, setCustomOpen] = useState(false);
-  const [customDraft, setCustomDraft] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
+  const [customOpen, setCustomOpen] = useState(Boolean(step?.given?.otherAnswer));
+  const [customDraft, setCustomDraft] = useState(step?.given?.otherAnswer ?? "");
+  const [picked, setPicked] = useState(step?.given?.selectedIds ?? []);
   const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
@@ -96,7 +98,7 @@ export function AskActions({
 
   const inlineActions = displayActions.filter((action) => !menuAnswers.includes(action.id));
 
-  async function submit(answer: CardAnswer["answer"]) {
+  async function submit(answer: OneAnswer) {
     if (disabled || submitting) return;
     setPendingAction(typeof answer === "string" ? answer : "");
     try {
@@ -179,7 +181,8 @@ export function AskActions({
           // A question's options read as a list of answers, not a stack of call-to-action pills.
           const chosen = choosing
             ? picked.includes(action.id)
-            : (selectedIds?.includes(action.id) ?? chosenOption?.id === action.id);
+            : ((selectedIds ?? step?.given?.selectedIds)?.includes(action.id) ??
+              chosenOption?.id === action.id);
           // An answered question keeps only the chosen option (or inline custom answer); one closed without a choice keeps all, dimmed.
           if (customAnswer || ((selectedIds || chosenOption) && !chosen)) return null;
           const inactive = disabled || submitting;
@@ -196,7 +199,7 @@ export function AskActions({
                 disabled: inactive,
                 ...(multiple
                   ? { checked: chosen }
-                  : selectedAnswer !== undefined
+                  : selectedAnswer !== undefined || step
                     ? { selected: chosen }
                     : {}),
               }}
@@ -251,7 +254,7 @@ export function AskActions({
               />
             ) : null}
             <NativeActionButton
-              label={t`Send`}
+              label={step && !step.last ? t`Next` : t`Send`}
               prominence="primary"
               fill
               disabled={submitting || !selection}
@@ -323,6 +326,7 @@ export function AskActions({
           )
         ) : null}
       </View>
+      {step?.controls(submit, submitting, customOpen ? customDraft.trim() : "")}
     </View>
   );
 }

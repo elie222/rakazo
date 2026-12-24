@@ -130,7 +130,6 @@ export interface AnswerRunInput {
   answeredByUserId: string;
   answer: string;
   choiceIds?: string[];
-  /** One per question of a card that asks several; `answer` is then empty. */
   answers?: AskQuestionAnswer[];
   /** Identifies a spoken answer as part of a live voice call. */
   clientNonce?: string;
@@ -266,8 +265,7 @@ async function commitAnswerRunInput(
     (!approvalAsk || input.approvalEffectId !== pendingAsk.approvalEffectId)
   )
     return null;
-  const choiceAsk =
-    !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length || pendingAsk.questions);
+  const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const card = questionCardAnswer(pendingAsk, input, run.checkpoint);
   const { selected, otherAnswer } = input.choiceIds
     ? multiSelectAnswer(pendingAsk, input.choiceIds, input.answer, Boolean(input.clientNonce))
@@ -414,7 +412,7 @@ async function commitAnswerRunInput(
             ...(input.answerMessageId ? { sourceMessageId: input.answerMessageId } : {}),
           }
         : {}),
-      ...(choiceAsk ? { checkpoint: null } : {}),
+      ...(choiceAsk || pendingAsk.questions ? { checkpoint: null } : {}),
     },
   });
   if (queued.count !== 1) return null;
@@ -426,8 +424,7 @@ async function commitAnswerRunInput(
 
   const recordedAnswer = secretAsk
     ? ""
-    : (card?.text ??
-      selected
+    : (selected
         ?.map((action) => action.label)
         .concat(otherAnswer || [])
         .join(", ") ??
@@ -582,7 +579,7 @@ async function commitAnswerRunInput(
           status: "answered" as const,
           answer: recordedAnswer,
           ...(otherAnswer ? { otherAnswer } : {}),
-          ...(card ? { answers: card.answers } : {}),
+          ...card?.stored,
           ...(selected ? { selectedIds: selected.map((action) => action.id) } : {}),
           ...(!secretAsk && input.answerMessageId
             ? { answerMessageId: input.answerMessageId }

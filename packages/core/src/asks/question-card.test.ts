@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import { chatAppAskText } from "./chat-app-asks.js";
-import { draftedAnswer, readQuestionCardDraft } from "./question-card.js";
 
 const questions = [
   {
@@ -19,31 +18,6 @@ const questions = [
     ],
   },
 ];
-
-it("restores a half-answered card, and an earlier question left open comes first", () => {
-  const answered = {
-    step: 1,
-    questions: [{ picked: ["choice-2"] }, { picked: ["choice-3"], other: "Friday" }],
-  };
-  expect(readQuestionCardDraft(JSON.stringify(answered), questions)).toEqual(answered);
-  expect(answered.questions.map(draftedAnswer)).toEqual([
-    { selectedIds: ["choice-2"] },
-    { selectedIds: ["choice-3"], otherAnswer: "Friday" },
-  ]);
-  // The saved pick belongs to another question, so the first one is open again.
-  const foreign = { ...answered, questions: [{ picked: ["choice-3"] }, answered.questions[1]] };
-  expect(readQuestionCardDraft(JSON.stringify(foreign), questions)).toEqual({
-    step: 0,
-    questions: [{ picked: [] }, answered.questions[1]],
-  });
-});
-
-it.each(["", "null", "{", '{"step":7,"questions":"x"}'])("starts empty from %j", (saved) => {
-  expect(readQuestionCardDraft(saved, questions)).toEqual({
-    step: 0,
-    questions: [{ picked: [] }, { picked: [] }],
-  });
-});
 
 it("lists each question's options under it in a chat app", () => {
   expect(

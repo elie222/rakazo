@@ -1,9 +1,42 @@
 import type { AskQuestion, AskQuestionAnswer, MessageBlock } from "@rakazo/contracts";
-import type { QuestionDraft } from "@rakazo/core";
-import { draftedAnswer, readQuestionCardDraft, toggleAskChoice } from "@rakazo/core";
+import { resolveAskChoice } from "@rakazo/core";
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
-/** The steps, picks and unsent answers of a card that asks several questions. */
+/** What the one-question card answers with: an option id, typed text, or several picks. */
+export type OneAnswer = string | AskQuestionAnswer;
+
+/** Makes the one-question card draw one step of a card that asks several questions. */
+export type AskStep = {
+  /** The answer this question already has. */
+  given?: AskQuestionAnswer;
+  last: boolean;
+  position?: ReactNode;
+  /** Back, Skip and Next. They answer through the card, with any text typed into it. */
+  controls: (
+    submit: (answer: OneAnswer) => Promise<void>,
+    sending: boolean,
+    typed: string,
+  ) => ReactNode;
+};
+
+type Draft = { step: number; answers: AskQuestionAnswer[] };
+
+function readDraft(saved: string): Draft {
+  try {
+    return JSON.parse(saved);
+  } catch {
+    return { step: 0, answers: [] };
+  }
+}
+
+function questionAnswer(question: AskQuestion, answer: OneAnswer): AskQuestionAnswer {
+  if (typeof answer !== "string") return answer;
+  const option = resolveAskChoice(answer, question.options);
+  return option ? { selectedIds: [option.id] } : { selectedIds: [], otherAnswer: answer };
+}
+
+/** Steps through a card that asks several questions and sends their answers together. */
 export function useQuestionCard(
   block: Extract<MessageBlock, { kind: "ask" }>,
   questions: AskQuestion[],
@@ -11,10 +44,8 @@ export function useQuestionCard(
   saved: { read: () => string; write: (draft: string) => void },
   send: (answer: { answers: AskQuestionAnswer[] }) => Promise<void>,
 ) {
-  const [draft, setDraft] = useState(() => readQuestionCardDraft(saved.read(), questions));
+  const [draft, setDraft] = useState(() => readDraft(saved.read()));
   const [sent, setSent] = useState<AskQuestionAnswer[]>();
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<unknown>();
   const answered = block.status === "answered";
   const store = useRef(saved);
   store.current = saved;
@@ -24,62 +55,31 @@ export function useQuestionCard(
   }, [answered]);
 
   const { step } = draft;
-  const current = draft.questions[step]!;
+  const { text, options, multiple } = questions[step]!;
+  const given = draft.answers[step];
   const last = step === questions.length - 1;
-  const { multiple } = questions[step]!;
-  const change = (question: QuestionDraft, nextStep = step) => {
-    const next = {
-      step: nextStep,
-      questions: draft.questions.map((kept, index) => (index === step ? question : kept)),
-    };
+  const change = (next: Draft) => {
     setDraft(next);
-    setError(undefined);
     saved.write(JSON.stringify(next));
-  };
-  const submit = async () => {
-    const answers = draft.questions.flatMap((question) => draftedAnswer(question) ?? []);
-    if (sending || answers.length !== questions.length) return;
-    setSending(true);
-    setError(undefined);
-    try {
-      await send({ answers });
-      setSent(answers);
-      saved.write("");
-    } catch (cause) {
-      setError(cause);
-    } finally {
-      setSending(false);
-    }
   };
   return {
     answers: block.answers ?? (answered ? undefined : sent),
-    question: questions[step]!,
-    current,
+    /** The current question as a card of its own. */
+    question: { ...block, text, multiple, actions: options, questions: undefined },
     step,
     last,
-    sending,
-    error,
-    /** This question has an answer or was skipped, so the card can move on. */
-    ready: draftedAnswer(current) !== undefined,
-    pick: (id: string) =>
-      change(
-        multiple
-          ? { ...current, skipped: undefined, picked: toggleAskChoice(current.picked, id) }
-          : { picked: [id] },
-      ),
-    toggleOther: () =>
-      change({
-        picked: multiple ? current.picked : [],
-        ...(current.other === undefined ? { other: "" } : {}),
-      }),
-    typeOther: (other: string) => change({ picked: current.picked, other }),
-    back: () => change(current, step - 1),
-    /** Moves past the question without an answer. Only Send sends, so the last one stays put. */
-    skip: () => change({ picked: [], skipped: true }, last ? step : step + 1),
-    next: () => {
-      if (sending || draftedAnswer(current) === undefined) return;
-      if (last) void submit();
-      else change(current, step + 1);
+    given,
+    /** The answer Next keeps. The button of a question with several picks is on the card itself. */
+    kept: !multiple && (given?.selectedIds.length || given?.otherAnswer) ? given : undefined,
+    back: () => change({ ...draft, step: step - 1 }),
+    answer: async (value: OneAnswer) => {
+      const answers = [...draft.answers];
+      answers[step] = questionAnswer(questions[step]!, value);
+      change({ step: last ? step : step + 1, answers });
+      if (!last) return;
+      await send({ answers });
+      saved.write("");
+      setSent(answers);
     },
   };
 }

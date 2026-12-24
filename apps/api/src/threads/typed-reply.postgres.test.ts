@@ -1182,23 +1182,14 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
             answer: "1. [redacted]\n2. Monday, Tuesday, Friday\n3. Skipped",
             answers: [
               { selectedIds: ["choice-2"] },
-              { selectedIds: ["choice-3", "choice-4"], otherAnswer: "Friday" },
+              { selectedIds: ["choice-4", "choice-3"], otherAnswer: "Friday" },
               skipped,
             ],
           },
         ],
       });
       expect((await system.task.findUniqueOrThrow({ where: { id: fixture.task.id } })).prompt).toBe(
-        [
-          "1. Which city?",
-          "Selected choice choice-2: Seoul",
-          "2. Which days?",
-          "Selected choice choice-3: Monday",
-          "Selected choice choice-4: Tuesday 5th",
-          "Other: Friday",
-          "3. Which hotel?",
-          "Skipped by the user. Go on with your best assumption.",
-        ].join("\n"),
+        "1. Seoul\n2. Monday, Tuesday 5th, Friday\n3. Skipped",
       );
     });
 

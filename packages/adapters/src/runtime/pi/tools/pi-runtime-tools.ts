@@ -806,9 +806,6 @@ export function redactAskUserDetailInMessage(
       // it); drop it here too, so no kept copy holds the raw value.
       delete args.detail;
     }
-    // Only the card has a detail, so one added to a single question is dropped the same way.
-    if (Array.isArray(args.more_questions))
-      for (const question of args.more_questions) delete asObject(question)?.detail;
   }
 }
 

@@ -2,27 +2,24 @@ import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import { useQuestionCard } from "@rakazo/chat-ui/question-card";
 import type { AskQuestion, CardAnswer, MessageBlock } from "@rakazo/contracts";
-import { askDetailIsMarkdown, askOptionLetter, questionAnswerLabels } from "@rakazo/core";
-import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
+import { askDetailIsMarkdown, questionAnswerLabels } from "@rakazo/core";
+import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { TextProps } from "react-native";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { currentApiBase } from "../../lib/api/api";
-import { errorText } from "../../lib/api/user-error";
 import { plainAskTitle } from "../../lib/cards/ask-title";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
-import { native, useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
+import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { accountRpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeActionButton } from "../native/native-action-button";
-import { AskOptionRow } from "./AskOptionRow";
+import { AskActions } from "./AskActions";
 import { ThreadCard } from "./ThreadCard";
 
 const styles = StyleSheet.create({
-  options: { gap: 8, marginTop: 4 },
-  input: { ...typeScale.body, borderRadius: mobileRadius.input, padding: 12 },
-  actions: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 4 },
+  controls: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 4 },
   end: { marginStart: "auto", alignSelf: "center" },
 });
 
@@ -78,9 +75,7 @@ function QuestionSteps({
     },
     onAnswer,
   );
-  // Only opening the field raises the keyboard; a restored card leaves it down.
-  const [typing, setTyping] = useState(false);
-  const { question, current, step, last, sending, answers } = card;
+  const { answers, question, step, last, given, kept } = card;
   if (!answers && (block.status === "answered" || !canAnswer)) return children;
 
   const detail =
@@ -122,22 +117,6 @@ function QuestionSteps({
 
   const position = step + 1;
   const total = questions.length;
-  const row = (label: string, index: number, selected: boolean, onPress: () => void) => (
-    <AskOptionRow
-      key={index}
-      letter={question.multiple ? undefined : askOptionLetter(index)}
-      label={label}
-      selected={selected}
-      disabled={sending}
-      accessibilityState={{
-        disabled: sending,
-        ...(question.multiple ? { checked: selected } : { selected }),
-      }}
-      accessibilityActions={actionProps.accessibilityActions}
-      onAccessibilityAction={actionProps.onAccessibilityAction}
-      onPress={onPress}
-    />
-  );
   return (
     <ThreadCard sizing="thread" surface="card" gap={8}>
       <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>
@@ -147,61 +126,49 @@ function QuestionSteps({
         {plainAskTitle(question.text)}
       </Text>
       {detail}
-      <View key={step} style={styles.options}>
-        {question.options.map((option, index) =>
-          row(option.label, index, current.picked.includes(option.id), () => card.pick(option.id)),
-        )}
-        {row(t`Something else`, question.options.length, current.other !== undefined, () => {
-          setTyping(true);
-          card.toggleOther();
-        })}
-        {current.other !== undefined ? (
-          <TextInput
-            autoFocus={typing}
-            accessibilityLabel={t`Your answer`}
-            placeholder={t`Your answer`}
-            placeholderTextColor={tokens.mutedForeground}
-            value={current.other}
-            editable={!sending}
-            returnKeyType={last ? "send" : "next"}
-            onChangeText={card.typeOther}
-            onSubmitEditing={card.next}
-            style={[styles.input, { color: tokens.foreground, backgroundColor: native.fill }]}
-          />
-        ) : null}
-      </View>
-      <View style={styles.actions}>
-        {step > 0 ? (
-          <NativeActionButton
-            label={t`Back`}
-            prominence="quiet"
-            fill={false}
-            style={{ alignSelf: "center" }}
-            disabled={sending}
-            onPress={card.back}
-          />
-        ) : null}
-        <NativeActionButton
-          label={current.skipped ? t`Skipped` : t`Skip`}
-          prominence="quiet"
-          fill={false}
-          style={styles.end}
-          disabled={sending || current.skipped}
-          onPress={card.skip}
-        />
-        <NativeActionButton
-          label={last ? t`Send` : t`Next`}
-          fill={false}
-          disabled={!card.ready}
-          busy={sending}
-          onPress={card.next}
-        />
-      </View>
-      {card.error ? (
-        <Text style={[typeScale.caption, { color: tokens.destructive }]}>
-          {errorText(card.error, t`Could not submit answer`)}
-        </Text>
-      ) : null}
+      <AskActions
+        key={step}
+        actions={question.actions}
+        multiple={question.multiple}
+        approval={false}
+        accessibilityActions={actionProps.accessibilityActions}
+        onAccessibilityAction={actionProps.onAccessibilityAction}
+        onAnswer={card.answer}
+        step={{
+          given,
+          last,
+          controls: (submit, sending, typed) => (
+            <View style={styles.controls}>
+              {step > 0 ? (
+                <NativeActionButton
+                  label={t`Back`}
+                  prominence="quiet"
+                  fill={false}
+                  style={{ alignSelf: "center" }}
+                  disabled={sending}
+                  onPress={card.back}
+                />
+              ) : null}
+              <NativeActionButton
+                label={t`Skip`}
+                prominence="quiet"
+                fill={false}
+                style={styles.end}
+                disabled={sending}
+                onPress={() => void submit({ selectedIds: [] })}
+              />
+              {kept ? (
+                <NativeActionButton
+                  label={last ? t`Send` : t`Next`}
+                  fill={false}
+                  disabled={sending}
+                  onPress={() => void submit(typed || kept)}
+                />
+              ) : null}
+            </View>
+          ),
+        }}
+      />
     </ThreadCard>
   );
 }

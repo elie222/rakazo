@@ -267,10 +267,14 @@ it("sends the answers to several questions together", async () => {
         .click(),
     );
   await press("Option 2");
+  expect(container.textContent).toContain("2 of 2");
+  await press("Back");
+  expect(
+    [...container.querySelectorAll("[data-row]")].map((row) => row.getAttribute("data-selected")),
+  ).toEqual(["false", "true", null]);
   await press("Next");
-  await press("Skip");
   expect(onAnswer).not.toHaveBeenCalled();
-  await press("Send");
+  await press("Skip");
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
     answers: [{ selectedIds: ["choice-2"] }, { selectedIds: [] }],
   });

@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { OneAnswer } from "@rakazo/chat-ui/question-card";
 import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { AskReceipt, CardAnswer, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
@@ -30,6 +31,7 @@ import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approv
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
+  Checkbox,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -39,6 +41,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
+  Label,
   Spinner,
   Textarea,
 } from "@rakazo/ui-web";
@@ -50,10 +53,10 @@ import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
-import { AskCheckbox } from "./AskCheckbox";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
+import type { PromptCardProps } from "./QuestionCard";
 import { QuestionCard } from "./QuestionCard";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
@@ -166,9 +169,6 @@ function approvalActionLabel(
   return fallback;
 }
 
-/** An answer to a card with one question. */
-type OneAnswer = Exclude<CardAnswer["answer"], { answers: unknown }>;
-
 export type AskCardProps = {
   block: AskBlock;
   /** Names a card's unsent answers on this device; without it they last as long as the card. */
@@ -201,9 +201,7 @@ export function AskCard(props: AskCardProps) {
       </Suspense>
     </ErrorBoundary>
   ) : (
-    <QuestionCard {...props}>
-      <PromptAskCard {...props} />
-    </QuestionCard>
+    <QuestionCard {...props} Card={PromptAskCard} />
   );
 }
 
@@ -215,16 +213,17 @@ function PromptAskCard({
   rpc = selectedSpaceRpc,
   onOpenAgentImport,
   onOpenApprovalSettings,
-}: AskCardProps) {
+  step,
+}: PromptCardProps) {
   const { t } = useLingui();
   const [expanded, setExpanded] = useState(false);
   const email = block.emailEnvelope ? emailApprovalContent(block.detail ?? "", expanded) : null;
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
-  const [customOpen, setCustomOpen] = useState(false);
-  const [customDraft, setCustomDraft] = useState("");
+  const [customOpen, setCustomOpen] = useState(Boolean(step?.given?.otherAnswer));
+  const [customDraft, setCustomDraft] = useState(step?.given?.otherAnswer ?? "");
   const [acceptedAnswer, setAcceptedAnswer] = useState<OneAnswer>();
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState(step?.given?.selectedIds ?? []);
   const [undone, setUndone] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -451,6 +450,7 @@ function PromptAskCard({
       size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
       className="@container"
     >
+      {step?.position}
       <div className="flex items-start gap-2">
         <div
           className={cn(
@@ -640,7 +640,9 @@ function PromptAskCard({
               <OptionRow
                 key={action.id}
                 letter={askOptionLetter(askActions?.indexOf(action) ?? 0)}
-                selected={answered ? (selectedIds?.includes(action.id) ?? false) : undefined}
+                selected={(answered ? (selectedIds ?? []) : step?.given?.selectedIds)?.includes(
+                  action.id,
+                )}
                 dimmed={optionsClosed && !selectedIds}
                 disabled={optionsClosed || submitting}
                 onClick={() =>
@@ -698,7 +700,7 @@ function PromptAskCard({
                 disabled={submitting || !selection}
                 onClick={() => selection && void submitAnswer(selection)}
               >
-                {submitting ? <Trans>Sending…</Trans> : <Trans>Send</Trans>}
+                {submitting ? t`Sending…` : step && !step.last ? t`Next` : t`Send`}
               </Button>
             </>
           ) : customAnswer ? (
@@ -804,7 +806,7 @@ function PromptAskCard({
                   askActions,
                 )}
         </ChatCardStatus>
-      ) : !canAnswer ? (
+      ) : !canAnswer && !block.questions ? (
         <ChatCardStatus>
           <Trans>No longer active</Trans>
         </ChatCardStatus>
@@ -855,11 +857,45 @@ function PromptAskCard({
         </div>
       ) : null}
 
+      {step?.controls(submitAnswer, submitting, customOpen ? customDraft.trim() : "")}
       {error ? (
         <p role="alert" className="mt-3 text-body-sm text-destructive">
           {error}
         </p>
       ) : null}
     </ChatCard>
+  );
+}
+
+function AskCheckbox({
+  label,
+  checked,
+  disabled,
+  dimmed,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  dimmed?: boolean;
+  onChange?: (checked: boolean) => void;
+}) {
+  return (
+    <Label
+      className={cn(
+        "-mx-2 gap-3 rounded-lg px-2 py-2.5 text-body-lg font-normal leading-normal text-foreground",
+        !disabled && "cursor-pointer hover:bg-accent",
+        dimmed && "text-muted-foreground",
+      )}
+    >
+      <Checkbox
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+        className="size-5 data-disabled:opacity-100"
+        aria-label={label}
+      />
+      <span dir={majorityDirection(label)}>{label}</span>
+    </Label>
   );
 }
