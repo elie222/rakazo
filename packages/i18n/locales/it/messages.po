@@ -3489,6 +3489,7 @@ msgstr "Non può leggere le immagini"
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/mobile/components/messages/message-action-menu.tsx
+#: apps/mobile/components/models/media-model-settings.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/native/form-modal-sheet.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
@@ -3537,6 +3538,7 @@ msgstr "Non può leggere le immagini"
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
@@ -8554,6 +8556,11 @@ msgstr "Inserisci un indirizzo https://, come https://mac.tail1234.ts.net"
 msgid "Enter each site as an HTTPS address a login can be saved for."
 msgstr "Inserisci ogni sito come indirizzo HTTPS per cui salvare un accesso."
 
+#: apps/mobile/components/models/media-model-settings.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
+msgid "Enter image model ID…"
+msgstr "Inserisci l'ID del modello di immagine…"
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Enter the code sent to {email}"
 msgstr "Inserisci il codice inviato a {email}"
@@ -11361,6 +11368,12 @@ msgstr "ID modello"
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Model ID"
 msgstr "ID modello"
+
+#. placeholder {0}: image.connection.connectionLabel
+#: apps/mobile/components/models/media-model-settings.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
+msgid "Model ID for {0}"
+msgstr "ID modello per {0}"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
@@ -15372,6 +15385,7 @@ msgstr "Sabato"
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/models/cli-connection-section.tsx
+#: apps/mobile/components/models/media-model-settings.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
@@ -15394,6 +15408,7 @@ msgstr "Sabato"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
