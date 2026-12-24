@@ -192,7 +192,11 @@ export async function querySpaceSearch(
   const kind = inChat ? "message" : filter.kind;
   const wants = (candidate: SearchHit["kind"]) => !kind || kind === candidate;
   const limit = inChat ? CHAT_SEARCH_LIMIT : SEARCH_LIMIT;
-  const conversationLimit = kind ? SEARCH_LIMIT : CONVERSATION_HIT_LIMIT;
+  const conversationLimit = !wants("conversation")
+    ? 0
+    : kind
+      ? SEARCH_LIMIT
+      : CONVERSATION_HIT_LIMIT;
   const query = q.trim();
   // Postgres stores no NUL byte in text or jsonb, so a query containing one matches nothing.
   if (!query || query.includes("\u0000")) return [];
@@ -226,20 +230,18 @@ export async function querySpaceSearch(
       ? await isSpaceOwner(prisma, actor)
       : false;
   const botVisibility = visibleBotWhere(actor.userId, spaceOwner);
-  const bots = !wants("conversation")
-    ? []
-    : await prisma.bot.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          archivedAt: null,
-          OR: [
-            { name: { contains: likeQuery, mode: "insensitive" } },
-            { description: { contains: likeQuery, mode: "insensitive" } },
-          ],
-          AND: [botVisibility],
-        },
-        take: conversationLimit,
-      });
+  const bots = await prisma.bot.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      archivedAt: null,
+      OR: [
+        { name: { contains: likeQuery, mode: "insensitive" } },
+        { description: { contains: likeQuery, mode: "insensitive" } },
+      ],
+      AND: [botVisibility],
+    },
+    take: conversationLimit,
+  });
   for (const bot of bots) {
     pushInto(
       conversationHits,
@@ -271,16 +273,14 @@ export async function querySpaceSearch(
     `,
   );
   const openableGroupIds = openableGroups.map(({ id }) => id);
-  const groups = !wants("conversation")
-    ? []
-    : await prisma.chatGroup.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          id: { in: openableGroupIds },
-          name: { contains: likeQuery, mode: "insensitive" },
-        },
-        take: conversationLimit,
-      });
+  const groups = await prisma.chatGroup.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      id: { in: openableGroupIds },
+      name: { contains: likeQuery, mode: "insensitive" },
+    },
+    take: conversationLimit,
+  });
   for (const group of groups) {
     pushInto(
       conversationHits,
@@ -299,21 +299,19 @@ export async function querySpaceSearch(
   const full = () => contentHits.length >= contentBudget;
 
   signal?.throwIfAborted();
-  const artifacts = !wants("file")
-    ? []
-    : await prisma.artifact.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          groupId: null,
-          botId: { not: null },
-          name: { contains: likeQuery, mode: "insensitive" },
-          bot: { archivedAt: null, AND: [botVisibility] },
-          AND: [memberVisibleWhere(actor.userId)],
-          ...LISTED_ARTIFACT,
-        },
-        include: { bot: { select: { name: true } } },
-        take: SEARCH_LIMIT,
-      });
+  const artifacts = await prisma.artifact.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      groupId: null,
+      botId: { not: null },
+      name: { contains: likeQuery, mode: "insensitive" },
+      bot: { archivedAt: null, AND: [botVisibility] },
+      AND: [memberVisibleWhere(actor.userId)],
+      ...LISTED_ARTIFACT,
+    },
+    include: { bot: { select: { name: true } } },
+    take: wants("file") ? SEARCH_LIMIT : 0,
+  });
   const botArtifactMessages = await findArtifactMessages(
     prisma,
     actor,
@@ -345,18 +343,16 @@ export async function querySpaceSearch(
   if (full()) return [...conversationHits, ...contentHits];
 
   signal?.throwIfAborted();
-  const groupArtifacts = !wants("file")
-    ? []
-    : await prisma.artifact.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          groupId: { in: openableGroupIds },
-          name: { contains: likeQuery, mode: "insensitive" },
-          ...LISTED_ARTIFACT,
-        },
-        include: { group: { select: { name: true } } },
-        take: SEARCH_LIMIT,
-      });
+  const groupArtifacts = await prisma.artifact.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      groupId: { in: openableGroupIds },
+      name: { contains: likeQuery, mode: "insensitive" },
+      ...LISTED_ARTIFACT,
+    },
+    include: { group: { select: { name: true } } },
+    take: wants("file") ? SEARCH_LIMIT : 0,
+  });
   const groupArtifactMessages = await findArtifactMessages(
     prisma,
     actor,
@@ -388,22 +384,20 @@ export async function querySpaceSearch(
   if (full()) return [...conversationHits, ...contentHits];
 
   signal?.throwIfAborted();
-  const routines = !wants("routine")
-    ? []
-    : await prisma.routine.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          OR: [
-            { name: { contains: likeQuery, mode: "insensitive" } },
-            { prompt: { contains: likeQuery, mode: "insensitive" } },
-          ],
-          bot: { archivedAt: null, AND: [botVisibility] },
-          // As each bot's routine list shows them: never another member's private routines.
-          AND: [routineActorVisibleWhere(actor.userId)],
-        },
-        include: { bot: { select: { name: true } } },
-        take: SEARCH_LIMIT,
-      });
+  const routines = await prisma.routine.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      OR: [
+        { name: { contains: likeQuery, mode: "insensitive" } },
+        { prompt: { contains: likeQuery, mode: "insensitive" } },
+      ],
+      bot: { archivedAt: null, AND: [botVisibility] },
+      // As each bot's routine list shows them: never another member's private routines.
+      AND: [routineActorVisibleWhere(actor.userId)],
+    },
+    include: { bot: { select: { name: true } } },
+    take: wants("routine") ? SEARCH_LIMIT : 0,
+  });
   for (const routine of routines) {
     pushInto(
       contentHits,

@@ -316,17 +316,19 @@ it("returns no hits without querying Postgres when the query contains a NUL byte
 });
 
 it.each([
-  ["file", { bots: 0, files: 2, routines: 0, messages: 0 }],
-  ["routine", { bots: 0, files: 0, routines: 1, messages: 0 }],
-  ["conversation", { bots: 1, files: 0, routines: 0, messages: 0 }],
-  ["message", { bots: 0, files: 0, routines: 0, messages: 2 }],
-] as const)("reads only what a %s search needs", async (kind, reads) => {
+  ["file", { conversations: 0, files: 25, routines: 0, messageReads: 0 }],
+  ["routine", { conversations: 0, files: 0, routines: 25, messageReads: 0 }],
+  ["conversation", { conversations: 25, files: 0, routines: 0, messageReads: 0 }],
+  ["message", { conversations: 0, files: 0, routines: 0, messageReads: 2 }],
+] as const)("takes rows only of the kind a %s search needs", async (kind, takes) => {
   const { prisma } = fixture(0);
   await querySpaceSearch(prisma as never, actor, "report", undefined, { kind });
-  expect(prisma.bot.findMany).toHaveBeenCalledTimes(reads.bots);
-  expect(prisma.chatGroup.findMany).toHaveBeenCalledTimes(reads.bots);
-  expect(prisma.artifact.findMany).toHaveBeenCalledTimes(reads.files);
-  expect(prisma.routine.findMany).toHaveBeenCalledTimes(reads.routines);
+  const taken = (read: { mock: { calls: { take: number }[][] } }) =>
+    read.mock.calls.map(([args]) => args?.take);
+  expect(taken(prisma.bot.findMany)).toEqual([takes.conversations]);
+  expect(taken(prisma.chatGroup.findMany)).toEqual([takes.conversations]);
+  expect(taken(prisma.artifact.findMany)).toEqual([takes.files, takes.files]);
+  expect(taken(prisma.routine.findMany)).toEqual([takes.routines]);
   // The group eligibility read comes first in every search.
-  expect(prisma.$queryRaw).toHaveBeenCalledTimes(1 + reads.messages);
+  expect(prisma.$queryRaw).toHaveBeenCalledTimes(1 + takes.messageReads);
 });

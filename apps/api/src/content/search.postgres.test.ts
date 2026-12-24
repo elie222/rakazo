@@ -281,4 +281,67 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       expect(all).toHaveLength(100);
       expect(await querySpaceSearch(off.prisma, actor, "filler")).toHaveLength(25);
     }));
+
+  it("returns every kind without a filter and only its own kind with one", () =>
+    system(async () => {
+      const { prisma } = off;
+      const bot = (name: string) =>
+        prisma.bot.create({ data: { spaceId, userId, name, color: "ink" } });
+      const named = await bot("Quokka bot");
+      const peer = await bot("Peer");
+      const thread = await prisma.thread.create({ data: { spaceId, userId, botId: named.id } });
+      await prisma.chatGroup.create({
+        data: {
+          spaceId,
+          userId,
+          name: "Quokka group",
+          members: { create: [{ botId: named.id }, { botId: peer.id }] },
+        },
+      });
+      const file = await prisma.artifact.create({
+        data: {
+          spaceId,
+          userId,
+          botId: named.id,
+          name: "quokka.txt",
+          mimeType: "text/plain",
+          size: 1,
+          storageKey: `quokka-${suffix}`,
+          hash: `quokka-${suffix}`,
+          version: 1,
+        },
+      });
+      await prisma.routine.create({
+        data: {
+          spaceId,
+          botId: named.id,
+          userId,
+          name: "Quokka routine",
+          prompt: "Check",
+          crons: ["0 9 * * *"],
+          timezone: "UTC",
+        },
+      });
+      await createThreadMessage(prisma, {
+        threadId: thread.id,
+        role: "bot",
+        botId: named.id,
+        blocks: [{ kind: "text", text: `quokka https://quokka.example.test ${file.id}` }],
+      });
+      const kinds = async (kind?: "conversation" | "message" | "file" | "link" | "routine") =>
+        (await querySpaceSearch(prisma, actor, "quokka", undefined, { kind })).map(
+          (hit) => hit.kind,
+        );
+      expect(await kinds()).toEqual([
+        "conversation",
+        "conversation",
+        "file",
+        "routine",
+        "message",
+        "link",
+      ]);
+      expect(await kinds("conversation")).toEqual(["conversation", "conversation"]);
+      for (const kind of ["message", "file", "link", "routine"] as const)
+        expect(await kinds(kind)).toEqual([kind]);
+    }));
 });
