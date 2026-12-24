@@ -2,7 +2,6 @@ import type { ByokTier } from "@rakazo/contracts";
 import {
   BYOK_TIERS,
   byokTierPriceCents,
-  MODEL_CREDIT_AMOUNTS,
   TRIAL_DAYS,
   TRIAL_SANDBOX_ALLOWANCE_CENTS,
 } from "@rakazo/contracts";
@@ -18,7 +17,6 @@ function dollars(cents: number) {
 }
 
 const STANDARD = BYOK_TIERS.standard;
-const STANDARD_ANNUAL_CENTS = byokTierPriceCents("standard", "year");
 
 function trialHref(tier: ByokTier) {
   return `${APP_URL}/app?${new URLSearchParams({ plans: tier, interval: "year" })}`;
@@ -68,8 +66,6 @@ const SANDBOX_PROVIDERS = [
   "Apple container",
 ];
 
-const CREDITS_PRICE = `From ${dollars(MODEL_CREDIT_AMOUNTS[0])}`;
-
 const SELF_HOSTED_PLAN: PricingPlan = {
   name: "Self-hosted",
   price: "Free",
@@ -82,32 +78,45 @@ const SELF_HOSTED_PLAN: PricingPlan = {
   action: { label: "Self-hosting guide", href: SELF_HOST_GUIDE_PATH },
 };
 
-const STANDARD_YEARLY =
-  STANDARD_ANNUAL_CENTS === null ? undefined : yearlyPrice(STANDARD_ANNUAL_CENTS);
-
-const OWN_MODEL_PLAN: PricingPlan = {
-  name: "Cloud",
-  price: STANDARD.monthlyPriceCents === null ? "Free" : `${dollars(STANDARD.monthlyPriceCents)}/mo`,
-  note: STANDARD_YEARLY && `${STANDARD_YEARLY.price} billed yearly`,
-  yearly: STANDARD_YEARLY,
-  features: [
-    "AI included",
-    "Bring your ChatGPT, Claude, or API key (unlimited)",
-    "Bot computer included",
-    `${TRIAL_DAYS}-day free trial`,
-  ],
-  action: { label: "Start free trial", href: trialHref("standard") },
+const COMPUTER_LABELS: Record<ByokTier, string> = {
+  standard: "Standard computer",
+  pro: "Large computer",
+  max: "XL computer",
+  ultra: "XL computer",
 };
 
-export const PRICING_PLANS: PricingPlan[] = [SELF_HOSTED_PLAN, OWN_MODEL_PLAN];
+const TIER_PLANS: PricingPlan[] = (Object.keys(BYOK_TIERS) as ByokTier[]).flatMap((tier) => {
+  const monthly = byokTierPriceCents(tier, "month");
+  if (monthly === null && tier !== "standard") return [];
+  const annual = byokTierPriceCents(tier, "year");
+  const terms = BYOK_TIERS[tier];
+  const yearly = annual === null ? undefined : yearlyPrice(annual);
+  return [
+    {
+      name: terms.name,
+      price: monthly === null ? "Free" : `${dollars(monthly)}/mo`,
+      note: yearly && `${yearly.price} billed yearly`,
+      yearly,
+      features: [
+        terms.aiUsageMultiple === 1 ? "AI included" : `${terms.aiUsageMultiple}× AI usage`,
+        "Bring your ChatGPT, Claude, or API key",
+        COMPUTER_LABELS[tier],
+        `${TRIAL_DAYS}-day free trial`,
+      ],
+      action: { label: "Start free trial", href: trialHref(tier) },
+    },
+  ];
+});
 
-/** Extra one-time credit packs, shown below the main plans. */
+export const PRICING_PLANS: PricingPlan[] = TIER_PLANS;
+
+/** Self-hosted free option, shown in the strip below the cloud plan cards. */
 export const CREDITS_PLAN: PricingPlan = {
-  name: "Extra credits",
-  price: CREDITS_PRICE,
-  note: "Top up extra AI credits anytime. Never expire.",
-  features: ["One-time top-up packs", "Used after your monthly allowance", "Never expire"],
-  action: { label: "Get started", href: APP_URL },
+  name: SELF_HOSTED_PLAN.name,
+  price: SELF_HOSTED_PLAN.price,
+  note: "Open source, Apache-2.0. Run on your server or your own computer with any model.",
+  features: SELF_HOSTED_PLAN.features,
+  action: SELF_HOSTED_PLAN.action,
 };
 
 /** A comparison cell: included, not included, or a short value with optional detail on hover. */
