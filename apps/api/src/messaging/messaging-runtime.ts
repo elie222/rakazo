@@ -223,7 +223,7 @@ export async function startMessagingRuntime({
     if (await accountDeactivated(prisma, ownerIdentity.userId)) return;
     if (await spacePaused(prisma, ownerIdentity.spaceId)) return;
     const bot = await prisma.bot.findFirst({
-      where: { id: ownerIdentity.botId, archivedAt: null },
+      where: { id: ownerIdentity.botId, userId: ownerIdentity.userId, archivedAt: null },
       select: { id: true },
     });
     if (!bot) return;
