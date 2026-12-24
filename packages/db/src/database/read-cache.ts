@@ -14,6 +14,11 @@ export function withReadCache<T>(fn: () => Promise<T>): Promise<T> {
   return readCacheStorage.run(new WeakMap(), fn);
 }
 
+/** Whether execution is currently inside a `withReadCache` scope. */
+export function hasReadCache(): boolean {
+  return readCacheStorage.getStore() !== undefined;
+}
+
 /**
  * Memoizes a read-only database lookup within the active `withReadCache` scope.
  * Outside a scope, runs `load` directly. Rejected promises are evicted immediately.
