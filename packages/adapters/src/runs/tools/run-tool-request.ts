@@ -575,6 +575,13 @@ export async function prepareToolRequest(
       args = target.id === bot.id ? rest : { ...rest, bot_id: target.id, bot_name: target.name };
     }
   }
+  // A new bot is the owner's, so when someone or something else may have asked for it, it goes
+  // through the approval mode; the owner's own requests need no card.
+  if (
+    name === "spawn_bot" &&
+    (!ctx.source.ownerStartedRun || (await ctx.trust.receivedOutsideMessage()))
+  )
+    request.heldForApproval = true;
   // Only a persisted approval may supply the before-values the save checks against.
   if (name === "schedule_update" && nextApprovedTool !== name) {
     const { expected: _modelExpected, ...given } = args;
