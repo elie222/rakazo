@@ -338,12 +338,46 @@ it("uses only a spare explicit marker with the configured TTL before a trailing 
     messages: [{ ...assistant, content: [marked] }, user, effort],
   });
   expect(assistant.content[0]).not.toHaveProperty("cache_control");
+  // Consecutive user messages (e.g. quiet bot_message replies) also get a pre-prompt breakpoint.
+  const priorUserString = { role: "user", content: "Earlier peer update" };
+  expect(
+    markBeforePrompt({
+      tools: [marked],
+      system: [marked],
+      messages: [priorUserString, user],
+    }),
+  ).toEqual({
+    tools: [marked],
+    system: [marked],
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Earlier peer update", cache_control: marked.cache_control },
+        ],
+      },
+      user,
+    ],
+  });
+  const priorUserBlocks = { role: "user", content: [text] };
+  expect(
+    markBeforePrompt({
+      tools: [marked],
+      system: [marked],
+      messages: [priorUserBlocks, user],
+    }),
+  ).toEqual({
+    tools: [marked],
+    system: [marked],
+    messages: [{ role: "user", content: [marked] }, user],
+  });
   for (const unchanged of [
     { ...body, system: [marked, marked] },
     { ...body, cache_control: marked.cache_control },
     { messages: [assistant, { role: "user", content: [text] }] },
     { messages: [assistant, { role: "user", content: [{ ...marked, type: "tool_result" }] }] },
     { messages: [{ role: "assistant", content: [{ type: "thinking" }] }, user] },
+    { messages: [{ role: "user", content: "" }, user] },
   ])
     expect(markBeforePrompt(unchanged)).toBe(unchanged);
 });
