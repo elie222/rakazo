@@ -19,6 +19,7 @@ import { parseModelJson } from "../models/model-json.js";
 import { secretValuesToRedact } from "../models/model-secret.js";
 import { LOCAL_PROVIDER_ID } from "../runtime/pi/models/pi-local-provider.js";
 import { localModelIds } from "../runtime/pi/models/pi-local-provider-id.js";
+import { redactNumber } from "./approval-ask.js";
 import {
   autoReviewInstructions,
   buildAutoReviewPrompt,
@@ -220,7 +221,11 @@ export function redactToolArgsForReview(
       redacted[redactedKey] = redactSecrets(value, secrets);
       continue;
     }
-    if (value == null || typeof value === "number" || typeof value === "boolean") {
+    if (typeof value === "number") {
+      redacted[redactedKey] = redactNumber(value, secrets);
+      continue;
+    }
+    if (value == null || typeof value === "boolean") {
       redacted[redactedKey] = value;
       continue;
     }
@@ -242,11 +247,16 @@ function redactNestedReviewValue(value: unknown, secrets: string[]): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => redactNestedReviewValue(item, secrets));
   }
+  if (typeof value === "number") return redactNumber(value, secrets);
   if (value == null || typeof value !== "object") return value;
+  // These browser_act steps name a saved login in `secret`. Later turns replay the kept arguments,
+  // so hiding the name would teach the model to ask for a login called "[redacted]".
+  const namesLogin =
+    "kind" in value && (value.kind === "fill_secret" || value.kind === "fill_code");
   return Object.fromEntries(
     Object.entries(value).map(([key, nestedValue]) => [
       redactSecrets(key, secrets),
-      SENSITIVE_REVIEW_ARG_KEY.test(key)
+      SENSITIVE_REVIEW_ARG_KEY.test(key) && !(namesLogin && key === "secret")
         ? "[redacted]"
         : redactNestedReviewValue(nestedValue, secrets),
     ]),
@@ -519,12 +529,14 @@ export async function runAutoReviewJudge(
             region: input.region,
             zeroDataRetention: input.zeroDataRetention,
             baseUrl: input.baseUrl,
+            apiProtocol: input.apiProtocol,
             headers: input.headers,
             allowPrivateEndpoint: input.allowPrivateEndpoint,
             cacheCapabilities: input.cacheCapabilities,
             contextWindow: input.contextWindow,
             maxTokens: input.maxTokens,
             reasoning: input.reasoning,
+            thinkingLevels: input.thinkingLevels,
             thinkingLevel: input.checker.thinkingLevel ?? null,
             oauth: input.oauth,
             callObserver: input.callObserver,
@@ -609,12 +621,14 @@ export type LlmAutoReviewOptions = {
   region?: string;
   zeroDataRetention?: boolean;
   baseUrl?: string;
+  apiProtocol?: AgentRunModel["apiProtocol"];
   headers?: Record<string, string>;
   allowPrivateEndpoint?: boolean;
   cacheCapabilities?: CacheCapabilities;
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;
+  thinkingLevels?: AgentRunModel["thinkingLevels"];
   oauth?: AgentRunModel["oauth"];
   callObserver?: AgentRunModel["callObserver"];
   billing?: AgentRunModel["billing"];

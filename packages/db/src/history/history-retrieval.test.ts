@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { meetingTranscriptMessage } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -736,4 +737,12 @@ describe("history search index", () => {
     const index = liveIndexExpression();
     expect(predicates).toEqual(predicates.map(() => index));
   });
+});
+
+it("exports and indexes original speech while preserving the model boundary for history reads", () => {
+  const text = meetingTranscriptMessage("A&B <notes>");
+  const blocks = [{ kind: "text", text }];
+  expect(historyMessageText(blocks)).toBe("A&B <notes>");
+  expect(historySearchText(blocks)).toContain("A&B <notes>");
+  expect(historyReadText(blocks)).toBe(text);
 });

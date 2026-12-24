@@ -1,5 +1,6 @@
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_UNKNOWN } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { sendThreadMessage } from "./thread-dispatch.js";
@@ -118,6 +119,28 @@ function fixture(group = false) {
 }
 
 describe("current image send admission", () => {
+  it("wakes a fresh run without checking takeover or waiting for realtime delivery", async () => {
+    const { tx, send, notify, enqueue, releaseTakeover } = fixture();
+    tx.run.create.mockResolvedValueOnce({
+      id: "run-1",
+      taskId: "task-1",
+      status: "queued",
+      trigger: "user",
+      userId: "user-1",
+    });
+    const delivery = deferred();
+    notify.mockReturnValueOnce(delivery.promise);
+    const sending = send(undefined, null);
+    try {
+      await vi.waitFor(() => expect(enqueue).toHaveBeenCalledOnce());
+      expect(notify).toHaveBeenCalledOnce();
+      expect(releaseTakeover).not.toHaveBeenCalled();
+    } finally {
+      delivery.resolve();
+      await sending;
+    }
+  });
+
   it("preserves legacy clients that omit image handling", async () => {
     const { tx, send } = fixture();
     await expect(send(undefined, null)).resolves.toMatchObject({ runId: "run-1" });
@@ -404,8 +427,11 @@ describe("current image send admission", () => {
     tx.message.findUnique.mockResolvedValue({
       id: "accepted",
       seq: 7,
-      sourceRuns: [{ id: "accepted-run", taskId: "accepted-task", status: "done" }],
-    } as never);
+    });
+    tx.run.findMany.mockResolvedValue([
+      { id: "accepted-run", taskId: "accepted-task", status: "done" },
+    ]);
+
     await expect(send()).resolves.toMatchObject({ seq: 7, runId: "accepted-run" });
     expect(tx.artifact.findMany).not.toHaveBeenCalled();
     expect(tx.bot.findFirst).not.toHaveBeenCalled();

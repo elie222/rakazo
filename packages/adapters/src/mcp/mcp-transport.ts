@@ -14,6 +14,7 @@ import { Agent } from "undici";
 import { combineSignals } from "../integrations/connector-safety.js";
 import { dispatcherFetch, isNodeFetch } from "../network/undici-fetch.js";
 import { closeMcpResource } from "./mcp-close.js";
+import type { ToolCacheState } from "./mcp-discovery-timing.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
 import {
   callMcpToolAsking,
@@ -157,6 +158,19 @@ export const MAX_AUTHORIZATION_URL_LENGTH = 8_192;
 // completed requests alive once the signal is no longer used.
 const requestSignalOwners = new WeakMap<AbortSignal, Request>();
 
+export function mcpRequestSignal(
+  input: Request | URL | string,
+  init?: RequestInit,
+  lifetime?: AbortSignal,
+) {
+  const request = input instanceof Request ? input : undefined;
+  const caller = init?.signal === undefined ? request?.signal : init.signal;
+  const forwarded = lifetime ? combineSignals(lifetime, caller ?? undefined) : caller;
+  if (request && caller === request.signal && forwarded)
+    requestSignalOwners.set(forwarded, request);
+  return forwarded;
+}
+
 function validateUrl(raw: string | URL, policy: McpUrlPolicy = {}): URL {
   const url = new URL(raw.toString());
   const max = policy.maxUrlLength ?? DEFAULT_MAX_URL_LENGTH;
@@ -243,7 +257,6 @@ export function secureFetch(
       : base(url, init);
   };
   const request = async (input: Request | URL | string, init?: RequestInit): Promise<Response> => {
-    if (input instanceof Request) requestSignalOwners.set(input.signal, input);
     const source = new Request(input, init);
     // OAuth challenges and rediscovery can supply new URLs. Only the explicitly
     // configured local resource origin (including port) may bypass remote policy.
@@ -286,12 +299,7 @@ export function secureFetch(
       redirect: "manual",
       // Request's derived signal can lose its abort link when the temporary
       // Request is collected. Forward the caller's signal for the whole SSE body.
-      signal:
-        init?.signal !== undefined
-          ? init.signal
-          : input instanceof Request
-            ? input.signal
-            : undefined,
+      signal: mcpRequestSignal(input, init),
     } satisfies RequestInit;
     const response = localHttp
       ? await localFetch(url, requestInit)
@@ -437,6 +445,7 @@ export class McpSession {
   private toolList?: { result: ListToolsResult; freshUntil: number };
   /** Bumped by `tools/list_changed`, so a listing already in flight is not cached. */
   private toolListVersion = 0;
+  private emptyReason: ToolCacheState = "empty";
   /** Sends the server's questions to the run whose call is in flight. */
   private readonly elicitation = new McpElicitationRouter();
 
@@ -468,10 +477,9 @@ export class McpSession {
   private newClient(): Client {
     const client = createMcpClient(this.clientInfo, this.sdkOptions);
     if (this.clientOptions.elicitation) this.elicitation.install(client);
-    client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
-      this.toolList = undefined;
-      this.toolListVersion += 1;
-    });
+    client.setNotificationHandler(ToolListChangedNotificationSchema, () =>
+      this.invalidateToolList("list_changed"),
+    );
     return client;
   }
 
@@ -592,15 +600,26 @@ export class McpSession {
     }
   }
 
-  /** `refresh` skips the cached list, e.g. to check the server is still reachable. */
+  invalidateToolList(reason: "list_changed" | "probe_failed" | "refresh" = "probe_failed"): void {
+    this.emptyReason = reason;
+    this.toolList = undefined;
+    this.toolListVersion += 1;
+  }
+
+  /** A failed probe must leave the next discovery free to refresh server health. */
   async listTools(options?: {
     signal?: AbortSignal;
     refresh?: boolean;
+    onCache?: (state: ToolCacheState) => void;
   }): Promise<ListToolsResult & { cached?: true }> {
     this.assertConnected();
+    if (options?.refresh) this.invalidateToolList("refresh");
     const cached = this.toolList;
-    if (cached && this.open && !options?.refresh && Date.now() < cached.freshUntil)
+    if (cached && this.open && Date.now() < cached.freshUntil) {
+      options?.onCache?.("hit");
       return { ...cached.result, cached: true };
+    }
+    options?.onCache?.(cached ? "expired" : this.emptyReason);
     const version = this.toolListVersion;
     const { tools, ttlMs } = await listMcpTools(
       this.client,
@@ -619,7 +638,12 @@ export class McpSession {
   async callTool(
     name: string,
     args: Record<string, unknown> = {},
-    options?: { signal?: AbortSignal; timeoutMs?: number; asker?: McpCallAsker },
+    options?: {
+      signal?: AbortSignal;
+      timeoutMs?: number;
+      asker?: McpCallAsker;
+      authorize?: () => Promise<void>;
+    },
   ): Promise<CallToolResult> {
     this.assertConnected();
     const timeout = options?.timeoutMs ?? MCP_TOOL_TIMEOUT_MS;
@@ -629,6 +653,7 @@ export class McpSession {
       idleMs: timeout,
       totalMs: Math.max(timeout, MCP_TOOL_MAX_TOTAL_MS),
       asker: options?.asker,
+      authorize: options?.authorize,
     })) as CallToolResult;
     // Allowlist standard MCP CallToolResult fields so external servers cannot inject
     // internal control keys such as `kind: "agent_tool_result"`.

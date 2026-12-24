@@ -190,13 +190,13 @@ describe("completed mention occurrence bindings", () => {
       start: binding.start + 2,
       end: binding.end + 2,
     }));
-    for (const skill of [null, { name: "Write" }]) {
-      const prompt = serializeComposerPrompt(draft, skill);
-      const mentions = composerMentionsForPrompt(draft, skill, occurrences);
+    for (const skills of [[], [{ name: "Write" }], [{ name: "Write" }, { name: "Review" }]]) {
+      const prompt = serializeComposerPrompt(draft, skills);
+      const mentions = composerMentionsForPrompt(draft, skills, occurrences);
       expect(
         resolveComposerSendPlan({ text: prompt, mentions, hasAttachments: false }),
       ).toMatchObject({
-        trimmed: skill ? "/Write\n@Bob and" : "@Bob and",
+        trimmed: `${skills.map((skill) => `/${skill.name}\n`).join("")}@Bob and`,
         rerouteGroupId: group.id,
         mentionPayload: [{ kind: "bot", id: bot.id }],
       });
@@ -208,6 +208,11 @@ describe("completed mention occurrence bindings", () => {
     expect(composerMentionQuery(value, 2, 2, [bot, { name: "Bob Smith" }], [bindings[0]!])).toEqual(
       { start: 0, end: 4, query: "B" },
     );
+  });
+
+  it("checks overlaps against the last accepted mention even after rejecting a shorter one", () => {
+    const whole = { start: 0, end: 13, mention: { ...bot, name: "Bob and @Bob" } };
+    expect(validateComposerMentionBindings(text, [whole, ...bindings])).toEqual([whole]);
   });
 
   it("validates persisted metadata without inferring ambiguous identities", () => {
@@ -369,4 +374,16 @@ describe("two-step mention delete", () => {
       resolveComposerMentionBackspace(text, next, bindings, { before: [before] }, null),
     ).toBeNull();
   });
+});
+
+it("keeps a completed CJK name bound before adjacent prose after another edit", () => {
+  const target = { ...bot, name: "研究助手" };
+  const draft = "请@研查看";
+  const query = composerMentionQuery(draft, 3, 3, [target])!;
+  const result = bindComposerMention(draft, query, target, []);
+  expect(updateComposerMentionBindings(result.text, result.text + "！", result.bindings)).toEqual(
+    result.bindings,
+  );
+  expect(result.text).toBe("请@研究助手 查看");
+  expect(result.caret).toBe(result.text.indexOf("查看"));
 });

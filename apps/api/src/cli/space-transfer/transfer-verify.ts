@@ -6,7 +6,7 @@ import { readCatalog, resolveScope, selectRows } from "./transfer-selection.js";
 
 const SAMPLE = 20;
 
-export type VerifyReport = {
+type VerifyReport = {
   rows: Record<string, number>;
   opened: Record<string, number>;
   failures: string[];

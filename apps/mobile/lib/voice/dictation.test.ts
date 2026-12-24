@@ -101,12 +101,37 @@ describe("mobile dictation", () => {
     expect(fake.start).toHaveBeenCalledWith(expect.objectContaining({ lang: "es-CL" }));
   });
 
+  it("retries fetching supported locales after a failure", async () => {
+    const locales = vi
+      .fn<SpeechRecognizer["getSupportedLocales"]>()
+      .mockRejectedValueOnce(new Error("Unavailable"))
+      .mockResolvedValueOnce({ locales: ["es-ES", "es-MX"] });
+    fake.recognizer.getSupportedLocales = locales;
+    await listen({ lang: "es-AR", onFinal: vi.fn() });
+    expect(fake.start).toHaveBeenLastCalledWith(expect.objectContaining({ lang: "es-AR" }));
+    await listen({ lang: "es-AR", onFinal: vi.fn() });
+    expect(locales).toHaveBeenCalledTimes(2);
+    expect(fake.start).toHaveBeenLastCalledWith(expect.objectContaining({ lang: "es-MX" }));
+  });
+
   it("closes a mic that hears nothing within its own endpoint", async () => {
     const onGiveUp = vi.fn();
     await listen({ onFinal: vi.fn(), onGiveUp, endpointMs: 30_000 });
     vi.advanceTimersByTime(29_999);
     expect(onGiveUp).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
+    expect(onGiveUp).toHaveBeenCalledWith("idle");
+  });
+
+  it("withdraws a discarded interim phrase without extending the composer's pause", async () => {
+    const onInterim = vi.fn();
+    const onGiveUp = vi.fn();
+    await listen({ onFinal: vi.fn(), onInterim, onGiveUp, endpointMs: 30_000 });
+    fake.hear("provisional");
+    vi.advanceTimersByTime(1_000);
+    fake.hear("", true);
+    expect(onInterim).toHaveBeenLastCalledWith("");
+    vi.advanceTimersByTime(29_000);
     expect(onGiveUp).toHaveBeenCalledWith("idle");
   });
 

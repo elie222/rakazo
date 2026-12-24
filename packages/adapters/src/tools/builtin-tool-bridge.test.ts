@@ -1,17 +1,15 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
+import { buildApprovalContinuation } from "../runs/lifecycle/run-effects.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
   selectBuiltinToolsForRun,
 } from "../runs/tools/run-tool-selection.js";
-import { describeToolActivity } from "../runtime/pi/tools/pi-runtime-tools.js";
-import { FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
-import {
-  CORE_BUILTIN_TOOL_NAMES,
-  findTools,
-  isDeferredTool,
-  partitionTools,
-} from "./builtin-tool-bridge.js";
+import { toAgentTools } from "../runtime/pi/tools/pi-runtime-tools.js";
+import { describeToolActivity } from "../runtime/pi/tools/tool-activity.js";
+import { hostFor } from "../runtime/pi/tools/tool-host.fixture.js";
+import { agentConnectionTools, FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
+import { CORE_BUILTIN_TOOL_NAMES, findTools, partitionTools } from "./builtin-tool-bridge.js";
 
 const find = async (
   deferred: ConnectorTool[],
@@ -30,22 +28,33 @@ const ownerChat = selectBuiltinToolsForRun({
   followUpFromUser: true,
 });
 
-const definitionBytes = (tools: typeof ownerChat) =>
-  Buffer.byteLength(
-    JSON.stringify(
-      tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
-    ),
-  );
-
 describe("built-in tool bridge", () => {
+  it("resumes a remote server approval through the visible connection tool without exposing credentials", () => {
+    const request = {
+      endpoint: "https://mcp.example.test/events",
+      name: "Notes",
+      transport: "sse",
+      headers: { Authorization: "private-header" },
+      secret: "private-token",
+    };
+    const continuation = buildApprovalContinuation(
+      [{ kind: "add_mcp_server", request }],
+      JSON.stringify,
+      { exposedTools: partitionTools(ownerChat).listed },
+    );
+    expect(continuation?.split("\n").at(-1)).toBe(
+      'connect_app: {"app":"https://mcp.example.test/events","name":"Notes","transport":"sse"}',
+    );
+  });
+
   it("lists a pinned tool set within a byte budget on an owner chat run", () => {
     const { listed, deferred } = partitionTools(ownerChat);
+    expect(deferred.some((tool) => tool.name === "add_mcp_server")).toBe(false);
     expect(listed.map((tool) => tool.name).sort()).toEqual([
       "ask_user",
       "attach_file",
       "connect_app",
       "find_tool",
-      "handoff_to_bot",
       "list_files",
       "message_bot",
       "message_user",
@@ -55,51 +64,81 @@ describe("built-in tool bridge", () => {
       "request_secret",
       "request_takeover",
       "run_subagent",
-      "schedule_create",
       "schedule_list",
       "search_history",
       "shell",
       "skill_read",
-      "update_bot",
-      "update_preferences",
+      "task_catalog",
       "use_tool",
       "web_fetch",
       "web_search",
       "write_file",
     ]);
-    // request_secret carries the card and contact kinds; update_bot carries instructions paging;
-    // the history tools point at files from earlier messages; a watch says it takes no other timing;
-    // read_file takes a line range; ask_user carries the content being decided about, and says
-    // the person can still type their own answer;
-    // search_history lists earlier tool work by kind without a keyword; message_bot is the
-    // most used deferred tool, and a lookup before each message cost a step; schedule_create says
-    // whether a routine runs in its chat, and takes the events (webhook, Git, chat, email) a
-    // routine can start on, saying a Git event needs no connected app, and the words that limit
-    // those events; schedule_list reaches a
-    // managed bot's routines; update_bot carries the settings its owner can change and says
-    // another bot's are read with list_fleet;
-    // update_preferences includes the chat model picker and reply streaming; remember takes a
-    // list of operations so one call can make room and add, each with the fields its action needs
-    // and an optional end, and edits
-    // the Space's shared memory too, and says what stays out of memory and how to make room
-    // without abbreviating; shell says to open the bot's screen when a graphical program
-    // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
-    // stretch is one routine; find_tool also finds apps, paid services and approval rule
-    // suggestions; attach_file says to read a file the bot did not make before sending it; with
-    // create_child_routine offered, schedule_create says a job in a teammate's area goes on that
-    // teammate; find_tool's name index lists show_products; a watch can wait for a product page's
-    // restock; handoff_to_bot is listed for a bot that can work in a group, where it is the only
-    // way to start a teammate's turn.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_544);
+    // Measure what Pi sends for the listed tools on an owner chat run.
+    const definitions = toAgentTools(
+      ownerChat,
+      hostFor(async () => ({ ok: true })),
+    ).map(({ name, description, parameters }) => ({ name, description, parameters }));
+    expect(Buffer.byteLength(JSON.stringify(definitions))).toBeLessThanOrEqual(20_000);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
+        "diagnose",
         "render_plot",
         "show_products",
         "create_space",
         "generate_secret",
         "scratchpad_add",
+        "schedule_create",
+        "update_bot",
+        "update_preferences",
+        "stop_subagent",
+        "message_group",
       ]),
     );
+  });
+
+  it("defers cross-owner agent connection tools and pins update_bot only on creation intros", () => {
+    const withAgentConnections = partitionTools([...ownerChat, ...agentConnectionTools]);
+    for (const name of ["connect_agent", "respond_agent_connection", "message_agent"]) {
+      expect(withAgentConnections.listed.some((tool) => tool.name === name)).toBe(false);
+      expect(withAgentConnections.deferred.some((tool) => tool.name === name)).toBe(true);
+    }
+    const created = partitionTools(
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "created",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+      }),
+    );
+    expect(created.listed.map((tool) => tool.name).sort()).toEqual(["ask_user", "update_bot"]);
+    expect(created.deferred).toEqual([]);
+  });
+
+  it("keeps messaging discoverable when the only teammate gets the answer automatically", async () => {
+    const tools = (onlyRequester: boolean, peerIntent: "request" | "status") =>
+      partitionTools(
+        selectBuiltinToolsForRun({
+          graphicalToolsAllowed: false,
+          groupId: null,
+          trigger: "bot_message",
+          semanticMemoryEnabled: false,
+          messagingChannelRun: false,
+          onlyRequester,
+          peerIntent,
+        }),
+      );
+    const { listed, deferred } = tools(true, "request");
+    expect(listed.some((tool) => tool.name === "message_bot")).toBe(false);
+    expect(
+      (await find(deferred, { names: ["message_bot"] })).tools.map((tool) => tool.name),
+    ).toEqual(["message_bot"]);
+    expect(listed.some((tool) => tool.name === "message_user")).toBe(true);
+    for (const other of [tools(false, "request"), tools(true, "status")]) {
+      expect(other.listed.some((tool) => tool.name === "message_bot")).toBe(true);
+      expect(other.listed.some((tool) => tool.name === "message_user")).toBe(true);
+    }
   });
 
   it("lists the handoff in a group, where it is the only way to start a teammate's turn", () => {
@@ -112,7 +151,7 @@ describe("built-in tool bridge", () => {
         messagingChannelRun: false,
       }),
     );
-    expect(listed.map((tool) => tool.name)).toContain("handoff_to_bot");
+    expect(listed.map((tool) => tool.name)).toContain("message_group");
   });
 
   it("names only real built-ins as core", () => {
@@ -252,7 +291,7 @@ describe("bridge tool definitions", () => {
       },
       {
         name: "use_tool",
-        description: "Run a tool returned by find_tool this turn.",
+        description: "Run a tool loaded by find_tool. Reload it each turn, even if used before.",
         inputSchema: {
           type: "object",
           properties: {
@@ -264,4 +303,40 @@ describe("bridge tool definitions", () => {
       },
     ]);
   });
+});
+
+it("keeps Mac tools out of other chats and defers their schemas on Mac", () => {
+  const options = {
+    trigger: "user",
+    groupId: null,
+    graphicalToolsAllowed: false,
+    semanticMemoryEnabled: false,
+    messagingChannelRun: false,
+  };
+  const eligible = partitionTools(selectBuiltinToolsForRun({ ...options, macApps: true }));
+  for (const followUpFromUser of [true, false]) {
+    const queued = selectBuiltinToolsForRun({
+      ...options,
+      trigger: "follow_up",
+      followUpFromUser,
+      macApps: true,
+    });
+    expect(queued.some((tool) => tool.name === "search_notes")).toBe(followUpFromUser);
+  }
+  const names = eligible.deferred
+    .filter((t) => !ownerChat.some((other) => other.name === t.name))
+    .map((t) => t.name);
+  expect(names).toEqual(
+    expect.arrayContaining([
+      "search_notes",
+      "read_mac_messages",
+      "search_contacts",
+      "draft_mac_mail",
+      "get_current_location",
+    ]),
+  );
+  for (const groupId of [null, "group"]) {
+    const tools = selectBuiltinToolsForRun({ ...options, groupId, macApps: Boolean(groupId) });
+    expect(tools.some((t) => names.includes(t.name))).toBe(false);
+  }
 });

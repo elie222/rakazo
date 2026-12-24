@@ -41,7 +41,7 @@ describe("the first load of a group link", () => {
     const first = { me: {}, groupSpaceId: "space-b" } as Awaited<ReturnType<typeof rpc.bootstrap>>;
     vi.mocked(rpc.bootstrap).mockReset().mockResolvedValue(first);
     const { takeInitialBootstrap } = await import("./bootstrap");
-    expect(rpc.bootstrap).toHaveBeenCalledWith({ groupId: "group-1" });
+    expect(rpc.bootstrap).toHaveBeenCalledWith({ inbox: true, groupId: "group-1" });
     await expect(takeInitialBootstrap(undefined, "group-1")).resolves.toEqual(first);
     expect(rpc.bootstrap).toHaveBeenCalledTimes(1);
   });
@@ -53,7 +53,7 @@ describe("the first load of a group link", () => {
       .mockResolvedValue({ me: {} } as Awaited<ReturnType<typeof rpc.bootstrap>>);
     const { takeInitialBootstrap } = await import("./bootstrap");
     await takeInitialBootstrap(undefined, "group-2");
-    expect(rpc.bootstrap).toHaveBeenLastCalledWith({ groupId: "group-2" });
+    expect(rpc.bootstrap).toHaveBeenLastCalledWith({ inbox: true, groupId: "group-2" });
     expect(rpc.bootstrap).toHaveBeenCalledTimes(2);
   });
 });
@@ -67,7 +67,7 @@ describe("switching spaces in place", () => {
     await primeSpaceBootstrap("space-b", "bot-b");
     vi.mocked(selectedSpaceId).mockReturnValue("space-b");
     expect(rpc.bootstrap).toHaveBeenCalledWith(
-      { botId: "bot-b" },
+      { inbox: true, botId: "bot-b" },
       { context: { spaceId: "space-b" } },
     );
     await expect(takeInitialBootstrap("bot-b")).resolves.toBe(other);
@@ -85,7 +85,7 @@ describe("switching spaces in place", () => {
     const primed = primeSpaceBootstrap("space-b", "bot-b");
     discardPrimedBootstrap(primed);
     await takeInitialBootstrap("bot-b");
-    expect(rpc.bootstrap).toHaveBeenLastCalledWith({ botId: "bot-b" });
+    expect(rpc.bootstrap).toHaveBeenLastCalledWith({ inbox: true, botId: "bot-b" });
     expect(rpc.bootstrap).toHaveBeenCalledTimes(2);
   });
 });
@@ -108,10 +108,28 @@ describe("revisiting a space", () => {
     expect(getMaxUploadSizeBytes()).toBe(4321);
     await expect(taken).resolves.toBe(fresh);
     expect(rpc.bootstrap).toHaveBeenCalledWith(
-      { botId: "bot-b" },
+      { inbox: true, botId: "bot-b" },
       { context: { spaceId: "space-b" } },
     );
     expect(peekBootstrapSeed("bot-b")).toBeUndefined();
+  });
+
+  it("tells a seed that has just loaded from one an earlier visit left", async () => {
+    vi.stubGlobal("window", { location: { pathname: "/sign-in" } });
+    const loaded = { me: {} } as Awaited<ReturnType<typeof rpc.bootstrap>>;
+    vi.mocked(rpc.bootstrap).mockReset().mockResolvedValue(loaded);
+    vi.mocked(selectedSpaceId).mockReturnValue("space-b");
+    const { peekBootstrapSeed, peekLoadedBootstrap, primeSpaceBootstrap, seedPrimedBootstrap } =
+      await import("./bootstrap");
+    void primeSpaceBootstrap("space-b", "bot-b", loaded);
+    expect(peekBootstrapSeed("bot-b")).toBe(loaded);
+    expect(peekLoadedBootstrap("bot-b")).toBeUndefined();
+    const superseded = primeSpaceBootstrap("space-b", "bot-b");
+    const primed = primeSpaceBootstrap("space-b", "bot-b");
+    seedPrimedBootstrap(superseded, loaded);
+    expect(peekLoadedBootstrap("bot-b")).toBeUndefined();
+    seedPrimedBootstrap(primed, loaded);
+    expect(peekLoadedBootstrap("bot-b")).toBe(loaded);
   });
 
   it("opens a visited space through any of its chats, not only the one it was left on", async () => {
@@ -217,7 +235,7 @@ describe("primed space isolation", () => {
     const { primeSpaceBootstrap, takeInitialBootstrap, getLabs } = await import("./bootstrap");
     await primeSpaceBootstrap("space-b");
     await expect(takeInitialBootstrap()).resolves.toBe(current);
-    expect(rpc.bootstrap).toHaveBeenLastCalledWith({});
+    expect(rpc.bootstrap).toHaveBeenLastCalledWith({ inbox: true });
     expect(rpc.bootstrap).toHaveBeenCalledTimes(2);
     expect(getLabs()).toEqual([]);
   });

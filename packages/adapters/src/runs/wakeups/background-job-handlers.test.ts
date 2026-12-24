@@ -22,6 +22,7 @@ import {
 } from "../../memory/conversation-memory.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
 import type { EncryptedSecretStore } from "../../secrets/secrets.js";
+import { workspaceSaveTarget } from "../assembly/run-computer.js";
 import { createRunExecutor } from "../executor/executor.js";
 import { createBackgroundJobHandlers } from "./background-job-handlers.js";
 
@@ -297,9 +298,7 @@ describe("createBackgroundJobHandlers", () => {
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
 
     const held = expect.objectContaining({ name: "RetryJobLaterError", held: true });
-    await expect(
-      handlers["routine.wakeup"]({ routineId: "routine-1", scheduledFor: "2026-12-02T09:00Z" }),
-    ).rejects.toEqual(held);
+    await handlers["routine.wakeup"]({ routineId: "routine-1", scheduledFor: "2026-12-02T09:00Z" });
     await expect(handlers["messaging.send"]({ outboundId: "outbound-1" })).rejects.toEqual(held);
     expect(wakeRoutine).not.toHaveBeenCalled();
     expect(sendJob).not.toHaveBeenCalled();
@@ -310,6 +309,48 @@ describe("createBackgroundJobHandlers", () => {
 
     // Idle sleep still runs for a paused Space so its VM does not stay billed indefinitely.
     await expect(handlers["computer.sleep"]({ computerId: "computer-1" })).resolves.toBeUndefined();
+  });
+
+  it("only claims the original running guest for a reply backup retry", async () => {
+    const row = {
+      ...owner,
+      id: "computer-1",
+      homeKey: "home",
+      scope: "dedicated",
+      kind: "e2b",
+      state: "running",
+      providerRef: "replacement",
+    };
+    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const handlers = createBackgroundJobHandlers({
+      home: {},
+      prisma: { computer: { findUnique: async () => row, updateMany } },
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+    const payload = {
+      computerId: row.id,
+      target: workspaceSaveTarget(row.id, {
+        id: "original",
+        botId: row.homeKey,
+        kind: row.kind,
+        providerRef: "original",
+      }),
+    };
+    await handlers["computer.checkpoint"](payload);
+    row.providerRef = "original";
+    row.state = "stopped";
+    await handlers["computer.checkpoint"](payload);
+    expect(updateMany).not.toHaveBeenCalled();
+    row.state = "running";
+    await handlers["computer.checkpoint"](payload);
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          providerRef: "original",
+          state: "running",
+          executionLeases: expect.anything(),
+        }),
+      }),
+    );
   });
 
   it("tries a control release again later when the computer provider is unreachable", async () => {

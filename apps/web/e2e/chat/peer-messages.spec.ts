@@ -230,6 +230,7 @@ async function openFoldedPeerReply(page: Page, name: string, testInfo: TestInfo)
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
+  const chiefPath = new URL(page.url()).pathname;
 
   const researcher = await rpc<{ id: string }>(page, "bots/create", {
     name: "Researcher",
@@ -267,14 +268,14 @@ async function openFoldedPeerReply(page: Page, name: string, testInfo: TestInfo)
   ).toBeVisible({ timeout: 60_000 });
   const reply = transcript.getByText(foldedReplyText);
   await expect(reply).toHaveCount(0);
-  return { researcher, chiefComposer, transcript, reply };
+  return { researcher, chiefPath, chiefComposer, transcript, reply };
 }
 
 test(
   "folds a peer run's reply under its marker and keeps its ask inline",
   { tag: "@nightly" },
   async ({ page }, testInfo) => {
-    const { researcher, chiefComposer, transcript, reply } = await openFoldedPeerReply(
+    const { researcher, chiefPath, chiefComposer, transcript, reply } = await openFoldedPeerReply(
       page,
       "peer-fold",
       testInfo,
@@ -310,7 +311,7 @@ test(
 
     // An ask from the woken run stays inline in the recipient's thread; its text folds.
     await expect(page.getByTestId("composer-bar")).toBeVisible({ timeout: 60_000 });
-    await page.goto("/app");
+    await page.goto(chiefPath);
     await chiefComposer.fill("message the bot named Researcher saying which city peer-fold-beta");
     await chiefComposer.press("Enter");
     await expect(page.getByTestId("composer-bar")).toBeVisible({ timeout: 60_000 });
@@ -323,7 +324,7 @@ test(
       researcherTranscript
         .getByTestId("peer-receipt-chip")
         .filter({ hasText: /Message from Chief|messages with Chief/ }),
-    ).toHaveCount(2);
+    ).toHaveCount(1);
     await expect(
       researcherTranscript.getByText("i need a decision before i continue."),
     ).toHaveCount(0);
@@ -346,6 +347,7 @@ test("answers a message sent while the bot works on another bot's request", asyn
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
+  const chiefPath = new URL(page.url()).pathname;
   const researcher = await rpc<{ id: string }>(page, "bots/create", {
     name: "Researcher",
     description: "",
@@ -409,8 +411,7 @@ test("answers a message sent while the bot works on another bot's request", asyn
   await captureScreenshot(page, testInfo, "peer-busy-answer-inline");
 
   // Only Chief's request goes back to Chief, not the answer to the user.
-  await page.goto("/app");
-  await page.waitForURL(/\/app\/[^/]+$/);
+  await page.goto(chiefPath);
   // Chief relays Researcher's result as its own reply; the result's marker merges into the
   // "Messaged Researcher" receipt.
   const chiefTranscript = page.getByTestId("transcript");

@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../billing/store-billing", () => ({ useWebCheckout: () => true }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({ destructive: "#f00" }) }));
 vi.mock("../native/native", () => ({
   native: { groupedPage: "#fff", secondaryLabel: "#888" },

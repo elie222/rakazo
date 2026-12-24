@@ -1,6 +1,9 @@
 import type { ModelSettings } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { expect, it } from "vitest";
 import { serializeModelSecret } from "../../models/model-secret.js";
+import { CodexCatalogCache } from "../../runtime/pi/models/pi-codex-catalog.js";
+import { resolveRuntimeModel, thinkingLevelFor } from "../../runtime/pi/pi-runtime-models.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { resolvedModelRunFields, resolveModelKey } from "./run-model.js";
 
@@ -23,12 +26,13 @@ it("runs a model at its own level, else at the one its connection keeps for that
     defaultModel: "served",
     thinkingLevel: "high",
   };
-  const level = async (modelId: string, models?: Record<string, ModelSettings>) => {
+  const fields = async (modelId: string, models?: Record<string, ModelSettings>) => {
     const secret = serializeModelSecret({
       kind: "openai_compatible",
       apiKey: "fixture-key",
       baseUrl: "https://models.example.com/v1",
       enabledModelIds: ["served", "other"],
+      listedModels: { other: { reasoning: true, thinkingLevels: ["low", "high"] } },
       models,
     });
     const deps = {
@@ -46,9 +50,58 @@ it("runs a model at its own level, else at the one its connection keeps for that
       credential.provider,
       modelId,
     );
-    return resolvedModelRunFields(key).thinkingLevel;
+    return resolvedModelRunFields(key);
   };
-  expect(await level("served")).toBe("high");
-  expect(await level("other")).toBeNull();
-  expect(await level("served", { served: { reasoning: true, thinkingLevel: "max" } })).toBe("max");
+  expect((await fields("served")).thinkingLevel).toBe("high");
+  const own = await fields("served", { served: { reasoning: true, thinkingLevel: "max" } });
+  expect(own.thinkingLevel).toBe("max");
+  const other = await fields("other");
+  expect(other.thinkingLevel).toBeNull();
+  const { model } = resolveRuntimeModel({ provider: credential.provider, id: "other", ...other });
+  expect(thinkingLevelFor(model!)).toBe("high");
+  expect(thinkingLevelFor(model!, "xhigh")).toBe("high");
 });
+
+it("starts a statically allowed model while its cold account catalog is still loading", async () => {
+  const credential = { id: "connection", secretId: "secret", provider: "openai-codex" };
+  const secret = serializeModelSecret({
+    kind: "oauth",
+    credential: {
+      type: "oauth",
+      access: "fixture",
+      refresh: "fixture",
+      expires: Date.now() + 3600000,
+      accountId: "acct",
+    },
+  });
+  const pending = deferred<Response>();
+  let started = false;
+  const deps = {
+    billingEnabled: false,
+    prisma: {
+      secret: { findFirst: async () => ({ id: credential.secretId, ciphertext: "sealed" }) },
+    },
+    secretStore: { load: async () => secret },
+    codexCatalog: new CodexCatalogCache({
+      enabled: true,
+      fetch: async () => {
+        started = true;
+        return pending.promise;
+      },
+    }),
+  } as unknown as ExecutorDeps;
+  try {
+    const result = await resolveModelKey(
+      deps,
+      "user",
+      "space",
+      credential,
+      credential.provider,
+      "gpt-5.4",
+    );
+    expect(started).toBe(true);
+    expect(result.apiKey).toBe("fixture");
+  } finally {
+    pending.resolve(new Response('{"models":[]}'));
+  }
+}, 2000);

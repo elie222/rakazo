@@ -1,4 +1,3 @@
-import { execSync } from "node:child_process";
 import { globSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -19,12 +18,14 @@ if (!process.env.VERIFY_PROVIDERS) pinLocalSecretStore();
 const integration = process.argv.includes("--integration");
 const e2e = process.argv.includes("--e2e");
 const sandboxArg = process.argv.find((arg) => arg.startsWith("--sandbox="));
-const specArg = process.argv.find((arg) => arg.startsWith("--spec="));
+const specs = process.argv
+  .filter((arg) => arg.startsWith("--spec="))
+  .map((arg) => arg.slice("--spec=".length));
 const grepArg = process.argv.find((arg) => arg.startsWith("--grep="));
 const shardArg = process.argv.find((arg) => arg.startsWith("--shard="));
 const runtimeArg = process.argv.find((arg) => arg.startsWith("--runtime="));
 const sandboxProvider = sandboxArg?.slice("--sandbox=".length) ?? "fake";
-const e2eSpec = specArg?.slice("--spec=".length);
+const [e2eSpec] = specs;
 const e2eGrep = grepArg?.slice("--grep=".length);
 const shard = shardArg?.slice("--shard=".length);
 const agentRuntime = runtimeArg?.slice("--runtime=".length) ?? "scripted";
@@ -129,8 +130,33 @@ async function main() {
     }
     process.env.CI = "1";
 
-    execSync("pnpm --filter @rakazo/db generate", { stdio: "inherit", env: process.env });
-    execSync("pnpm db:migrate", { stdio: "inherit", env: process.env });
+    await runProcess("pnpm", ["--filter", "@rakazo/db", "generate"], process.env);
+
+    const playwrightEnv = !integration
+      ? {
+          ...process.env,
+          CI: "1",
+          DATABASE_URL: migrationUrl,
+          // Pin English so e2e selectors match source messages regardless of runner locale.
+          VITE_DEFAULT_UI_LOCALE: "en",
+        }
+      : undefined;
+    // Start shard discovery after Prisma generate (some nightly specs import @rakazo/db) so it
+    // overlaps migrations and API boot without racing on the generated client.
+    const balancedSpecsPromise =
+      playwrightEnv && shard && !e2eSpec && !e2eGrep
+        ? selectBalancedE2eShard(shard, playwrightEnv)
+        : Promise.resolve(null);
+    // Avoid unhandled rejection if migrations or API boot fail before we await shard discovery.
+    balancedSpecsPromise.catch(() => undefined);
+
+    const [adapters, db] = await Promise.all([import("@rakazo/adapters"), import("@rakazo/db")]);
+    await db.deployMigrations({
+      migrationUrl,
+      dbPackageDir: path.resolve("packages/db"),
+    });
+    await adapters.migrateJobQueue(migrationUrl);
+    await db.provisionRuntimeRole(migrationUrl, databaseUrl);
 
     if (integration) {
       // Every *.postgres.test.ts file runs here, so a new one cannot be left out;
@@ -146,9 +172,13 @@ async function main() {
         "packages/testkit/src/product/connections.test.ts",
         "packages/testkit/src/product/bot-secrets.test.ts",
       ];
-      // --spec=<part of a path> runs only the matching suites.
-      const selected = e2eSpec ? suites.filter((suite) => suite.includes(e2eSpec)) : suites;
-      if (!selected.length) throw new Error(`No integration suite matches ${e2eSpec}`);
+      // Share one database migration across filters, but never silently skip a missing suite.
+      const selected = new Set(specs.length ? [] : suites);
+      for (const spec of specs) {
+        const matches = suites.filter((suite) => suite.includes(spec));
+        if (!matches.length) throw new Error(`No integration suite matches ${spec}`);
+        for (const suite of matches) selected.add(suite);
+      }
       // Files run in parallel, each on its own copy of the migrated database (pin-test-env.ts).
       await runProcess(
         "pnpm",
@@ -171,25 +201,21 @@ async function main() {
       return;
     }
 
-    const [
-      {
-        ComposioConnector,
-        FakeComposioClient,
-        listPiCatalog,
-        DestinationEmulator,
-        EmailEmulator,
-        PipedreamConnector,
-        ThirdPartyConnectorEmulator,
-        UserDeviceEmulator,
-      },
-      { createApp },
-      { drainUnscopedDatabaseAccess, runAsSystem },
-    ] = await Promise.all([
-      import("@rakazo/adapters"),
+    const {
+      ComposioConnector,
+      FakeComposioClient,
+      listPiCatalog,
+      DestinationEmulator,
+      EmailEmulator,
+      PipedreamConnector,
+      ThirdPartyConnectorEmulator,
+      UserDeviceEmulator,
+    } = adapters;
+    const { drainUnscopedDatabaseAccess, runAsSystem } = db;
+    const [{ createApp }, { serve }] = await Promise.all([
       import("@rakazo/api/app"),
-      import("@rakazo/db"),
+      import("@hono/node-server"),
     ]);
-    const { serve } = await import("@hono/node-server");
     const thirdParties = new ThirdPartyConnectorEmulator();
     const marketplace = new PluginMarketplaceFixture(thirdParties.fetch);
     const pipedream = new PipedreamConnector(
@@ -252,15 +278,7 @@ async function main() {
 
     try {
       try {
-        const playwrightEnv = {
-          ...process.env,
-          CI: "1",
-          DATABASE_URL: migrationUrl,
-          // Pin English so e2e selectors match source messages regardless of runner locale.
-          VITE_DEFAULT_UI_LOCALE: "en",
-        };
-        const balancedSpecs =
-          shard && !e2eSpec && !e2eGrep ? await selectBalancedE2eShard(shard, playwrightEnv) : null;
+        const balancedSpecs = await balancedSpecsPromise;
         await runProcess(
           "pnpm",
           [
@@ -274,7 +292,7 @@ async function main() {
             ...(balancedSpecs ? balancedSpecs : shard ? ["--shard", shard] : []),
           ],
           {
-            ...playwrightEnv,
+            ...playwrightEnv!,
             ...(balancedSpecs && shard ? { E2E_SHARD_NAME: shard.replace("/", "-of-") } : {}),
           },
         );

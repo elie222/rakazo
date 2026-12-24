@@ -2,9 +2,10 @@ import type { MediaGenerationProvider, SecretStore } from "@rakazo/adapter-kit";
 import type { MediaModelRole, ModelRoleSettings } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
-  appliedModelRole,
   JsonColumnMismatchError,
+  mediaModelPrimaries,
   newestModelCredentialOrder,
+  personalModelIn,
   readJsonColumn,
   reportJsonColumnOnce,
 } from "@rakazo/db";
@@ -94,6 +95,8 @@ export interface MediaSourceDeps {
   mediaGeneration?: MediaGenerationProvider;
 }
 
+type MediaScope = { userId: string; spaceId: string };
+
 /** Whether the member's Space is using an organization model instead of their personal main model. */
 export async function hasOrganizationMainModel(
   prisma: Partial<Pick<PrismaClient, "spaceMember">>,
@@ -154,10 +157,13 @@ export const ROLE_KIND = { image: "images", video: "video" } as const satisfies 
 /** The owner's connections whose provider makes some media, newest first. */
 export async function mediaConnections(
   prisma: Pick<PrismaClient, "userModelCredential">,
-  userId: string,
+  scope: MediaScope,
 ) {
   const connections = await prisma.userModelCredential.findMany({
-    where: { userId, provider: { in: Object.keys(modelProviders).filter(connectionMedia) } },
+    where: {
+      ...personalModelIn(scope),
+      provider: { in: Object.keys(modelProviders).filter(connectionMedia) },
+    },
     orderBy: newestModelCredentialOrder,
     select: { id: true, provider: true, label: true },
   });
@@ -192,13 +198,13 @@ export function mediaChoice(
 /** Builds the connection's media provider from its stored key or OAuth token; undefined once it is gone. */
 async function connectionProvider(
   deps: MediaSourceDeps,
-  scope: { userId: string; spaceId?: string },
+  scope: MediaScope,
   connectionId: string,
   models: { imageModel?: string; videoModel?: string },
   signal?: AbortSignal,
 ): Promise<MediaGenerationProvider | undefined> {
   const connection = await deps.prisma.userModelCredential.findFirst({
-    where: { id: connectionId, userId: scope.userId },
+    where: { id: connectionId, ...personalModelIn(scope) },
     select: { provider: true, secretId: true },
   });
   const media = connection && connectionMedia(connection.provider);
@@ -270,14 +276,12 @@ async function connectionProvider(
 /** The provider that made, or will keep checking, a video job saved with this source. */
 export function mediaVideoProviderForSource(
   deps: MediaSourceDeps,
-  userId: string,
+  scope: MediaScope,
   source: MediaSourceRecord,
 ): Promise<MediaGenerationProvider | undefined> {
   return source.kind === "hosted"
     ? Promise.resolve(deps.mediaGeneration)
-    : connectionProvider(deps, { userId }, source.connectionId, {
-        videoModel: source.model,
-      });
+    : connectionProvider(deps, scope, source.connectionId, { videoModel: source.model });
 }
 
 /**
@@ -289,30 +293,26 @@ export async function resolveRunMediaSources(
   deps: MediaSourceDeps,
   scope: { userId: string; spaceId: string },
 ): Promise<RunMediaSources> {
-  const connections = await mediaConnections(deps.prisma, scope.userId);
+  const connections = await mediaConnections(deps.prisma, scope);
   const hosted = deps.mediaGeneration;
   if (!connections.length && !hosted) return { image: undefined, video: undefined };
   const canReadRoles = Boolean(deps.prisma.spaceSettingOverride && deps.prisma.userModelRoleChoice);
-  const [image, video, orgMain] = await Promise.all([
-    canReadRoles ? appliedModelRole(deps.prisma, scope, "image") : Promise.resolve(null),
-    canReadRoles ? appliedModelRole(deps.prisma, scope, "video") : Promise.resolve(null),
+  const [roles, orgMain] = await Promise.all([
+    canReadRoles ? mediaModelPrimaries(deps.prisma, scope) : null,
     connections.length ? hasOrganizationMainModel(deps.prisma, scope) : Promise.resolve(false),
   ]);
-  const main =
-    connections.length && !orgMain && canReadRoles
-      ? await appliedModelRole(deps.prisma, scope, "main")
-      : null;
+  const main = connections.length && !orgMain ? (roles?.main ?? null) : null;
   const source = (
     role: MediaModelRole,
-    chosen: ModelRoleSettings | null,
+    chosen: ModelRoleSettings["primary"],
   ): MediaSource | undefined => {
     const kind = ROLE_KIND[role];
-    const explicitlyRemoved = isDisabledMediaChoice(chosen?.primary);
+    const explicitlyRemoved = isDisabledMediaChoice(chosen);
     const fallback =
       !explicitlyRemoved && hosted?.capabilities[kind]
         ? { record: HOSTED, provider: hosted }
         : undefined;
-    const choice = mediaChoice(role, connections, chosen?.primary ?? null, main?.primary ?? null);
+    const choice = mediaChoice(role, connections, chosen, main);
     if (!choice) return fallback && (() => Promise.resolve(fallback));
     const { connection, model } = choice;
     let own: Promise<MediaGenerationProvider | undefined> | undefined;
@@ -337,7 +337,10 @@ export async function resolveRunMediaSources(
         : fallback;
     };
   };
-  return { image: source("image", image), video: source("video", video) };
+  return {
+    image: source("image", roles?.image ?? null),
+    video: source("video", roles?.video ?? null),
+  };
 }
 
 /** The provider a member's pictures go to when their bots edit one, where it is their own connection. */
@@ -345,35 +348,27 @@ export async function imageConnectionProvider(
   prisma: MediaSourceDeps["prisma"],
   scope: { userId: string; spaceId: string },
 ): Promise<string | undefined> {
-  const connections = await mediaConnections(prisma, scope.userId);
+  const connections = await mediaConnections(prisma, scope);
   if (!connections.length) return undefined;
-  const [orgMain, main, chosen] = await Promise.all([
+  const [orgMain, roles] = await Promise.all([
     hasOrganizationMainModel(prisma, scope),
-    appliedModelRole(prisma, scope, "main"),
-    appliedModelRole(prisma, scope, "image"),
+    mediaModelPrimaries(prisma, scope),
   ]);
-  return mediaChoice(
-    "image",
-    connections,
-    chosen?.primary ?? null,
-    orgMain ? null : (main?.primary ?? null),
-  )?.connection.provider;
+  return mediaChoice("image", connections, roles.image, orgMain ? null : roles.main)?.connection
+    .provider;
 }
 
-/** Whether this member declined the service a saved media source sends their pictures to. */
+/**
+ * Whether this member declined the hosted service a media source sends their pictures to. Their
+ * own connection is never declined: connecting it was their consent.
+ */
 export async function mediaRecipientDeclined(
   prisma: PrismaClient,
   scope: { userId: string; spaceId: string },
   source: MediaSourceRecord,
   hostedProvider: string,
 ): Promise<boolean> {
-  const connection =
-    source.kind === "connection"
-      ? await prisma.userModelCredential.findFirst({
-          where: { id: source.connectionId, userId: scope.userId },
-          select: { provider: true },
-        })
-      : { provider: hostedProvider };
-  const recipient = connection && aiRecipient({ provider: connection.provider, use: "model" });
+  if (source.kind === "connection") return false;
+  const recipient = aiRecipient({ provider: hostedProvider, use: "model" });
   return recipient ? (await declinedAiRecipientKeys(prisma, scope)).has(recipient.key) : false;
 }

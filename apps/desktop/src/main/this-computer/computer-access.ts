@@ -53,7 +53,7 @@ export function isManagedComputerRequest(event: IpcCaller): boolean {
 export function createComputerAccessHandler(deps: {
   isSwitching: () => boolean;
   persistHostChoice: () => Promise<void>;
-  installApplicationMenu: () => void;
+  syncHostComputerAccess: () => void;
   prepareAccess: (valid: () => boolean) => Promise<void>;
 }): IpcHandler<"desktop.computer.requestAccess"> {
   let requesting = false;
@@ -89,6 +89,9 @@ export function createComputerAccessHandler(deps: {
         ),
       );
       if (!allowed || !canGrant(event)) return false;
+      // Clear even a grant still loading from disk so leaving direct mode cannot restore it.
+      await desktop.userDevices?.setAllowed(new URL(desktop.localStack.webUrl()).origin, false);
+      if (!canGrant(event)) return false;
       desktop.hostComputer.activate(true);
       await desktop.hostComputer.grant();
       try {
@@ -97,7 +100,7 @@ export function createComputerAccessHandler(deps: {
         await desktop.hostComputer.revoke();
         throw error;
       }
-      deps.installApplicationMenu();
+      deps.syncHostComputerAccess();
       return granted(event);
     } finally {
       requesting = false;

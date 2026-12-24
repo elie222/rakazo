@@ -103,15 +103,15 @@ export async function* parts(
  * they finish in. After a failure no further part starts, and the first failure is thrown only once
  * the parts already sending have settled, so the caller can abort with nothing still in flight.
  */
-export async function uploadParts<T>(
-  read: readonly Buffer[],
-  source: AsyncIterator<Buffer>,
-  upload: (bytes: Buffer, partNumber: number) => Promise<T>,
+export async function uploadParts<T, Input>(
+  read: readonly Input[],
+  source: AsyncIterator<Input>,
+  upload: (bytes: Input, partNumber: number) => Promise<T>,
 ): Promise<T[]> {
   const answers: T[] = [];
   const sending = new Set<Promise<void>>();
   let failure: { error: unknown } | undefined;
-  const start = (bytes: Buffer, partNumber: number) => {
+  const start = (bytes: Input, partNumber: number) => {
     const sent: Promise<void> = upload(bytes, partNumber)
       .then(
         (answer) => {

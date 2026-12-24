@@ -11,10 +11,13 @@ import {
   rememberTerminalRun,
   requestDeadline,
   retryDelayMs,
+  spaceAvailabilityGeneration,
+  waitForSpaceChange,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useEffect, useRef } from "react";
+import type { ApiRequestContext } from "../api/api";
 import { rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
 import type { MobileSnapshot } from "../api/mobile-types";
@@ -40,6 +43,7 @@ const FEEDBACK_HEAD_BUDGET_MS = 250;
  */
 export function useThreadLiveSubscription({
   botId,
+  sideThreadId,
   chatThreadId,
   groupId,
   foreground,
@@ -58,6 +62,7 @@ export function useThreadLiveSubscription({
   terminalRunIds,
   readVisibleTarget,
   showSavedThread,
+  threadContext,
   refresh,
   commitSnap,
   setError,
@@ -65,6 +70,7 @@ export function useThreadLiveSubscription({
   markReadIfVisible,
 }: {
   botId?: string;
+  sideThreadId?: string;
   /** The bot's chat for this person: a new one, after a switch to or from private chats, starts over. */
   chatThreadId?: string;
   groupId?: string;
@@ -86,6 +92,7 @@ export function useThreadLiveSubscription({
   terminalRunIds: RefObject<Set<string>>;
   readVisibleTarget: RefObject<string | null>;
   showSavedThread: (signal: AbortSignal) => void | Promise<void>;
+  threadContext?: () => Promise<ApiRequestContext>;
   refresh: () => Promise<MobileSnapshot | undefined>;
   commitSnap: (next: MobileSnapshot | null) => void;
   setError: (error: string | null) => void;
@@ -148,15 +155,21 @@ export function useThreadLiveSubscription({
       let backoff = 250;
       let firstAttempt = true;
       while (current() && getHapticsEnabled()) {
+        const seen = spaceAvailabilityGeneration();
         let failure: unknown;
         // The feedback budget is a local cancellation, independent of server reachability.
         const deadline = firstAttempt
           ? requestDeadline(FEEDBACK_HEAD_BUDGET_MS, "Feedback baseline timed out", abort.signal)
           : undefined;
         try {
-          const head = await rpc("threads/head", groupId ? { groupId } : { botId: botId! }, {
-            signal: deadline?.signal ?? abort.signal,
-          });
+          const head = await rpc(
+            "threads/head",
+            groupId ? { groupId } : { botId: botId!, sideThreadId },
+            {
+              signal: deadline?.signal ?? abort.signal,
+              requestContext: threadContext && (await threadContext()),
+            },
+          );
           if (!current()) return;
           boundary.cursor = head.cursor;
           for (const seq of boundary.pending.values()) {
@@ -172,7 +185,13 @@ export function useThreadLiveSubscription({
           if (firstAttempt) settleFirst(boundary.cursor);
           firstAttempt = false;
         }
-        if (!current() || !isRetryableError(failure)) break;
+        if (!current()) break;
+        const resume = waitForSpaceChange(failure, seen, abort.signal);
+        if (resume) {
+          await resume;
+          continue;
+        }
+        if (!isRetryableError(failure)) break;
         await abortableDelay(retryDelayMs(failure, backoff), abort.signal);
         backoff = Math.min(backoff * 2, 5_000);
       }
@@ -211,20 +230,34 @@ export function useThreadLiveSubscription({
     void (async () => {
       // Pending search jumps load the around-page separately; avoid replacing it with latest.
       const resuming = liveCursor.current !== null;
-      const next = resuming
-        ? null
-        : messageId
-          ? await rpc("threads/get", groupId ? { groupId } : { botId: botId! }).catch(
-              (err: unknown) => {
-                setError(errorText(err));
-                return null;
-              },
-            )
-          : await refresh().catch((err: unknown) => {
-              setError(errorText(err));
-              return null;
-            });
-      if (abort.signal.aborted || readOnly) return;
+      let next: { cursor?: number | null } | undefined;
+      // A resume can race the opening refusal. A healthy stream will never
+      // retry the missing snapshot, so wait here before subscribing.
+      while (
+        !resuming &&
+        !abort.signal.aborted &&
+        sessionGeneration === currentSessionGeneration()
+      ) {
+        const seen = spaceAvailabilityGeneration();
+        try {
+          next = messageId
+            ? await rpc("threads/get", groupId ? { groupId } : { botId: botId!, sideThreadId }, {
+                requestContext: threadContext && (await threadContext()),
+              })
+            : await refresh();
+          break;
+        } catch (error) {
+          if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
+          const resume = waitForSpaceChange(error, seen, abort.signal);
+          if (!resume) {
+            setError(errorText(error));
+            break;
+          }
+          await resume;
+        }
+      }
+      if (abort.signal.aborted || readOnly || sessionGeneration !== currentSessionGeneration())
+        return;
       // A failed/empty opening fetch leaves no head cursor. Wait for the saved copy to commit
       // (its scope read can lag the fast-failing fetch), then resume from its event cursor
       // instead of -1, which would replay the whole history (#8448).
@@ -232,7 +265,7 @@ export function useThreadLiveSubscription({
       if (abort.signal.aborted || readOnly) return;
       let cursor = liveCursor.current ?? next?.cursor ?? snapRef.current?.cursor ?? -1;
       if (!resuming) liveProjectionFloor.current = next?.cursor ?? -1;
-      const projectionFloor = liveProjectionFloor.current;
+      let projectionFloor = liveProjectionFloor.current;
       if (!resuming) {
         const boundary = feedbackBoundary.current;
         if (boundary) {
@@ -250,11 +283,14 @@ export function useThreadLiveSubscription({
       liveCursor.current = cursor;
       let retryMs = 250;
       while (!abort.signal.aborted && sessionGeneration === currentSessionGeneration()) {
+        const seen = spaceAvailabilityGeneration();
         let failure: unknown;
         try {
+          const context = threadContext && (await threadContext());
+          if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
           liveSubscribed.current = true;
           await subscribeThread(
-            groupId ? { groupId } : { botId: botId! },
+            groupId ? { groupId } : { botId: botId!, sideThreadId },
             cursor,
             (event) => {
               if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
@@ -334,6 +370,7 @@ export function useThreadLiveSubscription({
               }
             },
             abort.signal,
+            context,
           );
         } catch (error) {
           // A full refresh reconciles visible state; the event cursor still resumes without gaps.
@@ -344,21 +381,44 @@ export function useThreadLiveSubscription({
           }
         }
         // A 4xx other than 408/429 is the server's answer; reconnecting only polls it.
-        if (abort.signal.aborted || !isRetryableError(failure)) break;
-        // Ended without the server's answer: most likely closed under it, as a deploy closes
-        // every client's stream at once.
-        if (errorStatus(failure) === undefined) {
-          await abortableDelay(reconnectDelayMs(failure), abort.signal);
-          if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) break;
+        const paused = waitForSpaceChange(failure, seen, abort.signal);
+        if (paused) {
+          await paused;
+        } else {
+          if (abort.signal.aborted || !isRetryableError(failure)) break;
+          // A deploy can close every client's stream at once.
+          if (errorStatus(failure) === undefined) {
+            await abortableDelay(reconnectDelayMs(failure), abort.signal);
+          }
         }
+        if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) break;
         let refreshFailure: unknown;
-        if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
-          refreshFailure = await refresh().then(
-            () => undefined,
-            (error: unknown) => error,
-          );
-          if (!isRetryableError(refreshFailure)) break;
+        // The opening snapshot may also have been refused. A live stream alone
+        // cannot restore a missing transcript when no new events arrive.
+        while (!jumpScrollTarget.current && !expandedHistoryThread.current) {
+          const beforeRefresh = spaceAvailabilityGeneration();
+          try {
+            const snapshot = await refresh();
+            if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
+            if (cursor < 0 && snapshot?.cursor != null) {
+              cursor = snapshot.cursor;
+              liveCursor.current = cursor;
+              projectionFloor = cursor;
+              liveProjectionFloor.current = cursor;
+            }
+            break;
+          } catch (error) {
+            const resume = waitForSpaceChange(error, beforeRefresh, abort.signal);
+            if (!resume) {
+              refreshFailure = error;
+              break;
+            }
+            await resume;
+            if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
+          }
         }
+        if (!isRetryableError(refreshFailure)) break;
+        if (paused && !refreshFailure) continue;
         // Wait as long as either request was asked to (a 429's Retry-After).
         const delay = Math.max(
           retryDelayMs(failure, retryMs),
@@ -374,6 +434,7 @@ export function useThreadLiveSubscription({
         progressFrame = null;
         if (snapRef.current) commitSnap(snapRef.current);
       }
+      liveSubscribed.current = false;
       snapshotRefresh.dispose();
       abort.abort();
     };

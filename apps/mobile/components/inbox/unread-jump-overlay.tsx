@@ -215,15 +215,13 @@ export function useUnreadJumpPills<Item>({
   const jump = (direction: JumpDirection, pill: JumpPill) => {
     const key = keys[pill.index];
     if (key === undefined) return;
-    const layout = layouts.current.get(key);
-    if (layout) {
-      pendingJump.current = null;
-      scrollTo(direction, key, layout);
+    pendingJump.current = { key, direction };
+    if (layouts.current.has(key)) {
+      finishJump();
       return;
     }
     // Far rows aren't rendered yet: scroll to where the row should be so it renders, then
     // land on it exactly once it has laid out.
-    pendingJump.current = { key, direction };
     scrollTo(
       direction,
       key,

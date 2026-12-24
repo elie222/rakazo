@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { AI_PRIVACY_URL } from "@rakazo/contracts";
 import { pageRevisionDataDisclosure } from "@rakazo/i18n/page-review";
+import { liveBackupDisclosure } from "@rakazo/i18n/voice";
 import type { VoiceConsentRequest } from "../../lib/calls/voice-consent";
 import { ConfirmDialog } from "../ConfirmDialog";
 
@@ -27,6 +28,8 @@ export function AiDataConsentDialog({
           ) : null}
           {request.recipient.use === "model" ? (
             pageRevisionDataDisclosure()
+          ) : request.recipient.optional ? (
+            liveBackupDisclosure()
           ) : (
             <Trans>
               Your recordings are sent for transcription, and text you play is sent to generate

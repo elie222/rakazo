@@ -1,3 +1,4 @@
+import { containsMeetingTranscript } from "@rakazo/contracts";
 import {
   DEFAULT_APPROVAL,
   DEFAULT_FAILURE,
@@ -6,6 +7,7 @@ import {
   DEFAULT_WHEN_TO_USE,
   playbookHowToCheck,
 } from "./teach-playbook.prompt.js";
+import { isTypedCharacter } from "./teach-recording.js";
 
 export type TeachRecordingEvent = {
   at: string;
@@ -79,10 +81,6 @@ function redactSensitiveText(text: string): string {
   const trimmed = text.trim();
   if (/password|secret|token|api[_-]?key/i.test(trimmed)) return REDACTED_INPUT;
   return text;
-}
-
-function isTypedCharacter(key: string): boolean {
-  return key.length === 1;
 }
 
 export function buildPlaybookFromRecording(
@@ -219,6 +217,7 @@ function escapeRegExp(value: string): string {
  * mention a common word used as a skill name.
  */
 export function promptInvokesSkill(prompt: string, name: string): boolean {
+  if (containsMeetingTranscript(prompt)) return false;
   const skill = name.trim().toLowerCase();
   const text = prompt.toLowerCase();
   if (skill.length < 3) return false;

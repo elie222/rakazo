@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelSignInCancelReason, SettingsScope } from "@rakazo/contracts";
 import {
+  connectedModelLabel,
   modelConnectionNames,
   modelRoleChoiceKey,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -13,13 +14,14 @@ import {
   isFirstModelConnection,
   popularModelProvidersFirst,
 } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { Button, DropdownMenuItem, FormActions, SectionHeading, Spinner } from "@rakazo/ui-web";
+import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
+import { Button, Disclosure, FormActions, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Unplug, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { StarterCreditRecoveryButton } from "../../components/models/StarterCreditRecoveryButton";
 import { Notice } from "../../components/Notice";
 import { OverlayDialog } from "../../components/OverlayDialog";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
@@ -30,7 +32,7 @@ import { CompatibleModelFields } from "./compatible-model-fields";
 import { CompatibleKeyInput, ConnectionControls } from "./connection-controls";
 import type { ModelRoleConnectIntent } from "./ModelRoleSettings";
 import { ModelRoleSettings, useModelRole } from "./ModelRoleSettings";
-import { MediaModelSettings } from "./media-model-settings";
+import { MediaModelSettings, useMediaModels } from "./media-model-settings";
 import { ModelSettingsPanel } from "./model-settings-panel";
 import { ModelsInUse } from "./models-in-use";
 import { ProviderPage } from "./provider-page";
@@ -59,7 +61,7 @@ export function ModelSettingsOverlay({
    * account-wide, so a Space shows only its role lists.
    */
   scope: SettingsScope;
-  /** Opens directly on this provider's connection setup form once the catalog loads. */
+  /** Opens on this provider's setup form, or its expired connection, once the catalog loads. */
   initialProvider?: string | null;
   /** Clears `initialProvider` from the URL once it has been consumed. */
   onClearInitialProvider?: () => void;
@@ -92,6 +94,7 @@ export function ModelSettingsOverlay({
     pending,
     provider,
     refresh,
+    refreshed,
     selected,
     selectedConnectionName,
     selectedProviderName,
@@ -157,19 +160,35 @@ export function ModelSettingsOverlay({
   const approvalMode = useQuery(
     queries.autoReview.get.queryOptions({ input: scope === "account" ? { scope } : {} }),
   ).data?.mode;
-  // Screen work runs on the main model unless it cannot read images, so the computer-use
-  // list shows only then, once one is chosen, or when asked for from the main model's menu.
-  const [computerOpened, setComputerOpened] = useState(false);
+  const [moreModelsOpen, setMoreModelsOpen] = useState(false);
+  const [moreModelsMounted, setMoreModelsMounted] = useState(false);
+  const handleMoreModelsOpenChange = (open: boolean) => {
+    setMoreModelsOpen(open);
+    if (open) setMoreModelsMounted(true);
+  };
   const mainRole = useModelRole(me, scope, "main");
-  const firstConnection = isFirstModelConnection(scope, me?.needsModel, credentials.length);
-  const computerRole = useModelRole(me, scope, "computer");
+  const firstConnection = isFirstModelConnection(
+    scope,
+    me?.needsModel || me?.starterCredits,
+    credentials.length,
+  );
   const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
-  // The server answers as runs do. A model it could not check may not see, so the list shows.
-  const mainSeesImages = !mainChoice || mainRole?.seesImages === true;
-  const showComputer =
-    computerOpened ||
-    !mainSeesImages ||
-    Boolean(computerRole?.primary || computerRole?.backups.length);
+  const connectionIds = credentials.map((credential) => credential.id);
+  const mainModelKey = mainChoice ? modelRoleChoiceKey(mainChoice) : undefined;
+  const { data: mediaModels } = useMediaModels({
+    userId: me?.userId,
+    spaceId: me?.spaceId,
+    scope,
+    connectionIds,
+    mainModelKey,
+    enabled: Boolean(me && !firstConnection),
+  });
+  const { mainSeesImages, hasMoreModels, moreModelSummary } = moreModelsSection(
+    mainRole,
+    mediaModels,
+  );
+  // Keep an open inline connection form in place until it closes, even if Main's vision changes.
+  const promoteComputerModel = !mainSeesImages || (connectionAt === "computer" && !moreModelsOpen);
 
   // A hosted preset shares the compatible provider id with a saved local server.
   const connected = Boolean(
@@ -200,6 +219,8 @@ export function ModelSettingsOverlay({
   const appliedInitialProvider = useRef<string | null>(null);
   const openConnectionRef = useRef(openConnection);
   openConnectionRef.current = openConnection;
+  const openProviderRef = useRef(openProvider);
+  openProviderRef.current = openProvider;
   useEffect(() => {
     if (!initialProvider) {
       appliedInitialProvider.current = null;
@@ -207,7 +228,18 @@ export function ModelSettingsOverlay({
     }
     if (loading || appliedInitialProvider.current === initialProvider) return;
     if (credentialByProvider.has(initialProvider)) {
+      if (!refreshed) return;
       appliedInitialProvider.current = initialProvider;
+      const matching = credentials.filter((entry) => entry.provider === initialProvider);
+      const attention =
+        matching.find((entry) => entry.reconnectRequired) ??
+        matching
+          .filter(
+            (entry): entry is typeof entry & { signInExpiresAt: string } =>
+              typeof entry.signInExpiresAt === "string",
+          )
+          .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0];
+      if (attention) openProviderRef.current(attention.id);
       onClearInitialProvider?.();
       return;
     }
@@ -224,10 +256,12 @@ export function ModelSettingsOverlay({
   }, [
     allProviders,
     credentialByProvider,
+    credentials,
     firstConnection,
     initialProvider,
     loading,
     onClearInitialProvider,
+    refreshed,
   ]);
 
   // A form's failure goes with it; left behind, it would show at the top of the lists.
@@ -395,6 +429,9 @@ export function ModelSettingsOverlay({
       {error ? (
         <Notice tone="error" className="mb-4">
           {error}
+          {firstConnection && me?.starterCredits && !busy ? (
+            <StarterCreditRecoveryButton className="ml-2" onClick={handleClose} />
+          ) : null}
         </Notice>
       ) : null}
       {/* Edits made while a save is in flight would be replaced by what it saved. */}
@@ -403,6 +440,26 @@ export function ModelSettingsOverlay({
       </fieldset>
     </>
   );
+
+  const computerModelSection = me ? (
+    <ModelRoleSettings
+      userId={me.userId}
+      spaceId={me.spaceId}
+      scope={scope}
+      credentials={credentials}
+      modelRole="computer"
+      title={t`Computer-use model`}
+      defaultLabel={
+        mainSeesImages ? t`Same as main model` : t`Choose a model that can see the screen`
+      }
+      providers={providers}
+      providerLabel={providerLabel}
+      onConnect={(next, intent) => openConnection(next, intent, null, "computer")}
+      onManage={(_id, credentialId) => openProvider(credentialId)}
+      onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
+      panel={connectionAt === "computer" ? panelFor(true) : null}
+    />
+  ) : null;
 
   const content = (
     <>
@@ -441,13 +498,6 @@ export function ModelSettingsOverlay({
                 />
               ) : null
             }
-            primaryMenuItems={
-              showComputer ? null : (
-                <DropdownMenuItem onClick={() => setComputerOpened(true)}>
-                  <Trans>Computer-use model…</Trans>
-                </DropdownMenuItem>
-              )
-            }
           />
           {!firstConnection && approvalMode === "auto" ? (
             <ModelRoleSettings
@@ -466,34 +516,7 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "approval" ? panelFor(true) : null}
             />
           ) : null}
-          {!firstConnection && showComputer ? (
-            <ModelRoleSettings
-              userId={me.userId}
-              spaceId={me.spaceId}
-              scope={scope}
-              credentials={credentials}
-              modelRole="computer"
-              title={t`Computer-use model`}
-              defaultLabel={
-                mainSeesImages ? t`Same as main model` : t`Choose a model that can see the screen`
-              }
-              providers={providers}
-              providerLabel={providerLabel}
-              onConnect={(next, intent) => openConnection(next, intent, null, "computer")}
-              onManage={(_id, credentialId) => openProvider(credentialId)}
-              onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
-              panel={connectionAt === "computer" ? panelFor(true) : null}
-            />
-          ) : null}
-          {firstConnection ? null : (
-            <MediaModelSettings
-              userId={me.userId}
-              spaceId={me.spaceId}
-              scope={scope}
-              connectionIds={credentials.map((credential) => credential.id)}
-              mainModelKey={mainChoice ? modelRoleChoiceKey(mainChoice) : undefined}
-            />
-          )}
+          {!firstConnection && promoteComputerModel ? computerModelSection : null}
           {scope === "space" || firstConnection ? null : (
             <ProvidersSection
               credentials={credentials}
@@ -505,6 +528,36 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "providers:add" ? panelFor(true) : null}
             />
           )}
+          {!firstConnection && hasMoreModels ? (
+            <Disclosure
+              open={moreModelsOpen}
+              onOpenChange={handleMoreModelsOpenChange}
+              className="mb-4"
+              contentClassName="pt-4"
+              data-testid="more-models-section"
+              summary={
+                <span className="flex items-baseline gap-2 text-body text-muted-foreground">
+                  <span>
+                    <Trans>More models</Trans>
+                  </span>
+                  <span className="text-body-sm text-muted-foreground/70">{moreModelSummary}</span>
+                </span>
+              }
+            >
+              {moreModelsMounted ? (
+                <>
+                  {!promoteComputerModel ? computerModelSection : null}
+                  <MediaModelSettings
+                    userId={me.userId}
+                    spaceId={me.spaceId}
+                    scope={scope}
+                    connectionIds={connectionIds}
+                    mainModelKey={mainModelKey}
+                  />
+                </>
+              ) : null}
+            </Disclosure>
+          ) : null}
           <ModelsInUse
             userId={me.userId}
             spaceId={me.spaceId}
@@ -580,7 +633,11 @@ export function ModelSettingsOverlay({
           <div data-testid="model-settings-page">
             <div className="mb-6">
               <SettingsPageHeader
-                title={catalogEntry(pageCredential.provider, page.modelId)?.label ?? page.modelId}
+                title={connectedModelLabel(
+                  pageCredential,
+                  page.modelId,
+                  catalogEntry(pageCredential.provider, page.modelId),
+                )}
                 subtitle={connectionName(pageCredential)}
                 onBack={() =>
                   page.back?.kind === "provider"

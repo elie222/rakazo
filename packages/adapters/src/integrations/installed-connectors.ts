@@ -30,13 +30,12 @@ import {
   CATALOG_EXECUTE,
   catalogEntries,
   catalogGroupLabel,
-  DIRECT_TOOL_LIMIT,
   disambiguateInstalledToolNames,
   executeLazyCatalogControl,
   isLazyCatalogControlRoute,
-  lazyCatalogTools,
   MAX_DESCRIPTION_LENGTH,
   resolveCatalogCall,
+  resolveInstalledAlias,
   SELECTED_SCHEMA_MAX_BYTES,
 } from "../tools/lazy-tool-catalog.js";
 import {
@@ -59,6 +58,7 @@ import {
 } from "./connector-safety.js";
 import { checkConnectorSource } from "./connector-source.js";
 import { executeGraphqlOperation, GraphqlConfigSchema } from "./graphql-connectors.js";
+import { authorizedInstalls, discoverInstalledTools } from "./installed-catalog.js";
 import {
   installDiscoveryFailed,
   isUnavailableInstallCall,
@@ -126,7 +126,7 @@ const ApiOperationSchema = z.object({
     .optional(),
 });
 
-const ApiConfigSchema = z.object({
+export const ApiConfigSchema = z.object({
   auth: AuthSchema,
   headers: PublicHeadersSchema,
   operations: z.array(ApiOperationSchema).min(1).max(100),
@@ -209,9 +209,9 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const tools = await this.authorizedTools(context);
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
-    return lazyCatalogTools("installed", "installed", "API", catalogEntries(tools));
+    return discoverInstalledTools(this.prisma, context, (installs) =>
+      this.listTools(context, installs),
+    );
   }
 
   async resolveCall(
@@ -220,9 +220,8 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
     if (!call.route && call.tool.startsWith("installed__")) {
       const entries = catalogEntries(await this.authorizedTools(context));
-      const entry = entries.find((candidate) => candidate.tool.name === call.tool);
-      if (!entry) return undefined;
-      return resolveCatalogCall({ ...call, args: { id: entry.id, arguments: call.args } }, entries);
+      // Only the current authorized catalog may supply the saved install's route.
+      return resolveInstalledAlias(call, entries);
     }
     // Wrappers have no resourceId; real tools always do.
     if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
@@ -230,14 +229,11 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   }
 
   private async authorizedTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const installs = await this.prisma.capabilityInstall.findMany({
-      where: {
-        ...availableInSpace(context),
-        kind: { in: ["mcp", "api", "graphql"] },
-        AND: [await allowedCapabilityInstallWhere(this.prisma, context.spaceId)],
-      },
-      orderBy: { createdAt: "asc" },
-    });
+    // Names can collide across installs. Keep the same disambiguation on search and execution.
+    return this.listTools(context, await authorizedInstalls(this.prisma, context));
+  }
+
+  private async listTools(context: AdapterContext, installs: InstalledRow[]) {
     // Only MCP installs reach the network during discovery.
     const remote = installs.some((install) => install.kind === "mcp")
       ? await this.remoteFor(context)

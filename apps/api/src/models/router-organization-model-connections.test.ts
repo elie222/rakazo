@@ -24,7 +24,10 @@ function setup(role = "owner") {
   const updateMany = vi.fn().mockResolvedValue({ count: 0 });
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([]),
-    space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-one" }) },
+    space: {
+      findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: false } }),
+      findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-one" }),
+    },
     member,
     spaceMember: { updateMany },
     organizationModelConnection: { create, deleteMany },
@@ -59,7 +62,7 @@ function setup(role = "owner") {
   };
 }
 
-it("seals an organization's model key and returns only its connection metadata", async () => {
+it("seals an organization key and returns only metadata when personal models are disabled", async () => {
   const { request, create, secrets } = setup("admin");
   const response = await request("create", input);
   expect(response.status).toBe(200);

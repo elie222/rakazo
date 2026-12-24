@@ -40,6 +40,8 @@ pickers and switches. Custom surfaces (thread, composer, avatars, cards) use `St
 tokens from `apps/mobile/lib/appearance/appearance.ts`. System chrome uses `PlatformColor` via
 `lib/native/native.ts`.
 
+**Prefer full-width buttons on mobile cards.** When a mobile card or bottom action row has a single primary button (such as "Open computer" or a recovery CTA), make it full-width (`fill`, default size) rather than a small right-aligned compact pill. Reserve `size="compact"` and `fill={false}` for dense multi-button rows or inline header buttons.
+
 **Floating glass controls hover transparently over scrolling content.** When a screen places
 floating glass buttons or pills (`GlassSurface`, `GlassIconButton`, or `.glass` / `variant="floating"`
 on web) at the top or bottom of a list or scroll view, position the container absolutely over the

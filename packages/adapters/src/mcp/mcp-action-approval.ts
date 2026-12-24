@@ -2,7 +2,11 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { currentMcpAssignment, mcpToolAllowed } from "./mcp-tool-permissions.js";
+import {
+  currentMcpAssignment,
+  mcpToolAllowed,
+  organizationToolAllowed,
+} from "./mcp-tool-permissions.js";
 
 export type McpToolOutcome =
   | { result: CallToolResult; binding: object; secrets: string[] }
@@ -18,19 +22,25 @@ export class McpApprovalConnectionChanged extends Error {
 export async function lookupMcpApprovalActions(
   prisma: PrismaClient,
   expected: Pick<McpServer, "id" | "revision">,
-  wrapper: string,
+  { wrapper, lookup }: { wrapper: string; lookup: string },
   context: AdapterContext,
-  invoke: (server: McpServer) => Promise<McpToolOutcome>,
+  invoke: (server: McpServer, recheck: () => Promise<void>) => Promise<McpToolOutcome>,
 ) {
-  const assignment = await currentMcpAssignment(prisma, expected.id, context);
-  if (
-    !assignment ||
-    assignment.server.revision !== expected.revision ||
-    !mcpToolAllowed(assignment, wrapper)
-  )
-    return undefined;
-
-  const outcome = await invoke(assignment.server);
+  const authorizedServer = async () => {
+    const assignment = await currentMcpAssignment(prisma, expected.id, context);
+    // The bot receives only the wrapper. Its internal lookup still needs organization access.
+    return assignment &&
+      assignment.server.revision === expected.revision &&
+      mcpToolAllowed(assignment, wrapper) &&
+      organizationToolAllowed(assignment.server, lookup)
+      ? assignment.server
+      : null;
+  };
+  const server = await authorizedServer();
+  if (!server) return undefined;
+  const outcome = await invoke(server, async () => {
+    if (!(await authorizedServer())) throw new McpApprovalConnectionChanged();
+  });
   if ("error" in outcome || outcome.result.isError) {
     if (!context.signal.aborted)
       getLogger().warn("mcp.approval_actions.lookup_failed", {

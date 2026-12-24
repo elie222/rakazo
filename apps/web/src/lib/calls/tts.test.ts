@@ -523,6 +523,7 @@ describe("Speaker", () => {
   it.each([
     { spaceId: undefined, expectedSpaceId: "space-support" },
     { spaceId: "space-edited", expectedSpaceId: "space-edited" },
+    { spaceId: null, expectedSpaceId: null },
   ])("keeps both speech requests in $expectedSpaceId", async ({ spaceId, expectedSpaceId }) => {
     const changeSelectedSpace = stubSelectedSpace("space-support");
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({

@@ -100,19 +100,18 @@ export function registerDeepLinkHandlers(
       applyPending();
       return;
     }
-    const revealed = revealWindow();
-    if (link === null) return;
-    pending = link;
-    if (!revealed && startupReady && !isOpening()) reopen();
-    applyPending();
+    if (link !== null) pending = link;
+    if (!revealWindow() && startupReady && !isOpening()) reopen();
+    if (link !== null) applyPending();
+  }
+
+  function activatePointAsk() {
+    if (pointAsk) pointAsk();
+    else ask = true;
   }
 
   app.on("second-instance", (_event, argv) => {
-    if (argv.includes(POINT_ASK_ARGUMENT)) {
-      if (pointAsk) pointAsk();
-      else ask = true;
-      return;
-    }
+    if (argv.includes(POINT_ASK_ARGUMENT)) return activatePointAsk();
     const sso = extractSsoLinkFromArgv(argv);
     if (sso !== null) returnSso(sso);
     else {
@@ -122,6 +121,11 @@ export function registerDeepLinkHandlers(
     }
   });
   app.on("open-url", (event, url) => {
+    if (url === "rakazo://billing" || url === "rakazo://billing/") {
+      event.preventDefault();
+      receive(null);
+      return;
+    }
     const sso = parseSsoLink(url);
     if (sso !== null) {
       event.preventDefault();
@@ -140,6 +144,7 @@ export function registerDeepLinkHandlers(
     receive(link);
   });
   return {
+    activatePointAsk,
     applyPending,
     registerActivate() {
       app.on("activate", () => {

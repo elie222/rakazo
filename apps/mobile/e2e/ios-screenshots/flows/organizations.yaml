@@ -45,8 +45,7 @@ name: Organizations
 - takeScreenshot: 04-organization-paywall-menu
 - tapOn: "Personal"
 - extendedWaitUntil:
-    visible:
-      id: "home-search-button"
+    visible: "Search|.*Researcher.*"
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000
@@ -61,8 +60,13 @@ name: Organizations
     timeout: 15000
 - tapOn: "Organization settings"
 - extendedWaitUntil:
-    visible: ".*Delete organization.*"
+    visible: ".*Members.*"
     timeout: 15000
+- scrollUntilVisible:
+    element: ".*Delete organization.*"
+    direction: DOWN
+    speed: 80
+    timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 06-organization
@@ -78,15 +82,30 @@ name: Organizations
     timeout: 15000
 - tapOn: "Organization.*"
 - extendedWaitUntil:
-    visible: "Members.*"
+    visible: "Organization settings"
     timeout: 15000
-- tapOn: "Members.*"
+- tapOn: "Organization settings"
+- extendedWaitUntil:
+    visible: ".*Members.*"
+    timeout: 15000
+- tapOn: ".*Members.*"
 - extendedWaitUntil:
     visible: "Invite"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 09-organization-members
+- openLink: "rakazo:///organization/activity"
+- extendedWaitUntil:
+    visible: "Filters"
+    timeout: 15000
+- tapOn: "Filters"
+- extendedWaitUntil:
+    visible: "Apply"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 09-organization-activity
 - openLink: "rakazo:///organization/models"
 - extendedWaitUntil:
     visible: "Add model"
@@ -94,3 +113,10 @@ name: Organizations
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 10-organization-models
+- openLink: "rakazo:///organization/integrations"
+- extendedWaitUntil:
+    visible: "No integrations recorded|.*member.*|.*shared connection.*"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 11-organization-integrations

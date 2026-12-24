@@ -238,6 +238,8 @@ async function prepareDirectEvent(
   const existing = await deps.prisma.messagingIdentity.findUnique({ where });
   if (existing && event.installationSpaceId && existing.spaceId !== event.installationSpaceId)
     return null;
+  if (existing && event.installationUserId && existing.userId !== event.installationUserId)
+    return null;
   // A deactivated person's chat apps act for nobody: no commands, messages or links. A paused
   // Space drops what reaches it, so nothing waits to replay when it resumes.
   if (existing && (await accountDeactivated(deps.prisma, existing.userId))) return null;

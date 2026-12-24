@@ -62,7 +62,12 @@ type Answer = { text?: string; calls?: Array<{ name: string; args: object }> };
  */
 async function runLoop(
   answer: (request: number) => Answer,
-  { listing = (_call: number) => [REPORT], learning = false, finalized = true } = {},
+  {
+    listing = (_call: number) => [REPORT],
+    learning = false,
+    finalized = true,
+    routine = false,
+  } = {},
 ) {
   vi.stubEnv("RAKAZO_LOCAL_MODELS", "example-model");
   vi.stubEnv("RAKAZO_LOCAL_VISION_MODELS", "example-model");
@@ -117,9 +122,9 @@ async function runLoop(
     spaceId: "space-1",
     userId: "user-1",
     status: "queued" as string,
-    trigger: "user",
+    trigger: routine ? "routine" : "user",
     sourceMessageId: "message-1",
-    routineId: null,
+    routineId: routine ? "routine-1" : null,
     retryOfRunId: null,
     leaseOwner: null as string | null,
     leaseFence: 0,
@@ -437,6 +442,16 @@ describe("over-limit computer_act batches through the run loop", () => {
 });
 
 describe("repeated identical tool calls through the run loop", () => {
+  it("fails a scheduled run that gets stuck instead of reporting success", async () => {
+    const { finalizeRun } = await runLoop(() => ({ calls: [LISTING] }), {
+      routine: true,
+      listing: unreadable,
+    });
+    expect(finalizeRun).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ outcome: "failed", error: expect.stringContaining("List files") }),
+    );
+  });
+
   it("ends the run at the sixth call that fails the same way", async () => {
     expectStoppedAt(6, await runLoop(() => ({ calls: [LISTING] }), { listing: unreadable }));
   }, 30_000);

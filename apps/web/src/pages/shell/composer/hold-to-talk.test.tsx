@@ -86,9 +86,11 @@ describe("hold to talk", () => {
     return found;
   }
 
-  function pointer(target: Element, type: string, clientY = 400) {
+  function pointer(target: Element, type: string, clientY = 400, pointerId = 1) {
     act(() => {
-      target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientY }));
+      const event = new MouseEvent(type, { bubbles: true, button: 0, clientY });
+      Object.defineProperty(event, "pointerId", { value: pointerId });
+      target.dispatchEvent(event);
     });
   }
 
@@ -96,6 +98,21 @@ describe("hold to talk", () => {
     transcript = text;
     act(() => emit({ status: "listening", transcript: text }));
   }
+
+  it.each(["pointerup", "pointercancel", "pointermove"])(
+    "ignores %s from a second finger during a hold",
+    (type) => {
+      const mic = button("Hold to talk");
+      pointer(mic, "pointerdown");
+      heard("first recording");
+      act(() => vi.advanceTimersByTime(TAP_MS));
+      pointer(mic, "pointerdown", 400, 2);
+      pointer(mic, type, 400 - LOCK_DISTANCE_PX, 2);
+      expect(onText).not.toHaveBeenCalled();
+      pointer(mic, "pointerup");
+      expect(onText).toHaveBeenCalledExactlyOnceWith("first recording", false);
+    },
+  );
 
   it("sends what was said when the hold is released", () => {
     const mic = button("Hold to talk");
@@ -177,6 +194,15 @@ describe("hold to talk", () => {
     pointer(mic, "pointerup");
     expect(onText).toHaveBeenCalledExactlyOnceWith("unfinished words", true);
     expect(dictation.submitHold).not.toHaveBeenCalled();
+  });
+
+  it("does not cancel a replacement session when the old pointer is cancelled", () => {
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    act(() => emit({ status: "idle", transcript: "" }));
+    act(() => emit({ status: "listening", transcript: "another session" }));
+    pointer(mic, "pointercancel");
+    expect(dictation.stop).not.toHaveBeenCalled();
   });
 
   it("discards a locked recording", () => {

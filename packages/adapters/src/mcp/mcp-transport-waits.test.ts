@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import type * as Undici from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { secureFetch } from "./mcp-transport.js";
+import { oauthFetch } from "./oauth/mcp-oauth-network.js";
 import { MCP_HTTP_TIMEOUTS } from "./remote-mcp.js";
 
 const agentOptions = vi.hoisted(() => [] as unknown[]);
@@ -40,6 +41,27 @@ describe("MCP HTTP waits", () => {
       expect(agentOptions.filter(withLongWaits)).toHaveLength(2);
     } finally {
       await fetch.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("closes an unfinished OAuth response when sign-in ends", async () => {
+    const closed = vi.fn();
+    const server = createServer((_request, response) => {
+      response.once("close", closed);
+      response.write("partial");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const url = `http://127.0.0.1:${port}/mcp`;
+    const network = oauthFetch(url, {}, {}, true);
+    try {
+      const response = await network.fetch(url);
+      await network.close();
+      await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+      await expect(response.text()).rejects.toThrow();
+    } finally {
+      server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     }
   });

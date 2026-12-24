@@ -88,40 +88,89 @@ describe("web provider conformance", () => {
     expect(calls).toEqual(["parallel", "brave", "keyless"]);
   });
 
+  it.each([
+    { failed: [["google", "CAPTCHA"]], hits: ["https://example.test/page"] },
+    { failed: [], hits: [] },
+  ])("ends an empty SearXNG search only when no engine failed ($failed)", async (fixture) => {
+    vi.stubEnv("WEB_SEARCH_URL", "http://searxng.test/search");
+    const provider = createWebProvider("searxng, keyless", {
+      resolveHostname: publicResolver,
+      fetch: async (input, init) =>
+        new URL(new Request(input, init).url).hostname === "searxng.test"
+          ? Response.json({ results: [], unresponsive_engines: fixture.failed })
+          : new Response(
+              '<div class="result"><a class="result__a" href="https://example.test/page">Fallback</a></div>',
+            ),
+    });
+    const hits = await provider.search({ query: "q" }, ctx);
+    expect(hits.map((hit) => hit.url)).toEqual(fixture.hits);
+  });
+
   it("rejects search providers that would share the same credential", () => {
     expect(() => createWebProvider("parallel, brave, exa")).toThrow("WEB_SEARCH_API_KEY");
   });
 
   const source = { url: "https://example.test/page", title: "Source" };
   const snippet = "Useful evidence";
+  const published = "2026-07-28";
+  const undated = { ...source, url: "https://example.test/undated" };
   it.each([
     {
       provider: "brave",
       url: "https://api.search.brave.com/res/v1/llm/context",
       keyHeader: "X-Subscription-Token",
       body: { q: "q", maximum_number_of_urls: 3 },
-      response: { grounding: { generic: [{ ...source, snippets: [snippet] }] } },
+      response: {
+        grounding: {
+          generic: [
+            { ...source, snippets: [snippet] },
+            { ...undated, snippets: [snippet] },
+          ],
+        },
+        sources: {
+          [source.url]: { age: ["Tuesday, July 28, 2026", published, "10 days ago"] },
+          [undated.url]: { age: null },
+        },
+      },
     },
     {
       provider: "exa",
       url: "https://api.exa.ai/search",
       keyHeader: "X-API-Key",
       body: { query: "q", type: "auto", numResults: 3, contents: { highlights: true } },
-      response: { results: [{ ...source, highlights: [snippet] }] },
+      response: {
+        results: [
+          { ...source, highlights: [snippet], publishedDate: `${published}T00:00:00.000Z` },
+          { ...undated, highlights: [snippet], publishedDate: "2026-02-30T00:00:00.000Z" },
+        ],
+      },
     },
     {
       provider: "octen",
       url: "https://api.octen.ai/search",
       keyHeader: "X-API-Key",
       body: { query: "q", count: 3 },
-      response: { code: 0, data: { results: [{ ...source, highlight: snippet }] } },
+      response: {
+        code: 0,
+        data: {
+          results: [
+            { ...source, highlight: snippet, time_published: `${published}T00:00:00Z` },
+            { ...undated, highlight: snippet, time_published: "" },
+          ],
+        },
+      },
     },
     {
       provider: "searxng",
       url: "http://searxng.test/search?q=q&format=json",
       keyHeader: undefined,
       body: undefined,
-      response: { results: [{ ...source, content: snippet }] },
+      response: {
+        results: [
+          { ...source, content: snippet, publishedDate: `${published}T00:00:00` },
+          { ...undated, content: snippet, publishedDate: null },
+        ],
+      },
     },
   ])("holds for $provider with local page reading (offline)", async (fixture) => {
     vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-key");
@@ -152,7 +201,8 @@ describe("web provider conformance", () => {
     expect(provider.describe().id).toBe(fixture.provider);
     await assertWebConformance(provider);
     expect(await provider.search({ query: "q", maxResults: 3 }, ctx)).toEqual([
-      { ...source, snippet },
+      { ...source, snippet, published },
+      { ...undated, snippet },
     ]);
   });
 

@@ -59,7 +59,7 @@ export async function listBotTemplates(
 }
 
 /** The same plan an agent import writes: instructions, skills, and routines that start paused. */
-export function templatePlan(template: BotTemplate, timezone: string): Built {
+function templatePlan(template: BotTemplate, timezone: string): Built {
   const routineInputs = new Map<string, CreateRoutineInputType>();
   const routines = template.routines.map((routine, index) => {
     const id = `routine-${index}`;
@@ -181,6 +181,8 @@ export async function createBotFromTemplate<PreparedKey>(
       // is reused rather than added again; the routines' mentions are pointed at it.
       const kept = await services.prisma.agentSkill.findMany({
         where: {
+          // A plugin can be disabled or uninstalled independently of this bot.
+          source: "user",
           AND: [
             availableInSpace(actor),
             {

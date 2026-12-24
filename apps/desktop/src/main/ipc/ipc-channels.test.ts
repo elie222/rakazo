@@ -15,6 +15,7 @@ const PRELOADS = {
   appOrPoint: "preload/preload.cjs",
   backgroundOrPoint: "preload/preload.cjs",
   pointAsk: "preload/preload.cjs",
+  pointPermission: "preload/point-permission.cjs",
   pointOverlay: "preload/point-overlay-preload.cjs",
   offline: "preload/preload.cjs",
   setup: "preload/setup-preload.cjs",
@@ -59,6 +60,7 @@ describe("desktop IPC channels", () => {
     "preload/preload.cjs",
     "preload/setup-preload.cjs",
     "preload/page-app-preload.cjs",
+    "preload/point-permission.cjs",
     "preload/point-overlay-preload.cjs",
   ] as const)("exposes in %s exactly its window's channels", (file) => {
     const mapped = (sync: boolean) =>

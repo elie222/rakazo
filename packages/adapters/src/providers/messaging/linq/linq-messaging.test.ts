@@ -286,7 +286,7 @@ describe("Linq texting webhook intake", () => {
     });
   });
 
-  it("drops wrong-line messages, group chats, outbound echoes, non-E.164 senders, and inbound media", async () => {
+  it("drops wrong-line messages, outbound echoes, and non-E.164 senders", async () => {
     const surface = buildSurface();
     const events: MessagingInboundEvent[] = [];
     surface.onInbound(async (event) => {
@@ -311,15 +311,6 @@ describe("Linq texting webhook intake", () => {
           is_group: false,
         },
       }),
-      // Group chat
-      inboundPayload({
-        id: "msg-group",
-        chat: {
-          id: "chat-group",
-          is_group: true,
-          owner_handle: { handle: LINE_NUMBER, is_me: true },
-        },
-      }),
       // Outbound echo
       inboundPayload({ id: "msg-echo", direction: "outbound" }),
       // Non-E.164 sender (email handle)
@@ -337,28 +328,146 @@ describe("Linq texting webhook intake", () => {
       expect(response.status).toBe(200);
     }
     expect(events).toEqual([]);
+  });
 
-    // Valid DM with media strips unvalidated inbound media attachments.
-    const withMedia = inboundPayload({
-      id: "msg-media",
+  it("delivers signed group chats with metadata, live roster/name lookup, and HTTPS inbound media", async () => {
+    const chatFetchCalls: string[] = [];
+    const responses = [
+      {
+        id: "chat-group-lookup",
+        display_name: "Weekend Crew",
+        is_group: true,
+        handles: [
+          { handle: LINE_NUMBER, is_me: true },
+          { handle: "+15551234567", is_me: false },
+          { handle: "+15559998888", is_me: false },
+        ],
+        created_at: "2026-11-05T09:00:00.000Z",
+        updated_at: "2026-11-05T09:00:00.000Z",
+        is_archived: false,
+        health_status: { status: "HEALTHY", doc_url: "", updated_at: "2026-11-05T09:00:00.000Z" },
+      },
+      {
+        id: "chat-group-lookup",
+        display_name: "Weekend Crew",
+        is_group: true,
+        handles: [
+          { handle: LINE_NUMBER, is_me: true },
+          { handle: "+15551234567", is_me: false },
+        ],
+        created_at: "2026-11-05T09:00:00.000Z",
+        updated_at: "2026-11-05T09:05:00.000Z",
+        is_archived: false,
+        health_status: { status: "HEALTHY", doc_url: "", updated_at: "2026-11-05T09:00:00.000Z" },
+      },
+    ];
+    const fetchImpl: typeof globalThis.fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      chatFetchCalls.push(url);
+      return Response.json(responses.shift() ?? {});
+    };
+
+    const surface = buildSurface(fetchImpl);
+    const events: MessagingInboundEvent[] = [];
+    surface.onInbound(async (event) => {
+      events.push(event);
+    });
+
+    // Group chat with inline display_name, roster handles, and HTTPS + insecure media parts.
+    const inlineGroup = inboundPayload({
+      id: "msg-group-inline",
+      chat: {
+        id: "chat-group-inline",
+        is_group: true,
+        display_name: "Family",
+        owner_handle: { handle: LINE_NUMBER, is_me: true },
+        handles: [
+          { handle: LINE_NUMBER, is_me: true },
+          { handle: "+1 (555) 123-4567", is_me: false },
+          { handle: "+15552223333", is_me: false },
+        ],
+      },
       parts: [
         { type: "text", value: "Check this out" },
         {
           type: "media",
-          id: "media-1",
+          id: "media-https",
           url: "https://cdn.linqapp.example.test/photo.jpg",
           filename: "photo.jpg",
+          mime_type: "image/jpeg",
+          size_bytes: 1234,
+        },
+        {
+          type: "media",
+          id: "media-http",
+          url: "http://insecure.example.test/bad.jpg",
+          filename: "bad.jpg",
           mime_type: "image/jpeg",
         },
       ],
     });
-    const mediaResponse = await surface.handleWebhook(
+    const inlineRes = await surface.handleWebhook(
       "linq",
-      signStandardWebhook(JSON.stringify(withMedia)),
+      signStandardWebhook(JSON.stringify(inlineGroup)),
     )!;
-    expect(mediaResponse.status).toBe(200);
+    expect(inlineRes.status).toBe(200);
     expect(events).toHaveLength(1);
-    expect(events[0]?.type === "message" && events[0].attachments).toBeUndefined();
+    expect(events[0]).toMatchObject({
+      type: "message",
+      provider: "linq",
+      threadId: "linq:chat-group-inline",
+      handle: "msg-group-inline",
+      isDirect: false,
+      from: "+15551234567",
+      channelName: "Family",
+      participants: ["+15551234567", "+15552223333"],
+      rosterAt: new Date("2026-11-05T09:59:58.000Z"),
+      transport: "iMessage",
+    });
+    expect(events[0]?.type === "message" ? events[0].attachments?.map((a) => a.name) : []).toEqual([
+      "photo.jpg",
+    ]);
+    expect(chatFetchCalls).toEqual([]);
+
+    // Group chat without inline roster/name fetches fresh membership via GET /v3/chats/{chatId}
+    // so removed members disappear from the roster on subsequent messages.
+    for (const id of ["msg-group-1", "msg-group-2"]) {
+      const res = await surface.handleWebhook(
+        "linq",
+        signStandardWebhook(
+          JSON.stringify(
+            inboundPayload({
+              id,
+              chat: {
+                id: "chat-group-lookup",
+                is_group: true,
+                owner_handle: { handle: LINE_NUMBER, is_me: true },
+              },
+            }),
+          ),
+        ),
+      )!;
+      expect(res.status).toBe(200);
+    }
+    expect(events[1]).toMatchObject({
+      isDirect: false,
+      threadId: "linq:chat-group-lookup",
+      channelName: "Weekend Crew",
+      participants: ["+15551234567", "+15559998888"],
+    });
+    expect(events[1]?.type === "message" ? events[1].rosterAt?.getTime() : 0).toBeGreaterThan(
+      new Date("2026-11-05T09:59:58.000Z").getTime(),
+    );
+    expect(events[2]).toMatchObject({
+      isDirect: false,
+      threadId: "linq:chat-group-lookup",
+      channelName: "Weekend Crew",
+      participants: ["+15551234567"],
+    });
+    expect(chatFetchCalls).toEqual([
+      "https://linq.example.test/v3/chats/chat-group-lookup",
+      "https://linq.example.test/v3/chats/chat-group-lookup",
+    ]);
   });
 
   it("handles concurrent texts, replay after restart, and retry after sink failure", async () => {
@@ -803,7 +912,7 @@ describe("Linq deployment-owned encrypted lifecycle", () => {
     ).toEqual({ handle: "sent-live", transport: "iMessage" });
   });
 
-  it("mounts as reply-only direct texting from environment variables", () => {
+  it("mounts with unified iMessage capabilities from environment variables", () => {
     const [platform] = messagingPlatformsFromEnv({
       linqApiKey: "linq-api-key",
       linqSigningSecret: SIGNING_SECRET,
@@ -813,9 +922,9 @@ describe("Linq deployment-owned encrypted lifecycle", () => {
     expect(platform?.address).toBe(LINE_NUMBER);
     expect(platform?.capabilities).toEqual({
       direct: true,
-      groups: false,
+      groups: true,
       receipt: "typing",
-      replyOnly: true,
+      files: true,
     });
   });
 });

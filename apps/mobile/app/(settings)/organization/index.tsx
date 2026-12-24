@@ -1,6 +1,9 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import type { OrganizationPolicy } from "@rakazo/contracts";
 import { canDeleteOrganization, canManageOrganizationMembers } from "@rakazo/core";
+import { organizationPolicyRows } from "@rakazo/i18n/organization-policy";
+import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
@@ -9,6 +12,7 @@ import {
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
+  SettingsSwitch,
 } from "../../../components/settings/settings-group";
 import { LoadFailure } from "../../../components/ui/load-failure";
 import { useLiveStream } from "../../../lib/api/roster-signals";
@@ -16,7 +20,7 @@ import { errorText } from "../../../lib/api/user-error";
 import { mobileTokens } from "../../../lib/appearance/appearance";
 import { useSideInsets } from "../../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../../lib/native/native";
-import { useSave } from "../../../lib/query/query";
+import { queryClient, rpcQuery, useSave } from "../../../lib/query/query";
 import { ACCOUNT_SETTINGS } from "../../../lib/query/settings-target";
 import type { Organization } from "../../../lib/spaces/organizations";
 import {
@@ -57,8 +61,18 @@ export default function OrganizationSettings() {
     },
     closesScreen: true,
   });
-  const pending = renaming.pending || removal.pending;
-  const failure = removal.error ?? renaming.error;
+  const policySave = useSave({
+    save: async (
+      input: { organizationId: string; key: keyof OrganizationPolicy; allowed: boolean },
+      send,
+    ) => {
+      await send("organizations/setPolicy", input);
+      await refreshOrganizations();
+    },
+  });
+  const billing = useQuery({ ...rpcQuery("billing/status"), enabled: confirming }, queryClient);
+  const pending = renaming.pending || removal.pending || policySave.pending;
+  const failure = removal.error ?? renaming.error ?? policySave.error;
   const error = failure ? errorText(failure) : null;
 
   if (!organization) {
@@ -137,6 +151,13 @@ export default function OrganizationSettings() {
               })
             }
           />
+          <SettingsRow
+            key="activity"
+            accessibilityRole="button"
+            title={t`Activity log`}
+            chevron="right"
+            onPress={() => router.push("/organization/activity")}
+          />
           {canManageOrganizationMembers(current) ? (
             <SettingsRow
               key="models"
@@ -151,9 +172,44 @@ export default function OrganizationSettings() {
               }
             />
           ) : null}
+          {canManageOrganizationMembers(current) ? (
+            <SettingsRow
+              key="integrations"
+              title={t`Integrations`}
+              accessibilityRole="button"
+              chevron="right"
+              onPress={() =>
+                router.push({
+                  pathname: "/organization/integrations",
+                  params: { organizationId: current.id },
+                })
+              }
+            />
+          ) : null}
         </SettingsGroup>
+        {current.policy && canManageOrganizationMembers(current) ? (
+          <SettingsGroup label={t`Policies`}>
+            {organizationPolicyRows(current.policy).map(({ key, label, allowed }) => (
+              <SettingsSwitch
+                key={key}
+                label={label}
+                value={allowed}
+                disabled={pending}
+                onChange={(next) =>
+                  policySave.run({ organizationId: current.id, key, allowed: next })
+                }
+              />
+            ))}
+          </SettingsGroup>
+        ) : null}
         {canDelete ? (
-          <SettingsGroup>
+          <SettingsGroup
+            footer={
+              confirming && billing.data?.storeCancelRequired
+                ? t`Your App Store subscription keeps billing until you cancel it in the App Store.`
+                : undefined
+            }
+          >
             <SettingsRow
               key="delete"
               accessibilityRole="button"

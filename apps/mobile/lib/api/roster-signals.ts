@@ -1,11 +1,18 @@
 import type { SpaceChangeKind } from "@rakazo/contracts";
 import { affectsAvatarGeneration, CAPABILITY_READ_PATHS } from "@rakazo/contracts";
-import { abortableDelay, isRetryableError, reconnectDelayMs, retryDelayMs } from "@rakazo/core";
+import {
+  abortableDelay,
+  isRetryableError,
+  reconnectDelayMs,
+  retryDelayMs,
+  signalSpaceAvailabilityChange,
+} from "@rakazo/core";
+import { notificationResumeState } from "@rakazo/core/query";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
-import { refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
+import { queryClient, refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
 import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
 import { subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
@@ -33,19 +40,36 @@ function followIdentity(listener: () => void): () => void {
 
 async function follow(signal: AbortSignal) {
   let retry = 1_000;
+  let attempt = 0;
+  const resume: {
+    cursor: string;
+    telemetry?: { attempt: number; reason?: ReturnType<typeof notificationResumeState>["reason"] };
+  } = { cursor: "" };
   while (!signal.aborted) {
     let failure: unknown;
     let opened = false;
     const connection = new AbortController();
     const abort = () => connection.abort();
     signal.addEventListener("abort", abort);
-    const unfollowIdentity = followIdentity(abort);
+    const unfollowIdentity = followIdentity(() => {
+      resume.cursor = "";
+      resume.telemetry = undefined;
+      attempt = 0;
+      abort();
+    });
     try {
+      const state = notificationResumeState(queryClient, resume.cursor, attempt++);
+      resume.cursor = state.cursor;
+      resume.telemetry = {
+        attempt: state.attempt,
+        ...(state.reason ? { reason: state.reason } : {}),
+      };
       await subscribeRosterSignals(
-        () => {
+        (chatOnly) => {
           if (connection.signal.aborted) return;
           opened = true;
           void refreshOrganizationUnread();
+          if (!chatOnly) void refreshRpcQueriesAfterInFlight("spaces/members/list");
           invalidateWatchChat("roster");
           // Each connection opens with a signal, so a reconnect catches up on what it missed.
           for (const listener of rosterListeners) listener();
@@ -76,6 +100,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("models/credentials");
             void refreshRpcQueries("models/list");
           }
+          if (kind === "integrationInventory") void refreshRpcQueries("organizations/integrations");
           if (kind === "integrations") {
             void refreshRpcQueries("connections/catalog");
             void refreshRpcQueries("connections/list");
@@ -96,7 +121,10 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("collections/list");
             void refreshRpcQueries("collections/get");
           }
-          if (kind === "pages") void refreshRpcQueries("pins/list");
+          if (kind === "pages") {
+            void refreshRpcQueries("pins/list");
+            void refreshRpcQueries("pages/chatPins");
+          }
           if (kind === "collections") {
             void refreshRpcQueries("collections/list");
             void refreshRpcQueries("collections/get");
@@ -105,6 +133,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("pins/list");
           }
           if (kind === "mail") {
+            void refreshRpcQueries("bots/emailAddress");
             void refreshRpcQueries("mail/mailboxes");
             void refreshRpcQueries("mail/threads");
             void refreshRpcQueries("mail/thread");
@@ -118,9 +147,13 @@ async function follow(signal: AbortSignal) {
         },
         () => {
           if (connection.signal.aborted) return;
+          signalSpaceAvailabilityChange();
+          for (const listener of rosterListeners) listener();
           void refreshOrganizationReads();
+          void refreshRpcQueriesAfterInFlight("spaces/members/list");
           refreshCapabilities();
         },
+        resume,
       );
     } catch (error) {
       failure = error;

@@ -1,7 +1,9 @@
 import type { AdapterContext, ConnectorEvent } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   DigitalOceanConnector,
+  digitalOceanActionGatewayTokenFromEnv,
   digitalOceanConfigFromEnv,
   isDigitalOceanEnabled,
 } from "./digitalocean-connector.js";
@@ -182,6 +184,19 @@ describe("digitalOceanConfigFromEnv", () => {
     expect(isDigitalOceanEnabled({ ...config, token: "" })).toBe(false);
     vi.unstubAllEnvs();
   });
+
+  it("uses the deployment's DigitalOcean token unless Action Gateway has its own", () => {
+    expect(digitalOceanActionGatewayTokenFromEnv({ DIGITALOCEAN_TOKEN: " shared " })).toBe(
+      "shared",
+    );
+    expect(
+      digitalOceanActionGatewayTokenFromEnv({
+        DIGITALOCEAN_TOKEN: "shared",
+        DIGITALOCEAN_ACTION_GATEWAY_TOKEN: "gateway",
+      }),
+    ).toBe("gateway");
+    expect(digitalOceanActionGatewayTokenFromEnv({ DIGITALOCEAN_TOKEN: " " })).toBeUndefined();
+  });
 });
 
 describe("DigitalOceanConnector", () => {
@@ -334,5 +349,63 @@ describe("DigitalOceanConnector", () => {
     await expect(connector.revoke("linear", context)).rejects.toMatchObject({
       remoteRevokePreDelete: true,
     });
+  });
+
+  it("isolates caller abort signals during shared endpoint lookup", async () => {
+    const { gateway, connector } = setup();
+    const connected = await connect(gateway, connector, "linear");
+    const [tool] = await connector.discoverTools(connected);
+    const call = {
+      executionId: "execution-1",
+      tool: tool?.name ?? "",
+      args: {},
+      route: tool?.route,
+    };
+
+    let lookups = 0;
+    const lookupStarted = deferred<void>();
+    const releaseLookup = deferred<void>();
+    const baseFetch = gateway.fetch.getMockImplementation()!;
+    gateway.fetch.mockImplementation(async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      if (request.method === "GET" && url.pathname === "/v2/action-gateway/endpoints") {
+        lookups++;
+        lookupStarted.resolve();
+        await releaseLookup.promise;
+        expect(init?.signal?.aborted).toBe(false);
+      }
+      return baseFetch(input, init);
+    });
+
+    const firstAbort = new AbortController();
+    const secondAbort = new AbortController();
+    const first = collect(connector.execute(call, { ...connected, signal: firstAbort.signal }));
+    await lookupStarted.promise;
+
+    const second = collect(
+      connector.execute(
+        { ...call, executionId: "execution-2" },
+        { ...connected, signal: secondAbort.signal },
+      ),
+    );
+
+    const joining = new AbortController();
+    const cancelled = collect(
+      connector.execute(
+        { ...call, executionId: "execution-3" },
+        { ...connected, signal: joining.signal },
+      ),
+    );
+    joining.abort();
+    expect(await cancelled).toEqual([{ type: "error", message: expect.any(String) }]);
+    firstAbort.abort();
+    const firstEvents = await first;
+    expect(firstEvents).toEqual([{ type: "error", message: expect.any(String) }]);
+
+    releaseLookup.resolve();
+    const secondEvents = await second;
+    expect(lookups).toBe(1);
+    expect(secondEvents).toEqual([{ type: "result", data: { ok: true } }]);
   });
 });

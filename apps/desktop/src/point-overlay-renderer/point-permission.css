@@ -1,0 +1,37 @@
+body {
+  margin: 0;
+  padding: 12px;
+  text-align: center;
+  font: 13px system-ui;
+  background: var(--dialog);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  user-select: none;
+}
+div {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: grab;
+}
+img {
+  pointer-events: none;
+}
+p {
+  margin: 8px 0;
+}
+button {
+  background: none;
+  border: none;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font: inherit;
+}
+button:hover {
+  color: var(--foreground);
+}

@@ -581,6 +581,20 @@ describe("Pi model catalog", () => {
     expect(label("claude-haiku-4-5")).toBe("Claude Haiku 4.5 (auto-updates)");
     expect(label("claude-haiku-4-5-20251001")).toBe("Claude Haiku 4.5");
   });
+
+  it("drops stale snapshot dates from undated rolling ids while keeping pinned and sibling dates", () => {
+    const catalog = listPiCatalog();
+    const label = (provider: string, id: string) =>
+      catalog.find((entry) => entry.provider === provider && entry.id === id)?.label;
+    expect(label("opencode-go", "deepseek-v4.1-flash")).toBe("DeepSeek V4.1 Flash");
+    expect(label("opencode", "deepseek-v4.1-flash")).toBe("DeepSeek V4.1 Flash");
+    expect(label("openrouter", "deepseek/deepseek-v4.1-flash-1017")).toBe(
+      "DeepSeek: DeepSeek V4.1 Flash 1017",
+    );
+    expect(label("openrouter", "deepseek/deepseek-v4-flash")).toBe(
+      "DeepSeek: DeepSeek V4 Flash 0423",
+    );
+  });
 });
 
 describe("catalogModelLabel", () => {
@@ -591,6 +605,10 @@ describe("catalogModelLabel", () => {
     "mistral-medium-2508",
     "mistral-small",
     "mistral-small-260401",
+    "deepseek-v4-pro",
+    "deepseek-v4.1-flash",
+    "deepseek/deepseek-v4-flash",
+    "deepseek/deepseek-v4-flash-0731",
     "foo",
     "foo-preview",
   ];
@@ -607,10 +625,25 @@ describe("catalogModelLabel", () => {
     // Pinned: `-preview` is its own model and a dated id is already a snapshot, so promise nothing.
     ["foo", "Foo Latest", "Foo"],
     ["claude-opus-4-5-20251101", "Claude Opus 4.5 (latest)", "Claude Opus 4.5"],
-    // Untouched: no marker, no name, or nothing left once the marker goes.
+    // Rolling undated id with no dated sibling: strip trailing snapshot date from bundled name.
+    ["deepseek-v4.1-flash", "DeepSeek V4.1 Flash 1017", "DeepSeek V4.1 Flash"],
+    // Pinned snapshot ids and undated ids beside a dated sibling keep their trailing snapshot date.
+    ["deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash 1017", "DeepSeek V4.1 Flash 1017"],
+    [
+      "qwen.qwen3-235b-a22b-2507-v1:0",
+      "Qwen3 235B-A22B Instruct 2507",
+      "Qwen3 235B-A22B Instruct 2507",
+    ],
+    [
+      "deepseek/deepseek-v4-flash",
+      "DeepSeek: DeepSeek V4 Flash 0423",
+      "DeepSeek: DeepSeek V4 Flash 0423",
+    ],
+    // Untouched: no marker, no name, bare date, or nothing left once the marker goes.
     ["claude-opus-5", "Claude Opus 5", "Claude Opus 5"],
     ["some-model", undefined, "some-model"],
     ["latest", "latest", "latest"],
+    ["1017", "1017", "1017"],
     ["foo-latest", "Foo ( - latest )", "Foo (auto-updates)"],
     ["foo-latest", "latest Foo latest", "latest Foo (auto-updates)"],
   ])("labels %s / %s as %s", (id, name, expected) => {
@@ -620,6 +653,12 @@ describe("catalogModelLabel", () => {
   it("stays fast on a long run of spacing", () => {
     expectLinearTime(() =>
       catalogModelLabel("foo", `a${"\t".repeat(200_000)}latest)${"\t".repeat(200_000)}x`),
+    );
+    expectLinearTime(() =>
+      catalogModelLabel(
+        "deepseek-v4.1-flash",
+        `a${"\t".repeat(200_000)}1017${"\t".repeat(200_000)}`,
+      ),
     );
   });
 });

@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
+import { monthlyMemberUsage } from "./member-budget.js";
 import { modelCreditCapStatus, setModelCreditCap } from "./model-credit-cap.js";
 import {
   creditAccount,
@@ -49,6 +50,52 @@ dbTests("operator model credit caps", () => {
   });
   const reserve = (usd: number, organizationId = organizations[0]!, callId = randomUUID()) =>
     reserveModelCredits(prisma, organizationId, usd, { userId, callId });
+
+  it("serializes monthly member holds and counts settlements in the original UTC month", async () => {
+    const organizationId = organizations[0]!;
+    await prisma.member.create({
+      data: {
+        id: randomUUID(),
+        userId,
+        organizationId,
+        role: "member",
+        createdAt: new Date(),
+        monthlyCreditBudgetCents: 100,
+      },
+    });
+    const hold = (amount: number, now = "2026-12-31T23:59:59Z", callId: string = randomUUID()) =>
+      reserveModelCredits(prisma, organizationId, amount, { userId, callId }, new Date(now));
+    const results = await Promise.allSettled([hold(0.7), hold(0.7)]);
+    expect(results.filter((r) => r.status === "rejected")).toMatchObject([
+      { reason: { code: "MEMBER_BUDGET_EXCEEDED" } },
+    ]);
+    const success = results.find((r) => r.status === "fulfilled")!;
+    expect(await hold(0.7, undefined, success.value)).toBe(success.value);
+    await settleModelCredits(prisma, success.value, 0.4);
+    await hold(0.6);
+    await expect(hold(0.000001)).rejects.toMatchObject({ code: "MEMBER_BUDGET_EXCEEDED" });
+    await hold(1, "2027-01-01T00:00:00Z");
+    const report = await monthlyMemberUsage(
+      prisma,
+      organizationId,
+      new Date("2026-12-31T23:59:59Z"),
+    );
+    expect(report(userId, 100)).toMatchObject({ settledUsd: 0.4, reservedUsd: 0.6 });
+    await reserveModelCredits(
+      prisma,
+      organizations[1]!,
+      2,
+      { userId },
+      new Date("2026-12-31T23:59:59Z"),
+    );
+    await prisma.member.update({
+      where: { organizationId_userId: { organizationId, userId } },
+      data: { monthlyCreditBudgetCents: 0 },
+    });
+    await expect(hold(0.01, "2027-02-01T00:00:00Z")).rejects.toMatchObject({
+      code: "MEMBER_BUDGET_EXCEEDED",
+    });
+  });
 
   it("allows normal uncapped use and counts prior usage against a newly set ceiling", async () => {
     const call = await reserve(3);

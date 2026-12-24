@@ -1,11 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useCompatibleModelDiscovery } from "@rakazo/chat-ui/model-discovery";
-import type {
-  ModelApiProtocol,
-  ModelCredential,
-  ModelHeaderRow,
-  ThinkingLevel,
-} from "@rakazo/contracts";
+import { useModelConnectionFields } from "@rakazo/chat-ui/model-fields";
+import type { ModelApiProtocol, ModelCredential } from "@rakazo/contracts";
 import {
   compatibleEndpointPresets,
   matchCompatibleEndpointPreset,
@@ -14,6 +10,7 @@ import {
 } from "@rakazo/contracts";
 import type { ConnectionFormFields } from "@rakazo/core";
 import {
+  compatibleServerUrlInput,
   deadlineSignal,
   modelConnectionFormSecrets,
   pickCliModelId,
@@ -49,18 +46,23 @@ export function useModelConnectionForm({
   // The server URL the user chose to type a model id for, so found models are not offered there.
   const [typingAt, setTypingAt] = useState<string | null>(null);
   modelIdRef.current = modelId;
-  const [enabledModelIds, setEnabledModelIds] = useState<string[]>([]);
-  const [apiKey, setApiKey] = useState("");
-  const [accountId, setAccountId] = useState("");
-  const [gatewayId, setGatewayId] = useState("");
-  const [projectId, setProjectId] = useState("");
-  const [region, setRegion] = useState("global");
-  const [zeroDataRetention, setZeroDataRetention] = useState(false);
-  const [baseUrl, setBaseUrl] = useState("");
+  const { setBaseUrl, setApiProtocol, ...fields } = useModelConnectionFields();
+  const {
+    enabledModelIds,
+    setEnabledModelIds,
+    apiKey,
+    setApiKey,
+    accountId,
+    gatewayId,
+    projectId,
+    region,
+    baseUrl,
+    apiProtocol,
+    headerRows,
+    setHeaderRows,
+    applyFields,
+  } = fields;
   const [presetBaseUrl, setPresetBaseUrl] = useState<string>();
-  const [apiProtocol, setApiProtocol] = useState<ModelApiProtocol>("chat-completions");
-  const [headerRows, setHeaderRows] = useState<ModelHeaderRow[] | null>(null);
-  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel | null>(null);
   const [error, setError] = useState<string | null>(null);
   const modelsForProvider = useMemo(
     () => catalog.filter((entry) => entry.provider === provider),
@@ -124,18 +126,6 @@ export function useModelConnectionForm({
     credential,
   );
 
-  function applyFields(fields: ConnectionFormFields) {
-    setEnabledModelIds(fields.enabledModelIds);
-    setBaseUrl(fields.baseUrl);
-    setApiProtocol(fields.apiProtocol);
-    setThinkingLevel(fields.thinkingLevel);
-    setAccountId(fields.accountId);
-    setGatewayId(fields.gatewayId);
-    setProjectId(fields.projectId ?? "");
-    setRegion(fields.region ?? "global");
-    setZeroDataRetention(fields.zeroDataRetention ?? false);
-  }
-
   /** Points the form at another provider's connection, clearing the key and any results. */
   function openConnection(
     nextProvider: string,
@@ -161,7 +151,8 @@ export function useModelConnectionForm({
     setError(null);
   }
 
-  function updateBaseUrl(nextBaseUrl: string) {
+  function updateBaseUrl(raw: string, protocol = apiProtocol) {
+    const nextBaseUrl = compatibleServerUrlInput(raw, baseUrl, protocol, credential?.baseUrl);
     setBaseUrl(nextBaseUrl);
     if (sameCompatibleModelEndpoint(baseUrl, nextBaseUrl)) return;
     // A typed key belongs to the endpoint it was entered for.
@@ -182,6 +173,7 @@ export function useModelConnectionForm({
   }
 
   function updateApiProtocol(nextProtocol: ModelApiProtocol) {
+    updateBaseUrl(baseUrl, nextProtocol);
     setApiProtocol(nextProtocol);
     resetOpenAiCompatibleProbe();
   }
@@ -207,6 +199,7 @@ export function useModelConnectionForm({
       ? { baseUrl, apiKey, apiProtocol, headerRows, preset: matchedEndpoint, credential }
       : null,
     {
+      enabledModelIds,
       request: (input) => rpc.models.probeOpenAiCompatible(input),
       onModels: (models) => onModelsFound?.(models, modelIdRef.current.trim()),
       errorMessage: (err) => connectionErrorText(err, t`Could not reach this model server`),
@@ -215,25 +208,16 @@ export function useModelConnectionForm({
   const { resetOpenAiCompatibleProbe } = discovery;
 
   return {
+    ...fields,
     typingAt,
     setTypingAt,
-    accountId,
-    apiKey,
-    apiProtocol,
-    applyFields,
-    baseUrl,
     compatibleKeyRequired,
     connectionErrorText,
     ...discovery,
     routingReady,
-    enabledModelIds,
     endpointPreset,
     endpointPresets,
     error,
-    gatewayId,
-    projectId,
-    region,
-    headerRows,
     needsRouting,
     needsGateway,
     needsProject,
@@ -248,22 +232,11 @@ export function useModelConnectionForm({
     openConnection,
     provider,
     selected,
-    setAccountId,
-    setApiKey,
-    setEnabledModelIds,
     setError,
-    setGatewayId,
-    setProjectId,
-    setRegion,
-    setZeroDataRetention,
-    setHeaderRows,
     setModelId,
     setProvider,
-    setThinkingLevel,
-    thinkingLevel,
     updateApiKey,
     updateApiProtocol,
     updateBaseUrl,
-    zeroDataRetention,
   };
 }

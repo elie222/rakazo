@@ -3,11 +3,23 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
-import { ArrowUp, AudioLines, Box, Paperclip, Plus, Settings, Square, X } from "lucide-react";
-import type { CSSProperties, ReactNode, RefObject } from "react";
-import { useState } from "react";
+import {
+  Activity,
+  ArrowUp,
+  AudioLines,
+  Box,
+  MessagesSquare,
+  Paperclip,
+  Plus,
+  Settings,
+  Square,
+  X,
+} from "lucide-react";
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import type { PendingAttachment } from "../chat/chat-shared";
+import { hasOpenDismissOverlay } from "../shell-shortcuts";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
@@ -83,14 +95,16 @@ function PendingAttachmentChip({
           file={attachment.file}
           onError={() => setFailedUrl(previewUrl)}
         />
-        <button
-          type="button"
-          aria-label={t`Remove ${attachment.file.name}`}
-          onClick={() => onRemove(attachment)}
-          className="absolute -end-2 -top-2 grid size-6 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground"
-        >
-          <X size={12} strokeWidth={2} />
-        </button>
+        {attachment.sending ? null : (
+          <button
+            type="button"
+            aria-label={t`Remove ${attachment.file.name}`}
+            onClick={() => onRemove(attachment)}
+            className="absolute -end-2 -top-2 grid size-6 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground"
+          >
+            <X size={12} strokeWidth={2} />
+          </button>
+        )}
       </div>
     );
   }
@@ -100,19 +114,21 @@ function PendingAttachmentChip({
       <span className="max-w-[180px] truncate" dir="auto">
         {attachment.file.name}
       </span>
-      <button
-        type="button"
-        aria-label={t`Remove ${attachment.file.name}`}
-        onClick={() => onRemove(attachment)}
-        className="text-muted-foreground hover:text-foreground"
-      >
-        <X size={13} strokeWidth={2} />
-      </button>
+      {attachment.sending ? null : (
+        <button
+          type="button"
+          aria-label={t`Remove ${attachment.file.name}`}
+          onClick={() => onRemove(attachment)}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X size={13} strokeWidth={2} />
+        </button>
+      )}
     </div>
   );
 }
 
-/** The files waiting to go with the next message, each with its remove button. */
+/** The files waiting to go with the next message, each with its remove button until it is sending. */
 export function PendingAttachmentChips({
   attachments,
   onRemove,
@@ -145,29 +161,53 @@ export function MentionPicker({
   onHighlight: (mention: ComposerMention) => void;
 }) {
   const { t } = useLingui();
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const active = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    active?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, options.length]);
   // Options sharing a name are told apart by their kind and visible subtitle. Bot and group
   // subtitles already name their kind; routine and connector subtitles do not.
   const nameCounts = new Map<string, number>();
   for (const { name } of options) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
-  const kindLabels: Partial<Record<ComposerMention["kind"], string>> = {
+  const disambiguationLabels: Partial<Record<ComposerMention["kind"], string>> = {
     routine: t`Routine`,
     connector: t`Connector`,
   };
+  const kindBadges: Partial<Record<ComposerMention["kind"], string>> = {
+    person: t`Person`,
+    bot: t`Bot`,
+    connector: t`Connector`,
+    group: t`Group`,
+    routine: t`Routine`,
+  };
   return (
     <div
+      ref={listRef}
       id={listboxId}
       role="listbox"
       aria-label={t`Mentions`}
       data-testid="mention-picker"
-      className="mb-2 overflow-hidden rounded-[14px] border border-border bg-muted animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
+      className="mb-2 max-h-80 overflow-y-auto rounded-[14px] border border-border bg-popover p-1.5 shadow-sm animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
     >
       {options.map((mention, index) => {
         const optionId = `${listboxId}-option-${index}`;
         const highlighted = index === activeIndex;
         const details =
           (nameCounts.get(mention.name) ?? 0) > 1
-            ? [kindLabels[mention.kind], mention.subtitle].filter(Boolean).join(", ")
+            ? [disambiguationLabels[mention.kind], mention.subtitle].filter(Boolean).join(", ")
             : "";
+        const inlineDetail =
+          mention.kind === "connector"
+            ? mention.authStatus === "needs_auth"
+              ? t`Needs auth`
+              : mention.authStatus === "connected"
+                ? t`Connected`
+                : mention.subtitle
+            : mention.kind === "person" || mention.kind === "routine" || mention.kind === "everyone"
+              ? mention.subtitle
+              : undefined;
+        const badge = kindBadges[mention.kind];
         return (
           <button
             id={optionId}
@@ -180,21 +220,29 @@ export function MentionPicker({
             onClick={() => onPick(mention)}
             // Opening the list under a stationary pointer must not steal the keyboard highlight.
             onMouseMove={() => onHighlight(mention)}
-            className={`flex w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-accent ${
+            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start hover:bg-accent ${
               highlighted ? "bg-accent" : ""
             }`}
           >
             <MentionOptionIcon mention={mention} />
-            <span className="min-w-0">
-              <span dir="auto" className="block text-body text-foreground">
-                @{mention.name}
+            <span className="flex min-w-0 flex-1 items-baseline gap-2">
+              <span dir="auto" className="truncate text-body text-foreground">
+                {mention.name}
               </span>
-              {mention.subtitle ? (
-                <span dir="auto" className="block truncate text-body-sm text-muted-foreground">
-                  {mention.subtitle}
+              {inlineDetail ? (
+                <span
+                  dir="auto"
+                  className={`truncate text-body-sm text-muted-foreground ${
+                    mention.kind === "connector" ? "shrink-0" : ""
+                  }`}
+                >
+                  {inlineDetail}
                 </span>
               ) : null}
             </span>
+            {badge ? (
+              <span className="shrink-0 text-body-sm text-muted-foreground">{badge}</span>
+            ) : null}
           </button>
         );
       })}
@@ -256,6 +304,12 @@ export function SlashPicker({
         </button>
       ))}
       {actions.map((action, actionIndex) => {
+        const Icon =
+          action.id === "diagnose"
+            ? Activity
+            : action.id === "side-chat"
+              ? MessagesSquare
+              : Settings;
         const label = slashActionLabel(action.id);
         const index = skills.length + actionIndex;
         return (
@@ -273,13 +327,61 @@ export function SlashPicker({
               index === activeIndex ? "bg-accent" : ""
             }`}
           >
-            <Settings size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
+            <Icon size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
             <span className="text-body text-foreground">{label}</span>
           </button>
         );
       })}
     </div>
   );
+}
+
+/** Escape on its own: not repeated, ending an IME composition, or with a modifier. */
+function isBareEscape(event: KeyboardEvent) {
+  return (
+    event.key === "Escape" &&
+    !event.repeat &&
+    !event.nativeEvent.isComposing &&
+    event.keyCode !== 229 &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey
+  );
+}
+
+/** Handles bare Escape in the composer: stop an active run before dismissing the side panel. */
+export function handleComposerEscape(
+  event: KeyboardEvent,
+  {
+    pickKeys,
+    running,
+    stopping,
+    recordingLocked,
+    onStop,
+    onDismissPanel,
+  }: {
+    pickKeys: string | undefined;
+    running: boolean;
+    stopping: boolean;
+    recordingLocked: boolean;
+    onStop: () => Promise<void>;
+    onDismissPanel?: () => boolean;
+  },
+) {
+  if (
+    !isBareEscape(event) ||
+    event.defaultPrevented ||
+    pickKeys !== undefined ||
+    hasOpenDismissOverlay()
+  )
+    return;
+  if (running && !stopping && !recordingLocked) {
+    event.preventDefault();
+    void onStop();
+    return;
+  }
+  if (!recordingLocked && onDismissPanel?.()) event.preventDefault();
 }
 
 export function ComposerAttach({
@@ -325,6 +427,7 @@ export function ComposerActions({
   talkDisabled,
   sendDisabled,
   sending,
+  stopping,
   sendColors,
   modelPicker,
   onSend,
@@ -335,11 +438,12 @@ export function ComposerActions({
   secondRow: string;
   talk: ReturnType<typeof useHoldToTalk>;
   running: boolean;
-  voiceCall?: { open: () => void; ready: boolean; active: boolean };
+  voiceCall?: { open: () => void; ready: boolean; loading?: boolean; active: boolean };
   showTalk: boolean | "voice";
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
   sending: boolean;
+  stopping: boolean;
   /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
   modelPicker?: ReactNode;
@@ -387,7 +491,13 @@ export function ComposerActions({
                 aria-label={callLabel}
                 data-testid="call-button"
                 data-voice-ready={voiceCall.ready ? "" : undefined}
-                disabled={sending || Boolean(talk.recording) || talk.transcribing}
+                disabled={
+                  voiceCall.loading ||
+                  sending ||
+                  stopping ||
+                  Boolean(talk.recording) ||
+                  talk.transcribing
+                }
                 onClick={voiceCall.open}
                 style={sendStyle}
                 className={sendClassName}
@@ -403,7 +513,7 @@ export function ComposerActions({
               variant="outline"
               size="icon"
               aria-label={t`Stop`}
-              disabled={sending}
+              disabled={stopping}
               onClick={onStop}
               className="rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
             >

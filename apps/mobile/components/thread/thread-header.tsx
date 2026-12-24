@@ -15,14 +15,15 @@ import { threadEdgeOptions } from "../../lib/thread/scroll/thread-edges";
 import { useBotProfileActions } from "../bots/bot-profile-menu";
 import type { ChatTitle } from "./header/chat-header-title";
 import { publishChatTitle } from "./header/chat-header-title";
-import { chatMenuLead, openInvite, threadHeaderRight } from "./header/thread-header-right";
+import { chatMenuLead, threadHeaderRight } from "./header/thread-header-right";
 
 /**
- * The chat's navigation header: its title (which opens the bot's profile), the invite gift (or
- * group settings), the bot's "…" menu, the split-view inbox toggle, and Restore for an archived
+ * The chat's navigation header: its title (which opens the bot's profile), group settings
+ * or the bot's "…" menu, the split-view inbox toggle, and Restore for an archived
  * bot.
  */
 export function useThreadHeader({
+  threadId,
   botId,
   groupId,
   inGroup,
@@ -35,9 +36,13 @@ export function useThreadHeader({
   canManageAccess,
   composingBots,
   onCleared,
+  pinnedPages,
   onShowPins,
+  onShowCart,
+  cartCount,
 }: {
   botId?: string;
+  threadId?: string;
   groupId?: string;
   inGroup: boolean;
   readOnly: boolean;
@@ -52,7 +57,10 @@ export function useThreadHeader({
   composingBots: string;
   /** Runs once the server has cleared the conversation, from the bot's profile. */
   onCleared: () => void;
+  pinnedPages?: readonly { id: string; title: string }[];
   onShowPins?: () => void;
+  onShowCart?: () => void;
+  cartCount?: number;
 }) {
   const { foreground } = useMobileTokens();
   const { t } = useLingui();
@@ -87,6 +95,9 @@ export function useThreadHeader({
   const showPins = useRef(onShowPins);
   showPins.current = onShowPins;
   const hasPins = Boolean(onShowPins);
+  const showCart = useRef(onShowCart);
+  showCart.current = onShowCart;
+  const hasCart = Boolean(onShowCart);
 
   const cleared = useRef(onCleared);
   cleared.current = onCleared;
@@ -143,17 +154,25 @@ export function useThreadHeader({
       headerTitleAlign: "center" as const,
       ...threadEdgeOptions(),
       ...threadHeaderRight({
+        pinnedPages: pinnedPages?.map((page) => ({
+          id: `page-${page.id}`,
+          text: page.title,
+          icon: "pin",
+          onPress: () => router.push({ pathname: "/page", params: { pageId: page.id } }),
+        })),
         inGroup,
         readOnly,
         color: foreground,
         onGroupSettings: () =>
           router.push({ pathname: "/group-settings", params: { groupId: groupId ?? "" } }),
-        onInvite: canInvite && botId ? () => openInvite(router) : undefined,
         onShowPins: hasPins ? () => showPins.current?.() : undefined,
+        cart: hasCart ? { count: cartCount ?? 0, onPress: () => showCart.current?.() } : undefined,
         menu:
           botId && !inGroup && !readOnly
             ? [
                 ...chatMenuLead(router, {
+                  canInvite,
+                  threadId,
                   botId,
                   name: titleName ?? "",
                   onShowPins: hasPins ? () => showPins.current?.() : undefined,
@@ -175,7 +194,11 @@ export function useThreadHeader({
       groupId,
       canInvite,
       botId,
+      threadId,
+      pinnedPages,
       hasPins,
+      hasCart,
+      cartCount,
       restoreConversation,
       restoring,
       titleName,

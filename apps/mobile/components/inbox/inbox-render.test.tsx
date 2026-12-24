@@ -17,10 +17,12 @@ import type { InboxItem, InboxSpace } from "../../lib/inbox/inbox-spaces";
 import { inboxItemKey, spaceInboxItems } from "../../lib/inbox/inbox-spaces";
 import { useCollapsedSections } from "../../lib/inbox/sections/use-collapsed-sections";
 import { useInboxDay } from "../../lib/inbox/use-inbox-day";
+import { useInboxView } from "../../lib/inbox/use-inbox-view";
 import { scheduleFocusPrompt } from "../../lib/notifications/focus-prompt";
 import type { SaveSend } from "../../lib/query/query";
-import { usePublishSearchInbox } from "../../lib/search/use-publish-search-inbox";
+import { searchSheetRows } from "../../lib/search/search-sheet";
 import type { NativeRowMenu } from "../native/native-row";
+import { AccountHeading } from "./account-inboxes";
 import { useInboxRenderItem } from "./inbox-render-item";
 import { BotRow } from "./inbox-rows";
 
@@ -158,6 +160,10 @@ vi.mock("expo-router", () => {
 });
 // The real server client reads React Native's __DEV__ global, which tests do not define.
 vi.mock("../../lib/api/api-server", () => ({}));
+vi.mock("./account-switching", () => ({
+  accountServer: () => ({ apiBase: "", headers: {} }),
+  useAccountSwitching: () => ({ canAct: () => true, switchToAccount: vi.fn() }),
+}));
 vi.mock("../../lib/api/api", () => ({
   rpc: ui.rpc,
   captureApiRequestContext: async (spaceId: string | null = "space-selected") => ({
@@ -445,6 +451,13 @@ it("updates a mounted inbox row when the phone clock changes", () => {
   }
 });
 
+it("keeps a parked bot’s avatar identity separate from its viewport key", () => {
+  const bot = { id: "bot-a", name: "Alpha", preview: "" } as MobileBot;
+  render(<BotRow bot={bot} parkedRowKey="other:bot-a" day={0} now={0} onPress={action} />);
+  expect(ui.avatars).toContain(bot.id);
+  expect(container.querySelector("i[data-row]")?.getAttribute("data-row")).toBe("other:bot-a");
+});
+
 it("renders saved bot rows without a notification setting", () => {
   // Inboxes saved before notification settings were kept have bots without them.
   const bots = [
@@ -672,7 +685,7 @@ it("collapses a section from its heading and keeps the choice for the account", 
 it("waits for a saved or live inbox before publishing a remounted session's search roster", () => {
   const publish = ui.setSearchInbox.mockReset();
   function PublishRoster({ me, inboxSpaces }: { me: object | null; inboxSpaces: InboxSpace[] }) {
-    usePublishSearchInbox(inboxSpaces, me !== null);
+    useInboxView(inboxSpaces, me !== null, null);
     return null;
   }
   const me = { spaceId: "space-a" };
@@ -693,6 +706,32 @@ it("waits for a saved or live inbox before publishing a remounted session's sear
   // A loaded inbox may legitimately become empty; only the initial placeholder is skipped.
   render(<PublishRoster key="session-2" me={me} inboxSpaces={[]} />);
   expect(publish).toHaveBeenLastCalledWith([]);
+});
+
+it("keeps blank and typed search results across organizations while the inbox is filtered", () => {
+  const roster = ["active", "other"].map((id) => ({
+    id,
+    name: id,
+    inboxOrganization: { id, name: id },
+    isDefault: true,
+    hasContent: true,
+    bots: [{ id, spaceId: id, name: `Helper ${id}`, preview: "" } as MobileBot],
+    groups: [],
+    botSections: [],
+  }));
+  function FilteredInbox() {
+    const view = useInboxView(roster, true, "other");
+    return <span>{view.spaces.map((space) => space.id).join()}</span>;
+  }
+  render(<FilteredInbox />);
+  expect(container.textContent).toBe("other");
+  const published = ui.setSearchInbox.mock.lastCall![0];
+  for (const query of ["", "Helper"]) {
+    expect(searchSheetRows(published, query, []).map((row) => row.spaceId)).toEqual([
+      "active",
+      "other",
+    ]);
+  }
 });
 
 it("opens bots in each space in share mode without swipe actions or long-press menus", () => {
@@ -1327,4 +1366,59 @@ it("reads a Space with guests as shared with guests", () => {
     container.querySelector('button[aria-label="Clients, Shared with guests"]'),
   ).not.toBeNull();
   expect(container.querySelector('button[aria-label="Work"]')).not.toBeNull();
+});
+
+it("collapses and reorders an account from its heading and long-press menu", () => {
+  const onToggle = vi.fn();
+  const onMoveUp = vi.fn();
+  const onMoveDown = vi.fn();
+  render(
+    <AccountHeading
+      title={{ server: "home.example.com", email: undefined }}
+      collapsed={false}
+      canMoveUp
+      canMoveDown={false}
+      onToggle={onToggle}
+      onMoveUp={onMoveUp}
+      onMoveDown={onMoveDown}
+      appearance="light"
+    />,
+  );
+  const heading = container.querySelector<HTMLElement>("button")!;
+  expect(heading.getAttribute("aria-label")).toBe("Collapse home.example.com");
+  expect(heading.getAttribute("aria-expanded")).toBe("true");
+  expect(heading.dataset.minHeight).toBe("44");
+  expect(heading.dataset.longPress).toBe("true");
+  expect(ui.rowMenus.at(-1)?.actions.map((action) => action.id)).toEqual(["toggle", "move-up"]);
+
+  act(() => heading.click());
+  expect(onToggle).toHaveBeenCalledTimes(1);
+
+  act(() => ui.rowMenus.at(-1)?.onAction("move-up"));
+  expect(onMoveUp).toHaveBeenCalledTimes(1);
+  expect(onMoveDown).not.toHaveBeenCalled();
+
+  render(
+    <AccountHeading
+      title={{ server: "Rakazo", email: "me@example.com" }}
+      collapsed
+      count={4}
+      canMoveUp={false}
+      canMoveDown
+      onToggle={onToggle}
+      onMoveUp={onMoveUp}
+      onMoveDown={onMoveDown}
+      appearance="light"
+    />,
+  );
+  const collapsedHeading = container.querySelector<HTMLElement>("button")!;
+  expect(collapsedHeading.getAttribute("aria-label")).toBe("Expand Rakazo me@example.com");
+  expect(collapsedHeading.getAttribute("aria-expanded")).toBe("false");
+  expect(collapsedHeading.dataset.value).toBe("4");
+  expect(ui.rowMenus.at(-1)?.actions.map((action) => action.id)).toEqual(["toggle", "move-down"]);
+
+  act(() => ui.rowMenus.at(-1)?.onAction("toggle"));
+  expect(onToggle).toHaveBeenCalledTimes(2);
+  act(() => ui.rowMenus.at(-1)?.onAction("move-down"));
+  expect(onMoveDown).toHaveBeenCalledTimes(1);
 });

@@ -14,6 +14,7 @@ import {
   isRetryableProviderUnavailable,
   isTransientModelError,
 } from "@rakazo/adapter-kit";
+import { providerRateLimitResetAt } from "@rakazo/contracts";
 import type { ModelBackupOutcome } from "@rakazo/core";
 import {
   abortableDelay,
@@ -83,7 +84,7 @@ export interface FallbackStreamState {
    */
   cutReplies?: WeakMap<AssistantMessage["content"], CutReplyReason>;
   /** The next call continues a cut reply, so a dropped connection there is not continued again. */
-  continuingCutReply?: boolean;
+  continuingCutReply?: CutReplyReason;
   /**
    * Whether an empty reply now would leave the user with nothing at all. Such a reply is repeated
    * and then tried on the backups. Once the run has shown text or run tools, the runtime handles
@@ -91,6 +92,7 @@ export interface FallbackStreamState {
    */
   retriesEmptyReply?(): boolean;
   requiresImageInput(): boolean;
+  onRetrying?(active: boolean): void;
   onSwitch(target: RuntimeModelTarget): Promise<void>;
   onContextLimit(contextWindow: number): void;
   /**
@@ -159,7 +161,7 @@ function eventHasVisibleText(
 
 export const MAX_SELF_RECOVERIES_PER_RUN = 3;
 const MIN_CONTINUATION_OVERLAP = 4;
-export const MAX_CONTINUATION_OVERLAP = 240;
+const MAX_CONTINUATION_OVERLAP = 240;
 
 /**
  * How much of the start of a continuation repeats the end of the cut reply: the longest such
@@ -179,8 +181,23 @@ export function continuationOverlap(
 
 // Models often open a continuation with an ellipsis before picking the words up again.
 const CONTINUATION_MARKER = /^(?:…|\.{3})[^\S\n]*/;
-/** Longest marker the join may drop, so it waits for enough text to decide. */
-export const MAX_CONTINUATION_MARKER = 4;
+
+/** Scan the marker once, even when its trailing spaces arrive one at a time. */
+export function appendContinuation(
+  join: { tail: string; held: string; markerLength?: number },
+  delta: string,
+): boolean {
+  const previous = join.held.length;
+  join.held += delta;
+  if (join.held.length < 3) return false;
+  if (join.markerLength === undefined) {
+    join.markerLength = CONTINUATION_MARKER.exec(join.held)?.[0].length ?? 0;
+  } else if (join.markerLength === previous) {
+    join.markerLength += /^[^\S\n]*/.exec(delta)![0].length;
+  }
+  const overlap = Math.min(join.tail.length, MAX_CONTINUATION_OVERLAP);
+  return join.held.length > overlap + Math.max(3, join.markerLength);
+}
 
 /**
  * How much of the start of a continuation to drop: its repeat of the end of the cut reply, and
@@ -254,6 +271,12 @@ export function fallbackAwareModelStream(
   options: ModelsSimpleStreamOptions | undefined,
 ): AssistantMessageEventStream {
   const output = new AssistantMessageEventStream();
+  let retrying = false;
+  const setRetrying = (active: boolean) => {
+    if (retrying === active) return;
+    retrying = active;
+    state.onRetrying?.(active);
+  };
   let lastPartial: AssistantMessage | undefined;
   const signal = options?.signal ? AbortSignal.any([state.signal, options.signal]) : state.signal;
   // Once a signature is rejected, requests omit those thinking blocks. Backup fit
@@ -314,6 +337,7 @@ export function fallbackAwareModelStream(
     if (!next || signalAborted()) return false;
     state.messagesBeforeSwitch = context.messages.length;
     await state.onSwitch(next);
+    if (!signalAborted()) setRetrying(true);
     return true;
   };
   const run = async () => {
@@ -346,8 +370,9 @@ export function fallbackAwareModelStream(
       emptyRetries = 0;
       buffered = [];
     };
-    const continuingCutReply = Boolean(state.continuingCutReply);
-    state.continuingCutReply = false;
+    const continuingCutReply = state.continuingCutReply;
+    state.continuingCutReply = undefined;
+    if (continuingCutReply === "connection" && !signalAborted()) setRetrying(true);
     while (!signalAborted()) {
       const remainingMs = timeoutMs - (Date.now() - startedAt);
       const failure = sizingFailure ?? firstRetryableError;
@@ -380,9 +405,13 @@ export function fallbackAwareModelStream(
       const requestedThinking =
         target.config.thinkingLevel ??
         (runsRequestModel ? (options?.reasoning ?? state.request.model.thinkingLevel) : undefined);
+      const keepThinkingOff =
+        requestedThinking === "off" &&
+        active.model.thinkingLevelMap?.off !== null &&
+        thinkingLevelMap?.off === null;
       const thinkingLevel =
         thinkingOverride ??
-        (target.model.reasoning ? thinkingLevelFor(target.model, requestedThinking) : "off");
+        (keepThinkingOff ? "off" : thinkingLevelFor(target.model, requestedThinking));
       const sentTarget = outputBudget ? withOutputBudget(target, outputBudget) : target;
       const sentMaxTokens = resolveCompletionMaxTokens(
         sentTarget.model.maxTokens,
@@ -422,7 +451,7 @@ export function fallbackAwareModelStream(
           // With backups the switch replaces the SDK's retry, so a hung model is not waited on twice.
           state.request.fallbackModels?.length
             ? { ...attemptOptions, apiKey, reasoning, maxRetries: 0 }
-            : thinkingOverride
+            : thinkingOverride || thinkingLevelMap
               ? { ...attemptOptions, reasoning }
               : attemptOptions,
         );
@@ -456,6 +485,7 @@ export function fallbackAwareModelStream(
             const { status, requestLimit, pausedEndpoint } = providerRejection(
               event.error.errorMessage ?? "",
             );
+            const providerError = { error: event.error, status };
             const requestTooLarge = requestLimit !== undefined;
             // A failed call runs none of its tool calls, so only text counts as shown.
             const hasTerminalVisibleOutput = isShownText(assistantText(event.error), blankIsEmpty);
@@ -570,6 +600,8 @@ export function fallbackAwareModelStream(
                 ? acceptedReasoningEfforts(target.model, event.error.errorMessage)
                 : undefined;
             if (narrowedThinking) {
+              // Responses defaults to "none" unless the map explicitly suppresses it.
+              if (thinkingLevel === "off" && !narrowedThinking.off) narrowedThinking.off = null;
               state.thinkingLevelMaps ??= new Map();
               state.thinkingLevelMaps.set(connectionKey, narrowedThinking);
               // A refused effort is otherwise rounded up, back to the one that ran out of room.
@@ -607,13 +639,17 @@ export function fallbackAwareModelStream(
               !signalAborted() &&
               state.isProviderFailure(event.error) &&
               (requiresDifferentModel ||
-                isRetryableProviderUnavailable(event.error) ||
+                isRetryableProviderUnavailable(providerError) ||
                 isModelCredentialRejected(event.error))
             ) {
               const reason = terminalEvent.error.errorMessage ?? "Model request failed.";
+              // A new rate window supersedes the one we already waited out.
+              const reset = status === 429 ? providerRateLimitResetAt(reason) : undefined;
               if (
                 runsRequestModel &&
-                (requiresDifferentModel || state.primaryFailure === undefined)
+                (requiresDifferentModel ||
+                  reset !== undefined ||
+                  state.primaryFailure === undefined)
               )
                 state.primaryFailure = sanitizeProviderError(target.config.provider, reason);
               const switched = await switchToNext(target);
@@ -625,23 +661,34 @@ export function fallbackAwareModelStream(
               }
               // A paused endpoint or a request that cannot fit needs a different model.
               // Other failures retry the same model only when they are transient.
-              if (!requiresDifferentModel && isTransientModelError(event.error)) {
+              if (!requiresDifferentModel && isTransientModelError(providerError)) {
                 firstRetryableError ??= event;
                 const idle = event.error.errorMessage === MODEL_STREAM_IDLE_TIMEOUT_MESSAGE;
-                const delay = idle
+                const backoff = idle
                   ? recoveredIdle
                     ? undefined
                     : MODEL_PROVIDER_RETRY_DELAYS_MS[0]
                   : MODEL_PROVIDER_RETRY_DELAYS_MS[retries];
-                if (idle && delay !== undefined) {
+                if (idle && backoff !== undefined) {
                   // The post-header idle bound can outlast the header retry window.
                   // Renew it once for this empty call, retaining completed tool results.
                   recoveredIdle = true;
                   startedAt = Date.now();
                 }
-                // Ordinary failures and backoff share the remaining retry window.
-                if (delay !== undefined && Date.now() - startedAt + delay < timeoutMs) {
+                // A rate window can outlast this call even when it resets within the hour.
+                const now = Date.now();
+                const delay = Math.max(backoff ?? 0, (reset ?? now) - now);
+                if (backoff !== undefined && now - startedAt + delay < timeoutMs) {
                   retries += 1;
+                  getLogger().info("model.retry_scheduled", {
+                    runId: state.request.runId,
+                    provider: target.config.provider,
+                    model: target.config.id,
+                    status,
+                    retry: retries,
+                    delayMs: delay,
+                  });
+                  setRetrying(true);
                   await abortableDelay(delay, signal);
                   if (failIfAborted(target)) return;
                   if (Date.now() - startedAt < timeoutMs) {
@@ -650,7 +697,7 @@ export function fallbackAwareModelStream(
                     break;
                   }
                 }
-                terminalEvent = firstRetryableError;
+                if (reset === undefined) terminalEvent = firstRetryableError;
               }
             }
             const cutText = lastPartial ? assistantText(lastPartial) : "";
@@ -664,7 +711,7 @@ export function fallbackAwareModelStream(
               event.reason === "error" &&
               !signalAborted() &&
               state.selfRecoveries < MAX_SELF_RECOVERIES_PER_RUN &&
-              isTransientModelError(event.error)
+              isTransientModelError(providerError)
             ) {
               // End the call with the text the user already sees; the runtime asks for the rest.
               // The terminal message can hold text that never arrived as a delta.
@@ -678,7 +725,7 @@ export function fallbackAwareModelStream(
               };
               state.selfRecoveries += 1;
               state.cutReplies.set(cut.content, "connection");
-              state.continuingCutReply = true;
+              state.continuingCutReply = "connection";
               for (const pending of buffered) output.push(pending);
               buffered = [];
               output.push({ type: "done", reason: "stop", message: cut });
@@ -751,7 +798,7 @@ export function fallbackAwareModelStream(
               if (message.stopReason === "stop") {
                 state.selfRecoveries += 1;
                 state.cutReplies.set(message.content, "limit");
-                state.continuingCutReply = true;
+                state.continuingCutReply = "limit";
                 state.nextCallRecovery = lengthRecovery(
                   target,
                   sentMaxTokens,
@@ -808,6 +855,7 @@ export function fallbackAwareModelStream(
               // A cancellation while waiting must not carry the discarded call's thinking.
               lastPartial = undefined;
               if (emptyRetries < EMPTY_REPLY_RETRIES) {
+                setRetrying(true);
                 await abortableDelay(MODEL_PROVIDER_RETRY_DELAYS_MS[emptyRetries] ?? 0, signal);
                 if (failIfAborted(target)) return;
                 emptyRetries += 1;
@@ -825,6 +873,8 @@ export function fallbackAwareModelStream(
                 break;
               }
             }
+            // A completed tool call or final-only reply can be the first usable output.
+            setRetrying(false);
             for (const pending of buffered) output.push(pending);
             buffered = [];
             output.push(event);
@@ -836,6 +886,7 @@ export function fallbackAwareModelStream(
             content: event.partial.content.map((part) => ({ ...part })),
           };
           if (eventHasVisibleText(event, blankIsEmpty)) {
+            setRetrying(false);
             sawVisibleOutput = true;
             for (const pending of buffered) output.push(pending);
             buffered = [];
@@ -860,6 +911,8 @@ export function fallbackAwareModelStream(
     const target = state.getActive();
     finishWithThrownError(target, new Error("Model request was aborted"));
   };
-  void run().catch((error: unknown) => finishWithThrownError(state.getActive(), error));
+  void run()
+    .catch((error: unknown) => finishWithThrownError(state.getActive(), error))
+    .finally(() => setRetrying(false));
   return output;
 }

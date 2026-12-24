@@ -6,7 +6,9 @@ import type { VoiceDeps } from "../calls/voice.js";
 import type { DeploymentVoice } from "./deployment-config.js";
 import { requireDeploymentVoiceConsent } from "./deployment-consent.js";
 
-type SpeechRequest = { operation: "synthesize"; text: string } | { operation: "transcribe" };
+type SpeechRequest =
+  | { operation: "synthesize"; text: string; signal?: AbortSignal }
+  | { operation: "transcribe" };
 
 export const TRANSCRIBE: SpeechRequest = { operation: "transcribe" };
 
@@ -21,6 +23,7 @@ export async function withSpeechCost<T extends { usage?: VoiceUsage; providerReq
   const policy = target.deployment ? deps.env?.deploymentVoice : undefined;
   if (!policy) return work();
   await requireDeploymentVoiceConsent(deps.prisma, actor, policy, operation);
+  if (request.operation === "synthesize") request.signal?.throwIfAborted();
   const id = await admitSpeech(
     deps.prisma,
     actor,

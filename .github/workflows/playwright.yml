@@ -46,27 +46,29 @@ env:
   TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: mirror.gcr.io/
 
 jobs:
-  # Pull requests run 4 balanced smoke shards (core user journeys only) to keep CI near two minutes.
+  # Pull requests run 6 balanced smoke shards (core user journeys only) to keep CI near two minutes.
   # Nightly runs 6 shards plus the two dedicated heavy jobs (page-browser, pages) across the full suite.
   # Postgres boots beside checkout and install instead of inside the Playwright step via Testcontainers.
   shard:
-    name: Web E2E (${{ matrix.shard }}/${{ inputs.nightly && 6 || 4 }})
+    name: Web E2E (${{ matrix.shard }}/6)
     if: inputs.e2e != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.nightly && '[1,2,3,4,5,6]' || '[1,2,3,4]') }}
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       # Boots beside pnpm install so the harness does not wait on Testcontainers after install.
       - name: Start Postgres
         uses: ./.github/actions/start-postgres
-      - uses: ./.github/actions/setup-workspace
+      - id: setup
+        uses: ./.github/actions/setup-workspace
         with:
           playwright: "true"
       - name: Install Chromium
+        if: steps.setup.outputs.playwright-cache-hit != 'true'
         timeout-minutes: 5
         # Skip --with-deps: GitHub ubuntu-latest already has Chromium's OS libraries,
         # and apt-get against azure.archive.ubuntu.com can stall until the job timeout.
@@ -128,7 +130,7 @@ jobs:
       - name: Run Playwright tests
         id: playwright_tests
         env:
-          SHARD: ${{ matrix.shard }}/${{ inputs.nightly && 6 || 4 }}
+          SHARD: ${{ matrix.shard }}/6
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_SKIP_HEAVY: "1"
         run: pnpm test:e2e -- --shard="$SHARD"
@@ -165,10 +167,12 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Start Postgres
         uses: ./.github/actions/start-postgres
-      - uses: ./.github/actions/setup-workspace
+      - id: setup
+        uses: ./.github/actions/setup-workspace
         with:
           playwright: "true"
       - name: Install Chromium
+        if: steps.setup.outputs.playwright-cache-hit != 'true'
         timeout-minutes: 5
         run: pnpm --filter @rakazo/web exec playwright install chromium
       - name: Install agent-browser
@@ -205,10 +209,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: ./.github/actions/setup-workspace
+      - id: setup
+        uses: ./.github/actions/setup-workspace
         with:
           playwright: "true"
       - name: Install Chromium
+        if: steps.setup.outputs.playwright-cache-hit != 'true'
         timeout-minutes: 5
         run: pnpm --filter @rakazo/www exec playwright install chromium
       - name: Capture marketing homepage screenshots
@@ -272,7 +278,7 @@ jobs:
           SHARDS: ${{ runner.temp }}/shards
           HEAVY: ${{ runner.temp }}/heavy
           WWW: ${{ runner.temp }}/www
-          SHARD_TOTAL: ${{ inputs.nightly && '6' || '4' }}
+          SHARD_TOTAL: "6"
           HEAVY_SPECS: ${{ inputs.nightly && 'page-browser pages' || '' }}
           E2E: ${{ inputs.e2e }}
         run: |

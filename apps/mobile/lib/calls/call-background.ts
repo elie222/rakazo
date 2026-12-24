@@ -27,10 +27,15 @@ function serialized<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Keep the microphone call alive while the screen is off. */
-export async function startCallBackground(title: string): Promise<boolean> {
+// Calls and meetings share the Android microphone service. A late cleanup from
+// the previous owner must not drop the new owner's wake lock.
+type Owner = "call" | symbol;
+let activeOwner: Owner | undefined;
+
+export async function startCallBackground(title: string, owner: Owner = "call"): Promise<boolean> {
   if (!nativeCall) return false;
   return serialized(async () => {
+    activeOwner = owner;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
@@ -45,9 +50,11 @@ export async function startCallBackground(title: string): Promise<boolean> {
   });
 }
 
-export async function stopCallBackground(): Promise<void> {
+export async function stopCallBackground(owner: Owner = "call"): Promise<void> {
   if (!nativeCall) return;
   await serialized(async () => {
+    if (activeOwner && activeOwner !== owner) return;
+    activeOwner = undefined;
     await nativeCall.stopCall().catch(() => undefined);
   });
 }

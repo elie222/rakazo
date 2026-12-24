@@ -42,6 +42,7 @@ export function awsKmsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AwsKm
  * and every unwrap is recorded in CloudTrail.
  */
 export class AwsKmsKeyProvider implements KeyProvider {
+  readonly wrapTimeoutMs = KMS_CALL_DEADLINE_MS;
   private readonly masterKeyId: string;
   private readonly region: string;
   private kms?: Promise<{ sdk: typeof KmsSdk; client: KmsSdk.KMSClient }>;
