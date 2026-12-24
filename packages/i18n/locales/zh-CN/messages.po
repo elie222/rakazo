@@ -2323,8 +2323,7 @@ msgstr "已回答"
 msgid "Answered: {answer}"
 msgstr "已回答：{answer}"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
@@ -3761,8 +3760,7 @@ msgstr "聊天"
 msgid "Chat actions"
 msgstr "聊天操作"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Chat Completions"
 msgstr "Chat Completions"
 
@@ -7467,6 +7465,7 @@ msgstr "已拒绝"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
+#: packages/i18n/src/model-provider.ts
 msgid "Default"
 msgstr "默认"
 
@@ -7477,6 +7476,7 @@ msgstr "默认（{0}）"
 
 #: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Default ({defaultLabel})"
 msgstr "默认（{defaultLabel}）"
 
@@ -13885,9 +13885,11 @@ msgstr "受保护输入"
 msgid "Protected sign-in is unavailable."
 msgstr "受保护的登录不可用。"
 
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "协议"
@@ -14919,8 +14921,7 @@ msgstr "解决"
 msgid "Resolved"
 msgstr "已解决"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Responses"
 msgstr "Responses"
 
@@ -15899,6 +15900,11 @@ msgstr "请先发送一条消息，再开启侧边聊天。"
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "发送新验证码"
+
+#: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+msgid "Send a stable session ID per chat"
+msgstr "为每个对话发送固定的会话 ID"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -18666,8 +18672,8 @@ msgstr "请重试。"
 msgid "Try it"
 msgstr "试一试"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "使用 Rakazo 额度试用"

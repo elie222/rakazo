@@ -2317,8 +2317,7 @@ msgstr "ตอบแล้ว"
 msgid "Answered: {answer}"
 msgstr "ตอบแล้ว: {answer}"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
@@ -3755,8 +3754,7 @@ msgstr "แชท"
 msgid "Chat actions"
 msgstr "การดำเนินการกับแชท"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Chat Completions"
 msgstr "Chat Completions"
 
@@ -7461,6 +7459,7 @@ msgstr "ปฏิเสธแล้ว"
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
+#: packages/i18n/src/model-provider.ts
 msgid "Default"
 msgstr "ค่าเริ่มต้น"
 
@@ -7471,6 +7470,7 @@ msgstr "ค่าเริ่มต้น ({0})"
 
 #: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Default ({defaultLabel})"
 msgstr "ค่าเริ่มต้น ({defaultLabel})"
 
@@ -13879,9 +13879,11 @@ msgstr "อินพุตแบบป้องกัน"
 msgid "Protected sign-in is unavailable."
 msgstr "การเข้าสู่ระบบแบบป้องกันไม่พร้อมใช้งาน"
 
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "โปรโตคอล"
@@ -14913,8 +14915,7 @@ msgstr "ปิดประเด็น"
 msgid "Resolved"
 msgstr "แก้ไขแล้ว"
 
-#: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Responses"
 msgstr "Responses"
 
@@ -15893,6 +15894,11 @@ msgstr "ส่งข้อความก่อนจึงจะเริ่ม
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "ส่งรหัสใหม่"
+
+#: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+msgid "Send a stable session ID per chat"
+msgstr "ส่งรหัสเซสชันที่คงที่ต่อแชท"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -18660,8 +18666,8 @@ msgstr "ลองอีกครั้ง"
 msgid "Try it"
 msgstr "ลองใช้"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "ลองใช้ด้วยเครดิต Rakazo"
