@@ -450,21 +450,6 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   margin-top: 14px;
 }
 
-.hero__services {
-  display: inline-block;
-  margin-top: 10px;
-  color: var(--muted);
-  font-size: 14px;
-  text-decoration: underline;
-  text-decoration-color: var(--line-2);
-  text-underline-offset: 4px;
-}
-
-.hero__services:hover,
-.hero__services:focus-visible {
-  color: var(--blue);
-}
-
 .social-proof {
   margin-top: 56px;
   text-align: center;
