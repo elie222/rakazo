@@ -13885,8 +13885,10 @@ msgstr "保護された入力"
 msgid "Protected sign-in is unavailable."
 msgstr "保護されたログインは利用できません。"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "プロトコル"
 
