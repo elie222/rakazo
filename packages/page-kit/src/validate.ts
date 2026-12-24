@@ -345,7 +345,7 @@ function exportsOnlyDefault(tokens: Tokens, open: number, source: string): boole
   return false;
 }
 
-/** An import of React or the kit is allowed and changes nothing; anything else cannot load. */
+/** React and the kit are already in scope and a library loads when imported; nothing else can. */
 function importProblem(tokens: Tokens, start: number, source: string): string | undefined {
   const text = (index: number) => source.slice(tokens[index]!.start, tokens[index]!.end);
   let index = start + 1;
@@ -366,10 +366,11 @@ function importProblem(tokens: Tokens, start: number, source: string): string | 
   }
   const from = tokens[index]?.type === TokenType.string ? text(index).slice(1, -1) : undefined;
   if (from === undefined || !PAGE_MODULES.has(from)) {
-    return `only "react" and "${PAGE_KIT_MODULE}" can be imported, and neither is needed: the kit components, React and its hooks are already in scope.`;
+    return `only ${[...PAGE_MODULES].map((name) => `"${name}"`).join(", ")} can be imported; the kit components, React and its hooks are already in scope.`;
   }
+  if (from === "react") return undefined;
+  if (hasDefault) return `"${from}" has no default export; import by name or as a namespace.`;
   if (from !== PAGE_KIT_MODULE) return undefined;
-  if (hasDefault) return `"${PAGE_KIT_MODULE}" has no default export; import components by name.`;
   const unknown = names.filter(
     (name) =>
       name !== "as" &&

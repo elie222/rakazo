@@ -91,12 +91,12 @@ describe("checkPageSource", () => {
     [
       "an import from any other module",
       "import x from 'lodash';\nconst App = () => <Text />;",
-      'line 1: only "react" and "rakazo/page" can be imported',
+      'line 1: only "react", "rakazo/page", "d3", "three" can be imported',
     ],
     [
       "a dynamic import, even of React",
       "const App = () => <Text />;\nconst later = import('react');",
-      'line 2: only "react" and "rakazo/page" can be imported',
+      'line 2: only "react", "rakazo/page", "d3", "three" can be imported',
     ],
     [
       "a name the kit does not have",
@@ -107,6 +107,11 @@ describe("checkPageSource", () => {
       "a default import from the kit",
       "import Kit from 'rakazo/page';\nconst App = () => <Text />;",
       'line 1: "rakazo/page" has no default export',
+    ],
+    [
+      "a default import from a library",
+      "import d3 from 'd3';\nconst App = () => <Text />;",
+      'line 1: "d3" has no default export',
     ],
     [
       "require",

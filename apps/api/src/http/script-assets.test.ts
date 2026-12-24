@@ -43,8 +43,19 @@ describe("script asset routes", () => {
     expect(body).toContain(global);
   });
 
+  it("adds only the libraries asked for to the page runtime", async () => {
+    const libraries = async (query: string) => {
+      const body = await (await app.request(`${PAGE_RUNTIME_PATH}${query}`)).text();
+      expect(body).toContain("RakazoPage=");
+      return ["d3", "three"].filter((name) => body.includes(`RakazoPageLibraries.${name}=`));
+    };
+    expect(await libraries("")).toEqual([]);
+    expect(await libraries("?libraries=three,unknown")).toEqual(["three"]);
+    expect(await libraries("?libraries=d3,three")).toEqual(["d3", "three"]);
+  });
+
   it("builds a page runtime that can be inlined in a script element", async () => {
-    const body = await (await app.request(PAGE_RUNTIME_PATH)).text();
+    const body = await (await app.request(`${PAGE_RUNTIME_PATH}?libraries=d3,three`)).text();
     // The viewer inlines this text, so it must not end its own script element early.
     expect(body).not.toMatch(/<\/script/i);
     expect(body).not.toContain("<!--");

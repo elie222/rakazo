@@ -40,6 +40,24 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
 export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
 
+/** Libraries a page can import. */
+export const PAGE_LIBRARIES = ["d3", "three"] as const;
+export type PageLibrary = (typeof PAGE_LIBRARIES)[number];
+
+const LIBRARIES_HEADER = "/*page-libraries:";
+
+/** Opens a page's compiled code with the libraries it imports, for `pageRuntimePath` to read. */
+export function pageLibrariesHeader(libraries: readonly PageLibrary[]): string {
+  return libraries.length ? `${LIBRARIES_HEADER}${libraries.join()}*/` : "";
+}
+
+/** The runtime for a page's compiled code, carrying the libraries it imports and no others. */
+export function pageRuntimePath(code: string): string {
+  if (!code.startsWith(LIBRARIES_HEADER)) return PAGE_RUNTIME_PATH;
+  const libraries = code.slice(LIBRARIES_HEADER.length, code.indexOf("*/"));
+  return `${PAGE_RUNTIME_PATH}?libraries=${libraries}`;
+}
+
 export function chartViewerDocument(
   runtime: string,
   { spec, data }: Extract<MessageBlock, { kind: "chart" }>,

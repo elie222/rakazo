@@ -1,4 +1,5 @@
 import type { PageSectionAnchor } from "@rakazo/contracts";
+import type { PageLibrary } from "@rakazo/core/page-viewer";
 import type { ComponentType } from "react";
 import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -37,15 +38,17 @@ type PageFactory = (exports: { default?: unknown }, ...globals: unknown[]) => vo
 declare global {
   interface Window {
     RakazoPage?: { mount: (boot: PageBoot) => void };
+    RakazoPageLibraries?: Partial<Record<PageLibrary, unknown>>;
     __rakazoPageFactory?: PageFactory;
   }
 }
 
 /**
  * The policy allows inline scripts but not eval, so the compiled page runs as an inline script
- * that hands back a factory taking the page's globals as arguments. An import of React or the
- * kit, which the check allows, compiles to a require of what is already in scope. The page runs
- * in an inner function, so its own `const Steps` replaces the kit's instead of failing to load.
+ * that hands back a factory taking the page's globals as arguments. An import the check allows
+ * compiles to a require of what is already loaded; an app from before libraries has none, so its
+ * reader is told to update. The page runs in an inner function, so its own `const Steps` replaces
+ * the kit's instead of failing to load.
  */
 function loadPage(code: string): ComponentType {
   const script = document.createElement("script");
@@ -59,10 +62,14 @@ function loadPage(code: string): ComponentType {
   const modules: Record<string, unknown> = {
     react: React,
     [PAGE_KIT_MODULE]: { ...kit, ...helpers },
+    ...window.RakazoPageLibraries,
   };
   factory(
     exports,
-    (name: string) => modules[name],
+    (name: string) => {
+      if (!modules[name]) throw new Error("Update Rakazo to see this page.");
+      return modules[name];
+    },
     React,
     React.Fragment,
     ...PAGE_HOOKS.map((name) => HOOKS[name]),

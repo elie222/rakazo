@@ -1,5 +1,10 @@
 import type { PageAppView } from "@rakazo/contracts";
-import { pageAskAnswer, pageSourceAnswer } from "@rakazo/core";
+import {
+  PAGE_RUNTIME_PATH,
+  pageAskAnswer,
+  pageLibrariesHeader,
+  pageSourceAnswer,
+} from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import type { PageAppApi } from "../page-app-api.js";
@@ -62,6 +67,34 @@ describe("a page app's question", () => {
   it("removes the app when its token no longer works", async () => {
     const { host } = await askRefused(401);
     expect(host.removed).toHaveBeenCalled();
+  });
+});
+
+describe("a page app's runtime", () => {
+  it("is loaded again only when a new version imports another library", async () => {
+    let shown = view;
+    const runtime = vi.fn(async (path: string) => `/*from ${path}*/`);
+    const api = { view: async () => shown, runtime } as unknown as PageAppApi;
+    const show = vi.fn();
+    const controller = createPageAppController(api, {
+      name: "Deals",
+      theme: () => "light",
+      surface: () => "#ffffff",
+      show,
+      confirmAbility: vi.fn(),
+      viewed: vi.fn(),
+    } as unknown as PageAppHost);
+    const codes = ["", "1;", `${pageLibrariesHeader(["d3"])}1;`];
+    for (const [index, code] of codes.entries()) {
+      shown = { ...view, page: { ...view.page, version: index + 1, code } };
+      controller.refresh();
+      await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(index + 1));
+      await flush();
+    }
+    expect(runtime.mock.calls).toEqual([
+      [PAGE_RUNTIME_PATH],
+      [`${PAGE_RUNTIME_PATH}?libraries=d3`],
+    ]);
   });
 });
 

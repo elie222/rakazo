@@ -136,6 +136,26 @@ it("runs a saved page that declares its own component under a kit component's na
   expect(document.body.textContent).toBe("Own steps");
 });
 
+it("gives a page the library it imports, and says to update where the app did not load it", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  await import("./runtime.js");
+  runInlineScripts();
+  const code = pageViewerCode(
+    'import * as d3 from "d3";\nexport default () => <p>{d3.sum([1, 2])}</p>;',
+  );
+  const show = async () => {
+    document.body.replaceChildren();
+    await act(async () => {
+      window.RakazoPage!.mount({ code, theme: "light", errorTitle: "Page error" });
+      await flush();
+    });
+    return document.body.textContent;
+  };
+  expect(await show()).toContain("Update Rakazo to see this page.");
+  vi.stubGlobal("RakazoPageLibraries", { d3: await import("d3") });
+  expect(await show()).toBe("3");
+});
+
 it("reports repeated headings separately and finds a pending anchor after a reveal", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   await import("./runtime.js");

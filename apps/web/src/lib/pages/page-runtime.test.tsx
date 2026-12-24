@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
+import { PAGE_RUNTIME_PATH, pageLibrariesHeader } from "@rakazo/core/page-viewer";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "../query/query";
@@ -59,6 +60,38 @@ it("asks the server for the page runtime again each time a page opens", async ()
   await open();
   expect(shown).toContain("kit-v2");
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("loads the runtime again with the library a new version imports", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal("fetch", async (path: string) => new Response(`/*from ${path}*/`));
+  let shown: string | null = null;
+  function Page({ code }: { code: string }) {
+    const [page] = useState(content);
+    shown = usePageDocument({ ...page, code }).document;
+    return null;
+  }
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const show = async (code: string) => {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Page code={code} />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(flush);
+  };
+  await show("export default () => null;");
+  expect(shown).toContain(`/*from ${PAGE_RUNTIME_PATH}*/`);
+  await show(`${pageLibrariesHeader(["d3"])}export default () => null;`);
+  expect(shown).toContain(`/*from ${PAGE_RUNTIME_PATH}?libraries=d3*/`);
+  await act(async () => root.unmount());
 });
 
 it("rebuilds the review document when only its section changes", async () => {
