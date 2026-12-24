@@ -77,6 +77,7 @@ import {
   sendResult,
   sendRunClientNonce,
 } from "./send-receipt.js";
+import { loadActiveRunsForDispatch } from "./thread-active-runs.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput, sendAttachmentBlocks } from "./thread-image-admission.js";
 import type { ThreadTarget } from "./thread-target.js";
@@ -409,53 +410,7 @@ export async function sendThreadMessage(
           }
         }
         routineRuns = (await startRoutines?.(tx)) ?? [];
-        const activeRunRows = await tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            botId: target.botId,
-            status: { in: [...ACTIVE_RUN_STATUSES] },
-          },
-          select: {
-            id: true,
-            taskId: true,
-            status: true,
-            trigger: true,
-            userId: true,
-            modelProvider: true,
-            modelId: true,
-            modelPinned: true,
-            thinkingLevel: true,
-            routineId: true,
-          },
-        });
-        const routineIds = [
-          ...new Set(
-            activeRunRows
-              .filter((row) => !("routine" in row && row.routine !== undefined))
-              .map((row) => row.routineId)
-              .filter((id): id is string => typeof id === "string" && id.length > 0),
-          ),
-        ];
-        const routineInChat =
-          routineIds.length > 0
-            ? new Map(
-                (
-                  await tx.routine.findMany({
-                    where: { id: { in: routineIds } },
-                    select: { id: true, inChat: true },
-                  })
-                ).map((row) => [row.id, { inChat: row.inChat }]),
-              )
-            : undefined;
-        const activeRuns = activeRunRows.map(({ routineId, ...row }) => ({
-          ...row,
-          routine:
-            "routine" in row && row.routine !== undefined
-              ? (row as { routine: { inChat: boolean } | null }).routine
-              : routineId
-                ? (routineInChat?.get(routineId) ?? null)
-                : null,
-        }));
+        const activeRuns = await loadActiveRunsForDispatch(tx, target.threadId, target.botId);
         if (wakeBot && input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
