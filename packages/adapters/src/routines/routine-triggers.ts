@@ -131,6 +131,14 @@ function storedSpaceEvents(subscriptions: unknown): SpaceEventSub[] {
   return parsed.success ? parsed.data.filter((sub) => sub.kind === "event") : [];
 }
 
+function storedNonLegacySubscriptions(subscriptions: unknown) {
+  if (!subscriptions) return [];
+  const parsed = RoutineSubscriptionsSchema.safeParse(subscriptions);
+  return parsed.success
+    ? parsed.data.filter((sub) => sub.kind === "event" || sub.kind === "app")
+    : [];
+}
+
 export function hasRoutineEvents(
   events: Omit<StoredRoutineEvents, "id" | "eventFilters"> & {
     eventSubscriptions?: SpaceEventSub[];
@@ -142,7 +150,7 @@ export function hasRoutineEvents(
       events.messageProvider ||
       events.emailSenders ||
       (events.eventSubscriptions && events.eventSubscriptions.length > 0) ||
-      storedSpaceEvents(events.subscriptions).length > 0,
+      storedNonLegacySubscriptions(events.subscriptions).length > 0,
   );
 }
 

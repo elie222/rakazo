@@ -4363,3 +4363,60 @@ model BrowserSyncSite {
   @@index([spaceId, connectionId])
   @@map("browser_sync_sites")
 }
+
+/// Connected external account for a push trigger provider (e.g. direct Gmail OAuth).
+model ExternalTriggerAccount {
+  id                    String            @id @default(cuid())
+  spaceId               String
+  userId                String
+  provider              String
+  app                   String
+  externalAccountId     String
+  label                 String
+  /// Sealed JSON credentials (e.g. OAuth refresh token), encrypted with the deployment key.
+  credentialsCiphertext String
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  triggers              ExternalTrigger[]
+
+  @@unique([spaceId, userId, provider, app, externalAccountId])
+  @@index([provider, app, externalAccountId])
+  @@map("external_trigger_accounts")
+}
+
+/// Ref-counted upstream push subscription (e.g. Gmail users.watch) backing one or more routines.
+model ExternalTrigger {
+  id         String                 @id @default(cuid())
+  spaceId    String
+  userId     String
+  provider   String
+  app        String
+  event      String
+  accountId  String
+  account    ExternalTriggerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  externalId String
+  cursor     String?
+  expiresAt  DateTime?
+  status     String                 @default("active")
+  lastError  String?
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+
+  @@unique([spaceId, userId, provider, app, event, accountId])
+  @@index([status, expiresAt])
+  @@index([provider, app, event, externalId])
+  @@map("external_triggers")
+}
+
+/// One-time OAuth state row for direct trigger provider account connections.
+model ExternalTriggerAuthorization {
+  id        String   @id
+  spaceId   String
+  userId    String
+  provider  String
+  sessionId String?
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("external_trigger_authorizations")
+}

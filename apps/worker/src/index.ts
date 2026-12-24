@@ -12,9 +12,11 @@ loadRootEnv();
 await unwrapEnvFromKeyManager();
 
 import {
+  AppTriggerService,
   apnsVoipConfig,
   CodexCatalogCache,
   closeServerFoundation,
+  configuredAppTriggerRegistry,
   configuredBotEmailProvider,
   configuredEmailProvider,
   configuredMessaging,
@@ -281,6 +283,16 @@ async function main() {
       }),
     );
 
+  const appTriggerRegistry = configuredAppTriggerRegistry(process.env);
+  const appTriggers =
+    appTriggerRegistry.list().length > 0
+      ? new AppTriggerService(prisma, appTriggerRegistry, {
+          encryptionKey: env.encryptionKey,
+          apiOrigin: process.env.API_ORIGIN ?? "",
+        })
+      : undefined;
+  let lastTriggerRenewAt = 0;
+
   const reconciler = createRunReconciler(
     {
       analytics,
@@ -305,6 +317,14 @@ async function main() {
       reconcileHomeCache: homeCacheSweeper(home, { pool, sandbox, signal: shutdown.signal }),
       reconcileHomeStorage: homeStorageSweeper(home, shutdown.signal),
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
+      reconcileAppTriggers: appTriggers
+        ? async () => {
+            const now = Date.now();
+            if (now - lastTriggerRenewAt < 6 * 60 * 60 * 1000) return;
+            lastTriggerRenewAt = now;
+            await appTriggers.renewExpiringTriggers();
+          }
+        : undefined,
     },
     { messagingDelivery, teamChat },
   );
