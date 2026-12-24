@@ -56,9 +56,8 @@ type FileEdit = { filePath: string; content: string };
 
 /** A remote computer's cached copy nothing has read for this long is removed. */
 export const IDLE_CACHE_MS = 60 * 60_000;
-/** An export in progress marks its copy as used this often. */
 const READER_HEARTBEAT_MS = 5 * 60_000;
-/** Folder removal starts over this many times when another process saves the home meanwhile. */
+const LOW_DISK_IDLE_CACHE_MS = 3 * READER_HEARTBEAT_MS;
 const REMOVE_FOLDERS_ATTEMPTS = 3;
 
 export type { AgentHomeRecords, StoredHome } from "./home-records.js";
@@ -150,7 +149,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     return this.reading(botId, () => super.list(botId, dirPath, context));
   }
 
-  /** Hydrates, then reads the cached copy with eviction held off until the read ends. */
   private async reading<T>(botId: string, read: () => Promise<T>): Promise<T> {
     const done = this.startReading(botId);
     try {
@@ -410,7 +408,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     return true;
   }
 
-  /** Leave several reader heartbeats even when disk space is low. */
   async evictIdleCaches(
     now = Date.now(),
     options: HomeCacheOptions & { space?: Pick<StatsFs, "bavail" | "blocks"> } = {},
@@ -429,7 +426,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           return undefined;
         }),
       ));
-    const idleMs = disk && disk.bavail < disk.blocks / 4 ? 3 * READER_HEARTBEAT_MS : IDLE_CACHE_MS;
+    const idleMs = disk && disk.bavail < disk.blocks / 4 ? LOW_DISK_IDLE_CACHE_MS : IDLE_CACHE_MS;
     await this.removeRejectedHomes(now - idleMs, signal);
     let evicted = 0;
     const sweep = async (keys: string[], pendingEdits?: string[]) => {
@@ -599,34 +596,33 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       (stored.revision !== pending.revision && stored.revision !== pending.base)
     ) {
       if (await this.isLiveCache(botId)) throw new HomeSaveConflictError();
+      if (!pending.edit || !local || stored?.storageId !== pending.storageId || !stored.revision)
+        return { stored, local: undefined, fromStorage };
       // Before replacing a conflicting import, keep its bytes in version history.
-      if (pending.edit && local && stored?.storageId === pending.storageId && stored.revision) {
-        // Wait for any transaction that installed this recovery marker before
-        // checking version history. A rollback leaves the edit pending.
-        await this.records.withCacheLock(botId, async () => {
-          if ((await this.localRevision(botId)) !== local) throw new StaleHomeCacheError();
-        });
-        if (await proposalSuperseded(this.records, botId, pending, stored.restoreId))
-          return { stored, local: undefined, fromStorage };
-        const recovered = await this.upload(botId, {
-          recovery: stored,
-          marker: local,
-          conflict: true,
-          signal,
-        }).catch((error: unknown) => {
-          if (error instanceof WorkspaceTooLargeError) return undefined;
-          throw error;
-        });
-        if (!recovered) return { stored, local: undefined, fromStorage, keepRejected: true };
-        // A failed download can now retry without creating another recovery version.
-        await this.records.withCacheLock(botId, async () => {
-          if (cacheProposal(await this.localRevision(botId))?.revision !== recovered.revision)
-            throw new StaleHomeCacheError();
-          await super.writeRevision(botId, recovered.revision, true);
-        });
-        return { stored, local: undefined, fromStorage, recoveredMarker: recovered.revision };
-      }
-      return { stored, local: undefined, fromStorage };
+      // Wait for any transaction that installed this recovery marker before
+      // checking version history. A rollback leaves the edit pending.
+      await this.records.withCacheLock(botId, async () => {
+        if ((await this.localRevision(botId)) !== local) throw new StaleHomeCacheError();
+      });
+      if (await proposalSuperseded(this.records, botId, pending, stored.restoreId))
+        return { stored, local: undefined, fromStorage };
+      const recovered = await this.upload(botId, {
+        recovery: stored,
+        marker: local,
+        conflict: true,
+        signal,
+      }).catch((error: unknown) => {
+        if (error instanceof WorkspaceTooLargeError) return undefined;
+        throw error;
+      });
+      if (!recovered) return { stored, local: undefined, fromStorage, keepRejected: true };
+      // A failed download can now retry without creating another recovery version.
+      await this.records.withCacheLock(botId, async () => {
+        if (cacheProposal(await this.localRevision(botId))?.revision !== recovered.revision)
+          throw new StaleHomeCacheError();
+        await super.writeRevision(botId, recovered.revision, true);
+      });
+      return { stored, local: undefined, fromStorage, recoveredMarker: recovered.revision };
     }
     if (stored.revision === pending.revision)
       return { stored, local: pending.revision, fromStorage };
@@ -674,12 +670,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     );
   }
 
-  /**
-   * Packs, seals and uploads the cached copy, or `source` when given, then moves the home to
-   * it. `base` is the stored revision the copy was checked against (default: whatever is stored
-   * now); the move fails if the home has moved past it. With `verify`, the object is downloaded
-   * and checked before the home points at it.
-   */
   private async upload(
     botId: string,
     options: {
@@ -919,8 +909,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     }
     if (advanced) {
       this.lastTeamEntries = index;
-      await blocks?.progress?.clear();
-      await bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId));
+      await Promise.all([
+        blocks?.progress?.clear(),
+        bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId)),
+      ]);
     }
     return { revision: published };
   }
