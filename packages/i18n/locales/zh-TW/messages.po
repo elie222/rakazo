@@ -5012,7 +5012,6 @@ msgstr "複製{name}"
 msgid "Copy checkout link"
 msgstr "複製結帳連結"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
