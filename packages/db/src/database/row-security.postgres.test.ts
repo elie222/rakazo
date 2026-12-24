@@ -889,23 +889,37 @@ describePostgres("row-level security (PostgreSQL)", () => {
             providerBotIds: ["bot-1"],
           },
         });
-        await owner.prisma.secret.create({
-          data: {
-            id: `${tag}-provider-catalog`,
-            userId: a.userId,
-            spaceId: null,
-            kind: "credential-provider-catalog:conn-1",
-            ciphertext: "fake-unshared-catalog",
-          },
-        });
-        await owner.prisma.secret.create({
-          data: {
-            id: `${tag}-provider-shared-catalog`,
-            userId: a.userId,
-            spaceId: null,
-            kind: "credential-provider-shared-catalog:conn-1",
-            ciphertext: "fake-shared-catalog",
-          },
+        await owner.prisma.secret.createMany({
+          data: [
+            {
+              id: `${tag}-provider-unshared-conn`,
+              userId: a.userId,
+              spaceId: null,
+              kind: "credential-provider:conn-unshared",
+              ciphertext: "fake-unshared-conn",
+            },
+            {
+              id: `${tag}-provider-catalog`,
+              userId: a.userId,
+              spaceId: null,
+              kind: "credential-provider-catalog:conn-unshared",
+              ciphertext: "fake-unshared-catalog",
+            },
+            {
+              id: `${tag}-provider-shared-conn`,
+              userId: a.userId,
+              spaceId: null,
+              kind: "credential-provider:conn-shared",
+              ciphertext: "fake-shared-conn",
+            },
+            {
+              id: `${tag}-provider-shared-catalog`,
+              userId: a.userId,
+              spaceId: null,
+              kind: "credential-provider-shared-catalog:conn-shared",
+              ciphertext: "fake-shared-catalog",
+            },
+          ],
         });
         await client.query("SELECT set_config('app.vault_access_version', '1', false)");
         expect((await read(vaultId("off"))).rowCount).toBe(1);
@@ -926,14 +940,20 @@ describePostgres("row-level security (PostgreSQL)", () => {
             ])
           ).rowCount,
         ).toBe(0);
-        // Unshared provider catalogs stay readable for v1 binaries during rolling deploys.
-        expect(
-          (await client.query("SELECT id FROM secrets WHERE id = $1", [`${tag}-provider-catalog`]))
-            .rowCount,
-        ).toBe(1);
+        // Unshared providers stay readable for v1 binaries during rolling deploys.
         expect(
           (
-            await client.query("SELECT id FROM secrets WHERE id = $1", [
+            await client.query("SELECT id FROM secrets WHERE id IN ($1, $2)", [
+              `${tag}-provider-unshared-conn`,
+              `${tag}-provider-catalog`,
+            ])
+          ).rowCount,
+        ).toBe(2);
+        // Shared connections and catalogs are hidden from v1 binaries so they cannot refresh, mirror, or fill.
+        expect(
+          (
+            await client.query("SELECT id FROM secrets WHERE id IN ($1, $2)", [
+              `${tag}-provider-shared-conn`,
               `${tag}-provider-shared-catalog`,
             ])
           ).rowCount,
@@ -948,20 +968,21 @@ describePostgres("row-level security (PostgreSQL)", () => {
         ).toBe(0);
         await expect(
           client.query(
-            `INSERT INTO secrets (id, "userId", "spaceId", kind, ciphertext) VALUES ($1, $2, NULL, 'credential-provider-shared-catalog:conn-2', 'fake')`,
+            `INSERT INTO secrets (id, "userId", "spaceId", kind, ciphertext) VALUES ($1, $2, NULL, 'credential-provider-catalog:conn-shared', 'fake')`,
             [`${tag}-provider-catalog-insert`, a.userId],
           ),
         ).rejects.toThrow(/row-level security/);
-        // v2 binaries enforce providerBotIds and preserve shared catalog state.
+        // v2 binaries enforce providerBotIds and see shared connections and catalogs.
         await client.query("SELECT set_config('app.vault_access_version', '2', false)");
         expect((await read(vaultId("provider-bots"))).rowCount).toBe(1);
         expect(
           (
-            await client.query("SELECT id FROM secrets WHERE id = $1", [
+            await client.query("SELECT id FROM secrets WHERE id IN ($1, $2)", [
+              `${tag}-provider-shared-conn`,
               `${tag}-provider-shared-catalog`,
             ])
           ).rowCount,
-        ).toBe(1);
+        ).toBe(2);
         expect((await runs()).rowCount).toBe(kinds.length);
         await client.query("RESET app.vault_access_version");
         await owner.prisma.vaultCredential.deleteMany({
