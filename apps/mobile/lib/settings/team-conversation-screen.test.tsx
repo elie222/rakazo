@@ -3,7 +3,7 @@
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
-import { act, useEffect } from "react";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -28,7 +28,6 @@ vi.mock("../api/api", () => ({
 }));
 const openExternalUrl = vi.hoisted(() => vi.fn());
 vi.mock("../platform/open-url", () => ({ openExternalUrl }));
-vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
@@ -47,7 +46,6 @@ vi.mock("expo-router", () => ({
   }),
   useLocalSearchParams: () => ({ conversationId: route.conversationId }),
   useRouter: () => ({ back }),
-  useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({
@@ -231,20 +229,12 @@ async function save(times = 1) {
   await act(async () => headerRoot.unmount());
   return enabled;
 }
-it("opens the page that answers the room's requests only while one is waiting", async () => {
-  const requests = () =>
-    [...container.querySelectorAll("button")].find((button) => button.textContent === "Requests");
+it("opens the page that answers the room's requests, also before one is waiting", async () => {
   await render();
-  expect(requests()).toBeUndefined();
-
-  await act(async () =>
-    queryClient.setQueryData(
-      rpcQuery("externalConversations/asks", { externalConversationId: "room-1" }).queryKey,
-      { title: "#launch", messages: [{ id: "message-1" }], webUrl } as never,
-    ),
+  const requests = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Requests",
   );
-  await settle();
-  await act(async () => requests()?.click());
+  await act(async () => requests?.click());
   expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(webUrl);
 });
 
