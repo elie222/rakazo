@@ -644,24 +644,18 @@ describe("inbound webhook HTTP route", () => {
     expect(wordless.started).not.toHaveBeenCalled();
     const unsure = await deliver(described, undefined);
     expect(unsure.asked).toHaveBeenCalledWith({
-      owner: { botId: "bot-1", spaceId: "ws-1", userId: "user-1" },
+      bot: expect.objectContaining({ id: "bot-1", spaceId: "ws-1", userId: "user-1" }),
       description: "a customer complaint",
       event: expect.stringContaining("where is my order?"),
       signal: expect.any(AbortSignal),
     });
     expect(unsure.started).toHaveBeenCalledOnce();
-    // The run hears that nobody judged its event, and what to judge it by.
-    expect(unsure.started.mock.calls[0]?.[0].prompt).toMatch(
-      /check of this event gave no answer.*"[^"]+": a customer complaint.*Inbound webhook payload:/s,
-    );
-    expect((await deliver(described, true)).started.mock.calls[0]?.[0].prompt).not.toContain(
-      "gave no answer",
-    );
+    expect((await deliver(described, true)).started).toHaveBeenCalledOnce();
     // This database cannot save the skip, so dropping the event would hide it from its owner.
     expect((await deliver(described, false)).started).toHaveBeenCalledOnce();
   });
 
-  it("starts a plain routine without waiting for another's check", async () => {
+  it("starts routines with and without a description in one delivery", async () => {
     const described = {
       ...WEBHOOK_ROUTINE,
       id: "described",
@@ -669,23 +663,16 @@ describe("inbound webhook HTTP route", () => {
       eventFilters: { webhook: { description: "a customer complaint" } },
     };
     const deps = createDeps({ routines: [WEBHOOK_ROUTINE, described] });
-    const answer = deferred<boolean>();
-    const fits = vi.fn(() => answer.promise);
-    const request = mount({ ...deps, eventJudge: { fits } }).request("/api/v1/bots/bot-1/webhook", {
+    const eventJudge = { fits: async () => true };
+    await mount({ ...deps, eventJudge }).request("/api/v1/bots/bot-1/webhook", {
       method: "POST",
-      headers: { authorization: `Bearer ${SECRET}`, "idempotency-key": "delivery-1" },
+      headers: { authorization: `Bearer ${SECRET}` },
       body: "My order never came",
     });
-    await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
     expect(deps.sendUserMessage).toHaveBeenCalledOnce();
-    expect(deps.sendUserMessage.mock.calls[0]?.[0].prompt).not.toContain("Complaints");
-
-    answer.resolve(true);
-    expect((await request).status).toBe(200);
-    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
-    const checked = deps.sendUserMessage.mock.calls[1]?.[0];
-    expect(checked.prompt).toContain('Run routine "Complaints"');
-    expect(checked.prompt).not.toContain(`Run routine "${WEBHOOK_ROUTINE.name}"`);
+    const { prompt } = deps.sendUserMessage.mock.calls[0]![0];
+    expect(prompt).toContain('Run routine "Complaints"');
+    expect(prompt).toContain(`Run routine "${WEBHOOK_ROUTINE.name}"`);
   });
 
   it("answers the sender within 5 seconds when the check does not", async () => {
@@ -710,31 +697,6 @@ describe("inbound webhook HTTP route", () => {
     } finally {
       timeout.mockRestore();
     }
-  });
-
-  it("checks the whole of a delivery, with a form's fields decoded", async () => {
-    const deps = createDeps({
-      routines: [{ ...WEBHOOK_ROUTINE, eventFilters: { webhook: { description: "a complaint" } } }],
-    });
-    const fits = vi.fn(async (_question: { event: string }) => true);
-    const body = new URLSearchParams([
-      ["Filler", "x".repeat(41_000)],
-      ["Media", "one"],
-      ["Media", "two"],
-      ["Body", "मेरा ऑर्डर नहीं आया"],
-    ]);
-    await mount({ ...deps, eventJudge: { fits } }).request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${SECRET}`,
-        "content-type": "application/x-www-form-urlencoded",
-      },
-      body: body.toString(),
-    });
-    expect(JSON.parse(fits.mock.calls[0]![0].event)).toMatchObject({
-      Media: ["one", "two"],
-      Body: "मेरा ऑर्डर नहीं आया",
-    });
   });
 
   it.each([

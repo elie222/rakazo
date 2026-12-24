@@ -356,7 +356,6 @@ function profileRpc(
       throw new Error("unexpected routines/remove");
     },
     history = async () => ({ runs: [], nextCursor: null }),
-    skippedEvents = async () => ({ events: [], nextCursor: null }),
     computer = async () => ({ state: "stopped" }),
   }: {
     bot?: () => Promise<unknown>;
@@ -364,7 +363,6 @@ function profileRpc(
     updateRoutine?: (input: { routineId: string; active: boolean }) => Promise<unknown>;
     removeRoutine?: (input: { routineId: string }) => Promise<unknown>;
     history?: (input: { routineId: string; before?: unknown }) => Promise<unknown>;
-    skippedEvents?: (input: { routineId: string; before?: unknown }) => Promise<unknown>;
     computer?: () => Promise<unknown>;
   } = {},
 ) {
@@ -375,7 +373,6 @@ function profileRpc(
     if (procedure === "routines/update") return updateRoutine(input);
     if (procedure === "routines/remove") return removeRoutine(input);
     if (procedure === "routines/history") return history(input);
-    if (procedure === "routines/skippedEvents") return skippedEvents(input);
     if (procedure === "computer/status") return computer();
     return Promise.reject(new Error(`unexpected ${procedure}`));
   });
@@ -1395,31 +1392,6 @@ describe("routine detail", () => {
     expect(history).toHaveBeenLastCalledWith({ routineId: "r1", before: cursor, limit: 20 });
     expect(container.textContent?.match(/Jan 2,/g)).toHaveLength(2);
     expect(container.textContent).not.toContain("Load older runs");
-  });
-
-  it("says when skipped events could not load, first or older, and none on an older server", async () => {
-    const at = "2026-01-02T12:00:00Z";
-    const failure = "Could not load skipped events";
-    const skippedEvents = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({
-        events: [{ id: "event:1", at, text: "subject: Lunch?" }],
-        nextCursor: { id: "event:1", createdAt: at },
-      })
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockRejectedValue(Object.assign(new Error("Not found"), { status: 404 }));
-    profileRpc(async () => [routine("r1", "Morning digest")], { skippedEvents });
-    await render(createElement(RoutineRuns));
-    expect(container.textContent).toContain(failure);
-    await act(async () => button("Try again").click());
-    expect(container.textContent).toContain("subject: Lunch?");
-    expect(container.textContent).not.toContain(failure);
-    await act(async () => button("Load older events").click());
-    expect(container.textContent).toContain(failure);
-    expect(container.textContent).toContain("subject: Lunch?");
-    await act(async () => button("Load older events").click());
-    expect(container.textContent).not.toContain(failure);
   });
 
   it("says when older runs could not load and keeps what is shown", async () => {

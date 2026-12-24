@@ -7,7 +7,6 @@ import {
   asSystem,
   createDb,
   createOrganizationForUser,
-  createThreadEvents,
   runAsSystem,
   runAsTenant,
 } from "@rakazo/db";
@@ -236,65 +235,6 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     expect(sent[0].prompt).toContain("routine-of-target");
     expect(sent[0].prompt).not.toContain("routine-of-neighbor");
     expect(sent[0].prompt).not.toContain("routine-in-other-space");
-  });
-
-  it("answers a failed described start with an error, and a retry starts each routine once", async () => {
-    const target = await bot(shared, userA);
-    const webhookSecret = await system.secret.create({
-      data: { userId: userA, spaceId: shared, kind: WEBHOOK_SECRET_KIND, ciphertext: "sealed" },
-    });
-    await system.bot.update({
-      where: { id: target.id },
-      data: { webhookSecretId: webhookSecret.id },
-    });
-    for (const [name, eventFilters] of [
-      ["plain", {}],
-      ["described", { webhook: { description: "a customer complaint" } }],
-    ] as const)
-      await system.routine.create({
-        data: {
-          botId: target.id,
-          spaceId: shared,
-          userId: userA,
-          name,
-          prompt: name,
-          crons: [],
-          active: true,
-          webhookEnabled: true,
-          eventFilters,
-        },
-      });
-    const events = createThreadEvents(runtime.prisma);
-    const sendUserMessage = vi
-      .fn(events.sendUserMessage)
-      .mockImplementationOnce(events.sendUserMessage)
-      .mockRejectedValueOnce(new Error("database unavailable"));
-    const app = new Hono();
-    app.use("/api/v1/bots/*", (_c, next) => runAsSystem("bot webhook", next));
-    mountWebhookHttpRoutes(app, {
-      prisma: runtime.prisma,
-      secrets: { load: async () => WEBHOOK_TOKEN } as unknown as SecretStore,
-      events: { sendUserMessage },
-      jobs: { enqueue: vi.fn() },
-      eventJudge: { fits: async () => true },
-    });
-    const deliver = () =>
-      app.request(`/api/v1/bots/${target.id}/webhook`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${WEBHOOK_TOKEN}`, "idempotency-key": "delivery-1" },
-        body: "My order never came",
-      });
-    const started = async () =>
-      (await system.message.findMany({ where: { thread: { botId: target.id } } }))
-        .map(({ blocks }) => JSON.stringify(blocks).match(/Run routine \\"(\w+)/)?.[1])
-        .sort();
-
-    expect((await deliver()).status).toBe(500);
-    expect(await started()).toEqual(["plain"]);
-    expect((await deliver()).status).toBe(200);
-    expect(await started()).toEqual(["described", "plain"]);
-    expect((await deliver()).status).toBe(200);
-    expect(await started()).toEqual(["described", "plain"]);
   });
 
   it("does not continue an MCP approval in an archived group chat", async () => {

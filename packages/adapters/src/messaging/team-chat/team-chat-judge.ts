@@ -155,21 +155,21 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge, Ro
   }
 
   async fits(input: RoutineEventQuestion): Promise<boolean | undefined> {
-    const { botId, spaceId, userId } = input.owner;
+    const { id, spaceId, userId } = input.bot;
     const bot = await this.deps.prisma.bot.findFirst({
-      where: { id: botId, spaceId, userId },
+      where: { id, spaceId, userId },
       select: { name: true, modelProvider: true, modelId: true, modelCredentialId: true },
     });
     if (!bot) return undefined;
     const text = await this.ask(
-      { ...bot, id: botId, spaceId, userId },
+      { ...bot, id, spaceId, userId },
       "routine event check failed",
       (ownerTimeZone) => ({
         prompt: renderRoutineEventCheckPrompt(input.description, input.event, ownerTimeZone),
         instructions: ROUTINE_EVENT_CHECK_INSTRUCTIONS,
       }),
-      // A webhook's sender waits for this answer, so the model does not think first.
-      { signal: input.signal, thinkingLevel: "off" },
+      // A webhook's sender waits for this answer. Models that must think refuse "off".
+      { signal: input.signal, thinkingLevel: "low" },
     );
     return parseModelJson(text ?? "", z.object({ fits: z.boolean() }))?.fits;
   }
@@ -182,7 +182,7 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge, Ro
       prompt: string;
       instructions: string;
     },
-    options: { signal?: AbortSignal; thinkingLevel?: "off" } = {},
+    options: { signal?: AbortSignal; thinkingLevel?: "low" } = {},
   ): Promise<string | undefined> {
     const secretsToRedact: string[] = [];
     try {

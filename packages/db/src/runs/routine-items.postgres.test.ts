@@ -309,22 +309,16 @@ describePostgres("routine item decisions", () => {
     expect(await system.routineItem.findUnique({ where: { id: liveId } })).toBeTruthy();
   });
 
-  it("lists every skipped event a page at a time, apart from the items a run remembers", async () => {
+  it("lists the newest 50 skipped events, apart from the items a run remembers", async () => {
     const now = new Date();
-    const envelope = `id: ${"x".repeat(1_000)}`;
-    // Pairs share a time, so a page can end between two of them.
-    for (let at = 0; at < 45; at++) {
-      const decidedAt = new Date(now.getTime() - Math.floor(at / 2) * 1_000);
-      const event = { key: `skipped-${at}`, text: `${envelope}\nsubject: Refund ${at}` };
-      await recordSkippedEvent(system, scope, event, decidedAt);
+    for (let at = 0; at < 51; at++) {
+      const event = { key: `skipped-${at}`, text: `${"x".repeat(1_000)} Refund ${at}` };
+      await recordSkippedEvent(system, scope, event, new Date(now.getTime() - at * 1_000));
     }
-    const first = await listSkippedEvents(system, scope, now);
-    const second = await listSkippedEvents(system, scope, now, first.nextCursor!);
-    const third = await listSkippedEvents(system, scope, now, second.nextCursor!);
-    expect(third.nextCursor).toBeNull();
-    const events = [first, second, third].flatMap((page) => page.events);
-    expect(events).toHaveLength(45);
-    expect(new Set(events.map(({ text }) => text.split("subject: ")[1])).size).toBe(45);
+    const events = await listSkippedEvents(system, scope, now);
+    expect(events).toHaveLength(50);
+    expect(events[0]?.text).toMatch(/Refund 0$/);
+    expect(events[49]?.text).toMatch(/Refund 49$/);
     expect(JSON.stringify(await readRoutineItems(system, scope, now))).not.toContain("Refund");
   });
 

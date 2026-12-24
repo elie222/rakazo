@@ -1,6 +1,5 @@
 import { createHmac, hkdfSync } from "node:crypto";
-import type { MessageBlock, RoutineRunCursor, RoutineSkippedEvents } from "@rakazo/contracts";
-import { ROUTINE_HISTORY_PAGE_SIZE } from "@rakazo/contracts";
+import type { MessageBlock } from "@rakazo/contracts";
 import { sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { runAsSystem } from "../database/row-security.js";
@@ -82,24 +81,7 @@ type SkippedEventScope = Omit<RoutineItemScope, "botId">;
 
 /** Long enough to reach the message behind an event's ids and metadata. */
 const SKIPPED_EVENT_TEXT_MAX = 4_000;
-const skippedEventId = (indexKey: Uint8Array, routineId: string, key: string) =>
-  `${SKIPPED_EVENT_ID_PREFIX}${itemId(indexKey, routineId, key)}`;
-
-/** Whether the routine already skipped this event. */
-export async function skippedEventBefore(
-  db: PrismaClient,
-  { routineId, spaceId, userId }: SkippedEventScope,
-  key: string,
-): Promise<boolean> {
-  const indexKey = await routineItemIndexKey(db, spaceId);
-  if (!indexKey) return false;
-  const id = skippedEventId(indexKey, routineId, key);
-  const row = await db.routineItem.findFirst({
-    where: { id, routineId, spaceId, userId },
-    select: { id: true },
-  });
-  return row !== null;
-}
+const SKIPPED_EVENTS_SHOWN = 50;
 
 /** Save an event that did not fit the routine's description, once, by the start of its text. */
 export async function recordSkippedEvent(
@@ -113,7 +95,7 @@ export async function recordSkippedEvent(
   const text = event.text.trim();
   await db.routineItem.createMany({
     data: {
-      id: skippedEventId(indexKey, routineId, event.key),
+      id: `${SKIPPED_EVENT_ID_PREFIX}${itemId(indexKey, routineId, event.key)}`,
       routineId,
       spaceId,
       userId,
@@ -128,14 +110,12 @@ export async function recordSkippedEvent(
   });
 }
 
-/** A page of the events the routine skipped, newest first, for its owner. */
+/** The newest events the routine skipped, for its owner. */
 export async function listSkippedEvents(
   db: PrismaClient,
   { routineId, spaceId, userId }: SkippedEventScope,
   now: Date,
-  before?: RoutineRunCursor,
-): Promise<RoutineSkippedEvents> {
-  const at = before && new Date(before.createdAt);
+) {
   const rows = await db.routineItem.findMany({
     where: {
       routineId,
@@ -143,24 +123,16 @@ export async function listSkippedEvents(
       userId,
       id: { startsWith: SKIPPED_EVENT_ID_PREFIX },
       decidedAt: { gt: cutoff(now) },
-      ...(before
-        ? { OR: [{ decidedAt: { lt: at } }, { decidedAt: at, id: { gt: before.id } }] }
-        : {}),
     },
     orderBy: [{ decidedAt: "desc" }, { id: "asc" }],
-    take: ROUTINE_HISTORY_PAGE_SIZE + 1,
+    take: SKIPPED_EVENTS_SHOWN,
     select: { id: true, itemKey: true, decidedAt: true },
   });
-  const events = rows.slice(0, ROUTINE_HISTORY_PAGE_SIZE).map(({ id, itemKey, decidedAt }) => ({
+  return rows.map(({ id, itemKey, decidedAt }) => ({
     id,
     text: itemKey,
     at: decidedAt.toISOString(),
   }));
-  const last = events.at(-1);
-  return {
-    events,
-    nextCursor: rows.length > events.length && last ? { id: last.id, createdAt: last.at } : null,
-  };
 }
 
 type PreparedRoutineItems = { indexKey: Uint8Array; notes: readonly RoutineItemNote[] };

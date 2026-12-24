@@ -8,7 +8,6 @@ import {
   ROUTINE_HISTORY_PAGE_SIZE,
   RoutineHistorySchema,
   RoutineRunCursorSchema,
-  RoutineSkippedEventsSchema,
 } from "../runs/runs.js";
 import {
   CreateRoutineInput,
@@ -45,10 +44,10 @@ export const routinesRpc = {
         }),
       )
       .output(RoutineHistorySchema),
-    /** For the routine's owner only; empty for anyone else. */
+    /** Events that did not fit the routine's description; empty for anyone but its owner. */
     skippedEvents: oc
-      .input(z.object({ routineId: Id, before: RoutineRunCursorSchema.optional() }))
-      .output(RoutineSkippedEventsSchema),
+      .input(z.object({ routineId: Id }))
+      .output(z.array(z.object({ id: z.string(), text: z.string(), at: IsoDate }))),
     create: oc.input(CreateRoutineInput).output(RoutineSchema),
     update: oc
       .input(

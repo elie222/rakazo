@@ -37,14 +37,9 @@ export function routineRunLateness(
   return { unit: "days", count: Math.floor(hours / 24) };
 }
 
-/** When a run happened; see `formatHistoryTime`. */
+/** When a run happened, e.g. "Oct 25, 9:00 AM"; the year only shows outside the current one. */
 export function formatRoutineRunAt(run: RoutineRun, locale: string, now = new Date()): string {
-  return formatHistoryTime(routineRunAt(run), locale, now);
-}
-
-/** A time in a routine's history, e.g. "Oct 25, 9:00 AM"; the year only shows outside the current one. */
-export function formatHistoryTime(iso: string, locale: string, now = new Date()): string {
-  const at = new Date(iso);
+  const at = new Date(routineRunAt(run));
   return at.toLocaleString(locale, {
     month: "short",
     day: "numeric",

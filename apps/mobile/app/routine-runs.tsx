@@ -1,7 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
 import { ScrollView } from "react-native";
 import { RoutineRunHistory } from "../components/routines/routine-run-history";
-import { RoutineSkippedEvents } from "../components/routines/routine-skipped-events";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native } from "../lib/native/native";
 
@@ -19,7 +18,6 @@ export default function RoutineRuns() {
       contentInsetAdjustmentBehavior="automatic"
     >
       <RoutineRunHistory routineId={routineId} botName={botName} />
-      <RoutineSkippedEvents routineId={routineId} />
     </ScrollView>
   );
 }

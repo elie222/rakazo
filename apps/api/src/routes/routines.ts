@@ -329,7 +329,7 @@ export function routinesRoutes(ctx: RouterContext) {
       skippedEvents: authed.routines.skippedEvents.handler(async ({ context, input }) => {
         const { spaceId, userId } = context.actor;
         const scope = { routineId: input.routineId, spaceId, userId };
-        return listSkippedEvents(deps.prisma, scope, new Date(), input.before);
+        return listSkippedEvents(deps.prisma, scope, new Date());
       }),
       list: authed.routines.list.handler(async ({ context, input }) => {
         const { actor } = context;

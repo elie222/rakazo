@@ -16,11 +16,3 @@ export function renderRoutineEventCheckPrompt(
 ): string {
   return `${formatCurrentTimeInstruction(new Date(), ownerTimeZone)}\n\nDESCRIPTION\n${description}\n\nEVENT\n<${INBOUND_PAYLOAD_TAG}>\n${escapePromptData(event)}\n</${INBOUND_PAYLOAD_TAG}>`;
 }
-
-/** Tells a run whose event the check gave no answer for to judge it, and its owner to hear of it. */
-export function uncheckedRoutinesNote(routines: { name: string; description: string }[]): string {
-  return [
-    "The automatic check of this event gave no answer. Before running a routine below, judge whether the event fits its description, and do not run it when the event clearly does not fit. Either way, tell the owner that the check failed.",
-    ...routines.map(({ name, description }) => `- "${name}": ${description}`),
-  ].join("\n");
-}

@@ -135,18 +135,6 @@ export type RoutineRunCursor = z.infer<typeof RoutineRunCursorSchema>;
 /** Runs per history page; the first page a screen shows is shorter. */
 export const ROUTINE_HISTORY_PAGE_SIZE = 20;
 export const ROUTINE_HISTORY_FIRST_PAGE_SIZE = 5;
-const RoutineSkippedEventSchema = z.object({
-  id: z.string(),
-  /** The start of the event's own text, written by whoever sent it. */
-  text: z.string(),
-  at: IsoDate,
-});
-/** Events that did not fit the routine's description, so started nothing, newest first. */
-export const RoutineSkippedEventsSchema = z.object({
-  events: z.array(RoutineSkippedEventSchema),
-  nextCursor: RoutineRunCursorSchema.nullable(),
-});
-export type RoutineSkippedEvents = z.infer<typeof RoutineSkippedEventsSchema>;
 export const RoutineHistorySchema = z.object({
   runs: z.array(RoutineRunSchema),
   nextCursor: RoutineRunCursorSchema.nullable(),

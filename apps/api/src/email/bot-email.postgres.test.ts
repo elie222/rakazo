@@ -277,21 +277,18 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
 
     await deliver("lunch", "Lunch on Friday?");
     await deliver("lunch", "Lunch on Friday?");
-    expect(fits).toHaveBeenCalledOnce();
     expect(sendUserMessage).not.toHaveBeenCalled();
     expect(publishSpaceChange).toHaveBeenCalledWith(owner.spaceId, "runs");
     // It judges what a run would read: the message without its hidden text, and its files.
     expect(JSON.parse(fits.mock.calls[0]![0].event)).toMatchObject({
       subject: "Lunch on Friday?",
       text: "See attached",
-      files: [{ name: "menu.pdf", mimeType: "application/pdf", size: 3 }],
+      files: ["menu.pdf"],
     });
-    const { events } = await skipped();
+    const events = await skipped();
     expect(events).toHaveLength(1);
     expect(events[0]?.text).toContain("Lunch on Friday?");
-    expect((await skipped((await signup(`other-${suffix}@example.test`)).userId)).events).toEqual(
-      [],
-    );
+    expect(await skipped((await signup(`other-${suffix}@example.test`)).userId)).toEqual([]);
 
     // A new description judges the same mail again.
     fits.mockResolvedValue(true);
@@ -301,40 +298,6 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
     });
     await deliver("lunch", "Lunch on Friday?");
     expect(sendUserMessage).toHaveBeenCalledOnce();
-
-    // Turned off while its event was being checked.
-    fits.mockImplementation(async () => {
-      await system.routine.update({ where: { id: routine.id }, data: { active: false } });
-      return true;
-    });
-    await deliver("late", "Dinner on Friday?");
-    expect(sendUserMessage).toHaveBeenCalledOnce();
-
-    // A routine without a description starts before another's check, in its own delivery.
-    await system.routine.create({
-      data: {
-        spaceId: owner.spaceId,
-        botId: target.id,
-        userId: owner.userId,
-        name: "every mail",
-        prompt: "File it.",
-        crons: [],
-        active: true,
-        emailSenders: "domain",
-      },
-    });
-    await system.routine.update({ where: { id: routine.id }, data: { active: true } });
-    fits.mockImplementation(async () => {
-      expect(sendUserMessage).toHaveBeenCalledTimes(2);
-      return true;
-    });
-    await deliver("both", "Refund please");
-    expect(
-      sendUserMessage.mock.calls.slice(1).map(([sent]) => (sent as { prompt: string }).prompt),
-    ).toEqual([
-      expect.stringMatching(/^Run routine "every mail"/),
-      expect.stringMatching(/^Run routine "complaints"/),
-    ]);
   });
 
   it.each(["current", "previous"])("restores %s-parser mail on redelivery", async (parser) => {
