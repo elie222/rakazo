@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { verifyModelServesAgents } from "./model-connect-check.js";
+import { testCompatibleModel, verifyModelServesAgents } from "./model-connect-check.js";
 
 const apiKey = "fixture-api-key";
 
@@ -34,6 +34,91 @@ function requestBody(fetchImpl: typeof fetch): Record<string, unknown> {
   const init = vi.mocked(fetchImpl).mock.calls[0]?.[1];
   return JSON.parse(String(init?.body)) as Record<string, unknown>;
 }
+
+const compatible = {
+  kind: "openai_compatible",
+  baseUrl: "https://example.test/v1",
+  apiKey,
+} as const;
+
+function streamReply(events: { type: string }[]): typeof fetch {
+  const body = events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+  return async () => new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
+it("does not accept an unfinished Messages tool call from its partial arguments", async () => {
+  const events = [
+    { type: "message_start", message: { usage: { input_tokens: 1, output_tokens: 1 } } },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "tool_use", id: "x", name: "noop", input: {} },
+    },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "input_json_delta", partial_json: '{"value":"ok"' },
+    },
+    { type: "message_delta", delta: { stop_reason: "tool_use" } },
+    { type: "message_stop" },
+  ];
+  const result = await testCompatibleModel(
+    { ...compatible, apiProtocol: "anthropic-messages" },
+    "fixture",
+    { fetch: streamReply(events) },
+  );
+  expect(result).toBe("incomplete");
+});
+
+it.each([
+  ["call_1", "ok", "completed", "tool"],
+  [undefined, "ok", "completed", "reply"],
+  ["call_1", "wrong", "completed", "reply"],
+  ["call_1", "ok", "incomplete", "incomplete"],
+] as const)(
+  "checks the Responses call id (%s), arguments (%s) and finish (%s)",
+  async (call_id, value, status, outcome) => {
+    const item = {
+      type: "function_call",
+      id: "fc_1",
+      call_id,
+      name: "noop",
+      arguments: JSON.stringify({ value }),
+    };
+    const events = [
+      { type: "response.output_item.done", output_index: 0, item },
+      { type: `response.${status}`, response: { status, output: [item] } },
+    ];
+    const result = await testCompatibleModel(
+      { ...compatible, apiProtocol: "responses" },
+      "fixture",
+      { fetch: streamReply(events) },
+    );
+    expect(result).toBe(outcome);
+  },
+);
+
+it.each([
+  ["chat-completions", { reasoning_effort: "high" }],
+  ["anthropic-messages", { max_tokens: 2048, thinking: { budget_tokens: 1024 } }],
+] as const)(
+  "bounds thinking and never retries a refused %s test",
+  async (apiProtocol, expected) => {
+    const send = rejection(429, { error: { message: "Busy" } });
+    const result = await testCompatibleModel(
+      {
+        ...compatible,
+        apiProtocol,
+        listedModels: { fixture: { reasoning: true, thinkingLevels: ["high"] } },
+      },
+      "fixture",
+      { fetch: send },
+    );
+    expect(result).toBe("rejected");
+    expect(send).toHaveBeenCalledOnce();
+    expect(requestBody(send)).toMatchObject(expected);
+  },
+);
 
 describe("connect-time model check", () => {
   afterEach(() => vi.unstubAllGlobals());

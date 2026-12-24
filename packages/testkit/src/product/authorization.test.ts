@@ -425,6 +425,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/probeCli"],
       ["models/rename"],
       ["models/saveModelSettings"],
+      ["models/testCompatibleModel"],
       ["models/disconnectPreview"],
       ["models/disconnect"],
       ["models/deployment/get"],

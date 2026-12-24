@@ -369,7 +369,17 @@ export function modelSettingsForm(
   draft?: Partial<ModelSettingsFields>,
 ) {
   const own = credentialModelSettings(credential, modelId);
-  const level = modelDefaultThinkingLevel(credential, modelId);
+  // Manage model edits and tests the connection, independent of the Main role.
+  const { preferenceModelId = credential.modelId, preferenceThinkingLevel } = credential;
+  const connection =
+    preferenceThinkingLevel === undefined
+      ? credential
+      : {
+          ...credential,
+          modelId: preferenceModelId ?? undefined,
+          thinkingLevel: preferenceThinkingLevel,
+        };
+  const level = modelDefaultThinkingLevel(connection, modelId);
   const thinkingLevels = modelSettingsThinkingLevels(credential, entry, modelId, {
     apiProtocol: draft && "apiProtocol" in draft ? draft.apiProtocol : own.apiProtocol,
   });

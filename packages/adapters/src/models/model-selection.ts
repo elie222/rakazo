@@ -664,7 +664,7 @@ export function enabledOpenAiCompatibleModelIds(
   return [...new Set(ids.filter((id): id is string => id !== null))];
 }
 
-async function loadModelSecret(
+export async function loadModelSecret(
   prisma: Pick<PrismaClient, "secret">,
   secretStore: Pick<SecretStore, "load">,
   userId: string,

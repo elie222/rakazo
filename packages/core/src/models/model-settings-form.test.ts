@@ -155,6 +155,19 @@ describe("modelSettingsFields", () => {
 });
 
 describe("modelSettingsThinkingLevels", () => {
+  it("shows the connection's saved effort only on its own model when Main overrides it", () => {
+    const connection = credential({
+      provider: COMPATIBLE,
+      modelId: "main",
+      thinkingLevel: "high",
+      preferenceModelId: "saved",
+      preferenceThinkingLevel: "low",
+      modelDefaults: { main: { reasoning: true }, saved: { reasoning: true } },
+    });
+    expect(modelSettingsForm(connection, undefined, "main").fields.thinkingLevel).toBe("medium");
+    expect(modelSettingsForm(connection, undefined, "saved").fields.thinkingLevel).toBe("low");
+  });
+
   it("uses the chosen protocol's efforts while editing and follows the connection again on reset", () => {
     const connection = credential({
       provider: COMPATIBLE,
