@@ -8180,6 +8180,10 @@ msgstr "สมาชิกแต่ละคนจะมีแชทและค
 msgid "Each name can be used once."
 msgstr "แต่ละชื่อใช้ได้ครั้งเดียว"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "เพิ่มหัวข้ออีเวนต์ของสเปซแต่ละหัวข้อได้เพียงครั้งเดียว"
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "ฉบับแก้ไขก่อนหน้า"
@@ -8466,6 +8470,14 @@ msgstr "ป้อนจำนวนเงินเป็น USD ที่มี�
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "ป้อนอีเมลที่ถูกต้อง"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "ป้อนหัวข้ออีเวนต์ที่ถูกต้อง (ตัวอักษรพิมพ์เล็ก ตัวเลข จุด ยัติภังค์ หรือขีดล่าง)"
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "ป้อนหัวข้ออีเวนต์ที่ถูกต้อง"
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -12460,6 +12472,12 @@ msgid "Notification settings"
 msgstr "การตั้งค่าการแจ้งเตือน"
 
 #: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "เสียงการแจ้งเตือน"
+
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -14541,6 +14559,11 @@ msgstr "นำสกิล {name} ออก"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "นำสกิลออก"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "นำอีเวนต์ของสเปซออก"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16808,12 +16831,6 @@ msgstr "เรียงตาม {column} จากมากไปน้อย"
 msgid "Sorts new email and drafts the replies"
 msgstr "คัดแยกอีเมลใหม่และสร้างฉบับร่างการตอบกลับ"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "เสียงสำหรับการแจ้งเตือนที่ต้องดำเนินการ"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "แหล่งที่มา"
@@ -16840,6 +16857,16 @@ msgstr "การทำงานของสเปซสำหรับ {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "สร้างสเปซแล้ว"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "อีเวนต์ของสเปซ"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "หัวข้ออีเวนต์ของสเปซ"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -18372,6 +18399,10 @@ msgstr "เครื่องมือ"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "เครื่องมือสำหรับบอท"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "หัวข้อ"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"

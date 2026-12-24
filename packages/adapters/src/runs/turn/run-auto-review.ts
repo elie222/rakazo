@@ -171,6 +171,7 @@ export async function autoReviewCheckerProvider(
       contextWindow: judgeKey.contextWindow,
       maxTokens: judgeKey.maxTokens,
       reasoning: judgeKey.reasoning,
+      thinkingLevels: judgeKey.thinkingLevels,
       oauth: judgeKey.oauth
         ? {
             credential: judgeKey.oauth,

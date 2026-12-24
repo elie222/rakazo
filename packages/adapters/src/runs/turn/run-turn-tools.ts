@@ -84,11 +84,11 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   if (!reply.toolCalls.some((call) => call.executionId === event.executionId))
     showToolStep(ctx, event);
   // Text before ask_user stays pending: the run pauses next, and the question needs it. So does
-  // text before a group handoff, which the handoff posts (see handoff_to_bot).
+  // text before a group handoff, which the handoff posts (see message_group).
   const heldNote =
     event.name === "message_user" ||
     event.name === "ask_user" ||
-    (event.name === "handoff_to_bot" && thread.groupId)
+    (event.name === "message_group" && thread.groupId)
       ? undefined
       : await publishMidTurnNarration(ctx);
   // A step without a note of its own replaces the earlier one in the live view, so its status

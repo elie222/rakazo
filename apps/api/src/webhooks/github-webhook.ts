@@ -18,12 +18,14 @@ import {
   webhookMatchText,
 } from "./webhook-inbound.js";
 
+const GITHUB_SIGNATURE = /^sha256=[0-9a-f]{64}$/;
+
 export function hasValidGithubSignature(
   signature: string | undefined,
   secret: string,
   raw: Uint8Array,
 ): boolean {
-  if (!signature || !/^sha256=[0-9a-f]{64}$/.test(signature)) return false;
+  if (!signature || !GITHUB_SIGNATURE.test(signature)) return false;
   const expected = `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
   return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
 }
@@ -233,6 +235,9 @@ export function mountGithubWebhookRoute(
   app.post("/api/v1/bots/:botId/github", async (c) => {
     const unauthorized = () => c.json({ error: "Unauthorized" }, 401);
 
+    const signature = c.req.header("x-hub-signature-256");
+    if (!signature || !GITHUB_SIGNATURE.test(signature)) return unauthorized();
+
     // Reject oversized bodies before target lookup so size limits do not reveal active bots.
     // The signature covers the bytes GitHub sent, so keep them: decoding first would let a
     // body that is not valid UTF-8 change between what was signed and what is verified.
@@ -254,7 +259,7 @@ export function mountGithubWebhookRoute(
       throw error;
     }
     if (!target) return unauthorized();
-    if (!hasValidGithubSignature(c.req.header("x-hub-signature-256"), target.expected, raw)) {
+    if (!hasValidGithubSignature(signature, target.expected, raw)) {
       return unauthorized();
     }
     // A paused Space drops deliveries: accepted, so the sender does not retry them later.

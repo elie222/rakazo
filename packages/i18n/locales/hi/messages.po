@@ -8186,6 +8186,10 @@ msgstr "प्रत्येक सदस्य को अपनी अलग �
 msgid "Each name can be used once."
 msgstr "हर नाम का उपयोग केवल एक बार किया जा सकता है।"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "हर कार्यस्थान इवेंट टॉपिक केवल एक बार जोड़ा जा सकता है।"
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "पिछला संशोधन"
@@ -8472,6 +8476,14 @@ msgstr "दशमलव के अधिकतम दो अंकों तक 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "मान्य ईमेल दर्ज करें"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "मान्य इवेंट टॉपिक दर्ज करें (छोटे अक्षर, अंक, बिंदु, हाइफ़न या अंडरस्कोर)।"
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "मान्य इवेंट टॉपिक दर्ज करें।"
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -12466,6 +12478,12 @@ msgid "Notification settings"
 msgstr "सूचना सेटिंग्स"
 
 #: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "सूचना ध्वनियाँ"
+
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -14547,6 +14565,11 @@ msgstr "स्किल {name} हटाएँ"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "स्किल हटाएँ"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "कार्यस्थान इवेंट हटाएँ"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16814,12 +16837,6 @@ msgstr "{column} के अनुसार क्रमबद्ध, अवर�
 msgid "Sorts new email and drafts the replies"
 msgstr "नए ईमेल छांटता है और जवाबों के ड्राफ़्ट बनाता है"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "ध्यान देने वाली सूचनाओं के लिए ध्वनि"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "स्रोत"
@@ -16846,6 +16863,16 @@ msgstr "{name} के लिए स्पेस क्रियाएँ"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "स्पेस बन गया"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "कार्यस्थान इवेंट"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "कार्यस्थान इवेंट टॉपिक"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -18378,6 +18405,10 @@ msgstr "टूल"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "आपके बॉट के लिए टूल।"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "टॉपिक"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"

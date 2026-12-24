@@ -316,3 +316,18 @@ it("carries a deferred save through another turn checkpoint until it is flushed"
   expect(await retry.computer.checkpoint.flush()).toBe(false);
   expect(JSON.parse(saved.blob).pendingWorkspaceSave).toBeUndefined();
 });
+
+it("resumes a pending checklist update only as the run-local tool", () => {
+  const blob = JSON.stringify({
+    ...JSON.parse(checkpoint("update_checklist")),
+    checklist: { items: [], passes: 0 },
+  });
+  const ctx = fixture([tool("task_catalog")]);
+  ctx.run.trigger = "routine";
+  expect(restoreTurnCheckpointEffects(ctx, blob, model)).toBe(blob);
+  ctx.tools.offered.push({
+    ...tool("update_checklist"),
+    route: { connectorId: "external", toolName: "update_checklist" },
+  });
+  expect(restoreTurnCheckpointEffects(ctx, blob, model)).toBeUndefined();
+});

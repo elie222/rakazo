@@ -8186,6 +8186,10 @@ msgstr "Each member gets their own chat and computer."
 msgid "Each name can be used once."
 msgstr "Each name can be used once."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "Each Space event topic can only be added once."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "Earlier revision"
@@ -8472,6 +8476,14 @@ msgstr "Enter a USD amount with up to two decimal places."
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "Enter a valid email"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "Enter a valid event topic."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -12466,6 +12478,12 @@ msgid "Notification settings"
 msgstr "Notification settings"
 
 #: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "Notification sounds"
+
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -14547,6 +14565,11 @@ msgstr "Remove skill {name}"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "Remove skills"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "Remove Space event"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16814,12 +16837,6 @@ msgstr "Sorted by {column}, descending"
 msgid "Sorts new email and drafts the replies"
 msgstr "Sorts new email and drafts the replies"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "Sound for alerts that need attention"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "Source"
@@ -16846,6 +16863,16 @@ msgstr "Space actions for {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "Space created"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "Space event"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "Space event topic"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -18378,6 +18405,10 @@ msgstr "Tools"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "Tools for your bot."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "Topic"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"

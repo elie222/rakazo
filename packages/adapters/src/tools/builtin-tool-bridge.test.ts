@@ -55,9 +55,9 @@ describe("built-in tool bridge", () => {
       "attach_file",
       "connect_app",
       "find_tool",
-      "handoff_to_bot",
       "list_files",
       "message_bot",
+      "message_group",
       "message_user",
       "read_file",
       "read_history",
@@ -132,7 +132,7 @@ describe("built-in tool bridge", () => {
         messagingChannelRun: false,
       }),
     );
-    expect(listed.map((tool) => tool.name)).toContain("handoff_to_bot");
+    expect(listed.map((tool) => tool.name)).toContain("message_group");
   });
 
   it("names only real built-ins as core", () => {

@@ -339,16 +339,33 @@ describe("signed webhook deliveries", () => {
 });
 
 describe("inbound webhook HTTP route", () => {
-  it("rejects missing authorization", async () => {
+  it("refuses missing or malformed credentials before reading the body or looking up a bot", async () => {
     const deps = createDeps();
     const app = mount(deps);
-    const res = await app.request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: "hi" }),
-    });
-    expect(res.status).toBe(401);
-    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    const cases: [string, Record<string, string>][] = [
+      ["webhook", {}],
+      ["webhook", { authorization: "Basic wrong" }],
+      [
+        "webhook",
+        {
+          "svix-id": "msg",
+          "svix-timestamp": String(Math.floor(Date.now() / 1000)),
+          "svix-signature": "v1,short",
+        },
+      ],
+      ["github", {}],
+      ["github", { "x-hub-signature-256": "sha256=bad" }],
+    ];
+    for (const [route, headers] of cases) {
+      const request = new Request(`https://example.test/api/v1/bots/bot-1/${route}`, {
+        method: "POST",
+        headers,
+        body: "{}",
+      });
+      expect((await app.request(request)).status).toBe(401);
+      expect(request.bodyUsed).toBe(false);
+    }
+    expect(deps.prisma.bot.findUnique).not.toHaveBeenCalled();
   });
 
   it("rejects the wrong bearer secret", async () => {

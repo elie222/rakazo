@@ -8181,6 +8181,10 @@ msgstr "Кожен учасник отримує власний чат і ком
 msgid "Each name can be used once."
 msgstr "Кожну назву можна використати один раз."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "Кожну тему події простору можна додати лише один раз."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "Попереднє виправлення"
@@ -8467,6 +8471,14 @@ msgstr "Введіть суму в доларах США з не більше н
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "Введіть коректну адресу пошти"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "Введіть дійсну тему події (малі літери, цифри, крапки, дефіси або підкреслення)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "Введіть дійсну тему події."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -12461,6 +12473,12 @@ msgid "Notification settings"
 msgstr "Налаштування сповіщень"
 
 #: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Notification sounds"
+msgstr "Звуки сповіщень"
+
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -14542,6 +14560,11 @@ msgstr "Вилучити навичку {name}"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "Вилучити навички"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "Видалити подію простору"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
@@ -16809,12 +16832,6 @@ msgstr "Сортування за {column}, за спаданням"
 msgid "Sorts new email and drafts the replies"
 msgstr "Сортує нову пошту й готує чернетки відповідей"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/settings/settings-search.ts
-msgid "Sound for alerts that need attention"
-msgstr "Звук для сповіщень, що потребують уваги"
-
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "Джерело"
@@ -16841,6 +16858,16 @@ msgstr "Дії з простором для {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "Простір створено"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "Подія простору"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "Тема події простору"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -18373,6 +18400,10 @@ msgstr "Інструменти"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "Інструменти для вашого бота."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "Тема"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"

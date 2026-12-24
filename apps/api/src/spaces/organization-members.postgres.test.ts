@@ -1202,6 +1202,39 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     );
   });
 
+  it("records whose role changed, from what and to what", async () => {
+    const owner = await person("role-owner");
+    const member = await person("role-member");
+    await join(owner, member);
+    const { organizationId } = owner;
+    // Setting the role they already have succeeds and records nothing.
+    for (const role of ["admin", "admin", "member"]) {
+      const changed = await call(owner.actor, "organizations/members/setRole", {
+        organizationId,
+        userId: member.id,
+        role,
+      });
+      expect(changed.status).toBe(200);
+    }
+    const target = { targetType: "user", targetId: member.id, targetLabel: member.email };
+    expect(
+      await system.auditEvent.findMany({
+        where: { organizationId, action: "organization.member.role_changed" },
+        orderBy: { createdAt: "asc" },
+        select: {
+          actorId: true,
+          targetType: true,
+          targetId: true,
+          targetLabel: true,
+          metadata: true,
+        },
+      }),
+    ).toEqual([
+      { actorId: owner.id, ...target, metadata: { previousRole: "member", newRole: "admin" } },
+      { actorId: owner.id, ...target, metadata: { previousRole: "admin", newRole: "member" } },
+    ]);
+  });
+
   it("lets a Space owner stop sharing after losing their organization admin role", async () => {
     const owner = await person("owner");
     const admin = await person("admin");
