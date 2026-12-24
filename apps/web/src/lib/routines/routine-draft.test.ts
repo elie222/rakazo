@@ -150,6 +150,7 @@ it("reads each trigger's words as a comma list, keeping only the triggers it sti
       eventContains: { webhook, chat: "invoice" },
       savedEventFilters: {},
       eventWhere: {},
+      eventDescription: {},
       webhookEnabled: true,
       githubEnabled: false,
       messageProvider: null,
@@ -186,6 +187,7 @@ it("keeps a trigger's field conditions with its words, and sends the change when
       eventContains: {},
       savedEventFilters,
       eventWhere,
+      eventDescription: {},
       webhookEnabled: true,
       githubEnabled: false,
       messageProvider: null,
@@ -197,4 +199,21 @@ it("keeps a trigger's field conditions with its words, and sends the change when
     filters: { webhook: { contains: ["invoice"], where: { status: ["open"] } } },
     edited: true,
   });
+});
+
+it("keeps a trigger's description until it is edited, and clears it when emptied", () => {
+  const savedEventFilters = { webhook: { description: "a customer complaint" } };
+  const read = (eventDescription: { webhook?: string }) =>
+    eventFiltersFromDraft({
+      ...emptyRoutineDraftState(),
+      webhookEnabled: true,
+      savedEventFilters,
+      eventDescription,
+    });
+  expect(read({})).toEqual({ filters: savedEventFilters, edited: false });
+  expect(read({ webhook: " a refund request " })).toEqual({
+    filters: { webhook: { description: "a refund request" } },
+    edited: true,
+  });
+  expect(read({ webhook: " " })).toEqual({ filters: {}, edited: true });
 });

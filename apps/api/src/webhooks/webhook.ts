@@ -1,6 +1,6 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { AppTriggerService } from "@rakazo/adapters";
-import { storedRoutinesStartedBy } from "@rakazo/adapters";
+import { routinesFittingEvent, storedRoutinesStartedBy } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
@@ -14,6 +14,7 @@ import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
   deliverWebhookEvent,
   findInboundRoutines,
+  inboundOwner,
   loadWebhookTarget,
   parseWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
@@ -104,18 +105,6 @@ export function mountWebhookHttpRoutes(
 
     const contentType = c.req.header("content-type");
     const payload = parseWebhookPayload(raw, contentType);
-    // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
-    const webhookRoutines = storedRoutinesStartedBy(
-      candidates,
-      "webhook",
-      webhookRoutineEvent(raw, contentType, payload),
-      INBOUND_ROUTINE_MAX,
-    );
-    if (webhookRoutines.length === 0) {
-      return c.json({ ok: true, ignored: true });
-    }
-    const eventPrompt = formatWebhookPrompt(payload);
-
     // A payload id often names the resource, not the delivery, so only byte-identical retries collapse.
     // A signed delivery is deduplicated on the id its signature covers, never on a header a replay could change.
     const idempotencyKey =
@@ -126,6 +115,24 @@ export function mountWebhookHttpRoutes(
       c.req.header("svix-id")?.trim() ||
       (typeof payload.id === "string" || typeof payload.event_id === "string" ? raw : "") ||
       undefined;
+
+    // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
+    const matched = storedRoutinesStartedBy(
+      candidates,
+      "webhook",
+      webhookRoutineEvent(raw, contentType, payload),
+    );
+    const webhookRoutines = await routinesFittingEvent(
+      deps,
+      inboundOwner(target),
+      matched,
+      { source: "webhook", key: idempotencyKey, text: JSON.stringify(payload) },
+      INBOUND_ROUTINE_MAX,
+    );
+    if (webhookRoutines.length === 0) {
+      return c.json({ ok: true, ignored: true });
+    }
+    const eventPrompt = formatWebhookPrompt(payload);
 
     return webhookDeliveryResponse(
       c,

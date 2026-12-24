@@ -94,6 +94,14 @@ uses no model: a webhook or Git delivery is answered as received and ignored, ma
 the bot's inbox, and a chat message gets the bot's usual reply. Capitals don't matter. Git filters
 read the signed payload. Removing a trigger removes its words.
 
+When words can't express the choice, fill in **Only when it fits this description** on a webhook or
+email trigger, such as "a customer complaint", or tell the bot. Each event that passes the
+trigger's words and fields is then checked against the description with one small model call before
+anything starts. An event that does not fit starts nothing and is listed under **Skipped events** in
+the routine for 30 days, where only the routine's owner sees it. If the check fails or cannot tell,
+the routine runs. The check uses the bot's model, or the one set with `TEAM_CHAT_JUDGE_PROVIDER` and
+`TEAM_CHAT_JUDGE_MODEL`.
+
 A trigger can also ask for fields: tell the bot, for example "only Git events for pull request 7
 whose CI failed" or "only webhooks whose `data.object.status` is `past_due`". Every field named
 must match one of its values, whatever its capitals. A field that says who or where (a sender, a

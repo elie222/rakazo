@@ -615,6 +615,44 @@ describe("inbound webhook HTTP route", () => {
     expect(prompt).not.toContain('Run routine "Alerts"');
   });
 
+  it("asks about a description only on a routine that has one, and starts it when unsure", async () => {
+    const described = {
+      ...WEBHOOK_ROUTINE,
+      eventFilters: { webhook: { contains: ["ticket"], description: "a customer complaint" } },
+    };
+    const deliver = async (
+      routine: typeof WEBHOOK_ROUTINE,
+      fits: boolean | undefined,
+      body = "ticket: where is my order?",
+    ) => {
+      const deps = createDeps({ routines: [routine] });
+      const eventJudge = { fits: vi.fn(async () => fits) };
+      const response = await mount({ ...deps, eventJudge }).request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET}` },
+        body,
+      });
+      expect(response.status).toBe(200);
+      return { asked: eventJudge.fits, started: deps.sendUserMessage };
+    };
+
+    const plain = await deliver(WEBHOOK_ROUTINE, false);
+    expect(plain.asked).not.toHaveBeenCalled();
+    expect(plain.started).toHaveBeenCalledOnce();
+    const wordless = await deliver(described, true, "lunch on Friday?");
+    expect(wordless.asked).not.toHaveBeenCalled();
+    expect(wordless.started).not.toHaveBeenCalled();
+    const unsure = await deliver(described, undefined);
+    expect(unsure.asked).toHaveBeenCalledWith({
+      owner: { botId: "bot-1", spaceId: "ws-1", userId: "user-1" },
+      description: "a customer complaint",
+      event: expect.stringContaining("where is my order?"),
+    });
+    expect(unsure.started).toHaveBeenCalledOnce();
+    // This database cannot save the skip, so dropping the event would hide it from its owner.
+    expect((await deliver(described, false)).started).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["an escaped character", "application/json", '{"text":"caf\\u00e9 ouvert"}', "café"],
     ["a form", "application/x-www-form-urlencoded", "Body=hello+world%21", "hello world!"],

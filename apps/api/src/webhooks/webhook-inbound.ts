@@ -1,6 +1,6 @@
 import type { JobPublisher, SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { InboundSource } from "@rakazo/adapters";
+import type { InboundSource, RoutineEventJudge } from "@rakazo/adapters";
 import {
   inboundDeliveryClientNonce,
   inboundRoutineModelPin,
@@ -15,7 +15,7 @@ import {
 import type { MessageBlock, RoutineEmailSenders } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
-import type { Prisma, PrismaClient, SendUserMessageInput } from "@rakazo/db";
+import type { Prisma, PrismaClient, SendUserMessageInput, ThreadEvents } from "@rakazo/db";
 import {
   accountDeactivated,
   ChatMovedError,
@@ -27,7 +27,7 @@ import type { Context } from "hono";
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
 export const WEBHOOK_SECRET_KIND = "webhook";
 
-type WebhookEvents = {
+type WebhookEvents = Partial<Pick<ThreadEvents, "publishSpaceChange">> & {
   sendUserMessage(input: {
     spaceId: string;
     threadId: string;
@@ -51,6 +51,7 @@ export type WebhookDeps = {
   secrets: SecretStore;
   events: WebhookEvents;
   jobs: Pick<JobPublisher, "enqueue">;
+  eventJudge?: RoutineEventJudge;
 };
 
 type WebhookTarget = {
@@ -356,6 +357,10 @@ export function inboundRoutineOwnerWhere(
   };
 }
 
+export function inboundOwner({ bot }: Pick<InboundTarget, "bot">) {
+  return { botId: bot.id, spaceId: bot.spaceId, userId: bot.userId };
+}
+
 export async function deliverWebhookEvent(
   deps: Pick<WebhookDeps, "events" | "jobs"> & Partial<Pick<WebhookDeps, "prisma">>,
   target: InboundTarget,
@@ -380,7 +385,7 @@ export async function deliverWebhookEvent(
     ownerChat?: boolean;
   },
 ) {
-  const owner = { botId: target.bot.id, spaceId: target.bot.spaceId, userId: target.bot.userId };
+  const owner = inboundOwner(target);
   const send = async (threadId: string, memberUserId?: string | null) => {
     const routines = input.routines.filter(
       (routine) =>

@@ -1,5 +1,7 @@
 import { createHmac, hkdfSync } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
+import { ROUTINE_SKIPPED_EVENTS_MAX } from "@rakazo/contracts";
+import { sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { runAsSystem } from "../database/row-security.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
@@ -56,6 +58,7 @@ export async function readRoutineItems(
       spaceId: scope.spaceId,
       userId: scope.userId,
       routine: routineWhere(scope),
+      unmatchedEvent: false,
       decidedAt: { gt: cutoff(now) },
       ...(keys && indexKey
         ? { id: { in: keys.map((key) => itemId(indexKey, scope.routineId, key)) } }
@@ -68,6 +71,71 @@ export async function readRoutineItems(
   return rows.map(({ itemKey, decision, decidedAt }) => ({
     key: itemKey,
     decision,
+    at: decidedAt.toISOString(),
+  }));
+}
+
+type SkippedEventScope = Omit<RoutineItemScope, "botId">;
+
+const SKIPPED_EVENT_TEXT_MAX = 200;
+const skippedEventId = (indexKey: Uint8Array, routineId: string, key: string) =>
+  itemId(indexKey, routineId, `event\0${key}`);
+
+/** Whether the routine already skipped this event. */
+export async function skippedEventBefore(
+  db: PrismaClient,
+  { routineId, spaceId, userId }: SkippedEventScope,
+  key: string,
+): Promise<boolean> {
+  const indexKey = await routineItemIndexKey(db, spaceId);
+  if (!indexKey) return false;
+  const id = skippedEventId(indexKey, routineId, key);
+  const row = await db.routineItem.findFirst({
+    where: { id, routineId, spaceId, userId },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
+/** Save an event that did not fit the routine's description, once, by the start of its text. */
+export async function recordSkippedEvent(
+  db: PrismaClient,
+  { routineId, spaceId, userId }: SkippedEventScope,
+  event: { key: string; text: string },
+  now: Date,
+) {
+  const indexKey = await routineItemIndexKey(db, spaceId, true);
+  if (!indexKey) throw new Error("Routine item index key is unavailable");
+  await db.routineItem.createMany({
+    data: {
+      id: skippedEventId(indexKey, routineId, event.key),
+      routineId,
+      spaceId,
+      userId,
+      itemKey: sliceWellFormed(event.text.replace(/\s+/g, " ").trim(), SKIPPED_EVENT_TEXT_MAX),
+      decision: "skipped",
+      unmatchedEvent: true,
+      decidedAt: now,
+    },
+    skipDuplicates: true,
+  });
+}
+
+/** The latest events the routine skipped, for its owner. */
+export async function listSkippedEvents(
+  db: PrismaClient,
+  { routineId, spaceId, userId }: SkippedEventScope,
+  now: Date,
+) {
+  const rows = await db.routineItem.findMany({
+    where: { routineId, spaceId, userId, unmatchedEvent: true, decidedAt: { gt: cutoff(now) } },
+    orderBy: [{ decidedAt: "desc" }, { id: "asc" }],
+    take: ROUTINE_SKIPPED_EVENTS_MAX,
+    select: { id: true, itemKey: true, decidedAt: true },
+  });
+  return rows.map(({ id, itemKey, decidedAt }) => ({
+    id,
+    text: itemKey,
     at: decidedAt.toISOString(),
   }));
 }

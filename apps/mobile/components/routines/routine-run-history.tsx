@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { RoutineRun } from "@rakazo/contracts";
-import { formatRoutineRunAt } from "@rakazo/core";
+import { formatHistoryTime, formatRoutineRunAt } from "@rakazo/core";
 import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -21,6 +21,7 @@ export function RoutineRunHistory({
 }) {
   const { t } = useLingui();
   const router = useRouter();
+  const dateLocale = useDateLocale();
   const history = useRoutineRuns(routineId);
   const [errorDetails, setErrorDetails] = useState<string | null>(null);
   if (!history.runs) {
@@ -70,6 +71,17 @@ export function RoutineRunHistory({
           busy={history.loadingOlder}
           onPress={history.loadOlder}
         />
+      ) : null}
+      {history.skippedEvents.length ? (
+        <SettingsGroup label={t`Skipped events`}>
+          {history.skippedEvents.map((event) => (
+            <SettingsRow
+              key={event.id}
+              title={formatHistoryTime(event.at, dateLocale)}
+              detail={event.text}
+            />
+          ))}
+        </SettingsGroup>
       ) : null}
       <RunErrorSheet details={errorDetails} onClose={() => setErrorDetails(null)} />
     </>

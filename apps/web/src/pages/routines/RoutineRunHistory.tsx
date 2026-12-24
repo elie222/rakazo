@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { RoutineRun, RoutineRunCursor } from "@rakazo/contracts";
+import type { RoutineRun, RoutineRunCursor, RoutineSkippedEvent } from "@rakazo/contracts";
 import {
+  formatHistoryTime,
   formatRoutineRunAt,
   mergeRoutineRunPages,
   normalizeRunError,
@@ -28,54 +29,87 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
     }),
   );
   const runs = history.data ? mergeRoutineRunPages(history.data.pages) : null;
+  const skipped = history.data?.pages[0]?.skippedEvents ?? [];
   // A routine that has never run has no history to show.
-  if (runs?.length === 0 && !history.isError) return null;
+  if (runs?.length === 0 && !skipped.length && !history.isError) return null;
+  const hasRunHistory = runs?.length !== 0 || history.isError;
 
   return (
-    <section data-testid="routine-run-history" className="mt-10 text-body text-muted-foreground">
-      <SectionHeading>
-        <Trans>Run history</Trans>
-      </SectionHeading>
-      {history.isError ? (
-        <div className="mt-2">
-          <p role="alert" className="text-body text-destructive">
-            <Trans>Could not load run history</Trans>
-          </p>
-          {!history.isFetchNextPageError ? (
+    <>
+      {skipped.length ? <SkippedEvents events={skipped} /> : null}
+      {hasRunHistory ? (
+        <section
+          data-testid="routine-run-history"
+          className="mt-10 text-body text-muted-foreground"
+        >
+          <SectionHeading>
+            <Trans>Run history</Trans>
+          </SectionHeading>
+          {history.isError ? (
+            <div className="mt-2">
+              <p role="alert" className="text-body text-destructive">
+                <Trans>Could not load run history</Trans>
+              </p>
+              {!history.isFetchNextPageError ? (
+                <Button
+                  variant="text"
+                  disabled={history.isFetching}
+                  onClick={() => void history.refetch({ cancelRefetch: false })}
+                  className="mt-1 font-normal"
+                >
+                  <Trans>Try again</Trans>
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {runs === null ? (
+            history.isPending ? (
+              <p className="mt-2 text-body">
+                <Spinner aria-label={t`Loading…`} />
+              </p>
+            ) : null
+          ) : (
+            <ul className="mt-2 divide-y divide-border">
+              {runs.map((run) => (
+                <RunRow key={run.id} run={run} />
+              ))}
+            </ul>
+          )}
+          {history.hasNextPage ? (
             <Button
               variant="text"
               disabled={history.isFetching}
-              onClick={() => void history.refetch({ cancelRefetch: false })}
+              onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
               className="mt-1 font-normal"
             >
-              <Trans>Try again</Trans>
+              <Trans>Load older runs</Trans>
             </Button>
           ) : null}
-        </div>
+        </section>
       ) : null}
-      {runs === null ? (
-        history.isPending ? (
-          <p className="mt-2 text-body">
-            <Spinner aria-label={t`Loading…`} />
-          </p>
-        ) : null
-      ) : (
-        <ul className="mt-2 divide-y divide-border">
-          {runs.map((run) => (
-            <RunRow key={run.id} run={run} />
-          ))}
-        </ul>
-      )}
-      {history.hasNextPage ? (
-        <Button
-          variant="text"
-          disabled={history.isFetching}
-          onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
-          className="mt-1 font-normal"
-        >
-          <Trans>Load older runs</Trans>
-        </Button>
-      ) : null}
+    </>
+  );
+}
+
+/** Events that did not fit the routine's description, so their owner can catch a wrong skip. */
+function SkippedEvents({ events }: { events: RoutineSkippedEvent[] }) {
+  const { i18n } = useLingui();
+  const locale = i18n.locale || "en";
+  return (
+    <section data-testid="routine-skipped-events" className="mt-10 text-muted-foreground">
+      <SectionHeading>
+        <Trans>Skipped events</Trans>
+      </SectionHeading>
+      <ul className="mt-2 divide-y divide-border">
+        {events.map((event) => (
+          <li key={event.id} className="py-2 text-body-sm">
+            <time dateTime={event.at} title={new Date(event.at).toLocaleString(locale)}>
+              {formatHistoryTime(event.at, locale)}
+            </time>
+            <p className="break-words text-foreground">{event.text}</p>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

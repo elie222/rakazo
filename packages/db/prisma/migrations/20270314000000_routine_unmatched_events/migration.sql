@@ -1,0 +1,1 @@
+ALTER TABLE "routine_items" ADD COLUMN IF NOT EXISTS "unmatchedEvent" BOOLEAN NOT NULL DEFAULT false;

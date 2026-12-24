@@ -71,6 +71,8 @@ export type RoutineDraftState = RoutineDraft & {
   savedEventFilters: RoutineEventFilters;
   /** Each trigger's field conditions; set in chat, removed here. */
   eventWhere: Partial<Record<RoutineEventTrigger, RoutineEventWhere>>;
+  /** Each trigger's description of which events count, once edited. */
+  eventDescription: Partial<Record<RoutineEventTrigger, string>>;
   runAtLocal: string;
   /** Empty runs this routine on the bot's model. */
   modelKey: string;
@@ -173,6 +175,7 @@ export function eventFiltersFromDraft(
     | "eventContains"
     | "savedEventFilters"
     | "eventWhere"
+    | "eventDescription"
     | "webhookEnabled"
     | "githubEnabled"
     | "messageProvider"
@@ -185,6 +188,7 @@ export function eventFiltersFromDraft(
     saved: draft.savedEventFilters,
     text: draft.eventContains,
     fields: draft.eventWhere,
+    descriptions: draft.eventDescription,
   });
   return "invalidPhrases" in result
     ? {
@@ -349,6 +353,7 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     eventContains: {},
     savedEventFilters: {},
     eventWhere: {},
+    eventDescription: {},
     runAtLocal: "",
     modelKey: "",
     thinkingLevel: "",
@@ -386,6 +391,7 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     eventContains: {},
     savedEventFilters: routine.eventFilters,
     eventWhere: {},
+    eventDescription: {},
     runAtLocal: routineNeedsOneShotArm(routine, routine.crons)
       ? defaultArmRunAtLocal(routine.timezone)
       : "",

@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
-import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import { ROUTINE_DESCRIBED_TRIGGERS, ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
 import { eventContainsText } from "@rakazo/core/routine-presets";
 import {
@@ -43,6 +43,7 @@ import { RoutineModelSettings } from "./routine-editor/model-settings";
 import {
   EmailTriggerCard,
   EventContainsField,
+  EventDescriptionField,
   EventWhereList,
   InboundTriggerCard,
   MessageTriggerCard,
@@ -153,6 +154,20 @@ export function RoutineEditor({
             onChange({ ...draft, eventContains: { ...draft.eventContains, [trigger]: text } })
           }
         />
+        {ROUTINE_DESCRIBED_TRIGGERS.includes(trigger) ? (
+          <EventDescriptionField
+            id={`${fieldId}-${trigger}-description`}
+            value={
+              draft.eventDescription[trigger] ?? draft.savedEventFilters[trigger]?.description ?? ""
+            }
+            onChange={(text) =>
+              onChange({
+                ...draft,
+                eventDescription: { ...draft.eventDescription, [trigger]: text },
+              })
+            }
+          />
+        ) : null}
         <EventWhereList
           trigger={trigger}
           where={where}

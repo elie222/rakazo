@@ -15,6 +15,7 @@ const user = /* i18n */ { id: "2ixIlq", message: "user" };
 const hiddenSender = /* i18n */ { id: "pnJ0Bm", message: "Specific sender" };
 const is = /* i18n */ { id: "XlyqQj", message: "{label} is {accepted}" };
 const has = /* i18n */ { id: "8ECygd", message: "{label} has {accepted}" };
+const match = /* i18n */ { id: "JZOVCv", message: "a match for {accepted}" };
 const fields: Record<string, RoutineEventMessage> = {
   subject: /* i18n */ { id: "w0e72v", message: "subject" },
   reply: /* i18n */ { id: "7mbOLE", message: "reply" },
@@ -59,5 +60,13 @@ export function routineEventConditionParts(
     ...Object.entries(filter?.where ?? {}).map(([field, values]) =>
       describeRoutineEventField(trigger, field, values, locale, format),
     ),
+    ...(filter?.description
+      ? [
+          format({
+            ...match,
+            values: { accepted: quotedEventPhrases([filter.description], locale) },
+          }),
+        ]
+      : []),
   ];
 }

@@ -138,6 +138,7 @@ shape RoutineCondition
   trigger: string
   text: string
   phrases: string[]
+  description: string
   fields: RoutineConditionField[]
   removed: string[]
 
