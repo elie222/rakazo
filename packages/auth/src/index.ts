@@ -81,6 +81,7 @@ import {
 import { socialCallbackProtection } from "./social-callback-protection.js";
 import type { TokenKey } from "./token-storage.js";
 import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-storage.js";
+import { CODE_SIGN_IN_PATH, SEND_SIGN_IN_CODE_PATH, unprovenAddress } from "./unproven-address.js";
 
 export { hashPassword, verifyPassword } from "better-auth/crypto";
 export { agentImportEmail } from "./agent-import-email.js";
@@ -116,6 +117,7 @@ export {
 export { referralEmail } from "./referral-email.js";
 export type { SocialAuthConfig } from "./social.js";
 export { publicSignInProviders, socialAuthFromFields } from "./social.js";
+export { unprovenAddressRecord } from "./unproven-address.js";
 export { welcomeEmail } from "./welcome-email.js";
 
 export interface AuthEnv {
@@ -161,9 +163,6 @@ export interface AuthEnv {
 }
 
 type AuthSession = { id: string; userId: string };
-
-const SEND_SIGN_IN_CODE_PATH = "/email-otp/send-verification-otp";
-const CODE_SIGN_IN_PATH = "/sign-in/email-otp";
 
 const CREDENTIAL_PATHS = [
   "/sign-in/email",
@@ -515,6 +514,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     plugins: [
       ...(env.mcpOAuthPlugins ?? []),
       socialCallbackProtection(),
+      unprovenAddress(),
       signedBearer,
       expo(),
       ...(env.passwordAuth !== false

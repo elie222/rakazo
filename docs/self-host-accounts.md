@@ -163,8 +163,8 @@ the first account. Keep it private and out of shared logs. It expires after 15 m
 command again replaces the previous link. Setup closes permanently after the account is created.
 Check the address before you submit it: setup uses it as typed and sends nothing to confirm it. If it
 is wrong, [create another account](#installations-without-email) from the server, make that one a
-[server admin](#server-admin-setup) and delete the first. Do this before you configure email, because
-password recovery uses that address.
+[server admin](#server-admin-setup) and delete the first. Do this before you configure email: the
+bots of an account take mail from its address as their owner's, confirmed or not.
 Public signups remain closed. The first account has its own workspace and is a
 [server admin](#server-admin-setup), so it can open **Admin** without running the admin CLI. Anyone
 who can run the command above already has that access.
@@ -174,6 +174,16 @@ you to connect a model, which only your account uses. To give everyone a model, 
 [set the default](./self-host-models.md#default-for-everyone). When you return to the app, onboarding
 continues.
 Open setup in a browser, then use the same account to sign in on desktop or mobile.
+
+Once the server can [send email](#verification-and-password-recovery-email), confirm the first
+account's address. Until then, password reset links and sign-in codes for it are not sent, and the
+API log records each one it withholds. In a browser or the desktop app where you are signed in to
+that account, choose **Add another account**, enter the same address, leave the password empty and
+enter the code you receive. If no code arrives, check the address and the email settings. If you
+forget the password first, [reset it from the server](#reset-a-password-without-email).
+
+Only accounts made with a setup link are held this way. An account created by an older release or
+with the commands below is not, so check its address before you configure email.
 
 ## Installations without email
 
