@@ -131,7 +131,7 @@ export async function modelConnectionTarget(
 }
 
 /** `base`, or `base 2`, `base 3`… when another connection already has that name. */
-export function nextConnectionLabel(base: string, taken: readonly string[]): string {
+function nextConnectionLabel(base: string, taken: readonly string[]): string {
   const names = new Set(taken.map((label) => label.trim().toLowerCase()));
   if (!names.has(base.toLowerCase())) return base;
   let index = 2;

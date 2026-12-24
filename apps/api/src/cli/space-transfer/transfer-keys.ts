@@ -64,7 +64,7 @@ function context(signal: AbortSignal): AdapterContext {
 }
 
 /** Whether a value is sealed with a Space key rather than `ENCRYPTION_KEY`. */
-export const sealedWithSpaceKey = (value: string) => value.startsWith(CONTENT_PREFIX);
+const sealedWithSpaceKey = (value: string) => value.startsWith(CONTENT_PREFIX);
 
 /** The destination's keys, as import uses them and as export seals for them. */
 export class DestinationSeals {
