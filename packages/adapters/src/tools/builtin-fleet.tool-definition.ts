@@ -128,6 +128,10 @@ export const fleetTools: ConnectorTool[] = [
           type: "string",
           description: "Model id or provider/id. Set together with model_provider.",
         },
+        thinking_level: {
+          type: "string",
+          description: "This subagent only; yours is unchanged.",
+        },
       },
       required: ["name", "task"],
     },
