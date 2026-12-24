@@ -431,4 +431,34 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       const hits = await querySpaceSearch(on.prisma, actor, "灯笼", undefined, { botId });
       expect(hits.map((hit) => hit.messageId)).toEqual([long.id]);
     }));
+
+  it("finds the text of a message relayed from a linked chat app, but not its stored fields", () =>
+    system(async () => {
+      for (const db of [off, on]) {
+        const relayed = await createThreadMessage(db.prisma, {
+          threadId,
+          role: "user",
+          blocks: [
+            {
+              kind: "channel_message",
+              provider: "telegram",
+              channelId: "gazebochannel",
+              fromAddress: "gazebosender",
+              fromLabel: "Sam",
+              text: `meet at the gazebo ${db === off ? "today" : "tomorrow"}`,
+            },
+          ],
+        });
+        for (const filter of [{ kind: "message" as const }, { botId }]) {
+          const find = (query: string) =>
+            querySpaceSearch(db.prisma, actor, query, undefined, filter);
+          expect((await find("gazebo"))[0]).toMatchObject({
+            kind: "message",
+            messageId: relayed.id,
+            snippet: expect.stringContaining("meet at the gazebo"),
+          });
+          expect(await find("gazebosender")).toEqual([]);
+        }
+      }
+    }));
 });

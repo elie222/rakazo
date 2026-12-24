@@ -6,6 +6,7 @@ import {
   escapeSearchWildcards,
   extractLinksFromText,
   matchesSearchQuery,
+  selectableMessageText,
   snippetAroundMatch,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -525,12 +526,13 @@ function pushMessageHits(
       }
     }
   }
-  if (!messageHit && !ctx.textOnly && matchesSearchQuery(ctx.query, JSON.stringify(blocks))) {
+  const rest = ctx.textOnly ? selectableMessageText({ blocks }) : JSON.stringify(blocks);
+  if (!messageHit && matchesSearchQuery(ctx.query, rest)) {
     ctx.push({
       kind: "message",
       ...destination,
       title,
-      snippet: ctx.query,
+      snippet: ctx.textOnly ? snippetAroundMatch(rest, ctx.query) : ctx.query,
       messageId: ctx.messageId,
       seq: ctx.seq,
     });
