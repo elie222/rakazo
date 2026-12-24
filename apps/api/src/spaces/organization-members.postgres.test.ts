@@ -1207,7 +1207,8 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     const member = await person("role-member");
     await join(owner, member);
     const { organizationId } = owner;
-    for (const role of ["admin", "member"]) {
+    // Setting the role they already have succeeds and records nothing.
+    for (const role of ["admin", "admin", "member"]) {
       const changed = await call(owner.actor, "organizations/members/setRole", {
         organizationId,
         userId: member.id,

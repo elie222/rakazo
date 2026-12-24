@@ -205,13 +205,14 @@ export function organizationsRoutes(ctx: RouterContext) {
               memberUserId: input.userId,
               role: input.role,
             });
-            await recordAuditEvent({
-              action: "organization.member.role_changed",
-              actor: { type: "user", id: context.actor.userId },
-              organizationId: input.organizationId,
-              target: { type: "user", id: input.userId, label: email },
-              metadata: { previousRole, newRole: input.role },
-            });
+            if (previousRole !== input.role)
+              await recordAuditEvent({
+                action: "organization.member.role_changed",
+                actor: { type: "user", id: context.actor.userId },
+                organizationId: input.organizationId,
+                target: { type: "user", id: input.userId, label: email },
+                metadata: { previousRole, newRole: input.role },
+              });
             void deps.events?.publishOrganizationChange?.(input.organizationId);
             return { ok: true as const };
           }),
