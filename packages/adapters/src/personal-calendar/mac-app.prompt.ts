@@ -54,6 +54,17 @@ const errors = {
       "The Mac did not respond in time. Ask the owner to open this chat in the desktop app on their Mac and send a new message to try again.",
     uncertain: "The text may have been sent. Read that chat before sending it again.",
   },
+  alarms: {
+    denied: "The owner has not allowed Rakazo to set alarms. They can allow it in iPhone Settings.",
+    cancelled: "The owner cancelled this on their phone.",
+    unavailable: "That alarm or timer is no longer set, or alarms are unavailable in this run.",
+    unsupported:
+      "This phone cannot do that. Alarms and timers need iOS 26.1 or later, or an Android Clock app. Only an iPhone can list or cancel them.",
+    expired:
+      "The phone did not respond in time. Ask the owner to update the Rakazo app if it is old, open this chat in it and send a new message to try again.",
+    uncertain:
+      "The change may have been made. Before trying again, use list_alarms on an iPhone or ask the owner to check their Clock app on Android.",
+  },
 };
 export function macAppFailure(
   operation: NativeDeviceOperation,

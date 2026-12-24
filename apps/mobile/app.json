@@ -145,6 +145,7 @@
       },
       "infoPlist": {
         "NSCameraUsageDescription": "Rakazo uses the camera so you can attach photos to a bot message.",
+        "NSAlarmKitUsageDescription": "Rakazo sets the alarms and timers you ask your bots for.",
         "NSPhotoLibraryUsageDescription": "Rakazo uses your photo library so you can attach images to a bot message.",
         "NSLocalNetworkUsageDescription": "Rakazo connects to a self-hosted Rakazo server on your local network.",
         "NSAppTransportSecurity": {

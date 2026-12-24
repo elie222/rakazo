@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Rakazo dùng camera để bạn đính kèm ảnh vào tin nhắn gửi trợ lý.",
+    "NSAlarmKitUsageDescription": "Rakazo đặt báo thức và hẹn giờ mà bạn nhờ trợ lý đặt.",
     "NSPhotoLibraryUsageDescription": "Rakazo dùng thư viện ảnh để bạn đính kèm ảnh vào tin nhắn gửi trợ lý.",
     "NSPhotoLibraryAddUsageDescription": "Rakazo lưu ảnh và video bạn tải từ tác phẩm vào thư viện ảnh của bạn.",
     "NSLocalNetworkUsageDescription": "Rakazo kết nối tới máy chủ Rakazo tự lưu trữ trong mạng nội bộ của bạn.",

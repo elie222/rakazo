@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Rakazo usa la fotocamera per permetterti di allegare foto a un messaggio per un bot.",
+    "NSAlarmKitUsageDescription": "Rakazo imposta le sveglie e i timer che chiedi ai tuoi bot.",
     "NSPhotoLibraryUsageDescription": "Rakazo usa la tua libreria foto per permetterti di allegare immagini a un messaggio per un bot.",
     "NSPhotoLibraryAddUsageDescription": "Rakazo salva nella tua libreria foto le foto e i video che scarichi da Artefatti.",
     "NSLocalNetworkUsageDescription": "Rakazo si connette a un server Rakazo self-hosted sulla tua rete locale.",

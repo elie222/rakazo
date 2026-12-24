@@ -20,6 +20,7 @@ import {
   NativeDeviceResults,
   NotesResults,
   nativeDeviceApp,
+  PhoneAlarmResults,
 } from "@rakazo/contracts";
 import { deadlineSignal, sanitizeJsonValue } from "@rakazo/core";
 import type { SealedBoxKey } from "@rakazo/core/node/sealed-box";
@@ -112,7 +113,18 @@ export async function macAppsAvailable(
   run: { id: string; userId: string },
   digest?: string | null,
 ) {
-  if (!digest?.startsWith(MAC_DEVICE_PREFIX)) return false;
+  return digest?.startsWith(MAC_DEVICE_PREFIX) ? isPrivateDeviceRun(store, run) : false;
+}
+
+export async function phoneAlarmsAvailable(
+  store: Pick<Store, "run">,
+  run: { id: string; userId: string },
+  digest?: string | null,
+) {
+  return digest && !digest.startsWith(MAC_DEVICE_PREFIX) ? isPrivateDeviceRun(store, run) : false;
+}
+
+async function isPrivateDeviceRun(store: Pick<Store, "run">, run: { id: string; userId: string }) {
   return Boolean(
     await store.run.findFirst({
       where: { id: run.id, ...privateDeviceRun(run.userId) },
@@ -350,7 +362,12 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
     case "search_mac_mail":
     case "draft_mac_mail":
     case "get_current_location":
+    case "set_alarm":
+    case "start_timer":
+    case "list_alarms":
       return true;
+    case "cancel_alarm":
+      return PhoneAlarmResults.cancel_alarm.parse(data).id === operation.input.id;
     case "read_mac_messages": {
       const { chat } = operation.input;
       const { messages } = MacMessagesResults.read_mac_messages.parse(data);
@@ -407,7 +424,8 @@ export async function requestNativeCalendar(
   const sessionId = owner?.sourceMessage?.nativeCalendarSessionId;
   const deviceDigest = owner?.sourceMessage?.nativeCalendarDeviceDigest;
   const app = nativeDeviceApp(operation);
-  if (app && !deviceDigest?.startsWith(MAC_DEVICE_PREFIX)) return { status: "unsupported" };
+  const mac = Boolean(deviceDigest?.startsWith(MAC_DEVICE_PREFIX));
+  if (app && mac === (app === "alarms")) return { status: "unsupported" };
   if (!sessionId || !deviceDigest || !events.publishSpaceChange || !events.followSpaceChanges)
     return { status: "unavailable" };
   const live = await runAsSystem("verify the originating calendar session", () =>

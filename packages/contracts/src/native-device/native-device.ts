@@ -22,8 +22,13 @@ import {
 } from "../personal-location/personal-location.js";
 import { MailActions, MailOperation, MailResults } from "../personal-mail/personal-mail.js";
 import { NotesActions, NotesOperation, NotesResults } from "../personal-notes/personal-notes.js";
+import {
+  PhoneAlarmActions,
+  PhoneAlarmOperation,
+  PhoneAlarmResults,
+} from "../phone-alarms/phone-alarms.js";
 
-type NativeDeviceApp = "notes" | "messages" | "contacts" | "mail" | "location";
+type NativeDeviceApp = "notes" | "messages" | "contacts" | "mail" | "location" | "alarms";
 
 /** One request a bot sends to the owner's own device, whichever app answers it. */
 export const NativeDeviceOperation = z.discriminatedUnion("action", [
@@ -33,6 +38,7 @@ export const NativeDeviceOperation = z.discriminatedUnion("action", [
   ...ContactsOperation.options,
   ...MailOperation.options,
   ...LocationOperation.options,
+  ...PhoneAlarmOperation.options,
 ]);
 export type NativeDeviceOperation = z.infer<typeof NativeDeviceOperation>;
 
@@ -43,12 +49,19 @@ export const NativeDeviceResults = {
   ...ContactsResults,
   ...MailResults,
   ...LocationResults,
+  ...PhoneAlarmResults,
 };
 
 export function isCalendarOperation(
   operation: NativeDeviceOperation,
 ): operation is CalendarOperation {
   return Object.hasOwn(CalendarActions, operation.action);
+}
+
+export function isPhoneAlarmOperation(
+  operation: NativeDeviceOperation,
+): operation is PhoneAlarmOperation {
+  return Object.hasOwn(PhoneAlarmActions, operation.action);
 }
 
 /** The app beyond the calendar that must answer this operation, if any. */
@@ -58,6 +71,7 @@ export function nativeDeviceApp(operation: NativeDeviceOperation): NativeDeviceA
   if (Object.hasOwn(ContactsActions, operation.action)) return "contacts";
   if (Object.hasOwn(MailActions, operation.action)) return "mail";
   if (Object.hasOwn(LocationActions, operation.action)) return "location";
+  if (isPhoneAlarmOperation(operation)) return "alarms";
   return undefined;
 }
 

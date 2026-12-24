@@ -112,6 +112,7 @@ describe("withAppIntents prebuild", () => {
       "Rakazo/RakazoIntents.swift",
       "Rakazo/VoiceMessageRecorder.swift",
       "Rakazo/VoiceMessageActivity.swift",
+      "Rakazo/CancelTimerIntent.swift",
       "RakazoWidgets.swift",
       "HomeBots.swift",
       "PageWidget.swift",
@@ -119,10 +120,12 @@ describe("withAppIntents prebuild", () => {
       "WorkLiveActivity.swift",
       "VoiceMessageActivity.swift",
       "WorkActivityAttributes.swift",
+      "TimerLiveActivity.swift",
+      "CancelTimerIntent.swift",
     ]);
     // An existing widget target still gets every source, in its own group and build phase.
-    expect(added.slice(3).every((input) => input.targetUuid === "widget-target")).toBe(true);
-    expect(added.slice(3).every((input) => input.groupName === "RakazoWidgets")).toBe(true);
+    expect(added.slice(4).every((input) => input.targetUuid === "widget-target")).toBe(true);
+    expect(added.slice(4).every((input) => input.groupName === "RakazoWidgets")).toBe(true);
     expect(widgetSettings).toMatchObject({
       CODE_SIGN_ENTITLEMENTS: "RakazoWidgets/RakazoWidgets.entitlements",
       RAKAZO_APP_ID: "com.example.rebuilt",

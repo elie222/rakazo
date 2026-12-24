@@ -50,7 +50,7 @@ import {
 } from "../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
-import { macAppsAvailable } from "../../personal-calendar/native-calendar.js";
+import { macAppsAvailable, phoneAlarmsAvailable } from "../../personal-calendar/native-calendar.js";
 import { phoneCallToolAccess } from "../../phone-calls/phone-call-tool-access.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
@@ -778,6 +778,7 @@ export async function selectRunTools(
     otherGroups,
     sandbox,
     macApps,
+    phoneAlarms,
     phoneAccess,
     teamChatCapabilities,
     createBotsAllowed,
@@ -816,6 +817,7 @@ export async function selectRunTools(
       ? devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
       : undefined,
     macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
+    phoneAlarmsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
     phoneCallToolAccess(deps, run, parts),
     teamChatRunCapabilities(deps, run, conversationThread),
     mayCreateBots(deps.prisma, run, parts.records.policy),
@@ -824,6 +826,7 @@ export async function selectRunTools(
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
       macApps,
+      phoneAlarms,
       calendarEnabled,
       collectionsEnabled,
       ...phoneAccess,

@@ -12,7 +12,7 @@ import { requestNativeCalendar } from "./native-calendar.js";
 export const macAppTool: ToolHandler = async (ctx, call) => {
   const parsed = NativeDeviceOperation.safeParse({ action: call.name, input: call.args });
   if (!parsed.success || isCalendarOperation(parsed.data))
-    return call.finish({ error: "Invalid Mac request." });
+    return call.finish({ error: "Invalid device request." });
   const operation = parsed.data;
   const result = (await ctx.trust.receivedOutsideMessage())
     ? { status: "unavailable" as const }
