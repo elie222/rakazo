@@ -482,7 +482,7 @@ export async function preloadRunMetadata(
   records: RunRecords,
 ): Promise<PreloadedRunMetadata> {
   const { deps, run } = hold;
-  const { bot, conversationThread, nonOwnerChatRun, privateMemberUserId, thread } = records;
+  const { bot, conversationThread, privateMemberUserId, thread } = records;
   const [hasMessagingIdentity, emailName, teammates, otherGroups, runningSubagents] =
     await Promise.all([
       deps.messaging?.hasIdentity(bot, privateMemberUserId) ?? false,
@@ -516,7 +516,7 @@ export async function preloadRunMetadata(
         select: { id: true },
         take: 1,
       }),
-      helperToolAllowed(run.trigger, nonOwnerChatRun)
+      helperToolAllowed("stop_subagent", run.trigger)
         ? bestEffort(
             "load running subagents",
             runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),

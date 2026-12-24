@@ -83,13 +83,17 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
   void bestEffort("prepare device access", deviceAccess);
   const thread = await history;
   timing.stage("turn_context");
-  const modelPromise = timing.measure("model", () => startTurnModel(hold, { saved, records }));
-  void bestEffort("start turn model", modelPromise);
+  const modelPromise = timing.measure("model_start", () =>
+    startTurnModel(hold, { saved, records }),
+  );
+  void bestEffort(
+    "start turn model",
+    modelPromise.then((started) => started?.recordModelWrite),
+  );
   const turnContext = await loadTurnContext(hold, { records, connected, thread, timing });
   timing.stage("model");
   const model = await modelPromise;
   if (!model) return;
-  void bestEffort("record resolved turn model", model.recordModelWrite);
   timing.stage("computer");
   const computer = await prepareRunComputer(hold, { records, connected, turnContext, model });
   timing.stage("capabilities_media");
