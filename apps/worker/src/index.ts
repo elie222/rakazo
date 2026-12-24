@@ -288,7 +288,7 @@ async function main() {
     appTriggerRegistry.list().length > 0
       ? new AppTriggerService(prisma, appTriggerRegistry, {
           encryptionKey: env.encryptionKey,
-          apiOrigin: process.env.API_ORIGIN ?? "",
+          apiOrigin: process.env.API_URL ?? "",
         })
       : undefined;
   let lastTriggerRenewAt = 0;

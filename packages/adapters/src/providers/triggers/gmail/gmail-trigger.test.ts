@@ -22,13 +22,14 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 describe("gmailTriggerConfigFromEnv", () => {
-  it("stays off until client id, secret, topic, and audience/origin are configured", () => {
+  it("stays off until client id, secret, topic, service account, and audience/origin are configured", () => {
     expect(gmailTriggerConfigFromEnv({})).toBeUndefined();
     expect(
       gmailTriggerConfigFromEnv({
         GMAIL_OAUTH_CLIENT_ID: "cid",
         GMAIL_OAUTH_CLIENT_SECRET: "csec",
         GMAIL_PUBSUB_TOPIC: "projects/p/topics/gmail",
+        API_URL: "https://api.example.test/",
       }),
     ).toBeUndefined();
     expect(
@@ -36,14 +37,15 @@ describe("gmailTriggerConfigFromEnv", () => {
         GMAIL_OAUTH_CLIENT_ID: "cid",
         GMAIL_OAUTH_CLIENT_SECRET: "csec",
         GMAIL_PUBSUB_TOPIC: "projects/p/topics/gmail",
-        API_ORIGIN: "https://api.example.test/",
+        GMAIL_PUBSUB_SERVICE_ACCOUNT: "pubsub@demo.iam.gserviceaccount.com",
+        API_URL: "https://api.example.test/",
       }),
     ).toEqual({
       clientId: "cid",
       clientSecret: "csec",
       pubsubTopic: "projects/p/topics/gmail",
       pushAudience: "https://api.example.test/api/v1/triggers/webhook/gmail",
-      pushServiceAccount: undefined,
+      pushServiceAccount: "pubsub@demo.iam.gserviceaccount.com",
     });
   });
 });

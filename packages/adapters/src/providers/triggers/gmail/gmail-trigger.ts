@@ -32,7 +32,7 @@ export interface GmailTriggerConfig {
   clientSecret: string;
   pubsubTopic: string;
   pushAudience: string;
-  pushServiceAccount?: string;
+  pushServiceAccount: string;
 }
 
 export function gmailTriggerConfigFromEnv(env: {
@@ -41,16 +41,17 @@ export function gmailTriggerConfigFromEnv(env: {
   GMAIL_PUBSUB_TOPIC?: string;
   GMAIL_PUBSUB_AUDIENCE?: string;
   GMAIL_PUBSUB_SERVICE_ACCOUNT?: string;
-  API_ORIGIN?: string;
+  API_URL?: string;
 }): GmailTriggerConfig | undefined {
   const clientId = env.GMAIL_OAUTH_CLIENT_ID?.trim();
   const clientSecret = env.GMAIL_OAUTH_CLIENT_SECRET?.trim();
   const pubsubTopic = env.GMAIL_PUBSUB_TOPIC?.trim();
-  if (!clientId || !clientSecret || !pubsubTopic) return undefined;
+  const pushServiceAccount = env.GMAIL_PUBSUB_SERVICE_ACCOUNT?.trim();
+  if (!clientId || !clientSecret || !pubsubTopic || !pushServiceAccount) return undefined;
   const pushAudience =
     env.GMAIL_PUBSUB_AUDIENCE?.trim() ||
-    (env.API_ORIGIN?.trim()
-      ? `${env.API_ORIGIN.trim().replace(/\/+$/, "")}/api/v1/triggers/webhook/gmail`
+    (env.API_URL?.trim()
+      ? `${env.API_URL.trim().replace(/\/+$/, "")}/api/v1/triggers/webhook/gmail`
       : "");
   if (!pushAudience) return undefined;
   return {
@@ -58,7 +59,7 @@ export function gmailTriggerConfigFromEnv(env: {
     clientSecret,
     pubsubTopic,
     pushAudience,
-    pushServiceAccount: env.GMAIL_PUBSUB_SERVICE_ACCOUNT?.trim() || undefined,
+    pushServiceAccount,
   };
 }
 
@@ -506,10 +507,8 @@ export class GmailTriggerProvider implements AppTriggerProvider {
     const now = this.now();
     if (!PUSH_ISSUERS.has(claims.data.iss)) return false;
     if (claims.data.aud !== this.config.pushAudience) return false;
-    if (this.config.pushServiceAccount) {
-      if (claims.data.email !== this.config.pushServiceAccount || !claims.data.email_verified) {
-        return false;
-      }
+    if (claims.data.email !== this.config.pushServiceAccount || !claims.data.email_verified) {
+      return false;
     }
     return (
       claims.data.exp * 1000 > now - CLOCK_SKEW_MS && claims.data.iat * 1000 < now + CLOCK_SKEW_MS
