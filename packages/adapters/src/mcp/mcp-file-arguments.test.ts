@@ -13,6 +13,13 @@ it("passes a plain call through untouched, even when a string looks like a path"
   expect(await resolveFileArguments(args, attachable, undefined)).toEqual({ args, secrets: [] });
 });
 
+it("treats an empty list as no attachment", async () => {
+  const args = { content: "plain text" };
+  expect(
+    await resolveFileArguments({ ...args, [FILE_ARGUMENTS]: [] }, attachable, undefined),
+  ).toEqual({ args, secrets: [] });
+});
+
 it("sends the file's base64 in place of its path and keeps the other arguments", async () => {
   expect(
     await resolveFileArguments(
@@ -34,7 +41,6 @@ it.each([
   ["no computer", ["content"], undefined, "no computer is configured"],
   ["an argument without a path", ["path"], read, "must be set to the path of a file"],
   ["a non-list", { content: "a.pdf" }, read, "must list the arguments"],
-  ["an empty list", [], read, "must list the arguments"],
   ["a non-string argument", ["count"], read, "not a string argument"],
   ["an undeclared argument", ["nope"], read, "not a string argument"],
 ])("refuses %s before reading or calling the server", async (_, files, reader, message) => {

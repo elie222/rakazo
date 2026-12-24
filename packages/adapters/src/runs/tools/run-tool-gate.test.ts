@@ -275,8 +275,9 @@ describe("MCP resume explicit approval", () => {
 });
 
 it.each([
-  [false, "allow"],
-  [true, "ask"],
+  [undefined, "allow"],
+  [[], "allow"],
+  [["query"], "ask"],
 ])(
   "lets a trusted MCP read run, but asks when it attaches a computer file (attached: %s)",
   async (attached, plan) => {
@@ -284,7 +285,7 @@ it.each([
     const name = "mcp__docs__search";
     const args = {
       query: "invoices",
-      ...(attached && { rakazo_file_arguments: ["query"] }),
+      ...(attached && { rakazo_file_arguments: attached }),
     };
     const executionId = JSON.stringify(["pi-tool", "main", "call-search"]);
     const route = {

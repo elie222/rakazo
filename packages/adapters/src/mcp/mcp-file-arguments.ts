@@ -23,9 +23,10 @@ export async function resolveFileArguments(
   const { [FILE_ARGUMENTS]: files, ...rest } = args;
   // A tool that was not offered the argument owns it, so it goes to the server as given.
   if (!attachable || files === undefined) return { args, secrets: [] };
-  if (!Array.isArray(files) || files.length === 0) {
+  if (!Array.isArray(files)) {
     throw new McpFileArgumentError(`${FILE_ARGUMENTS} must list the arguments that hold a path`);
   }
+  if (files.length === 0) return { args: rest, secrets: [] };
   const names = [...new Set(files)];
   for (const name of names) {
     if (typeof name !== "string" || !attachable.includes(name)) {

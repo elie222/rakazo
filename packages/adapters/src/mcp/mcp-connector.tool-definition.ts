@@ -82,12 +82,14 @@ export function fileArgumentNames(schema: Tool["inputSchema"]): string[] | undef
   return names.length > 0 ? names : undefined;
 }
 
-/** Whether a call uses the attachment its tool was offered. */
+/** Whether a call uses the attachment its tool was offered. An empty list attaches nothing. */
 export function attachesFile(
   route: ConnectorRoute | undefined,
   args: Record<string, unknown>,
 ): boolean {
-  return Boolean(route?.fileArguments) && Object.hasOwn(args, FILE_ARGUMENTS);
+  if (!route?.fileArguments || !Object.hasOwn(args, FILE_ARGUMENTS)) return false;
+  const files = args[FILE_ARGUMENTS];
+  return !Array.isArray(files) || files.length > 0;
 }
 
 /** Keywords that limit a string, so a path set in its place could fail them. */
