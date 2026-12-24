@@ -22,14 +22,13 @@ VARIABLES
   workerFence,             \* [Workers -> 0..MaxFence] (the fence this worker believes it holds)
   faults,                  \* Injected faults (0..MaxFaults)
   finalizations,           \* Number of times finalizeRun succeeded (must stay <= 1)
-  duplicateClaim,          \* TRUE if two workers ever simultaneously held the same fence
-  staleFinalized,          \* TRUE if a worker with a stale fence ever finalized the run
-  staleRequeued            \* TRUE if a worker with a stale fence ever requeued a newer worker's run
+  staleFinalized,          \* TRUE if any finalize write succeeded without owning the active lease
+  staleRequeued            \* TRUE if any requeue write succeeded without owning the active lease
 
 vars == <<
   status, leaseOwner, leaseFence, leaseExpired,
   workerPhase, workerFence, faults, finalizations,
-  duplicateClaim, staleFinalized, staleRequeued
+  staleFinalized, staleRequeued
 >>
 
 TerminalStatuses == {"completed", "failed", "cancelled"}
@@ -44,7 +43,6 @@ Init ==
   /\ workerFence = [w \in Workers |-> 0]
   /\ faults = 0
   /\ finalizations = 0
-  /\ duplicateClaim = FALSE
   /\ staleFinalized = FALSE
   /\ staleRequeued = FALSE
 
@@ -56,28 +54,15 @@ ClaimRun(w) ==
   /\ leaseFence < MaxFence
   /\ LET canTakeExpired == status \in {"leased", "running"} /\ leaseExpired /\ ~SkipExpiredTakeover
          canClaim == status = "queued" \/ canTakeExpired
+         nextF == IF SkipClaimFenceCAS /\ leaseFence > 0 THEN leaseFence ELSE leaseFence + 1
      IN /\ canClaim
-        /\ IF SkipClaimFenceCAS
-           THEN \* Buggy non-CAS claim: allows a second worker to overwrite without advancing fence.
-                LET nextF == IF leaseFence = 0 THEN 1 ELSE leaseFence
-                    conflict == \E other \in Workers : other # w /\ workerPhase[other] \in {"claimed", "running"} /\ workerFence[other] = nextF
-                IN /\ status' = "leased"
-                   /\ leaseOwner' = w
-                   /\ leaseFence' = nextF
-                   /\ leaseExpired' = FALSE
-                   /\ workerPhase' = [workerPhase EXCEPT ![w] = "claimed"]
-                   /\ workerFence' = [workerFence EXCEPT ![w] = nextF]
-                   /\ duplicateClaim' = (duplicateClaim \/ conflict)
-                   /\ UNCHANGED <<faults, finalizations, staleFinalized, staleRequeued>>
-           ELSE \* Atomic CAS claim advances leaseFence by 1.
-                LET nextF == leaseFence + 1
-                IN /\ status' = "leased"
-                   /\ leaseOwner' = w
-                   /\ leaseFence' = nextF
-                   /\ leaseExpired' = FALSE
-                   /\ workerPhase' = [workerPhase EXCEPT ![w] = "claimed"]
-                   /\ workerFence' = [workerFence EXCEPT ![w] = nextF]
-                   /\ UNCHANGED <<faults, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
+        /\ status' = "leased"
+        /\ leaseOwner' = w
+        /\ leaseFence' = nextF
+        /\ leaseExpired' = FALSE
+        /\ workerPhase' = [workerPhase EXCEPT ![w] = "claimed"]
+        /\ workerFence' = [workerFence EXCEPT ![w] = nextF]
+        /\ UNCHANGED <<faults, finalizations, staleFinalized, staleRequeued>>
 
 \* Worker promotes its claimed lease from "leased" to "running" (mirrors claimRun step 2).
 PromoteToRunning(w) ==
@@ -85,11 +70,11 @@ PromoteToRunning(w) ==
   /\ IF status = "leased" /\ leaseOwner = w /\ leaseFence = workerFence[w]
      THEN /\ status' = "running"
           /\ workerPhase' = [workerPhase EXCEPT ![w] = "running"]
-          /\ UNCHANGED <<leaseOwner, leaseFence, leaseExpired, workerFence, faults, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
+          /\ UNCHANGED <<leaseOwner, leaseFence, leaseExpired, workerFence, faults, finalizations, staleFinalized, staleRequeued>>
      ELSE \* Lease was lost before promotion; worker backs off cleanly.
           /\ workerPhase' = [workerPhase EXCEPT ![w] = "idle"]
           /\ workerFence' = [workerFence EXCEPT ![w] = 0]
-          /\ UNCHANGED <<status, leaseOwner, leaseFence, leaseExpired, faults, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
+          /\ UNCHANGED <<status, leaseOwner, leaseFence, leaseExpired, faults, finalizations, staleFinalized, staleRequeued>>
 
 \* Heartbeat renewal (mirrors renewRunLease).
 RenewLease(w) ==
@@ -99,62 +84,46 @@ RenewLease(w) ==
   /\ leaseFence = workerFence[w]
   /\ leaseExpired = TRUE
   /\ leaseExpired' = FALSE
-  /\ UNCHANGED <<status, leaseOwner, leaseFence, workerPhase, workerFence, faults, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
+  /\ UNCHANGED <<status, leaseOwner, leaseFence, workerPhase, workerFence, faults, finalizations, staleFinalized, staleRequeued>>
 
 \* Worker finalizes the run (mirrors finalizeRun / failRunBeforeTurn).
 FinalizeRun(w) ==
   /\ workerPhase[w] = "running"
   /\ LET ownsLease == status = "running" /\ leaseOwner = w /\ leaseFence = workerFence[w]
-     IN IF ownsLease
+         canWrite == ownsLease \/ (SkipFinalizeFenceGuard /\ status \notin TerminalStatuses)
+     IN IF canWrite
         THEN /\ status' = "completed"
              /\ leaseOwner' = 0
              /\ leaseExpired' = FALSE
              /\ workerPhase' = [workerPhase EXCEPT ![w] = "idle"]
              /\ workerFence' = [workerFence EXCEPT ![w] = 0]
              /\ finalizations' = finalizations + 1
-             /\ UNCHANGED <<leaseFence, faults, duplicateClaim, staleFinalized, staleRequeued>>
-        ELSE IF SkipFinalizeFenceGuard /\ status \notin TerminalStatuses
-             THEN \* Buggy unfenced finalization: stale worker finalizes another worker's run.
-                  /\ status' = "completed"
-                  /\ leaseOwner' = 0
-                  /\ leaseExpired' = FALSE
-                  /\ workerPhase' = [workerPhase EXCEPT ![w] = "idle"]
-                  /\ workerFence' = [workerFence EXCEPT ![w] = 0]
-                  /\ finalizations' = finalizations + 1
-                  /\ staleFinalized' = TRUE
-                  /\ UNCHANGED <<leaseFence, faults, duplicateClaim, staleRequeued>>
-             ELSE \* Fenced out: worker observes lost lease and exits cleanly.
-                  /\ workerPhase' = [workerPhase EXCEPT ![w] = "idle"]
-                  /\ workerFence' = [workerFence EXCEPT ![w] = 0]
-                  /\ UNCHANGED <<status, leaseOwner, leaseFence, leaseExpired, faults, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
+             /\ staleFinalized' = (staleFinalized \/ ~ownsLease)
+             /\ UNCHANGED <<leaseFence, faults, staleRequeued>>
+        ELSE \* Fenced out: worker observes lost lease and exits cleanly.
+             /\ workerPhase' = [workerPhase EXCEPT ![w] = "idle"]
+             /\ workerFence' = [workerFence EXCEPT ![w] = 0]
+             /\ UNCHANGED <<status, leaseOwner, leaseFence, leaseExpired, faults, finalizations, staleFinalized, staleRequeued>>
 
 \* Graceful shutdown / interrupted run requeue (mirrors requeueInterruptedRun).
 ShutdownRequeue(w) ==
   /\ workerPhase[w] = "running"
   /\ faults < MaxFaults
   /\ LET ownsLease == status = "running" /\ leaseOwner = w /\ leaseFence = workerFence[w]
-     IN IF ownsLease
+         canWrite == ownsLease \/ (SkipRequeueFenceGuard /\ status = "running")
+     IN IF canWrite
         THEN /\ status' = "queued"
              /\ leaseOwner' = 0
              /\ leaseExpired' = FALSE
              /\ workerPhase' = [workerPhase EXCEPT ![w] = "idle"]
              /\ workerFence' = [workerFence EXCEPT ![w] = 0]
              /\ faults' = faults + 1
-             /\ UNCHANGED <<leaseFence, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
-        ELSE IF SkipRequeueFenceGuard /\ status = "running"
-             THEN \* Buggy unfenced requeue: stale worker clobbers a newer worker's running attempt.
-                  /\ status' = "queued"
-                  /\ leaseOwner' = 0
-                  /\ leaseExpired' = FALSE
-                  /\ workerPhase' = [workerPhase EXCEPT ![w] = "idle"]
-                  /\ workerFence' = [workerFence EXCEPT ![w] = 0]
-                  /\ faults' = faults + 1
-                  /\ staleRequeued' = TRUE
-                  /\ UNCHANGED <<leaseFence, finalizations, duplicateClaim, staleFinalized>>
-             ELSE \* Fenced out: stale shutdown requeue is a safe no-op.
-                  /\ workerPhase' = [workerPhase EXCEPT ![w] = "idle"]
-                  /\ workerFence' = [workerFence EXCEPT ![w] = 0]
-                  /\ UNCHANGED <<status, leaseOwner, leaseFence, leaseExpired, faults, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
+             /\ staleRequeued' = (staleRequeued \/ ~ownsLease)
+             /\ UNCHANGED <<leaseFence, finalizations, staleFinalized>>
+        ELSE \* Fenced out: stale shutdown requeue is a safe no-op.
+             /\ workerPhase' = [workerPhase EXCEPT ![w] = "idle"]
+             /\ workerFence' = [workerFence EXCEPT ![w] = 0]
+             /\ UNCHANGED <<status, leaseOwner, leaseFence, leaseExpired, faults, finalizations, staleFinalized, staleRequeued>>
 
 \* Lease expires (worker paused, GC'd, or partitioned) while run is leased/running.
 ExpireLease ==
@@ -163,7 +132,7 @@ ExpireLease ==
   /\ faults < MaxFaults
   /\ leaseExpired' = TRUE
   /\ faults' = faults + 1
-  /\ UNCHANGED <<status, leaseOwner, leaseFence, workerPhase, workerFence, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
+  /\ UNCHANGED <<status, leaseOwner, leaseFence, workerPhase, workerFence, finalizations, staleFinalized, staleRequeued>>
 
 \* Worker crashes without running finishRunAttempt (lease eventually expires and another worker takes over).
 CrashWorker(w) ==
@@ -173,13 +142,13 @@ CrashWorker(w) ==
   /\ workerFence' = [workerFence EXCEPT ![w] = 0]
   /\ leaseExpired' = TRUE
   /\ faults' = faults + 1
-  /\ UNCHANGED <<status, leaseOwner, leaseFence, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
+  /\ UNCHANGED <<status, leaseOwner, leaseFence, finalizations, staleFinalized, staleRequeued>>
 
 \* Crashed worker restarts as idle.
 RestartWorker(w) ==
   /\ workerPhase[w] = "crashed"
   /\ workerPhase' = [workerPhase EXCEPT ![w] = "idle"]
-  /\ UNCHANGED <<status, leaseOwner, leaseFence, leaseExpired, workerFence, faults, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
+  /\ UNCHANGED <<status, leaseOwner, leaseFence, leaseExpired, workerFence, faults, finalizations, staleFinalized, staleRequeued>>
 
 \* External cancellation (user cancels run, space paused, or account deactivated).
 \* A terminal cancelled run must never be resurrected by a running worker's requeue or finalization.
@@ -188,7 +157,7 @@ CancelRun ==
   /\ status' = "cancelled"
   /\ leaseOwner' = 0
   /\ leaseExpired' = FALSE
-  /\ UNCHANGED <<leaseFence, workerPhase, workerFence, faults, finalizations, duplicateClaim, staleFinalized, staleRequeued>>
+  /\ UNCHANGED <<leaseFence, workerPhase, workerFence, faults, finalizations, staleFinalized, staleRequeued>>
 
 Next ==
   \/ \E w \in Workers : ClaimRun(w)
@@ -219,8 +188,11 @@ TypeOK ==
   /\ faults \in 0..MaxFaults
   /\ finalizations \in 0..2
 
-\* 1. At most one worker ever claims any given lease fence.
-UniqueActiveLease == ~duplicateClaim
+\* 1. At most one worker ever holds any given lease fence (checked directly on worker state).
+UniqueActiveLease ==
+  \A w1, w2 \in Workers :
+    (w1 # w2 /\ workerPhase[w1] \in {"claimed", "running"} /\ workerPhase[w2] \in {"claimed", "running"})
+    => workerFence[w1] # workerFence[w2]
 
 \* 2. A stale worker can never finalize a run owned by a newer lease.
 NoStaleFinalize == ~staleFinalized
