@@ -111,6 +111,8 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
     type: "deployment.settings.changed",
     fields: ["signupsEnabled", "computerHost"],
   },
+  // Records who started it; the updater reports the outcome, including "already up to date".
+  "updater.apply": { type: "deployment.settings.changed", kind: "server_update" },
   "computerProvider.update": {
     type: "credential.changed",
     kind: "computer_provider",
