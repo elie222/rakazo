@@ -457,9 +457,9 @@ describePostgres("computer stop (PostgreSQL)", () => {
     });
     const opened = screenUrl();
     await connecting.promise;
-    sandbox.saveError = new WorkspaceTooLargeError("bytes");
+    sandbox.saveError = new WorkspaceTooLargeError("files");
     expect(await stop()).toBe(500);
-    expect((await stored()).state).toBe("running");
+    expect(await stored()).toMatchObject({ state: "running", homeSaveLimit: { limit: "files" } });
     sandbox.boxes.delete(providerRef!);
     answer.resolve();
     expect(await opened).toBe(200);
@@ -751,6 +751,86 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(sandbox.stopped).toHaveBeenCalledOnce();
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: "error",
+    });
+  });
+
+  it("does not cancel an in-flight start when screenUrl hits a gone machine during boot", async () => {
+    const { computer, sandbox, boot, screenUrl } = await runningComputer();
+    const initial = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    // Simulate a saved workspace whose provider machine disappeared before a replacement start.
+    await system.computer.update({
+      where: { id: computer.id },
+      data: { homeRevision: "rev-1", homeRevisionAt: new Date() },
+    });
+    const provisionStarted = deferred();
+    const releaseProvision = deferred();
+    const realProvision = sandbox.provision.bind(sandbox);
+    vi.spyOn(sandbox, "isRunning").mockResolvedValue(false);
+    vi.spyOn(sandbox, "provision").mockImplementation(async (...args) => {
+      provisionStarted.resolve();
+      await releaseProvision.promise;
+      return realProvision(...args);
+    });
+    vi.spyOn(sandbox, "connectScreen").mockRejectedValueOnce(
+      Object.assign(new Error("Sandbox gone"), { name: "SandboxNotFoundError" }),
+    );
+
+    const starting = boot();
+    await provisionStarted.promise;
+
+    expect(await screenUrl()).toBe(200);
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "booting",
+      providerRef: initial.providerRef,
+    });
+
+    releaseProvision.resolve();
+    const provisioned = await starting;
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "running",
+      providerRef: provisioned.providerRef,
+    });
+  });
+
+  it("does not stop a running replacement when an earlier screenUrl answers gone for the same ref", async () => {
+    const { bot, computer, sandbox, boot, screenUrl } = await runningComputer();
+    await system.computer.update({
+      where: { id: computer.id },
+      data: { homeRevision: "rev-1", homeRevisionAt: new Date() },
+    });
+    const initial = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    const screenEntered = deferred();
+    const finishScreen = deferred();
+    vi.spyOn(sandbox, "connectScreen").mockImplementationOnce(async () => {
+      screenEntered.resolve();
+      await finishScreen.promise;
+      throw Object.assign(new Error("Sandbox gone"), { name: "SandboxNotFoundError" });
+    });
+
+    const staleScreen = screenUrl();
+    await screenEntered.promise;
+
+    // A start replaces the lost machine while keeping the same provider reference.
+    vi.spyOn(sandbox, "isRunning").mockResolvedValueOnce(false);
+    vi.spyOn(sandbox, "provision").mockResolvedValueOnce({
+      id: initial.providerRef!,
+      botId: bot.id,
+      kind: initial.kind,
+      providerRef: initial.providerRef!,
+      fresh: true,
+    });
+    await boot();
+    const replaced = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(replaced).toMatchObject({ state: "running", providerRef: initial.providerRef });
+    expect(replaced.screenGeneration).toBeGreaterThan(initial.screenGeneration);
+
+    finishScreen.resolve();
+    expect(await staleScreen).toBe(200);
+
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "running",
+      providerRef: initial.providerRef,
+      screenGeneration: replaced.screenGeneration,
     });
   });
 });

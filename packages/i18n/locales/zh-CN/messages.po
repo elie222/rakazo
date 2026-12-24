@@ -13885,8 +13885,10 @@ msgstr "受保护输入"
 msgid "Protected sign-in is unavailable."
 msgstr "受保护的登录不可用。"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Protocol"
 msgstr "协议"
 
