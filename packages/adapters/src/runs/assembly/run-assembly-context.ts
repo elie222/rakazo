@@ -319,6 +319,7 @@ export async function buildTurnPrompt(
     capabilities: RunCapabilities;
     tools: SelectedRunTools;
     ctx: RunContext;
+    preloaded?: { runningSubagents?: Awaited<ReturnType<typeof runningHelpers>> };
     meetingContext?: string;
   },
 ) {
@@ -535,10 +536,12 @@ export async function buildTurnPrompt(
             )
           : Promise.resolve(undefined),
         tools.some((tool) => tool.name === "stop_subagent")
-          ? bestEffort(
-              "load running subagents",
-              runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),
-            )
+          ? parts.preloaded?.runningSubagents !== undefined
+            ? Promise.resolve(parts.preloaded.runningSubagents)
+            : bestEffort(
+                "load running subagents",
+                runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),
+              )
           : Promise.resolve(undefined),
         parts.ctx.tools.routineItems
           ? bestEffort(
