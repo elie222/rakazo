@@ -35,11 +35,13 @@ export async function hostedModelCreditObserver(
   scope: { userId: string; spaceId: string },
   analytics?: ProductAnalytics,
 ): Promise<ModelCallObserver> {
-  const summary =
-    typeof prisma.$queryRaw === "function" ? await memberBillingSummary(prisma, scope) : null;
-  const membership = summary
-    ? { organizationId: summary.organizationId, isOwner: summary.isOwner }
-    : await organizationForMember(prisma, scope);
+  const summary = await memberBillingSummary(prisma, scope);
+  const membership =
+    summary !== undefined
+      ? summary
+        ? { organizationId: summary.organizationId, isOwner: summary.isOwner }
+        : null
+      : await organizationForMember(prisma, scope);
   if (!membership) throw new ModelCreditAccountUnavailableError();
   const account = summary?.hasCreditAccount
     ? {

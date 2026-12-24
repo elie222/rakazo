@@ -271,14 +271,20 @@ type MemberBillingSummaryRow = {
   billingStatus: string | null;
 };
 
+function supportsRawQueries(prisma: PrismaClient): boolean {
+  return typeof prisma.$queryRaw === "function" && typeof prisma.$connect === "function";
+}
+
 /**
  * Resolves a member's paying organization, Space membership, credit account, and billing status in
  * one joined query (with a guest fallback to their own organization). Cached per read-cache scope.
+ * Returns `undefined` when called with a partial unit-test mock that lacks a real Prisma client.
  */
 export async function memberBillingSummary(
   prisma: PrismaClient,
   scope: { spaceId: string; userId: string },
-): Promise<MemberBillingSummary | null> {
+): Promise<MemberBillingSummary | null | undefined> {
+  if (!supportsRawQueries(prisma)) return undefined;
   return cachedRead(prisma, `memberBillingSummary:${scope.spaceId}:${scope.userId}`, async () => {
     const rows = await prisma.$queryRaw<MemberBillingSummaryRow[]>`
       SELECT
@@ -362,8 +368,8 @@ export async function memberModelCredits(
   prisma: PrismaClient,
   scope: { spaceId: string; userId: string },
 ): Promise<{ mode: string | null; balanceMicros: bigint } | null> {
-  if (typeof prisma.$queryRaw === "function") {
-    const summary = await memberBillingSummary(prisma, scope);
+  const summary = await memberBillingSummary(prisma, scope);
+  if (summary !== undefined) {
     return summary?.hasCreditAccount
       ? { mode: summary.creditMode, balanceMicros: summary.balanceMicros }
       : null;
@@ -394,8 +400,8 @@ export async function memberHasModelAccess(
   prisma: PrismaClient,
   scope: { spaceId: string; userId: string },
 ) {
-  if (typeof prisma.$queryRaw === "function") {
-    const summary = await memberBillingSummary(prisma, scope);
+  const summary = await memberBillingSummary(prisma, scope);
+  if (summary !== undefined) {
     if (!summary || !summary.isSpaceMember) return false;
     return hasModelAccess(
       summary.hasCreditAccount
@@ -684,8 +690,8 @@ export async function organizationForMember(
   prisma: PrismaClient,
   input: { spaceId: string; userId: string },
 ): Promise<{ organizationId: string; isOwner: boolean } | null> {
-  if (typeof prisma.$queryRaw === "function") {
-    const summary = await memberBillingSummary(prisma, input);
+  const summary = await memberBillingSummary(prisma, input);
+  if (summary !== undefined) {
     return summary ? { organizationId: summary.organizationId, isOwner: summary.isOwner } : null;
   }
   return cachedRead(prisma, `organizationForMember:${input.spaceId}:${input.userId}`, async () => {
