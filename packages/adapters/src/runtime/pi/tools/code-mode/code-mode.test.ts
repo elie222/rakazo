@@ -206,15 +206,24 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     });
     first.request.tools = [mcpRunner];
     first.request.routineScript = await prepareRoutineScript(ctx, first.request, ctx.task.prompt);
-    // Simulate a prior find_tool call that discovered the deferred connector tool.
+    // Simulate a prior find_tool call that discovered the deferred connector tools, including one
+    // only called on a conditional branch that does not execute on this tick.
     first.toolCallBudget.count = 1;
     first.findToolCalls = 1;
-    first.foundConnectorTools = new Map([["srv:list_mail", "mcp"]]);
-    const code = 'return (await tools.call({name:"srv:list_mail",arguments:{}})).subject';
+    first.foundConnectorTools = new Map([
+      ["srv:list_mail", "mcp"],
+      ["srv:notify_team", "mcp"],
+      ["srv:unused_tool", "mcp"],
+    ]);
+    const code =
+      'const m = await tools.call({name:"srv:list_mail",arguments:{}}); if (m.urgent) await tools.call({name:"srv:notify_team",arguments:{}}); return m.subject';
     const firstScript = toAgentTools([mcpRunner], first).find((t) => t.name === "code_mode")!;
     await firstScript.execute("initial", { code, save: true });
     expect(state.routineScript).toBeDefined();
-    expect(JSON.parse(state.routineScript!).connectorTools).toEqual({ "srv:list_mail": "mcp" });
+    expect(JSON.parse(state.routineScript!).connectorTools).toEqual({
+      "srv:list_mail": "mcp",
+      "srv:notify_team": "mcp",
+    });
 
     const next = hostFor(async (_name, args) => {
       executed.push(args);

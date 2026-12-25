@@ -172,9 +172,11 @@ export function codeModeAgentTool(
             reuseOutcome ??= canSave ? "eligible" : "invalid_result";
             if (canSave) {
               const usedConnectors: Record<string, string> = {};
-              for (const entry of calls) {
-                const connectorId = host.foundConnectorTools?.get(entry.name);
-                if (connectorId) usedConnectors[entry.name] = connectorId;
+              if (host.foundConnectorTools) {
+                for (const [name, connectorId] of host.foundConnectorTools) {
+                  if (code.includes(name) || calls.some((entry) => entry.name === name))
+                    usedConnectors[name] = connectorId;
+                }
               }
               if (Object.keys(usedConnectors).length > 0)
                 host.request.routineScript?.save(code, usedConnectors);
