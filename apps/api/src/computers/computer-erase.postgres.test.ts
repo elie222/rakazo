@@ -16,6 +16,7 @@ import {
   LocalAgentHomeStore,
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
+  sandboxNotFoundError,
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -206,6 +207,10 @@ describePostgres("erase computer (PostgreSQL)", () => {
       // Another host has its own downloaded copy.
       expect(await names(otherHost, team.homeKey)).toContain("notes.md");
       const kept = await row(dedicated.id);
+      const versions = (computerId: string) =>
+        system.computerHomeVersion.count({ where: { computerId } });
+      const keptVersions = await versions(dedicated.id);
+      if (kind === "object") expect(await versions(team.id)).toBeGreaterThan(1);
 
       const status = await as(owner).erase({
         botId: bots.scout.id,
@@ -219,11 +224,13 @@ describePostgres("erase computer (PostgreSQL)", () => {
         homeInventory: null,
         homeRevision: "empty",
       });
+      expect(await versions(team.id)).toBe(0);
       expect(await names(home, team.homeKey)).toEqual([]);
       expect(await names(otherHost, team.homeKey)).toEqual([]);
       expect((await files(team.id)).has("notes.md")).toBe(false);
 
       expect(await row(dedicated.id)).toEqual(kept);
+      expect(await versions(dedicated.id)).toBe(keptVersions);
       await as(owner).boot({ botId: bots.solo.id });
       expect(Buffer.from((await files(dedicated.id)).get("notes.md")!.content).toString()).toBe(
         "keep",
@@ -327,6 +334,32 @@ describePostgres("erase computer (PostgreSQL)", () => {
     expect((await row(dedicated.id)).homeStorageId).toBeNull();
 
     await as(owner).erase(target);
+    expect((await files(dedicated.id)).size).toBe(0);
+  });
+
+  it("keeps the disk until its mount token is revoked", async () => {
+    const { home } = stores.disk();
+    const { owner, dedicated, bots, sandbox, as, row, files, save } = await fixture(home);
+    await save(bots.solo.id, dedicated.id, "old");
+    await system.computer.update({
+      where: { id: dedicated.id },
+      data: { homeDiskMountTokenId: "token" },
+    });
+    const revokeMount = vi.fn().mockRejectedValueOnce(new Error("revoke failed"));
+    Object.assign(home.diskProvider, { revokeMount });
+    const target = { botId: bots.solo.id, expectedComputerId: dedicated.id };
+
+    await expect(as(owner).erase(target)).rejects.toThrow("revoke failed");
+    expect(await row(dedicated.id)).toMatchObject({
+      state: "error",
+      homeDiskId: expect.any(String),
+      homeDiskMountTokenId: "token",
+    });
+
+    vi.spyOn(sandbox, "destroy").mockRejectedValueOnce(sandboxNotFoundError("gone"));
+    await as(owner).erase(target);
+    expect(revokeMount).toHaveBeenCalledTimes(2);
+    expect(await row(dedicated.id)).toMatchObject({ homeDiskId: null, homeDiskMountTokenId: null });
     expect((await files(dedicated.id)).size).toBe(0);
   });
 

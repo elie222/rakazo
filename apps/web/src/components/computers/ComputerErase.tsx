@@ -11,7 +11,7 @@ export function ComputerErase({ botId }: { botId: string }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const read = queries.computer.status.queryOptions({ input: { botId } });
-  const { data } = useQuery(read);
+  const { data, refetch } = useQuery(read);
   const [open, setOpen] = useState(false);
   const labelId = useId();
   const erase = useSave({
@@ -36,6 +36,7 @@ export function ComputerErase({ botId }: { botId: string }) {
         aria-describedby={labelId}
         onClick={() => {
           erase.reset();
+          void refetch();
           setOpen(true);
         }}
       >

@@ -13,11 +13,13 @@ import {
   Prisma,
   recordComputerRunEnd,
   retryWhileDatabaseUnavailable,
+  runAsSystem,
   runsOnComputer,
   spaceTakesWork,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
+import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { EMPTY_SAVED_HOME } from "../storage/home-versions.js";
 import {
   ComputerBusyError,
@@ -373,7 +375,14 @@ export async function retireComputer(
         if (!isSandboxGoneError(error)) throw error;
       }
     }
-    if (mode === "erase") await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
+    if (mode === "erase") {
+      if (deps.home instanceof RemoteDiskAgentHomeStore)
+        await deps.home.revokeActiveMountToken(existing.homeKey, context);
+      await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
+      await runAsSystem("forget an erased computer's saved versions", () =>
+        deps.prisma.computerHomeVersion.deleteMany({ where: { computerId } }),
+      );
+    }
     const stopped = await deps.prisma.computer.updateMany({
       where: {
         id: computerId,

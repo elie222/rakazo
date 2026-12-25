@@ -21,7 +21,7 @@ const IDLE_STATES = ["stopped", "suspended", "error"];
 
 /**
  * Leaves a computer without a saved home. The worker's storage sweep then deletes the unowned
- * objects or disk.
+ * objects or disk; deleting its version rows is the caller's.
  */
 export const EMPTY_SAVED_HOME = {
   homeStorageId: null,

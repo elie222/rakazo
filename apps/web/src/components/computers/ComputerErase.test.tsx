@@ -79,3 +79,21 @@ it("keeps the dialog open with the failure, then erases when pressed again", asy
     expectedComputerId: "computer-1",
   });
 });
+
+it("erases the bot's current computer after a switch", async () => {
+  const current = { ...status, computerId: "computer-2" };
+  computer.status.mockResolvedValueOnce(status).mockResolvedValue(current);
+  computer.erase.mockImplementation(async ({ expectedComputerId }) => {
+    if (expectedComputerId !== "computer-2") throw new Error("The computer changed");
+    return current;
+  });
+  await open();
+  await vi.waitFor(async () => {
+    await click("Erase", dialog()!);
+    expect(computer.erase).toHaveBeenLastCalledWith({
+      botId: "bot-1",
+      expectedComputerId: "computer-2",
+    });
+  });
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+});
