@@ -12,14 +12,18 @@ import { ArtifactSchema, ArtifactWithContentSchema } from "./artifacts.js";
 import {
   BoardSchema,
   CommentTicketInput,
+  CreateTicketFieldInput,
   CreateTicketInput,
   GetTicketInput,
   ListTicketsInput,
   ListTicketsOutput,
   MoveTicketInput,
+  RemoveTicketFieldInput,
   RenameBoardInput,
   TicketCommentSchema,
+  TicketFieldSchema,
   TicketSchema,
+  UpdateTicketFieldInput,
   UpdateTicketInput,
 } from "./board.js";
 import {
@@ -111,6 +115,11 @@ export const artifactsRpc = {
     move: oc.input(MoveTicketInput).output(TicketSchema),
     comment: oc.input(CommentTicketInput).output(TicketCommentSchema),
     comments: oc.input(z.object({ ticketId: Id })).output(z.array(TicketCommentSchema)),
+  },
+  ticketFields: {
+    create: oc.input(CreateTicketFieldInput).output(TicketFieldSchema),
+    update: oc.input(UpdateTicketFieldInput).output(TicketFieldSchema),
+    remove: oc.input(RemoveTicketFieldInput).output(z.object({ ok: z.literal(true) })),
   },
   artifacts: {
     list: oc.input(botId).output(z.array(ArtifactSchema)),
