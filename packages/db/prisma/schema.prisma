@@ -4306,6 +4306,8 @@ model ExternalTrigger {
   event      String
   accountId  String
   account    ExternalTriggerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  configHash String                 @default("")
+  config     Json?
   externalId String
   cursor     String?
   expiresAt  DateTime?
@@ -4314,7 +4316,7 @@ model ExternalTrigger {
   createdAt  DateTime               @default(now())
   updatedAt  DateTime               @updatedAt
 
-  @@unique([spaceId, userId, provider, app, event, accountId])
+  @@unique([spaceId, userId, provider, app, event, accountId, configHash], map: "external_triggers_owner_provider_app_event_account_cfg_key")
   @@index([status, expiresAt])
   @@index([provider, app, event, externalId])
   @@map("external_triggers")

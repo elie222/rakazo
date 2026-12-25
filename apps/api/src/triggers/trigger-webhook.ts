@@ -107,6 +107,7 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
                 app: event.app,
                 event: event.event,
                 accountId: event.accountId,
+                ...(event.configHash !== undefined ? { configHash: event.configHash } : {}),
               },
               routineEvent,
             );
@@ -153,6 +154,20 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
     const actor = await authenticate(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
     return c.json({ providers: deps.appTriggers.listProviders() });
+  });
+
+  app.get("/api/v1/triggers/types", async (c) => {
+    const actor = await authenticate(c.req.raw);
+    if (!actor) return c.json({ error: "Unauthorized" }, 401);
+    const provider = c.req.query("provider")?.trim() || undefined;
+    const appSlug = c.req.query("app")?.trim().toLowerCase() || undefined;
+    const event = c.req.query("event")?.trim() || undefined;
+    const triggers = await deps.appTriggers.discoverTriggers(actor, {
+      provider,
+      app: appSlug,
+      event,
+    });
+    return c.json({ triggers });
   });
 
   app.get("/api/v1/triggers/accounts", async (c) => {

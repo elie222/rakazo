@@ -12,6 +12,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   AppTriggerRoutineSubscriptionSchema,
+  appTriggerConfigHash,
   filtersForActiveTriggers,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_FIELD_VALUES_MAX,
@@ -333,6 +334,7 @@ function formatAppEventView(apps: AppEventSub[]) {
     app: sub.app,
     event: sub.event,
     accountId: sub.accountId,
+    ...(sub.config && Object.keys(sub.config).length > 0 ? { config: sub.config } : {}),
     ...(sub.contains ? { contains: sub.contains } : {}),
     ...(sub.where ? { where: sub.where } : {}),
   }));
@@ -614,11 +616,12 @@ export function toolEventsFromArg(
       }
       const obj = item as Record<string, unknown>;
       const badKey = Object.keys(obj).find(
-        (k) => !["provider", "app", "event", "accountId", "contains", "where"].includes(k),
+        (k) =>
+          !["provider", "app", "event", "accountId", "config", "contains", "where"].includes(k),
       );
       if (badKey) {
         return {
-          error: `on.app takes provider, app, event, accountId, contains or where, not ${badKey}.`,
+          error: `on.app takes provider, app, event, accountId, config, contains or where, not ${badKey}.`,
         };
       }
       const cond = toolCondition(obj, "webhook", "on.app");
@@ -629,6 +632,7 @@ export function toolEventsFromArg(
         app: obj.app,
         event: obj.event,
         accountId: obj.accountId,
+        ...(obj.config !== undefined ? { config: obj.config } : {}),
         ...cond.filter,
       });
       if (!parsedApp.success) {
@@ -636,7 +640,7 @@ export function toolEventsFromArg(
           error: parsedApp.error.issues[0]?.message ?? "Invalid app trigger subscription.",
         };
       }
-      const dedupeKey = `${parsedApp.data.provider}:${parsedApp.data.app}:${parsedApp.data.event}:${parsedApp.data.accountId}`;
+      const dedupeKey = `${parsedApp.data.provider}:${parsedApp.data.app}:${parsedApp.data.event}:${parsedApp.data.accountId}:${appTriggerConfigHash(parsedApp.data.config)}`;
       if (seenApps.has(dedupeKey)) continue;
       seenApps.add(dedupeKey);
       appEvents.push(parsedApp.data);
