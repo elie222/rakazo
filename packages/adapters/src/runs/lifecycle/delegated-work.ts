@@ -6,7 +6,8 @@ import {
   isQuietPeerUpdate,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { storedMessageBlocks } from "@rakazo/db";
+import { readJsonColumn, storedMessageBlocks } from "@rakazo/db";
+import { z } from "zod";
 import { GROUP_HANDOFF_KEY_PREFIX } from "../../bots/group-handoff.js";
 
 type Db = Pick<Prisma.TransactionClient, "run" | "message" | "cloudAgent">;
@@ -35,9 +36,13 @@ const runSelect = {
 export type LinkedRun = Prisma.RunGetPayload<{ select: typeof runSelect }>;
 
 /** The run that last put a coding agent to work: a follow-up's, or the one its key starts with. */
-const askedBy = (agent: { operationKey: string; launchRequest: Prisma.JsonValue }) =>
-  (agent.launchRequest as { followUpRunId?: string } | null)?.followUpRunId ??
-  agent.operationKey.split(":")[0];
+const askedBy = (agent: { id: string; operationKey: string; launchRequest: Prisma.JsonValue }) =>
+  readJsonColumn(
+    z.object({ followUpRunId: z.string().optional() }),
+    agent.launchRequest,
+    { table: "cloud_agents", column: "launchRequest", id: agent.id },
+    { fallback: {} },
+  ).followUpRunId ?? agent.operationKey.split(":")[0];
 
 /** This person's unfinished runs and coding agents that the chat's runs handed on, at any depth. */
 export async function findDelegatedWork(db: Db, source: DelegationSource) {
@@ -52,7 +57,7 @@ export async function findDelegatedWork(db: Db, source: DelegationSource) {
       // The wake is keyed `cloud-agent-wake-run:<agent>:...`.
       const agent = await db.cloudAgent.findFirst({
         where: { ...mine, id: run.clientNonce?.split(":")[1] ?? "" },
-        select: { operationKey: true, launchRequest: true },
+        select: { id: true, operationKey: true, launchRequest: true },
       });
       return agent && askedBy(agent);
     }
