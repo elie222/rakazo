@@ -114,7 +114,21 @@ dbTests("own-key plan", () => {
         access: true,
         state: "trialing",
         funding: "byok",
+        byokPriceCents: 1500,
       });
+      // Converting from trial to a paid legacy Play subscription must not grant unified AI credits.
+      play.update("purchase", { freeTrial: false });
+      await billing.syncStorePurchase("purchase");
+      const paidStatus = await billing.status(actor);
+      expect(paidStatus).toMatchObject({
+        storeManaged: true,
+        balanceUsd: 2,
+        access: true,
+        state: "active",
+        funding: "byok",
+        byokPriceCents: 1500,
+      });
+      expect(paidStatus.unifiedPlan).toBeUndefined();
       await expect(billing.checkout(actor)).rejects.toThrow(/app store/);
       await expect(billing.portal(actor)).resolves.toMatchObject({
         url: expect.stringContaining("play.google.com"),
