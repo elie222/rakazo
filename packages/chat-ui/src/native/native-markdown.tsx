@@ -29,6 +29,7 @@ import { isMermaidFence } from "../mermaid";
 import { CodeFence, MermaidDiagramContext, MermaidFence, ProseFence } from "./code";
 import { RemoteMarkdownImage } from "./images";
 import { markBlockDirections } from "./markdown-blocks";
+import { formatNativeMathMarkdown } from "./native-math";
 import { reorderRtlTables } from "./rtl-tables";
 import type { FenceStyles } from "./styles";
 
@@ -295,7 +296,11 @@ export function NativeMarkdown({
   // iOS lays table columns out left-to-right regardless of app direction; Android follows isRTL.
   const nativeLayoutRtl = Platform.OS !== "ios" && I18nManager.isRTL;
   const renderedMarkdown = useMemo(
-    () => reorderRtlTables(markBlockDirections(markdown, labels), nativeLayoutRtl),
+    () =>
+      reorderRtlTables(
+        markBlockDirections(formatNativeMathMarkdown(markdown), labels),
+        nativeLayoutRtl,
+      ),
     [markdown, labels, nativeLayoutRtl],
   );
 

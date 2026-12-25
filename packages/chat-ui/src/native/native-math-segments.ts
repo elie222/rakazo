@@ -1,0 +1,298 @@
+// Splits Markdown into literal code segments (fenced, indented, inline) and prose segments.
+
+type Segment = { type: "code" | "prose"; value: string };
+
+export function isEscaped(str: string, index: number): boolean {
+  let bs = 0;
+  for (let k = index - 1; k >= 0 && str[k] === "\\"; k--) bs++;
+  return bs % 2 === 1;
+}
+
+function leadingIndent(rawLine: string): { col: number; index: number } {
+  let col = 0;
+  let index = 0;
+  while (index < rawLine.length) {
+    const ch = rawLine[index];
+    if (ch === " ") col += 1;
+    else if (ch === "\t") col += 4 - (col % 4);
+    else break;
+    index++;
+  }
+  return { col, index };
+}
+
+function parseListMarker(
+  rawLine: string,
+  col: number,
+  index: number,
+): { contentCol: number; afterCol: number; afterIndex: number } | null {
+  const ch = rawLine[index];
+  if (!ch) return null;
+  let markerEnd = index;
+  if (ch === "-" || ch === "+" || ch === "*") {
+    if (ch === "-" || ch === "*") {
+      let count = 0;
+      let onlyMarker = true;
+      for (let k = index; k < rawLine.length; k++) {
+        const c = rawLine[k];
+        if (c === ch) count++;
+        else if (c !== " " && c !== "\t") {
+          onlyMarker = false;
+          break;
+        }
+      }
+      if (onlyMarker && count >= 3) return null;
+    }
+    markerEnd = index + 1;
+  } else if (ch >= "0" && ch <= "9") {
+    let digits = 0;
+    while (markerEnd < rawLine.length && rawLine[markerEnd]! >= "0" && rawLine[markerEnd]! <= "9") {
+      markerEnd++;
+      digits++;
+      if (digits > 9) return null;
+    }
+    const delim = rawLine[markerEnd];
+    if (delim !== "." && delim !== ")") return null;
+    markerEnd++;
+  } else {
+    return null;
+  }
+  const markerEndCol = col + (markerEnd - index);
+  if (markerEnd === rawLine.length) {
+    return { contentCol: markerEndCol + 1, afterCol: markerEndCol + 1, afterIndex: markerEnd };
+  }
+  if (rawLine[markerEnd] !== " " && rawLine[markerEnd] !== "\t") return null;
+
+  let afterCol = markerEndCol;
+  let j = markerEnd;
+  while (j < rawLine.length) {
+    if (rawLine[j] === " ") afterCol += 1;
+    else if (rawLine[j] === "\t") afterCol += 4 - (afterCol % 4);
+    else break;
+    j++;
+  }
+  const spaceCols = afterCol - markerEndCol;
+  const contentCol = j === rawLine.length || spaceCols >= 5 ? markerEndCol + 1 : afterCol;
+  return { contentCol, afterCol, afterIndex: j };
+}
+
+function stripQuotePrefixes(rawLine: string): { index: number; depth: number } {
+  let i = 0;
+  let depth = 0;
+  // Strip nested blockquote prefixes linearly without nested regex quantifiers.
+  while (i < rawLine.length) {
+    let j = i;
+    while (j < rawLine.length && (rawLine[j] === " " || rawLine[j] === "\t")) j++;
+    if (rawLine[j] !== ">") break;
+    depth++;
+    j++;
+    if (j < rawLine.length && (rawLine[j] === " " || rawLine[j] === "\t")) j++;
+    i = j;
+  }
+  return { index: i, depth };
+}
+
+function matchFenceLine(
+  rawLine: string,
+  baseCol = 0,
+): { marker: string; len: number; info: string; quoteDepth: number } | null {
+  const { index: start, depth: quoteDepth } = stripQuotePrefixes(rawLine);
+  let i = start;
+  const maxIndent = quoteDepth > 0 ? 3 : baseCol + 3;
+  let indent = 0;
+  while (i < rawLine.length && indent < maxIndent) {
+    if (rawLine[i] === " ") indent += 1;
+    else if (rawLine[i] === "\t") indent += 4 - (indent % 4);
+    else break;
+    i++;
+  }
+  if (indent > maxIndent) return null;
+  const marker = rawLine[i];
+  if (marker !== "`" && marker !== "~") return null;
+  let end = i;
+  while (end < rawLine.length && rawLine[end] === marker) end++;
+  const len = end - i;
+  if (len < 3) return null;
+  return { marker, len, info: rawLine.slice(end), quoteDepth };
+}
+
+export function splitCodeAndProse(text: string): Segment[] {
+  const lines = text.split(/(?<=\n)/);
+  const blocks: Segment[] = [];
+  let proseBuf = "";
+  let codeBuf = "";
+  let openFence: { marker: string; len: number; baseCol: number; quoteDepth: number } | null = null;
+  let inIndentedCode = false;
+  let indentedCodeMinCol = 4;
+  let prevBlankOrCode = true;
+  const listStack: number[] = [];
+
+  const flushProse = () => {
+    if (proseBuf) {
+      blocks.push({ type: "prose", value: proseBuf });
+      proseBuf = "";
+    }
+  };
+  const flushCode = () => {
+    if (codeBuf) {
+      blocks.push({ type: "code", value: codeBuf });
+      codeBuf = "";
+    }
+  };
+
+  for (const line of lines) {
+    const rawLine = line.replace(/\r?\n$/, "");
+    const { col, index } = leadingIndent(rawLine);
+    const isBlank = index === rawLine.length;
+
+    if (openFence) {
+      const containerEnded =
+        (openFence.baseCol > 0 && !isBlank && col < openFence.baseCol) ||
+        (openFence.quoteDepth > 0 && stripQuotePrefixes(rawLine).depth < openFence.quoteDepth);
+      if (containerEnded) {
+        flushCode();
+        openFence = null;
+        prevBlankOrCode = true;
+      } else {
+        codeBuf += line;
+        const fence = matchFenceLine(rawLine, openFence.baseCol);
+        if (
+          fence &&
+          fence.quoteDepth === openFence.quoteDepth &&
+          fence.marker === openFence.marker &&
+          fence.len >= openFence.len &&
+          fence.info.trim() === ""
+        ) {
+          flushCode();
+          openFence = null;
+          prevBlankOrCode = true;
+        }
+        continue;
+      }
+    }
+
+    if (inIndentedCode) {
+      if (isBlank || col >= indentedCodeMinCol) {
+        codeBuf += line;
+        continue;
+      }
+      flushCode();
+      inIndentedCode = false;
+      prevBlankOrCode = false;
+    }
+
+    if (isBlank) {
+      proseBuf += line;
+      prevBlankOrCode = true;
+      continue;
+    }
+
+    while (listStack.length > 0 && col < listStack.at(-1)!) listStack.pop();
+    const baseCol = listStack.at(-1) ?? 0;
+
+    if (prevBlankOrCode && col >= baseCol + 4) {
+      flushProse();
+      inIndentedCode = true;
+      indentedCodeMinCol = baseCol + 4;
+      codeBuf = line;
+      continue;
+    }
+
+    const fence = matchFenceLine(rawLine, baseCol);
+    if (fence && !(fence.marker === "`" && fence.info.includes("`"))) {
+      flushProse();
+      openFence = { marker: fence.marker, len: fence.len, baseCol, quoteDepth: fence.quoteDepth };
+      codeBuf = line;
+      continue;
+    }
+
+    let curCol = col;
+    let curIdx = index;
+    let curBase = baseCol;
+    let startedList = false;
+    while (curCol - curBase <= 3) {
+      const item = parseListMarker(rawLine, curCol, curIdx);
+      if (!item) break;
+      listStack.push(item.contentCol);
+      curBase = item.contentCol;
+      curCol = item.afterCol;
+      curIdx = item.afterIndex;
+      startedList = true;
+    }
+    if (startedList) {
+      if (curIdx < rawLine.length && curCol >= curBase + 4) {
+        flushProse();
+        inIndentedCode = true;
+        indentedCodeMinCol = curBase + 4;
+        codeBuf = line;
+        continue;
+      }
+      const itemFence = matchFenceLine(rawLine.slice(curIdx), 0);
+      if (itemFence && !(itemFence.marker === "`" && itemFence.info.includes("`"))) {
+        flushProse();
+        openFence = {
+          marker: itemFence.marker,
+          len: itemFence.len,
+          baseCol: curBase,
+          quoteDepth: itemFence.quoteDepth,
+        };
+        codeBuf = line;
+        continue;
+      }
+    }
+
+    proseBuf += line;
+    prevBlankOrCode = false;
+  }
+  if (openFence || inIndentedCode) flushCode();
+  flushProse();
+
+  const out: Segment[] = [];
+  for (const blk of blocks) {
+    if (blk.type === "code") {
+      out.push(blk);
+      continue;
+    }
+    const s = blk.value;
+    let i = 0;
+    let segStart = 0;
+    const unmatchedTickLens = new Set<number>();
+    while (i < s.length) {
+      if (s[i] === "`" && !isEscaped(s, i)) {
+        let tickEnd = i;
+        while (tickEnd < s.length && s[tickEnd] === "`") tickEnd++;
+        const tickLen = tickEnd - i;
+        let closeIdx = -1;
+        if (!unmatchedTickLens.has(tickLen)) {
+          const delim = "`".repeat(tickLen);
+          let search = tickEnd;
+          while (search < s.length) {
+            const found = s.indexOf(delim, search);
+            if (found === -1) break;
+            const beforeOk = found === 0 || s[found - 1] !== "`";
+            const afterOk = found + tickLen >= s.length || s[found + tickLen] !== "`";
+            if (beforeOk && afterOk) {
+              closeIdx = found;
+              break;
+            }
+            search = found + tickLen;
+            while (search < s.length && s[search] === "`") search++;
+          }
+          if (closeIdx === -1) unmatchedTickLens.add(tickLen);
+        }
+        if (closeIdx !== -1) {
+          if (i > segStart) out.push({ type: "prose", value: s.slice(segStart, i) });
+          out.push({ type: "code", value: s.slice(i, closeIdx + tickLen) });
+          i = closeIdx + tickLen;
+          segStart = i;
+          continue;
+        }
+        i = tickEnd;
+        continue;
+      }
+      i++;
+    }
+    if (segStart < s.length) out.push({ type: "prose", value: s.slice(segStart) });
+  }
+  return out;
+}

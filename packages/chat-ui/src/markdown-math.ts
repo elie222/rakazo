@@ -1,5 +1,5 @@
 import type { CompileContext, Extension as MarkdownExtension } from "mdast-util-from-markdown";
-import type { Code, Extension, State, Token } from "micromark-util-types";
+import type { Code, Construct, Extension, State, Token, Tokenizer } from "micromark-util-types";
 import remarkMath from "remark-math";
 import type { PluggableList, Plugin } from "unified";
 import type { HastNode } from "./table-utils";
@@ -8,6 +8,7 @@ declare module "micromark-util-types" {
   interface TokenTypeMap {
     chatInlineMath: "chatInlineMath";
     chatDisplayMath: "chatDisplayMath";
+    chatBracketMathFlow: "chatBracketMathFlow";
     chatMathLineEnding: "chatMathLineEnding";
     chatMathData: "chatMathData";
   }
@@ -25,6 +26,10 @@ function space(code: Code) {
   return code === null || code < 0 || code === 32;
 }
 
+function inlineSpace(code: Code) {
+  return code === 32 || code === -2 || code === -1;
+}
+
 function lineBoundary(code: Code) {
   // Micromark uses -5 through -3 for line endings, and -2 and -1 for tabs and padding.
   return code === null || code < -2;
@@ -34,15 +39,148 @@ function digit(code: Code) {
   return code !== null && code >= 48 && code <= 57;
 }
 
+function asciiLetter(code: Code) {
+  return code !== null && ((code >= 65 && code <= 90) || (code >= 97 && code <= 122));
+}
+
 function wordCharacter(code: Code) {
+  return digit(code) || asciiLetter(code) || code === 95;
+}
+
+const MATH_SIGNAL_CHARS = "^_=<>+*±×÷";
+const TRAILING_PUNCT_CHARS = ".,;:!?)。，；：！？）";
+
+function isMathSignalChar(code: Code) {
+  if (code === null) return false;
   return (
-    digit(code) ||
-    (code !== null && ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95))
+    (code >= 0x0391 && code <= 0x03c9) ||
+    (code >= 0x2200 && code <= 0x22ff) ||
+    MATH_SIGNAL_CHARS.includes(String.fromCharCode(code))
   );
 }
 
+function isTrailingPunctuation(code: Code) {
+  return code !== null && TRAILING_PUNCT_CHARS.includes(String.fromCharCode(code));
+}
+
+const nonLazyContinuation: Construct = {
+  partial: true,
+  tokenize(effects, ok, nok) {
+    return (code) => {
+      if (code === null) return ok(code);
+      effects.enter("chatMathLineEnding");
+      effects.consume(code);
+      effects.exit("chatMathLineEnding");
+      return (next) => (this.parser.lazy[this.now().line] ? nok(next) : ok(next));
+    };
+  },
+};
+
+const tokenizeBracketMathFlow: Tokenizer = function (effects, ok, nok) {
+  const self = this;
+  let hasContent = false;
+
+  const inlineClose: Construct = {
+    partial: true,
+    tokenize(closeEffects, closeOk, closeNok) {
+      let punct = false;
+      return (code) => {
+        if (code !== closeBracket || !hasContent) return closeNok(code);
+        closeEffects.consume(code);
+        return afterClose;
+      };
+      function afterClose(code: Code): State | undefined {
+        if (lineBoundary(code)) return closeOk(code);
+        if (inlineSpace(code)) {
+          closeEffects.consume(code);
+          return afterClose;
+        }
+        if (!punct && isTrailingPunctuation(code)) {
+          punct = true;
+          closeEffects.consume(code);
+          return afterClose;
+        }
+        return closeNok(code);
+      }
+    },
+  };
+
+  return (code) => {
+    effects.enter("chatBracketMathFlow");
+    effects.enter("chatMathData");
+    effects.consume(code);
+    return (next) => {
+      if (next !== openBracket) return nok(next);
+      effects.consume(next);
+      return openLineSpace;
+    };
+  };
+
+  function openLineSpace(code: Code): State | undefined {
+    if (inlineSpace(code)) {
+      effects.consume(code);
+      return openLineSpace;
+    }
+    if (!lineBoundary(code)) return nok(code);
+    effects.exit("chatMathData");
+    if (self.interrupt || code === null) return after(code);
+    return effects.attempt(nonLazyContinuation, beforeLine, after)(code);
+  }
+
+  function beforeLine(code: Code): State | undefined {
+    if (code === null) return after(code);
+    if (lineBoundary(code)) return effects.attempt(nonLazyContinuation, beforeLine, after)(code);
+    effects.enter("chatMathData");
+    return contentChunk(code);
+  }
+
+  function contentChunk(code: Code): State | undefined {
+    if (code === null || lineBoundary(code)) {
+      effects.exit("chatMathData");
+      if (code === null) return after(code);
+      return effects.attempt(nonLazyContinuation, beforeLine, after)(code);
+    }
+    effects.consume(code);
+    if (code === backslash) return contentEscaped;
+    if (!space(code)) hasContent = true;
+    return contentChunk;
+  }
+
+  function contentEscaped(code: Code): State | undefined {
+    if (code === closeBracket && hasContent) {
+      return effects.attempt(
+        inlineClose,
+        (next) => {
+          effects.exit("chatMathData");
+          return after(next);
+        },
+        (next) => {
+          effects.consume(next);
+          return contentChunk;
+        },
+      )(code);
+    }
+    if (code === null || lineBoundary(code)) return contentChunk(code);
+    hasContent = true;
+    effects.consume(code);
+    return contentChunk;
+  }
+
+  function after(code: Code): State | undefined {
+    effects.exit("chatBracketMathFlow");
+    return ok(code);
+  }
+};
+
 const tokenizer: Extension = {
   disable: { null: ["mathText"] },
+  flow: {
+    [backslash]: {
+      name: "chatBracketMathFlow",
+      concrete: true,
+      tokenize: tokenizeBracketMathFlow,
+    },
+  },
   text: {
     [dollar]: {
       tokenize(effects, ok, nok) {
@@ -113,6 +251,8 @@ const tokenizer: Extension = {
         let close: number;
         let token: "chatInlineMath" | "chatDisplayMath";
         let hasContent = false;
+        let hasMathSignal = false;
+        let sawTrailingSpace = false;
         const atLineStart =
           lineBoundary(this.previous) || this.events.at(-1)?.[1].type === "linePrefix";
         return (code) => {
@@ -120,7 +260,7 @@ const tokenizer: Extension = {
           const opener = effects.enter("chatInlineMath");
           effects.consume(code);
           return (code) => {
-            if (code !== openParen && (code !== openBracket || !atLineStart)) return nok(code);
+            if (code !== openParen && code !== openBracket) return nok(code);
             open = code;
             close = code === openParen ? closeParen : closeBracket;
             token = code === openParen ? "chatInlineMath" : "chatDisplayMath";
@@ -149,7 +289,10 @@ const tokenizer: Extension = {
           }
           effects.consume(code);
           if (code === backslash) return escaped;
-          if (!space(code)) hasContent = true;
+          if (!space(code)) {
+            hasContent = true;
+            if (isMathSignalChar(code)) hasMathSignal = true;
+          }
           return data;
         }
 
@@ -163,6 +306,7 @@ const tokenizer: Extension = {
             return ok;
           }
           hasContent = true;
+          if (asciiLetter(code)) hasMathSignal = true;
           // A new opener of the same kind supersedes an unmatched one.
           if (code === open) return nok(code);
           if (code !== backslash) return data(code);
@@ -171,24 +315,103 @@ const tokenizer: Extension = {
         }
 
         function afterDisplay(code: Code): State | undefined {
+          if (code === closeBracket) return nok(code);
+          if (!atLineStart) {
+            if (!hasMathSignal || wordCharacter(code)) return nok(code);
+            effects.exit("chatMathData");
+            effects.exit(token);
+            return ok(code);
+          }
           if (lineBoundary(code)) {
             effects.exit("chatMathData");
             effects.exit(token);
             return ok(code);
           }
-          if (!space(code)) return nok(code);
-          effects.consume(code);
-          return afterDisplay;
+          if (!sawTrailingSpace && isTrailingPunctuation(code)) {
+            effects.exit("chatMathData");
+            effects.exit(token);
+            return ok(code);
+          }
+          if (inlineSpace(code)) {
+            sawTrailingSpace = true;
+            effects.consume(code);
+            return afterDisplay;
+          }
+          if (hasMathSignal && !wordCharacter(code)) {
+            effects.exit("chatMathData");
+            effects.exit(token);
+            return ok(code);
+          }
+          return nok(code);
         }
       },
     },
   },
 };
 
+const CLOSED_BRACKET_FLOW = /^\\\[[ \t]*\n([\s\S]*?)\\\]([.,;:!?)。，；：！？）]?)[ \t]*$/;
+const flowChunks = new WeakMap<CompileContext, string[]>();
+
 const fromMarkdown: MarkdownExtension = {
+  enter: {
+    chatBracketMathFlow(token) {
+      this.enter({ type: "paragraph", children: [] }, token);
+      flowChunks.set(this, []);
+    },
+  },
   exit: {
     chatInlineMath: writeMath,
     chatDisplayMath: writeMath,
+    chatMathData(token) {
+      flowChunks.get(this)?.push(this.sliceSerialize(token));
+    },
+    chatMathLineEnding() {
+      flowChunks.get(this)?.push("\n");
+    },
+    chatBracketMathFlow(token) {
+      const chunks = flowChunks.get(this);
+      flowChunks.delete(this);
+      const node = this.stack.at(-1);
+      this.exit(token);
+      if (node?.type !== "paragraph") return;
+
+      const raw = chunks ? chunks.join("") : this.sliceSerialize(token).replace(/\r\n?/g, "\n");
+      const closeMatch = CLOSED_BRACKET_FLOW.exec(raw);
+      const body = closeMatch?.[1] ?? "";
+      if (!closeMatch || !body.trim()) {
+        node.children = [{ type: "text", value: raw }];
+        return;
+      }
+
+      const trailing = closeMatch[2] ?? "";
+      const trimmed = raw.trimEnd();
+      const source = trailing ? trimmed.slice(0, -trailing.length).trimEnd() : trimmed;
+      const mathPosition = node.position
+        ? {
+            start: node.position.start,
+            end:
+              node.position.end.offset !== undefined && trailing
+                ? { ...node.position.end, offset: node.position.end.offset - trailing.length }
+                : node.position.end,
+          }
+        : undefined;
+
+      node.children = [
+        {
+          type: "inlineCode",
+          value: body,
+          position: mathPosition,
+          data: {
+            hName: "span",
+            hProperties: {
+              "data-math": "block",
+              "data-math-source": source,
+            },
+          },
+        },
+        ...(trailing ? [{ type: "text" as const, value: trailing }] : []),
+      ];
+    },
   },
 };
 
