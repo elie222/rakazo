@@ -808,6 +808,18 @@ function LayoutContent() {
                       />
                       <Stack.Screen name="board" options={glassHeaderOptions(t`Tasks`)} />
                       <Stack.Screen
+                        name="(board)/board-fields"
+                        options={glassHeaderOptions(t`Task fields`)}
+                      />
+                      <Stack.Screen
+                        name="(board)/board-field"
+                        options={glassHeaderOptions(t`Field`)}
+                      />
+                      <Stack.Screen
+                        name="(board)/ticket-fields"
+                        options={glassHeaderOptions(t`Edit fields`)}
+                      />
+                      <Stack.Screen
                         name="collections/index"
                         options={glassHeaderOptions(t`Lists`)}
                       />

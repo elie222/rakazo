@@ -1,13 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import type { TicketPriority } from "@rakazo/contracts";
+import type { TicketField, TicketPriority } from "@rakazo/contracts";
 import {
   TICKET_DESCRIPTION_MAX_LENGTH,
   TICKET_PRIORITIES,
   TICKET_TITLE_MAX_LENGTH,
 } from "@rakazo/contracts";
+import { localDateKey } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text } from "react-native";
+import { TicketFieldEditor } from "../../components/board/ticket-field-editor";
 import { FormModalSheet } from "../../components/native/form-modal-sheet";
 import { SettingsGroup, SettingsInputRow } from "../../components/settings/settings-group";
 import { LoadFailure } from "../../components/ui/load-failure";
@@ -15,13 +17,17 @@ import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
 import { native, useThemedStyles } from "../native/native";
 import { formRead, queryClient, rpcQuery, useSave } from "../query/query";
+import { fieldDefaultSuggestion } from "./field-form";
+import { newTicketFieldValues } from "./ticket-field-edit";
 
 export function NewTicketSheet({
   visible,
+  fields,
   onClose,
   onCreated,
 }: {
   visible: boolean;
+  fields: readonly TicketField[];
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -33,6 +39,15 @@ export function NewTicketSheet({
   const [description, setDescription] = useState("");
   const [assigneeBotId, setAssigneeBotId] = useState("");
   const [priority, setPriority] = useState<TicketPriority>("normal");
+  const [fieldDrafts, setFieldDrafts] = useState<Record<string, string>>({});
+  // A required field starts on the value the editor already shows for it.
+  const drafts = Object.fromEntries(
+    fields.map((field) => [
+      field.id,
+      fieldDrafts[field.id] ??
+        (field.required ? fieldDefaultSuggestion(field, localDateKey(new Date())) : ""),
+    ]),
+  );
 
   const resolvedOwner =
     assigneeBotId && bots.some((bot) => bot.id === assigneeBotId)
@@ -44,6 +59,7 @@ export function NewTicketSheet({
       setTitle("");
       setDescription("");
       setPriority("normal");
+      setFieldDrafts({});
     }
   }, [visible]);
 
@@ -61,6 +77,7 @@ export function NewTicketSheet({
         description?: string;
         assigneeBotId: string;
         priority: TicketPriority;
+        fields?: Record<string, string | number>;
       },
       send,
     ) => {
@@ -79,11 +96,17 @@ export function NewTicketSheet({
   function submit() {
     const trimmed = title.trim();
     if (!trimmed || !resolvedOwner || create.pending) return;
+    const values = newTicketFieldValues(fields, drafts);
+    if ("error" in values) {
+      Alert.alert(values.error);
+      return;
+    }
     create.run({
       title: trimmed,
       ...(description.trim() ? { description: description.trim() } : {}),
       assigneeBotId: resolvedOwner,
       priority,
+      ...(Object.keys(values.fields).length ? { fields: values.fields } : {}),
     });
   }
 
@@ -148,6 +171,14 @@ export function NewTicketSheet({
           />
         </SettingsGroup>
       )}
+      {fields.map((field) => (
+        <TicketFieldEditor
+          key={field.id}
+          field={field}
+          draft={drafts[field.id] ?? ""}
+          onChange={(draft) => setFieldDrafts((now) => ({ ...now, [field.id]: draft }))}
+        />
+      ))}
     </FormModalSheet>
   );
 }

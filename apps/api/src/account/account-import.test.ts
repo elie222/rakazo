@@ -5,7 +5,7 @@ import type { Actor } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { zipStream } from "./account-export.js";
 import type { AccountImportDeps } from "./account-import.js";
-import { importAccount, remapIds } from "./account-import.js";
+import { importAccount } from "./account-import.js";
 import {
   buildArchive,
   chunked,
@@ -21,6 +21,7 @@ import {
   readArchive,
   SPOOL_PREFIX,
 } from "./account-import-archive.js";
+import { remapIds } from "./account-import-ids.js";
 import { parseZipArchive } from "./account-zip-reader.js";
 
 const actor: Actor = {
