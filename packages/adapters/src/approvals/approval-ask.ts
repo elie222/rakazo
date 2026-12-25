@@ -1,4 +1,4 @@
-import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
+import type { ConnectorRoute, ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
 import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
@@ -26,8 +26,7 @@ import {
   userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
-import { FILE_ARGUMENTS } from "../mcp/mcp-connector.tool-definition.js";
-import { attachedArguments } from "../mcp/mcp-file-arguments.js";
+import { attachesFile, FILE_ARGUMENTS } from "../mcp/mcp-connector.tool-definition.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -78,6 +77,7 @@ export type ApprovalCardOptions = {
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
+  route?: ConnectorRoute;
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
@@ -689,11 +689,12 @@ function screenActionLine(value: unknown): string {
 }
 
 function outgoingDraftForApproval(
-  options: { outgoingDraft?: ConnectorTool["outgoingDraft"]; batch?: ToolBatch },
+  options: Pick<ApprovalCardOptions, "outgoingDraft" | "batch" | "route">,
   args: Record<string, unknown>,
   secrets: string[],
 ) {
-  if (options.outgoingDraft) return previewOutgoingDraft(options.outgoingDraft, args, secrets);
+  if (options.outgoingDraft)
+    return previewOutgoingDraft(options.outgoingDraft, args, secrets, options.route);
   const batch = options.batch;
   if (!batch?.outgoingDrafts) return undefined;
   const { items, action, arguments: argumentKey } = batch;
@@ -731,6 +732,7 @@ function previewOutgoingDraft(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
   secrets: string[],
+  route?: ConnectorRoute,
 ) {
   const { kind, source, defaults = {} } = descriptor;
   const keys = draftKeys(descriptor, args);
@@ -740,7 +742,7 @@ function previewOutgoingDraft(
   if (
     Object.entries(args).some(([key, value]) => {
       if (editable.has(key)) return false;
-      if (key === FILE_ARGUMENTS && !attachedArguments(args).length) return false;
+      if (key === FILE_ARGUMENTS && route?.fileArguments) return attachesFile(route, args);
       if (Object.hasOwn(defaults, key) && matchesDefault(defaults[key]!, value)) return false;
       if (preserved.has(key)) {
         if (typeof value === "boolean") return false;

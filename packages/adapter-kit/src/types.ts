@@ -33,6 +33,9 @@ export interface AdapterContext {
   connectedConnections?: ConnectedConnector[];
 }
 
+/** The most bytes `readComputerFile` returns, and the most one tool call attaches in all. */
+export const COMPUTER_FILE_MAX_BYTES = 50 * 1024 * 1024;
+
 export interface ComputerFile {
   name: string;
   mimeType: string;

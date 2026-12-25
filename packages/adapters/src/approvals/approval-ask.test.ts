@@ -201,7 +201,6 @@ describe("buildApprovalAskBlock", () => {
           attachments: [],
           replyThreadId: "thread-42",
           includeSignature: true,
-          rakazo_file_arguments: [],
         },
         [],
         options,
@@ -218,6 +217,16 @@ describe("buildApprovalAskBlock", () => {
         },
       },
     });
+    const files = (rakazo_file_arguments: string[]) =>
+      buildApprovalAskBlock(
+        "effect",
+        "mcp__mail__send_message",
+        { to: "a@example.test", subject: "Hi", body: "Hello", rakazo_file_arguments },
+        [],
+        { ...options, route: { connectorId: "mcp", toolName: "send", fileArguments: ["body"] } },
+      );
+    expect(files([])).toHaveProperty("outgoingDraft");
+    expect(files(["body"])).not.toHaveProperty("outgoingDraft");
     // Omitted subject, multiple recipients, non-empty cc, draftId, or htmlBody stay on the full card.
     for (const extra of [
       { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
