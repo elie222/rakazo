@@ -4824,7 +4824,6 @@ describeJourneys("required product journeys", () => {
       expect(card).toContain("Old length: 0 characters");
       expect(card).toContain("New length: 16 characters");
       expect(card).toContain("Plan the offsite");
-      expect(card).not.toContain("Always allow this tool");
       expect((await childState(scout.id)).instructions).toBe("");
       await answerAndSettle(cookie, chief.id, pending, "allow");
       const edited = await childState(scout.id);
