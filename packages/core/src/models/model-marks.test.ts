@@ -28,4 +28,10 @@ describe("modelMark", () => {
   it("has no mark for a maker it does not know", () => {
     expect(modelMark({ provider: "my-server", modelId: "local-model" })).toBeUndefined();
   });
+
+  it("ignores Object.prototype keys when matching maker names", () => {
+    expect(modelMark({ modelId: "constructor/gpt-4", provider: "openai" })).toBe(
+      modelMark({ provider: "openai" }),
+    );
+  });
 });

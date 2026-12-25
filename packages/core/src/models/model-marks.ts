@@ -130,8 +130,11 @@ export function modelMark(model: {
     model.provider,
   ];
   for (const name of names) {
-    const maker = name ? MAKERS[fold(name)] : undefined;
-    if (maker) return MARKS[maker];
+    if (!name) continue;
+    const key = fold(name);
+    if (!Object.hasOwn(MAKERS, key)) continue;
+    const maker = MAKERS[key];
+    if (maker && Object.hasOwn(MARKS, maker)) return MARKS[maker];
   }
   return undefined;
 }
