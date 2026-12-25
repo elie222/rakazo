@@ -587,6 +587,7 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
       const apply = requests.find((request) => request.command.includes("RKZH"));
       expect(apply).toMatchObject({ detached: true });
       expect(apply).not.toHaveProperty("timeoutSeconds");
+      expect(apply?.command).toContain("'1500s'");
     } finally {
       upload.mockRestore();
     }

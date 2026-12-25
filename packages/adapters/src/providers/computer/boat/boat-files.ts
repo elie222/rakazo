@@ -74,7 +74,7 @@ import { knownPartsPath, MAX_LARGE_LIST_BYTES, separateLargeFiles } from "./boat
 import { BOAT_ARCHIVE_PREFIX } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
-import { inventoryCommand, parseInventory, restoreCommand, uploadRestore } from "./boat-restore.js";
+import { restorePackedWorkspace } from "./boat-restore.js";
 import { readPackedWorkspace } from "./boat-small-files.js";
 
 export const BOAT_HOME = "/home/user";
@@ -333,68 +333,23 @@ export class BoatFiles {
     kept: boolean,
   ): Promise<void> {
     if (files instanceof RestoreFiles) {
-      const parts = BOAT_ARCHIVE_PREFIX + randomUUID();
-      const run = async (
-        step: "prepare" | "inventory" | "apply",
-        command: string,
-        timeoutMs = BOAT_ARCHIVE_TIMEOUT_MS,
-      ) => {
-        const result = await this.commands.runCommand(
-          sandbox,
-          command,
-          undefined,
-          timeoutMs,
-          context.signal,
-        );
-        if (result.exitCode === 0 && !result.timedOut) return;
-        // Guest output is untrusted. Only accept the unpacker's fixed phase and integers.
-        const detail =
-          step === "apply" && !result.timedOut
-            ? /^RKZH (stage|transfer|decode|reuse|verify|exchange|cleanup) (\d{1,5}) (\d{1,8})$/.exec(
-                result.stderr.trim(),
-              )
-            : null;
-        const phase = detail?.[1] ?? step;
-        getLogger().warn("computer.restore_command_failed", {
-          provider: "boat",
-          "sandbox.id": sandbox.id,
-          phase,
-          errno: detail ? Number(detail[2]) : undefined,
-          part: phase === "transfer" && detail ? Number(detail[3]) : undefined,
-          exitCode: result.exitCode,
-          timedOut: result.timedOut,
-        });
-        const status = result.timedOut ? "timed out" : `exit ${result.exitCode}`;
-        throw new Error(`Boat restore failed during ${phase} (${status})`);
-      };
-      await run("prepare", `mkdir -m 700 -- ${shellQuote(parts)}`, 60_000);
-      try {
-        const prepareReuse = kept
-          ? async () => {
-              const index = `${parts}/index`;
-              await run("inventory", inventoryCommand(BOAT_WORKSPACE, index));
-              return parseInventory(
-                await this.readRemoteFile(sandbox, index, context.signal, 6500000),
-              );
-            }
-          : undefined;
-        const { count, digest, uploadedBytes } = await uploadRestore(
-          (signal) => files.archive(prepareReuse, signal),
-          (index, bytes, signal) =>
-            this.uploadBytes(sandbox, `${parts}/${index}`, bytes, { ...context, signal }),
-          context.signal,
-        );
-        if (!count) throw new Error("Saved workspace unavailable for Boat restore");
-        await run("apply", restoreCommand(BOAT_WORKSPACE, parts, count, digest));
-        getLogger().info("computer.restore_verified", {
-          provider: "boat",
-          "sandbox.id": sandbox.id,
-          parts: count,
-          uploadedBytes,
-        });
-      } finally {
-        await this.commands.removeDirectory(sandbox.id, parts);
-      }
+      await restorePackedWorkspace(
+        sandbox.id,
+        BOAT_WORKSPACE,
+        files,
+        kept,
+        BOAT_ARCHIVE_TIMEOUT_MS,
+        {
+          runCommand: (command, timeoutMs) =>
+            this.commands.runCommand(sandbox, command, undefined, timeoutMs, context.signal),
+          readFile: (filePath, maxBytes) =>
+            this.readRemoteFile(sandbox, filePath, context.signal, maxBytes),
+          uploadBytes: (filePath, bytes, signal) =>
+            this.uploadBytes(sandbox, filePath, bytes, { ...context, signal }),
+          removeDirectory: (dir) => this.commands.removeDirectory(sandbox.id, dir),
+        },
+        context,
+      );
       return;
     }
     // A restore can land on a computer that kept its disk, which can hold read-only files such as
