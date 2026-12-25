@@ -399,7 +399,9 @@ export class ContentKeyRing {
   private once<T>(key: string, load: () => Promise<T>): Promise<T> {
     const existing = this.inflight.get(key) as Promise<T> | undefined;
     if (existing) return existing;
-    const promise = load().finally(() => this.inflight.delete(key));
+    const promise = load().finally(() => {
+      if (this.inflight.get(key) === promise) this.inflight.delete(key);
+    });
     this.inflight.set(key, promise);
     return promise;
   }
@@ -567,5 +569,6 @@ export class ContentKeyRing {
     this.keys.clear();
     this.versions.clear();
     this.rows.clear();
+    this.inflight.clear();
   }
 }

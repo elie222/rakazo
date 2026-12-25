@@ -182,4 +182,41 @@ describe("ContentKeyRing", () => {
     const ring = new ContentKeyRing(new LocalKeyProvider([master("a")]), memoryStore());
     await expect(ring.byId("missing")).rejects.toThrow(/no longer exists/);
   });
+
+  it("drops in-flight loads on clear so later callers start fresh", async () => {
+    const store = memoryStore();
+    const provider = new LocalKeyProvider([master("a")]);
+    const ring = new ContentKeyRing(provider, store);
+    const created = await ring.current("space-1");
+    ring.clear();
+
+    const resolvers: Array<(rows: SpaceKeyRecord[]) => void> = [];
+    let calls = 0;
+    store.forSpace = () => {
+      calls += 1;
+      return new Promise<SpaceKeyRecord[]>((resolve) => {
+        resolvers.push(resolve);
+      });
+    };
+
+    const preClear = ring.all("space-1");
+    expect(calls).toBe(1);
+
+    ring.clear();
+
+    const postClear = ring.all("space-1");
+    expect(calls).toBe(2);
+
+    // Settling the pre-clear load must not evict the post-clear in-flight entry.
+    resolvers[0]!([]);
+    await expect(preClear).resolves.toEqual([]);
+
+    const coalesced = ring.all("space-1");
+    expect(calls).toBe(2);
+
+    resolvers[1]!(store.rows);
+    const [fresh, joined] = await Promise.all([postClear, coalesced]);
+    expect(fresh.map((key) => key.id)).toEqual([created.id]);
+    expect(joined.map((key) => key.id)).toEqual([created.id]);
+  });
 });
