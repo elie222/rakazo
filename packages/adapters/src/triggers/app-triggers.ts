@@ -287,6 +287,7 @@ export class AppTriggerService {
       state: string;
       code: string;
       redirectUri: string;
+      installationId?: string;
     },
   ) {
     const provider = this.registry.get(input.provider);
@@ -305,6 +306,7 @@ export class AppTriggerService {
     const exchanged = await provider.exchangeOAuthCode({
       code: input.code,
       redirectUri: input.redirectUri,
+      ...(input.installationId ? { installationId: input.installationId } : {}),
     });
     const app = provider.describe().capabilities.apps[0] ?? input.provider;
     const ciphertext = await this.sealCredentials(
@@ -356,6 +358,7 @@ export class AppTriggerService {
       state: string;
       code: string;
       redirectUri: string;
+      installationId?: string;
     },
   ) {
     const verified = this.verifyOAuthState(input.state);
@@ -600,6 +603,22 @@ export class AppTriggerService {
               ),
             })),
           );
+        },
+        saveCredentials: async (accountId, credentials) => {
+          const existing = await this.prisma.externalTriggerAccount.findUnique({
+            where: { id: accountId },
+            select: { spaceId: true, userId: true },
+          });
+          if (!existing) return;
+          const ciphertext = await this.sealCredentials(
+            existing.spaceId,
+            existing.userId,
+            credentials,
+          );
+          await this.prisma.externalTriggerAccount.update({
+            where: { id: accountId },
+            data: { credentialsCiphertext: ciphertext },
+          });
         },
       }),
     );

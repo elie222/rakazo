@@ -114,11 +114,13 @@ export interface AppTriggerProvider {
     rawBody: string;
     headers: Headers;
     loadAccounts(externalAccountId: string): Promise<AppTriggerStoredAccount[]>;
+    saveCredentials?(accountId: string, credentials: Record<string, unknown>): Promise<void>;
   }): Promise<AppTriggerWebhookOutcome>;
   buildOAuthUrl?(input: { state: string; redirectUri: string }): string;
   exchangeOAuthCode?(input: {
     code: string;
     redirectUri: string;
+    installationId?: string;
   }): Promise<AppTriggerOAuthExchangeResult>;
   listConnectedAccounts?(input: { spaceId?: string; userId: string }): Promise<
     Array<{
