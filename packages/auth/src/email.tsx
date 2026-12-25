@@ -97,7 +97,7 @@ export type EmailLocaleOf = (
 
 /** Translates email copy into `locale`, filling `{name}` placeholders. */
 export function emailText(locale: string) {
-  const catalog = CATALOGS[locale];
+  const catalog = Object.hasOwn(CATALOGS, locale) ? CATALOGS[locale] : undefined;
   return (text: string, values?: Record<string, string | number>) =>
     translate(catalog, text, values);
 }
@@ -263,7 +263,9 @@ export function withNodes(
 ): ReactNode[] {
   return sentence.split(/\{(\w+)\}/).map((part, index) => (
     // split puts each captured key at an odd index.
-    <Fragment key={`${index}${part}`}>{index % 2 ? nodes[part] : part}</Fragment>
+    <Fragment key={`${index}${part}`}>
+      {index % 2 ? (Object.hasOwn(nodes, part) ? nodes[part] : undefined) : part}
+    </Fragment>
   ));
 }
 

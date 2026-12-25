@@ -8,10 +8,12 @@ import {
   accountDeletionEmail,
   CATALOGS,
   emailLocale,
+  emailText,
   identityCodeEmail,
   passwordResetEmail,
   signInCodeEmail,
   verificationEmail,
+  withNodes,
 } from "./email.js";
 import { writeEmailCopyDir } from "./email-copy/email-copy.test-support.js";
 import { homeDeletionEmail } from "./home-deletion-email.js";
@@ -288,6 +290,15 @@ describe("email languages", () => {
     const turkish = await spaceInvitationEmail("guest@example.test", invitation, "tr");
     expect(turkish.subject).toBe("Ana sizi Rakazo'da Clients alanına davet etti");
     expect(turkish.text).not.toContain("kuruluş");
+  });
+
+  it("ignores Object.prototype keys in emailText and withNodes", () => {
+    expect(emailText("toString")("name")).toBe("name");
+    expect(emailText("constructor")("name")).toBe("name");
+
+    const rendered = withNodes("a {toString} {constructor} {known}", { known: "ok" });
+    const children = rendered.map((el) => (el as { props: { children: unknown } }).props.children);
+    expect(children).toEqual(["a ", undefined, " ", undefined, " ", "ok", ""]);
   });
 
   it.each(Object.entries(CATALOGS))(
