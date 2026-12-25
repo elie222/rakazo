@@ -58,7 +58,12 @@ function useCells(keys: string[]) {
     onBlur: () => setFocus(null),
     onKeyDown: (event: KeyboardEvent<HTMLElement>, step: Record<string, number>) => {
       const index = focus ? keys.indexOf(focus.key) : -1;
-      const move = event.key === "Escape" ? null : step[event.key];
+      const move =
+        event.key === "Escape"
+          ? null
+          : Object.hasOwn(step, event.key)
+            ? step[event.key]
+            : undefined;
       if (event.key === "Escape") setFocus(null);
       if (move === undefined || move === null) return;
       event.preventDefault();
