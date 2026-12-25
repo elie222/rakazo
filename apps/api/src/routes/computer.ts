@@ -57,9 +57,9 @@ import {
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  botEventsVisibleWhere,
   expireComputerExecutionLeases,
   IsolationError,
-  isPrivateBot,
   isRecordNotFound,
   isSpaceOwner,
   parseComputerMode,
@@ -771,7 +771,7 @@ export function computerRoutes(ctx: RouterContext) {
             botId: bot.id,
             type: "computer.command",
             // A private bot's commands here are the ones run on this member's own computer.
-            ...(isPrivateBot(bot) && { thread: { memberUserId: context.actor.userId } }),
+            ...botEventsVisibleWhere(bot, context.actor.userId),
           },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: COMPUTER_COMMAND_HISTORY_EVENTS,
