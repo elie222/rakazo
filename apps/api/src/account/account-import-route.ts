@@ -10,19 +10,24 @@ import type { AccountImportDeps } from "./account-import.js";
 import { importAccount } from "./account-import.js";
 import { ACCOUNT_IMPORT_LIMITS, AccountImportError, tooLarge } from "./account-import-archive.js";
 
-async function* boundedBody(body: ReadableStream<Uint8Array>, maxBytes: number) {
+export async function* boundedBody(body: ReadableStream<Uint8Array>, maxBytes: number) {
   const reader = body.getReader();
   let size = 0;
+  let finished = false;
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return;
+      if (done) {
+        finished = true;
+        return;
+      }
       size += value.byteLength;
       if (size > maxBytes) throw tooLarge();
       yield value;
     }
   } finally {
-    cancelBody(reader);
+    if (!finished) cancelBody(reader);
+    reader.releaseLock();
   }
 }
 
