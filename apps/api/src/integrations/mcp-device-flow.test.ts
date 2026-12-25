@@ -127,4 +127,15 @@ describe("mcp-device-flow", () => {
       }),
     ).toEqual({ status: "denied" });
   });
+
+  it("cancels the response body before throwing on a non-OK begin response", async () => {
+    const response = new Response("upstream error", { status: 503 });
+    const cancelSpy = vi.spyOn(response.body as ReadableStream<Uint8Array>, "cancel");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(response);
+
+    await expect(
+      beginMcpDeviceFlow(githubPreset, actor, key, { fetch: fetchMock }),
+    ).rejects.toThrow("Could not start GitHub sign-in.");
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+  });
 });

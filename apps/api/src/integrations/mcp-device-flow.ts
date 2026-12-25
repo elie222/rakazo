@@ -88,6 +88,7 @@ export async function beginMcpDeviceFlow(
     signal: deadlineSignal(DEVICE_FLOW_TIMEOUT_MS, options.signal),
   });
   if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
     throw new ClientError("SERVICE_UNAVAILABLE", `Could not start ${preset.name} sign-in.`);
   }
   const parsed = BeginResponseSchema.safeParse(
