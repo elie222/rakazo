@@ -164,6 +164,20 @@ describe("Hermes home", () => {
   it("is detected from its memory folder without a root folder name", () => {
     expect(plan([{ path: "memories/USER.md", content: "Likes tea.\n" }]).source).toBe("hermes");
   });
+
+  it("rewrites Hermes' [SILENT] token to Rakazo's silent reply in instructions", () => {
+    const result = plan([
+      {
+        path: ".hermes/SOUL.md",
+        content: "Check the news. If nothing changed, answer with exactly [SILENT].\n",
+      },
+      { path: ".hermes/AGENTS.md", content: "When idle, reply [SILENT].\n" },
+    ]);
+    expect(result.instructions.map((item) => item.content)).toEqual([
+      "Check the news. If nothing changed, answer with exactly NO_RESPONSE.\n",
+      "When idle, reply NO_RESPONSE.\n",
+    ]);
+  });
 });
 
 describe("any other agent document", () => {
