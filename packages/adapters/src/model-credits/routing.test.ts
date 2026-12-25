@@ -443,6 +443,43 @@ describe("openai-compatible credit offerings", () => {
     });
   });
 
+  it("cancels the response body when /models pricing fetch returns a non-OK status", async () => {
+    const unpriced = {
+      id: "compat-unpriced-error",
+      connectionId: offering.connectionId,
+      provider: "openai-compatible",
+      modelId: "error-model",
+    };
+    const deps = setup("openai-compatible", {
+      kind: "openai_compatible",
+      baseUrl: "https://pricing-error.example.test/v1",
+      apiProtocol: "responses",
+      apiKey: "fake-key",
+    } as never);
+    vi.stubEnv(
+      "MODEL_CREDIT_OFFERINGS",
+      JSON.stringify({ defaultOfferingId: unpriced.id, offerings: [unpriced] }),
+    );
+    const cancel = vi.fn(async () => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, status: 503, body: { cancel } }) as unknown as Response),
+    );
+    await expect(
+      approvedModelCreditMaterial(
+        deps.prisma as never,
+        deps.secrets,
+        unpriced.provider,
+        unpriced.modelId,
+      ),
+    ).resolves.toMatchObject({
+      apiKey: "fake-key",
+      baseUrl: "https://pricing-error.example.test/v1",
+      cost: undefined,
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["missing-key", { kind: "openai_compatible", baseUrl: "https://api.concentrate.ai/v1" }],
     [

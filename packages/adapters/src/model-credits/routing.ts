@@ -60,7 +60,10 @@ async function compatibleModelPricing(
       redirect: "error",
       signal: AbortSignal.timeout(8_000),
     });
-    if (!response.ok) return cached?.prices.get(modelId);
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return cached?.prices.get(modelId);
+    }
     const payload = (await readBoundedJsonResponse(response, COMPATIBLE_PRICING_MAX_BYTES)) as {
       data?: unknown[];
     };
