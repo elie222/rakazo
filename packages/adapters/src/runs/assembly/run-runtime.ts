@@ -558,7 +558,7 @@ export function createRunReconciler(
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),
       { intervalMs: 60_000 },
     ),
-    reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
+    reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs, events: deps.events }),
     reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
   });
 }

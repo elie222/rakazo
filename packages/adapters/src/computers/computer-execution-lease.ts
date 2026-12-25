@@ -116,12 +116,13 @@ export async function hasLiveForeignRunLease(
   prisma: PrismaClient,
   computer: Parameters<typeof runsOnComputer>[0],
   exceptRunId?: string,
+  now = new Date(),
 ): Promise<boolean> {
   const live = await prisma.run.findFirst({
     where: {
       ...computerReplacementRuns(),
       AND: [runsOnComputer(computer)],
-      leaseExpiresAt: { gt: new Date() },
+      leaseExpiresAt: { gt: now },
       ...(exceptRunId ? { id: { not: exceptRunId } } : {}),
     },
     select: { id: true },

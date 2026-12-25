@@ -3,7 +3,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 export async function announceComputerStatus(
   deps: { prisma: PrismaClient; events: ThreadEvents },
   computer: { id: string; spaceId: string },
-  status: "running" | "suspended",
+  status: "running" | "suspended" | "error",
 ): Promise<void> {
   const bots = await deps.prisma.bot.findMany({
     where: { computerId: computer.id },

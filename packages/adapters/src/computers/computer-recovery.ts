@@ -2,7 +2,11 @@ import type { ComputerRef } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import { RELEASED_CONTROL } from "@rakazo/core";
+import type { PrismaClient, runsOnComputer, ThreadEvents } from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { mayHaveRefusedSaveOnDisk } from "./computer-disk.js";
+import { hasLiveForeignRunLease, isAbandonedLifecycleClaim } from "./computer-execution-lease.js";
+import { announceComputerStatus } from "./computer-status-events.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
 export class ComputerRecoveryRequiredError extends Error {
@@ -148,4 +152,65 @@ export function failedReplacementState(
   if (previous === "quarantined") return previous;
   if (previous === "running" && phase === "saving") return previous;
   return "error";
+}
+
+type AbandonedBootCandidate = Parameters<typeof runsOnComputer>[0] &
+  DiskState & {
+    id: string;
+    spaceId: string;
+    state: string;
+    maintenanceId: string | null;
+    updatedAt: Date;
+  };
+
+/**
+ * Moves a computer stuck in "booting" to "error" once its claim is past BOOT_CLAIM_STALE_MS and
+ * no live lease proves a start is still running.
+ */
+export async function recoverAbandonedBoot(
+  deps: { prisma: PrismaClient; events?: ThreadEvents },
+  computer: AbandonedBootCandidate | null | undefined,
+  now = new Date(Date.now()),
+): Promise<boolean> {
+  if (
+    computer?.state !== "booting" ||
+    computer.maintenanceId !== null ||
+    !isAbandonedLifecycleClaim(computer.updatedAt, now.getTime())
+  ) {
+    return false;
+  }
+  if (
+    computer.scope !== "team" &&
+    (await hasLiveForeignRunLease(deps.prisma, computer, undefined, now))
+  ) {
+    return false;
+  }
+  const needsRestore =
+    !needsOriginalDisk(computer) && !sandboxKindCapabilities(computer.kind).refNamesLatestDisk;
+  const recovered = await deps.prisma.computer.updateMany({
+    where: {
+      id: computer.id,
+      state: "booting",
+      maintenanceId: null,
+      updatedAt: computer.updatedAt,
+      executionLeases: { none: { expiresAt: { gt: now } } },
+    },
+    data: {
+      state: "error",
+      ...(needsRestore ? { restorePending: true } : {}),
+      updatedAt: new Date(Math.max(now.getTime(), computer.updatedAt.getTime() + 1)),
+    },
+  });
+  if (recovered.count !== 1) return false;
+  getLogger().warn("computer.abandoned_boot_recovered", {
+    "computer.id": computer.id,
+    provider: computer.kind,
+  });
+  if (deps.events) {
+    await bestEffort(
+      "announce failed computer boot",
+      announceComputerStatus({ prisma: deps.prisma, events: deps.events }, computer, "error"),
+    );
+  }
+  return true;
 }

@@ -34,6 +34,7 @@ import {
   EXECUTION_LEASE_MS,
   holdComputerExecutionLeaseForTakeover,
   provisionComputer,
+  recoverAbandonedBoot,
   releaseComputerExecutionLease,
   renewComputerExecutionLease,
   replaceComputer,
@@ -5190,4 +5191,126 @@ it("starts its backoff over after a signalled look that still finds the computer
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe("recoverAbandonedBoot", () => {
+  const now = new Date("2026-01-01T12:10:00.000Z");
+  const staleAt = new Date(now.getTime() - EXECUTION_LEASE_MS);
+  const freshAt = new Date(now.getTime() - EXECUTION_LEASE_MS + 1);
+  const baseComputer = {
+    id: "computer-1",
+    spaceId: "space-1",
+    userId: "user-1",
+    scope: "team",
+    memberBotId: null,
+    kind: "e2b",
+    providerRef: "sandbox-1",
+    state: "booting",
+    maintenanceId: null,
+    updatedAt: staleAt,
+    homeRevision: "rev-1",
+    homeRevisionAt: new Date("2026-01-01T11:00:00.000Z"),
+    homeBackupPendingAt: null,
+    homeSaveLimit: null,
+    homeStorageRevision: "rev-1",
+    homeDiskId: null,
+    restorePending: false,
+  };
+
+  it("moves an abandoned Team booting computer to error and announces the failure", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const botFindMany = vi.fn().mockResolvedValue([{ id: "bot-1", thread: { id: "thread-1" } }]);
+    const append = vi.fn().mockResolvedValue(undefined);
+    const prisma = {
+      computer: { updateMany },
+      bot: { findMany: botFindMany },
+    } as unknown as PrismaClient;
+
+    await expect(
+      recoverAbandonedBoot(
+        { prisma, events: { append } as unknown as ThreadEvents },
+        baseComputer,
+        now,
+      ),
+    ).resolves.toBe(true);
+
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        id: "computer-1",
+        state: "booting",
+        maintenanceId: null,
+        updatedAt: staleAt,
+        executionLeases: { none: { expiresAt: { gt: now } } },
+      },
+      data: {
+        state: "error",
+        updatedAt: now,
+      },
+    });
+    expect(append).toHaveBeenCalledExactlyOnceWith({
+      spaceId: "space-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      type: "computer.status",
+      payload: { status: "error" },
+    });
+  });
+
+  it("marks restorePending only when the provider ref may hold a stale disk and original disk is not needed", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const prisma = { computer: { updateMany } } as unknown as PrismaClient;
+
+    // Provider without refNamesLatestDisk and with a saved backup: next start must restore.
+    await recoverAbandonedBoot({ prisma }, { ...baseComputer, kind: "fake" }, now);
+    expect(updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ state: "error", restorePending: true }),
+      }),
+    );
+
+    // Unsaved original disk must not set restorePending (would lose needsOriginalDisk).
+    updateMany.mockClear();
+    await recoverAbandonedBoot(
+      { prisma },
+      { ...baseComputer, kind: "fake", homeRevision: "empty", homeStorageRevision: null },
+      now,
+    );
+    expect(updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: { state: "error", updatedAt: now },
+      }),
+    );
+  });
+
+  it("never touches fresh, maintenance-reserved, or live-leased booting computers", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const runFindFirst = vi.fn().mockResolvedValue({ id: "live-run" });
+    const prisma = {
+      computer: { updateMany },
+      run: { findFirst: runFindFirst },
+    } as unknown as PrismaClient;
+
+    // Fresh claim (< BOOT_CLAIM_STALE_MS).
+    await expect(
+      recoverAbandonedBoot({ prisma }, { ...baseComputer, updatedAt: freshAt }, now),
+    ).resolves.toBe(false);
+    // Maintenance owns the row.
+    await expect(
+      recoverAbandonedBoot({ prisma }, { ...baseComputer, maintenanceId: "update-1" }, now),
+    ).resolves.toBe(false);
+    // Dedicated computer with a live heartbeating run lease.
+    await expect(
+      recoverAbandonedBoot({ prisma }, { ...baseComputer, scope: "dedicated" }, now),
+    ).resolves.toBe(false);
+    expect(runFindFirst).toHaveBeenCalledOnce();
+    expect(updateMany).not.toHaveBeenCalled();
+
+    // Dedicated computer without a live run lease reaches the atomic CAS.
+    runFindFirst.mockResolvedValueOnce(null);
+    updateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(
+      recoverAbandonedBoot({ prisma }, { ...baseComputer, scope: "dedicated" }, now),
+    ).resolves.toBe(true);
+    expect(updateMany).toHaveBeenCalledOnce();
+  });
 });

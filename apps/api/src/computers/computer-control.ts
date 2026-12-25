@@ -20,6 +20,7 @@ import {
   memberComputerFor,
   needsOriginalDisk,
   RemoteDiskAgentHomeStore,
+  recoverAbandonedBoot,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
   replaceComputer,
@@ -199,6 +200,9 @@ export async function computerStatus(
     return { ...linked, computer: null };
   });
   if (await expireStaleComputerControl(deps, bot.computer)) {
+    bot = await getComputerBot(deps, actor, botId);
+  }
+  if (await recoverAbandonedBoot(deps, bot.computer)) {
     bot = await getComputerBot(deps, actor, botId);
   }
   // A member's computer that their first use has not made yet starts like the bot's own.
