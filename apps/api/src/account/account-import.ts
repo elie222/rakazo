@@ -42,6 +42,8 @@ import {
   ACCOUNT_IMPORT_LIMITS,
   AccountImportError,
   invalidEntry,
+  missingRecord,
+  outOfOrder,
   parseExecutables,
   parseManifest,
   RecordDecoder,
@@ -49,32 +51,12 @@ import {
   unreadable,
 } from "./account-import-archive.js";
 import { ImportedChatPrivacy } from "./account-import-chat-privacy.js";
+import { remapIds, remapPageLinks } from "./account-import-ids.js";
+import { ImportedTicketFields } from "./account-import-ticket-fields.js";
 
 const MESSAGE_BATCH_SIZE = 500;
 
-const outOfOrder = () => new AccountImportError("The export's files are out of order.");
-const missingRecord = () => new AccountImportError("The export refers to a missing record.");
-
 export type AccountImportDeps = SpaceDeletionDeps & { maxArtifactBytes: number };
-
-/**
- * Bots name pages inside their words as `[title](page:id)`, which whole-value ids miss. Any
- * block's text can carry one (a reply, an ask, a message to another bot), so every string is
- * rewritten.
- */
-function remapPageLinks(value: unknown, ids: ReadonlyMap<string, string>): unknown {
-  if (typeof value === "string")
-    return value.replace(
-      /\(page:([A-Za-z0-9_-]{1,64})\)/g,
-      (_link, id: string) => `(page:${ids.get(id) ?? id})`,
-    );
-  if (Array.isArray(value)) return value.map((item) => remapPageLinks(item, ids));
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, remapPageLinks(item, ids)]),
-    );
-  return value;
-}
 
 /** No run comes across with an archive, so a helper card still working there shows as stopped. */
 function settleRunningHelpers(blocks: unknown[]): unknown[] {
@@ -88,17 +70,6 @@ function settleRunningHelpers(blocks: unknown[]): unknown[] {
       ? { ...block, status: "failed", result: STOPPED_HELPER_RESULT }
       : block,
   );
-}
-
-/** Replaces every string that is exactly a mapped id; ids are random, so text never collides. */
-export function remapIds(value: unknown, ids: ReadonlyMap<string, string>): unknown {
-  if (typeof value === "string") return ids.get(value) ?? value;
-  if (Array.isArray(value)) return value.map((item) => remapIds(item, ids));
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, remapIds(item, ids)]),
-    );
-  return value;
 }
 
 type RecordOf<T extends AccountExportRecord["type"]> = Extract<AccountExportRecord, { type: T }>;
@@ -131,6 +102,7 @@ class SpaceImport {
   readonly receivedHomeFiles = new Set<string>();
   boardId: string | null = null;
   maxTicketNumber = 0;
+  readonly ticketFields = new ImportedTicketFields();
   recordsDone = false;
   executablesDone = false;
   messages: WriteStream | null = null;
@@ -715,6 +687,8 @@ class AccountImporter implements ArchiveSink {
           },
         });
         return;
+      case "ticket_field":
+        return space.ticketFields.write(prisma, record, newId(), space.boardId, spaceId);
       case "ticket": {
         if (!space.boardId) throw missingRecord();
         space.maxTicketNumber = Math.max(space.maxTicketNumber, record.number);
@@ -735,6 +709,7 @@ class AccountImporter implements ArchiveSink {
             updatedAt: new Date(record.updatedAt),
             completedAt: date(record.completedAt),
             archivedAt: date(record.archivedAt ?? null),
+            fieldValues: { createMany: { data: space.ticketFields.values(record, spaceId) } },
           },
         });
         return;

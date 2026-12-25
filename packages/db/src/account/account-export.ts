@@ -1,9 +1,11 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
 import {
   PageIconColorSchema,
+  parseTicketFieldValue,
   ReplyQuotesSchema,
   RoutineEventFiltersSchema,
 } from "@rakazo/contracts";
+import { listTicketFields, ticketFieldEntries, toTicketFieldDto } from "../artifacts/board.js";
 import { conversationModeOf } from "../bots/member-threads.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -570,11 +572,26 @@ async function* spaceRecords(
   const board = await prisma.board.findUnique({ where: { spaceId } });
   if (!board) return;
   yield { type: "board", id: board.id, name: board.name, ticketPrefix: board.ticketPrefix };
+  // Fields can change mid-export; keep only values the exported definitions accept, so the archive
+  // stays importable.
+  const fields = await listTicketFields(prisma, board.id);
+  const exportedFields = new Map(fields.map((field) => [field.id, toTicketFieldDto(field)]));
+  for (const field of fields)
+    yield {
+      type: "ticket_field",
+      id: field.id,
+      name: field.name,
+      fieldType: toTicketFieldDto(field).type,
+      required: field.required,
+      choices: field.choices,
+      createdAt: iso(field.createdAt),
+    };
   for (let number = 0; ; ) {
     const tickets = await prisma.ticket.findMany({
       where: { boardId: board.id, spaceId, number: { gt: number } },
       orderBy: { number: "asc" },
       take: PAGE,
+      include: { fieldValues: true },
     });
     for (const ticket of tickets) {
       yield {
@@ -592,6 +609,10 @@ async function* spaceRecords(
         updatedAt: iso(ticket.updatedAt),
         completedAt: isoOrNull(ticket.completedAt),
         archivedAt: isoOrNull(ticket.archivedAt),
+        fields: ticketFieldEntries(ticket.fieldValues).filter(({ fieldId, value }) => {
+          const field = exportedFields.get(fieldId);
+          return field !== undefined && !("error" in parseTicketFieldValue(field, value));
+        }),
       };
       for (let cursor: { createdAt: Date; id: string } | null = null; ; ) {
         const comments: Awaited<ReturnType<typeof prisma.ticketComment.findMany>> =
