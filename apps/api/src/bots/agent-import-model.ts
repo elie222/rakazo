@@ -24,7 +24,7 @@ export function planModelUsable(
   );
 }
 
-export type RoutineModelPreview = {
+type RoutineModelPreview = {
   modelFields: { modelProvider?: string; modelId?: string };
   model?: RoutinePlanModel;
   /** The model could not be used and its provider key is not offered in this import. */

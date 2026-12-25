@@ -129,7 +129,6 @@
   "packages/adapters/src/billing/plan-limits.ts:PLAN_LIMIT_PROVIDERS",
   "packages/adapters/src/bots/agent-import-settings.ts:ImportedApiKey",
   "packages/adapters/src/bots/agent-import-settings.ts:ImportedModel",
-  "packages/adapters/src/bots/agent-import-settings.ts:ImportedRoutine",
   "packages/adapters/src/bots/agent-import-settings.ts:ImportedRoutineTrigger",
   "packages/adapters/src/bots/agent-import-settings.ts:mcpSlug",
   "packages/adapters/src/bots/bot-avatar.ts:BOT_AVATAR_ENCODE_SIZE",

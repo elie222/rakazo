@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { AgentImportErrorReason, AgentImportWarning } from "@rakazo/contracts";
 
 /** Warnings that block a selection from being created. */
-export const BLOCKING: ReadonlySet<AgentImportWarning> = new Set(["unsupported_command"]);
+const BLOCKING: ReadonlySet<AgentImportWarning> = new Set(["unsupported_command"]);
 
 export function refused(
   code: "BAD_REQUEST" | "CONFLICT" | "NOT_FOUND" | "PRECONDITION_FAILED",
