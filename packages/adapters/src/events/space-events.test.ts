@@ -98,6 +98,46 @@ describe("emitSpaceEvent", () => {
     }
   });
 
+  it.each([8, 9])("checks %i eligible model groups across bots before delivery", async (count) => {
+    const topic = "feature.ready";
+    const routines = Array.from({ length: count }, (_, index) => ({
+      botId: index < 5 ? "first" : "second",
+      name: "Report",
+      prompt: "Summarize",
+      subscriptions: [{ kind: "event", topic }],
+      modelProvider: "test-provider",
+      modelId: String(index % 5),
+      memberUserId: null,
+    }));
+    const deps = fakeDeps([
+      ...routines,
+      routines[0]!,
+      { ...routines[0], modelId: "private", memberUserId: "other" },
+      {
+        ...routines[0],
+        modelId: "inactive",
+        memberUserId: sender.userId,
+        bot: { conversationMode: "shared" },
+      },
+    ]);
+    const transaction = vi.fn(async () => []);
+    Object.assign(deps.prisma, {
+      $transaction: transaction,
+      thread: { findFirst: async () => ({ id: "chat" }) },
+    });
+
+    const result = await emitSpaceEvent(deps, sender, {
+      topic,
+      data: {},
+      deliveryKey: "key",
+      secrets: [],
+    });
+
+    expect(result.ok).toBe(count === 8);
+    expect(transaction).toHaveBeenCalledTimes(count === 8 ? 2 : 0);
+    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
   it("allows multi-hop emissions up to BOT_MESSAGE_MAX_HOPS and refuses past the cap", async () => {
     const allowed = await emitSpaceEvent(
       fakeDeps([], BOT_MESSAGE_MAX_HOPS - 1),

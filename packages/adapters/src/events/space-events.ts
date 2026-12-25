@@ -12,6 +12,7 @@ import {
   inboundRoutineBlock,
   jsonRoutineEvent,
   nextBotMessageHop,
+  routineModelKey,
   routinesMatchingSpaceEvent,
 } from "@rakazo/core";
 import type { CollectionRecordChange } from "@rakazo/db";
@@ -19,6 +20,7 @@ import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
   deliveryGroupPrefix,
+  isPrivateBot,
   isUniqueViolation,
   spacePaused,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -34,6 +36,8 @@ import {
   OwnerChatMovedError,
 } from "../threads/linked-chat-thread.js";
 import { inboundDeliveryClientNonce } from "../webhooks/inbound-delivery.js";
+
+const MAX_RUNS_PER_SPACE_EVENT = 8;
 
 function escapeTagClose(text: string): string {
   return text.replaceAll(`</${INBOUND_PAYLOAD_TAG}`, `<\\/${INBOUND_PAYLOAD_TAG}`);
@@ -119,6 +123,7 @@ export async function emitSpaceEvent(
     select: {
       id: true,
       botId: true,
+      bot: { select: { conversationMode: true } },
       memberUserId: true,
       name: true,
       prompt: true,
@@ -143,7 +148,18 @@ export async function emitSpaceEvent(
   }
 
   const byBot = new Map<string, typeof matched>();
+  // Budget the whole event before any bot receives it. A chat move can only narrow eligibility.
+  const runKeys = new Set<string>();
   for (const routine of matched) {
+    if (
+      routine.memberUserId != null &&
+      (routine.memberUserId !== sender.userId || !isPrivateBot(routine.bot))
+    )
+      continue;
+    runKeys.add(JSON.stringify([routine.botId, routineModelKey(routine)]));
+    if (runKeys.size > MAX_RUNS_PER_SPACE_EVENT) {
+      return { ok: false, error: "Event run limit reached; nothing was emitted." };
+    }
     const group = byBot.get(routine.botId);
     if (group) group.push(routine);
     else byBot.set(routine.botId, [routine]);
