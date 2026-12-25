@@ -85,8 +85,6 @@ export default function SearchSheet() {
     () => searchSheetRows(spaces, query, hits, filter),
     [spaces, query, hits, filter, locale],
   );
-  // Only bots and groups are listed before anything is typed.
-  const awaitsQuery = !query.trim() && Boolean(kind) && kind !== "conversation";
   // The search field keeps focus, so tell screen readers once when a typed query finishes with no
   // rows. Keyed to the loading edge: `loading` only falls after a response, so a query typed before
   // its debounce ends (or cleared mid-search) is never announced.
@@ -295,7 +293,7 @@ export default function SearchSheet() {
           paddingBottom: contentBottomInset + 16,
         }}
         ListEmptyComponent={
-          error || awaitsQuery ? undefined : (
+          error || !query.trim() ? undefined : (
             <EmptyState message={loading ? t`Searching…` : t`No results`} />
           )
         }

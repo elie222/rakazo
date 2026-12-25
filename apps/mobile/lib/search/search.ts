@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type { SearchHit } from "@rakazo/contracts";
 import { normalizeSpaceSearchQuery } from "@rakazo/core";
 import { rpc } from "../api/api";
@@ -14,10 +13,7 @@ export async function querySpaceSearch(
   if (!query) return [];
   const result = await rpc("search/query", { q: query, ...scope }, { signal });
   // A server from before scopes ignores them and answers with its first hits from everywhere.
-  if (
-    (scope.botId || scope.groupId) &&
-    result.hits.some((hit) => hit.botId !== scope.botId || hit.groupId !== scope.groupId)
-  )
-    throw new Error(t`Update your server to find text in a chat.`);
-  return result.hits.filter((hit) => !scope.kind || hit.kind === scope.kind);
+  return result.hits.filter((hit) =>
+    (["kind", "botId", "groupId"] as const).every((key) => !scope[key] || hit[key] === scope[key]),
+  );
 }

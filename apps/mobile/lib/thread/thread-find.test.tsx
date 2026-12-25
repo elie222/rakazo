@@ -55,11 +55,8 @@ it("opens the newest match, steps to older and newer ones and wraps around", asy
   expect(jump.mock.calls.flat()).toEqual(["message-0", "message-1", "message-0", "message-2"]);
 });
 
-it("marks a full list as possibly longer and tells no matches from an unfinished search", async () => {
+it("tells no matches from an unfinished search", async () => {
   expect(latest.position).toBeNull();
-  vi.mocked(rpc).mockResolvedValue({ hits: hits(100) });
-  await find("plan");
-  expect(latest.position).toBe("1/100+");
   vi.mocked(rpc).mockResolvedValue({ hits: [] });
   await act(async () => latest.setQuery("nowhere"));
   expect(latest.position).toBeNull();

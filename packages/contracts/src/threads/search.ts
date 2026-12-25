@@ -4,9 +4,6 @@ import { Id } from "../ids.js";
 /** The longest space search query the server accepts, in UTF-16 units (JavaScript string length). */
 export const SEARCH_QUERY_MAX_LENGTH = 200;
 
-/** The most matches Find in chat returns. A search across chats stays shorter. */
-export const CHAT_SEARCH_LIMIT = 100;
-
 export const SearchHitKindSchema = z.enum(["conversation", "message", "file", "link", "routine"]);
 
 export const SearchHitSchema = z
@@ -38,5 +35,5 @@ export const SearchHitSchema = z
 export type SearchHit = z.infer<typeof SearchHitSchema>;
 
 export const SearchQueryOutputSchema = z.object({
-  hits: z.array(SearchHitSchema).max(CHAT_SEARCH_LIMIT),
+  hits: z.array(SearchHitSchema).max(100),
 });

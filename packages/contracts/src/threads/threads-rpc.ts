@@ -442,7 +442,7 @@ export const threadsRpc = {
       .input(
         z.object({
           q: z.string().max(SEARCH_QUERY_MAX_LENGTH),
-          /** Only hits of this kind, which then get the whole limit. */
+          /** Only hits of this kind. */
           kind: SearchHitKindSchema.optional(),
           /** Only messages in this bot's or group's chat whose own text matches. */
           botId: Id.optional(),

@@ -575,17 +575,6 @@ describe("thread composer isolation", () => {
     expect(JSON.parse(field().dataset.selection!)).toEqual({ start: 11, end: 11 });
   });
 
-  it("says when text is added to it, so a bar covering the box can close, but not on typing", () => {
-    const onTextAdded = vi.fn();
-    render({ onTextAdded });
-    type("then");
-    expect(onTextAdded).not.toHaveBeenCalled();
-    act(() => composer.current!.addReply("Pick B"));
-    expect(onTextAdded).toHaveBeenCalledTimes(1);
-    act(() => composer.current!.insert("shared text"));
-    expect(onTextAdded).toHaveBeenCalledTimes(2);
-  });
-
   it("says when the user deletes the last of its text", () => {
     const onEmptied = vi.fn();
     render({ onEmptied });

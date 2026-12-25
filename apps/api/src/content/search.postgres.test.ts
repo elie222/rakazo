@@ -345,7 +345,7 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         expect(await kinds(kind)).toEqual([kind]);
     }));
 
-  it("finds group messages under Messages when bot chats fill their own limit", () =>
+  it("finds group messages under Messages after more bot messages than fit without a filter", () =>
     system(async () => {
       const { prisma } = off;
       const peer = await prisma.bot.create({
@@ -368,34 +368,8 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         blocks: [{ kind: "text", text: "invoice for the group" }],
       });
       const hits = await querySpaceSearch(prisma, actor, "invoice", undefined, { kind: "message" });
-      expect(hits).toHaveLength(26);
+      expect(hits).toHaveLength(27);
       expect(hits.at(-1)).toMatchObject({ groupId: group.id, messageId: inGroup.id });
-    }));
-
-  it("finds text inside encrypted words in one chat, and never a word only in the JSON", () =>
-    system(async () => {
-      const { prisma } = on;
-      const bot = await prisma.bot.create({
-        data: { spaceId, userId, name: "Inside", color: "ink" },
-      });
-      const thread = await prisma.thread.create({ data: { spaceId, userId, botId: bot.id } });
-      const write = (text: string) =>
-        createThreadMessage(prisma, {
-          threadId: thread.id,
-          role: "bot",
-          botId: bot.id,
-          blocks: [{ kind: "text", text }],
-        });
-      const english = await write("my notebook from OpenAI");
-      const japanese = await write("東京でランチを食べました");
-      const find = async (query: string) =>
-        (await querySpaceSearch(prisma, actor, query, undefined, { botId: bot.id })).map(
-          (hit) => hit.messageId,
-        );
-      expect(await find("book")).toEqual([english.id]);
-      expect(await find("AI")).toEqual([english.id]);
-      expect(await find("ランチ")).toEqual([japanese.id]);
-      expect(await find("kind")).toEqual([]);
     }));
 
   it("lists message text under Messages, not newer attachments named like it", () =>
@@ -420,16 +394,6 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         querySpaceSearch(off.prisma, actor, "lantern", undefined, filter);
       expect((await search({ kind: "message" })).map((hit) => hit.messageId)).toEqual([wanted.id]);
       expect(await search({})).toHaveLength(25);
-    }));
-
-  it("finds a Han word past the indexed pairs of a long encrypted message", () =>
-    system(async () => {
-      const distinct = Array.from({ length: 600 }, (_, index) =>
-        String.fromCharCode(0x4e00 + index),
-      ).join("");
-      const long = await say(on.prisma, `${distinct}灯笼`);
-      const hits = await querySpaceSearch(on.prisma, actor, "灯笼", undefined, { botId });
-      expect(hits.map((hit) => hit.messageId)).toEqual([long.id]);
     }));
 
   it("finds the text of a message relayed from a linked chat app, but not its stored fields", () =>
