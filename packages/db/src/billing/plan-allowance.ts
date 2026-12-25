@@ -21,7 +21,7 @@ function planLotKey(organizationId: string, lotId: string, targetMicros: bigint)
   return `${organizationId}\0${lotId}\0${targetMicros.toString()}`;
 }
 
-function markConfirmedPlanLot(
+export function markConfirmedPlanLot(
   prisma: object,
   organizationId: string,
   lotId: string,
@@ -192,7 +192,6 @@ export async function ensureUnifiedPlanAllowanceInLockedTransaction(
     });
   }
   await syncLotBalance(tx, organizationId, withheldMicros);
-  markConfirmedPlanLot(prisma, organizationId, needed.lotId, needed.targetMicros);
   return true;
 }
 
@@ -245,8 +244,10 @@ export async function ensureUnifiedPlanAllowance(
       if (!isUniqueViolation(error)) throw error;
     }
   }
-  return prisma.$transaction(async (tx) => {
+  const granted = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
     return ensureUnifiedPlanAllowanceInLockedTransaction(prisma, tx, organizationId, needed, now);
   });
+  if (granted) markConfirmedPlanLot(prisma, organizationId, needed.lotId, needed.targetMicros);
+  return granted;
 }

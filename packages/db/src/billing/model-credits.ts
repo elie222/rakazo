@@ -21,6 +21,7 @@ import {
 import {
   ensureUnifiedPlanAllowance,
   ensureUnifiedPlanAllowanceInLockedTransaction,
+  markConfirmedPlanLot,
   neededUnifiedPlanAllowance,
 } from "./plan-allowance.js";
 
@@ -343,8 +344,10 @@ export async function reserveModelCredits(
   const amountMicros = BigInt(Math.ceil(maxCostUsd * MICROS_PER_DOLLAR));
   const callId = attribution?.callId ?? randomUUID();
   const source = `call:${callId}`;
-  const attempt = (allowMissingAccountRetry: boolean): Promise<string> =>
-    prisma.$transaction(async (tx) => {
+  const attempt = async (allowMissingAccountRetry: boolean): Promise<string> => {
+    let grantedLot: { lotId: string; targetMicros: bigint } | undefined;
+    const id = await prisma.$transaction(async (tx) => {
+      grantedLot = undefined;
       // Acquire the account lock first so the combined post-lock read sees committed state even
       // when this transaction waited behind a concurrent reservation or budget update.
       await tx.$queryRaw`
@@ -438,6 +441,9 @@ export async function reserveModelCredits(
             now,
           )
         : false;
+      if (allowanceGranted && neededAllowance) {
+        grantedLot = { lotId: neededAllowance.lotId, targetMicros: neededAllowance.targetMicros };
+      }
 
       // Fast path for the common case: clean lots, single covering lot, no duplicate callId,
       // and no member budget or user cap. Collapses account debit, lot allocation, and journal
@@ -543,6 +549,11 @@ export async function reserveModelCredits(
         })
       ).id;
     });
+    if (grantedLot) {
+      markConfirmedPlanLot(prisma, organizationId, grantedLot.lotId, grantedLot.targetMicros);
+    }
+    return id;
+  };
 
   const reserved = await attempt(true);
   if (reserved) return reserved;
