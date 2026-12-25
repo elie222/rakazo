@@ -537,6 +537,8 @@ export function toHistory(
   offered: ReadonlySet<string> = new Set(),
   /** The tools this run reaches through use_tool instead of listing them. */
   deferred: ReadonlySet<string> = new Set(),
+  /** Optional visible-history prefix hint (version 2) carried on the thread for non-tool-replaying runs. */
+  visibleTurnCache?: string,
 ): HistoryMessage[] {
   let duplicatePromptIndex = -1;
   for (let index = history.length - 1; index >= 0; index -= 1) {
@@ -553,6 +555,17 @@ export function toHistory(
     (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
   );
   const stored = storedTurns(prior, offered, deferred);
+  if (visibleTurnCache) {
+    const parsed = readTurnTranscript(visibleTurnCache);
+    if (
+      parsed &&
+      "version" in parsed &&
+      parsed.version === 2 &&
+      !stored.prefixes.has(parsed.promptId)
+    ) {
+      stored.prefixes.set(parsed.promptId, parsed.cache);
+    }
+  }
   return stored.prior.flatMap((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
     const miss = stored.misses.get(index);
@@ -586,6 +599,7 @@ export function toHistory(
         return replayedToolReply(m, m.segments, common, offered, deferred);
       // A reply whose blocks render to nothing has no text to replay.
       if (!m.content.trim()) return [];
+      const prefix = m.id ? stored.prefixes.get(m.id) : undefined;
       return [
         {
           role: "assistant" as const,
@@ -593,6 +607,7 @@ export function toHistory(
           ...HISTORY_ASSISTANT,
           usage: NO_USAGE,
           stopReason: "stop" as const,
+          ...(prefix && { [turnCache]: prefix }),
           ...common,
         },
       ];
@@ -604,7 +619,7 @@ export function toHistory(
           ? speakerText(m.speaker, m.content)
           : m.content;
     // Pictures ride on the human's turn only, never on a bot's.
-    const prefix = m.role === "user" && m.id && stored.prefixes.get(m.id);
+    const prefix = m.id ? stored.prefixes.get(m.id) : undefined;
     const images = m.role === "assistant" ? [] : toPiImages(m.images);
     return [
       {

@@ -141,7 +141,6 @@ export async function createRunContext(
   const {
     acceptsImages,
     callClientNonceForRun,
-    callEndRun,
     cloudAgent,
     disabledBuiltinTools,
     graphicalToolsAllowed,
@@ -154,10 +153,8 @@ export async function createRunContext(
   const {
     approvedEffectReplays,
     connectorTools,
-    initiallyTainted,
     myChatsAllowed,
     initialOutsideText,
-    searchResultUrls,
     strategicBuiltins,
     tools,
     trustLoaders,
@@ -187,12 +184,9 @@ export async function createRunContext(
     toolCallStreak: { key: undefined, count: 0 },
     overLimitActionCalls: 0,
     toolResults: new Map(),
-    tainted: initiallyTainted,
-    taintedBeyondOwnComputer: initiallyTainted,
     outsideText: initialOutsideText,
     // A resumed turn replaces this with the baseline its saved prompt was built from.
     ownInstructionsBaseline: bot.instructions ?? "",
-    earlierAttempt: undefined,
     walletHosts: new Set(),
     vaultUses: new Set(),
     handedOff: false,
@@ -248,7 +242,6 @@ export async function createRunContext(
       conversationThreadId: conversationThread.id,
       myChatsAllowed,
       voiceCall,
-      callEndRun,
       callClientNonce: callClientNonceForRun,
       peerMessage,
       userComputerOwner: userComputerOwnerId,
@@ -286,7 +279,7 @@ export async function createRunContext(
         ? parts.records.routineItems
         : undefined,
     },
-    trust: { ...trustLoaders, searchResultUrls },
+    trust: trustLoaders,
     collectionsEnabled: parts.records.collectionsEnabled,
     memory: {
       native: parts.turnContext.nativeMemoryEnabled,
@@ -401,7 +394,6 @@ export async function buildTurnPrompt(
   const { attachedFilesPrompt } = parts.computer;
   const {
     callClientNonceForRun,
-    callEndRun,
     disabledBuiltinTools,
     ownerStartedRun,
     userComputerConnected,
@@ -613,8 +605,7 @@ export async function buildTurnPrompt(
         : basePrompt,
     takeoverResume?.promptNote,
     approvalContinuation,
-    // A hang-up turn is read, not heard: no spoken-reply constraint.
-    voiceCall && !callEndRun
+    voiceCall
       ? voiceCallInstruction(
           disabledBuiltinTools,
           isLiveCallClientNonce(callClientNonceForRun) && backgroundHelpersAllowed(run),

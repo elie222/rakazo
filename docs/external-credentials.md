@@ -57,8 +57,8 @@ created by bots are never written to 1Password.
 
 To try it without a password manager, run the example provider in
 [`examples/credential-provider-gateway`](../examples/credential-provider-gateway/README.md), which
-serves practice logins from a file. To connect self-hosted Vaultwarden or Bitwarden accounts with
-per-bot read-only or read-write rules, see
+serves practice logins from a file. To choose a shared Bitwarden or Vaultwarden collection in Settings, or configure
+multiple accounts and read-write rules, see
 [`examples/vaultwarden-credential-provider`](../examples/vaultwarden-credential-provider/README.md).
 
 ## Gateway settings
@@ -70,6 +70,10 @@ per-bot read-only or read-write rules, see
 - **Refresh items** reads the provider's catalog now: titles, sites, field labels and whether it
   makes the item's codes, never values. An item whose field labels differ only in case is left
   out. The catalog is also read on its own (see below).
+- **Share logins** appears when the provider offers collections. Choose a collection and its
+  bots in the account vault. The first grant requires recent identity confirmation. Until then
+  only collection names are shown. This applies only to Spaces using the account vault.
+  Disconnect and unpair to change the grant.
 - **Disconnect** forgets the connection and its catalog, and removes the logins made from its
   catalog from the person's vaults. Run the provider's unpair command too.
 - **Vault → New → Login from _provider_**: one catalog item and one of its HTTPS sites, for a
@@ -173,7 +177,7 @@ and its JSON echoes `v: 1`, the connection, the user, the nonce and `status: "ok
 `AAD = kind "\n" connectionId "\n" itemId "\n" origin "\n" nonce`, where `kind` is `catalog`
 (with an empty item and origin), `fill`, `code` or `save` (with an empty item). Everything else, every non-200
 included, is a failure. The client sends no redirect-following request, reads at most 64 KB and
-waits at most 10 seconds.
+waits at most 20 seconds for catalogs and shared collection reads, 10 seconds otherwise.
 
 - `GET /v1/catalog`: payload
   `{"items":[{"id","title","urls","fields":[{"label","hidden"}],"revision","code"?}]}`, with
@@ -181,6 +185,14 @@ waits at most 10 seconds.
   `items` when it takes new logins. At most 500 items, and the
   answer must fit the 64 KB read, so a provider with more lists only those that fit. An item id is
   opaque to the client: 1 to 128 letters, digits, `_` or `-`, in the provider's own form.
+- A read-only provider may return `{"items":[],"sharing":{"choices":[{"id","name"}]}}` on
+  discovery. One signed `POST /v1/collection` with `{"collectionId","bots"}` selects a listed
+  collection. IDs follow the item ID format. Bots are an array of 1–100 bot IDs or `"any"`.
+  These IDs travel in the signed request body, so use a private transport. The encrypted
+  catalog response and later reads include `"sharing":{"selected":{"id","name"},"bots":...}`
+  alongside the items. The provider enforces this selection on every read, accepts retries
+  of the same selection and refuses changes or saves for this pairing. If the response is
+  lost, retry **Share logins** with the same selection. A refresh cannot authorize it.
 - `POST /v1/fill` with `{"requestId","userId","botId","runId","itemId","origin"}`: payload
   `{"fields":[{"label","value","hidden"}],"itemId","origin","requestId"}`. The client types nothing
   unless the item, site and request match and the labels and hidden flags are exactly the saved
@@ -205,6 +217,8 @@ against the example gateway.
 No table of its own: connections (`credential-provider:<id>`, with the pairing key or service account access), catalogs (the items
 the provider last listed, when it last answered and when it was last tried) and what each vault
 was last mirrored from are encrypted account-level rows in `secrets`.
+For a collection shared with specific bots, `vault_credentials.providerBotIds` restricts
+visibility and use across present and future Spaces. An empty array imposes no extra limit.
 A provider login is a `vault_credentials` login whose encrypted value is `{"external":{...}}`: the
 connection, the item id, the field labels, whether the provider makes its codes, and whether it was
 made from the catalog. Reveal shows no fields for it, and the vault editor cannot replace it with
