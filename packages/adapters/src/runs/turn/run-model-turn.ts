@@ -300,7 +300,8 @@ function modelTurnRequest(
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
-    recentRoutineHistory: turn.records.historyReach === "recent",
+    // A recap reads other people's speech, so it stays out of an agent CLI's saved chat session too.
+    recentRoutineHistory: turn.records.historyReach === "recent" || run.trigger === "meeting",
     ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)
       ? { preferLongAnthropicCache: true }
       : {}),
