@@ -102,7 +102,7 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
               <AskCard
                 key={key}
                 block={block}
-                draftKey={askDraftKey({ botId: message.botId! }, message.id)}
+                draftKey={message.botId && askDraftKey({ botId: message.botId }, message.id)}
                 canAnswer
                 canDismiss
                 rpc={rpc}

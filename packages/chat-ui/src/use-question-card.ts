@@ -1,6 +1,6 @@
 import type { AskQuestion, AskQuestionAnswer, MessageBlock } from "@rakazo/contracts";
 import { askSelection } from "@rakazo/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** What is picked and typed for one question and not sent yet. */
 type AskDraft = {
@@ -18,8 +18,8 @@ export type AskStep = {
   last: boolean;
   back?: () => void;
   skip: () => void;
-  /** Counts the moves between questions, from zero. */
-  turn: number;
+  /** Whether a click or tap is ignored now, because it was aimed at the question before. */
+  justMoved: () => boolean;
 };
 
 /** The answer a draft holds, or undefined while the question still needs one or a skip. */
@@ -47,6 +47,9 @@ export function useAskDraft(step?: AskStep) {
       change(id ? { ...EMPTY_DRAFT, picked: [id] } : { picked: [], customOpen: true }),
   };
 }
+
+/** The second click of a double click lands on whatever took the place of the first. */
+const DOUBLE_CLICK_MS = 300;
 
 type CardDraft = { step: number; drafts: AskDraft[] };
 
@@ -76,6 +79,10 @@ export function useQuestionCard(
   }, [answered]);
 
   const { step } = card;
+  const movedAt = useRef(-DOUBLE_CLICK_MS);
+  useEffect(() => {
+    if (turn) movedAt.current = performance.now();
+  }, [step]);
   const { text, options, multiple } = questions[step]!;
   const draft = card.drafts[step] ?? EMPTY_DRAFT;
   const last = step === questions.length - 1;
@@ -100,6 +107,7 @@ export function useQuestionCard(
     draft,
     change: (next: AskDraft) => change(next),
     back: step > 0 ? () => move(draft, step - 1) : undefined,
+    justMoved: () => performance.now() - movedAt.current < DOUBLE_CLICK_MS,
     /** Only Send sends: the last question stays and waits for it. */
     skip: () => move({ ...EMPTY_DRAFT, skipped: true }, last ? step : step + 1),
     answer: async () => {

@@ -182,14 +182,15 @@ describe("redactAskUserDetailInMessage", () => {
     expect(args.more_questions).toEqual([more, null]);
   });
 
+  const day = { question: "Which day?", options: ["Monday", "Tuesday"] };
   it.each([
-    ["text", '[{"question":"Which day?","detail":"token sk-test-1"}]'],
-    ["one object", { question: "Which day?", detail: "token sk-test-1" }],
-  ])("empties later questions sent as %s, and the call is still refused", (_, more_questions) => {
+    ["shows the card for one later question sent without its list", { ...day, detail: "sk-1" }],
+    ["refuses later questions sent as text", JSON.stringify([{ ...day, detail: "sk-1" }])],
+  ])("%s, and keeps no detail", (_, more_questions) => {
     const args = { question: "Which city?", options: ["Berlin", "Seoul"], more_questions };
     const content = [{ type: "toolCall", name: "ask_user", arguments: args }];
-    redactAskUserDetailInMessage({ role: "assistant", content }, ["sk-test-1"]);
-    expect(args.more_questions).toBe("");
+    redactAskUserDetailInMessage({ role: "assistant", content }, ["sk-1"]);
+    expect(JSON.stringify(content)).not.toContain("sk-1");
     const parameters = parametersFor(builtinAgentTools.find((tool) => tool.name === "ask_user")!);
     const call = {
       type: "toolCall",
@@ -197,9 +198,10 @@ describe("redactAskUserDetailInMessage", () => {
       name: "ask_user",
       arguments: { ...args, ...moreQuestionsArgument(args.more_questions) },
     };
-    expect(() =>
-      validateToolArguments({ name: "ask_user", description: "", parameters }, call as never),
-    ).toThrow("more_questions");
+    const validate = () =>
+      validateToolArguments({ name: "ask_user", description: "", parameters }, call as never);
+    if (typeof more_questions === "string") expect(validate).toThrow("more_questions");
+    else expect(validate()).toMatchObject({ more_questions: [day] });
   });
 
   it("redacts secrets in ask_user arguments a use_tool wrapper carries as a bare string", () => {

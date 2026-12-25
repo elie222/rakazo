@@ -52,6 +52,7 @@ beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
   localStorage.clear();
+  vi.useFakeTimers({ toFake: ["performance"] });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -61,6 +62,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const render = (
@@ -95,13 +97,15 @@ const control = (name: string) =>
       (item.getAttribute("aria-label") ?? item.textContent?.replace(/^[A-E](?=[A-Z])/, "")) ===
       name,
   )! as HTMLButtonElement;
-const click = (name: string) => act(async () => control(name).click());
+const quickClick = (name: string) => act(async () => control(name).click());
+const click = async (name: string) => {
+  await quickClick(name);
+  vi.advanceTimersByTime(300);
+};
 /** Two clicks on one spot: the second lands on whatever is there by then. */
 const doubleClick = async (name: string, then: string) => {
-  for (const [detail, target] of [name, then].entries())
-    await act(async () =>
-      control(target).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: detail + 1 })),
-    );
+  await quickClick(name);
+  await click(then);
 };
 async function type(value: string) {
   await act(async () => {
@@ -210,15 +214,32 @@ it.each(["Next", "Skip"])("ignores the second click of a double click on %s", as
   expect(onAnswer).toHaveBeenCalledOnce();
 });
 
+it("counts every click on a tick, and Send right after Skip on the last question", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  await render(onAnswer);
+  await click("Skip");
+  await quickClick("Monday");
+  await quickClick("Monday");
+  await quickClick("Tuesday");
+  expect(control("Monday").getAttribute("aria-checked")).toBe("false");
+  await click("Next");
+  await quickClick("Skip");
+  await quickClick("Send");
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+    answers: [{ selectedIds: [] }, { selectedIds: ["choice-4"] }, { selectedIds: [] }],
+  });
+});
+
 it("shows the earlier answer after Back, and Next takes what is on screen", async () => {
   const onAnswer = vi.fn(async () => undefined);
   await render(onAnswer);
   await click("Something else");
   await type("Rome");
   await click("Next");
-  await click("Back");
+  await quickClick("Back");
   expect(typedText()).toBe("Rome");
   await type("");
+  vi.advanceTimersByTime(300);
   expect(control("Next").disabled).toBe(true);
   await type("Paris");
   await click("Next");

@@ -23,9 +23,6 @@ import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskOptionRow } from "./AskOptionRow";
 
-/** The second tap of a double tap lands on whatever took the place of the first. */
-const DOUBLE_TAP_MS = 300;
-
 const styles = StyleSheet.create({
   optionLabel: { ...typeScale.body, flex: 1 },
   controls: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 4 },
@@ -74,9 +71,8 @@ export function AskActions({
   const [draft, setDraft] = useState(instructions ?? "");
   const { picked, customOpen, customDraft, skipped, selection, typing, change, pickOne } =
     useAskDraft(step);
-  const [shownAt] = useState(() => performance.now());
   const tap = (act: () => void) => () => {
-    if (!step?.turn || performance.now() - shownAt >= DOUBLE_TAP_MS) act();
+    if (!step?.justMoved()) act();
   };
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;

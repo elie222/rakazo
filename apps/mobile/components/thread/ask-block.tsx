@@ -120,7 +120,7 @@ function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: Ask
       </Text>
       <AskDetail ask={ask} />
       <AskActions
-        key={card.step}
+        key={card.turn}
         actions={question.actions}
         multiple={question.multiple}
         approval={false}

@@ -249,8 +249,12 @@ function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQ
       ref={shown}
       tabIndex={-1}
       aria-label={question.text}
-      // The second click of a double click lands on whatever took the place of the first.
-      onClickCapture={(event) => event.detail > 1 && event.stopPropagation()}
+      onClickCapture={(event) => {
+        if (!card.justMoved()) return;
+        // Also keeps the browser from flipping a checkbox that stays as it was.
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       className="min-w-0 max-w-full outline-none"
     >
       <PromptAskCard
@@ -833,9 +837,7 @@ function PromptAskCard({
                   disabled={submitting}
                   onChange={(event) => change({ customDraft: event.target.value })}
                   onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      change({ customOpen: false, customDraft: "" });
-                    }
+                    if (event.key === "Escape") change({ customOpen: false, customDraft: "" });
                   }}
                   onBlur={() => {
                     if (!customDraft.trim() && !submitting) change({ customOpen: false });
