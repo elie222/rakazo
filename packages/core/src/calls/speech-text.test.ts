@@ -28,6 +28,11 @@ describe("speakable", () => {
     expect(out).not.toContain("npm test");
   });
 
+  it("ignores Object.prototype keys in code block language tags", () => {
+    const out = speakable("```constructor\nx = 1\n```");
+    expect(out).toBe(". (a code block)");
+  });
+
   it.each([
     ["It is at https://example.com/a. Then call me.", "It is at a link. Then call me."],
     ["Is it https://example.com/a? Yes.", "Is it a link? Yes."],

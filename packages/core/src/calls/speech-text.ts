@@ -28,7 +28,8 @@ function describeCodeBlock(fence: string): string {
     swift: "Swift",
     diff: "diff",
   };
-  const name = spoken[lang.toLowerCase()];
+  const lower = lang.toLowerCase();
+  const name = Object.hasOwn(spoken, lower) ? spoken[lower] : undefined;
   return name ? `. (a ${name} code block) ` : ". (a code block) ";
 }
 
