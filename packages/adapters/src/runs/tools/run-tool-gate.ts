@@ -212,8 +212,7 @@ export async function gateToolCall(
     args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
-  // Unattended shell execution or repeated HTTP requests need a person's approval once;
-  // neither an allow rule nor an automatic reviewer may create them.
+  // Unattended shell execution or repeated HTTP requests go through the space's approval mode.
   const unattendedWatch = watch?.kind === "command" || urlWatch;
   const mode = approvalModeFromPreference(await ctx.trust.loadAutoReviewPreference());
   const reviewOnly = Boolean(request.settingsChange);
@@ -240,14 +239,13 @@ export async function gateToolCall(
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault || reviewOnly;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  const mandatoryInAnyRun = paying || unattendedWatch || explicitApproval;
+  const mandatoryInAnyRun = paying || explicitApproval;
   // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
   // for does not skip them; they still go through the approval mode.
-  const ignoresAllowRules = request.ignoresAllowRules;
+  const ignoresAllowRules = Boolean(request.ignoresAllowRules);
   // No allow rule skips these, and without them the tool needs no approval, so "Always allow"
   // on their card would save a rule that never takes effect.
-  const asksEveryTime =
-    (unattendedWatch || ignoresAllowRules) && !toolRequiresApproval(name, viaConnector);
+  const asksEveryTime = ignoresAllowRules && !toolRequiresApproval(name, viaConnector);
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -313,7 +311,7 @@ export async function gateToolCall(
         : false));
   const denied = approvalResolved.decision === "deny";
   const plan = USER_COMPUTER_TOOLS.has(name)
-    ? await userComputerGate(ctx, denied, name, args, mode, checkerConfigured)
+    ? await userComputerGate(ctx, denied, name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
         // A suggested rule changes what the owner approves, so it waits for them even in Never ask.

@@ -698,8 +698,9 @@ describe("run tool selection", () => {
     expect(attachment?.inputSchema.required).toEqual(["path"]);
   });
 
-  it("offers schedule creation to routine-triggered runs", () => {
+  it("offers schedule tools including schedule_update to routine-triggered runs", () => {
     expect(toolNames("routine")).toContain("schedule_create");
+    expect(toolNames("routine")).toContain("schedule_update");
     expect(toolNames("routine")).toContain("task_catalog");
     expect(toolNames("routine")).toEqual(
       expect.arrayContaining(["schedule_list", "schedule_cancel"]),
@@ -721,15 +722,15 @@ describe("run tool selection", () => {
           disabledBuiltinTools,
         }),
         isOwnerStartedRun(trigger, followUpFromUser),
-        trigger,
       );
     expect(offered("user")).toBe(true);
     expect(offered("follow_up")).toBe(true);
+    expect(offered("routine")).toBe(true);
     // The owner's own chat-app conversation counts as theirs.
     expect(offered("messaging")).toBe(true);
     // A group hand-off queues a follow_up whose source message another bot wrote.
     expect(offered("follow_up", undefined, false)).toBe(false);
-    for (const trigger of ["routine", "webhook", "tickets", "bot_message", "created", "spawn"]) {
+    for (const trigger of ["webhook", "tickets", "bot_message", "created", "spawn"]) {
       expect(offered(trigger)).toBe(false);
     }
     for (const tool of [
