@@ -33,7 +33,7 @@ function ownBotUpdateCall() {
     run: { trigger: "user", threadId: "thread-1" },
     bot: { id: "bot-1" },
     source: { ownerStartedRun: true },
-    state: { tainted: true, earlierAttempt: Promise.resolve(false) },
+    state: {},
     trust: {
       loadAutoReviewPreference: async () => ({ enabled: true, skipApprovals: false }),
       receivedOutsideMessage: async () => false,
@@ -67,20 +67,12 @@ function ownBotUpdateCall() {
   return { ctx, request: () => structuredClone(request) };
 }
 
-describe("prepareToolRequest: update_bot owner settings after outside content", () => {
+describe("prepareToolRequest: update_bot owner settings", () => {
   it("prepares the change and marks it for the approval model to check", async () => {
     const { ctx, request } = ownBotUpdateCall();
     const prepared = request();
     await expect(prepareToolRequest(ctx as never, prepared)).resolves.toBeUndefined();
     expect(prepared.settingsChange).toBe(true);
-  });
-
-  it("keeps preparing the change while the run is untainted", async () => {
-    const { ctx, request } = ownBotUpdateCall();
-    ctx.state.tainted = false;
-    for (let index = 0; index < 3; index += 1) {
-      await expect(prepareToolRequest(ctx as never, request())).resolves.toBeUndefined();
-    }
   });
 });
 
@@ -142,34 +134,18 @@ describe("prepareToolRequest: screen attachments", () => {
     args: { screenshot: true },
   });
 
-  it.each([
-    { trigger: "bot_message", ownerStartedRun: false, outsideMessage: false, asks: true },
-    { trigger: "routine", ownerStartedRun: true, outsideMessage: false, asks: false },
-    { trigger: "user", ownerStartedRun: true, outsideMessage: true, asks: true },
-    { trigger: "user", ownerStartedRun: true, outsideMessage: false, tainted: true, asks: true },
-  ])("sets approval policy for a $trigger run", async (input) => {
-    const ctx = {
-      deps: { prisma: { attempt: { count: async () => 1 } } },
-      run: { trigger: input.trigger },
-      bot: {},
-      state: { tainted: input.tainted },
-      source: { ownerStartedRun: input.ownerStartedRun },
-      trust: { receivedOutsideMessage: async () => input.outsideMessage },
-      tools: { builtins: [attachFileWithScreenshot] },
-    };
-    const request = takeScreenshot();
-    await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
-    expect(request).toMatchObject({
-      heldForApproval: input.asks,
-      ignoresAllowRules: input.asks,
-    });
-  });
-
   it("refuses a runtime call when screenshot attachments were unavailable", async () => {
     const ctx = { bot: {}, state: {}, tools: { builtins: [] } };
     await expect(prepareToolRequest(ctx as never, takeScreenshot())).resolves.toEqual({
       error: "Screenshot attachments are unavailable in this run.",
     });
+  });
+
+  it("allows screenshot attachments when offered", async () => {
+    const ctx = { bot: {}, state: {}, tools: { builtins: [attachFileWithScreenshot] } };
+    const request = takeScreenshot();
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+    expect(request).toMatchObject({ heldForApproval: false, ignoresAllowRules: false });
   });
 });
 

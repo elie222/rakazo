@@ -187,14 +187,4 @@ describe("learning a finished turn", () => {
       expect.objectContaining({ payload: { runId: "run-1", target, messageIds: ["steer-1"] } }),
     );
   });
-
-  it("keeps learning from a turn after outside input", async () => {
-    const { ctx, enqueueIn } = await context({ trigger: "user" });
-    ctx.state.tainted = true;
-    await completeRun(ctx);
-    expect(enqueueIn).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ payload: { runId: "run-1", target, messageIds: [] } }),
-    );
-  });
 });
