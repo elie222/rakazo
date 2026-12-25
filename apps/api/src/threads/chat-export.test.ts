@@ -173,6 +173,14 @@ describe("chat export", () => {
     expect(markdown).toBe("🔒 Paste your API key ✓");
   });
 
+  it("ignores inherited Object.prototype keys when looking up a block status mark", () => {
+    const markdown = blocksMarkdown([
+      { kind: "skill_draft", name: "Draft", goal: "Summarize notes", status: "toString" },
+    ]);
+    expect(markdown).toBe("📋 **Draft**\n\nSummarize notes");
+    expect(markdown).not.toContain("function toString");
+  });
+
   it("names the file after the chat in any script", () => {
     expect(chatExportFileName("José's Chat")).toBe("josé-s-chat-chat.md");
     expect(chatExportFileName("🙂")).toBe("chat.md");

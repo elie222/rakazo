@@ -100,7 +100,12 @@ const STATUS_MARK: Partial<Record<string, string>> = {
 };
 
 const titled = (glyph: string, title: string, status?: string) =>
-  [`${glyph} **${oneLine(title)}**`, status && STATUS_MARK[status]].filter(Boolean).join(" ");
+  [
+    `${glyph} **${oneLine(title)}**`,
+    status && Object.hasOwn(STATUS_MARK, status) && STATUS_MARK[status],
+  ]
+    .filter(Boolean)
+    .join(" ");
 
 /** The routine row's change as a mark: the row's words are the app's own translated wording. */
 const ROUTINE_CHANGE_MARK: Record<Block<"routine_event">["change"], string> = {
