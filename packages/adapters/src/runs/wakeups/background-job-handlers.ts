@@ -522,6 +522,8 @@ export function createBackgroundJobHandlers(deps: {
           prisma: deps.prisma,
           jobs: deps.jobs,
           events: deps.events,
+          artifacts: deps.artifacts,
+          maxUploadSizeBytes: deps.maxUploadSizeBytes,
           cloudAgent: deps.cloudAgent,
           userCloudAgents: deps.userCloudAgents,
         },

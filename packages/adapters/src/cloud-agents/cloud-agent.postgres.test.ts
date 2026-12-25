@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { AdapterContext, BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ArtifactStore,
+  BackgroundJob,
+  JobPublisher,
+} from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -120,7 +125,14 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     const deps = {
       prisma,
       jobs,
-      events: { notify: vi.fn(async () => undefined) },
+      events: {
+        notify: vi.fn(async () => undefined),
+        publishSpaceChange: vi.fn(async () => undefined),
+      },
+      artifacts: {
+        put: vi.fn(async () => ({ id: randomUUID(), hash: "test" })),
+        remove: vi.fn(async () => undefined),
+      } as unknown as ArtifactStore,
       cloudAgent: connection,
     };
     const context: AdapterContext & { botId: string } = {
@@ -487,6 +499,127 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       latestRunId: newRun,
       generation: 1,
       wakeGeneration: 1,
+    });
+  });
+
+  describe("files the agent's report cites", () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const cite = (...names: string[]) =>
+      names.map((name) => `See /opt/cursor/artifacts/${name}`).join("\n");
+
+    async function launched() {
+      const h = await setup();
+      const id = await h.launch();
+      await h.poll(id);
+      const remoteId = (await h.state(id)).remoteId!;
+      const end = async (names: string[], cited = names) => {
+        h.wire.complete(remoteId, {
+          report: cite(...cited) || "Done.",
+          artifacts: Object.fromEntries(names.map((name) => [`artifacts/${name}`, bytes])),
+        });
+        await h.poll(id);
+      };
+      const message = async () =>
+        asSystem(prisma).message.findFirstOrThrow({
+          where: { id: (await h.state(id)).messageId! },
+        });
+      const names = async () =>
+        ((await message()).blocks as Array<{ kind: string; name?: string }>).map(
+          (block) => block.name ?? block.kind,
+        );
+      return { h, id, remoteId, end, message, names };
+    }
+
+    it("shows them with the card, pictures then videos, in the update that wakes the bot", async () => {
+      const { h, id, end, message, names } = await launched();
+      await end(
+        ["notes.txt", "demo.mp4", "shot.png", "scratch.png", "tool.exe"],
+        ["notes.txt", "demo.mp4", "shot.png", "tool.exe"],
+      );
+      expect(await names()).toEqual(["cloud_agent", "shot.png", "demo.mp4", "notes.txt"]);
+      expect(await h.wakes()).toHaveLength(1);
+      const saved = await message();
+      const event = await asSystem(prisma).event.findFirstOrThrow({
+        where: { threadId: h.thread.id },
+        orderBy: { seq: "desc" },
+      });
+      expect(event).toMatchObject({
+        type: "thread.message.updated",
+        runId: h.run.id,
+        payload: { messageId: saved.id, role: "bot", blocks: saved.blocks },
+      });
+      await h.poll(id);
+      expect(await asSystem(prisma).artifact.count({ where: { spaceId: h.id } })).toBe(3);
+    });
+
+    it("ends the run without a file that cannot be read, or any when none can be listed", async () => {
+      const one = await launched();
+      const failing = (part: string) =>
+        new CursorCloudAgentProvider({
+          apiKey: "fake-key",
+          fetch: async (input, init) =>
+            String(input).includes(part)
+              ? new Response(null, { status: 500 })
+              : one.h.wire.fetch(input, init),
+        });
+      one.h.connection.provider = failing("broken.png");
+      await one.end(["broken.png", "shot.png"]);
+      expect(await one.names()).toEqual(["cloud_agent", "shot.png"]);
+      await one.h.tool("reply", { id: one.id, prompt: "Again" });
+      await one.h.poll(one.id);
+      one.h.connection.provider = failing("/artifacts");
+      await one.end(["later.png"]);
+      expect(await one.h.state(one.id)).toMatchObject({ status: "finished", nextPollAt: null });
+      expect(await one.h.wakes()).toHaveLength(2);
+    });
+
+    it("ends the run when copying runs out of time", async () => {
+      const { h, id, end, names } = await launched();
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const spy = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) => (ms === 2 * 60_000 ? AbortSignal.abort() : timeout(ms)));
+      try {
+        await end(["shot.png"]);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
+      expect(await names()).toEqual(["cloud_agent"]);
+      expect(await h.wakes()).toHaveLength(1);
+    });
+
+    it("replaces only its own files when a follow-up cites new ones", async () => {
+      const { h, id, end, message, names } = await launched();
+      await end(["first.png", "first.txt"]);
+      const saved = await message();
+      const own = { kind: "image", artifactId: "own", name: "own.png", mimeType: "image/png" };
+      await asSystem(prisma).message.update({
+        where: { id: saved.id },
+        data: {
+          blocks: [own, ...(saved.blocks as object[]), { kind: "text", text: "Kept" }],
+        },
+      });
+      await h.tool("reply", { id, prompt: "Again" });
+      await h.poll(id);
+      await end([]);
+      expect(await names()).toEqual(["own.png", "cloud_agent", "first.png", "first.txt", "text"]);
+      await h.tool("reply", { id, prompt: "Again" });
+      await h.poll(id);
+      await end(["second.png"]);
+      expect(await names()).toEqual(["own.png", "cloud_agent", "second.png", "text"]);
+    });
+
+    it("posts nothing when the chat is cleared during the copy", async () => {
+      const { h, id, end } = await launched();
+      vi.mocked(h.deps.artifacts.put).mockImplementationOnce(async () => {
+        await h.clear();
+        return { id: randomUUID(), hash: "test" };
+      });
+      await end(["shot.png"]);
+      expect(await h.wakes()).toHaveLength(0);
+      expect(await asSystem(prisma).message.count({ where: { threadId: h.thread.id } })).toBe(0);
+      expect((await h.state(id)).nextPollAt).toBeNull();
     });
   });
 

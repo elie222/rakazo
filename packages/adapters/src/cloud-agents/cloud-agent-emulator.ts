@@ -1,6 +1,8 @@
 import { CursorCloudAgentProvider } from "../providers/cloud-agent/cursor/cursor-cloud-agent.js";
 
 const EMULATOR_KEY = "fake-key";
+/** An address, not a name, so the link's safety check needs no DNS. Never contacted. */
+const ARTIFACT_ORIGIN = "https://8.8.8.8";
 const ACTIVE_RUN = new Set(["CREATING", "RUNNING"]);
 
 interface WireRun {
@@ -8,6 +10,7 @@ interface WireRun {
   status: string;
   branch?: string;
   prUrl?: string;
+  result?: string;
 }
 
 interface WireAgent {
@@ -19,6 +22,7 @@ interface WireAgent {
   latestRunId: string;
   runs: Map<string, WireRun>;
   runningGets: number;
+  artifacts: Map<string, Uint8Array>;
 }
 
 /**
@@ -43,6 +47,7 @@ export class CursorCloudAgentEmulator {
   readonly fetch: typeof fetch = async (input, init) => {
     init?.signal?.throwIfAborted();
     const url = new URL(String(input));
+    if (url.origin === ARTIFACT_ORIGIN) return this.artifact(url, init);
     if (url.origin !== "https://api.cursor.com") throw new Error("Unexpected emulator origin");
     if (new Headers(init?.headers).get("authorization") !== `Bearer ${this.apiKey}`)
       return Response.json({ code: "unauthorized", message: "Unauthorized" }, { status: 401 });
@@ -69,6 +74,7 @@ export class CursorCloudAgentEmulator {
         latestRunId: "",
         runs: new Map(),
         runningGets: 0,
+        artifacts: new Map(),
       };
       this.agents.set(agent.id, agent);
       const run = this.startRun(agent);
@@ -77,6 +83,23 @@ export class CursorCloudAgentEmulator {
         throw new Error("Connection lost after create");
       }
       return Response.json({ agent: this.agentJson(agent), run: this.runJson(agent, run) });
+    }
+    const listing = /^\/v1\/agents\/([^/]+)\/artifacts(\/download)?$/.exec(url.pathname);
+    if (listing && method === "GET") {
+      const files = this.agents.get(decodeURIComponent(listing[1]!))?.artifacts;
+      if (!files) return error(404, "agent_not_found");
+      if (!listing[2]) {
+        const updatedAt = new Date(0).toISOString();
+        const items = [...files].map(([path, file]) => ({
+          path,
+          sizeBytes: file.byteLength,
+          updatedAt,
+        }));
+        return Response.json({ items });
+      }
+      const path = url.searchParams.get("path") ?? "";
+      if (!files.has(path)) return error(404, "artifact_not_found");
+      return Response.json({ url: `${ARTIFACT_ORIGIN}/${listing[1]}/${path}` });
     }
     const match = /^\/v1\/agents\/([^/]+)(?:\/runs(?:\/([^/]+)(\/cancel)?)?)?$/.exec(url.pathname);
     const agent = match && this.agents.get(decodeURIComponent(match[1]!));
@@ -115,10 +138,29 @@ export class CursorCloudAgentEmulator {
     return error(404, "not_found");
   };
 
-  complete(id: string, options: { failed?: boolean; prUrl?: string } = {}) {
+  /** The signed link's host, which refuses a request that also carries the API key, as S3 does. */
+  private artifact(url: URL, init?: RequestInit) {
+    if (new Headers(init?.headers).has("authorization")) return error(400, "invalid_request");
+    const [, id = "", ...path] = url.pathname.split("/").map(decodeURIComponent);
+    const file = this.agents.get(id)?.artifacts.get(path.join("/"));
+    return file ? new Response(new Uint8Array(file)) : error(404, "not_found");
+  }
+
+  complete(
+    id: string,
+    options: {
+      failed?: boolean;
+      prUrl?: string;
+      report?: string;
+      artifacts?: Record<string, Uint8Array>;
+    } = {},
+  ) {
     const agent = this.agents.get(id)!;
+    for (const [path, file] of Object.entries(options.artifacts ?? {}))
+      agent.artifacts.set(path, file);
     this.setRunStatus(id, options.failed ? "ERROR" : "FINISHED");
     const run = agent.runs.get(agent.latestRunId)!;
+    run.result = options.report;
     run.branch = "emulator/task";
     run.prUrl =
       options.prUrl ??
@@ -165,6 +207,7 @@ export class CursorCloudAgentEmulator {
       id: run.id,
       agentId: agent.id,
       status: run.status,
+      ...(run.result ? { result: run.result } : {}),
       ...(run.branch
         ? {
             git: {

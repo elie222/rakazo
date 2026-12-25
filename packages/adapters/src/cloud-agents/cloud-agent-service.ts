@@ -1,4 +1,4 @@
-import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
+import type { AdapterContext, ArtifactStore, JobPublisher } from "@rakazo/adapter-kit";
 import { cloudAgentPollJob } from "@rakazo/adapter-kit";
 import { cloudAgentBlockFromPayload } from "@rakazo/core";
 import type { CloudAgent, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -21,7 +21,10 @@ import { cloudAgentLaunchSchema, cloudAgentReplySchema } from "./cloud-agent-too
 export interface CloudAgentDeps {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  events: Pick<ThreadEvents, "notify">;
+  events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
+  /** Where a finished agent's files are kept. */
+  artifacts?: ArtifactStore;
+  maxUploadSizeBytes?: number;
   cloudAgent: CloudAgentConnection | null | undefined;
   userCloudAgents?: UserCloudAgents;
   runLease?: ExecutorDeps["runLease"];

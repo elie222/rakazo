@@ -118,6 +118,29 @@ describe("Cursor HTTP boundary", () => {
     wire.staleLatestRunId = agent.latestRunId;
     expect((await provider.get(agent.id, context)).latestRunId).toBe(followup.latestRunId);
   });
+  it("reads only the files a report cites, within the caller's limit and without the key", async () => {
+    // The emulator's file host refuses any request that carries the key.
+    const wire = new CursorCloudAgentEmulator();
+    const provider = new CursorCloudAgentProvider({ apiKey: "fake-key", fetch: wire.fetch });
+    const agent = await provider.launch({ idempotencyKey: "files", prompt: "Task" }, context);
+    const bytes = new Uint8Array([1, 2, 3]);
+    wire.complete(agent.id, {
+      report: '<img src="/opt/cursor/artifacts/after fix.png" /> and artifacts/log.txt',
+      artifacts: {
+        "artifacts/after fix.png": bytes,
+        "artifacts/log.txt": bytes,
+        "artifacts/scratch.png": bytes,
+      },
+    });
+    const { report } = await provider.get(agent.id, context);
+    const files = await provider.files(agent.id, report!, context);
+    expect(files.map((file) => file.path)).toEqual([
+      "artifacts/after fix.png",
+      "artifacts/log.txt",
+    ]);
+    expect(await files[0]!.read(3)).toEqual(bytes);
+    await expect(files[0]!.read(2)).rejects.toThrow();
+  });
   it("reports a follow-up whose pre-send read failed as never sent", async () => {
     const wire = new CursorCloudAgentEmulator();
     const provider = new CursorCloudAgentProvider({ apiKey: "fake-key", fetch: wire.fetch });
