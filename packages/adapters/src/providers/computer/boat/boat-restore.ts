@@ -211,6 +211,15 @@ export function inventoryCommand(home: string, index: string) {
   return `python3 -I -c ${shellQuote(inventory)} ${shellQuote(home)} ${shellQuote(index)}`;
 }
 
+export function parseInventory(bytes: Uint8Array): Set<string> {
+  return new Set(
+    Buffer.from(bytes)
+      .toString("ascii")
+      .split("\n")
+      .filter((line) => line.length === 64),
+  );
+}
+
 const inventory = String.raw`
 import hashlib, os, stat, sys
 home, index = sys.argv[1:]
