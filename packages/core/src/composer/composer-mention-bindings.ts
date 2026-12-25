@@ -65,7 +65,7 @@ export function validateComposerMentionBindings(
   });
 }
 
-function editBetween(previous: string, next: string, hints: ComposerMentionEditHints) {
+export function editBetween(previous: string, next: string, hints: ComposerMentionEditHints) {
   const delta = next.length - previous.length;
   const candidate = (start: number, end: number) => {
     const length = delta + end - start;

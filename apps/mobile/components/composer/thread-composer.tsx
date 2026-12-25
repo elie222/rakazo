@@ -21,6 +21,7 @@ import {
   composerSelectedMentions,
   composerSlashOptions,
   composerSlashQuery,
+  editBetween,
   filterComposerMentionTargets,
   removeComposerSlashQuery,
   resolveComposerMentionBackspace,
@@ -410,17 +411,12 @@ export function ThreadComposer({
       beforeSelections: [nativeSelection.current, ...selectionHistory.current.toReversed()],
       selectedMention: selectedMentionRef.current,
     };
-    for (const selection of edit.beforeSelections) {
-      const { start, end } = selection;
-      const text = nativeValue.slice(start, nativeValue.length - (previous.length - end));
-      if (
-        nativeValue.length - suffix - prefix > LONG_PASTE_LENGTH &&
-        nativeValue === previous.slice(0, start) + text + previous.slice(end)
-      ) {
-        const before = { text: previous, bindings: edit.bindings, selection };
-        setLongPaste({ text, before, wrapped });
-        break;
-      }
+    if (nativeValue.length - suffix - prefix > LONG_PASTE_LENGTH) {
+      const { start, end, length } = editBetween(previous, nativeValue, {
+        before: edit.beforeSelections,
+      });
+      const before = { text: previous, bindings: edit.bindings, selection: { start, end } };
+      setLongPaste({ text: nativeValue.slice(start, start + length), before, wrapped });
     }
     pendingNativeEdit.current = edit;
     selectionHistory.current = [];

@@ -5,6 +5,7 @@ import { act, Suspense, startTransition, use, useLayoutEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { files as disk } from "../../composer/composer-disk.test-support";
 import {
   releaseIncomingShareFiles,
   retryIncomingShare,
@@ -20,6 +21,7 @@ const fileDrop = vi.hoisted(() => ({
     | undefined
     | ((drop: { files: unknown[]; skipped: Array<{ name: string; reason: string }> }) => void),
 }));
+vi.mock("../../api/api", () => ({ currentApiBase: () => "https://example.test" }));
 vi.mock("../../api/session", () => ({
   registerSessionDiskCache: (clear: () => void) => sessionCaches.push(clear),
 }));
@@ -173,6 +175,37 @@ it("attaches text up to the limit and says when it cannot", () => {
   expect(attachText("more")).toBe(false);
   expect(attachments.activePendingAttachments).toHaveLength(1);
   expect(attachments.attachmentNotice).toContain("pasted-text.txt");
+});
+
+it("gives an unsent pasted document back once after the app was closed", () => {
+  const scope = { apiBase: "https://example.test", userId: "user-9", threadKey: "bot:a:thread-1" };
+  function restart(threadKey = scope.threadKey) {
+    unmount();
+    for (const clear of sessionCaches) clear();
+    mount(<Probe botId="a" draftScope={{ ...scope, threadKey }} />);
+  }
+  mount(<Probe botId="a" draftScope={scope} />);
+  expect(attachText("long text")).toBe(true);
+  act(() =>
+    attachments.setPendingAttachments((current) => [
+      ...current,
+      attachment("photo", scope.threadKey),
+    ]),
+  );
+  const [pasted] = attachments.activePendingAttachments;
+
+  restart("bot:a:thread-2");
+  expect(attachments.activePendingAttachments).toEqual([]);
+  restart();
+  expect(attachments.activePendingAttachments).toEqual([pasted]);
+  restart();
+  expect(attachments.activePendingAttachments).toEqual([pasted]);
+
+  // Sending and removing both take it out of the list.
+  act(() => attachments.setPendingAttachments([]));
+  restart();
+  expect(attachments.activePendingAttachments).toEqual([]);
+  expect([...disk.keys()].filter((path) => path.includes("pasted"))).toEqual([]);
 });
 
 it("refuses text over the size limit", () => {

@@ -1680,14 +1680,31 @@ describe("thread composer isolation", () => {
     expect(container.querySelector('[aria-label="Collapse"]')).toBeNull();
   });
 
+  const model = { label: "Model", onPress: vi.fn() };
+  const sendMargin = () =>
+    JSON.parse(container.querySelector<HTMLElement>('[aria-label="Send"]')!.dataset.style!)
+      .marginBottom;
+
   it("shows the expand button only over text with the controls under it", () => {
     type("one\ntwo\nthree");
     rows(3);
-    const send = container.querySelector<HTMLElement>('[aria-label="Send"]')!;
-    expect(JSON.parse(send.dataset.style!).marginBottom).toBe(0);
+    expect(sendMargin()).toBe(0);
     type("one");
     rows(1);
     expect(container.querySelector('[aria-label="Expand"]')).toBeNull();
+  });
+
+  it("goes back to one row when the size of a long paste is reported before it left", () => {
+    render({ model });
+    type("Hi");
+    select(2);
+    act(() => {
+      input.change(`Hi${"x".repeat(10_001)}`);
+      input.contentSize({ nativeEvent: { contentSize: { height: 22 * 250 } } });
+    });
+    rows(1);
+    expect(field().value).toBe("Hi");
+    expect(sendMargin()).toBe(6);
   });
 
   it("stays small when the size of a long paste is reported after it left", () => {
@@ -1695,8 +1712,7 @@ describe("thread composer isolation", () => {
     select(2);
     type(`Hi${"x".repeat(10_001)}`);
     rows(250);
-    const send = container.querySelector<HTMLElement>('[aria-label="Send"]')!;
-    expect(JSON.parse(send.dataset.style!).marginBottom).toBe(6);
+    expect(sendMargin()).toBe(6);
     expect(container.querySelector('[aria-label="Expand"]')).toBeNull();
   });
 
@@ -1715,6 +1731,7 @@ describe("thread composer isolation", () => {
   it.each([
     ["typing a letter", (draft: string) => `${draft}y`],
     ["Backspace", (draft: string) => draft.slice(0, -1)],
+    ["autocorrect", (draft: string) => `${draft.slice(0, -2)}yz`],
   ])("keeps a long draft that was selected earlier in the box after %s", (_, edit) => {
     const attachText = vi.fn(() => true);
     render({ attachText });

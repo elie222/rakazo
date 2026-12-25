@@ -9,6 +9,7 @@ import type { ThreadComposerHandle } from "../../../components/composer/thread-c
 import { registerSessionDiskCache } from "../../api/session";
 import { errorText } from "../../api/user-error";
 import type { ComposerDraftScope } from "../../composer/composer-draft";
+import { readComposerDraft, writeComposerDraft } from "../../composer/composer-draft";
 import {
   isIncomingShareCurrent,
   releaseIncomingShareFiles,
@@ -43,6 +44,20 @@ function retainedScopeKey(scope: ComposerDraftScope): string {
 /** A chat's unsent attachments, kept while its screen is away so leaving without sending does
  * not lose them. The text draft persists on disk; attachment bytes do not fit that file. */
 const retainedDraftAttachments = new Map<string, PendingAttachment[]>();
+
+const PASTED_TEXT_NAME = "pasted-text.txt";
+
+/** A pasted document can be the only copy of its text, so it is also saved as a draft of its own. */
+function pastedTextScope(scope: ComposerDraftScope): ComposerDraftScope {
+  return { ...scope, threadKey: `pasted:${scope.threadKey}` };
+}
+
+function keptAttachments(scope: ComposerDraftScope): PendingAttachment[] {
+  const retained = retainedDraftAttachments.get(retainedScopeKey(scope));
+  if (retained) return retained;
+  const { text } = readComposerDraft(pastedTextScope(scope));
+  return text ? JSON.parse(text) : [];
+}
 
 /** The iOS share copy an imported attachment came from, released only when that attachment is
  * sent or removed. Until then an unsent share is never without its file. */
@@ -113,7 +128,7 @@ export function useThreadAttachments({
     maxCountRef.current = maxCount;
   }, [attachmentKey, maxCount]);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>(() =>
-    draftScope ? (retainedDraftAttachments.get(retainedScopeKey(draftScope)) ?? []) : [],
+    draftScope ? keptAttachments(draftScope) : [],
   );
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   // A notice names files picked for one chat; another chat on the same screen starts without it.
@@ -136,10 +151,13 @@ export function useThreadAttachments({
     const key = draftScope ? retainedScopeKey(draftScope) : null;
     if (liveScopeKey.current !== key) {
       liveScopeKey.current = key;
-      if (key !== null) setPendingAttachments(retainedDraftAttachments.get(key) ?? []);
+      if (draftScope) setPendingAttachments(keptAttachments(draftScope));
       return;
     }
-    if (key !== null) {
+    if (draftScope && key !== null) {
+      const pasted = pendingAttachments.filter((item) => item.name === PASTED_TEXT_NAME);
+      const text = pasted.length ? JSON.stringify(pasted) : "";
+      writeComposerDraft(pastedTextScope(draftScope), text, []);
       // Re-save at the end, so the bound below drops the oldest chats' drafts first.
       retainedDraftAttachments.delete(key);
       if (pendingAttachments.length) retainedDraftAttachments.set(key, pendingAttachments);
@@ -251,7 +269,7 @@ export function useThreadAttachments({
     if (!attachmentKey) return false;
     const bytes = new TextEncoder().encode(text);
     const file = {
-      name: "pasted-text.txt",
+      name: PASTED_TEXT_NAME,
       mimeType: "text/plain",
       size: bytes.length,
       contentBase64: bytesToBase64(bytes),
