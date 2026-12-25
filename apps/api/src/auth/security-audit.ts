@@ -207,7 +207,9 @@ export function procedureSecurityEvent(
   output?: unknown,
 ): SecurityEventInput | undefined {
   const procedure = path.join(".");
-  const audited = AUDITED_PROCEDURES[procedure];
+  const audited = Object.hasOwn(AUDITED_PROCEDURES, procedure)
+    ? AUDITED_PROCEDURES[procedure]
+    : undefined;
   if (!audited) return undefined;
   if (isRecord(output) && output.removed === false) return undefined;
   const fields = isRecord(input) ? input : {};
@@ -258,7 +260,9 @@ export function createAuthResponseAudit(now: () => number = Date.now) {
       await recordSecurityEvent({ type: "rate_limit.hit", ip, metadata: { path } });
       return;
     }
-    const failed = FAILED_CREDENTIAL_PATHS[path];
+    const failed = Object.hasOwn(FAILED_CREDENTIAL_PATHS, path)
+      ? FAILED_CREDENTIAL_PATHS[path]
+      : undefined;
     if (!failed || response.status < 400) return;
     await recordSecurityEvent({
       type: failed,

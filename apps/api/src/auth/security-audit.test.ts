@@ -138,6 +138,10 @@ describe("procedureSecurityEvent", () => {
   it("ignores procedures that change nothing security-relevant", () => {
     expect(procedureSecurityEvent(["threads", "send"], { text: "hello" }, actor)).toBeUndefined();
   });
+
+  it("ignores Object.prototype keys", () => {
+    expect(procedureSecurityEvent(["toString"], {}, actor)).toBeUndefined();
+  });
 });
 
 describe("createAuthResponseAudit", () => {
@@ -170,6 +174,12 @@ describe("createAuthResponseAudit", () => {
     const audit = createAuthResponseAudit();
     await audit("/sign-in/email", "203.0.113.5", json(200, { token: "session-token" }));
     await audit("/get-session", "203.0.113.5", json(401, {}));
+    expect(recordSecurityEvent).not.toHaveBeenCalled();
+  });
+
+  it("ignores Object.prototype keys", async () => {
+    const audit = createAuthResponseAudit();
+    await audit("toString", undefined, new Response(null, { status: 401 }));
     expect(recordSecurityEvent).not.toHaveBeenCalled();
   });
 
