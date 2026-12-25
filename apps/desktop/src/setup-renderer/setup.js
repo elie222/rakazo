@@ -148,7 +148,7 @@
     let done = 0;
     let unsized = 0;
     for (const [name, bytes] of Object.entries(stack.layerBytes ?? {})) {
-      if (name in totals) done += bytes;
+      if (Object.hasOwn(totals, name)) done += bytes;
       else unsized += bytes;
     }
     const total = Object.values(totals).reduce((sum, size) => sum + size, 0);
@@ -169,7 +169,7 @@
   }
 
   function progressFor(stack) {
-    const base = PHASE_PROGRESS[stack.phase] ?? 0;
+    const base = Object.hasOwn(PHASE_PROGRESS, stack.phase) ? PHASE_PROGRESS[stack.phase] : 0;
     if (stack.phase !== "pulling") return base;
     const { done, total, unsized } = downloadProgress(stack);
     if (total > 0) return base + PULL_SPAN * Math.min(1, done / total);
@@ -177,7 +177,7 @@
   }
 
   function renderProgress(stack) {
-    const running = stack.phase in PHASE_PROGRESS;
+    const running = Object.hasOwn(PHASE_PROGRESS, stack.phase);
     stackProgress.hidden = !running;
     if (!running) {
       lastProgress = 0;

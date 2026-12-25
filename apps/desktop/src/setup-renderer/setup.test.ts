@@ -744,4 +744,28 @@ describe("setup", () => {
     expect(element("stack-phase").textContent).toBe(PL_MESSAGES["Downloading Rakazo…"]);
     expect(element("stack-detail").textContent).toBe("Pobrano 3 MB");
   });
+
+  it("treats Object.prototype keys as unknown layer names and phases", async () => {
+    const ui = await boot(null, ENGLISH);
+    selectMode("new");
+    submitForm();
+    ui.startResult.resolve({
+      ...stackState("pulling"),
+      layerBytes: { server: 5e6, toString: 3e8 },
+      layerTotals: { server: 9.7e7 },
+    });
+    await flush();
+    expect(element("stack-detail").textContent).toBe("5 MB of 97 MB");
+    expect(element("stack-progress").hidden).toBe(false);
+
+    for (const phase of ["toString", "constructor"]) {
+      const unknown = stackState(phase as DesktopLocalStackState["phase"]);
+      ui.pushStackState(unknown);
+      await flush();
+      ui.resolveStackState(unknown);
+      await flush();
+      expect(element("stack-progress").hidden).toBe(true);
+      expect(element("stack-progress-fill").style.width).toBe("0%");
+    }
+  });
 });
