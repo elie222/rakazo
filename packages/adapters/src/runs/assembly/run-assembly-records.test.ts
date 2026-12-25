@@ -53,7 +53,7 @@ describe("connecting a run", () => {
   });
 
   it("defers connector discovery for bot_message runs unless a checkpoint needs direct tools", async () => {
-    const discoverTools = vi.fn(async () => []);
+    const discoverTools = vi.fn(async (_ctx: { mcpDiscovery?: string }) => []);
     const run = async (trigger: string, checkpointNeedsDirectTools = false) => {
       await connectRun(
         { executorDeps: {} } as unknown as ConnectRunInput[0],
