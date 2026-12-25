@@ -205,15 +205,7 @@ describePostgres("erase computer (PostgreSQL)", () => {
       await save(bots.solo.id, dedicated.id, "keep");
       // Another host has its own downloaded copy.
       expect(await names(otherHost, team.homeKey)).toContain("notes.md");
-      await system.computer.update({
-        where: { id: team.id },
-        data: { homeBackupPendingAt: new Date(), restorePending: true },
-      });
       const kept = await row(dedicated.id);
-      const versions = (computerId: string) =>
-        system.computerHomeVersion.count({ where: { computerId } });
-      const keptVersions = await versions(dedicated.id);
-      if (kind === "object") expect(await versions(team.id)).toBeGreaterThan(1);
 
       const status = await as(owner).erase({
         botId: bots.scout.id,
@@ -226,16 +218,12 @@ describePostgres("erase computer (PostgreSQL)", () => {
         homeDiskId: null,
         homeInventory: null,
         homeRevision: "empty",
-        homeBackupPendingAt: null,
-        restorePending: false,
       });
-      expect(await versions(team.id)).toBe(0);
       expect(await names(home, team.homeKey)).toEqual([]);
       expect(await names(otherHost, team.homeKey)).toEqual([]);
       expect((await files(team.id)).has("notes.md")).toBe(false);
 
       expect(await row(dedicated.id)).toEqual(kept);
-      expect(await versions(dedicated.id)).toBe(keptVersions);
       await as(owner).boot({ botId: bots.solo.id });
       expect(Buffer.from((await files(dedicated.id)).get("notes.md")!.content).toString()).toBe(
         "keep",
@@ -323,16 +311,12 @@ describePostgres("erase computer (PostgreSQL)", () => {
       homeStorageId: expect.any(String),
     });
 
-    // The versions are gone, but the computer still points at its save.
-    const versions = db.prisma.computerHomeVersion;
-    const deleteMany = versions.deleteMany.bind(versions);
-    const forget = vi.spyOn(versions, "deleteMany").mockImplementationOnce((async (args: never) => {
-      await deleteMany(args);
-      throw new Error("connection lost");
-    }) as never);
+    const update = vi
+      .spyOn(db.prisma.computer, "updateMany")
+      .mockRejectedValueOnce(new Error("connection lost"));
     await expect(as(owner).erase(target)).rejects.toThrow("connection lost");
-    forget.mockRestore();
-    expect(await system.computerHomeVersion.count({ where: { computerId: dedicated.id } })).toBe(0);
+    expect(update.mock.calls[0]![0].data).toMatchObject({ homeRevision: "empty" });
+    update.mockRestore();
     expect(await row(dedicated.id)).toMatchObject({
       state: "error",
       homeStorageId: expect.any(String),

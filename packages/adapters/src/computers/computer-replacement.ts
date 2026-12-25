@@ -13,7 +13,6 @@ import {
   Prisma,
   recordComputerRunEnd,
   retryWhileDatabaseUnavailable,
-  runAsSystem,
   runsOnComputer,
   spaceTakesWork,
 } from "@rakazo/db";
@@ -374,12 +373,7 @@ export async function retireComputer(
         if (!isSandboxGoneError(error)) throw error;
       }
     }
-    if (mode === "erase") {
-      await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
-      await runAsSystem("forget an erased computer's saved versions", () =>
-        deps.prisma.computerHomeVersion.deleteMany({ where: { computerId } }),
-      );
-    }
+    if (mode === "erase") await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
     const stopped = await deps.prisma.computer.updateMany({
       where: {
         id: computerId,
@@ -397,8 +391,7 @@ export async function retireComputer(
         diskFreeBytes: null,
         diskDismissedPercent: null,
         updatedAt: claimStamp,
-        // A save that outlived its claim checks the generation before it stores anything.
-        ...(mode === "erase" && { ...EMPTY_SAVED_HOME, screenGeneration: { increment: 1 } }),
+        ...(mode === "erase" && EMPTY_SAVED_HOME),
       },
     });
     if (stopped.count !== 1) throw new ComputerBusyError();
