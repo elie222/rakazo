@@ -304,6 +304,7 @@ export function NativeMarkdown({
       // A new resolver only applies to a fresh view, so allowing remote images remounts it.
       key={loadRemote ? "remote" : "local"}
       flavor="github"
+      md4cFlags={{ hardSoftBreaks: true }}
       markdown={renderedMarkdown}
       markdownStyle={style}
       linkPillContent={pillContent}
