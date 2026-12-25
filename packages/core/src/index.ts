@@ -86,6 +86,7 @@ export * from "./composer/composer-mention-picker.js";
 export * from "./composer/composer-mentions.js";
 export * from "./composer/composer-slash.js";
 export * from "./composer/group-mentions.js";
+export * from "./composer/outbox-coordinator.js";
 export * from "./composer/send-reply.js";
 export * from "./composer/send-state.js";
 export * from "./composer/user-mentions.js";

@@ -1,5 +1,5 @@
 import type { SettingsScope } from "@rakazo/contracts";
-import type { PrismaClient } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { settingsTarget } from "../spaces/space-settings.js";
 import { newestCredentialOrder } from "./model-credentials.js";
 
@@ -143,22 +143,13 @@ export function selectVoicePreference(
   });
 }
 
-function withVoicePreference<
-  T extends {
-    credential: {
-      id: string;
-      userId: string;
-      provider: string;
-      secretId: string;
-      createdAt: Date;
-      updatedAt: Date;
-    };
-    isDefault: boolean;
-    voiceId: string;
-    speechModel: string | null;
-    realtimeModel: string | null;
-  },
->(preference: T) {
+function withVoicePreference(preference: {
+  credential: Prisma.UserVoiceCredentialModel;
+  isDefault: boolean;
+  voiceId: string;
+  speechModel: string | null;
+  realtimeModel: string | null;
+}) {
   return {
     ...preference.credential,
     isDefault: preference.isDefault,

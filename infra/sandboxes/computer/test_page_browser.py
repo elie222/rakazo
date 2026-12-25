@@ -2830,5 +2830,42 @@ class DownloadTest(unittest.TestCase):
         self.assertIn(["click", "@e8"], browser.sent)
 
 
+class EnhancedBrowserTest(unittest.TestCase):
+    def test_fill_accepts_auto_formatted_currency_value(self):
+        browser = FakeAgentBrowser()
+        browser.answer = lambda command, original=browser.answer: (
+            {"value": "$1,250.00"} if command[:2] == ["get", "value"] else original(command))
+        current = page(browser)
+        with patch.object(current, "settle", return_value=True), \
+                patch.object(current, "snapshot", return_value={"ok": True, "url": "https://portal.example.test/", "title": "Portal"}):
+            result = current.act([{"kind": "fill", "ref": "e2", "text": "1250"}])
+        self.assertEqual(result["ok"], True)
+        self.assertEqual(result["completed"], 1)
+
+    def test_scroll_press_wait_and_refless_type_run_natively(self):
+        browser = FakeAgentBrowser()
+        current = page(browser)
+        with patch.object(helper.time, "sleep") as sleep, \
+                patch.object(current, "settle", return_value=True), \
+                patch.object(current, "snapshot", return_value={"ok": True, "url": "https://portal.example.test/", "title": "Portal"}):
+            result = current.act([
+                {"kind": "scroll", "direction": "down", "amount": 800},
+                {"kind": "press", "key": "Enter"},
+                {"kind": "wait", "ms": 200},
+                {"kind": "type", "text": "hello"},
+            ])
+        self.assertEqual((result["ok"], result["completed"]), (True, 4))
+        self.assertIn(["scroll", "down", "800"], browser.sent)
+        self.assertIn(["press", "Enter"], browser.sent)
+        self.assertIn(["keyboard", "type", "hello"], browser.sent)
+        sleep.assert_called_once_with(0.2)
+
+    def test_run_playwright_script_validates_empty_code(self):
+        result = helper.run_playwright_script(9222, "   ")
+        self.assertEqual(result["ok"], False)
+        self.assertNotIn("fallback", result)
+        self.assertIn("code is required", result["error"])
+
+
 if __name__ == "__main__":
     unittest.main()

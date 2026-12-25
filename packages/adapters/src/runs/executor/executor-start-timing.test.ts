@@ -114,6 +114,13 @@ describe("execution start timing", () => {
     expect(leases.acquire).not.toHaveBeenCalled();
     expect(leases.dedicated).not.toHaveBeenCalled();
     expect(prisma.attempt.create).toHaveBeenCalledTimes(2);
+    expect(prisma.run.updateMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: expect.objectContaining({ status: "queued", leaseFence: 0, checkpoint: null }),
+        data: expect.objectContaining({ status: "running", leaseOwner: "worker-1", leaseFence: 1 }),
+      }),
+    );
     expect(prisma.run.findUnique).toHaveBeenCalledOnce();
     expect(prisma.run.findUniqueOrThrow).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
@@ -139,15 +146,29 @@ describe("execution start timing", () => {
         return lease;
       });
       await expect(start()).rejects.toThrow("attempt setup failed");
-      expect(prisma.run.updateMany).toHaveBeenLastCalledWith({
-        where: {
-          id: "run-1",
-          status: "running",
-          leaseOwner: "worker-1",
-          leaseFence: 1,
-        },
-        data: { startedAt: startedAt ?? expect.any(Date), lateSince: undefined },
-      });
+      if (startedAt) {
+        expect(prisma.run.updateMany).toHaveBeenLastCalledWith({
+          where: {
+            id: "run-1",
+            status: "running",
+            leaseOwner: "worker-1",
+            leaseFence: 1,
+          },
+          data: { startedAt, lateSince: undefined },
+        });
+      } else {
+        expect(prisma.run.updateMany).toHaveBeenCalledTimes(1);
+        expect(prisma.run.updateMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              status: "running",
+              leaseOwner: "worker-1",
+              leaseFence: 1,
+              startedAt: expect.any(Date),
+            }),
+          }),
+        );
+      }
       expect(sink.events.filter((event) => event.message === "run.execution_started")).toHaveLength(
         1,
       );

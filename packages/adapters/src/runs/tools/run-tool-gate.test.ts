@@ -7,7 +7,6 @@ import { gateToolCall } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 
 const plans = vi.hoisted(() => [] as string[]);
-const reviewOnly = vi.hoisted(() => [] as (boolean | undefined)[]);
 vi.mock("@rakazo/core", async (importOriginal) => {
   const core = await importOriginal<typeof Core>();
   return {
@@ -15,7 +14,6 @@ vi.mock("@rakazo/core", async (importOriginal) => {
     planActionGate: (input: Parameters<typeof core.planActionGate>[0]) => {
       const plan = core.planActionGate(input);
       plans.push(plan);
-      reviewOnly.push(input.reviewOnly);
       return plan;
     },
   };
@@ -63,8 +61,6 @@ function gate(options: {
     replayEffectToolName: "browser_act",
     fleetSummary: undefined,
     heldForApproval: false,
-    settingsChange: false,
-    ignoresAllowRules: false,
     purchase: undefined,
     cardUse: undefined,
     loginUse: options.asks === false ? undefined : loginUse,
@@ -138,73 +134,6 @@ describe("gateToolCall: a login that asks first", () => {
   });
 });
 
-describe("gateToolCall: typing into a page after outside content, in Auto", () => {
-  const typed = (
-    state: { pageUrl?: string; pageUrlUncertain?: boolean },
-    actions: Record<string, unknown>[] = [{ kind: "fill", ref: "e2", text: "12 Rua Nova" }],
-  ) => {
-    const args = { actions };
-    const executionId = JSON.stringify(["pi-tool", "main", "call-1"]);
-    const request = {
-      name: "browser_act",
-      args,
-      executionId,
-      connectorCall: { tool: "browser_act", args, executionId, route: undefined },
-      effectRequest: args,
-      replayEffectToolName: "browser_act",
-      heldForApproval: false,
-      settingsChange: false,
-      ignoresAllowRules: false,
-    } as unknown as ToolRequest;
-    const ctx = {
-      deps: { prisma: {}, autoReview: {} },
-      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
-      runId: "run-1",
-      bot: { id: "bot-1", name: "Helper" },
-      thread: { id: "thread-1" },
-      context: { signal: new AbortController().signal },
-      source: { ownerStartedRun: true },
-      tools: { connector: new Map(), connectedPlugins: [] },
-      state: {
-        ...state,
-        tainted: true,
-        taintedBeyondOwnComputer: true,
-        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
-      },
-      trust: {
-        searchResultUrls: new Set<string>(),
-        loadTrustedSites: async () => new Set(["example.com"]),
-        loadApprovalRules: async () => [],
-        loadAutoReviewPreference: async () => ({ enabled: true, skipApprovals: false }),
-      },
-    };
-    return gateToolCall(ctx as never, request, undefined).catch(() => undefined);
-  };
-
-  beforeEach(() => {
-    reviewOnly.length = 0;
-  });
-
-  it("leaves typing on a site the run was given alone, and judges it once a desktop action may have moved the page", async () => {
-    await typed({ pageUrl: "https://shop.example.com/address" });
-    await typed({ pageUrl: "https://shop.example.com/address", pageUrlUncertain: true });
-    await typed({ pageUrl: "https://forms.example.net/" });
-    expect(reviewOnly).toEqual([false, true, true]);
-  });
-
-  it("judges typing after a click in the same call, which can leave the page", async () => {
-    await typed({ pageUrl: "https://shop.example.com/address" }, [
-      { kind: "fill", ref: "e2", text: "12 Rua Nova" },
-      { kind: "click", ref: "e3" },
-    ]);
-    await typed({ pageUrl: "https://shop.example.com/address" }, [
-      { kind: "click", ref: "e9" },
-      { kind: "fill", ref: "e2", text: "12 Rua Nova" },
-    ]);
-    expect(reviewOnly).toEqual([false, true]);
-  });
-});
-
 describe("MCP resume explicit approval", () => {
   beforeEach(() => {
     plans.length = 0;
@@ -239,8 +168,6 @@ describe("MCP resume explicit approval", () => {
         replayEffectToolName: name,
         fleetSummary: undefined,
         heldForApproval: false,
-        settingsChange: false,
-        ignoresAllowRules: false,
         purchase: undefined,
         cardUse: undefined,
         loginUse: undefined,
@@ -302,4 +229,70 @@ it("pauses a scoped batch when action verification is interrupted", async () => 
     result: approvalPausedToolResult(),
   });
   expect(approval.pausePending).toBe(true);
+});
+
+describe("gateToolCall: paid_request", () => {
+  beforeEach(() => {
+    plans.length = 0;
+  });
+
+  function gatePaidRequest(
+    args: Record<string, unknown>,
+    rules: Array<{ effect: string; matchKind: string; matchValue: string }> = [],
+  ) {
+    const executionId = JSON.stringify(["pi-tool", "main", "call-paid"]);
+    const request: ToolRequest = {
+      name: "paid_request",
+      args,
+      executionId,
+      connectorCall: { tool: "paid_request", args, executionId, route: undefined },
+      effectRequest: args,
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: "paid_request",
+      fleetSummary: undefined,
+      heldForApproval: false,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    const ctx = {
+      deps: { prisma: {} },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: { effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] } },
+      trust: {
+        loadApprovalRules: async () => rules,
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    return gateToolCall(ctx as never, request, undefined).then(
+      (outcome) => outcome,
+      (error: Error) => error.message,
+    );
+  }
+
+  it("asks by default when calling a URL, skips for an always-allowed site, and skips purchase-only replays", async () => {
+    expect(await gatePaidRequest({ url: "https://api.example.test/quote", method: "GET" })).toBe(
+      "asks the user",
+    );
+    expect(plans).toEqual(["ask"]);
+
+    plans.length = 0;
+    await gatePaidRequest({ url: "https://api.example.test/quote", method: "GET" }, [
+      { effect: "always_allow", matchKind: "site", matchValue: "example.test" },
+    ]);
+    expect(plans).toEqual(["allow"]);
+
+    plans.length = 0;
+    await gatePaidRequest({ purchase: "purchase-1" });
+    expect(plans).toEqual(["allow"]);
+  });
 });

@@ -37,6 +37,15 @@ test("the watch sends early speech slower than the server drops it", () => {
     assert.ok(Number(capture(watch, ours)) < Number(capture(server, limit)));
 });
 
+test("the iOS and watch player knows the longest pause the server gives", () => {
+  const player = "apps/mobile/modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift";
+  const server = "packages/contracts/src/models/voice-live.ts";
+  assert.equal(
+    Number(capture(player, /longestPause: TimeInterval = (\d+)/)) * 1_000,
+    Number(capture(server, /LONGEST_PAUSE_MS = ([\d_]+)/).replace("_", "")),
+  );
+});
+
 test("iOS file drop finds the composer by its test id", () => {
   assert.equal(
     capture(

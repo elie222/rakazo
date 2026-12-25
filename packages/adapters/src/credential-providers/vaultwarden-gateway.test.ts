@@ -131,13 +131,19 @@ const pairing: ProviderPairing = {
 
 let server: ChildProcessWithoutNullStreams | undefined;
 
-function ask(endpoint: "/v1/fill" | "/v1/code", itemId: string, origin: string, botId: string) {
-  return callCredentialProvider(pairing, {
+function ask(
+  endpoint: "/v1/fill" | "/v1/code",
+  itemId: string,
+  origin: string,
+  botId: string,
+  target = pairing,
+) {
+  return callCredentialProvider(target, {
     method: "POST",
     path: endpoint,
     body: JSON.stringify({
       requestId: "req_1",
-      userId: pairing.userId,
+      userId: target.userId,
       botId,
       runId: "run_1",
       itemId,
@@ -171,7 +177,7 @@ fs.appendFileSync(
 );
 const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
 if (args[0] === "status") {
-  process.stdout.write(JSON.stringify({ status: session && state[session] ? "unlocked" : "locked", serverUrl: "https://vault.example.internal" }));
+  process.stdout.write(JSON.stringify({ userId: "test-member", status: session && state[session] ? "unlocked" : "locked", serverUrl: "https://vault.example.internal" }));
   process.exit(0);
 }
 if (!session || !state[session]) {
@@ -179,6 +185,16 @@ if (!session || !state[session]) {
   process.exit(1);
 }
 if (args[0] === "sync") {
+  process.exit(0);
+}
+if (args[0] === "list" && args[1] === "collections") {
+  process.stdout.write(JSON.stringify([
+    {id:${JSON.stringify(INFRA_COL)}, name:"Infra", organizationId:${JSON.stringify(ORG_ID)}},
+  ]));
+  process.exit(0);
+}
+if (args[0] === "list" && args[1] === "organizations") {
+  process.stdout.write(JSON.stringify([{id:${JSON.stringify(ORG_ID)}, name:"Ops"}]));
   process.exit(0);
 }
 if (args[0] === "list" && args[1] === "items") {
@@ -235,16 +251,17 @@ process.exit(1);
       },
     },
   );
-  const lines = createInterface({ input: server.stderr });
+  pairing.origin = await listen(server);
+});
+
+async function listen(child: ChildProcessWithoutNullStreams) {
+  const lines = createInterface({ input: child.stderr });
   for await (const line of lines) {
     const origin = line.match(/on (http:\/\/127\.0\.0\.1:\d+)\./)?.[1];
-    if (origin) {
-      pairing.origin = origin;
-      return;
-    }
+    if (origin) return origin;
   }
   throw new Error("Vaultwarden gateway exited before listening");
-});
+}
 
 afterAll(() => {
   server?.kill();
@@ -555,3 +572,74 @@ describe("vaultwarden credential provider gateway", () => {
     ).resolves.toMatchObject({ itemId: "infra__aaaa1111-1111-1111-1111-111111111111" });
   });
 });
+
+it("shares only a chosen collection with the named bots and rechecks membership on use", async () => {
+  const file = path.join(dir, "shared.json");
+  const shared = { ...pairing, key: randomBytes(32) };
+  const child = spawn(
+    process.execPath,
+    [gatewayScript, "share", "--port", "0", "--pairing", file, "--bw", fakeBw],
+    {
+      env: { ...process.env, BW_SESSION: INFRA_SESSION },
+    },
+  );
+  const state = readFileSync(stateFile);
+  try {
+    writeFileSync(stateFile, JSON.stringify(initialState));
+    child.stdin.end(`${providerPairingString(shared)}\n`);
+    shared.origin = await listen(child);
+    const catalog = async (grant?: { collectionId: string; bots: string[] | "any" }) =>
+      parseProviderCatalog(
+        await callCredentialProvider(shared, {
+          ...(grant
+            ? {
+                method: "POST" as const,
+                path: "/v1/collection" as const,
+                body: JSON.stringify(grant),
+              }
+            : { method: "GET" as const, path: "/v1/catalog" as const }),
+          payload: { kind: "catalog", itemId: "", origin: "" },
+        }),
+      );
+    const item = initialState[INFRA_SESSION][0]!;
+    const id = `shared__${item.id}`;
+    const site = "https://proxmox.example.test";
+    const fill = (bot = "bot_infra") => ask("/v1/fill", id, site, bot, shared);
+    const refused = new CredentialProviderError("refused");
+    const choice = { id: INFRA_COL, name: "Ops / Infra" };
+    expect(await catalog()).toMatchObject({ items: [], sharing: { choices: [choice] } });
+    await expect(fill()).rejects.toEqual(refused);
+    await expect(catalog({ collectionId: OTHER_COL, bots: "any" })).rejects.toEqual(refused);
+    const grant = { collectionId: INFRA_COL, bots: ["bot_infra"] };
+    const [listed, retried] = await Promise.all([catalog(grant), catalog(grant)]);
+    expect(retried).toEqual(listed);
+    expect(listed).toMatchObject({
+      items: [{ id, code: true }],
+      saves: false,
+      sharing: { selected: choice, bots: grant.bots },
+    });
+    expect(await catalog()).toEqual(listed);
+    expect(readFileSync(file, "utf8")).not.toContain(INFRA_SESSION);
+    await expect(catalog({ ...grant, bots: "any" })).rejects.toEqual(refused);
+    await expect(fill("bot_shop")).rejects.toEqual(refused);
+    await expect(fill()).resolves.toMatchObject({
+      fields: [{ value: item.login.username }, { value: item.login.password }],
+    });
+    await expect(ask("/v1/code", id, site, "bot_infra", shared)).resolves.toMatchObject({
+      code: expect.stringMatching(/^\d{6}$/),
+    });
+    for (const change of [
+      { collectionIds: [OTHER_COL] },
+      { organizationId: "other" },
+      { reprompt: 1 },
+      { login: { ...item.login, uris: [{ uri: `${site}/login`, match: 3 }] } },
+      { login: { ...item.login, uris: [{ uri: site, match: 5 }] } },
+    ]) {
+      writeFileSync(stateFile, JSON.stringify({ [INFRA_SESSION]: [{ ...item, ...change }] }));
+      await expect(fill()).rejects.toEqual(refused);
+    }
+  } finally {
+    child.kill();
+    writeFileSync(stateFile, state);
+  }
+}, 30_000);

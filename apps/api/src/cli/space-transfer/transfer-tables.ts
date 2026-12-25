@@ -29,9 +29,11 @@ export type CopiedTable = {
   /** Space keys: unwrapped with the source's master keys and wrapped with the destination's. */
   rewrap?: true;
   leaves?: string;
+  /** Table has a deferred drop migration and may no longer exist once dropped. */
+  optional?: true;
 };
 
-export type SkippedTable = {
+type SkippedTable = {
   skip: string;
   /** Rows of the moving Spaces or members left behind, counted for the report. */
   count?: string;
@@ -40,7 +42,7 @@ export type SkippedTable = {
   optional?: true;
 };
 
-export type TablePlan = CopiedTable | SkippedTable;
+type TablePlan = CopiedTable | SkippedTable;
 
 export function isSkipped(plan: TablePlan): plan is SkippedTable {
   return "skip" in plan;
@@ -169,16 +171,18 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,
   },
   routines: bySpace,
-  routine_items: bySpace,
+  // compat-shim(after v0.43.0): table stays live until the deferred drop migration runs.
+  routine_items: { ...bySpace, optional: true },
   external_effects: bySpace,
   native_calendar_requests: bySpace,
   cloud_agents: bySpace,
   scratchpad_items: bySpace,
   taught_skills: bySpace,
   agent_imports: bySpace,
-  boards: bySpace,
-  tickets: bySpace,
-  ticket_comments: bySpace,
+  // compat-shim(after v0.43.0): tables stay live until the deferred drop migration runs.
+  boards: { ...bySpace, optional: true },
+  tickets: { ...bySpace, optional: true },
+  ticket_comments: { ...bySpace, optional: true },
   external_conversations: bySpace,
   external_messages: {
     space: `"externalConversationId" IN (SELECT e.id FROM external_conversations e WHERE e."spaceId" = ANY($1))`,
@@ -276,6 +280,16 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   meeting_calendar_bookings: {
     space: `"connectionId" IN (SELECT mcc.id FROM meeting_calendar_connections mcc WHERE mcc."spaceId" = ANY($1))`,
   },
+  external_trigger_accounts: {
+    ...bySpace,
+    secrets: [
+      {
+        column: "credentialsCiphertext",
+        recordId: (row) => `app-trigger:${row.spaceId}:${row.userId}`,
+      },
+    ],
+  },
+  external_triggers: bySpace,
 
   // Left behind
   dev_sandboxes: {
@@ -389,7 +403,7 @@ export const SOFT_REFERENCES: ReadonlyArray<{ table: string; column: string; tar
   { table: "bots", column: "webhookSecretId", target: "secrets" },
 ];
 
-export const SCOPES = ["space", "organization", "user"] as const;
+const SCOPES = ["space", "organization", "user"] as const;
 export type Scope = (typeof SCOPES)[number];
 
 /** The condition that selects a copied table's rows, for the given parts. */

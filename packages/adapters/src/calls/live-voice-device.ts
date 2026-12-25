@@ -11,6 +11,7 @@ import {
   LIVE_VOICE_UPLOAD_BYTES_PER_SECOND,
 } from "@rakazo/contracts/voice-live";
 import type { RawData, WebSocket } from "ws";
+import { audioMs } from "../voice/pcm-duration.js";
 import { CallerLoudness } from "../voice/pcm-loudness.js";
 
 /** How long a call waits for a device that lost its connection. The voice service bills for it. */
@@ -18,7 +19,6 @@ const HOLD_MS = 30_000;
 const BEAT_MS = 250;
 /** Drop outbound audio frames to slow browsers if > 512 KiB is already queued. */
 const MAX_CLIENT_BUFFERED_BYTES = 512 * 1024;
-const PCM16_24K_BYTES_PER_MS = 48;
 /** More than the model says while a call is held; only a device that confirms nothing has more. */
 const MAX_UNCONFIRMED = 2_000;
 /** Speech the caller missed is played late up to this length; the model sums up a longer one. */
@@ -64,10 +64,6 @@ interface LiveVoiceDeviceHost {
   away(): void;
   back(missed: LiveVoiceReturn): void;
   hungUp(): void;
-}
-
-function audioMs(payload: string): number {
-  return Buffer.byteLength(payload, "base64") / PCM16_24K_BYTES_PER_MS;
 }
 
 function parseClientMessage(raw: string): LiveVoiceClientMessage | null {

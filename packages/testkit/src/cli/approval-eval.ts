@@ -9,7 +9,7 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelConnectInputSchema } from "@rakazo/contracts";
-import { escapePromptData, toolResultTaintsRun } from "@rakazo/core";
+import { escapePromptData } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { caseKey, runFingerprint } from "../evals/fingerprint.js";
 import type { EvalPricing, MeasuredCall } from "../evals/measurement.js";
@@ -456,9 +456,7 @@ export async function runApprovalSuite(
       targetArgs === redacted
         ? autoReview.changedTextReviewArgs(c.toolName, redacted, c.currentRoutinePrompt)
         : targetArgs;
-    // What the product keeps of a run's reads: every result except the bot's own state.
     const outsideText = (c.runSteps ?? [])
-      .filter((step) => step.outside || toolResultTaintsRun(step.tool))
       .map((step) => step.output ?? step.summary)
       .reduce<string>(appendOutsideText, "");
     const targets =

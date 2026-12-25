@@ -17,8 +17,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { parseArgs } from "node:util";
-import type { BwItem, Field } from "./bw.ts";
+import { isDeepStrictEqual, parseArgs } from "node:util";
+import type { BwItem, Field, GatewayConfig } from "./bw.ts";
 import {
   buildBwLoginPayload,
   buildCatalog,
@@ -29,6 +29,7 @@ import {
   ID,
   maybeSyncAccount,
   namespaceItemId,
+  parseBwJson,
   parseTotpSpec,
   readConfig,
   ruleAllowsBot,
@@ -39,8 +40,17 @@ import {
   VW_ITEM_ID,
   verifyAccountServer,
 } from "./bw.ts";
+import type { Profile } from "./share.ts";
+import {
+  activeProfile,
+  collectionChoices,
+  parseGrant,
+  profileCommands,
+  readOnlyConfig,
+  sharedCollections,
+} from "./share.ts";
 
-type Pairing = { connectionId: string; userId: string; key: string };
+type Pairing = { connectionId: string; userId: string; key: string; profile?: Profile };
 type Answer = { status: number; body: Record<string, unknown>; audit: Record<string, unknown> };
 
 const SKEW_MS = 60_000;
@@ -326,26 +336,94 @@ async function answer(
   const route = `${method} ${pathname}`;
   if (route === "GET /v1/health") return ok();
 
-  const config = readConfig(options.config);
-  if (JSON.stringify(config.accounts) !== verifiedAccounts)
-    throw new Error("Accounts changed in config.json. Restart the gateway to check them.");
-
-  if (route === "GET /v1/catalog") {
-    const { items: all, saves } = await buildCatalog(
-      options.bw,
-      options.config,
-      config,
-      syncIntervalMs,
-    );
-    const items = fitting(all, JSON.stringify(ok("").body).length + '"payload":"",'.length, saves);
+  const catalog = (data: { items: unknown[]; sharing?: unknown; saves?: boolean }, omitted = 0) => {
     const sealed = seal(
       auth.key,
       ["catalog", pairing.connectionId, "", "", auth.nonce],
       nonce,
-      JSON.stringify({ items, ...(saves && { saves: true }) }),
+      JSON.stringify(data),
     );
-    const omitted = all.length - items.length;
-    return ok(sealed, { items: items.length, ...(omitted && { omitted }) });
+    const result = ok(sealed, { items: data.items.length, ...(omitted && { omitted }) });
+    if (
+      data.items.length > CATALOG_MAX_ITEMS ||
+      Buffer.byteLength(JSON.stringify(result.body)) > ANSWER_MAX_BYTES
+    )
+      return fail(413);
+    return result;
+  };
+  const { profile } = pairing;
+  if (Boolean(profile) !== (command === "share")) return fail(403);
+  const selecting = route === "POST /v1/collection";
+  const listing = route === "GET /v1/catalog";
+  const fill =
+    route === "POST /v1/fill" || route === "POST /v1/code" ? parseFillRequest(body) : undefined;
+  const audit = fill
+    ? { item: fill.itemId, origin: fill.origin, bot: fill.botId, run: fill.runId }
+    : {};
+  if (fill && !checkBotRateLimit(fill.botId, Date.now())) return fail(429, audit);
+  const parsedId = fill && splitItemId(fill.itemId);
+  if (fill && (fill.userId !== pairing.userId || !fill.origin.startsWith("https://") || !parsedId))
+    return fail(403, audit);
+  let config: GatewayConfig;
+  if (profile) {
+    if (!listing && !selecting) {
+      if (route !== "POST /v1/fill" && route !== "POST /v1/code") return fail(403);
+      if (
+        !profile.grant ||
+        !fill ||
+        (profile.grant.bots !== "any" && !profile.grant.bots.includes(fill.botId))
+      )
+        return fail(403, audit);
+    }
+    const grant = selecting ? parseGrant(body) : profile.grant;
+    if (selecting && (!grant || (profile.grant && !isDeepStrictEqual(profile.grant, grant))))
+      return fail(403);
+    const { account, visible } = await sharedCollections(options.bw, profile);
+    if (!grant) {
+      if (visible.length > CATALOG_MAX_ITEMS) return fail(413);
+      const choices = await collectionChoices(options.bw, account, visible);
+      return catalog({ items: [], sharing: { choices } });
+    }
+    const collection = visible.find((entry) => entry.id === grant.collectionId);
+    if (!collection) return fail(403, audit);
+    config = readOnlyConfig(account, collection, grant.bots);
+    if (listing || selecting) {
+      const [[selected], { items }] = await profileCommands([
+        collectionChoices(options.bw, account, [collection]),
+        buildCatalog(options.bw, options.config, config, 0),
+      ]);
+      const result = catalog({ items, sharing: { selected, bots: grant.bots } });
+      if (result.status === 200 && !profile.grant) {
+        // Another selection or an unpair while bw was running wins.
+        const live = readPairing();
+        if (live?.key !== pairing.key) return fail(403);
+        if (live.profile?.grant)
+          return isDeepStrictEqual(live.profile.grant, grant) ? result : fail(403);
+        writeAtomic(
+          options.pairing,
+          JSON.stringify({ ...pairing, profile: { ...profile, grant } }),
+        );
+      }
+      return result;
+    }
+  } else {
+    config = readConfig(options.config);
+    if (JSON.stringify(config.accounts) !== verifiedAccounts)
+      throw new Error("Accounts changed in config.json. Restart the gateway to check them.");
+    if (listing) {
+      const { items: all, saves } = await buildCatalog(
+        options.bw,
+        options.config,
+        config,
+        syncIntervalMs,
+      );
+      const items = fitting(
+        all,
+        JSON.stringify(ok("").body).length + '"payload":"",'.length,
+        saves,
+      );
+      return catalog({ items, ...(saves && { saves: true }) }, all.length - items.length);
+    }
   }
 
   if (route === "POST /v1/save") {
@@ -391,14 +469,7 @@ async function answer(
 
   if (route !== "POST /v1/fill" && route !== "POST /v1/code") return fail(404);
   const kind = pathname === "/v1/fill" ? "fill" : "code";
-  const fill = parseFillRequest(body);
   if (!fill) return fail(400);
-  const audit = { item: fill.itemId, origin: fill.origin, bot: fill.botId, run: fill.runId };
-  if (!checkBotRateLimit(fill.botId, Date.now())) return fail(429, audit);
-  if (fill.userId !== pairing.userId || !fill.origin.startsWith("https://"))
-    return fail(403, audit);
-
-  const parsedId = splitItemId(fill.itemId);
   if (!parsedId) return fail(403, audit);
   const account = config.accounts.find((entry) => entry.id === parsedId.accountId);
   if (!account) return fail(403, audit);
@@ -411,13 +482,14 @@ async function answer(
   if (!hasAnyBotRule) return fail(403, { ...audit, account: account.id });
 
   // A rotated password or a moved item must not wait for the next catalog refresh.
-  await maybeSyncAccount(options.bw, options.config, account, syncIntervalMs);
+  if (!profile) await maybeSyncAccount(options.bw, options.config, account, syncIntervalMs);
   const rawItem = await runBw(options.bw, options.config, account, [
     "get",
     "item",
     parsedId.vwItemId,
   ]);
-  const item = JSON.parse(rawItem) as BwItem;
+  const item = parseBwJson<BwItem>(rawItem, "item");
+  if (profile && readPairing()?.key !== pairing.key) return fail(403, audit);
   // `bw get item` also matches by name, so only the exact item counts.
   if (
     item.id !== parsedId.vwItemId ||
@@ -429,7 +501,7 @@ async function answer(
   const ids = { itemId: fill.itemId, origin: fill.origin, requestId: fill.requestId };
   let plaintext: string;
   if (kind === "fill") {
-    const fields = extractFields(item).map(({ hidden, label, value }) => ({
+    const fields = extractFields(item, Boolean(profile)).map(({ hidden, label, value }) => ({
       hidden,
       label,
       value,
@@ -470,6 +542,10 @@ function auditLine(pathname: string, status: number, details: Record<string, unk
   console.log(JSON.stringify({ at: new Date().toISOString(), path: pathname, result, ...details }));
 }
 
+// A forced sync clears the CLI profile before repopulating it. Keep each guided
+// sync and its reads together so another request cannot see a half-written vault.
+let profileReady = Promise.resolve();
+
 async function handle(request: IncomingMessage, response: ServerResponse) {
   const target = request.url ?? "";
   const pathname = target.split("?")[0] ?? "";
@@ -496,7 +572,22 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   let result: Answer;
   try {
-    result = await answer(pathname, request.method, body, pairing, auth);
+    if (pairing.profile && pathname !== "/v1/health") {
+      const previous = profileReady;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      profileReady = promise;
+      await previous;
+      try {
+        if (response.destroyed) return;
+        const live = readPairing();
+        if (live?.key !== pairing.key) throw new Error("Pairing changed.");
+        result = await answer(pathname, request.method, body, live, auth);
+      } finally {
+        resolve();
+      }
+    } else {
+      result = await answer(pathname, request.method, body, pairing, auth);
+    }
   } catch (error) {
     console.error(`Could not answer: ${(error as Error).message}`);
     result = { status: 503, body: { error: ERRORS[503] }, audit: {} };
@@ -508,7 +599,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   respond(response, result.status, text, sig);
 }
 
-async function pair() {
+async function pair(profile?: Profile) {
   process.stderr.write("Paste the pairing string from Rakazo, then press Enter: ");
   const lines = createInterface({ input: process.stdin, terminal: false });
   const { value: line = "" } = await lines[Symbol.asyncIterator]().next();
@@ -525,7 +616,10 @@ async function pair() {
     process.exitCode = 1;
     return;
   }
-  writeAtomic(options.pairing, JSON.stringify({ connectionId, userId, key } satisfies Pairing));
+  writeAtomic(
+    options.pairing,
+    JSON.stringify({ connectionId, userId, key, profile } satisfies Pairing),
+  );
   console.error(`Paired connection ${connectionId}. Saved in ${options.pairing}.`);
 }
 
@@ -560,12 +654,23 @@ async function check() {
 }
 
 async function serve() {
-  const config = readConfig(options.config);
-  for (const account of config.accounts) {
-    const problem = await verifyAccountServer(options.bw, options.config, account);
-    if (problem) throw new Error(`${account.id}: ${problem}`);
+  const paired = readPairing();
+  if (paired && Boolean(paired.profile) !== (command === "share"))
+    throw new Error("Use the original pairing mode or unpair first.");
+  if (command === "share") {
+    const profile = await activeProfile(options.bw, paired?.profile);
+    if (!paired) {
+      await pair(profile);
+      if (!readPairing()) return;
+    }
+  } else {
+    const config = readConfig(options.config);
+    for (const account of config.accounts) {
+      const problem = await verifyAccountServer(options.bw, options.config, account);
+      if (problem) throw new Error(`${account.id}: ${problem}`);
+    }
+    verifiedAccounts = JSON.stringify(config.accounts);
   }
-  verifiedAccounts = JSON.stringify(config.accounts);
   const port = Number(options.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     console.error(`Bad port: ${options.port}`);
@@ -597,12 +702,12 @@ if (command === "pair") {
   unpair();
 } else if (command === "check") {
   void check();
-} else if (command === "serve") {
+} else if (command === "serve" || command === "share") {
   serve().catch((error: unknown) => {
     console.error(`Cannot start: ${(error as Error).message}`);
     process.exitCode = 1;
   });
 } else {
-  console.error("Usage: node gateway.ts <pair|unpair|check|serve> [options]");
+  console.error("Usage: node gateway.ts <pair|unpair|check|serve|share> [options]");
   process.exitCode = 1;
 }

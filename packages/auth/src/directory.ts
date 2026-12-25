@@ -117,10 +117,12 @@ export async function createDirectory(
     secret: options.secret,
     baseURL: options.baseURL,
     database: prismaAdapter(prisma, { provider: "postgresql", transaction: true }),
-    // A directory's first sync sends one request per person from a few addresses.
+    // A directory's first sync sends one request per person from a few addresses. Counted per
+    // process: an instance clears rows older than its own longest window, so this one must not
+    // share the main auth config's table.
     rateLimit: {
       enabled: process.env.NODE_ENV === "production",
-      storage: "database",
+      storage: "memory",
       window: 60,
       max: 1200,
     },

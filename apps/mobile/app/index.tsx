@@ -4,6 +4,7 @@ import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { enabledWorkspaceApps } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -90,6 +91,7 @@ import { iosAtLeast } from "../lib/native/native-controls";
 import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notifications/app-badge";
 import { registerPushToken } from "../lib/notifications/push";
 import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
+import { queryClient, rpcQuery } from "../lib/query/query";
 import {
   openInboxChat,
   organizationSwitchEpoch,
@@ -361,6 +363,7 @@ function Home({
     hasSession && !onShareSelect && !activityMode,
     paneVisible,
     inboxSpaces,
+    me?.userId,
   );
   const snoozeNow = accounts.now;
   const { reordering, canReorder, reorderSpaces, enterReorder, exitReorder, commitReorder } =
@@ -609,7 +612,15 @@ function Home({
     [runCreateAction],
   );
 
-  const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs), [me?.labs]);
+  const collectionsQuery = useQuery(
+    { ...rpcQuery("collections/list", {}), enabled: hasSession && ready },
+    queryClient,
+  );
+  const hasCollections = (collectionsQuery.data?.length ?? 0) > 0;
+  const workspaceApps = useMemo(
+    () => enabledWorkspaceApps(me?.labs, { showCollections: hasCollections }),
+    [me?.labs, hasCollections],
+  );
   useInboxHeader({
     nativeHeader,
     ready,
@@ -734,19 +745,34 @@ function Home({
   const showOnboarding =
     !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && checklist.visible;
   const activeRows = activityView || showLoadFailure ? [] : listData;
-  const rows: ListRow[] = accounts.title
-    ? [...activeRows, { type: "accountEnd", key: "accountEnd" }, ...accounts.rows]
-    : activeRows;
-  const showFilter = !onShareSelect && !activityView && inbox.options.length > 1;
-  const hasListHeader = Boolean(
-    accounts.title ||
-      showFilter ||
-      inlineError ||
-      spaceRecoveryId ||
-      showActivity ||
-      showPins ||
-      showOnboarding,
+  const activeChatCount = inbox.spaces.reduce(
+    (total, space) =>
+      total +
+      space.bots.filter((bot) => !chatSnoozed(bot, snoozeNow)).length +
+      space.groups.filter((group) => !chatSnoozed(group, snoozeNow)).length,
+    0,
   );
+  const showFilter = !onShareSelect && !activityView && inbox.options.length > 1;
+  const hasActiveHeader = Boolean(
+    showFilter || inlineError || spaceRecoveryId || showActivity || showPins || showOnboarding,
+  );
+  const activeHeaderKey = hasActiveHeader
+    ? showOnboarding
+      ? `accountHeader:${checklist.layoutKey}`
+      : "accountHeader"
+    : undefined;
+  const showNewBotFooter =
+    !onShareSelect && !showLoadFailure && !creatingFirstBot && inboxNeedsCreateHint(listData);
+  const visibleArchivedCount = onShareSelect ? 0 : archivedCount;
+  const hasActiveEnd = Boolean(
+    (!activeRows.length &&
+      (Boolean(showLoadFailure && loadFailure) ||
+        (!activityView && Boolean(me) && !onShareSelect && !creatingFirstBot))) ||
+      (!activityView && (showNewBotFooter || visibleArchivedCount > 0)),
+  );
+  const rows: ListRow[] = accounts.multiAccount
+    ? accounts.buildRows({ activeRows, activeChatCount, activeHeaderKey, hasActiveEnd })
+    : activeRows;
   const openFirstBotRoutines = () => {
     const first = visible[0];
     if (!first) return newBot();
@@ -755,51 +781,48 @@ function Home({
     );
   };
   const listHeader = (
-    <>
-      {accounts.title ? <AccountHeading title={accounts.title} /> : null}
-      <InboxListHeader
-        filter={showFilter ? { inbox, setFilter } : undefined}
-        inlineError={inlineError}
-        spaceRecoveryId={spaceRecoveryId}
-        spaceBusy={spaceBusy}
-        onRetrySpace={(spaceId) => void chooseInboxSpace(spaceId)}
-        showPins={showPins}
-        onboarding={
-          showOnboarding
-            ? {
-                checklist,
-                onWriteMessage: () => (visible[0] ? openBot(visible[0]) : newBot()),
-                onOpenIntegrations: () => router.push("/integrations"),
-                onOpenRoutines: openFirstBotRoutines,
-                onCreateBot: () => newBot(),
-              }
-            : undefined
-        }
-        activity={
-          showActivity
-            ? {
-                activity,
-                status: activityStatus,
-                bots: visible,
-                groups: visibleGroups,
-                toggledSections: collapsed,
-                onToggleSection: toggleCollapsed,
-                openChat,
-                swipe: SWIPE_ROWS
-                  ? {
-                      botAction,
-                      groupAction,
-                      sections: botSections,
-                      onOrganize: organizeFromMenu,
-                      onEditSection: editSectionFromMenu,
-                      onSnooze: snoozeChat,
-                    }
-                  : undefined,
-              }
-            : undefined
-        }
-      />
-    </>
+    <InboxListHeader
+      filter={showFilter ? { inbox, setFilter } : undefined}
+      inlineError={inlineError}
+      spaceRecoveryId={spaceRecoveryId}
+      spaceBusy={spaceBusy}
+      onRetrySpace={(spaceId) => void chooseInboxSpace(spaceId)}
+      showPins={showPins}
+      onboarding={
+        showOnboarding
+          ? {
+              checklist,
+              onWriteMessage: () => (visible[0] ? openBot(visible[0]) : newBot()),
+              onOpenIntegrations: () => router.push("/integrations"),
+              onOpenRoutines: openFirstBotRoutines,
+              onCreateBot: () => newBot(),
+            }
+          : undefined
+      }
+      activity={
+        showActivity
+          ? {
+              activity,
+              status: activityStatus,
+              bots: visible,
+              groups: visibleGroups,
+              toggledSections: collapsed,
+              onToggleSection: toggleCollapsed,
+              openChat,
+              swipe: SWIPE_ROWS
+                ? {
+                    botAction,
+                    groupAction,
+                    sections: botSections,
+                    onOrganize: organizeFromMenu,
+                    onEditSection: editSectionFromMenu,
+                    onSnooze: snoozeChat,
+                  }
+                : undefined,
+            }
+          : undefined
+      }
+    />
   );
   const listEmpty =
     showLoadFailure && loadFailure ? (
@@ -825,6 +848,7 @@ function Home({
     />
   );
   const renderItem = ({ item }: { item: ListRow }) => {
+    if (item.type === "accountHeader") return listHeader;
     if (item.type === "accountEnd")
       return (
         <>
@@ -833,7 +857,20 @@ function Home({
         </>
       );
     if (item.type === "accountTitle")
-      return <AccountHeading title={item.title} status={item.status} />;
+      return (
+        <AccountHeading
+          title={item.title}
+          status={item.status}
+          collapsed={item.collapsed}
+          count={item.count}
+          canMoveUp={item.canMoveUp}
+          canMoveDown={item.canMoveDown}
+          onToggle={() => accounts.toggleAccount(item.accountKey)}
+          onMoveUp={() => accounts.moveAccount(item.accountKey, -1)}
+          onMoveDown={() => accounts.moveAccount(item.accountKey, 1)}
+          appearance={appearance}
+        />
+      );
     if (item.type === "accountChat") {
       const { chat } = item;
       return (
@@ -877,10 +914,10 @@ function Home({
               <InboxList
                 rows={rows}
                 renderItem={renderItem}
-                listHeader={hasListHeader ? listHeader : undefined}
+                listHeader={!accounts.multiAccount && hasActiveHeader ? listHeader : undefined}
                 headerKey={showOnboarding ? checklist.layoutKey : undefined}
                 listEmpty={listEmpty}
-                listFooter={accounts.title ? undefined : listFooter}
+                listFooter={accounts.multiAccount ? undefined : listFooter}
                 sharing={!!onShareSelect}
                 inboxInsets={inboxInsets}
                 inboxLayoutWidth={inboxLayoutWidth}

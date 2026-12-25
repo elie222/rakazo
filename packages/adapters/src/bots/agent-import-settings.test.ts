@@ -437,6 +437,35 @@ describe("Hermes settings", () => {
     ]);
   });
 
+  it("rewrites Hermes' [SILENT] token to Rakazo's silent reply in job prompts", () => {
+    const upload = agentImportUpload(
+      [
+        { path: ".hermes/SOUL.md", home: "SOUL.md", content: "Direct.\n" },
+        {
+          path: ".hermes/cron/jobs.json",
+          home: "cron/jobs.json",
+          content: JSON.stringify({
+            jobs: [
+              {
+                id: "s1",
+                name: "watch",
+                prompt: "Check the site. If nothing changed, answer with exactly [SILENT].",
+                schedule: { kind: "cron", expr: "0 9 * * *" },
+              },
+            ],
+          }),
+        },
+      ],
+      { includeSecrets: false },
+    );
+    const folder = readAgentImportFolder(upload, { includeSecrets: false })!;
+    const settings = readAgentImportSettings(folder, { includeSecrets: false });
+    expect(settings.routines.map((routine) => routine.prompt)).toEqual([
+      "Check the site. If nothing changed, answer with exactly NO_RESPONSE.",
+    ]);
+    expect(settings.routines[0]!.content).toContain("exactly NO_RESPONSE.");
+  });
+
   it("reads manual pool keys, config keys and .env keys, but never OAuth grants", () => {
     const settings = hermes(true);
     expect(Object.fromEntries(settings.keyValues)).toEqual({

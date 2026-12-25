@@ -79,6 +79,7 @@ final class WatchCallLink {
     let type: String
     var seq: Int?
     var payload: String?
+    var pauseMs: Double?
     var phase: String?
     var received: Int?
     var error: String?
@@ -91,6 +92,8 @@ final class WatchCallLink {
     var payload: String?
     var token: String?
     var received: Int?
+    var ms: Int?
+    var lateMs: Int?
   }
 
   private struct Chunk {
@@ -193,6 +196,12 @@ final class WatchCallLink {
     self.backlog = backlog
     backlogAt = now()
     catchUp()
+  }
+
+  /// Says that the caller heard a gap in the bot's speech. It is worth nothing later, so a lost
+  /// connection drops it.
+  func reportGap(ms: Int, lateMs: Int) {
+    if !over, !away { send(Outgoing(type: "gap", ms: ms, lateMs: lateMs)) }
   }
 
   /// Keeps the connection going. It has its own timer; the microphone calls it too, since timers

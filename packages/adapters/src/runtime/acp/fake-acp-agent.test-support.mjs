@@ -110,6 +110,14 @@ async function prompt(params) {
     });
     await new Promise(() => {});
   }
+  if (text.includes("deferred")) {
+    const result = await callTool(sessionId, "list_secrets", {});
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: result.content[0].text },
+    });
+    return { stopReason: "end_turn" };
+  }
   if (text.includes("wrong-session-permission")) {
     const decision = await ask("session/request_permission", {
       sessionId: `${sessionId}-other`,

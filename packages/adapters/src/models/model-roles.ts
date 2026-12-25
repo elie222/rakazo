@@ -10,6 +10,7 @@ import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@rakazo/c
 import type { PrismaClient } from "@rakazo/db";
 import {
   appliedModelRole,
+  cachedRead,
   getModelRole,
   holdsUnspentCreditGrant,
   modelRoleTarget,
@@ -216,27 +217,33 @@ export async function memberOrganizationMainModel(
   prisma: PrismaClient,
   scope: { userId: string; spaceId: string },
 ): Promise<MemberMainModel | null> {
-  const organization = await prisma.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
-    select: {
-      organizationModelConnectionId: true,
-      organizationModelProvider: true,
-      organizationModelId: true,
+  return cachedRead(
+    prisma,
+    `memberOrganizationMainModel:${scope.spaceId}:${scope.userId}`,
+    async () => {
+      const organization = await prisma.spaceMember.findUnique({
+        where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
+        select: {
+          organizationModelConnectionId: true,
+          organizationModelProvider: true,
+          organizationModelId: true,
+        },
+      });
+      if (
+        organization?.organizationModelConnectionId &&
+        organization.organizationModelProvider &&
+        organization.organizationModelId
+      ) {
+        return {
+          provider: organization.organizationModelProvider,
+          modelId: organization.organizationModelId,
+          credential: null,
+          organizationConnectionId: organization.organizationModelConnectionId,
+        };
+      }
+      return null;
     },
-  });
-  if (
-    organization?.organizationModelConnectionId &&
-    organization.organizationModelProvider &&
-    organization.organizationModelId
-  ) {
-    return {
-      provider: organization.organizationModelProvider,
-      modelId: organization.organizationModelId,
-      credential: null,
-      organizationConnectionId: organization.organizationModelConnectionId,
-    };
-  }
-  return null;
+  );
 }
 
 /** The member's main model and the connection that serves it, resolved as validation does. */

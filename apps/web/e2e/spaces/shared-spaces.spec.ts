@@ -143,10 +143,10 @@ test("an owner invites someone by link and both see the space's members", async 
   await openBotInSpace(inviteePage, home.id, bot.id, "Family");
   await expect(familyRow(inviteePage)).not.toHaveAttribute("data-roster-unread", "true");
   await send(inviteePage, "Make it vegetarian please");
-  await expect(inviteePage.getByText("Ada Owner", { exact: true })).toBeVisible();
+  await expect(inviteePage.getByTestId("transcript").getByText("Ada Owner")).toBeVisible();
   await captureScreenshot(inviteePage, testInfo, "shared-thread-invitee");
   await ownerPage.reload();
-  await expect(ownerPage.getByText("Bob Invitee", { exact: true })).toBeVisible();
+  await expect(ownerPage.getByTestId("transcript").getByText("Bob Invitee")).toBeVisible();
   // The Space with someone from outside is marked in the sidebar, for screen readers too.
   const homeHeading = ownerPage
     .locator("aside")

@@ -25,7 +25,8 @@ pick a **Provider** and add its **API key**:
   account; Rakazo does not track that spend.
 - **Cartesia** speaks only.
 - **Self-hosted** uses your own OpenAI-compatible speech server, such as Kokoro or Whisper. Enter its
-  **Server URL**. If another server transcribes, enter it as **Transcription server URL**, with its own
+  **Server URL**. If the server only speaks, turn off **Transcribe audio**, then connect or
+  reconnect to apply the change. If another server transcribes, enter its **Transcription server URL** and
   **Transcription API key** if it needs one.
 - **macOS** uses the voices installed on the Mac running your server, with no key. It appears only
   when the server runs on a Mac.

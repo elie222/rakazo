@@ -1,6 +1,7 @@
 import type { OrganizationPolicy } from "@rakazo/contracts";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import type { PrismaClient } from "../database/client.js";
+import { cachedRead } from "../database/read-cache.js";
 import { lockOrganizationMembers, requireOrganizationManager } from "./organization-members.js";
 
 export const organizationPolicySelect = {
@@ -13,15 +14,37 @@ export const organizationPolicySelect = {
   allowPermanentApprovals: true,
 } as const satisfies Record<keyof OrganizationPolicy, true>;
 
+type OrganizationPolicyDb = Pick<PrismaClient, "space"> &
+  Partial<Pick<PrismaClient, "$queryRaw" | "$connect">>;
+
 export async function organizationPolicyForSpace(
-  db: Pick<PrismaClient, "space">,
+  db: OrganizationPolicyDb,
   spaceId: string,
 ): Promise<OrganizationPolicy> {
-  const { organization } = await db.space.findUniqueOrThrow({
-    where: { id: spaceId },
-    select: { organization: { select: organizationPolicySelect } },
+  return cachedRead(db, `organizationPolicyForSpace:${spaceId}`, async () => {
+    if (typeof db.$queryRaw === "function" && typeof db.$connect === "function") {
+      const rows = await db.$queryRaw<OrganizationPolicy[]>`
+        SELECT
+          o."allowGuests",
+          o."allowPersonalMcp",
+          o."allowCustomApis",
+          o."allowPersonalPlugins",
+          o."allowPersonalModels",
+          o."allowNeverAsk",
+          o."allowPermanentApprovals"
+        FROM spaces s
+        JOIN organization o ON o.id = s."organizationId"
+        WHERE s.id = ${spaceId}
+        LIMIT 1
+      `;
+      if (rows[0]) return rows[0];
+    }
+    const { organization } = await db.space.findUniqueOrThrow({
+      where: { id: spaceId },
+      select: { organization: { select: organizationPolicySelect } },
+    });
+    return organization;
   });
-  return organization;
 }
 
 export async function setOrganizationPolicy(

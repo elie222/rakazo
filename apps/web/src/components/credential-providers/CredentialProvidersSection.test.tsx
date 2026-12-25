@@ -47,7 +47,7 @@ vi.mock("../account/ConfirmIdentityDialog", async () => {
   };
 });
 vi.mock("../../lib/query/rpc", () => {
-  const client = { credentialProviders };
+  const client = { credentialProviders, vault: { list: vi.fn() } };
   return {
     rpc: client,
     rpcForSpace: () => client,
@@ -157,6 +157,45 @@ afterEach(async () => {
 });
 
 describe("CredentialProvidersSection", () => {
+  it("keeps a token out of gateway labels and out of the cache after identity confirmation", async () => {
+    current = {
+      available: true,
+      origins: [ORIGIN],
+      connections: [],
+      tokenProviders: [{ id: "vault", label: "Work" }],
+    };
+    credentialProviders.connect
+      .mockRejectedValueOnce(confirmationRequired())
+      .mockResolvedValueOnce(connection({ origin: "vault", tokenAuth: true }));
+    await render();
+    await click("credential-provider-add");
+    const form = find("credential-provider-connect")!;
+    const field = () => form.querySelector<HTMLInputElement>("input[placeholder]")!;
+    const choose = async (label: string) => {
+      await click(form.querySelector<HTMLElement>('[aria-label="Provider"]'));
+      await click(
+        [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+          (option) => option.textContent === label,
+        )!,
+      );
+    };
+    expect(field().type).toBe("password");
+    const token = "test-service-token";
+    await type(field(), token);
+    await choose(ORIGIN);
+    expect(field().value).toBe("");
+    await choose("Work");
+    await type(field(), token);
+    await click("credential-provider-connect-save");
+    current = { ...current, connections: [connection({ origin: "vault", tokenAuth: true })] };
+    await click("identity-confirm");
+    expect(credentialProviders.connect).toHaveBeenLastCalledWith({ origin: "vault", token });
+    expect(find("credential-provider-connect")).toBeNull();
+    expect(JSON.stringify(queryClient.getQueriesData({}))).not.toContain(token);
+    await click(find("credential-provider-more", card("conn-a")));
+    expect(find("credential-provider-pair-again")).toBeNull();
+  });
+
   it("is hidden where the deployment names no provider, and in a Space's vault", async () => {
     current = { available: false, origins: [], connections: [] };
     await render();

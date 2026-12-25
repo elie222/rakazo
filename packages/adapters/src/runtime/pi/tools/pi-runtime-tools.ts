@@ -48,7 +48,7 @@ import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telem
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
-import { normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
+import { canonicalTools, normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
 import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
@@ -192,37 +192,7 @@ export function namedAgentTools(
   deferred: readonly ConnectorTool[],
   botId: string,
 ) {
-  // Registration order is incidental. Canonicalize before allocating collision suffixes
-  // so both provider-visible names and JSON schema serialization stay stable.
-  const canonicalJson = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonicalJson);
-    if (value && typeof value === "object") {
-      return Object.fromEntries(
-        Object.entries(value)
-          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-          .map(([key, item]) => [key, canonicalJson(item)]),
-      );
-    }
-    return value;
-  };
-  // Only colliding names need the full canonical tie-breaker.
-  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  const namesSeen = new Set<string>();
-  const collisions = new Set<string>();
-  for (const tool of toolDefs) {
-    if (namesSeen.has(tool.name)) collisions.add(tool.name);
-    namesSeen.add(tool.name);
-  }
-  const ordered = toolDefs
-    .map((tool) => ({
-      tool: {
-        ...tool,
-        inputSchema: canonicalJson(tool.inputSchema) as Record<string, unknown>,
-      },
-      key: collisions.has(tool.name) ? JSON.stringify(canonicalJson(tool)) : "",
-    }))
-    .sort((a, b) => compare(a.tool.name, b.tool.name) || compare(a.key, b.key))
-    .map(({ tool }) => tool);
+  const ordered = canonicalTools(toolDefs);
   // The notice must name the local reader even if a connector claims that name.
   if (toolDefs.some(supportsResultRecovery) || deferred.some(supportsResultRecovery))
     ordered.unshift(readToolResult);
@@ -373,6 +343,7 @@ function toAgentTool(
           instructions: raw.instructions ? String(raw.instructions) : "",
           model_provider: String(raw.model_provider ?? ""),
           model_id: String(raw.model_id ?? ""),
+          ...(raw.thinking_level ? { thinking_level: String(raw.thinking_level) } : {}),
         };
       }
       if (tool.name === "spawn_bot") {

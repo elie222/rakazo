@@ -2990,13 +2990,13 @@ describe("a group member the message named nobody for", () => {
     expect(result.messages).toEqual([]);
   });
 
-  it("cannot hand off a message every member already received", async () => {
+  it("still offers message_group on an untagged group turn so a bot can hand off the next stage", async () => {
     const offered = async (optional: boolean) =>
       (
         (await turn(optional, [text("NO_RESPONSE"), done])).runtimeRun.mock.calls[0]![0].tools ?? []
       ).map((tool: { name: string }) => tool.name);
-    expect(await offered(true)).not.toContain("handoff_to_bot");
-    expect(await offered(false)).toContain("handoff_to_bot");
+    expect(await offered(true)).toContain("message_group");
+    expect(await offered(false)).toContain("message_group");
   });
 
   it("gets neither the guidance nor a silent ending when the message named it", async () => {
@@ -3144,6 +3144,31 @@ describe("completion pushes", () => {
       repliesToRequest: true,
     });
     expect(completionPushes()).toHaveLength(1);
+  });
+
+  it("sends one for the first message_user of a turn a teammate's update started", async () => {
+    const pushes = async (intent: "fyi" | "request", repliesToRequest = false) => {
+      vi.mocked(notifyRun).mockClear();
+      await runTurn("", true, undefined, [], intent, {
+        trigger: "bot_message",
+        repliesToRequest,
+        runtime: async function* (request) {
+          // A model can send both in one step, so they overlap.
+          await Promise.all(
+            ["The site is down.", "It is back up."].map((message, index) =>
+              request.executeTool!("message_user", { message }, `call-${index}`),
+            ),
+          );
+          yield { type: "text", text: "Told the user." };
+          yield { type: "done", text: "" };
+        },
+      });
+      return completionPushes().map(([, , message]) => message.body);
+    };
+    expect(await pushes("fyi")).toEqual(["The site is down."]);
+    // The answer to the bot's own request notifies when the turn ends, and only then.
+    expect(await pushes("fyi", true)).toEqual(["Told the user."]);
+    expect(await pushes("request")).toEqual([]);
   });
 
   it("sends one for a reply to the user", async () => {

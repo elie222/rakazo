@@ -34,6 +34,11 @@ import { RoutineRunHistory } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
 import { RoutineOwnerNote } from "./routine-editor/access-note";
 import { AddTriggerMenu } from "./routine-editor/add-trigger-menu";
+import {
+  AppTriggerCard,
+  defaultAppTriggerDraft,
+  useAppTriggerCatalog,
+} from "./routine-editor/app-trigger-card";
 import { RoutineModelSettings } from "./routine-editor/model-settings";
 import {
   EmailTriggerCard,
@@ -41,6 +46,7 @@ import {
   EventWhereList,
   InboundTriggerCard,
   MessageTriggerCard,
+  SpaceEventTriggerCard,
   WatchTriggerCard,
 } from "./routine-editor/trigger-cards";
 
@@ -119,6 +125,7 @@ export function RoutineEditor({
   });
   // Null when this server receives no email or the bot is another member's, which hides the trigger.
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
+  const appTriggerCatalog = useAppTriggerCatalog(editing?.editable !== false);
   const scheduleDelayed =
     !scheduleStatus.isError &&
     (scheduleStatus.data === undefined
@@ -128,6 +135,8 @@ export function RoutineEditor({
     draft.schedules.length > 0 ||
     draft.webhookEnabled ||
     draft.githubEnabled ||
+    draft.spaceEvents.length > 0 ||
+    draft.appTriggers.length > 0 ||
     Boolean(draft.messageProvider) ||
     Boolean(draft.emailSenders) ||
     Boolean(draft.watch);
@@ -365,6 +374,48 @@ export function RoutineEditor({
               </EmailTriggerCard>
             ) : null}
 
+            {draft.spaceEvents.map((eventSub, index) => (
+              <SpaceEventTriggerCard
+                key={index}
+                topic={eventSub.topic}
+                onChange={(topic) =>
+                  onChange({
+                    ...draft,
+                    spaceEvents: draft.spaceEvents.map((item, at) =>
+                      at === index ? { ...item, topic } : item,
+                    ),
+                  })
+                }
+                onRemove={() =>
+                  onChange({
+                    ...draft,
+                    spaceEvents: draft.spaceEvents.filter((_, at) => at !== index),
+                  })
+                }
+              />
+            ))}
+
+            {draft.appTriggers.map((appSub, index) => (
+              <AppTriggerCard
+                key={`app-${index}`}
+                idPrefix={`${fieldId}-app-${index}`}
+                value={appSub}
+                catalog={appTriggerCatalog}
+                onChange={(next) =>
+                  onChange({
+                    ...draft,
+                    appTriggers: draft.appTriggers.map((item, at) => (at === index ? next : item)),
+                  })
+                }
+                onRemove={() =>
+                  onChange({
+                    ...draft,
+                    appTriggers: draft.appTriggers.filter((_, at) => at !== index),
+                  })
+                }
+              />
+            ))}
+
             {repeats ? (
               <Field>
                 <FieldLabel htmlFor={`${fieldId}-ends`} className="font-normal">
@@ -419,6 +470,14 @@ export function RoutineEditor({
               fieldId={fieldId}
               messageProviders={messageProviders}
               emailAvailable={Boolean(email)}
+              appTriggersAvailable={appTriggerCatalog.providers.length > 0}
+              onAddAppTrigger={() =>
+                onChange({
+                  ...draft,
+                  appTriggers: [...draft.appTriggers, defaultAppTriggerDraft(appTriggerCatalog)],
+                  useComputer: false,
+                })
+              }
               webhookConfigured={webhook.configured}
               onEnsureWebhook={onEnsureWebhook}
             />
