@@ -272,8 +272,10 @@ function reduceLayerBytes(layerBytes: Record<string, number>, line: string) {
   if (match === null) return layerBytes;
   const layer = match[1] ?? "";
   const unit = match[3] === "KB" ? "kB" : (match[3] ?? "");
-  const bytes = Number(match[2]) * (BYTE_UNITS[unit] ?? 0);
-  if (!Number.isFinite(bytes) || bytes <= (layerBytes[layer] ?? 0)) return layerBytes;
+  const unitMultiplier = Object.hasOwn(BYTE_UNITS, unit) ? (BYTE_UNITS[unit] ?? 0) : 0;
+  const previousBytes = Object.hasOwn(layerBytes, layer) ? (layerBytes[layer] ?? 0) : 0;
+  const bytes = Number(match[2]) * unitMultiplier;
+  if (!Number.isFinite(bytes) || bytes <= previousBytes) return layerBytes;
   return { ...layerBytes, [layer]: bytes };
 }
 

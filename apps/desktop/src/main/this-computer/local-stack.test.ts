@@ -344,6 +344,18 @@ describe("reduceStackState", () => {
     expect(reduceStackState(state, { type: "check-start" }).layerBytes).toEqual({});
   });
 
+  it("ignores inherited Object.prototype keys when tracking layer bytes", () => {
+    let state = reduceStackState(start, { type: "check-start" });
+    state = reduceStackState(state, { type: "pull-start" });
+    state = reduceStackState(state, { type: "output", line: " toString Downloading 0B" });
+    state = reduceStackState(state, { type: "output", line: " constructor Downloading 0B" });
+    expect(state.layerBytes).toEqual({});
+
+    state = reduceStackState(state, { type: "output", line: " toString Downloading 5MB" });
+    state = reduceStackState(state, { type: "output", line: " constructor Downloading 2kB" });
+    expect(state.layerBytes).toEqual({ toString: 5e6, constructor: 2e3 });
+  });
+
   it("counts direct downloads by name without adding output lines", () => {
     let state = reduceStackState(start, { type: "check-start" });
     state = reduceStackState(state, { type: "pull-start" });
