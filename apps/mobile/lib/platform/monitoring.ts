@@ -140,7 +140,10 @@ export function configureMobileMonitoring(
         headers,
         signal: request.signal,
       });
-      if (!response.ok) return;
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        return;
+      }
       config = (await response.json()) as MonitoringConfig;
     } catch {
       return;

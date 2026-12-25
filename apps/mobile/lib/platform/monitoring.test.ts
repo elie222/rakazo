@@ -626,4 +626,21 @@ describe("mobile monitoring", () => {
       tags: { "mobile.platform": "ios" },
     });
   });
+
+  it("cancels the response body when monitoring config returns a non-OK status", async () => {
+    const monitor = await import("./monitoring");
+    const cancel = vi.fn(async () => undefined);
+    const failedResponse = {
+      ok: false,
+      status: 503,
+      body: { cancel },
+    } as unknown as Response;
+    await monitor.configureMobileMonitoring(
+      "https://app.example.com",
+      {},
+      vi.fn(async () => failedResponse) as unknown as typeof fetch,
+    );
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(sdk.init).not.toHaveBeenCalled();
+  });
 });
