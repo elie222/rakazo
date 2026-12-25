@@ -6,6 +6,17 @@ export const MODEL_CREDIT_AMOUNTS = [2000, 5000, 10000, 20000] as const;
 /** Amounts no longer offered that existing purchases and subscriptions may still carry. */
 export const RETIRED_MODEL_CREDIT_AMOUNTS = [1000, 3000, 50000] as const;
 
+/** Credits per dollar of allowance value. */
+const CREDITS_PER_DOLLAR = 100;
+
+export function usdToCredits(usd: number): number {
+  return Math.max(0, Math.round(usd * CREDITS_PER_DOLLAR));
+}
+
+export function centsToCredits(cents: number): number {
+  return Math.max(0, Math.round((cents * CREDITS_PER_DOLLAR) / 100));
+}
+
 /** How many times the smallest plan's usage an amount buys, e.g. 2.5 for $50. */
 export function planUsageMultiple(amountCents: number): number {
   return amountCents / MODEL_CREDIT_AMOUNTS[0];
@@ -60,49 +71,75 @@ export type ByokTier = z.infer<typeof ByokTierSchema>;
 
 export interface ByokTierTerms {
   name: string;
-  /** Monthly price in cents; `null` on Standard makes the own-model plan free, and hides any other tier. */
+  /** Monthly price in cents; `null` on Standard makes the plan free, and hides any other tier. */
   monthlyPriceCents: number | null;
   /** Yearly price in cents; `null` offers the tier monthly only. */
   annualPriceCents: number | null;
   /** What the organization may spend on computers each month, in cents. */
   computerAllowanceCents: number;
   computerSize: ComputerSize;
+  /** Relative included AI usage compared to Standard (e.g. 3×, 7×, 20×). */
+  aiUsageMultiple: number;
+  /** Monthly included AI allowance in cents, granted each monthly window on paid unified plans. */
+  includedCreditCents: number;
 }
 
 /**
- * The own-model plan's tiers, in order. Standard is the plan new organizations start on; the
- * others add computer hours and may offer bigger computers.
+ * Paid plans, in order. Every tier includes AI usage out of the box plus unlimited use of
+ * connected own keys/subscriptions; higher tiers multiply AI usage and add bigger computers.
  */
 export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
   standard: {
     name: "Standard",
-    monthlyPriceCents: 1500,
-    annualPriceCents: 14400,
+    monthlyPriceCents: 2000,
+    annualPriceCents: 19200,
     computerAllowanceCents: 750,
     computerSize: "standard",
+    aiUsageMultiple: 1,
+    includedCreditCents: 500,
   },
   pro: {
     name: "Pro",
-    monthlyPriceCents: 4900,
-    annualPriceCents: 46800,
+    monthlyPriceCents: 5000,
+    annualPriceCents: 48000,
     computerAllowanceCents: 2000,
     computerSize: "large",
+    aiUsageMultiple: 3,
+    includedCreditCents: 1500,
   },
   max: {
     name: "Max",
-    monthlyPriceCents: 9900,
-    annualPriceCents: 94800,
+    monthlyPriceCents: 10000,
+    annualPriceCents: 96000,
     computerAllowanceCents: 4000,
     computerSize: "xlarge",
+    aiUsageMultiple: 7,
+    includedCreditCents: 3500,
   },
   ultra: {
     name: "Ultra",
-    monthlyPriceCents: 19900,
-    annualPriceCents: 190800,
+    monthlyPriceCents: 20000,
+    annualPriceCents: 192000,
     computerAllowanceCents: 12000,
     computerSize: "xlarge",
+    aiUsageMultiple: 20,
+    includedCreditCents: 10000,
   },
 };
+
+/**
+ * Whether a subscribed price is a unified AI-included plan (as opposed to an older BYOK-only
+ * subscription at the retired $15/$49/$99/$199 or $144/$468/$948/$1,908 rates).
+ */
+export function isUnifiedPlanPrice(
+  tier: ByokTier,
+  interval: ByokInterval,
+  amountCents: number | null | undefined,
+): boolean {
+  if (!amountCents) return false;
+  const expected = byokTierPriceCents(tier, interval);
+  return expected !== null && amountCents >= expected;
+}
 
 /** The tier's price for new subscriptions billed every `interval`; null when it is not offered. */
 export function byokTierPriceCents(tier: ByokTier, interval: ByokInterval): number | null {
@@ -181,8 +218,14 @@ export const BillingStatusSchema = z.object({
       resetsAt: z.string(),
       /** Purchased extra usage left, in dollars; it is spent after the monthly allowance. */
       extraUsd: z.number().nonnegative().optional(),
+      /** Purchased or granted extra credits left (abstract credits, not raw dollars). */
+      extraCredits: z.number().int().nonnegative().optional(),
     })
     .optional(),
+  /** True when the organization is on a unified AI-included plan (usage/credits UI instead of raw dollars). */
+  unifiedPlan: z.literal(true).optional(),
+  /** Paywall layout experiment variant for new subscribers. */
+  paywallLayout: z.enum(["picker", "cards"]).optional(),
   /** The server accepts a quoted amount and checks it before changing a monthly plan. */
   canChangeMonthlyCredits: z.literal(true).optional(),
   creditPurchasesEnabled: z.boolean().optional(),
@@ -221,6 +264,8 @@ export const BillingStatusSchema = z.object({
         computerHours: z.number().nonnegative(),
         /** The advertised size is a maximum and hours are measured at Standard. */
         computerSizeChoice: z.literal(true).optional(),
+        /** Relative included AI usage compared to Standard (e.g. 1, 3, 7, 20). */
+        aiUsageMultiple: z.number().positive().optional(),
       }),
     )
     .optional(),

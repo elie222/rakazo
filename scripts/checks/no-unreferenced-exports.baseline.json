@@ -444,7 +444,6 @@
   "packages/adapters/src/server/server-foundation.ts:ServerFoundation",
   "packages/adapters/src/storage/home.ts:STALE_STAGING_MS",
   "packages/adapters/src/storage/home.ts:StagingDirectory",
-  "packages/adapters/src/storage/object-storage-common.ts:ObjectStorageTarget",
   "packages/adapters/src/storage/thread-artifacts.ts:EARLIER_FILES_PENDING",
   "packages/adapters/src/tasks/public-task.ts:publicTaskStatus",
   "packages/adapters/src/tasks/scratchpad-tools.ts:OPEN_SCRATCHPAD_STATUSES",

@@ -97,9 +97,10 @@ describe("createDb", () => {
           "db.pool.instance": expect.any(String),
           "db.pool.connection": "new",
           "db.pool.queue_ms": 0,
-          "db.pool.connect_ms": 1200,
+          // Opening the connection includes the 50ms keepalive statement.
+          "db.pool.connect_ms": 1250,
           "db.pool.session_ms": 50,
-          "db.pool.wait_ms": 1250,
+          "db.pool.wait_ms": 1300,
         },
         {
           "db.pool.connection": "reused",

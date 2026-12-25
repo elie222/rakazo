@@ -154,8 +154,8 @@ async function runRoutine(
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),
       // No other run of this bot waits for the computer.
-      findFirst: vi.fn(async (args?: { where?: { status?: unknown } }) =>
-        args?.where?.status === "queued"
+      findFirst: vi.fn(async (args?: { where?: { status?: unknown; OR?: unknown } }) =>
+        args?.where?.status === "queued" || Array.isArray(args?.where?.OR)
           ? null
           : { bot: { notifyOnFinish: false }, thread: { groupId: null } },
       ),
@@ -329,8 +329,8 @@ async function runRoutine(
   const cancel = vi.fn(async () => saveSettled.resolve());
   const enqueueIn = vi.fn(async () => undefined);
   const finalizeRun = vi.fn(
-    async (input: { enqueueWorkspaceSave?: (tx: unknown) => Promise<void> }) => {
-      await input.enqueueWorkspaceSave?.(prisma);
+    async (input: { enqueueReplyBackups?: (tx: unknown) => Promise<void> }) => {
+      await input.enqueueReplyBackups?.(prisma);
       options.onReply?.();
       return { continuationRunId: null };
     },
