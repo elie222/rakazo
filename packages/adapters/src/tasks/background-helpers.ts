@@ -126,6 +126,9 @@ export async function startBackgroundHelper(
       error: SUBAGENT_DELEGATION_UNAVAILABLE,
     };
   }
+  if (ctx.source?.nonOwnerMessagingRun && (input.modelProvider || input.modelId)) {
+    return { error: "Custom helper models are unavailable in a shared channel." };
+  }
   if (Boolean(input.modelProvider) !== Boolean(input.modelId)) {
     return { error: "model_provider and model_id must both be set" };
   }
