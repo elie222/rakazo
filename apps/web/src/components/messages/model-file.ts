@@ -1,4 +1,4 @@
-import type { Mesh, Object3D, Raycaster } from "three";
+import type { BufferGeometry, Mesh, Object3D, Raycaster } from "three";
 import {
   LoadingManager,
   Matrix3,
@@ -22,6 +22,27 @@ export function meshesIn(model: Object3D): Mesh[] {
   return meshes;
 }
 
+/** Reads an STL. The loader needs minutes for text whose blocks never close, so that is refused. */
+function readStl(buffer: ArrayBuffer): BufferGeometry {
+  const size = 84 + new DataView(buffer).getUint32(80, true) * 50;
+  // As the loader tells them apart: some binary files start with "solid" too.
+  const start = new TextDecoder().decode(buffer.slice(0, 9));
+  if (size === buffer.byteLength || !start.includes("solid")) {
+    if (size > buffer.byteLength) throw new Error("STL cut short");
+    return new STLLoader().parse(buffer);
+  }
+  const text = new TextDecoder().decode(buffer);
+  const solids = text.split("endsolid");
+  const rest = solids.pop()!;
+  if (
+    /[\r\n][ \t]*solid/.test(rest) ||
+    solids.some((solid) => solid.includes("facet", solid.lastIndexOf("endfacet") + 8))
+  )
+    throw new Error("STL block never closed");
+  // What follows the last solid is only its name, which may hold "solid" itself.
+  return new STLLoader().parse(text.slice(0, text.length - rest.length));
+}
+
 /** Reads a model file. Nothing a file names outside itself is ever fetched. */
 export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Object3D> {
   const buffer = new Uint8Array(bytes).buffer;
@@ -36,7 +57,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
     });
     return (await loader.parseAsync(buffer, "")).scene;
   }
-  const geometry = new STLLoader().parse(buffer);
+  const geometry = readStl(buffer);
   // The normals in an STL are often left at zero, so they are worked out from the triangles.
   geometry.computeVertexNormals();
   return new ThreeMesh(geometry, new MeshStandardMaterial({ color: 0x8794ae, roughness: 0.8 }));

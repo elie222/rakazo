@@ -91,6 +91,21 @@ it.each([false, true])("lights an STL whose normals are all zero (binary: %s)", 
   expect([...mesh!.geometry.attributes.normal!.array]).toEqual([0, 0, 1, 0, 0, 1, 0, 0, 1]);
 });
 
+const facet = "facet normal 0 0 1\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendfacet\n";
+it.each([
+  ["facets that never close", `solid a\n${"facet\n".repeat(20_000)}endsolid a\n`],
+  ["solids that never close", `solid a\n${facet}endsolid a\n${"solid\n".repeat(20_000)}`],
+  ["a binary count larger than the file", `${" ".repeat(80)}\u0002\0\0\0${"\0".repeat(50)}`],
+])("refuses an STL with %s", async (_, text) => {
+  await expect(readModel(new TextEncoder().encode(text), "model/stl")).rejects.toThrow("STL");
+});
+
+it("reads a text STL whose name holds the words that open its blocks", async () => {
+  const text = `solid solid facet\n${facet}endsolid solid facet\n`;
+  const model = await readModel(new TextEncoder().encode(text.repeat(2)), "model/stl");
+  expect(modelTriangles(model)).toHaveLength(18);
+});
+
 /** A box from -1 to 1, read back from an STL. */
 async function box() {
   const text = new STLExporter().parse(new Mesh(new BoxGeometry(2, 2, 2)));

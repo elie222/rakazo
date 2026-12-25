@@ -32,7 +32,7 @@ export type ModelView = Awaited<ReturnType<typeof openModelView>>;
 export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeType: string) {
   const model = await readModel(bytes, mimeType);
   const triangles = modelTriangles(model);
-  const bounds = new Box3().setFromArray(triangles);
+  const bounds = new Box3().setFromObject(model, true);
   const { center, radius } = bounds.getBoundingSphere(new Sphere());
   if (!(radius > 0 && radius < Number.POSITIVE_INFINITY)) throw new Error("Model has no surface");
 
