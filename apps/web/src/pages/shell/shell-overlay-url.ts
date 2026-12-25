@@ -35,7 +35,7 @@ export type ShellOverlay =
   | { kind: "skills" }
   | { kind: "templates" }
   | { kind: "import" }
-  | { kind: "mcp"; serverId?: string }
+  | { kind: "mcp"; serverId?: string; accessServerId?: string; spaceId?: string | null }
   | null;
 
 const OVERLAY_KEYS = [
@@ -47,6 +47,7 @@ const OVERLAY_KEYS = [
   "templates",
   "import",
   "mcp",
+  "mcp_access",
   "messaging",
 ] as const;
 
@@ -70,6 +71,13 @@ export function readShellOverlay(params: URLSearchParams): ShellOverlay {
   if (params.has("skills")) return { kind: "skills" };
   if (params.has("templates")) return { kind: "templates" };
   if (params.has("import")) return { kind: "import" };
+  const accessServerId = params.get("mcp_access");
+  if (accessServerId)
+    return {
+      kind: "mcp",
+      accessServerId,
+      spaceId: params.has("space") ? params.get("space") || null : undefined,
+    };
   if (params.has("mcp")) {
     const serverId = params.get("mcp");
     return serverId ? { kind: "mcp", serverId } : { kind: "mcp" };
@@ -90,7 +98,10 @@ export function withShellOverlay(params: URLSearchParams, overlay: ShellOverlay)
       next.set("provider", overlay.provider);
     }
   } else if (overlay?.kind === "mcp") {
-    next.set("mcp", overlay.serverId ?? "");
+    if (overlay.accessServerId) {
+      next.set("mcp_access", overlay.accessServerId);
+      if (overlay.spaceId !== undefined) next.set("space", overlay.spaceId ?? "");
+    } else next.set("mcp", overlay.serverId ?? "");
   } else if (overlay) {
     next.set(overlay.kind, "");
   }

@@ -149,6 +149,9 @@ export function PluginRow({
   category,
   fallbackIcon,
   installed,
+  reconnect,
+  connecting,
+  onCancel,
   onOpen,
 }: {
   name: string;
@@ -158,12 +161,25 @@ export function PluginRow({
   category?: string | null;
   fallbackIcon?: "skill";
   installed: boolean;
+  reconnect?: boolean;
+  connecting?: boolean;
+  onCancel?: () => void;
   onOpen: () => void;
 }) {
   const { t } = useLingui();
+  const cancel = connecting ? onCancel : undefined;
+  const [label, action] = connecting
+    ? cancel
+      ? [t`Cancel sign-in to ${name}`, t`Cancel`]
+      : [undefined, t`Connecting…`]
+    : reconnect
+      ? [t`Reconnect ${name}`, t`Reconnect`]
+      : installed
+        ? [t`Added: ${name}`, t`Added`]
+        : [t`Add ${name}`, t`Add`];
   return (
     <div data-testid="plugin-row" className={`${ROW_SHELL} ${ROW_HOVER}`}>
-      <button type="button" onClick={onOpen} className={ROW_BUTTON}>
+      <button type="button" onClick={onOpen} disabled={connecting} className={ROW_BUTTON}>
         <PluginLogo
           name={name}
           logo={logo}
@@ -183,10 +199,11 @@ export function PluginRow({
         type="button"
         variant="secondary"
         size="sm"
-        aria-label={installed ? t`Added: ${name}` : t`Add ${name}`}
-        onClick={onOpen}
+        aria-label={label}
+        disabled={connecting && !cancel}
+        onClick={cancel ?? onOpen}
       >
-        {installed ? <Trans>Added</Trans> : <Trans>Add</Trans>}
+        {action}
       </Button>
     </div>
   );

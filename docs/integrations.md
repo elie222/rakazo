@@ -12,8 +12,8 @@ The easiest way is to ask: "connect my Google Calendar". The bot posts a card in
 On web and desktop, choose **Connect apps** at the bottom of the sidebar to open **Integrations**.
 Search or browse **Apps** by category. For a catalog app such as Gmail, choose **Add**.
 
-Once an app is connected, every bot in the [space](./spaces.md) can use it. You don't set it up per
-bot. Choose **Added** to open the app's details, then **Add another** to connect another account.
+Every bot in the [space](./spaces.md) can use a connected managed app. Choose **Added** to open
+the app's details, then **Add another** to connect another account.
 To rename an account, edit its label and press Enter. Choose **Remove** next to an account to
 disconnect only that account, or **Uninstall** to remove the whole app.
 
@@ -21,6 +21,23 @@ disconnect only that account, or **Uninstall** to remove the whole app.
 > The app catalog depends on your server. A self-hosted server shows it only when the operator has
 > configured an app catalog. See [Self-hosting](./self-host.md). Custom sources, below, work on any
 > server.
+
+## Connect Paper
+
+In **Integrations**, search for **Paper** or open the **Design** category. Choose **Add**, sign in to
+Paper and approve access. Select the bots that can use Paper in the current space.
+When you connect from a bot's chat, that bot gets access after you sign in.
+If an unfinished connection already covers all bots or multiple spaces, check its
+access settings before signing in.
+
+Rakazo uses [Paper's hosted MCP server](https://paper.design/docs/mcp), currently in early access.
+You can leave Paper Desktop closed. [Paper's tool call limits](https://paper.design/pricing) apply.
+Design content and screenshots a bot reads can reach the model you chose for it.
+Check which file the bot will edit before approving changes.
+
+Choose **Added** to change bot access or review **Tool permissions**. Choose
+**Disconnect** to sign out and keep your settings, or **Delete** to remove the
+connection. Choose **Reconnect** if Paper needs you to sign in again.
 
 ## Use your phone's calendar and reminders
 

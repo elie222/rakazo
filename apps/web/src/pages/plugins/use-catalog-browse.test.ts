@@ -44,6 +44,7 @@ it("excludes hidden apps from category search results and restores them under Al
       catalogLoaded: true,
       loadError: null,
       pluginCatalog,
+      sourcePresets: [],
     });
     return null;
   }

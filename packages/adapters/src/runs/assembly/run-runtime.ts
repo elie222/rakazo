@@ -382,6 +382,7 @@ export function createRunRuntime(
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     connector: connectors.stack.connector,
     connectors: connectors.stack.connector,
+    mcpOAuth: connectors.mcpOAuth,
     mcpSourcePresets: async () => {
       const configured = await connectors.integrationSettings.configuredIds();
       const paidProvider = paidServicesProviderId();

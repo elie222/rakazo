@@ -12,7 +12,9 @@ import {
   deriveMcpSlug,
   MCP_PRESET_CONNECTOR_ID,
   mcpPresetForBlock,
+  mcpPresetForEndpoint,
   normalizeMcpEndpoint,
+  requiresMcpAccessReview,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -52,6 +54,24 @@ import type { RouterDeps } from "../router.js";
 import { signalCapabilitiesChange } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
+
+export const REVIEW_MCP_ACCESS =
+  "Review who can use this connection in Integrations before signing in.";
+
+export function needsDirectAccessReview(
+  row: Pick<McpServerRow, "endpoint" | "organizationId" | "spaceId" | "allBots" | "allSpaces"> & {
+    availableIn: { spaceId: string }[];
+  },
+) {
+  return (
+    mcpPresetForEndpoint(row.endpoint)?.directSignIn &&
+    requiresMcpAccessReview({
+      organization: Boolean(row.organizationId),
+      allBots: row.allBots,
+      availability: spaceAvailability(row),
+    })
+  );
+}
 
 export function clientSetup(server: McpServer, issuer?: string) {
   if (!server.manageable || server.organization) throw new IsolationError();
@@ -259,6 +279,9 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
                   ? ACCOUNT_ADDRESS_CHANGED
                   : "This MCP server changed. Try again.",
               );
+            // Adding an account from chat copies the parent's access before OAuth starts.
+            if (input.card && needsDirectAccessReview(current))
+              throw new ClientError("CONFLICT", REVIEW_MCP_ACCESS);
             let label = input.name;
             if (label === null) {
               const visible = await tx.mcpServer.findMany({
@@ -292,16 +315,22 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               accountOfId: current.id,
             });
             // A Space allows a server by its id, so an account is a new tool there, like a new server.
-            await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
+            const direct = input.card && mcpPresetForEndpoint(row.endpoint)?.directSignIn;
+            if (direct) await assertMcpConnectionAllowed(tx, actor, row);
+            else await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
             // The account reaches every Space its parent does, so the member's own bots and
             // rules there come along, not just the ones this Space's row security shows.
             await runAsSystemInTransaction(tx, ACCOUNT_COPY_REASON, async () => {
               // A server open to every bot still holds a bot's own tool limits in its assignment, and an
               // archived bot keeps its own for when it is restored.
-              const assignments = await tx.botMcpServer.findMany({
-                where: { userId: actor.userId, serverId: current.id },
-                select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
-              });
+              // A new account from a direct chat sign-in belongs only to the requesting
+              // bot, assigned after approval. Keep the stricter tool rules in either case.
+              const assignments = direct
+                ? []
+                : await tx.botMcpServer.findMany({
+                    where: { userId: actor.userId, serverId: current.id },
+                    select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
+                  });
               await tx.botMcpServer.createMany({
                 data: assignments.map((assignment) => ({
                   ...assignment,
@@ -392,12 +421,26 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               AND: [organizationMcpServerWhere(actor.spaceId)],
             },
             include: { availableIn: AVAILABILITY_SELECT },
-            orderBy: { createdAt: "asc" },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           });
           const existing = rows.find((row) => normalizeMcpEndpoint(row.endpoint) === endpoint);
+          const direct = mcpPresetForEndpoint(endpoint)?.directSignIn;
+          // Direct sign-in skips the access form. The user chooses bots after sign-in,
+          // or a chat card assigns just its own bot when the grant completes.
           const row =
-            existing ?? (await insertMcpServer(tx, actor, config, stored, { everywhere: true }));
-          await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
+            existing ??
+            (await insertMcpServer(
+              tx,
+              actor,
+              config,
+              stored,
+              direct
+                ? { availability: { allSpaces: false, spaceIds: [actor.spaceId] }, allBots: false }
+                : { everywhere: true },
+            ));
+          // Only a successful sign-in may add this tool to a restricted Space's allowlist.
+          if (direct) await assertMcpConnectionAllowed(tx, actor, row);
+          else await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
           return { row, created: !existing };
         }),
     );

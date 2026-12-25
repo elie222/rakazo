@@ -18,7 +18,6 @@ import {
   installedPluginSelection,
   managedAppFor,
   organizationOfSpace,
-  presetsOutsideCatalog,
 } from "@rakazo/core";
 import {
   Button,
@@ -76,7 +75,7 @@ export function PluginsOverlay({
 }: {
   onConnectedAppsChange?: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onClose: () => void;
-  onOpenMcp?: () => void;
+  onOpenMcp?: (accessServerId?: string) => void;
   renderMcpForm?: (catalog: CatalogMcpServer | undefined, onBack: () => void) => React.ReactNode;
   onOpenMessaging?: () => void;
   activeBotId?: string;
@@ -143,6 +142,7 @@ export function PluginsOverlay({
     catalogLoaded,
     loadError,
     pluginCatalog: state.pluginCatalog,
+    sourcePresets,
   });
   const {
     query,
@@ -484,7 +484,7 @@ export function PluginsOverlay({
                 </Button>
               ) : null}
               <AddMenu
-                presets={presetsOutsideCatalog(sourcePresets, catalog)}
+                presets={sourcePresets}
                 onGithub={() => openAddView("github")}
                 onSource={beginSource}
                 onBrowseMcp={() => openAddView("browseMcp")}
@@ -520,7 +520,9 @@ export function PluginsOverlay({
               placeholder={t`Search apps`}
               size="xl"
             />
-            {categories.length >= 2 || category ? (
+            {categories.length >= 2 ||
+            sourcePresets.some((preset) => preset.category) ||
+            category ? (
               <div className="flex flex-wrap gap-2" data-testid="integration-categories">
                 {[null, ...categories.slice(0, CHIP_COUNT)].map((name) => (
                   <Button
@@ -636,7 +638,7 @@ export function PluginsOverlay({
               sourceError={sourceError ?? oauthError}
               confirmingSource={confirmingSource}
               onRemoveSource={(install) => void removeSource(install)}
-              onOpenMcp={onOpenMcp}
+              onOpenMcp={onOpenMcp && (() => onOpenMcp())}
               installedSelection={installedSelection}
               pluginServers={pluginServers}
               onOpenPlugin={openPlugin}
@@ -680,6 +682,7 @@ export function PluginsOverlay({
               publicTerm={publicTerm}
               onSearchPublic={setPublicTerm}
               onOpenPreset={(preset) => beginSource("mcp", preset)}
+              onManageServer={onOpenMcp ?? (() => openAddView("manage"))}
               onOpenMcp={openCatalogServer}
             />
           )}

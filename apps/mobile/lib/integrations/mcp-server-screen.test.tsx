@@ -316,6 +316,38 @@ it("saves a new name and token while keeping the stored header", async () => {
   ]);
 });
 
+it("lets a direct sign-in choose bots with technical settings tucked under Advanced", async () => {
+  server = {
+    ...remote,
+    endpoint: "https://mcp.paper.design/",
+    oauthStatus: "connected",
+    allBots: false,
+    headerKeys: [],
+  };
+  await render();
+  expect(container.querySelector('input[aria-label="Server URL"]')).toBeNull();
+  await tap("Scout");
+  expect(await save()).toBe(true);
+  expect(writes()).toEqual([
+    ["mcp/servers/agents", { id: "srv-1", allBots: false, botIds: ["bot-2"] }],
+  ]);
+  await tap("Advanced");
+  expect(container.querySelector('input[aria-label="Server URL"]')).not.toBeNull();
+});
+
+it("disconnects a signed-in account only after confirmation and keeps its settings", async () => {
+  server = { ...remote, endpoint: "https://mcp.paper.design", oauthStatus: "connected" };
+  await render();
+  await tap("Disconnect");
+  expect(writes()).toEqual([]);
+  server = { ...server, oauthStatus: "none", health: { status: "unknown" } };
+  await act(async () => alert.mock.calls.at(-1)?.[2][1].onPress());
+  await act(flush);
+  expect(writes()).toEqual([["mcp/oauth/disconnect", { serverId: "srv-1" }]]);
+  expect(container.textContent).not.toContain("Disconnect");
+  expect(back).not.toHaveBeenCalled();
+});
+
 it("limits the server to chosen bots without touching its settings", async () => {
   await render();
   await tap("Chosen bots");

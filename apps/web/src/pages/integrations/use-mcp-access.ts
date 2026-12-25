@@ -66,6 +66,7 @@ export function useMcpAccess() {
     botsOptions,
     assignmentsOptions,
     bots,
+    assignmentsLoaded: assignmentsQuery.data !== undefined,
     assignmentsReady,
     agentsSave,
     accessError,

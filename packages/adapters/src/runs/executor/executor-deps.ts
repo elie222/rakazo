@@ -32,6 +32,7 @@ import type {
 import type { BrowserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import type { McpEventClient } from "../../mcp/events/event-client.js";
+import type { McpOAuthBroker } from "../../mcp/oauth/mcp-oauth.js";
 import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
 import type { MeetingCalendarService } from "../../meetings/calendar/calendar-service.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
@@ -65,6 +66,7 @@ export interface ExecutorDeps {
   };
   /** Built-in MCP presets this deployment can connect, offered alongside managed app catalogs. */
   mcpSourcePresets?: () => Promise<McpSourcePreset[]>;
+  mcpOAuth?: Pick<McpOAuthBroker, "statusFor">;
   /** True when the deployment has an admin-configured default OAuth client covering this endpoint. */
   hasDefaultMcpOAuthClient?: (endpoint: string) => Promise<boolean>;
   /** Fallback search against the public MCP directory when managed catalogs and presets miss. */

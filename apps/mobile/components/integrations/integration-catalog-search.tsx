@@ -4,6 +4,7 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { CatalogMcpServer, SignInMcpServer } from "@rakazo/core";
 import {
   catalogMcpServers,
+  normalizeMcpEndpoint,
   PUBLIC_MCP_SEARCH_DEBOUNCE_MS,
   publicMcpCatalogQuery,
 } from "@rakazo/core";
@@ -27,6 +28,7 @@ export function IntegrationCatalogSearch({
   onChanged,
   onOpenMcp,
   excludedNames = [],
+  excludedEndpoints = [],
   addedEndpoints,
 }: {
   query: string;
@@ -38,6 +40,8 @@ export function IntegrationCatalogSearch({
   onChanged: (serverId?: string) => unknown;
   onOpenMcp: (server: CatalogMcpServer) => void;
   excludedNames?: readonly string[];
+  /** Addresses the screen already lists, which the public catalog may name differently. */
+  excludedEndpoints?: readonly (string | undefined)[];
   addedEndpoints?: ReadonlySet<string>;
 }) {
   const { t } = useLingui();
@@ -84,8 +88,13 @@ export function IntegrationCatalogSearch({
   }, [searching, search.error, t]);
   if (!trimmed || hidden) return null;
   const fetching = searching && search.isFetching;
+  const listed = new Set(excludedEndpoints.map(normalizeMcpEndpoint));
   const servers =
-    searching && search.data ? catalogMcpServers(search.data.results, { excludedNames }) : [];
+    searching && search.data
+      ? catalogMcpServers(search.data.results, { excludedNames }).filter(
+          ({ source }) => !listed.has(normalizeMcpEndpoint(source)),
+        )
+      : [];
   const failure = connect.error ?? (searching ? search.error : null);
   if (!lookup.eligible && !noLocalMatch && !failure) return null;
   return (

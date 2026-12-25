@@ -29,10 +29,12 @@ export function useCatalogBrowse({
   catalogLoaded,
   loadError,
   pluginCatalog,
+  sourcePresets,
 }: {
   catalog: ConnectionCatalogItem[];
   catalogLoaded: boolean;
   loadError: string | null;
+  sourcePresets: PluginConnections["sourcePresets"];
   pluginCatalog: Pick<PluginConnections["pluginCatalog"], "data" | "isSuccess">;
 }) {
   const [query, setQuery] = useState("");
@@ -69,10 +71,10 @@ export function useCatalogBrowse({
     [catalog, catalogEntries],
   );
   const mergedBrands = pluginBrands(catalog, pluginForApp);
-  const categories: string[] = pluginCategories([
-    ...plugins,
-    ...mergedBrands.map(({ entry }) => entry),
-  ]);
+  const categories: string[] = pluginCategories(
+    [...plugins, ...mergedBrands.map(({ entry }) => entry)],
+    sourcePresets,
+  );
   const brandMatches = filterPluginBrands(mergedBrands, query, category, pluginCategoryLabel);
   const searching = query.trim().length > 0;
   const pluginMatches = filterPlugins(plugins, query, category, pluginCategoryLabel);

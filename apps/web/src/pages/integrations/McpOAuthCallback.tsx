@@ -4,13 +4,23 @@ import { Button } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MCP_OAUTH_CHANNEL } from "../../lib/integrations/mcp-connect";
-import { createSpaceRpc, rpc } from "../../lib/query/rpc";
+import { createSpaceRpc, rpc, selectedSpaceId } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
+import { searchString, withShellOverlay } from "../shell/shell-overlay-url";
 
 // The window.open name set by the OAuth popup flow. Providers whose login
 // pages send COOP sever window.opener mid-flow, but the window name survives,
 // so it is the reliable "we are the popup" marker.
 const POPUP_NAME = MCP_OAUTH_CHANNEL;
+
+function accessPath(accessServerId: string, spaceId: string | null) {
+  const params = withShellOverlay(new URLSearchParams(), {
+    kind: "mcp",
+    accessServerId,
+    spaceId: spaceId || null,
+  });
+  return `/app${searchString(params)}`;
+}
 
 export function McpOAuthCallbackPage() {
   const { t } = useLingui();
@@ -18,6 +28,7 @@ export function McpOAuthCallbackPage() {
   const [params] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const returnPath = useRef<() => string>(() => "/app");
   const handledState = useRef<string | null>(null);
   useEffect(() => {
     const appReturn = mcpOAuthAppReturnUrl(params);
@@ -33,7 +44,7 @@ export function McpOAuthCallbackPage() {
     };
     const code = params.get("code");
     const state = params.get("state");
-    if (!code || !state) {
+    if (!state) {
       fail(params.get("error_description") ?? t`OAuth authorization was cancelled.`);
       return;
     }
@@ -41,27 +52,39 @@ export function McpOAuthCallbackPage() {
     handledState.current = state;
     // The sign-in finishes in the Space that began it, which another tab may since have left.
     const spaceKey = `${POPUP_NAME}:${state}`;
+    let accessServerId: string | null = null;
+    try {
+      accessServerId = sessionStorage.getItem(`${spaceKey}:access`);
+      sessionStorage.removeItem(`${spaceKey}:access`);
+    } catch {
+      // A browser without session storage still finishes the sign-in.
+    }
     let spaceId: string | null = null;
     try {
       spaceId = localStorage.getItem(spaceKey);
+      localStorage.removeItem(spaceKey);
     } catch {
       // The server can recover the originating Space from the OAuth session.
+    }
+    // After a denial, retry in the catalog unless another tab has switched Spaces.
+    returnPath.current = () => {
+      if (!accessServerId) return "/app";
+      return spaceId !== null && (spaceId || null) !== selectedSpaceId()
+        ? accessPath(accessServerId, spaceId)
+        : "/app?integrations";
+    };
+    if (!code) {
+      fail(params.get("error_description") ?? t`OAuth authorization was cancelled.`);
+      return;
     }
     const complete = async () => {
       const origin = spaceId ?? (await rpc.mcp.oauth.sessionSpace({ sessionId: state }));
       const client = origin === null ? rpc : createSpaceRpc(origin || null);
-      return client.mcp.oauth.complete({ sessionId: state, code, state });
-    };
-    const forget = () => {
-      try {
-        localStorage.removeItem(spaceKey);
-      } catch {
-        // A key left behind only names a finished sign-in's Space.
-      }
+      const result = await client.mcp.oauth.complete({ sessionId: state, code, state });
+      return { result, origin };
     };
     void complete()
-      .then((result) => {
-        forget();
+      .then(({ result, origin }) => {
         if (result.cardError) {
           setDone(true);
           fail(result.cardError);
@@ -75,10 +98,11 @@ export function McpOAuthCallbackPage() {
           window.close();
           return;
         }
-        navigate("/app?mcp_oauth=connected", { replace: true });
+        navigate(accessServerId ? accessPath(accessServerId, origin) : "/app?mcp_oauth=connected", {
+          replace: true,
+        });
       })
       .catch((err: unknown) => {
-        forget();
         fail(errorText(err, t`Could not complete OAuth`));
       });
   }, [navigate, params, t]);
@@ -97,7 +121,11 @@ export function McpOAuthCallbackPage() {
         </div>
         {error ? <p className="mt-2 max-w-md text-body text-muted-foreground">{error}</p> : null}
         {showReturn ? (
-          <Button type="button" className="mt-5" onClick={() => navigate("/app")}>
+          <Button
+            type="button"
+            className="mt-5"
+            onClick={() => navigate(returnPath.current(), { replace: true })}
+          >
             <Trans>Return to Rakazo</Trans>
           </Button>
         ) : (

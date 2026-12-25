@@ -2,6 +2,7 @@ import type {
   CapabilityInstall,
   ConnectionCatalogItem,
   McpServer,
+  McpSourcePreset,
   PluginMarketplaceEntry,
   PluginPart,
   PluginPreview,
@@ -308,8 +309,13 @@ export function pluginBrands(
 /** The categories the entries fill, in product order. */
 export function pluginCategories(
   entries: readonly Pick<PluginMarketplaceEntry, "category">[],
+  presets: readonly Pick<McpSourcePreset, "category">[] = [],
 ): PluginCategory[] {
-  return PLUGIN_CATEGORIES.filter((name) => entries.some((entry) => entry.category === name));
+  return PLUGIN_CATEGORIES.filter(
+    (name) =>
+      entries.some((entry) => entry.category === name) ||
+      presets.some((preset) => preset.category === name),
+  );
 }
 
 /** Apply a category and the catalog search to either a marketplace entry or a client row. */

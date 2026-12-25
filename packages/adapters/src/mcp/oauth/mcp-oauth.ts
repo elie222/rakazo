@@ -5,7 +5,7 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { RpcInput, RpcOutput } from "@rakazo/contracts";
 import { mcpOAuthStatePrefix } from "@rakazo/contracts";
-import { GOOGLE_MCP_ENDPOINTS, normalizeMcpEndpoint } from "@rakazo/core";
+import { GOOGLE_MCP_ENDPOINTS, mcpPresetForEndpoint, normalizeMcpEndpoint } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { mcpServerIn, runAsSystem, serverSecretIn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -303,6 +303,10 @@ export class McpOAuthBroker {
     const sessionId = `${mcpOAuthStatePrefix(input.client)}${randomUUID()}`;
     let authorizationUrl: URL | undefined;
     const incompatibleDcrClient = dropIncompatibleDcrClient(loaded.material, input.redirectUri);
+    // A direct Add can be abandoned in the browser. Keep its first registration in the
+    // encrypted session until a grant exists, so cancellation leaves nothing to reconnect.
+    const firstDirectSignIn =
+      !loaded.material.oauth && mcpPresetForEndpoint(server.endpoint)?.directSignIn;
     // A registration shared across services must use metadata from the issuer itself.
     const atIssuerOnly =
       (loaded.material.oauthClient?.authorization_server === "https://accounts.google.com/" &&
@@ -319,7 +323,7 @@ export class McpOAuthBroker {
       redirectUri: input.redirectUri,
       state: sessionId,
       additionalAccount: Boolean(server.accountOfId && !loaded.material.oauth?.tokens),
-      deferPersist: incompatibleDcrClient ? "all" : undefined,
+      deferPersist: incompatibleDcrClient ? "all" : firstDirectSignIn ? "pre-grant" : undefined,
       onAuthorization: (url) => {
         authorizationUrl = url;
       },
@@ -542,7 +546,8 @@ export class McpOAuthBroker {
     const stored = await this.loadMaterial(current, input);
     pending.provider.adoptClientBinding(stored.material.oauthClient);
     pending.provider.prepareForCompletion(
-      shouldDeferPreGrantOnComplete(stored.material, pending.provider.sessionClientInformation),
+      (!stored.material.oauth && !!mcpPresetForEndpoint(current.endpoint)?.directSignIn) ||
+        shouldDeferPreGrantOnComplete(stored.material, pending.provider.sessionClientInformation),
     );
     const networkFetch = oauthFetch(
       pending.endpoint,

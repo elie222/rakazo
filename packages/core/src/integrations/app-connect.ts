@@ -1,6 +1,7 @@
 import type {
   Connection,
   ConnectionCatalogItem,
+  McpServer,
   McpSourcePreset,
   MessageBlock,
 } from "@rakazo/contracts";
@@ -108,7 +109,13 @@ export function matchAppCatalog(catalog: ConnectionCatalogItem[], app: string) {
   return (
     catalog.find(
       (entry) => entry.slug.toLowerCase() === query || entry.name.toLowerCase() === query,
-    ) ?? catalog.find((entry) => featuredConnectorProvidersMatch(entry.slug, query))
+    ) ??
+    catalog.find(
+      (entry) =>
+        featuredConnectorProvidersMatch(entry.slug, query) ||
+        (entry.connectorId === MCP_PRESET_CONNECTOR_ID &&
+          entry.slug.toLowerCase().replaceAll("-", " ") === query),
+    )
   );
 }
 
@@ -198,6 +205,51 @@ export function normalizeMcpEndpoint(url: string | null | undefined): string | n
   } catch {
     return null;
   }
+}
+
+/** A quick sign-in must not activate a previous setup for every bot or other Spaces. */
+export function requiresMcpAccessReview(
+  server: Pick<McpServer, "allBots" | "availability" | "organization">,
+) {
+  return Boolean(
+    server.organization ||
+      server.allBots ||
+      server.availability?.allSpaces ||
+      (server.availability?.spaceIds.length ?? 0) > 1,
+  );
+}
+
+/** A server is saved before the browser opens. Only a grant proves the user finished sign-in. */
+export function directMcpConnection<
+  T extends Pick<
+    McpServer,
+    | "id"
+    | "createdAt"
+    | "endpoint"
+    | "enabled"
+    | "accountOfId"
+    | "oauthStatus"
+    | "blockedByOrganization"
+  >,
+>(
+  preset: Pick<McpSourcePreset, "url">,
+  servers: readonly T[],
+): { state: "add" | "added" | "reconnect"; server?: T } {
+  const endpoint = normalizeMcpEndpoint(preset.url);
+  if (!endpoint) return { state: "add" };
+  // The list is alphabetical. Match the oldest primary chosen by mcp/servers/connect.
+  const server = servers
+    .filter(
+      (row) =>
+        row.enabled &&
+        !row.blockedByOrganization &&
+        !row.accountOfId &&
+        normalizeMcpEndpoint(row.endpoint) === endpoint,
+    )
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
+  if (!server) return { state: "add" };
+  if (server.oauthStatus === "connected") return { state: "added", server };
+  return { state: server.oauthStatus === "reconnect" ? "reconnect" : "add", server };
 }
 
 /** Shared completion input for inline cards on every client. */

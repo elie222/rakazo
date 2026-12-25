@@ -1902,3 +1902,145 @@ it("does not say nothing matched when the screen lists a match but the catalog f
   expect(container.textContent).toContain("Example app");
   expect(container.textContent).not.toContain("No apps match your search.");
 });
+
+const studioPreset = {
+  id: "studio-canvas",
+  name: "Studio",
+  description: "Read and edit canvases",
+  url: "https://mcp.studio.example.test",
+  category: "design",
+  featured: true,
+  signIn: true,
+  directSignIn: true,
+};
+const studioServer = (oauthStatus: string) => ({
+  id: "studio-server",
+  name: "Studio",
+  description: "",
+  endpoint: "https://mcp.studio.example.test/",
+  enabled: true,
+  oauthStatus,
+  health: { status: "unknown" },
+});
+const directRows = () =>
+  [...container.querySelectorAll('[data-testid="direct-preset"]')].map((row) => row.textContent);
+
+/** Offers a preset that signs in from its row; `servers` is what the account has saved. */
+async function renderStudio(servers: unknown[] | Error = []) {
+  const fallback = state.rpc.getMockImplementation();
+  const saved = { servers };
+  state.rpc.mockImplementation((proc: string, args: unknown) => {
+    if (proc === "capabilities/sourcePresets") return Promise.resolve([studioPreset]);
+    if (proc === "mcp/servers/list")
+      return saved.servers instanceof Error
+        ? Promise.reject(saved.servers)
+        : Promise.resolve(saved.servers);
+    if (proc === "mcp/servers/connect") {
+      saved.servers = [studioServer("none")];
+      return Promise.resolve({
+        server: studioServer("none"),
+        signIn: {
+          status: "authorization_required",
+          sessionId: "studio-session",
+          authorizationUrl: "https://studio.example.test/authorize",
+        },
+      });
+    }
+    if (proc === "mcp/oauth/complete") {
+      saved.servers = [studioServer("connected")];
+      return Promise.resolve({ ok: true });
+    }
+    return fallback?.(proc, args);
+  });
+  await render();
+  await act(async () => catalog.resolve([item]));
+  await settle();
+}
+
+it("signs in to a direct preset from its row, then opens its server to choose bots", async () => {
+  state.authSession.mockResolvedValue({
+    type: "success",
+    url: "rakazo://mcp-oauth?code=code-1&state=studio-session",
+  });
+  await renderStudio();
+  expect(directRows()).toEqual(["SStudioRead and edit canvasesAdd"]);
+  await press("Add");
+
+  expect(state.rpc).toHaveBeenCalledWith(
+    "mcp/servers/connect",
+    { name: "Studio", endpoint: studioPreset.url, client: "mobile" },
+    expect.anything(),
+  );
+  expect(container.querySelector("input")).toBeNull();
+  expect(state.push).toHaveBeenCalledExactlyOnceWith({
+    pathname: "/mcp-server",
+    params: { id: "studio-server" },
+  });
+  expect(directRows()).toEqual(["SStudioRead and edit canvasesAdded"]);
+  expect(container.querySelector('[data-testid="registered-mcp-server"]')).toBeNull();
+});
+
+it.each([
+  ["cancelled", () => Promise.resolve({ type: "cancel" }), false],
+  ["failed", () => Promise.reject(new Error()), true],
+])("offers Add again, once, after a %s direct sign-in", async (_, browser, reported) => {
+  state.authSession.mockImplementation(browser);
+  await renderStudio();
+  await press("Add");
+
+  expect(directRows()).toEqual(["SStudioRead and edit canvasesAdd"]);
+  expect(button("Add")?.disabled).toBe(false);
+  expect(container.querySelector('[data-testid="registered-mcp-server"]')).toBeNull();
+  expect(container.textContent?.includes("Could not sign in")).toBe(reported);
+  expect(state.push).not.toHaveBeenCalled();
+  await press("SStudioRead and edit canvases");
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/mcp-server",
+    params: { id: "studio-server" },
+  });
+});
+
+it("opens access settings before signing in to a saved server shared with all bots", async () => {
+  await renderStudio([{ ...studioServer("none"), allBots: true }]);
+  await press("Add");
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/mcp-server",
+    params: { id: "studio-server" },
+  });
+  expect(state.authSession).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["connected", "Added"],
+  ["reconnect", "Reconnect"],
+])("lists a %s direct preset once in All, its category and search", async (status, label) => {
+  await renderStudio([studioServer(status)]);
+  const once = () => {
+    expect(directRows()).toEqual([`SStudioRead and edit canvases${label}`]);
+    expect(container.querySelector('[data-testid="registered-mcp-server"]')).toBeNull();
+    expect(container.textContent).not.toContain("No apps match your search.");
+  };
+  once();
+  await press("Design");
+  once();
+  await press("All");
+  await searchFor("studio");
+  once();
+});
+
+it("reviews broad access even when a saved direct connection is found by its custom name", async () => {
+  await renderStudio([{ ...expiredServer, endpoint: "https://mcp.paper.design", allBots: true }]);
+  await searchFor("expired");
+  await press("Reconnect");
+  expect(state.push).toHaveBeenCalledWith({ pathname: "/mcp-server", params: { id: "expired" } });
+  expect(state.authSession).not.toHaveBeenCalled();
+});
+
+it("offers no Add while the saved servers could not be read", async () => {
+  await renderStudio(new Error());
+  await press("Design");
+  expect(container.textContent).toContain("Could not load MCP servers");
+  expect(container.textContent).toContain("Read and edit canvases");
+  expect(button("Add")).toBeUndefined();
+  expect(container.textContent).not.toContain("No apps match your search.");
+});

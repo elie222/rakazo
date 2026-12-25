@@ -439,6 +439,8 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   }
 
   async saveTokens(value: OAuthTokens): Promise<void> {
+    if (!value.access_token.trim())
+      throw new McpOAuthRefusedError("MCP OAuth authorization failed");
     const oauth = this.oauth();
     // The locked refresh behind `wrapFetch` already stored this grant.
     if (this.served && oauth.tokens === this.served && isDeepStrictEqual(value, this.served))

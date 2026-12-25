@@ -136,13 +136,14 @@ export function createRouterContext(deps: RouterDeps) {
     phoneCallsEnabled: deps.env?.phoneCallsEnabled,
     phoneCallRingSeconds: deps.env?.phoneCallRingSeconds,
   });
+  const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
   const onboardingDeps = {
+    mcpOAuth,
     prisma: deps.prisma,
     events: deps.events,
     connectors: deps.connectors,
     jobs: deps.jobs,
   };
-  const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
   const mcpOAuthDefaults =
     deps.mcpOAuthDefaults ?? new McpOAuthDefaultClientSettings(deps.prisma, deps.secrets);
   const mcpServers = createMcpServers(deps, mcpOAuth);

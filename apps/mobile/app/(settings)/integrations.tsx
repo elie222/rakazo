@@ -13,6 +13,7 @@ import {
   catalogItemKey,
   catalogWithOrganizationConnections,
   connectionSharingOrganization,
+  directMcpConnection,
   filterConnectionCatalogItems,
   filterPluginBrands,
   filterPlugins,
@@ -42,7 +43,7 @@ import {
   createIntegrationsStyles,
   LOGO_SIZE,
 } from "../../components/integrations/integrations-styles";
-import { PluginIcon } from "../../components/integrations/plugin-icon";
+import { PresetRow } from "../../components/integrations/preset-row";
 import { useConnectionActions } from "../../components/integrations/use-connection-actions";
 import { useCustomSourceForm } from "../../components/integrations/use-custom-source-form";
 import { NativeActionButton } from "../../components/native/native-action-button";
@@ -50,6 +51,7 @@ import { NativeMenuPicker } from "../../components/native/native-menu-picker";
 import { SpaceAvailabilityPicker } from "../../components/settings/space-availability";
 import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { selectedSpaceId } from "../../lib/api/api";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
@@ -160,7 +162,7 @@ export default function Integrations() {
   const addedEndpoints = addedMcpEndpoints(sources, mcpServers);
   const pluginInstalls = installs.filter((item) => item.kind === "plugin");
   // A server without presets (or a failed request) offers none, never another server's.
-  const sourcePresets = presetsQuery.data ?? [];
+  const sourcePresets = presetsOutsideCatalog(presetsQuery.data ?? [], catalog);
   const pluginEntries = marketplaceQuery.data?.entries ?? [];
   const pluginsState =
     (!marketplaceQuery.data && !marketplaceQuery.isError) ||
@@ -188,6 +190,10 @@ export default function Integrations() {
     failure,
     mcpFailure,
     resetMcpFailure,
+    signInToPreset,
+    pendingPresetId,
+    presetFailure,
+    resetPresetFailure,
   } = useConnectionActions({
     catalogRead,
     connectionsRead,
@@ -208,7 +214,7 @@ export default function Integrations() {
     pending: sourcePending,
     formProps,
   } = useCustomSourceForm({
-    sourcePresets: presetsOutsideCatalog(sourcePresets, catalog),
+    sourcePresets,
     stale,
     authorizeMcp,
     setOauthServerId,
@@ -220,6 +226,10 @@ export default function Integrations() {
   const loadFailure = catalogQuery.error ?? connectionsQuery.error;
   const catalogError =
     failure ?? (loadFailure ? errorText(loadFailure, t`Could not load integrations`) : null);
+  const presetsError =
+    presetsQuery.error && !presetsQuery.data
+      ? errorText(presetsQuery.error, t`Could not load integrations`)
+      : null;
   const mcpError =
     mcpFailure ??
     (serversQuery.error ? errorText(serversQuery.error, t`Could not load MCP servers`) : null);
@@ -227,6 +237,7 @@ export default function Integrations() {
   function retry() {
     resetFailures();
     resetMcpFailure();
+    resetPresetFailure();
     refresh();
   }
 
@@ -259,14 +270,16 @@ export default function Integrations() {
   });
   const featuredTiles = useMemo(() => buildFeaturedConnectorTiles(catalog), [catalog]);
   const directReady =
-    !catalogQuery.isPending && !installsQuery.isPending && !serversQuery.isPending;
-  const directPresets =
-    category || !directReady
-      ? []
-      : presetsOutsideCatalog(
-          browseMcpPresets(sourcePresets, query, { catalogEmpty: catalogReady && !catalog.length }),
-          catalog,
-        );
+    !catalogQuery.isPending &&
+    !installsQuery.isPending &&
+    !serversQuery.isPending &&
+    !presetsQuery.isPending;
+  const directPresets = directReady
+    ? browseMcpPresets(sourcePresets, query, {
+        catalogEmpty: catalogReady && !catalog.length,
+        category,
+      })
+    : [];
   const showFeatured = !query.trim();
   const catalogApps = useMemo(() => filterConnectionCatalogItems(catalog, query), [catalog, query]);
   const filtering = Boolean(query.trim() || category);
@@ -283,7 +296,10 @@ export default function Integrations() {
     [pluginEntries, catalog],
   );
   const mergedBrands = pluginBrands(catalog, pluginForApp);
-  const categories = pluginCategories([...plugins, ...mergedBrands.map(({ entry }) => entry)]);
+  const categories = pluginCategories(
+    [...plugins, ...mergedBrands.map(({ entry }) => entry)],
+    sourcePresets,
+  );
   const brandMatches = filterPluginBrands(
     mergedBrands,
     query,
@@ -293,9 +309,18 @@ export default function Integrations() {
   const pluginMatches = filterPlugins(plugins, query, category || null, pluginCategoryLabel);
   const installedSources = new Set(pluginInstalls.map((install) => install.source));
   const serverIds = new Set(mcpServers.map((server) => server.id));
+  // A preset that signs in from its row stands for its server too, so neither is listed twice.
+  const presetServerIds = new Set(
+    directPresets
+      .filter((preset) => preset.directSignIn)
+      .map((preset) => directMcpConnection(preset, mcpServers).server?.id),
+  );
   // A server's other accounts are listed on its own screen.
   const standaloneServers = mcpServers.filter(
-    (server) => !server.installId && !(server.accountOfId && serverIds.has(server.accountOfId)),
+    (server) =>
+      !server.installId &&
+      !(server.accountOfId && serverIds.has(server.accountOfId)) &&
+      !presetServerIds.has(server.id),
   );
   const savedServerMatches =
     query.trim() && !category
@@ -305,8 +330,14 @@ export default function Integrations() {
       : [];
   const noMatch =
     catalogsReady &&
+    directReady &&
+    !presetsError &&
     filtering &&
-    catalogApps.length + pluginMatches.length + brandMatches.length + savedServerMatches.length ===
+    catalogApps.length +
+      pluginMatches.length +
+      brandMatches.length +
+      savedServerMatches.length +
+      directPresets.length ===
       0;
   const connectorPlugins = pluginInstalls.filter(hasPluginConnector);
 
@@ -465,7 +496,10 @@ export default function Integrations() {
           />
         ) : (
           <>
-            {!detailItem && (categories.length >= 2 || category) ? (
+            {!detailItem &&
+            (categories.length >= 2 ||
+              category ||
+              sourcePresets.some((preset) => preset.category)) ? (
               <View style={styles.categoryRow}>
                 <Text style={[styles.section, styles.grow]}>{t`Category`}</Text>
                 <NativeMenuPicker
@@ -534,7 +568,13 @@ export default function Integrations() {
               </View>
             ) : null}
 
-            {catalogError ? <LoadFailure message={catalogError} onRetry={retry} /> : null}
+            {(catalogError ?? presetsError) ? (
+              <LoadFailure message={catalogError ?? presetsError ?? ""} onRetry={retry} />
+            ) : null}
+            {/* The Apps list, which shows this failure, is hidden while filtering. */}
+            {!detailItem && filtering && mcpError ? (
+              <LoadFailure message={mcpError} onRetry={retry} />
+            ) : null}
 
             {detailItem ? (
               <IntegrationDetail
@@ -579,47 +619,37 @@ export default function Integrations() {
                   </View>
                 ) : null}
 
+                {filtering && !directReady && catalogReady && pluginsState !== "loading" ? (
+                  <LoadingIndicator accessibilityLabel={t`Loading…`} />
+                ) : null}
                 {directPresets
                   .filter(
-                    ({ url }) =>
+                    ({ url, directSignIn }) =>
+                      directSignIn ||
                       !url ||
-                      !(showFeatured
-                        ? addedEndpoints.has(url)
-                        : savedServerMatches.some(({ endpoint }) => endpoint === url)),
+                      !(filtering
+                        ? savedServerMatches.some(({ endpoint }) => endpoint === url)
+                        : addedEndpoints.has(url)),
                   )
                   .map((preset) => (
-                    <View key={preset.id} style={styles.row}>
-                      <PluginIcon
-                        name={preset.name}
-                        logo={preset.logo}
-                        site={preset.site}
-                        size={LOGO_SIZE}
-                      />
-                      <View style={styles.grow}>
-                        <Text numberOfLines={1} style={styles.title}>
-                          {preset.name}
-                        </Text>
-                        {preset.description ? (
-                          <Text numberOfLines={1} style={styles.secondary}>
-                            {preset.description}
-                          </Text>
-                        ) : null}
-                      </View>
-                      {preset.url && addedEndpoints.has(preset.url) ? (
-                        <Text style={styles.secondary}>{t`Added`}</Text>
-                      ) : (
-                        <NativeActionButton
-                          fill={false}
-                          label={t`Connect`}
-                          accessibilityLabel={t`Connect ${ph({ name: preset.name })}`}
-                          onPress={() =>
-                            startAdding({ id: preset.id, label: preset.name, kind: "mcp", preset })
-                          }
-                          prominence="secondary"
-                        />
-                      )}
-                    </View>
+                    <PresetRow
+                      key={preset.id}
+                      preset={preset}
+                      added={Boolean(preset.url && addedEndpoints.has(preset.url))}
+                      servers={serversQuery.data}
+                      signingIn={pendingPresetId === preset.id}
+                      disabled={pendingPresetId !== undefined}
+                      onSignIn={() => signInToPreset(preset)}
+                      onOpenForm={() =>
+                        startAdding({ id: preset.id, label: preset.name, kind: "mcp", preset })
+                      }
+                    />
                   ))}
+                {presetFailure && directPresets.some(({ id }) => id === presetFailure.id) ? (
+                  <Text accessibilityRole="alert" style={styles.error}>
+                    {presetFailure.message}
+                  </Text>
+                ) : null}
 
                 {catalogReady && catalog.length > 0 && !category ? (
                   <View style={catalogColumns === 2 ? styles.catalogGrid : styles.catalogStack}>
@@ -669,8 +699,9 @@ export default function Integrations() {
                   <IntegrationCatalogSearch
                     query={query}
                     hidden={Boolean(category)}
-                    noLocalMatch={noMatch && directPresets.length === 0}
+                    noLocalMatch={noMatch}
                     excludedNames={[...catalog, ...directPresets].map(({ name }) => name)}
+                    excludedEndpoints={directPresets.map(({ url }) => url)}
                     addedEndpoints={addedEndpoints}
                     onOpenMcp={startCatalogMcp}
                     onChanged={(serverId) => {

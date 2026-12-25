@@ -11,6 +11,7 @@ import type {
 import {
   mcpAdvancedInUse,
   mcpHeaderEditValid,
+  mcpPresetForEndpoint,
   mcpServerTakesAccounts,
   mcpToolAccess,
   remoteMcpServerChanged,
@@ -121,6 +122,7 @@ function McpServerScreen({ id }: { id: string }) {
     access: savedAccess,
     ...edits,
   };
+  const direct = mcpPresetForEndpoint(server?.endpoint)?.directSignIn;
   const remote = server ? server.transport !== "stdio" : false;
   const accounts = (servers.data ?? []).filter((item) => item.accountOfId === id);
   const accountOfName = servers.data?.find((item) => item.id === server?.accountOfId)?.name;
@@ -151,12 +153,18 @@ function McpServerScreen({ id }: { id: string }) {
     save: (_: undefined, send) => signInToMcpServer(send, id),
     stale: [serversRead.queryKey],
   });
+  const disconnect = useSave({
+    save: (_, send) => send("mcp/oauth/disconnect", { serverId: id }),
+    stale: [serversRead.queryKey],
+    onSaved: () => setToolsOpen(false),
+  });
   const remove = useSave({
     save: (_, send) => send("mcp/servers/remove", { id }),
     onSaved: () => router.back(),
     closesScreen: true,
   });
-  const busy = save.pending || test.pending || signIn.pending || remove.pending;
+  const busy =
+    save.pending || test.pending || signIn.pending || disconnect.pending || remove.pending;
   // A server deleted elsewhere leaves nothing to show or edit. Only a list that was just read
   // says so: one still being read, or one whose new read failed, may be out of date.
   const gone = servers.isSuccess && !servers.isFetching && !server && !remove.pending;
@@ -170,11 +178,13 @@ function McpServerScreen({ id }: { id: string }) {
       ? errorText(test.error, t`Could not test MCP server`)
       : signIn.error
         ? errorText(signIn.error, t`Could not start MCP OAuth`)
-        : remove.error
-          ? errorText(remove.error, t`Could not delete MCP server`)
-          : loadFailure
-            ? errorText(loadFailure, t`Could not load MCP servers`)
-            : null;
+        : disconnect.error
+          ? errorText(disconnect.error, t`Could not disconnect`)
+          : remove.error
+            ? errorText(remove.error, t`Could not delete MCP server`)
+            : loadFailure
+              ? errorText(loadFailure, t`Could not load MCP servers`)
+              : null;
   // Access is saved whole, so it waits for every bot and assignment to load.
   const ready = Boolean(server && botsQuery.data && assignments.data);
   const valid =
@@ -200,6 +210,7 @@ function McpServerScreen({ id }: { id: string }) {
     save.reset();
     test.reset();
     signIn.reset();
+    disconnect.reset();
     remove.reset();
     setEdits((current) => ({ ...current, ...patch }));
   }
@@ -221,6 +232,14 @@ function McpServerScreen({ id }: { id: string }) {
     Alert.alert(t`Delete ${ph({ name: server.name })}?`, undefined, [
       { text: t`Cancel`, style: "cancel" },
       { text: t`Delete`, style: "destructive", onPress: () => remove.run() },
+    ]);
+  }
+
+  function confirmDisconnect() {
+    if (!server) return;
+    Alert.alert(t`Disconnect ${ph({ name: server.name })}?`, undefined, [
+      { text: t`Cancel`, style: "cancel" },
+      { text: t`Disconnect`, style: "destructive", onPress: () => disconnect.run() },
     ]);
   }
 
@@ -266,8 +285,17 @@ function McpServerScreen({ id }: { id: string }) {
                 title={server.oauthStatus === "reconnect" ? t`Reconnect` : t`Connect`}
                 tinted
                 // Signing in uses the saved client, so it waits until edits to it are saved.
-                disabled={busy || configChanged}
+                disabled={busy || configChanged || accessChanged || (direct && !ready)}
                 onPress={() => signIn.run(undefined)}
+              />
+            ) : null}
+            {manageable && remote && server.oauthStatus === "connected" ? (
+              <SettingsRow
+                key="disconnect"
+                title={t`Disconnect`}
+                tinted
+                disabled={busy || configChanged || accessChanged}
+                onPress={confirmDisconnect}
               />
             ) : null}
             {manageable ? (
@@ -286,6 +314,74 @@ function McpServerScreen({ id }: { id: string }) {
               server={server}
               tools={probe ? tools.data : []}
               error={probe ? tools.error : null}
+            />
+          ) : null}
+          {ready && manageable && server.organization && shared ? (
+            <SpaceAvailabilityPicker
+              kind="mcpServer"
+              id={server.id}
+              availability={shared.availability}
+              options={access.data?.spaces}
+              stale={[serversRead.queryKey, accessRead.queryKey]}
+            />
+          ) : null}
+          {/* An organization's server reaches every agent, so who can use it is not a choice. */}
+          {ready && manageable && !server.organization ? (
+            <SettingsGroup label={t`Bots`}>
+              <View key="scope" style={styles.segment}>
+                <NativeSegmentedControl
+                  accessibilityLabel={t`Bots`}
+                  disabled={busy}
+                  value={draft.access.allBots ? "all" : "chosen"}
+                  onChange={(value) =>
+                    edit({ access: { ...draft.access, allBots: value === "all" } })
+                  }
+                  options={[
+                    { value: "all", label: t`All bots` },
+                    { value: "chosen", label: t`Chosen bots` },
+                  ]}
+                />
+              </View>
+              {draft.access.allBots
+                ? null
+                : bots.map((bot) => (
+                    <SettingsRow
+                      key={bot.id}
+                      title={bot.name}
+                      leading={
+                        <BotAvatar
+                          color={bot.color}
+                          avatarSet={bot.avatarSet}
+                          identity={bot.id}
+                          size={28}
+                          status={bot.status}
+                        />
+                      }
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: draft.access.botIds.includes(bot.id) }}
+                      disabled={busy}
+                      onPress={() => toggleBot(bot.id)}
+                      trailing={
+                        draft.access.botIds.includes(bot.id) ? (
+                          <NativeSymbol ios="checkmark" android="checkmark" size={16} />
+                        ) : null
+                      }
+                    />
+                  ))}
+            </SettingsGroup>
+          ) : null}
+          {direct &&
+          ready &&
+          manageable &&
+          !server.organization &&
+          !server.accountOfId &&
+          !server.installId &&
+          server.availability ? (
+            <SpaceAvailabilityPicker
+              kind="mcpServer"
+              id={server.id}
+              availability={server.availability}
+              stale={[serversRead.queryKey]}
             />
           ) : null}
           <SettingsGroup label={t`Accounts`}>
@@ -313,7 +409,7 @@ function McpServerScreen({ id }: { id: string }) {
             <SettingsGroup label={t`Server`}>
               <SettingsRow key="address" title={server.endpoint ?? server.command ?? server.slug} />
             </SettingsGroup>
-          ) : remote ? (
+          ) : direct && !advancedOpen ? null : remote ? (
             <SettingsGroup label={t`Server`}>
               <SettingsInputRow
                 key="name"
@@ -415,60 +511,6 @@ function McpServerScreen({ id }: { id: string }) {
                 />
               </SettingsGroup>
             </>
-          ) : null}
-          {ready && manageable && server.organization && shared ? (
-            <SpaceAvailabilityPicker
-              kind="mcpServer"
-              id={server.id}
-              availability={shared.availability}
-              options={access.data?.spaces}
-              stale={[serversRead.queryKey, accessRead.queryKey]}
-            />
-          ) : null}
-          {/* An organization's server reaches every agent, so who can use it is not a choice. */}
-          {ready && manageable && !server.organization ? (
-            <SettingsGroup label={t`Bots`}>
-              <View key="scope" style={styles.segment}>
-                <NativeSegmentedControl
-                  accessibilityLabel={t`Bots`}
-                  disabled={busy}
-                  value={draft.access.allBots ? "all" : "chosen"}
-                  onChange={(value) =>
-                    edit({ access: { ...draft.access, allBots: value === "all" } })
-                  }
-                  options={[
-                    { value: "all", label: t`All bots` },
-                    { value: "chosen", label: t`Chosen bots` },
-                  ]}
-                />
-              </View>
-              {draft.access.allBots
-                ? null
-                : bots.map((bot) => (
-                    <SettingsRow
-                      key={bot.id}
-                      title={bot.name}
-                      leading={
-                        <BotAvatar
-                          color={bot.color}
-                          avatarSet={bot.avatarSet}
-                          identity={bot.id}
-                          size={28}
-                          status={bot.status}
-                        />
-                      }
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: draft.access.botIds.includes(bot.id) }}
-                      disabled={busy}
-                      onPress={() => toggleBot(bot.id)}
-                      trailing={
-                        draft.access.botIds.includes(bot.id) ? (
-                          <NativeSymbol ios="checkmark" android="checkmark" size={16} />
-                        ) : null
-                      }
-                    />
-                  ))}
-            </SettingsGroup>
           ) : null}
         </>
       ) : null}
