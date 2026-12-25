@@ -1,6 +1,6 @@
 import type { PageImages } from "@rakazo/contracts";
 import { PAGE_IMAGE_NAME, PAGE_IMAGES_MAX } from "@rakazo/contracts";
-import { resolveActionApprovalDetail, siteAlwaysAllowed } from "@rakazo/core";
+import { resolveActionApprovalDetail } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
 import { pageImagesNamedIn } from "@rakazo/db";
@@ -20,7 +20,6 @@ import {
   conversationBusinessChat,
   conversationGroupId,
 } from "../assembly/run-context.js";
-import { PASSED_EFFECT_STATUSES } from "../lifecycle/run-effects.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
 export type PageImageSources = Record<string, string>;
@@ -41,23 +40,9 @@ export function parsePageImageSources(value: unknown): PageImageSources | string
   return sources;
 }
 
-async function addressGiven(ctx: RunContext, url: string, site: string): Promise<boolean> {
+async function addressAllowed(ctx: RunContext, site: string): Promise<boolean> {
   const rules = await ctx.trust.loadApprovalRules();
-  if (resolveActionApprovalDetail({ toolName: "web_fetch", site, rules }).decision !== "allow")
-    return false;
-  if (ctx.trust.searchResultUrls.has(url)) return true;
-  if ((await ctx.trust.loadTrustedSites()).has(site)) return true;
-  if (siteAlwaysAllowed(rules, site, "web_fetch")) return true;
-  const fetched = await ctx.deps.prisma.externalEffect.findFirst({
-    where: {
-      runId: ctx.runId,
-      kind: "web_fetch",
-      status: { in: PASSED_EFFECT_STATUSES },
-      request: { path: ["url"], equals: url },
-    },
-    select: { id: true },
-  });
-  return fetched !== null;
+  return resolveActionApprovalDetail({ toolName: "web_fetch", site, rules }).decision === "allow";
 }
 
 async function reachableFiles(ctx: RunContext, ids: string[]) {
@@ -165,7 +150,7 @@ async function pictureBytes(
       return `the address must be at most ${MAX_FETCH_URL_LENGTH} characters`;
     if (!ctx.tools.offered.some((tool) => tool.name === "web_fetch"))
       return "this bot cannot fetch web addresses";
-    if (!(await addressGiven(ctx, url, site)))
+    if (!(await addressAllowed(ctx, site)))
       return `${site} needs approval first; open the address with web_fetch, then save again`;
     return fetchPageImage(url, { signal: ctx.context.signal });
   }

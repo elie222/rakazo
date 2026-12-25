@@ -21,7 +21,7 @@ import type {
   ToolStepCall,
 } from "@rakazo/contracts";
 import type { ToolStepOutcome } from "@rakazo/core";
-import { createStreamingRedactor, toolResultTaintsRun } from "@rakazo/core";
+import { createStreamingRedactor } from "@rakazo/core";
 import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
@@ -185,6 +185,8 @@ export interface ReplyState {
   redactor: ReturnType<typeof createStreamingRedactor>;
   /** The runtime's record of the turn as sent, stored with the final reply. */
   transcript?: string;
+  /** Verified visible-history prefix hint (digests only) for non-tool-replaying runs. */
+  visibleTurnCache?: string;
 }
 
 export interface ApprovalState {
@@ -239,18 +241,6 @@ export interface RunState {
   /** Consecutive `computer_act`/`browser_act` batches over the action limit, this one included. */
   overLimitActionCalls: number;
   /**
-   * Whether outside content has entered the run. A run someone else started begins tainted,
-   * and so does a later attempt, including one with restored untrusted tool results. It only
-   * informs the approval model (see planActionGate's reviewOnly), never refuses a call.
-   */
-  tainted: boolean;
-  /**
-   * Whether outside content other than the owner's own computer output (its shell, screen and
-   * computer list) entered the run. Only the routine gate on that computer reads it, so a routine
-   * can take several steps there without asking each time (see userComputerGate).
-   */
-  taintedBeyondOwnComputer?: boolean;
-  /**
    * The text of the outside content this run read (tool results, the task of a run someone else
    * started, replayed history), normalized and capped, so Auto Review can tell which targets of a call only that
    * content named (see outsideOnlyTargets).
@@ -267,7 +257,6 @@ export interface RunState {
   ownInstructionsBaseline: string | undefined;
   /** Set once this run archives its own bot: it may only finish its reply. */
   selfArchived?: true;
-  earlierAttempt: Promise<boolean> | undefined;
   /**
    * Hosts of the sites this run typed an approved wallet purchase into (fill_card, fill_pay_token):
    * the wallet owner approved paying there, so the pay click there asks nothing more.
@@ -295,8 +284,6 @@ export interface RunState {
     setUp: Map<string, Promise<void>>;
     /** Connect calls run one at a time, each after this one. */
     connecting: Promise<unknown>;
-    /** Connect calls let through to wait, by execution id, and the sign-up each was let through for. */
-    waits: Map<string, CredentialProxySignUpState>;
     /** A sign-up the bot started and no call has finished waiting on. */
     signUp?: CredentialProxySignUpState;
   };
@@ -305,14 +292,12 @@ export interface RunState {
 }
 
 /** A credential proxy sign-up and what came of it. */
-export interface CredentialProxySignUpState {
+interface CredentialProxySignUpState {
   request: CredentialProxySignUp;
   /** The name it is saved under: the proxy's, or another with the same variable already saved. */
   name: string;
   /** The saved credential the proxy refused that it replaces, as read before it: only while so. */
   replaces?: { id: string; ciphertext: string };
-  /** The answer of the call that finished waiting on it, for calls let through to wait on it too. */
-  outcome?: Record<string, unknown>;
 }
 
 export interface RunComputerContext {
@@ -350,7 +335,6 @@ export interface RunSource {
   myChatsAllowed: boolean;
   conversationThreadId?: string;
   voiceCall: boolean;
-  callEndRun: boolean;
   callClientNonce: string | null;
   peerMessage: Awaited<ReturnType<typeof loadBotMessageContext>>;
   /** Whose own computer user_computer_shell may reach (see userComputerOwner). */
@@ -371,10 +355,7 @@ export interface RunTools {
   approvedReplays: ApprovedEffectReplayQueue;
 }
 
-export type RunTrust = ReturnType<typeof createRunTrustLoaders> & {
-  /** Exact URLs a web search returned; fetching one needs no approval. */
-  searchResultUrls: Set<string>;
-};
+export type RunTrust = ReturnType<typeof createRunTrustLoaders>;
 
 export interface RunProviders {
   web: WebProvider;
@@ -522,37 +503,8 @@ export async function neverAsks(ctx: RunContext) {
   return (await ctx.trust.loadAutoReviewPreference()).skipApprovals;
 }
 
-export async function isRunTainted(ctx: RunContext) {
-  const { state } = ctx;
-  // Own-computer output alone still leaves outside messages to check for.
-  if (state.taintedBeyondOwnComputer) return true;
-  state.earlierAttempt ??= ctx.deps.prisma.attempt
-    .count({ where: { runId: ctx.runId } })
-    .then((count) => count > 1);
-  if ((await state.earlierAttempt) || (await ctx.trust.receivedOutsideMessage())) {
-    state.tainted = true;
-    state.taintedBeyondOwnComputer = true;
-  }
-  return state.tainted;
-}
-
-/** Like isRunTainted, but the owner's own computer output does not count. */
-export async function isRunTaintedBeyondOwnComputer(ctx: RunContext) {
-  await isRunTainted(ctx);
-  return ctx.state.taintedBeyondOwnComputer === true;
-}
-
-/**
- * Fresh outside input applies the existing action protections for this run, and its text is kept
- * so Auto Review can tell which targets of a later call only it named.
- */
-export async function markReadOutsideContent(
-  ctx: RunContext,
-  content?: unknown,
-  from?: { ownComputer: boolean },
-) {
-  ctx.state.tainted = true;
-  if (!from?.ownComputer) ctx.state.taintedBeyondOwnComputer = true;
+/** Record outside text this run read so Auto Review can tell which targets only it named. */
+export function recordOutsideText(ctx: RunContext, content: unknown) {
   if (content !== undefined)
     ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, content);
 }
@@ -717,8 +669,7 @@ export function restoreTurnCheckpointEffects(
     for (const message of saved.messages) {
       if (message.role !== "toolResult") continue;
       // The saved turn's tool results are outside content this run already read.
-      if (toolResultTaintsRun(message.toolName))
-        ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
+      ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
     }
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
     const { listed, deferred } = partitionTools(ctx.tools.offered);

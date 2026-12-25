@@ -725,7 +725,6 @@ describe("run tool selection", () => {
       );
     expect(offered("user")).toBe(true);
     expect(offered("follow_up")).toBe(true);
-    expect(offered("call_end")).toBe(true);
     // The owner's own chat-app conversation counts as theirs.
     expect(offered("messaging")).toBe(true);
     // A group hand-off queues a follow_up whose source message another bot wrote.
@@ -767,7 +766,6 @@ describe("run tool selection", () => {
     expect(fleetTools("user", false)).toEqual([]);
     expect(fleetTools("bot_message", false)).toEqual([]);
     expect(fleetTools("user", true)).toEqual(all);
-    expect(fleetTools("call_end", true)).toEqual(all);
     expect(fleetTools("follow_up", true, true)).toEqual(all);
     expect(fleetTools("follow_up", true, false)).toEqual([]);
     // A routine and the owner's own chat-app conversation are theirs.
@@ -780,20 +778,6 @@ describe("run tool selection", () => {
     expect(fleetTools("user", true, false, ["list_fleet", "create_group"])).toEqual(
       all.filter((name) => name !== "list_fleet" && name !== "create_group"),
     );
-  });
-
-  it("offers end_call on a hang-up run so it can title the call", () => {
-    const callEnd = selectBuiltinToolsForRun({
-      graphicalToolsAllowed: true,
-      groupId: null,
-      trigger: "call_end",
-      semanticMemoryEnabled: false,
-      messagingChannelRun: false,
-      voiceCall: true,
-    }).map((tool) => tool.name);
-    expect(callEnd).toContain("end_call");
-    expect(callEnd).toContain("schedule_create");
-    expect(toolNames("call_end")).not.toContain("end_call");
   });
 
   it("omits a disabled builtin and ignores unknown names", () => {
