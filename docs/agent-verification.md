@@ -513,6 +513,13 @@ members' ideas and tasks as their own and could not say which member suggested
 what. The small Anthropic model still sometimes says "you" for a task it took
 on itself.
 
+### Bot communication benchmark
+
+Run `pnpm test:evals --suite routing --list` to see the direct Message cases.
+Only the sender uses the model. The benchmark checks each actual inbox and
+recipient wake, including when the roster changes between turns. See the
+[workloads, run instructions and metrics](routing-benchmark.md).
+
 ### Group routing evals
 
 ```sh

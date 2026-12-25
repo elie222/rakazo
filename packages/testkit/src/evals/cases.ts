@@ -17,6 +17,8 @@ import type { JudgeInput } from "./judge.js";
 import type { ComputerScript } from "./scripted-shell.js";
 import { CUSTOMER_SUPPORT_PROVIDERS, CUSTOMER_SUPPORT_TOOLS } from "./service-contract.js";
 import type { EvalServices, ServiceCall } from "./services.js";
+import type { RoutingBinding } from "./suites/routing/observer.js";
+import type { RoutingStep } from "./suites/routing/score.js";
 import type { RoutineEvidence } from "./suites/silence.js";
 import type { BotSetup } from "./suites/tool-choice.js";
 
@@ -62,6 +64,7 @@ export type Evidence = {
   routineRuns?: RoutineEvidence[];
   /** Per fromPeer step: what the peer sent and what came back to it, or null if nothing did. */
   peerExchanges?: Array<{ message: string; reply: string | null }>;
+  routingSteps?: RoutingStep[];
   /** The peer's folder on a shared computer, as `bots/<id>`, when the case has a peer. */
   peerHome?: string;
   /**
@@ -175,7 +178,9 @@ export type EvalCase = {
   apps?: (now: Date) => AppEmulator[];
   /** With `webhook`, the routine runs on webhook deliveries instead of a schedule. */
   routine?: { prompt: string; name?: string; webhook?: true };
-  teammates?: Array<{ name: string; description: string }>; // Other bots in the space; never run.
+  teammates?: Array<{ name: string; description: string }>;
+  /** Observe real inboxes and finish recipient runs without a model. */
+  routing?: RoutingBinding;
   /** Skills the user added before the first step: a SKILL.md, or one with files beside it. */
   skills?: Array<string | { content: string; files: Record<string, string> }>;
   wallet?: true; // The owner connected the offline wallet emulator, so purchase tools appear.

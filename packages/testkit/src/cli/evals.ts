@@ -103,6 +103,12 @@ import {
   REPLY_STYLE_JUDGE_VERSION,
 } from "../evals/suites/reply-style.js";
 import {
+  orderRoutingTrials,
+  ROUTING_CASES,
+  ROUTING_VERSION,
+} from "../evals/suites/routing/cases.js";
+import { summarizeRouting } from "../evals/suites/routing/summary.js";
+import {
   SILENCE_EVAL_CASES,
   SILENCE_FIXTURE_VERSION,
   SILENCE_JUDGE_CALIBRATION,
@@ -301,6 +307,7 @@ async function main() {
       judge: { version: REPLY_STYLE_JUDGE_VERSION, calibration: REPLY_STYLE_JUDGE_CALIBRATION },
     },
     "bot-files": { cases: BOT_FILES_EVAL_CASES, fixtureVersion: BOT_FILES_FIXTURE_VERSION },
+    routing: { cases: ROUTING_CASES, fixtureVersion: ROUTING_VERSION },
     pages: { cases: PAGES_EVAL_CASES, fixtureVersion: PAGES_FIXTURE_VERSION },
     apps: {
       cases: APPS_EVAL_CASES,
@@ -343,6 +350,7 @@ async function main() {
   if (!selected.length || values.case?.some((id) => !cases.some((c) => c.id === id)))
     throw new Error("Unknown eval case; use --list");
   const trials = planTrials(selected, strategies, controls.trials);
+  if (values.suite === "routing") orderRoutingTrials(trials);
   const trialStrategies = [...new Set([...strategies, ...trials.map((t) => t.strategy!)])].filter(
     (strategy) => trials.some((t) => t.strategy === strategy),
   );
@@ -367,7 +375,9 @@ async function main() {
     strategy: trialStrategies.length === 1 ? trialStrategies[0] : "comparison",
     strategies: trialStrategies,
     executionOrder:
-      "Rotate strategy order deterministically within each seeded case and trial; provider cache state is not controlled.",
+      values.suite === "routing"
+        ? "Reverse the case order on even repetitions. Provider cache state is not controlled."
+        : "Rotate strategy order deterministically within each seeded case and trial; provider cache state is not controlled.",
     historyPreparation:
       values.suite === "history"
         ? "Short chats use originals. Larger ordinary cases use a synthetic prepared summary retaining common facts and omitting rare identifiers; backlog, failed-summary and oversized cases retain raw compaction stress."
@@ -412,6 +422,9 @@ async function main() {
     fixtures: "synthetic services, messaging and fake sandbox",
     assistedRetries: false,
     limitations: [
+      ...(values.suite === "routing"
+        ? ["Recipients finish without inference. Delivery costs exclude downstream reasoning."]
+        : []),
       "Does not evaluate browser perception, native recording perception, or real external services.",
       "Silence cases observe routine chat, transient progress, and provider notification requests; native push delivery and UI pixels are outside the fixture.",
       suiteJudge
@@ -426,6 +439,8 @@ async function main() {
   const save = () => {
     report.fingerprint.run = runFingerprint(report.fingerprint.cases);
     report.summary = summarize(report.trials);
+    if (values.suite === "routing")
+      Object.assign(report, { routing: summarizeRouting(selected, report.trials, report.summary) });
     if (report.judge) {
       const measured = measureCalls([...judgeCalls.values()], report.judge.pricing ?? undefined);
       report.judge.modelCalls = measured.modelCalls;
@@ -970,7 +985,9 @@ async function main() {
               const toolCallObservations: ObservedToolCall[] = [];
               const toolLists: ObservedToolList[] = [];
               const handles = await createApp({
-                runtime: observeToolCalls(observedRuntime, toolCallObservations, toolLists),
+                runtime: witnesses.wrapRuntime(
+                  observeToolCalls(observedRuntime, toolCallObservations, toolLists),
+                ),
                 contextStrategy:
                   planned.strategy === PRODUCT_STRATEGY
                     ? undefined

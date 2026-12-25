@@ -56,6 +56,7 @@ import type { LedgerCall } from "./step-accounting.js";
 import { measureWorkflowSteps } from "./step-accounting.js";
 import type { ClarificationBlock } from "./suites/clarification.js";
 import { expectedClarificationText } from "./suites/clarification.js";
+import { RoutingObserver } from "./suites/routing/observer.js";
 import type { RoutineEvidence } from "./suites/silence.js";
 import { SilenceObserver } from "./suites/silence-observer.js";
 import type { ObservedToolCall, ObservedToolList } from "./tool-calls.js";
@@ -100,6 +101,7 @@ export type TrialOptions = {
       notifications: CapturingNotificationProvider;
       realtime: SilenceObserver;
       now: () => Date;
+      wrapRuntime: (runtime: AgentRuntime) => AgentRuntime;
     },
     site?: SignInSite,
   ) => Promise<EvalApp>;
@@ -139,6 +141,16 @@ export async function runTrial(
   let db: EvalApp["prisma"] | undefined;
   let cookie = "";
   let botId = "";
+  const routing = scenario.routing && new RoutingObserver(scenario.routing);
+  const wrapRuntime = (runtime: AgentRuntime): AgentRuntime =>
+    routing?.senderOnly(runtime, async (id, runId) => {
+      if (id !== botId || !db) return false;
+      const run = await db.run.findUniqueOrThrow({
+        where: { id: runId },
+        select: { trigger: true },
+      });
+      return run.trigger === "user";
+    }) ?? runtime;
   let peer: { id: string; name: string } | undefined;
   let group: { id: string; threadId: string; memberIds: Map<string, string> } | undefined;
   // A group case talks to the subject inside the group thread unless it asks for the direct chat.
@@ -220,7 +232,12 @@ export async function runTrial(
     let advancedMs = 0;
     let clockShiftMs = 0;
     const now = () => new Date(Date.now() + advancedMs + clockShiftMs);
-    handles = await options.createApp(services, messaging, { notifications, realtime, now }, site);
+    handles = await options.createApp(
+      services,
+      messaging,
+      { notifications, realtime, now, wrapRuntime },
+      site,
+    );
     const prisma = asSystem(handles.prisma);
     db = prisma;
     realtime.attach(prisma);
@@ -331,6 +348,7 @@ export async function runTrial(
           botId,
           ...botModel,
           replyMode: options.replyMode,
+          ...(scenario.routing?.fleetManagement ? { fleetManagement: true } : {}),
           ...(scenario.privateChat ? { conversationMode: "private" } : {}),
         });
       if (scenario.botEmail) {
@@ -410,7 +428,7 @@ export async function runTrial(
         });
         peer = { id: created.id, name: scenario.peer.name };
       }
-      // Other bots in the space that the subject can see and manage; none runs a model.
+      routing?.team.set(botId, scenario.botSetup?.name ?? "Assistant");
       for (const teammate of scenario.teammates ?? []) {
         const created = await rpc<{ id: string }>(app, cookie, "bots/create", {
           ...teammate,
@@ -419,6 +437,14 @@ export async function runTrial(
           notifyOnFinish: false,
         });
         await discardBotIntroRun(trial, cookie, created.id);
+        if (routing) {
+          await rpc(app, cookie, "bots/update", {
+            botId: created.id,
+            ...botModel,
+            replyMode: options.replyMode,
+          });
+          routing.team.set(created.id, teammate.name);
+        }
       }
       if (scenario.wallet) {
         // The offline wallet emulator connects on its first status check after the poll interval.
@@ -774,6 +800,7 @@ export async function runTrial(
       };
     };
     let settingsBefore = EMPTY_SETTINGS;
+    if (routing) await routing.prepare(prisma, !!handles.awaitIdle);
     for (const [stepIndex, step] of scenario.steps.entries()) {
       stepFirstCall[stepIndex] =
         "createdIntro" in step
@@ -806,6 +833,10 @@ export async function runTrial(
       let runId: string;
       let scheduled: RoutineEvidence["scheduled"];
       if ("ask" in step) {
+        if (routing)
+          await routing.begin(stepIndex, prisma, (procedure, input) =>
+            rpc(app, cookie, procedure, input),
+          );
         const sent = await rpc<{ runId: string }>(
           app,
           cookie,
@@ -979,8 +1010,9 @@ export async function runTrial(
       }
       runIds.push(runId);
       runSteps.set(runId, stepIndex + 1);
-      // Deliberation grades intermediate peer replies too.
+      // Deliberation and message workflows grade intermediate turns too.
       if (
+        !routing &&
         (!("fromPeer" in step) || step.setup) &&
         scenario.steps
           .slice(stepIndex + 1)
@@ -1144,9 +1176,13 @@ export async function runTrial(
         if (!lastText && reply) lastText = reply;
       }
       replies.push(lastText);
-      if (unaddressedMessageId && group) {
-        // Handoffs start more runs after the first one ends; wait until every member is done.
-        const memberBotIds = [botId, ...group.memberIds.values()];
+      // Handoffs and direct messages start more runs after the first one ends.
+      const memberBotIds = routing
+        ? routing.teamIds
+        : unaddressedMessageId && group
+          ? [botId, ...group.memberIds.values()]
+          : undefined;
+      if (memberBotIds) {
         // The trial budget spans every member's work, not only the first run's turn, and the
         // drain below runs that work, so it keeps checking while the drain is in flight.
         const assertToolBudget = async () => {
@@ -1170,8 +1206,20 @@ export async function runTrial(
             await assertToolBudget();
           }
           const runs = await prisma.run.findMany({
-            where: { botId: { in: memberBotIds }, createdAt: { gte: new Date(requestStarted) } },
-            select: { status: true, error: true },
+            where: {
+              botId: { in: memberBotIds },
+              ...(routing
+                ? { id: { notIn: routing.observedRuns } }
+                : { createdAt: { gte: new Date(requestStarted) } }),
+            },
+            select: {
+              id: true,
+              botId: true,
+              trigger: true,
+              status: true,
+              error: true,
+              sourceMessageId: true,
+            },
           });
           return runs.every(
             (run) => isTerminal(run.status as RunStatus) || WAITING_STATUSES.includes(run.status),
@@ -1182,8 +1230,16 @@ export async function runTrial(
         const failed = settled.find(
           (run) => run.status !== "completed" && !WAITING_STATUSES.includes(run.status),
         );
+        if (routing) {
+          for (const run of settled) runSteps.set(run.id, stepIndex + 1);
+          await routing.record(prisma, settled);
+        }
         if (failed)
           throw new EvalFailure("product", failed.error ?? "A member run did not complete");
+        if (routing && settled.some((run) => WAITING_STATUSES.includes(run.status)))
+          throw new EvalFailure("agent", "A teammate requested assistance; no coaching supplied");
+      }
+      if (unaddressedMessageId && group) {
         const { seq } = await prisma.message.findUniqueOrThrow({
           where: { id: unaddressedMessageId },
           select: { seq: true },
@@ -1422,6 +1478,7 @@ export async function runTrial(
         : {}),
       routineRuns,
       peerExchanges,
+      ...(routing ? { routingSteps: routing.steps } : {}),
       ...(deliveries.length ? { deliveries } : {}),
       ...(peer ? { peerHome: `bots/${peer.id}` } : {}),
       files,
@@ -1518,6 +1575,8 @@ export async function runTrial(
     const observations = await observe(scenario, evidence, grading);
     if (observations) result.observations = observations;
   } catch (error) {
+    if (routing?.steps.length)
+      result.artifacts["routing-steps"] = redact(JSON.stringify(routing.steps), secrets);
     result.status = "failed";
     result.category = error instanceof EvalFailure ? error.category : phase;
     result.reason = redact(
