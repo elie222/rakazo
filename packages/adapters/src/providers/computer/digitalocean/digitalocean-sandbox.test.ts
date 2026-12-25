@@ -177,4 +177,24 @@ describe("DigitalOcean command stream", () => {
       /ended early/,
     );
   });
+
+  it("flushes trailing incomplete UTF-8 bytes at EOF instead of dropping them", async () => {
+    const prefix = new TextEncoder().encode('event: exit\ndata: {"exit_code":0}');
+    const truncated = new Uint8Array(prefix.length + 1);
+    truncated.set(prefix);
+    truncated[prefix.length] = 0xc3;
+    const api = new DigitalOceanApi(
+      "test-do",
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(truncated);
+              controller.close();
+            },
+          }),
+        ),
+    );
+    await expect(exec(api)).rejects.toThrow(SyntaxError);
+  });
 });

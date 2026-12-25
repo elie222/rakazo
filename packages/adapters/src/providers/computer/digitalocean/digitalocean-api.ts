@@ -313,6 +313,7 @@ async function readExecStream(
     while (true) {
       const { done, value: chunk } = await reader.read();
       if (done) {
+        buffered += decoder.decode();
         finished = true;
         break;
       }
