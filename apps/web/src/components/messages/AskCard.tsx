@@ -229,6 +229,10 @@ function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQ
     },
     onAnswer,
   );
+  // Web shows only live chats, where a card nobody can answer is closed for good.
+  useEffect(() => {
+    if (!canAnswer) writeComposerDraft(draftKey, "");
+  }, [canAnswer]);
   const { question, turn } = card;
   const shown = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {

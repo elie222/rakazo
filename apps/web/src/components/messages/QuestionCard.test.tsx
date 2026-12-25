@@ -222,6 +222,15 @@ it("restores the step and given answers after leaving the chat, for that card on
   expect(control("Seoul").getAttribute("aria-pressed")).toBe("false");
 });
 
+it("forgets the given answers once the bot is stopped", async () => {
+  await render();
+  await click("Seoul");
+  await click("Next");
+  expect(localStorage).toHaveLength(1);
+  await render(undefined, block, false);
+  expect(localStorage).toHaveLength(0);
+});
+
 it("keeps an input method's Enter in the field", async () => {
   await render();
   await click("Something else");
