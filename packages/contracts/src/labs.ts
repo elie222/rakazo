@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Finished features each account opts into from Settings, so they stay out of everyone's way. */
-export const LAB_FEATURES = ["mail", "calendar", "board", "collections"] as const;
+export const LAB_FEATURES = ["mail", "calendar", "board"] as const;
 export const LabFeatureSchema = z.enum(LAB_FEATURES);
 export type LabFeature = z.infer<typeof LabFeatureSchema>;
 
@@ -41,7 +41,7 @@ export function toggleStoredLab(
 }
 
 export type WorkspaceAppDescriptor = {
-  readonly id: LabFeature;
+  readonly id: WorkspaceAppId;
   readonly webPath: `/app/${string}`;
   readonly mobilePath: `/${string}`;
 };
@@ -52,12 +52,15 @@ export const WORKSPACE_APPS = [
   { id: "calendar", webPath: "/app/calendar", mobilePath: "/calendar" },
   { id: "board", webPath: "/app/board", mobilePath: "/board" },
   { id: "collections", webPath: "/app/collections", mobilePath: "/collections" },
-] as const satisfies readonly WorkspaceAppDescriptor[];
+] as const;
 
 export type WorkspaceAppId = (typeof WORKSPACE_APPS)[number]["id"];
 
 export function enabledWorkspaceApps(
   labs: readonly string[] | null | undefined,
+  options?: { showCollections?: boolean },
 ): readonly WorkspaceAppDescriptor[] {
-  return WORKSPACE_APPS.filter((app) => hasLab(labs, app.id));
+  return WORKSPACE_APPS.filter((app) =>
+    app.id === "collections" ? Boolean(options?.showCollections) : hasLab(labs, app.id),
+  );
 }

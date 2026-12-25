@@ -777,14 +777,6 @@ export function createRouterContext(deps: RouterDeps) {
     return next();
   });
 
-  const collectionsEnabled = authed.use(async ({ context, next }) => {
-    if (deps.env?.deploymentLabs?.includes("collections")) return next();
-    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "collections")) {
-      throw new ClientError("FORBIDDEN", "Collections is not enabled for this account");
-    }
-    return next();
-  });
-
   const mailEnabled = authed.use(async ({ context, next }) => {
     if (deps.env?.deploymentLabs?.includes("mail")) return next();
     if (!hasLab(await readUserLabs(context.actor, context.userLabs), "mail")) {
@@ -826,7 +818,6 @@ export function createRouterContext(deps: RouterDeps) {
     callsEnabled,
     boardEnabled,
     calendarEnabled,
-    collectionsEnabled,
     mailEnabled,
     ticketDeps,
   };

@@ -451,7 +451,6 @@ export async function loadRunRecords(
   const effectiveLabs = resolveLabs(owner?.labs, deps.deploymentLabs);
   const ticketBoardEnabled = hasLab(effectiveLabs, "board");
   const calendarEnabled = hasLab(effectiveLabs, "calendar");
-  const collectionsEnabled = hasLab(effectiveLabs, "collections");
   // Encoded forms too: read_file redacts with these values before any shell command runs.
   // Read here only to hide the values and to tell the model the variables' names: no
   // command has them yet, so nothing is recorded as used until the shell tool sends one.
@@ -552,7 +551,6 @@ export async function loadRunRecords(
     replaysToolHistory,
     ticketBoardEnabled,
     calendarEnabled,
-    collectionsEnabled,
     agentEnvironmentInstruction,
     shellProxyInstruction,
     modelChoice,
@@ -650,7 +648,10 @@ export async function connectRun(
   const connector = run.trigger === "created" ? undefined : deps.connector;
   // Routine scripts and pinned watches can depend on direct tool names.
   const mcpDiscovery =
-    run.trigger === "user" || run.trigger === "follow_up" || run.trigger === "messaging"
+    run.trigger === "user" ||
+    run.trigger === "follow_up" ||
+    run.trigger === "messaging" ||
+    run.trigger === "bot_message"
       ? parts.records.checkpointNeedsDirectTools
         ? "resume"
         : "deferred"

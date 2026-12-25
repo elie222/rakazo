@@ -277,7 +277,6 @@ export async function createRunContext(
       approvedReplays: approvedEffectReplays,
     },
     trust: trustLoaders,
-    collectionsEnabled: parts.records.collectionsEnabled,
     memory: {
       native: parts.turnContext.nativeMemoryEnabled,
       semantic: parts.turnContext.semanticMemoryEnabled ? semanticMemory : null,

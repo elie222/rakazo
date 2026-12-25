@@ -427,6 +427,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     "/rpc/models/credentials",
     "/rpc/routines/list",
     "/rpc/skills/list",
+    "/rpc/collections/list",
   ]);
   const abortedReads = new Set<string>();
   const readKey = (request: Request) => JSON.stringify([request.url(), request.postData()]);
