@@ -557,24 +557,25 @@ export function toHistory(
       break;
     }
   }
+  const parsedVisibleHint = visibleTurnCache ? readTurnTranscript(visibleTurnCache) : undefined;
+  const visiblePrefix =
+    parsedVisibleHint && "version" in parsedVisibleHint && parsedVisibleHint.version === 2
+      ? parsedVisibleHint
+      : undefined;
   const hasLaterHistory =
     duplicatePromptIndex >= 0 &&
     history.slice(duplicatePromptIndex + 1).some((message) => !isEmptySystemNotice(message));
-  const skipDuplicateIndex = keepNonTrailingPrompt && hasLaterHistory ? -1 : duplicatePromptIndex;
+  const carriesVisibleHint =
+    duplicatePromptIndex >= 0 &&
+    Boolean(visiblePrefix && history[duplicatePromptIndex]?.id === visiblePrefix.promptId);
+  const skipDuplicateIndex =
+    keepNonTrailingPrompt && (hasLaterHistory || carriesVisibleHint) ? -1 : duplicatePromptIndex;
   const prior = history.filter(
     (message, index) => index !== skipDuplicateIndex && !isEmptySystemNotice(message),
   );
   const stored = storedTurns(prior, offered, deferred);
-  if (visibleTurnCache) {
-    const parsed = readTurnTranscript(visibleTurnCache);
-    if (
-      parsed &&
-      "version" in parsed &&
-      parsed.version === 2 &&
-      !stored.prefixes.has(parsed.promptId)
-    ) {
-      stored.prefixes.set(parsed.promptId, parsed.cache);
-    }
+  if (visiblePrefix && !stored.prefixes.has(visiblePrefix.promptId)) {
+    stored.prefixes.set(visiblePrefix.promptId, visiblePrefix.cache);
   }
   return stored.prior.flatMap((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;

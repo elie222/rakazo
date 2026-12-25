@@ -983,7 +983,7 @@ describe("Pi turn transcript", () => {
     );
     let visibleTurnCache: string | undefined;
     const diagnostics: TurnDiagnostic[] = [];
-    const runQueued = async (id: string, text: string) => {
+    const runQueued = async (id: string, text: string, appendReply = true) => {
       const runtime = new PiAgentRuntime({
         onContextDecision: ({ turnReuse }) => {
           if (turnReuse) diagnostics.push(turnReuse);
@@ -1012,14 +1012,18 @@ describe("Pi turn transcript", () => {
       })) {
         // drain
       }
-      history.push({ id: `reply-${id}`, role: "assistant", content: `Handled ${id}.` });
+      if (appendReply) {
+        history.push({ id: `reply-${id}`, role: "assistant", content: `Handled ${id}.` });
+      }
     };
 
-    await runQueued("q-1", "Queued first");
-    await runQueued("q-2", "Queued second");
+    // Quiet burst (no assistant replies saved between queued turns): q-3 stays trailing and
+    // carries the inclusive hint saved by q-1/q-2, so q-3 still retains the cached prefix.
+    await runQueued("q-1", "Queued first", false);
+    await runQueued("q-2", "Queued second", false);
     expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
 
-    await runQueued("q-3", "Queued third");
+    await runQueued("q-3", "Queued third", true);
     expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
   });
 
