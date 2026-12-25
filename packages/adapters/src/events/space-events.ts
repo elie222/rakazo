@@ -18,6 +18,7 @@ import type { CollectionRecordChange } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
+  deliveryGroupPrefix,
   isUniqueViolation,
   spacePaused,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -162,21 +163,9 @@ export async function emitSpaceEvent(
           routine.memberUserId == null ||
           (routine.memberUserId === memberUserId && memberUserId === owner.userId),
       );
-      const first = eligible[0];
-      if (!first) return null;
-
-      const promptText = [
-        ...eligible.map(inboundRoutineBlock),
-        "",
-        "Inbound space event:",
-        eventPayloadPrompt,
-      ].join("\n");
-      const blocks: MessageBlock[] = [
-        { kind: "delivery", hop: nextHop },
-        { kind: "text", text: promptText },
-      ];
+      if (!eligible.length) return null;
+      const groups = groupByRoutineModel(eligible);
       const clientNonce = inboundDeliveryClientNonce("space_event", targetBotId, idempotencyKey);
-      const pin = groupByRoutineModel(eligible).length === 1 ? routineRunModelPin(first) : {};
       const privateOnly = eligible.some((routine) => routine.memberUserId != null);
 
       const alreadyLanded = await deps.prisma.message.findFirst({
@@ -196,51 +185,68 @@ export async function emitSpaceEvent(
             if (!(await isOwnerChat(tx, { ...owner, threadId, privateOnly }))) {
               throw new OwnerChatMovedError();
             }
-            const inbound = await createThreadMessageInTransaction(tx, {
-              threadId,
-              role: "user",
-              blocks,
-              clientNonce,
-            });
-            const task = await tx.task.create({
-              data: {
-                spaceId: sender.spaceId,
-                botId: targetBotId,
+            const runIds: string[] = [];
+            let firstId = "";
+            for (const [index, group] of groups.entries()) {
+              const promptText = [
+                ...group.map(inboundRoutineBlock),
+                "",
+                "Inbound space event:",
+                eventPayloadPrompt,
+              ].join("\n");
+              const blocks: MessageBlock[] = [
+                { kind: "delivery", hop: nextHop },
+                { kind: "text", text: promptText },
+              ];
+              const inbound = await createThreadMessageInTransaction(tx, {
                 threadId,
-                userId: sender.userId,
-                status: "queued",
-                prompt: promptText,
-              },
-            });
-            const nextRun = await tx.run.create({
-              data: {
-                spaceId: sender.spaceId,
-                botId: targetBotId,
-                threadId,
-                userId: sender.userId,
-                taskId: task.id,
-                status: "queued",
-                trigger: "webhook",
-                sourceMessageId: inbound.id,
-                ...pin,
-              },
-              select: { id: true },
-            });
-            await tx.message.update({ where: { id: inbound.id }, data: { runId: nextRun.id } });
-            await appendEventInTransaction(tx, {
-              spaceId: sender.spaceId,
-              threadId,
-              botId: targetBotId,
-              type: "thread.message.created",
-              runId: nextRun.id,
-              payload: {
-                messageId: inbound.id,
-                seq: inbound.seq,
                 role: "user",
                 blocks,
-              },
-            });
-            return { runId: nextRun.id };
+                clientNonce:
+                  index === 0 ? clientNonce : `${deliveryGroupPrefix(firstId)}${index - 1}`,
+              });
+              if (index === 0) firstId = inbound.id;
+              const task = await tx.task.create({
+                data: {
+                  spaceId: sender.spaceId,
+                  botId: targetBotId,
+                  threadId,
+                  userId: sender.userId,
+                  status: "queued",
+                  prompt: promptText,
+                },
+              });
+              const nextRun = await tx.run.create({
+                data: {
+                  spaceId: sender.spaceId,
+                  botId: targetBotId,
+                  threadId,
+                  userId: sender.userId,
+                  taskId: task.id,
+                  status: "queued",
+                  trigger: "webhook",
+                  sourceMessageId: inbound.id,
+                  ...routineRunModelPin(group[0]!),
+                },
+                select: { id: true },
+              });
+              await tx.message.update({ where: { id: inbound.id }, data: { runId: nextRun.id } });
+              await appendEventInTransaction(tx, {
+                spaceId: sender.spaceId,
+                threadId,
+                botId: targetBotId,
+                type: "thread.message.created",
+                runId: nextRun.id,
+                payload: {
+                  messageId: inbound.id,
+                  seq: inbound.seq,
+                  role: "user",
+                  blocks,
+                },
+              });
+              runIds.push(nextRun.id);
+            }
+            return runIds;
           }, THREAD_LOCK_TRANSACTION_OPTIONS);
         } catch (error) {
           if (isUniqueViolation(error)) return null;
@@ -255,9 +261,7 @@ export async function emitSpaceEvent(
       if (!moved || moved.id === chat.id) return null;
       return deliver(moved.id, moved.memberUserId);
     });
-    if (delivered?.runId) {
-      await wakeRun(deps.jobs, delivered.runId);
-    }
+    if (delivered) await Promise.all(delivered.map((runId) => wakeRun(deps.jobs, runId)));
   }
 
   return { ok: true, topic };

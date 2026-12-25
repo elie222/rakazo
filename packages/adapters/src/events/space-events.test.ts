@@ -1,4 +1,5 @@
 import { BOT_MESSAGE_MAX_HOPS, messageDeliveryHop } from "@rakazo/core";
+import * as db from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { emitSpaceEvent, formatSpaceEventPrompt } from "./space-events.js";
 
@@ -26,6 +27,76 @@ describe("emitSpaceEvent", () => {
     userId: "user-1",
     sourceMessageId: null as string | null,
   };
+
+  it("queues one isolated run per eligible model in a single event transaction", async () => {
+    const topic = "feature.ready";
+    const routine = (prompt: string, modelId: string, memberUserId: string | null = null) => ({
+      botId: "target",
+      name: prompt,
+      prompt,
+      memberUserId,
+      subscriptions: [{ kind: "event", topic }],
+      modelProvider: "test-provider",
+      modelId,
+      thinkingLevel: null,
+    });
+    const deps = fakeDeps([
+      routine("one", "a"),
+      routine("two", "b"),
+      routine("three", "a"),
+      routine("private", "c", "other"),
+    ]);
+    const create = vi.fn(async () => ({ id: "run" }));
+    const task = vi.fn(async () => ({ id: "task" }));
+    const transaction = vi.fn(async (write) =>
+      write({
+        $queryRaw: async () => [{ userId: sender.userId, conversationMode: "shared" }],
+        thread: { findUnique: async () => ({ botId: "target" }) },
+        task: { create: task },
+        run: { create },
+        message: { update: vi.fn() },
+      }),
+    );
+    Object.assign(deps.prisma, {
+      $transaction: transaction,
+      thread: { findFirst: async () => ({ id: "chat" }) },
+    });
+    const inbound = vi
+      .spyOn(db, "createThreadMessageInTransaction")
+      .mockResolvedValueOnce({ id: "first", seq: 1 } as Awaited<
+        ReturnType<typeof db.createThreadMessageInTransaction>
+      >)
+      .mockResolvedValueOnce({ id: "second", seq: 2 } as Awaited<
+        ReturnType<typeof db.createThreadMessageInTransaction>
+      >);
+    vi.spyOn(db, "appendEventInTransaction").mockImplementation(vi.fn());
+    try {
+      await emitSpaceEvent(deps, sender, { topic, data: {}, deliveryKey: "key", secrets: [] });
+      expect(transaction).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledTimes(2);
+      for (const [index, modelId, sourceMessageId] of [
+        [1, "a", "first"],
+        [2, "b", "second"],
+      ] as const) {
+        expect(create).toHaveBeenNthCalledWith(
+          index,
+          expect.objectContaining({
+            data: expect.objectContaining({ modelId, modelPinned: true, sourceMessageId }),
+          }),
+        );
+      }
+      expect(inbound.mock.calls[1]?.[1].clientNonce).toBe(`${db.deliveryGroupPrefix("first")}0`);
+      expect(task).toHaveBeenNthCalledWith(1, {
+        data: expect.objectContaining({ prompt: expect.stringContaining("three") }),
+      });
+      expect(task).toHaveBeenNthCalledWith(1, {
+        data: expect.objectContaining({ prompt: expect.not.stringContaining("two") }),
+      });
+      expect(deps.jobs.enqueue).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 
   it("allows multi-hop emissions up to BOT_MESSAGE_MAX_HOPS and refuses past the cap", async () => {
     const allowed = await emitSpaceEvent(
