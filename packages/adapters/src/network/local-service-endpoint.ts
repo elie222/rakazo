@@ -267,24 +267,25 @@ export async function fetchLocalService(
  * read to its end, fails or is cancelled. Closing the dispatcher first would wait on the body.
  */
 export function releaseTransportWithBody(response: Response, close: () => Promise<void>): Response {
+  if (!response.body) {
+    void close().catch(() => undefined);
+    return response;
+  }
+  const reader = response.body.getReader();
   let closed = false;
   const release = () => {
     if (closed) return;
     closed = true;
+    reader.releaseLock();
     void close().catch(() => undefined);
   };
-  if (!response.body) {
-    release();
-    return response;
-  }
-  const reader = response.body.getReader();
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const result = await reader.read();
         if (result.done) {
-          controller.close();
           release();
+          controller.close();
           return;
         }
         controller.enqueue(result.value);

@@ -8,6 +8,7 @@ import {
   fetchLocalService,
   LocalServiceHost,
   pinLocalServiceHost,
+  releaseTransportWithBody,
 } from "./local-service-endpoint.js";
 import type { ResolvedAddress } from "./network-address.js";
 
@@ -176,5 +177,45 @@ describe("self-hosted trust by resolved address", () => {
     );
     expect(await response.text()).toBe("ok");
     expect(transport).toHaveBeenCalledOnce();
+  });
+});
+
+describe("releaseTransportWithBody", () => {
+  it("releases the upstream body reader lock after completion, cancellation, and error", async () => {
+    const closeOnComplete = vi.fn(async () => undefined);
+    const completeUpstream = new Response("hello");
+    const wrappedComplete = releaseTransportWithBody(completeUpstream, closeOnComplete);
+    expect(completeUpstream.body?.locked).toBe(true);
+    expect(await wrappedComplete.text()).toBe("hello");
+    expect(completeUpstream.body?.locked).toBe(false);
+    expect(closeOnComplete).toHaveBeenCalledOnce();
+
+    const closeOnCancel = vi.fn(async () => undefined);
+    const cancelUpstream = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("chunk"));
+        },
+      }),
+    );
+    const wrappedCancel = releaseTransportWithBody(cancelUpstream, closeOnCancel);
+    expect(cancelUpstream.body?.locked).toBe(true);
+    await wrappedCancel.body?.cancel("stop");
+    expect(cancelUpstream.body?.locked).toBe(false);
+    expect(closeOnCancel).toHaveBeenCalledOnce();
+
+    const closeOnError = vi.fn(async () => undefined);
+    const errorUpstream = new Response(
+      new ReadableStream<Uint8Array>({
+        pull() {
+          throw new Error("stream failed");
+        },
+      }),
+    );
+    const wrappedError = releaseTransportWithBody(errorUpstream, closeOnError);
+    expect(errorUpstream.body?.locked).toBe(true);
+    await expect(wrappedError.text()).rejects.toThrow("stream failed");
+    expect(errorUpstream.body?.locked).toBe(false);
+    expect(closeOnError).toHaveBeenCalledOnce();
   });
 });
