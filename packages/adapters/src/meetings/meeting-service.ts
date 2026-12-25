@@ -811,7 +811,7 @@ export class MeetingService {
 }
 
 /** Queues the bot's recap of a transcript its Space can read, in the chat of who sent the bot. */
-async function createMeetingRecap(
+export async function createMeetingRecap(
   tx: Prisma.TransactionClient,
   { id, spaceId, userId, botId }: Session,
 ) {
