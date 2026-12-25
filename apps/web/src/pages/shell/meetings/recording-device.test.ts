@@ -31,3 +31,42 @@ it("waits for each audio write and aborts an incomplete export", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("stops tracks and closes the AudioContext when audio startup fails", async () => {
+  const controller = new AbortController();
+  const stop = vi.fn();
+  const close = vi.fn(async () => undefined);
+  const track = { stop, onended: null as (() => void) | null };
+  vi.stubGlobal("navigator", {
+    locks: {
+      request: (_name: string, _opts: unknown, callback: (lock: object) => Promise<void>) =>
+        Promise.resolve(callback({})),
+    },
+    mediaDevices: {
+      getUserMedia: async () => ({ getTracks: () => [track] }),
+    },
+  });
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      destination = {};
+      createMediaStreamSource = () => ({ connect: vi.fn() });
+      createScriptProcessor = () => ({ connect: vi.fn(), onaudioprocess: null });
+      resume = () => Promise.reject(new Error("AudioContext resume failed"));
+      close = close;
+    },
+  );
+  try {
+    await expect(
+      browserMeetingDevice("owner").capture(controller.signal, { push: vi.fn() } as never, vi.fn()),
+    ).rejects.toThrow("AudioContext resume failed");
+    expect(stop).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    controller.abort();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+  }
+});

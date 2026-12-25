@@ -33,7 +33,6 @@ async function openStore(scope: string): Promise<RecordingStore> {
       const tx = db.transaction("recordings", mode, { durability: "strict" });
       const request = operation(tx.objectStore("recordings"));
       const abort = () => tx.abort();
-      signal?.addEventListener("abort", abort, { once: true });
       tx.oncomplete = () => {
         signal?.removeEventListener("abort", abort);
         resolve(request.result);
@@ -42,6 +41,11 @@ async function openStore(scope: string): Promise<RecordingStore> {
         signal?.removeEventListener("abort", abort);
         reject(tx.error);
       };
+      if (signal?.aborted) {
+        abort();
+        return;
+      }
+      signal?.addEventListener("abort", abort, { once: true });
     });
   }
   const range = (...path: string[]) => IDBKeyRange.bound([scope, ...path], [scope, ...path, []]);
@@ -111,27 +115,33 @@ export function browserMeetingDevice(
       };
       if (signal.aborted) return release();
       signal.addEventListener("abort", release, { once: true });
-      for (const track of stream.getTracks()) track.onended = interrupted;
-      context = new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
-      const source = context.createMediaStreamSource(stream);
-      const processor = context.createScriptProcessor(2048, 1, 1);
-      processor.onaudioprocess = ({ inputBuffer }) => {
-        if (!signal.aborted)
-          recording.push(
-            float32ToPcm16AtTargetRate(
-              inputBuffer.getChannelData(0),
-              inputBuffer.sampleRate,
-              VOICE_LIVE_SAMPLE_RATE,
-            ),
-          );
-      };
-      source.connect(processor);
-      processor.connect(context.destination);
-      const startup = requestDeadline(5000, "Meeting audio did not start", signal);
       try {
-        await withAbort(context.resume(), startup.signal);
-      } finally {
-        startup.dispose();
+        for (const track of stream.getTracks()) track.onended = interrupted;
+        context = new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
+        const source = context.createMediaStreamSource(stream);
+        const processor = context.createScriptProcessor(2048, 1, 1);
+        processor.onaudioprocess = ({ inputBuffer }) => {
+          if (!signal.aborted)
+            recording.push(
+              float32ToPcm16AtTargetRate(
+                inputBuffer.getChannelData(0),
+                inputBuffer.sampleRate,
+                VOICE_LIVE_SAMPLE_RATE,
+              ),
+            );
+        };
+        source.connect(processor);
+        processor.connect(context.destination);
+        const startup = requestDeadline(5000, "Meeting audio did not start", signal);
+        try {
+          await withAbort(context.resume(), startup.signal);
+        } finally {
+          startup.dispose();
+        }
+      } catch (error) {
+        signal.removeEventListener("abort", release);
+        release();
+        throw error;
       }
     },
     async transcribe(wav, signal) {
