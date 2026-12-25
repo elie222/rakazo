@@ -669,7 +669,10 @@ export async function connectRun(
   const connector = run.trigger === "created" ? undefined : deps.connector;
   // Routine scripts and pinned watches can depend on direct tool names.
   const mcpDiscovery =
-    run.trigger === "user" || run.trigger === "follow_up" || run.trigger === "messaging"
+    run.trigger === "user" ||
+    run.trigger === "follow_up" ||
+    run.trigger === "messaging" ||
+    run.trigger === "bot_message"
       ? parts.records.checkpointNeedsDirectTools
         ? "resume"
         : "deferred"
