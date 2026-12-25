@@ -161,6 +161,8 @@ type AbandonedBootCandidate = Parameters<typeof runsOnComputer>[0] &
     state: string;
     maintenanceId: string | null;
     updatedAt: Date;
+    memberBotId?: string | null;
+    userId?: string;
   };
 
 /**

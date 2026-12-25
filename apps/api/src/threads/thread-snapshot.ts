@@ -8,7 +8,7 @@ import {
   projectMessages,
   runFailureError,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   botRunStatuses,
   isPrivateBot,
@@ -53,7 +53,7 @@ function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { 
 }
 
 export async function threadSnapshot(
-  deps: { prisma: PrismaClient },
+  deps: { prisma: PrismaClient; events?: ThreadEvents },
   target: ThreadTarget,
   viewerId?: string,
 ): Promise<ThreadSnapshot> {
@@ -168,7 +168,7 @@ export async function threadSnapshot(
       { timeout: 15_000, maxWait: 5_000 },
     );
     let computer = core.computer;
-    if (await recoverAbandonedBoot({ prisma: deps.prisma }, computer)) {
+    if (await recoverAbandonedBoot({ prisma: deps.prisma, events: deps.events }, computer)) {
       computer = await deps.prisma.computer.findUnique({ where: { id: computer!.id } });
     }
     return {
