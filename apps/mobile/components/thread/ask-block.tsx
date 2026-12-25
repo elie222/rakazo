@@ -110,19 +110,17 @@ function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: Ask
     );
   // Closed or answered by typing, it is the plain card with every question in its text.
   if (ask.status === "answered" || !canAnswer) return <PlainAskBlock {...props} />;
-  const position = card.step + 1;
-  const total = questions.length;
   return (
     <ThreadCard sizing="thread" surface="card" gap={8}>
       <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>
-        {t`${position} of ${total}`}
+        {t`${ph({ picked: card.step + 1 })} of ${ph({ total: questions.length })}`}
       </Text>
       <Text {...actionProps} style={[typeScale.cardTitle, { color: tokens.foreground }]}>
         {plainAskTitle(question.text)}
       </Text>
       <AskDetail ask={ask} />
       <AskActions
-        key={card.turn}
+        key={card.step}
         actions={question.actions}
         multiple={question.multiple}
         approval={false}

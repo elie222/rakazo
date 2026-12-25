@@ -1,5 +1,9 @@
+import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
+import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
+import { moreQuestionsArgument } from "./tools/ask-user.js";
+import { parametersFor } from "./tools/pi-runtime-tool-parameters.js";
 import { agentToolDefinitions, redactAskUserDetailInMessage } from "./tools/pi-runtime-tools.js";
 import { connectorStepNames, describeToolActivity } from "./tools/tool-activity.js";
 
@@ -172,6 +176,26 @@ describe("redactAskUserDetailInMessage", () => {
     ];
     redactAskUserDetailInMessage({ role: "assistant", content }, ["sk-test-1"]);
     expect(args.more_questions).toEqual([more, null]);
+  });
+
+  it.each([
+    ["text", '[{"question":"Which day?","detail":"token sk-test-1"}]'],
+    ["one object", { question: "Which day?", detail: "token sk-test-1" }],
+  ])("empties later questions sent as %s, and the call is still refused", (_, more_questions) => {
+    const args = { question: "Which city?", options: ["Berlin", "Seoul"], more_questions };
+    const content = [{ type: "toolCall", name: "ask_user", arguments: args }];
+    redactAskUserDetailInMessage({ role: "assistant", content }, ["sk-test-1"]);
+    expect(args.more_questions).toBe("");
+    const parameters = parametersFor(builtinAgentTools.find((tool) => tool.name === "ask_user")!);
+    const call = {
+      type: "toolCall",
+      id: "call-1",
+      name: "ask_user",
+      arguments: { ...args, ...moreQuestionsArgument(args.more_questions) },
+    };
+    expect(() =>
+      validateToolArguments({ name: "ask_user", description: "", parameters }, call as never),
+    ).toThrow("more_questions");
   });
 
   it("redacts secrets in ask_user arguments a use_tool wrapper carries as a bare string", () => {

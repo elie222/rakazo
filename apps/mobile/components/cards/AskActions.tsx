@@ -23,6 +23,9 @@ import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskOptionRow } from "./AskOptionRow";
 
+/** The second tap of a double tap lands on whatever took the place of the first. */
+const DOUBLE_TAP_MS = 300;
+
 const styles = StyleSheet.create({
   optionLabel: { ...typeScale.body, flex: 1 },
   controls: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 4 },
@@ -71,6 +74,10 @@ export function AskActions({
   const [draft, setDraft] = useState(instructions ?? "");
   const { picked, customOpen, customDraft, skipped, selection, typing, change, pickOne } =
     useAskDraft(step);
+  const [shownAt] = useState(() => performance.now());
+  const tap = (act: () => void) => () => {
+    if (!step?.turn || performance.now() - shownAt >= DOUBLE_TAP_MS) act();
+  };
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
   const choosing =
@@ -206,13 +213,13 @@ export function AskActions({
               }}
               accessibilityActions={accessibilityActions}
               onAccessibilityAction={onAccessibilityAction}
-              onPress={() =>
+              onPress={tap(() =>
                 choosing
                   ? multiple
                     ? change({ picked: toggleAskChoice(picked, action.id) })
                     : pickOne(action.id)
-                  : void submit(action.id)
-              }
+                  : void submit(action.id),
+              )}
               trailing={
                 pendingAction === action.id ? (
                   <ActivityIndicator size="small" color={tokens.mutedForeground} />
@@ -232,7 +239,7 @@ export function AskActions({
               dimmed={Boolean(step && submitting && !customOpen)}
               disabled={submitting}
               accessibilityState={{ checked: customOpen, disabled: submitting }}
-              onPress={() => (multiple ? change({ customOpen: !customOpen }) : pickOne())}
+              onPress={tap(() => (multiple ? change({ customOpen: !customOpen }) : pickOne()))}
             />
             {customOpen ? (
               <TextInput
@@ -264,7 +271,7 @@ export function AskActions({
               fill
               disabled={submitting || !selection}
               busy={submitting}
-              onPress={() => selection && void submit(selection)}
+              onPress={tap(() => selection && void submit(selection))}
             />
             {step ? (
               <View style={styles.controls}>
@@ -275,7 +282,7 @@ export function AskActions({
                     fill={false}
                     style={{ alignSelf: "center" }}
                     disabled={submitting}
-                    onPress={step.back}
+                    onPress={tap(step.back)}
                   />
                 ) : null}
                 <NativeActionButton
@@ -284,7 +291,7 @@ export function AskActions({
                   fill={false}
                   style={styles.end}
                   disabled={submitting || skipped}
-                  onPress={step.skip}
+                  onPress={tap(step.skip)}
                 />
               </View>
             ) : null}

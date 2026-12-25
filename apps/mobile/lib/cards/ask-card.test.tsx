@@ -325,17 +325,25 @@ it("sends the answers to several questions together", async () => {
     },
     onAnswer,
   );
-  const press = (label: string) =>
-    act(async () => {
+  const tap = (label: string) =>
+    act(async () =>
       [...container.querySelectorAll("button")]
         .find((button) => button.textContent?.endsWith(label))!
-        .click();
-      vi.advanceTimersByTime(500);
-    });
+        .click(),
+    );
+  const press = async (label: string) => {
+    await tap(label);
+    vi.advanceTimersByTime(300);
+  };
   expect(container.textContent).toContain("1 of 2");
-  await press("Option 2");
-  await press("Option 2");
-  await press("Next");
+  await tap("Option 1");
+  await tap("Option 2");
+  // The second tap of a double tap finds another question there.
+  await tap("Next");
+  await tap("Skip");
+  await tap("Option 4");
+  vi.advanceTimersByTime(300);
+  expect(container.querySelector('[data-selected="true"]')).toBeNull();
   await press("Send");
   expect(onAnswer).not.toHaveBeenCalled();
   await press("Back");
@@ -345,9 +353,9 @@ it("sends the answers to several questions together", async () => {
       .map((row) => row.getAttribute("data-selected")),
   ).toEqual(["false", "true"]);
   await press("Next");
-  await press("Skip");
-  expect(onAnswer).not.toHaveBeenCalled();
-  await press("Send");
+  // The question stays, so nothing holds Send back.
+  await tap("Skip");
+  await tap("Send");
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
     answers: [{ selectedIds: ["choice-2"] }, { selectedIds: [] }],
   });

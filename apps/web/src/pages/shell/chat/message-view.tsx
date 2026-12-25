@@ -57,6 +57,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
+import { askDraftKey } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -860,7 +861,7 @@ export const MessageView = memo(function MessageView({
                 ) : (
                   <AskCard
                     block={block}
-                    messageId={message.id}
+                    draftKey={askDraftKey(artifactTarget, message.id)}
                     answerIsSeparate={separateAnswers?.has(block)}
                     canAnswer={canAnswer}
                     closed={askClosed}

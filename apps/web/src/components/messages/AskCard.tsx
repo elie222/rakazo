@@ -1,4 +1,4 @@
-import { t } from "@lingui/core/macro";
+import { ph, t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AskStep } from "@rakazo/chat-ui/question-card";
 import { useAskDraft, useQuestionCard } from "@rakazo/chat-ui/question-card";
@@ -53,11 +53,7 @@ import {
 } from "@rakazo/ui-web";
 import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
-import {
-  ASK_DRAFT_PREFIX,
-  readComposerDraft,
-  writeComposerDraft,
-} from "../../lib/composer/composer-draft";
+import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
@@ -185,7 +181,7 @@ type OneAnswer = Exclude<CardAnswer["answer"], { answers: unknown }>;
 export type AskCardProps = {
   block: AskBlock;
   /** Names a card's unsent answers on this device; without it they last as long as the card. */
-  messageId?: string;
+  draftKey?: string;
   canAnswer: boolean;
   /** Nobody can answer the card any more. */
   closed?: boolean;
@@ -225,8 +221,7 @@ export function AskCard(props: AskCardProps) {
 /** Several questions on one card: one at a time, then all their answers together. */
 function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQuestion[] }) {
   const { t } = useLingui();
-  const { block, messageId, canAnswer, onAnswer } = props;
-  const draftKey = messageId ? `${ASK_DRAFT_PREFIX}${messageId}` : "";
+  const { block, draftKey = "", canAnswer, onAnswer } = props;
   const card = useQuestionCard(
     block,
     questions,
@@ -239,18 +234,23 @@ function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQ
   const { answers, question, step, turn } = card;
   const shown = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
-    if (turn) shown.current?.focus();
+    if (!turn) return;
+    shown.current?.focus({ preventScroll: true });
+    // The whole card if it fits, and always the start of the question.
+    shown.current?.scrollIntoView?.({ block: "nearest" });
+    shown.current?.querySelector("p")?.scrollIntoView?.({ block: "nearest" });
   }, [turn]);
   if (answers) return <AnsweredQuestions block={block} questions={questions} answers={answers} />;
   // Closed or answered by typing, it is the plain card with every question in its text.
   if (block.status === "answered" || !canAnswer) return <PromptAskCard {...props} />;
-  const position = step + 1;
-  const total = questions.length;
+  const position = t`${ph({ picked: step + 1 })} of ${ph({ total: questions.length })}`;
   return (
     <fieldset
       ref={shown}
       tabIndex={-1}
       aria-label={question.text}
+      // The second click of a double click lands on whatever took the place of the first.
+      onClickCapture={(event) => event.detail > 1 && event.stopPropagation()}
       className="min-w-0 max-w-full outline-none"
     >
       <PromptAskCard
@@ -258,7 +258,7 @@ function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQ
         key={turn}
         block={question}
         onAnswer={card.answer}
-        step={{ ...card, position: t`${position} of ${total}` }}
+        step={{ ...card, position }}
       />
     </fieldset>
   );
@@ -274,8 +274,9 @@ function PromptAskCard({
   onOpenAgentImport,
   onOpenApprovalSettings,
   step,
-}: AskCardProps & { step?: AskStep }) {
+}: AskCardProps & { step?: AskStep & { position: string } }) {
   const { t } = useLingui();
+  const controls = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const email = block.emailEnvelope ? emailApprovalContent(block.detail ?? "", expanded) : null;
   const [editing, setEditing] = useState(false);
@@ -750,6 +751,7 @@ function PromptAskCard({
               {customOpen ? (
                 <Input
                   autoFocus={typing}
+                  onFocus={() => controls.current?.scrollIntoView?.({ block: "nearest" })}
                   aria-label={t`Your answer`}
                   placeholder={t`Your answer`}
                   disabled={submitting}
@@ -774,7 +776,7 @@ function PromptAskCard({
                 {submitting ? t`Sending…` : step && !step.last ? t`Next` : t`Send`}
               </Button>
               {step ? (
-                <div className="mt-3.5 flex items-center gap-2">
+                <div ref={controls} className="mt-3.5 flex scroll-mb-4 items-center gap-2">
                   {step.back ? (
                     <Button
                       variant="ghost"

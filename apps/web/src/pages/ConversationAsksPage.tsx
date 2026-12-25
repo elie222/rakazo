@@ -10,6 +10,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AskCard } from "../components/messages/AskCard";
 import { PageLoading } from "../components/PageLoading";
 import { WindowChrome } from "../components/WindowChrome";
+import { askDraftKey } from "../lib/composer/composer-draft";
 import { useSpaceQueries } from "../lib/query/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../lib/query/space-rpc";
 
@@ -101,7 +102,7 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
               <AskCard
                 key={key}
                 block={block}
-                messageId={message.id}
+                draftKey={askDraftKey({ botId: message.botId! }, message.id)}
                 canAnswer
                 canDismiss
                 rpc={rpc}

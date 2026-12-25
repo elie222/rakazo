@@ -785,6 +785,8 @@ export function redactAskUserDetailInMessage(
     // Only the card has a detail, so one added to a single question is dropped the same way.
     if (Array.isArray(args.more_questions))
       for (const question of args.more_questions) delete asObject(question)?.detail;
+    // Emptied rather than removed: the call is still refused, so the bot asks all of them again.
+    else if (args.more_questions != null) args.more_questions = "";
   }
 }
 

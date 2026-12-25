@@ -52,7 +52,6 @@ beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
   localStorage.clear();
-  vi.useFakeTimers({ toFake: ["performance"] });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -62,7 +61,6 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
-  vi.useRealTimers();
 });
 
 const render = (
@@ -76,7 +74,7 @@ const render = (
     root.render(
       <AskCard
         key={messageId}
-        messageId={messageId}
+        draftKey={`ask:bot:bot-1:${messageId}`}
         block={shown}
         canAnswer={canAnswer}
         closed={closed}
@@ -97,11 +95,14 @@ const control = (name: string) =>
       (item.getAttribute("aria-label") ?? item.textContent?.replace(/^[A-E](?=[A-Z])/, "")) ===
       name,
   )! as HTMLButtonElement;
-const click = (name: string) =>
-  act(async () => {
-    control(name).click();
-    vi.advanceTimersByTime(500);
-  });
+const click = (name: string) => act(async () => control(name).click());
+/** Two clicks on one spot: the second lands on whatever is there by then. */
+const doubleClick = async (name: string, then: string) => {
+  for (const [detail, target] of [name, then].entries())
+    await act(async () =>
+      control(target).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: detail + 1 })),
+    );
+};
 async function type(value: string) {
   await act(async () => {
     const input = container.querySelector("input:not([type=checkbox])")!;
@@ -196,16 +197,15 @@ it.each(["Next", "Skip"])("ignores the second click of a double click on %s", as
   await click("Back");
   await click("Back");
   await click("Seoul");
-  await act(async () => control(name).click());
-  for (const second of [name, "Monday"]) await act(async () => control(second).click());
+  await doubleClick(name, name);
   expect(container.textContent).toContain("2 of 3");
+  await click("Back");
+  await click("Seoul");
+  await doubleClick(name, "Monday");
   expect(control("Monday").getAttribute("aria-checked")).toBe("false");
-  await act(async () => vi.advanceTimersByTime(500));
   // The last question is answered already, so the second click would land on an open Send.
-  await act(async () => control("Next").click());
-  await act(async () => control("Send").click());
+  await doubleClick("Next", "Send");
   expect(onAnswer).not.toHaveBeenCalled();
-  await act(async () => vi.advanceTimersByTime(500));
   await click("Send");
   expect(onAnswer).toHaveBeenCalledOnce();
 });
