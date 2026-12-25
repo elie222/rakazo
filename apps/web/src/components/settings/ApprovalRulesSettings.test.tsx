@@ -191,6 +191,8 @@ it("adds every site to one bot's own rules, without a mode", async () => {
   try {
     await vi.waitFor(() => expect(button(container, "Add rule")?.disabled).toBe(false));
     expect(container.querySelector('[data-testid="approval-mode"]')).toBeNull();
+    // Rules do not decide when the person's own computer asks.
+    expect(pickerItems(container)).not.toContain("User computer shell");
     await act(async () => button(container, "Every site")?.click());
     expect(rpcMock.approvalRules.set).toHaveBeenCalledExactlyOnceWith({ scope, ...everySite });
     await vi.waitFor(() =>

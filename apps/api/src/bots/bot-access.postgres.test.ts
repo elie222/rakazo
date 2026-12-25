@@ -362,7 +362,7 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     expect(await system.botActionApprovalRule.count({ where: { botId } })).toBe(0);
   });
 
-  it("gives a bot another bot creates only the member's rules that ask or block", async () => {
+  it("copies the member's rules to a duplicate, and only those that ask or block to a bot's own bot", async () => {
     const { botId } = await seedBot(`bot-copy-rules-${suffix}`);
     const row = { spaceId: spaceA, botId, matchKind: "tool" };
     await system.botActionApprovalRule.createMany({
@@ -384,6 +384,17 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     expect(
       await system.botActionApprovalRule.findMany({ where: { botId: child.id } }),
     ).toMatchObject([{ userId: alice, effect: "deny", matchValue: "shell" }]);
+
+    const copy = await runAsTenant(actor(alice), () => as(alice).bots.duplicate({ botId }));
+    expect(
+      await system.botActionApprovalRule.findMany({
+        where: { botId: copy.id },
+        orderBy: { effect: "asc" },
+      }),
+    ).toMatchObject([
+      { userId: alice, effect: "always_allow", matchValue: "send_email" },
+      { userId: alice, effect: "deny", matchValue: "shell" },
+    ]);
   });
 
   it("enforces group-chat (including archived), Team Computer, and bot-to-bot rules", async () => {

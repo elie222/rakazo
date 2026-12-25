@@ -174,15 +174,16 @@ export async function listRunApprovalRules(
   return [...rules.filter((rule) => rule.effect === "deny" || !replaced.has(key(rule))), ...own];
 }
 
-/** Gives a bot another bot created the member's rules that ask or block, so it cannot avoid them. */
-export async function copyStricterBotRules(
+/** Gives a new bot the member's own rules for another, or only those with `effect`. */
+export async function copyBotRules(
   tx: Pick<Prisma.TransactionClient, "botActionApprovalRule">,
   scope: Scope,
   from: string,
   to: string,
+  effect?: Prisma.StringFilter,
 ) {
   const rules = await tx.botActionApprovalRule.findMany({
-    where: { ...botRules(scope, { botId: from }), effect: { not: "always_allow" } },
+    where: { ...botRules(scope, { botId: from }), effect },
     select: { effect: true, matchKind: true, matchValue: true },
   });
   const owner = botRules(scope, { botId: to });

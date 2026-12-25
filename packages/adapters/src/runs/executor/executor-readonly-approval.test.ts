@@ -116,7 +116,7 @@ function fixture({
   readOnly = true,
   toolDiscovery,
   rules = [] as ActionApprovalRule[],
-  botRules = [] as ActionApprovalRule[],
+  botRules = [],
   confirmationsOverride = false,
   autoReview = false,
   savedPreference = true,
@@ -227,7 +227,7 @@ function fixture({
   toolDiscovery?: boolean;
   rules?: ActionApprovalRule[];
   /** The member's rules for this bot alone. */
-  botRules?: ActionApprovalRule[];
+  botRules?: Array<ActionApprovalRule & { botId?: string }>;
   /** The Space has its own confirmations; otherwise `rules` and auto review are the account's. */
   confirmationsOverride?: boolean;
   autoReview?: boolean;
@@ -7319,6 +7319,13 @@ describe("one bot's own rules", () => {
     await f.run();
     expect(f.pauseRunForInput).toHaveBeenCalledTimes(outcome === "ask" ? 1 : 0);
     expect(JSON.stringify(f.results[0] ?? "").includes("is blocked")).toBe(outcome === "refuse");
+  });
+
+  it("offers no Always allow that the bot's own Ask rule would outrank", async () => {
+    const ask = { effect: "require_approval", matchKind: "tool", matchValue: "shell" } as const;
+    const f = fixture({ name: "shell", botRules: [{ ...ask, botId: "bot-1" }] });
+    await f.run(false);
+    expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
   });
 });
 

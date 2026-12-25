@@ -251,6 +251,7 @@ describe("tickRoutineWatch", () => {
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
+        botActionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => []) },
         bot: {
           findUnique: vi.fn(async () => ({
@@ -754,6 +755,15 @@ describe("tickRoutineWatch", () => {
     expect(deps.connector!.execute).not.toHaveBeenCalled();
   });
 
+  it("refuses a tool blocked for the routine's bot alone", async () => {
+    const { deps, routine } = setup({ data: "ok" });
+    vi.mocked(deps.prisma.botActionApprovalRule.findMany).mockResolvedValue([
+      { effect: "deny", matchKind: "tool", matchValue: routine.watch!.tool },
+    ] as never);
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow("blocked");
+    expect(deps.connector!.execute).not.toHaveBeenCalled();
+  });
+
   it("refuses under the Space's own rules when it overrides the account's", async () => {
     const { deps, routine } = setup({ data: "ok" });
     vi.mocked(deps.connector!.discoverTools).mockResolvedValue([]);
@@ -944,6 +954,7 @@ describe("tool results", () => {
           spacePolicy: { findUnique: async () => null },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
           actionApprovalRule: { findMany: vi.fn(async () => []) },
+          botActionApprovalRule: { findMany: vi.fn(async () => []) },
           userActionApprovalRule: { findMany: vi.fn(async () => []) },
         },
         connector: {
@@ -2336,6 +2347,7 @@ describe("watch tool guard", () => {
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
+        botActionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => rules) },
       },
       connector: {
@@ -2543,6 +2555,7 @@ describe("watch tool guard", () => {
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
+        botActionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => []) },
         capabilityInstall: {
           findMany: vi.fn().mockResolvedValue([install]),
@@ -2647,6 +2660,7 @@ it("loads authorized connection context for discovery, creation validation and c
       },
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       actionApprovalRule: { findMany: vi.fn(async () => []) },
+      botActionApprovalRule: { findMany: vi.fn(async () => []) },
       userActionApprovalRule: { findMany: vi.fn(async () => rules) },
     },
     connector: { discoverTools, execute },
