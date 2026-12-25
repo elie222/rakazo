@@ -280,5 +280,28 @@ describe("ComposioTriggerProvider", () => {
     if (outcome.kind !== "events") return;
     expect(outcome.events).toHaveLength(1);
     expect(outcome.events[0]?.configHash).toBe("hash_web");
+
+    // Unknown trigger ID must be ignored rather than falling back to unrelated subscriptions.
+    const unknown = await provider.verifyAndParseWebhook({
+      rawBody: "{}",
+      headers: new Headers({
+        "webhook-signature": "v1,sig",
+        "webhook-id": "msg_100",
+        "webhook-timestamp": "1700000000",
+      }),
+      loadAccounts: async () => [
+        {
+          accountId: "acc-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          externalAccountId: "ca_gh",
+          credentials: {},
+          cursor: null,
+          externalTriggerId: "trg_api",
+          configHash: "hash_api",
+        },
+      ],
+    });
+    expect(unknown).toEqual({ kind: "ignored" });
   });
 });

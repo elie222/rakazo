@@ -159,7 +159,7 @@ export class AppTriggerService {
       const providerId = provider.describe().id;
       const discovered = await bestEffort(
         `sync connected trigger accounts (${providerId})`,
-        provider.listConnectedAccounts({ userId: actor.userId }),
+        provider.listConnectedAccounts({ spaceId: actor.spaceId, userId: actor.userId }),
       );
       if (!discovered) continue;
       for (const account of discovered) {

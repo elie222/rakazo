@@ -270,11 +270,11 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
       parsed.id?.trim() ||
       parsed.metadata?.id?.trim() ||
       createHash("sha256").update(input.rawBody).digest("hex");
-    const triggerId = parsed.metadata?.id?.trim() || parsed.id?.trim();
-    const matchedAccounts =
-      triggerId && accounts.some((a) => a.externalTriggerId === triggerId)
-        ? accounts.filter((a) => a.externalTriggerId === triggerId)
-        : accounts;
+    const triggerId = parsed.metadata?.id?.trim();
+    const matchedAccounts = triggerId
+      ? accounts.filter((a) => a.externalTriggerId === triggerId)
+      : accounts;
+    if (matchedAccounts.length === 0) return { kind: "ignored" };
 
     const events: NormalizedAppTriggerEvent[] = matchedAccounts.map((account) => ({
       provider: "composio",

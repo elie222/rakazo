@@ -120,7 +120,7 @@ export interface AppTriggerProvider {
     code: string;
     redirectUri: string;
   }): Promise<AppTriggerOAuthExchangeResult>;
-  listConnectedAccounts?(input: { userId: string }): Promise<
+  listConnectedAccounts?(input: { spaceId?: string; userId: string }): Promise<
     Array<{
       app: string;
       externalAccountId: string;
