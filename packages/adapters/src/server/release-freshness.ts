@@ -41,7 +41,10 @@ export function createReleaseFreshness(
         headers: { accept: "application/vnd.github+json", "user-agent": "Rakazo" },
         signal,
       });
-      if (!response.ok) throw new Error(`release lookup answered ${response.status}`);
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new Error(`release lookup answered ${response.status}`);
+      }
       return readBoundedJsonResponse<T>(response, MAX_RESPONSE_BYTES, signal);
     };
     const [latest, running] = await Promise.all([

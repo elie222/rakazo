@@ -56,4 +56,12 @@ describe("createReleaseFreshness", () => {
     await freshness();
     expect(fetch).toHaveBeenCalledTimes(4);
   });
+
+  it("cancels the response body on a non-2xx response", async () => {
+    const cancel = vi.fn();
+    const fetch = vi.fn(async () => new Response(new ReadableStream({ cancel }), { status: 502 }));
+    const freshness = createReleaseFreshness({ revision: REVISION, fetch });
+    await expect(freshness()).resolves.toBeNull();
+    expect(cancel).toHaveBeenCalledTimes(2);
+  });
 });
