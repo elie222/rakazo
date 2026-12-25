@@ -9,11 +9,13 @@ interface AppTriggerCapabilities {
   apps: readonly string[];
 }
 
-interface AppTriggerDescriptor {
+export interface AppTriggerDescriptor {
   app: string;
   event: string;
   label: string;
+  description?: string;
   fields?: readonly string[];
+  configSchema?: Record<string, unknown>;
 }
 
 export interface AppTriggerSubscribeInput {
@@ -21,6 +23,7 @@ export interface AppTriggerSubscribeInput {
   externalAccountId: string;
   app: string;
   event: string;
+  config?: Record<string, unknown>;
   credentials: Record<string, unknown>;
   webhookUrl: string;
 }
@@ -55,6 +58,9 @@ interface AppTriggerStoredAccount {
   externalAccountId: string;
   credentials: Record<string, unknown>;
   cursor: string | null;
+  externalTriggerId?: string;
+  configHash?: string;
+  config?: Record<string, unknown> | null;
 }
 
 export interface NormalizedAppTriggerEvent {
@@ -65,6 +71,8 @@ export interface NormalizedAppTriggerEvent {
   spaceId: string;
   userId: string;
   idempotencyKey: string;
+  /** When set, restricts delivery to routines whose `on.app.config` hashes to this value. */
+  configHash?: string;
   fields: Record<string, string | number | boolean | readonly string[]>;
   payload: Record<string, unknown>;
   summaryText: string;
@@ -92,6 +100,13 @@ export interface AppTriggerOAuthExchangeResult {
 export interface AppTriggerProvider {
   describe(): AdapterDescriptor<AppTriggerCapabilities>;
   listTriggers(): readonly AppTriggerDescriptor[];
+  /** Dynamic trigger catalog for providers that span many apps. */
+  listTriggerTypes?(input: {
+    app?: string;
+    userId?: string;
+  }): Promise<readonly AppTriggerDescriptor[]>;
+  /** Full trigger metadata and config schema for one trigger slug. */
+  getTriggerType?(slug: string): Promise<AppTriggerDescriptor | null>;
   subscribe(input: AppTriggerSubscribeInput): Promise<AppTriggerSubscriptionResult>;
   unsubscribe(input: AppTriggerUnsubscribeInput): Promise<void>;
   renew?(input: AppTriggerRenewInput): Promise<AppTriggerSubscriptionResult>;
@@ -105,7 +120,7 @@ export interface AppTriggerProvider {
     code: string;
     redirectUri: string;
   }): Promise<AppTriggerOAuthExchangeResult>;
-  listConnectedAccounts?(input: { userId: string }): Promise<
+  listConnectedAccounts?(input: { spaceId?: string; userId: string }): Promise<
     Array<{
       app: string;
       externalAccountId: string;
