@@ -141,6 +141,15 @@ export const ROUTINE_HISTORY_FIRST_PAGE_SIZE = 5;
 export const RoutineHistorySchema = z.object({
   runs: z.array(RoutineRunSchema),
   nextCursor: RoutineRunCursorSchema.nullable(),
+  /** On the newest page: the owner's saved Code Mode script. `code` is null when withheld. */
+  script: z
+    .object({
+      code: z.string().nullable(),
+      replayedAt: z.string().optional(),
+      /** Average measured tokens per run. */
+      tokens: z.object({ writing: z.number(), replaying: z.number() }).optional(),
+    })
+    .optional(),
 });
 export type RoutineHistory = z.infer<typeof RoutineHistorySchema>;
 

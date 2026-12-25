@@ -7,19 +7,19 @@ import {
   routineHistoryPage,
   routineRunAt,
 } from "@rakazo/core";
-import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
+import { routineRunLateLabel, runStatusLabel, tokenDifferenceLabel } from "@rakazo/i18n/activity";
 import { translateRunError } from "@rakazo/i18n/run-error";
 import { Button, Disclosure, SectionHeading, Spinner } from "@rakazo/ui-web";
+import { Progress, ProgressLabel } from "@rakazo/ui-web/components/ui/progress";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useSpaceQueries } from "../../lib/query/query";
 import { statusTone } from "../space/ActivityList";
 
-export function RoutineRunHistory({ routineId }: { routineId: string }) {
-  const { t } = useLingui();
+function useRoutineHistory(routineId: string) {
   const queries = useSpaceQueries();
-  const history = useInfiniteQuery(
+  return useInfiniteQuery(
     queries.routines.history.infiniteOptions({
       input: (before: RoutineRunCursor | null) => routineHistoryPage(routineId, before),
       initialPageParam: null as RoutineRunCursor | null,
@@ -27,6 +27,62 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
       refetchOnWindowFocus: "always",
     }),
   );
+}
+
+export function RoutineScript({ routineId }: { routineId: string }) {
+  const { i18n } = useLingui();
+  const script = useRoutineHistory(routineId).data?.pages[0]?.script;
+  if (!script) return null;
+  const { code, replayedAt, tokens } = script;
+  const at = replayedAt && new Date(replayedAt).toLocaleString(i18n.locale || "en");
+  const most = tokens ? Math.max(tokens.writing, tokens.replaying) : 0;
+  return (
+    <section className="mt-10 text-body text-muted-foreground">
+      <SectionHeading>
+        <Trans>Script</Trans>
+      </SectionHeading>
+      {code === null ? (
+        <p className="mt-2">
+          <Trans>Source withheld for privacy.</Trans>
+        </p>
+      ) : (
+        <pre
+          dir="ltr"
+          className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-body-sm text-foreground"
+        >
+          <code>{code}</code>
+        </pre>
+      )}
+      {at ? (
+        <p className="mt-2 text-body-sm">
+          <Trans>Last replayed {at}</Trans>
+        </p>
+      ) : null}
+      {tokens ? (
+        <div className="mt-4 space-y-2 rounded-md border p-3">
+          <p>
+            <Trans>Tokens per run</Trans>
+          </p>
+          <Progress value={(tokens.writing / most) * 100}>
+            <ProgressLabel>
+              <Trans>Writing script</Trans>
+            </ProgressLabel>
+          </Progress>
+          <Progress value={(tokens.replaying / most) * 100}>
+            <ProgressLabel>
+              <Trans>Replaying script</Trans>
+            </ProgressLabel>
+          </Progress>
+          <p className="text-foreground">{tokenDifferenceLabel(tokens)}</p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function RoutineRunHistory({ routineId }: { routineId: string }) {
+  const { t } = useLingui();
+  const history = useRoutineHistory(routineId);
   const runs = history.data ? mergeRoutineRunPages(history.data.pages) : null;
   // A routine that has never run has no history to show.
   if (runs?.length === 0 && !history.isError) return null;

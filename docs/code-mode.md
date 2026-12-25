@@ -49,6 +49,8 @@ On a recurring timer the bot can set `save: true` on its first tool call to `cod
 
 The completed task stores the script source and a fingerprint under the same content encryption settings as its prompt. The reuse record contains no tool results. Only the latest earlier tick for that routine, user, space, bot and thread is eligible. A change to the expanded task prompt, bot instructions, model identity or tool definitions discards the match. Manual runs, events, retries, resumed runs and turns with initial steering do not replay scripts.
 
+The routine screen shows its owner, in private chats only, the latest scheduled run's script, withheld when credential detection fires. It compares the measured tokens of the run that wrote it with the average of its replays among the latest 20 scheduled runs, leaving out failed replays and unmeasured calls.
+
 Each replay starts with an empty sandbox and uses the current run's tool permissions and budget. A pause stops execution. A failure leaves any completed actions in place and the model can check progress. Failed scripts are not carried forward. By default the model handles the final response, even for an empty list.
 
 When the owner wants silence on quiet days, a saved script can end with `return await tools.finishQuietly({})` after checking every required source successfully. For example, use this before returning the briefing if `actions.length === 0` and there is no other work. This skips the model on replay and keeps the script for the next tick. The shortcut requires at least one tool call, no failed calls and no pending approval. A script must check for incomplete pages and other data gaps itself.

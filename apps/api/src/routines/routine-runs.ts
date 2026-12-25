@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { readRoutineScript } from "@rakazo/adapters";
 import type { Actor, RoutineHistory, RoutineRun, RoutineRunCursor } from "@rakazo/contracts";
 import { ROUTINE_HISTORY_PAGE_SIZE } from "@rakazo/contracts";
 import { runFailureError } from "@rakazo/core";
@@ -82,6 +83,9 @@ export async function listRoutineRuns(
   const replyByRun = new Map(messages.map((message) => [message.runId, message.id]));
   return {
     nextCursor,
+    script: before
+      ? undefined
+      : await readRoutineScript(prisma, actor, { id: routineId, botId: routine.botId }),
     runs: runs.map((run) => ({
       id: run.id,
       botId: run.botId,

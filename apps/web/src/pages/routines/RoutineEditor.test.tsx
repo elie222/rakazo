@@ -18,7 +18,10 @@ import { RoutineEditor } from "./RoutineEditor";
 
 // The test alias for the macro package has no Trans, so it renders its children as the web build does.
 vi.mock("./routine-editor/model-settings", () => ({ RoutineModelSettings: () => null }));
-vi.mock("./RoutineRunHistory", () => ({ RoutineRunHistory: () => null }));
+vi.mock("./RoutineRunHistory", () => ({
+  RoutineRunHistory: () => null,
+  RoutineScript: () => null,
+}));
 vi.mock("../../lib/query/rpc", () => {
   const rpc = new Proxy({}, { get: () => new Proxy({}, { get: () => vi.fn(async () => null) }) });
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };

@@ -29,6 +29,18 @@ export function routineRunLateLabel(run: RoutineRun): string | undefined {
   return t`Started ${ph({ count: late.count })}d late`;
 }
 
+/** How replaying a routine script compares with the run that wrote it. */
+export function tokenDifferenceLabel({
+  writing,
+  replaying,
+}: {
+  writing: number;
+  replaying: number;
+}) {
+  const percent = Math.round(Math.abs(replaying / writing - 1) * 100);
+  return replaying > writing ? t`${percent}% more tokens` : t`${percent}% fewer tokens`;
+}
+
 export function runStatusLabel(status: RunActivityRow["status"]): string {
   const message = runStatusMessages[status];
   if (!message) return status;
