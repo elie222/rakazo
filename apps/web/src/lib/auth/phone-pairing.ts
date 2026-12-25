@@ -21,7 +21,10 @@ export async function listPairedPhones(): Promise<PairedPhoneSession[]> {
   const response = await fetch("/api/auth/phone-pairing/list", {
     signal: AbortSignal.timeout(8_000),
   });
-  if (response.status === 404) return [];
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => undefined);
+    return [];
+  }
   if (!response.ok) throw await parseError(response, t`Could not load paired phones`);
   const parsed = await readBoundedJsonResponse<PhonePairingListResponse>(response, 64 * 1024);
   return Array.isArray(parsed.sessions) ? parsed.sessions : [];
@@ -46,6 +49,7 @@ export async function revokePairedPhone(sessionId: string): Promise<void> {
     signal: AbortSignal.timeout(8_000),
   });
   if (!response.ok) throw await parseError(response, t`Could not revoke phone`);
+  await response.body?.cancel().catch(() => undefined);
 }
 
 export async function revokeAllPairedPhones(): Promise<void> {
@@ -56,4 +60,5 @@ export async function revokeAllPairedPhones(): Promise<void> {
     signal: AbortSignal.timeout(8_000),
   });
   if (!response.ok) throw await parseError(response, t`Could not revoke paired phones`);
+  await response.body?.cancel().catch(() => undefined);
 }
