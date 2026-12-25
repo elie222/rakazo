@@ -24,8 +24,14 @@ export function loadPageRuntime(apiBase: string, fetcher: typeof fetch = fetch):
       fetcher,
     )
       .then(async (response) => {
-        if (response.status === 304 && cached) return cached.text;
-        if (!response.ok) throw new Error(`Page runtime returned ${response.status}`);
+        if (response.status === 304 && cached) {
+          await response.body?.cancel().catch(() => undefined);
+          return cached.text;
+        }
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new Error(`Page runtime returned ${response.status}`);
+        }
         const text = await response.text();
         runtimes.set(url, { text, etag: response.headers.get("etag") });
         return text;

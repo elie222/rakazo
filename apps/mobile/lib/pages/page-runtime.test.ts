@@ -56,4 +56,27 @@ describe("loadPageRuntime", () => {
     expect(new Headers(init?.headers).get("cf-access-client-id")).toBe("id-1");
     expect(init?.redirect).toBe("error");
   });
+
+  it("cancels response bodies on 304 and non-OK responses", async () => {
+    const base = "https://cancel.example.test";
+    const cancel304 = vi.fn().mockResolvedValue(undefined);
+    const errorResponse = new Response("unavailable", { status: 503 });
+    const cancel503 = vi.spyOn(errorResponse.body as ReadableStream, "cancel");
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("kit-v1", { headers: { etag: '"v1"' } }))
+      .mockResolvedValueOnce({
+        status: 304,
+        ok: false,
+        body: { cancel: cancel304 },
+      } as unknown as Response)
+      .mockResolvedValueOnce(errorResponse);
+
+    await expect(loadPageRuntime(base, fetcher)).resolves.toBe("kit-v1");
+    await expect(loadPageRuntime(base, fetcher)).resolves.toBe("kit-v1");
+    expect(cancel304).toHaveBeenCalledTimes(1);
+
+    await expect(loadPageRuntime(base, fetcher)).rejects.toThrow("503");
+    expect(cancel503).toHaveBeenCalledTimes(1);
+  });
 });
