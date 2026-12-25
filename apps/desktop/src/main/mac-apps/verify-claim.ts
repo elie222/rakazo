@@ -36,7 +36,10 @@ export async function verifyMacClaim(
       json: attemptId ? { id, runId, threadId, deviceKey, attemptId } : { botId, deviceKey },
     }),
   });
-  if (!response.ok) return false;
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    return false;
+  }
   const envelope: unknown = await response.json();
   if (!envelope || typeof envelope !== "object" || !("json" in envelope)) return false;
   const rows = attemptId ? [envelope.json] : envelope.json;

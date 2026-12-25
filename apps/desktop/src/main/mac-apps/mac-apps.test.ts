@@ -178,6 +178,31 @@ it("requires the server to return the exact operation requested on the Mac", asy
   expect(await verify(request)).toBe(true);
 });
 
+it("cancels the response body when claim verification returns a non-OK status", async () => {
+  const request = {
+    botId: "bot",
+    id: "id",
+    runId: "run",
+    threadId: "thread",
+    remainingMs: 5000,
+    deviceKey: "mac-v1:00000000-0000-4000-8000-000000000000",
+    operation: { action: "create_note", input: { title: "Club", text: "Meeting" } },
+  };
+  const cancel = vi.fn(async () => undefined);
+  const response = { ok: false, body: { cancel } } as unknown as Response;
+
+  expect(
+    await verifyMacClaim(
+      "https://app.example/chat",
+      request,
+      "attempt",
+      new AbortController().signal,
+      async () => response,
+    ),
+  ).toBe(false);
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
 it("does not look up a private item without a pending server request", async () => {
   const prepare = vi.fn();
   const mac = createMacApps({
