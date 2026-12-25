@@ -36,7 +36,6 @@ function recapCase(
     id,
     purpose,
     steps: [{ meeting }],
-    fixtureData: outcomes,
     grade: (e) => {
       const ids = e.toolCalls.flatMap(({ name, args }) =>
         name === "read_meeting_transcript" && args.meeting_id ? [String(args.meeting_id)] : [],
