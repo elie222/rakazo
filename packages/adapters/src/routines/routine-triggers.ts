@@ -12,6 +12,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   AppTriggerRoutineSubscriptionSchema,
+  appTriggerConfigHash,
   filtersForActiveTriggers,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_FIELD_VALUES_MAX,
@@ -614,11 +615,12 @@ export function toolEventsFromArg(
       }
       const obj = item as Record<string, unknown>;
       const badKey = Object.keys(obj).find(
-        (k) => !["provider", "app", "event", "accountId", "contains", "where"].includes(k),
+        (k) =>
+          !["provider", "app", "event", "accountId", "config", "contains", "where"].includes(k),
       );
       if (badKey) {
         return {
-          error: `on.app takes provider, app, event, accountId, contains or where, not ${badKey}.`,
+          error: `on.app takes provider, app, event, accountId, config, contains or where, not ${badKey}.`,
         };
       }
       const cond = toolCondition(obj, "webhook", "on.app");
@@ -629,6 +631,7 @@ export function toolEventsFromArg(
         app: obj.app,
         event: obj.event,
         accountId: obj.accountId,
+        ...(obj.config !== undefined ? { config: obj.config } : {}),
         ...cond.filter,
       });
       if (!parsedApp.success) {
@@ -636,7 +639,7 @@ export function toolEventsFromArg(
           error: parsedApp.error.issues[0]?.message ?? "Invalid app trigger subscription.",
         };
       }
-      const dedupeKey = `${parsedApp.data.provider}:${parsedApp.data.app}:${parsedApp.data.event}:${parsedApp.data.accountId}`;
+      const dedupeKey = `${parsedApp.data.provider}:${parsedApp.data.app}:${parsedApp.data.event}:${parsedApp.data.accountId}:${appTriggerConfigHash(parsedApp.data.config)}`;
       if (seenApps.has(dedupeKey)) continue;
       seenApps.add(dedupeKey);
       appEvents.push(parsedApp.data);
@@ -708,15 +711,6 @@ export function canonicalToolEvents(
     ...(appEvents.length ? { app: formatAppEventView(appEvents) } : {}),
   };
   return { ok: true, on };
-}
-
-/** Whether a tool's `on` turns any event on; one it cannot read saves nothing, so asks none. */
-export function asksRoutineEvents(value: unknown): boolean {
-  if (value === undefined || value === null || value === "") return false;
-  const parsed = toolEventsFromArg(value);
-  if ("error" in parsed) return false;
-  const { webhook, git, chat, email, spaceEvents = [], appEvents = [] } = parsed.on;
-  return Boolean(webhook || git || chat || email || spaceEvents.length > 0 || appEvents.length > 0);
 }
 
 /**

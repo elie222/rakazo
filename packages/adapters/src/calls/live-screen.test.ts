@@ -14,78 +14,47 @@ const actor = {
   isDeploymentOwner: false,
 };
 
-it("requires the caller's private bot, a matching app grant and no block on either screen tool", async () => {
+it("requires the caller's private bot with computer access and no deny rule", async () => {
   const { devices } = fixture();
-  const device = { deviceId: "laptop", name: "Laptop", platform: "win32" };
+  const device = { deviceId: "laptop", name: "Laptop", platform: "darwin" };
   devices.connected = async () => device;
   devices.pairedSince = async (_, id) => (id === device.deviceId ? new Date(0) : null);
   const target = { app: "Notes", deviceId: device.deviceId, liveGrant: "grant" };
   const rules: { effect: string; matchKind: string; matchValue: string }[] = [];
   let owner = "owner";
-  let revoked = false;
-  type Filter = { result: { path: string[]; equals: string } };
-  let observedOn = "laptop";
-  let trigger = "user";
-  type History = Filter & { run: { trigger: { in: string[] } } };
-  const matchesDevice = (where: History) =>
-    where.run.trigger.in.includes(trigger) &&
-    where.result.path[0] === "deviceId" &&
-    where.result.equals === observedOn;
-  const findMany = vi.fn(async ({ where }: { where: History & { id?: string } }) =>
-    !matchesDevice(where) || (revoked && where.id === "grant")
-      ? []
-      : [{ id: "grant", request: { app: "Notes" } }],
-  );
+  let disabledBuiltinTools: string[] = [];
   const prisma = {
     bot: {
       findFirst: async ({ where }: { where: { userId: string; conversationMode: string } }) =>
-        where.userId === owner && where.conversationMode === "private" ? { id: "bot" } : null,
+        where.userId === owner && where.conversationMode === "private"
+          ? { id: "bot", disabledBuiltinTools }
+          : null,
+    },
+    space: {
+      findUniqueOrThrow: async () => ({
+        organization: { allowPermanentApprovals: true, allowNeverAsk: true },
+      }),
     },
     spaceSettingOverride: { findUnique: async () => null },
     userActionApprovalRule: { findMany: async () => rules },
-    externalEffect: {
-      findMany,
-      findFirst: async ({ where }: { where: History & { AND: Filter[] } }) =>
-        matchesDevice(where) &&
-        where.AND.some(
-          ({ result }) => result.path[0] === "bundleId" && result.equals === "com.example.Notes",
-        )
-          ? { id: "mac-grant" }
-          : null,
-    },
   } as unknown as PrismaClient;
-  const check = (id?: string) => liveScreenApprovalId(prisma, devices, actor, "bot", target, id);
-  const id = await check();
-  expect(id).toBe("grant");
-  revoked = true;
-  expect(await check(id)).toBeUndefined();
-  expect(findMany).toHaveBeenCalledTimes(2);
-  revoked = false;
-  trigger = "routine";
-  expect(await check()).toBeUndefined();
-  trigger = "follow_up";
+  const check = () => liveScreenApprovalId(prisma, devices, actor, "bot", target);
+  // Bot live sessions work with the desktop liveGrant without needing standing allow rules.
   expect(await check()).toBe("grant");
-  observedOn = "other";
+
+  // Bot with "Use my computer" or a screen tool disabled cannot gain live control.
+  disabledBuiltinTools = ["user_computer_shell"];
   expect(await check()).toBeUndefined();
-  observedOn = "laptop";
-  target.app = "Mail";
+  disabledBuiltinTools = ["user_computer_act"];
   expect(await check()).toBeUndefined();
-  device.platform = "darwin";
-  target.app = "Notes";
-  expect(await check()).toBeUndefined();
-  target.app = "other.Notes";
-  expect(await check()).toBeUndefined();
-  target.app = "com.example.Notes";
-  expect(await check()).toBe("mac-grant");
-  trigger = "routine";
-  expect(await check()).toBeUndefined();
-  trigger = "user";
-  observedOn = "other";
-  expect(await check()).toBeUndefined();
-  observedOn = "laptop";
+  disabledBuiltinTools = [];
+
+  // Non-owner bot is denied.
   owner = "other";
   expect(await check()).toBeUndefined();
   owner = "owner";
+
+  // Standalone relies on the desktop liveGrant unless a screen tool is denied.
   expect(await liveScreenApprovalId(prisma, devices, actor, undefined, target)).toBe("grant");
   rules.push({ effect: "deny", matchKind: "tool", matchValue: "user_computer_act" });
   expect(await check()).toBeUndefined();

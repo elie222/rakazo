@@ -147,9 +147,9 @@ dbTests("model connection email", () => {
       { payload: { kind: "model-credit", organizationId: id, userId: id } },
       { payload: { kind: "agent-import", organizationId: id, userId: id } },
     ]);
-    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
+    expect(await balance(id)).toBe(0n);
     await send(added[0]!.payload as LifecycleJob);
-    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS + 2_000_000n);
+    expect(await balance(id)).toBe(2_000_000n);
   });
 
   it("queues one job a day after an own-key plan starts, grants the credit and mails it once", async () => {

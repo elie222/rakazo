@@ -301,12 +301,12 @@ it("moves and removes rules, keeping legacy category rules removable only", asyn
 
 it("offers Ask and Block, not Allow, for a tool a person approves every time", async () => {
   state.rules = [
-    rule({ id: "space", effect: "require_approval", matchValue: "set_child_instructions" }),
+    rule({ id: "space", effect: "require_approval", matchValue: "suggest_approval_rule" }),
   ];
   await render();
-  expect(menuButton("Set child instructions", "Always ask")).toBeDefined();
-  expect(menuButton("Set child instructions", "Blocked")).toBeDefined();
-  expect(menuButton("Set child instructions", "Always allow")).toBeUndefined();
+  expect(menuButton("Suggest approval rule", "Always ask")).toBeDefined();
+  expect(menuButton("Suggest approval rule", "Blocked")).toBeDefined();
+  expect(menuButton("Suggest approval rule", "Always allow")).toBeUndefined();
 });
 
 it("dims every rule but blocks in Never ask, where only blocks apply", async () => {

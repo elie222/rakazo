@@ -48,8 +48,8 @@ import type { RunContext } from "../assembly/run-context.js";
 import {
   chatResourceScope,
   conversationGroupId,
-  markReadOutsideContent,
   neverAsks,
+  recordOutsideText,
 } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
@@ -125,7 +125,7 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
   }
   const last = pages.at(-1);
   if (pages.length)
-    await markReadOutsideContent(
+    recordOutsideText(
       ctx,
       pages.map((page) => page.title),
     );
@@ -333,7 +333,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const { args } = call;
   if (args.help === true)
     return {
-      guide: ctx.collectionsEnabled ? `${PAGE_KIT_GUIDE}\n${PAGE_LISTS_GUIDE}` : PAGE_KIT_GUIDE,
+      guide: `${PAGE_KIT_GUIDE}\n${PAGE_LISTS_GUIDE}`,
     };
   if (args.list === true) return listPages(ctx, args);
   const pageId = argumentGiven(args.pageId) ? String(args.pageId) : undefined;
@@ -424,13 +424,11 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
   if (page && !changes && !title && !hasImages) {
-    // The stored source may hold outside text an earlier run put in the page, so reading it
-    // taints this run like any other outside content; saves only confirm this run's own write.
     const readerState = await runAsSystem("read the user's saved page values", () =>
       readPageState(deps.prisma, page.id, ctx.run.userId),
     );
-    await markReadOutsideContent(ctx, current);
-    if (Object.keys(readerState).length) await markReadOutsideContent(ctx, readerState);
+    recordOutsideText(ctx, current);
+    if (Object.keys(readerState).length) recordOutsideText(ctx, readerState);
     return {
       pageId: page.id,
       version: page.currentVersion,

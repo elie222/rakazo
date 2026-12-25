@@ -1,6 +1,5 @@
 import type { ConnectorApp } from "@rakazo/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
-import { normalizedHttpUrl } from "@rakazo/core/egress";
 import { getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
@@ -185,13 +184,7 @@ export const integrationTools: ToolHandlers = {
   async web_search(ctx, call) {
     const { context } = ctx;
     const { args } = call;
-    const found = await webSearchFromTool(ctx.providers.web, context, args);
-    // A result's exact URL was chosen by the search index, not by text in this run.
-    for (const hit of ("results" in found && found.results) || []) {
-      const url = normalizedHttpUrl(hit.url);
-      if (url) ctx.trust.searchResultUrls.add(url);
-    }
-    return call.finish(found);
+    return call.finish(await webSearchFromTool(ctx.providers.web, context, args));
   },
   async web_fetch(ctx, call) {
     const { context } = ctx;

@@ -931,21 +931,51 @@ describe("sandbox idle", () => {
     expect(harness.computer.state).toBe("suspended");
   });
 
-  it("gives running and abandoned suspending computers a pending idle check", async () => {
+  it("gives running and abandoned suspending computers a pending idle check and recovers abandoned booting computers", async () => {
     const now = new Date("2026-01-01T12:00:00.000Z").getTime();
     vi.spyOn(Date, "now").mockReturnValue(now);
-    const findMany = vi.fn().mockResolvedValue([{ id: "running" }, { id: "abandoned" }]);
+    const staleBoot = {
+      id: "abandoned-boot",
+      spaceId: "space-1",
+      userId: "user-1",
+      scope: "team",
+      memberBotId: null,
+      kind: "e2b",
+      providerRef: null,
+      state: "booting",
+      maintenanceId: null,
+      updatedAt: new Date(now - EXECUTION_LEASE_MS),
+      homeRevision: "empty",
+      homeRevisionAt: null,
+      homeBackupPendingAt: null,
+      homeSaveLimit: null,
+      homeStorageRevision: null,
+      homeDiskId: null,
+      restorePending: false,
+    };
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "running" }, { id: "abandoned" }])
+      .mockResolvedValueOnce([staleBoot]);
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const botFindMany = vi.fn().mockResolvedValue([{ id: "bot-1", thread: { id: "thread-1" } }]);
+    const append = vi.fn().mockResolvedValue(undefined);
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const sweep = createIdleComputerSweeper({
-      prisma: { computer: { findMany } } as unknown as PrismaClient,
+      prisma: {
+        computer: { findMany, updateMany },
+        bot: { findMany: botFindMany },
+      } as unknown as PrismaClient,
       jobs: { enqueue } as unknown as JobPublisher,
+      events: { append } as unknown as ThreadEvents,
     });
 
     await sweep();
     await sweep();
 
     const abandonedBefore = new Date(now - ABANDONED_SUSPEND_CLAIM_MS);
-    expect(findMany).toHaveBeenCalledExactlyOnceWith({
+    const bootAbandonedBefore = new Date(now - EXECUTION_LEASE_MS);
+    expect(findMany).toHaveBeenNthCalledWith(1, {
       where: {
         providerRef: { not: null },
         kind: { notIn: ["desktop"] },
@@ -953,6 +983,16 @@ describe("sandbox idle", () => {
       },
       select: { id: true, awakeUntil: true },
     });
+    expect(findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          state: "booting",
+          maintenanceId: null,
+          updatedAt: { lte: bootAbandonedBefore },
+        },
+      }),
+    );
     for (const id of ["running", "abandoned"]) {
       expect(enqueue).toHaveBeenCalledWith({
         name: "computer.sleep",
@@ -964,12 +1004,23 @@ describe("sandbox idle", () => {
       });
     }
     expect(enqueue).toHaveBeenCalledTimes(2);
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "abandoned-boot", state: "booting" }),
+        data: expect.objectContaining({ state: "error" }),
+      }),
+    );
+    expect(append).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: "computer.status", payload: { status: "error" } }),
+    );
 
     vi.stubEnv("SANDBOX_IDLE_MS", "0");
     vi.spyOn(Date, "now").mockReturnValue(now + 60 * 60 * 1000);
-    findMany.mockResolvedValueOnce([{ id: "held", awakeUntil: new Date(now + 5 * 3600_000) }]);
+    findMany
+      .mockResolvedValueOnce([{ id: "held", awakeUntil: new Date(now + 5 * 3600_000) }])
+      .mockResolvedValueOnce([]);
     await sweep();
-    expect(findMany.mock.calls[1]![0].where).toMatchObject({
+    expect(findMany.mock.calls[2]![0].where).toMatchObject({
       state: "running",
       awakeUntil: { gt: new Date(Date.now()) },
     });

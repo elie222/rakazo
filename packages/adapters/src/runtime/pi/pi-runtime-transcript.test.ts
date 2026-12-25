@@ -7,11 +7,7 @@ import {
   connectedPluginsInstruction,
   runIdentityInstruction,
 } from "../../runs/assembly/run-instructions.prompt.js";
-import {
-  historyReplaysOutsideContent,
-  keptTurnTranscript,
-  newestHistoryResults,
-} from "../../runs/turn/tool-step-calls.js";
+import { keptTurnTranscript, newestHistoryResults } from "../../runs/turn/tool-step-calls.js";
 import type { TurnDiagnostic } from "../context/turn-cache.js";
 import { turnCacheMiss } from "../context/turn-cache.js";
 import { AnthropicCache } from "./anthropic-cache.test-support.js";
@@ -500,7 +496,6 @@ describe("Pi turn transcript", () => {
     ];
     const fallback = [{ ...history[3]!, segments }];
     expect([...newestHistoryResults(fallback)]).toEqual(["Authorized summary"]);
-    expect(historyReplaysOutsideContent(fallback)).toBe(true);
   });
 
   it("preserves a long prefix renewed by an image after the older request expires", async () => {
@@ -626,7 +621,6 @@ describe("Pi turn transcript", () => {
               routeChanged: false,
             },
       );
-      expect(historyReplaysOutsideContent(history)).toBe(true);
       const sent = bodies[0]!.at(-1)!.messages;
       const followUp = bodies[1]![0]!.messages;
       expect(content(sent)).toContain("0".repeat(4000));
@@ -888,11 +882,90 @@ describe("Pi turn transcript", () => {
       normalize(first.messages.slice(0, -1)),
     );
 
-    // Editing an earlier visible message invalidates the digest cleanly.
+    // Editing an earlier visible message invalidates the digest cleanly and reports firstChangedMessage.
     history[0] = { ...history[0]!, content: "[redacted]" };
     await runQuietTurn("peer-3", "Third peer update");
     expect(diagnostics.at(-1)?.reason).toBe("digest");
+    expect(diagnostics.at(-1)?.firstChangedMessage).toBe(1);
     expect(content(bodies[2]!.messages)).toContain("[redacted]");
+  });
+
+  it("captures visibleTurnCache even when mid-turn system notices ran or messages interleaved", async () => {
+    const history: AgentRunRequest["history"] = Array.from({ length: 10 }, (_, i) => ({
+      id: `h-${i}`,
+      role: i % 2 === 1 ? ("assistant" as const) : ("user" as const),
+      ...(i % 2 === 0 ? { speaker: "Teammate" } : {}),
+      content: `Turn ${i}: ${"context ".repeat(60)}`,
+    }));
+    let visibleTurnCache: string | undefined;
+    const diagnostics: TurnDiagnostic[] = [];
+    const runTurn = async (
+      id: string,
+      text: string,
+      options: {
+        withInterleaved?: boolean;
+        instructions?: string;
+        instructionDigests?: Record<string, string>;
+      } = {},
+    ) => {
+      if (options.withInterleaved) {
+        // A message inserted between the last history message (h-9) and this prompt (id)
+        // must not shift the inclusive anchor on h-9.
+        history.push({ id: `interleaved-${id}`, role: "assistant", content: "Mid-turn status" });
+      }
+      history.push({ id, role: "user", speaker: "Teammate", content: text });
+      const runtime = new PiAgentRuntime({
+        onContextDecision: ({ turnReuse }) => {
+          if (turnReuse) diagnostics.push(turnReuse);
+        },
+        modelFetch: async () => reply("Ok.", "save_note"),
+      });
+      for await (const _event of runtime.run({
+        botId: "bot",
+        threadId: "thread-interleaved",
+        runId: `run-${id}`,
+        sourceMessageId: id,
+        instructions: options.instructions ?? "Handle peer updates.",
+        instructionDigests: options.instructionDigests ?? { identity: "a".repeat(64) },
+        prompt: `<current_time>2026-12-25T00:00:00Z</current_time>\n${text}`,
+        history: [...history],
+        tools: [],
+        model: {
+          provider: "anthropic",
+          id: "claude-sonnet-4-5",
+          apiKey: "test-key",
+          cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
+        },
+        visibleTurnCache,
+        onVisibleTurnCache: (hint) => {
+          visibleTurnCache = hint;
+        },
+      })) {
+        // drain
+      }
+    };
+
+    // Turn 1 ends with assistant message h-9 as the last history message.
+    await runTurn("p-1", "First");
+    expect(visibleTurnCache).toContain('"promptId":"h-9"');
+    expect(visibleTurnCache).toContain('"inclusive":true');
+
+    // Turn 2 has an interleaved assistant message after h-9, yet still matches h-9's prefix!
+    await runTurn("p-2", "Second", { withInterleaved: true });
+    expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+
+    // Turn 3 changes a system instruction section: even with an unhinted reply after the anchor,
+    // no-hint surfaces latestHint and changedSections from the rejected visibleTurnCache hint.
+    await runTurn("p-3", "Third", {
+      withInterleaved: true,
+      instructions: "Handle peer updates with changed guidance.",
+      instructionDigests: { identity: "b".repeat(64) },
+    });
+    expect(diagnostics.at(-1)).toMatchObject({
+      reason: "no-hint",
+      latestHint: "system",
+      changedSections: ["identity"],
+    });
   });
 
   it("replays a turn from its stored reply when the message it answered is gone", async () => {
@@ -988,7 +1061,6 @@ describe("stored turn safety", () => {
       },
     ];
     expect([...newestHistoryResults(history)]).toEqual(["Page text"]);
-    expect(historyReplaysOutsideContent(history)).toBe(true);
   });
 
   it("preserves a plain prompt across progress without expanding interrupted tool results", () => {

@@ -21,21 +21,12 @@ import type {
   ToolStepCall,
 } from "@rakazo/contracts";
 import type { ToolStepOutcome } from "@rakazo/core";
-import { createStreamingRedactor, toolResultTaintsRun } from "@rakazo/core";
+import { createStreamingRedactor } from "@rakazo/core";
 import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
-import type {
-  Bot,
-  Computer,
-  effectiveMemoryScope,
-  RoutineItemNote,
-  RoutineItemScope,
-  Run,
-  Task,
-  Thread,
-} from "@rakazo/db";
+import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
 import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
@@ -52,9 +43,6 @@ import type { UnchangedVisualStreak } from "../../computers/screens/computer-too
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
-import { routineItemNotes } from "../../routines/items/routine-items.tool-definition.js";
-import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
-import { checklistTool } from "../../runtime/pi/tools/checklist.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
@@ -219,7 +207,6 @@ export interface ScreenState {
 /** What one attempt changes while it runs. Every piece shares these objects by reference. */
 export interface RunState {
   routineScript?: string;
-  routineItemNotes?: RoutineItemNote[];
   lease: RunLeaseState;
   computerUse: RunComputerUseState;
   /**
@@ -241,18 +228,6 @@ export interface RunState {
   /** Consecutive `computer_act`/`browser_act` batches over the action limit, this one included. */
   overLimitActionCalls: number;
   /**
-   * Whether outside content has entered the run. A run someone else started begins tainted,
-   * and so does a later attempt, including one with restored untrusted tool results. It only
-   * informs the approval model (see planActionGate's reviewOnly), never refuses a call.
-   */
-  tainted: boolean;
-  /**
-   * Whether outside content other than the owner's own computer output (its shell, screen and
-   * computer list) entered the run. Only the routine gate on that computer reads it, so a routine
-   * can take several steps there without asking each time (see userComputerGate).
-   */
-  taintedBeyondOwnComputer?: boolean;
-  /**
    * The text of the outside content this run read (tool results, the task of a run someone else
    * started, replayed history), normalized and capped, so Auto Review can tell which targets of a call only that
    * content named (see outsideOnlyTargets).
@@ -269,7 +244,6 @@ export interface RunState {
   ownInstructionsBaseline: string | undefined;
   /** Set once this run archives its own bot: it may only finish its reply. */
   selfArchived?: true;
-  earlierAttempt: Promise<boolean> | undefined;
   /**
    * Hosts of the sites this run typed an approved wallet purchase into (fill_card, fill_pay_token):
    * the wallet owner approved paying there, so the pay click there asks nothing more.
@@ -297,8 +271,6 @@ export interface RunState {
     setUp: Map<string, Promise<void>>;
     /** Connect calls run one at a time, each after this one. */
     connecting: Promise<unknown>;
-    /** Connect calls let through to wait, by execution id, and the sign-up each was let through for. */
-    waits: Map<string, CredentialProxySignUpState>;
     /** A sign-up the bot started and no call has finished waiting on. */
     signUp?: CredentialProxySignUpState;
   };
@@ -307,14 +279,12 @@ export interface RunState {
 }
 
 /** A credential proxy sign-up and what came of it. */
-export interface CredentialProxySignUpState {
+interface CredentialProxySignUpState {
   request: CredentialProxySignUp;
   /** The name it is saved under: the proxy's, or another with the same variable already saved. */
   name: string;
   /** The saved credential the proxy refused that it replaces, as read before it: only while so. */
   replaces?: { id: string; ciphertext: string };
-  /** The answer of the call that finished waiting on it, for calls let through to wait on it too. */
-  outcome?: Record<string, unknown>;
 }
 
 export interface RunComputerContext {
@@ -363,7 +333,6 @@ export interface RunSource {
 }
 
 export interface RunTools {
-  routineItems?: RoutineItemScope;
   offered: ConnectorTool[];
   builtins: ConnectorTool[];
   connector: Map<string, ConnectorTool>;
@@ -372,10 +341,7 @@ export interface RunTools {
   approvedReplays: ApprovedEffectReplayQueue;
 }
 
-export type RunTrust = ReturnType<typeof createRunTrustLoaders> & {
-  /** Exact URLs a web search returned; fetching one needs no approval. */
-  searchResultUrls: Set<string>;
-};
+export type RunTrust = ReturnType<typeof createRunTrustLoaders>;
 
 export interface RunProviders {
   web: WebProvider;
@@ -406,8 +372,6 @@ export interface RunContext {
   thread: Thread;
   /** The member this chat is private to (a background helper inherits it), or null when shared. */
   privateMemberUserId: string | null;
-  /** Whether this run may use lists; off until the owner turns the lab on. */
-  collectionsEnabled: boolean;
   task: Task;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
@@ -523,37 +487,8 @@ export async function neverAsks(ctx: RunContext) {
   return (await ctx.trust.loadAutoReviewPreference()).skipApprovals;
 }
 
-export async function isRunTainted(ctx: RunContext) {
-  const { state } = ctx;
-  // Own-computer output alone still leaves outside messages to check for.
-  if (state.taintedBeyondOwnComputer) return true;
-  state.earlierAttempt ??= ctx.deps.prisma.attempt
-    .count({ where: { runId: ctx.runId } })
-    .then((count) => count > 1);
-  if ((await state.earlierAttempt) || (await ctx.trust.receivedOutsideMessage())) {
-    state.tainted = true;
-    state.taintedBeyondOwnComputer = true;
-  }
-  return state.tainted;
-}
-
-/** Like isRunTainted, but the owner's own computer output does not count. */
-export async function isRunTaintedBeyondOwnComputer(ctx: RunContext) {
-  await isRunTainted(ctx);
-  return ctx.state.taintedBeyondOwnComputer === true;
-}
-
-/**
- * Fresh outside input applies the existing action protections for this run, and its text is kept
- * so Auto Review can tell which targets of a later call only it named.
- */
-export async function markReadOutsideContent(
-  ctx: RunContext,
-  content?: unknown,
-  from?: { ownComputer: boolean },
-) {
-  ctx.state.tainted = true;
-  if (!from?.ownComputer) ctx.state.taintedBeyondOwnComputer = true;
+/** Record outside text this run read so Auto Review can tell which targets only it named. */
+export function recordOutsideText(ctx: RunContext, content: unknown) {
   if (content !== undefined)
     ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, content);
 }
@@ -644,8 +579,6 @@ export async function saveTurnCheckpoint(
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (reply) saved.reply = reply;
-  if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
-  if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
   if (ctx.source?.deferredDiscovery) saved.deferredDiscovery = true;
   const blob = ctx.state.locationSecrets
     ? serializeTurnCheckpoint(saved, ctx.state.locationSecrets)
@@ -713,27 +646,15 @@ export function restoreTurnCheckpointEffects(
   const effects = ctx.state.effects;
   try {
     const saved = restoreTurnCheckpoint(turnCheckpoint, model);
-    // An opted-out run starts fresh so a saved turn cannot bring its item context back.
-    if (saved.routineItemsEnabled && !ctx.tools.routineItems) return undefined;
     for (const message of saved.messages) {
       if (message.role !== "toolResult") continue;
       // The saved turn's tool results are outside content this run already read.
-      if (toolResultTaintsRun(message.toolName))
-        ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
+      ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
     }
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
     const { listed, deferred } = partitionTools(ctx.tools.offered);
     const namedTools = namedAgentTools(listed, deferred, ctx.run.botId);
     const available = new Set(namedTools.map((tool) => tool.name));
-    if (saved.checklist) {
-      // A local call waiting behind an approval must never resume as a connector call.
-      if (
-        available.has(checklistTool.name) ||
-        deferred.some((tool) => tool.name === checklistTool.name)
-      )
-        return undefined;
-      if (offersChecklist(ctx.run.trigger, ctx.tools.offered)) available.add(checklistTool.name);
-    }
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not
       // add it to the executor's tool table or mask a connector wire-name collision.
@@ -746,7 +667,10 @@ export function restoreTurnCheckpointEffects(
         return undefined;
       available.add(computerMode === "main" ? "enter_computer_mode" : "leave_computer_mode");
     }
-    const missing = resumingTurnCheckpointCalls(saved).filter(
+    const resumingCalls = resumingTurnCheckpointCalls(saved);
+    // compat-shim(after v0.43.0): reject legacy checkpoints with retired local checklist calls so they never route to a connector.
+    if (resumingCalls.some((call) => call.name === "update_checklist")) return undefined;
+    const missing = resumingCalls.filter(
       (call) => !available.has(call.name) || offlineCalls?.has(call.id),
     );
     if (missing.length) {
@@ -805,9 +729,6 @@ export function restoreTurnCheckpointEffects(
       ctx.computer.checkpoint.resume(saved.pendingWorkspaceSave);
     // The first progress event replaces the wait status. The runtime only streams the suffix.
     if (saved.quotaContinuation) reply.pendingProgress = reply.redactor.push(reply.assembled);
-    if (ctx.tools.routineItems) {
-      ctx.state.routineItemNotes = routineItemNotes.safeParse(saved.routineItemNotes).data;
-    }
     return turnCheckpoint;
   } catch (error) {
     if (error instanceof PausedTurnToolsUnavailableError) throw error;
