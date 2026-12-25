@@ -2,6 +2,7 @@ import type { Actor, Group, GroupMember, SpaceGroup } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
 import { ClientError, displayName } from "@rakazo/core";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
+import { businessVisibleWhere } from "../bots/business-chats.js";
 import {
   expireComputerExecutionLeases,
   restoreBotUnderComputerQuota,
@@ -212,27 +213,32 @@ function memberRowsInOrder(groupId: string, botIds: string[], base = Date.now())
 
 const groupMemberOrder = [{ createdAt: "asc" as const }, { botId: "asc" as const }];
 
-const groupMembersInclude = {
-  where: { bot: { archivedAt: null } },
-  include: {
-    bot: {
-      select: {
-        id: true,
-        name: true,
-        color: true,
-        avatarSet: true,
-        runs: activeRunSelection,
+function groupMembersInclude(userId: string) {
+  return {
+    where: { bot: { archivedAt: null } },
+    include: {
+      bot: {
+        select: {
+          id: true,
+          name: true,
+          color: true,
+          avatarSet: true,
+          runs: {
+            ...activeRunSelection,
+            where: { ...activeRunSelection.where, thread: businessVisibleWhere(userId) },
+          },
+        },
       },
     },
-  },
-  orderBy: groupMemberOrder,
-} as const;
+    orderBy: groupMemberOrder,
+  } as const;
+}
 
-/** A group as `userId` sees it: their own read state. */
+/** A group as `userId` sees it: their own read state, and its bots' work they may know of. */
 function groupInclude(userId: string) {
   return {
     thread: { include: { reads: readStateFor(userId) } },
-    members: groupMembersInclude,
+    members: groupMembersInclude(userId),
   } as const;
 }
 
@@ -242,7 +248,7 @@ function archivedGroupInclude(userId: string) {
     thread: groupInclude(userId).thread,
     members: {
       include: {
-        bot: { select: { ...groupMembersInclude.include.bot.select, archivedAt: true } },
+        bot: { select: { ...groupMembersInclude(userId).include.bot.select, archivedAt: true } },
       },
       orderBy: groupMemberOrder,
     },
@@ -365,7 +371,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           sectionId: true,
           updatedAt: true,
           thread: { select: { id: true, reads: readStateFor(userId) } },
-          members: groupMembersInclude,
+          members: groupMembersInclude(userId),
         },
         orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
       }),

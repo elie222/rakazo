@@ -84,7 +84,7 @@ async function runSearchSources(
   if (source === "paid_services") return paidSource ? [paidSource] : [];
 
   const sources: ToolSearchSource[] = [];
-  if (deps.connector)
+  if (deps.connector && !ctx.source.nonOwnerMessagingRun)
     sources.push(
       connectorCatalogSource(deps.connector, context, ctx.tools.offered, `find-tool:${runId}`),
     );

@@ -41,14 +41,18 @@ export function RoutineEventRow({
       {label}
     </span>
   );
+  const inboundKinds: InboundKeyKind[] = [
+    ...(block.github ? (["github"] as const) : []),
+    ...(block.webhook ? (["webhook"] as const) : []),
+  ];
   return (
     <div
       data-testid="routine-event-row"
       data-change={block.change}
       className="flex flex-col items-center gap-1.5 py-0.5"
     >
-      {block.webhook && botId && rpc ? (
-        <WebhookKey botId={botId} rpc={rpc}>
+      {inboundKinds.length > 0 && botId && rpc ? (
+        <WebhookKey botId={botId} rpc={rpc} kinds={inboundKinds}>
           {text}
         </WebhookKey>
       ) : (
@@ -58,6 +62,8 @@ export function RoutineEventRow({
   );
 }
 
+type InboundKeyKind = "webhook" | "github";
+
 /**
  * The row's label with a key button that shows the bot's webhook URL and reads its key back, as
  * the routine editor does. The key hides again after a while.
@@ -65,10 +71,12 @@ export function RoutineEventRow({
 function WebhookKey({
   botId,
   rpc,
+  kinds,
   children,
 }: {
   botId: string;
   rpc: ReturnType<typeof createSpaceRpc>;
+  kinds: InboundKeyKind[];
   children: ReactNode;
 }) {
   const { t } = useLingui();
@@ -146,14 +154,23 @@ function WebhookKey({
         </Button>
       </div>
       {open ? (
-        <div className="w-full max-w-md">
-          <InboundKeyRows
-            kind="webhook"
-            path={appBotInboundUrl(inboundOrigin, botId, "webhook")}
-            secret={secret}
-            onReveal={() => void reveal()}
-            onHide={hide}
-          />
+        <div className="w-full max-w-md space-y-2.5">
+          {kinds.map((kind) => (
+            <div key={kind} className="space-y-1">
+              {kinds.length > 1 ? (
+                <p className="px-0.5 text-label text-muted-foreground">
+                  {kind === "github" ? t`Git event` : t`Webhook`}
+                </p>
+              ) : null}
+              <InboundKeyRows
+                kind={kind}
+                path={appBotInboundUrl(inboundOrigin, botId, kind)}
+                secret={secret}
+                onReveal={() => void reveal()}
+                onHide={hide}
+              />
+            </div>
+          ))}
           {error ? (
             <p role="alert" className="mt-1.5 px-0.5 text-body-sm text-destructive">
               {error}

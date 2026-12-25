@@ -8,7 +8,7 @@ import {
   connectorToolApprovalIdentity,
   decisiveActionApprovalRules,
   displayName,
-  outsideRunToolRequiresApproval,
+  lastingWriteKind,
   planActionGate,
   repeatsDeniedAction,
   resolveActionApprovalForTools,
@@ -82,11 +82,7 @@ import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
 import { emailApprovalPreview } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
-import {
-  USER_COMPUTER_TOOLS,
-  userComputerCallRefusal,
-  userComputerGate,
-} from "./run-tools-user-computer.js";
+import { USER_COMPUTER_TOOLS, userComputerCallRefusal } from "./run-tools-user-computer.js";
 
 export type AppliedEffect = Awaited<ReturnType<typeof recordEffect>>;
 
@@ -193,8 +189,9 @@ export async function gateToolCall(
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
   const urlWatch = watch?.kind === "http" || watch?.kind === "restock";
   // paid_request with only a purchase id sends the request its approval already named.
+  const paidRequestToSite = name === "paid_request" && args.url !== undefined;
   const sendsToSite =
-    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || args.url !== undefined));
+    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name !== "paid_request" || paidRequestToSite));
   const fetchUrl = sendsToSite
     ? normalizedHttpUrl(String(urlWatch ? watch.url : (args.url ?? "")))
     : undefined;
@@ -213,40 +210,33 @@ export async function gateToolCall(
     args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
-  // Unattended shell execution or repeated HTTP requests go through the space's approval mode.
-  const unattendedWatch = watch?.kind === "command" || urlWatch;
+
   const mode = approvalModeFromPreference(await ctx.trust.loadAutoReviewPreference());
-  const reviewOnly = Boolean(request.settingsChange);
   const { purchase, cardUse, loginUse } = request;
   // Saved logins that ask first require the owner on every use, like saved cards.
   const paying = Boolean(purchase) || Boolean(cardUse) || Boolean(loginUse);
   const requiresApprovalByDefault =
     request.heldForApproval ||
     paying ||
-    unattendedWatch ||
+    paidRequestToSite ||
+    lastingWriteKind({ toolName: name, args }) === "routine" ||
+    // Even a read can send arbitrary data in a query, an ID or a batch payload.
+    (viaConnector && !toolDiscoveryRead && Object.keys(connectorCall.args).length > 0) ||
     explicitApproval ||
     unidentifiedAction ||
     (!toolDiscoveryRead &&
-      approvalToolNames.some(
-        (toolName) =>
-          toolRequiresApproval(
-            toolName,
-            viaConnector,
-            declaredReadOnlyFor(toolName),
-            vettedReadFor(toolName),
-          ) ||
-          (!viaConnector && outsideRunToolRequiresApproval(run.trigger, toolName)),
+      approvalToolNames.some((toolName) =>
+        toolRequiresApproval(
+          toolName,
+          viaConnector,
+          declaredReadOnlyFor(toolName),
+          vettedReadFor(toolName),
+        ),
       ));
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
-  const gated = requiresApprovalByDefault || reviewOnly;
+  const gated = requiresApprovalByDefault;
   // In Ask and Auto these ask a person every time, whatever started the run.
   const mandatoryInAnyRun = paying || explicitApproval;
-  // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
-  // for does not skip them; they still go through the approval mode.
-  const ignoresAllowRules = Boolean(request.ignoresAllowRules);
-  // No allow rule skips these, and without them the tool needs no approval, so "Always allow"
-  // on their card would save a rule that never takes effect.
-  const asksEveryTime = ignoresAllowRules && !toolRequiresApproval(name, viaConnector);
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -274,9 +264,7 @@ export async function gateToolCall(
   const approvalResolved =
     unidentifiedAction && resolvedRules.decision === "allow"
       ? { ...resolvedRules, decision: "ask" as const }
-      : ignoresAllowRules && resolvedRules.source === "always_allow"
-        ? { ...resolvedRules, source: "default" as const }
-        : resolvedRules;
+      : resolvedRules;
   const reviewable = mode === "auto" && !mandatoryInAnyRun;
   const injectedReview = reviewable ? deps.autoReview : undefined;
   const reviewSettings = !reviewable || injectedReview ? null : await ctx.trust.loadApprovalModel();
@@ -311,20 +299,15 @@ export async function gateToolCall(
           )
         : false));
   const denied = approvalResolved.decision === "deny";
-  const plan = USER_COMPUTER_TOOLS.has(name)
-    ? await userComputerGate(ctx, denied, name, args, mode)
-    : planActionGate({
-        resolved: approvalResolved,
-        // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
-        mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
-        mandatory: mandatoryInAnyRun,
-        consequential:
-          requiresApprovalByDefault ||
-          (reviewOnly && !checkerConfigured && reviewSettings?.reviewerBlocked === true),
-        reviewOnly,
-        checkerConfigured,
-        purchase: paying,
-      });
+  const plan = planActionGate({
+    resolved: approvalResolved,
+    // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
+    mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
+    mandatory: mandatoryInAnyRun,
+    consequential: requiresApprovalByDefault,
+    checkerConfigured,
+    purchase: paying,
+  });
   if (plan === "deny") {
     await auditToolCall(ctx, name, "denied", { reason: denied ? "rule" : "never_asks" });
     return {
@@ -519,7 +502,9 @@ export async function gateToolCall(
       args,
       routinePrompt: routineBaseline?.prompt,
       connectorKind,
-      ownComputerAction: USER_COMPUTER_TOOLS.has(name),
+      // Owner-computer tools run on the user's machine, not the bot's disposable sandbox,
+      // so they use the general Auto Review rubric rather than OWN_COMPUTER_PASS.
+      ownComputerAction: false,
       matchingRules: approvalResolved.matchingRules,
       gated,
       applied,
@@ -582,7 +567,7 @@ export async function gateToolCall(
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions.
-    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
+    onceOnly: explicitApproval || attachesScreenshot,
     outgoingDraft: connectorTool?.outgoingDraft,
     route: connectorCall.route,
     allowOutgoingDraft:

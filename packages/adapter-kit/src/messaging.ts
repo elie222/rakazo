@@ -17,6 +17,8 @@ export interface MessagingCapabilities {
   messageLinks?: boolean;
   /** Deletes a message this bot posted. */
   deleteOwnMessage?: boolean;
+  /** Shows the replying bot's name as the message author. */
+  customSenderName?: boolean;
 }
 
 /**
@@ -58,6 +60,8 @@ export interface MessagingSendRequest {
   attachment?: MessagingOutboundAttachment;
   /** Also show this thread reply in its parent channel; needs `broadcastReply`. */
   broadcastToChannel?: boolean;
+  /** The bot that wrote the message, shown as its author where the platform can. */
+  botName?: string | undefined;
 }
 
 /** An outbound file, already read from the artifact store. */

@@ -128,9 +128,42 @@ describe("postRoutineNotice", () => {
     expect(blocks.map((block) => block.webhook)).toEqual([true, true, true, undefined, undefined]);
     for (const block of blocks) {
       expect(
-        Object.keys(block).every((key) => ["kind", "change", "name", "webhook"].includes(key)),
+        Object.keys(block).every((key) =>
+          ["kind", "change", "name", "webhook", "github"].includes(key),
+        ),
       ).toBe(true);
     }
+    expect(blocksToAgentHistoryText(blocks)).toBe("");
+  });
+
+  it("flags a live Git webhook routine (and both together) so its row can show the key", async () => {
+    await postRoutineNotice(deps().deps, {
+      userId: "user-1",
+      memberUserId: null,
+      spaceId: "s",
+      threadId: "t",
+      botId: "b",
+      change: "created",
+      name: "CI fix",
+      routine: { webhookEnabled: false, githubEnabled: true, active: true },
+    });
+    await postRoutineNotice(deps().deps, {
+      userId: "user-1",
+      memberUserId: null,
+      spaceId: "s",
+      threadId: "t",
+      botId: "b",
+      change: "updated",
+      name: "Both hooks",
+      routine: { webhookEnabled: true, githubEnabled: true, active: true },
+    });
+    const blocks = db.createThreadMessageInTransaction.mock.calls.map(
+      ([, message]) => message.blocks[0],
+    );
+    expect(blocks).toEqual([
+      { kind: "routine_event", change: "created", name: "CI fix", github: true },
+      { kind: "routine_event", change: "updated", name: "Both hooks", webhook: true, github: true },
+    ]);
     expect(blocksToAgentHistoryText(blocks)).toBe("");
   });
 

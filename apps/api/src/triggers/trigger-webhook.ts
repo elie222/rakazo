@@ -29,6 +29,7 @@ type AppTriggerWebhookDeps = Pick<WebhookDeps, "prisma" | "events" | "jobs"> & {
 const OAuthCompleteBodySchema = z.object({
   state: z.string().trim().min(1).max(512),
   code: z.string().trim().min(1).max(8192),
+  installationId: z.string().trim().min(1).max(64).optional(),
 });
 
 export function createAppTriggerService(
@@ -36,7 +37,11 @@ export function createAppTriggerService(
   env: { encryptionKey: string; webOrigin: string },
 ): AppTriggerService {
   const apiOrigin = process.env.API_URL?.trim() || env.webOrigin;
-  const registry = configuredAppTriggerRegistry({ ...process.env, API_URL: apiOrigin });
+  const registry = configuredAppTriggerRegistry({
+    ...process.env,
+    API_URL: apiOrigin,
+    ENCRYPTION_KEY: env.encryptionKey,
+  });
   return new AppTriggerService(prisma, registry, {
     encryptionKey: env.encryptionKey,
     apiOrigin,
@@ -107,6 +112,7 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
                 app: event.app,
                 event: event.event,
                 accountId: event.accountId,
+                ...(event.configHash !== undefined ? { configHash: event.configHash } : {}),
               },
               routineEvent,
             );
@@ -155,6 +161,20 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
     return c.json({ providers: deps.appTriggers.listProviders() });
   });
 
+  app.get("/api/v1/triggers/types", async (c) => {
+    const actor = await authenticate(c.req.raw);
+    if (!actor) return c.json({ error: "Unauthorized" }, 401);
+    const provider = c.req.query("provider")?.trim() || undefined;
+    const appSlug = c.req.query("app")?.trim().toLowerCase() || undefined;
+    const event = c.req.query("event")?.trim() || undefined;
+    const triggers = await deps.appTriggers.discoverTriggers(actor, {
+      provider,
+      app: appSlug,
+      event,
+    });
+    return c.json({ triggers });
+  });
+
   app.get("/api/v1/triggers/accounts", async (c) => {
     const actor = await authenticate(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
@@ -192,8 +212,14 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
       return c.text("Sign in to Rakazo in this browser, then connect the account again.", 401);
     }
     const provider = c.req.param("provider")?.trim();
-    const { state, code, error } = c.req.query();
-    if (!provider || !state || state.length > 512 || (code && code.length > 8192)) {
+    const { state, code, installation_id: installationId, error } = c.req.query();
+    if (
+      !provider ||
+      !state ||
+      state.length > 512 ||
+      (code && code.length > 8192) ||
+      (installationId && installationId.length > 64)
+    ) {
       return c.text("Invalid trigger authorization.", 400);
     }
     if (error || !code) return c.redirect("/app?triggerError=denied", 303);
@@ -203,6 +229,7 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
         state,
         code,
         redirectUri: deps.appTriggers.oauthCallbackUrl(provider),
+        ...(installationId ? { installationId } : {}),
       });
       return c.html(
         `<!doctype html><html><body><script>if(window.opener){window.opener.postMessage({type:"rakazo:app-trigger-connected"},window.location.origin);window.close();}else{window.location.replace("/app?triggerConnected=1");}</script></body></html>`,
@@ -238,6 +265,7 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
           state: parsed.data.state,
           code: parsed.data.code,
           redirectUri: deps.appTriggers.oauthCallbackUrl(provider),
+          ...(parsed.data.installationId ? { installationId: parsed.data.installationId } : {}),
         }),
       );
       return c.json({ account });

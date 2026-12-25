@@ -13,6 +13,8 @@ import {
   messagingChannelId,
 } from "@rakazo/core";
 import {
+  businessChatOfRun,
+  businessComputerSharedWithOthers,
   effectiveMemoryScope,
   expireRunToolQuestions,
   isPrivateBot,
@@ -194,23 +196,6 @@ export function runHistoryReach(run: {
   if (run.trigger !== "routine") return "all";
   if (!run.routine) return "none";
   return run.routine.inChat ? "all" : "recent";
-}
-
-/** A routine tracks items only in its bot's own chat: the shared one or a member's private one. */
-export function tracksRoutineItemsIn(
-  thread: {
-    botId: string | null;
-    memberBotId: string | null;
-    groupId: string | null;
-    externalConversationId: string | null;
-  },
-  botId: string,
-): boolean {
-  return (
-    !thread.groupId &&
-    !thread.externalConversationId &&
-    (thread.botId ?? thread.memberBotId) === botId
-  );
 }
 
 /** Compaction cursor a normal chat read can start after without loading discarded rows. */
@@ -448,8 +433,7 @@ export async function loadRunRecords(
   const conversationThread = origin?.thread ?? thread;
   const teamChatConversationId =
     conversationRun.trigger === "messaging" ? conversationThread.externalConversationId : null;
-  const nonOwnerChatRun =
-    (isDelegatedRun(run.trigger) && !origin) ||
+  const nonOwnerMessagingRun =
     messagingChannelRun ||
     (teamChatConversationId
       ? !(await teamChatRunFromOwner(deps.prisma, {
@@ -457,22 +441,13 @@ export async function loadRunRecords(
           sourceClientNonce: messagingSource?.clientNonce,
         }))
       : false);
-  const routineItems =
-    run.trigger === "routine" &&
-    run.routineId &&
-    run.routine?.rememberItems &&
-    !nonOwnerChatRun &&
-    tracksRoutineItemsIn(conversationThread, run.botId)
-      ? { routineId: run.routineId, spaceId: run.spaceId, botId: run.botId, userId: run.userId }
-      : undefined;
+  const nonOwnerChatRun = (isDelegatedRun(run.trigger) && !origin) || nonOwnerMessagingRun;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
     fromUser: sourceMessage?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
   });
   const effectiveLabs = resolveLabs(owner?.labs, deps.deploymentLabs);
-  const ticketBoardEnabled = hasLab(effectiveLabs, "board");
   const calendarEnabled = hasLab(effectiveLabs, "calendar");
-  const collectionsEnabled = hasLab(effectiveLabs, "collections");
   // Encoded forms too: read_file redacts with these values before any shell command runs.
   // Read here only to hide the values and to tell the model the variables' names: no
   // command has them yet, so nothing is recorded as used until the shell tool sends one.
@@ -526,15 +501,26 @@ export async function loadRunRecords(
   const memberComputer = privateMemberUserId
     ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
     : undefined;
+  const businessChat =
+    !privateMemberUserId &&
+    !isPrivateBot(bot) &&
+    (thread.externalConversationId || thread.helperBotId)
+      ? await businessChatOfRun(deps.prisma, run.id)
+      : null;
+  const businessComputerOff = businessChat
+    ? await businessComputerSharedWithOthers(deps.prisma, bot, businessChat.memberUserId)
+    : false;
   return {
     sourceMessage,
     privateMemberUserId,
-    // A private bot's shared computer is off for every chat; a private chat's run gets its member's own.
-    computerOff: !memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot)),
+    // A private bot's shared computer is off for every chat (a private chat gets its member's
+    // own), and a Business chat stays off any computer another Space member can reach.
+    computerOff:
+      (!memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot))) ||
+      businessComputerOff,
     historyReach,
     ownerComputerRoutine,
     routineInstructions,
-    routineItems,
     origin,
     conversationRun,
     conversationThread,
@@ -561,6 +547,7 @@ export async function loadRunRecords(
       (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
     ),
     agentSkills,
+    nonOwnerMessagingRun,
     nonOwnerChatRun,
     storedTurnCheckpoint: parts.saved.storedTurnCheckpoint,
     checkpointNeedsDirectTools: checkpointNeedsDirectConnectorTools(
@@ -568,9 +555,7 @@ export async function loadRunRecords(
       BUILTIN_AGENT_TOOL_NAMES,
     ),
     replaysToolHistory,
-    ticketBoardEnabled,
     calendarEnabled,
-    collectionsEnabled,
     agentEnvironmentInstruction,
     shellProxyInstruction,
     modelChoice,
@@ -597,31 +582,41 @@ export async function connectRun(
 ) {
   const { executorDeps } = services;
   const { deps, run, runId, fence, computerLease, lease } = hold;
-  const { bot, configuredMemory, privateMemberUserId, storedConnections, thread } = parts.records;
+  const {
+    bot,
+    configuredMemory,
+    nonOwnerMessagingRun,
+    privateMemberUserId,
+    storedConnections,
+    thread,
+  } = parts.records;
   const runAbortController = new AbortController();
   const toolAbortController = new AbortController();
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
   bindRunShutdown(hold, deps.shutdownSignal);
-  const composioRows = personalComposioConnections(storedConnections);
-  let liveSlugs: string[] = [];
-  if (needsLivePluginSync(composioRows)) {
-    const listing = await parts.timing.measure("live_plugins", () =>
-      loadLivePlugins(deps.listConnectedPlugins, run.userId),
-    );
-    if (listing.ok) {
-      liveSlugs = listing.slugs;
-      await bestEffort(
-        "save live plugin connections",
-        persistLivePluginConnections(deps.prisma, run, composioRows, listing),
+  let connectedPlugins: typeof storedConnections = [];
+  if (!nonOwnerMessagingRun) {
+    const composioRows = personalComposioConnections(storedConnections);
+    let liveSlugs: string[] = [];
+    if (needsLivePluginSync(composioRows)) {
+      const listing = await parts.timing.measure("live_plugins", () =>
+        loadLivePlugins(deps.listConnectedPlugins, run.userId),
       );
+      if (listing.ok) {
+        liveSlugs = listing.slugs;
+        await bestEffort(
+          "save live plugin connections",
+          persistLivePluginConnections(deps.prisma, run, composioRows, listing),
+        );
+      }
     }
+    const connectedComposio = mergeConnectedPlugins(composioRows, liveSlugs);
+    connectedPlugins = selectRunConnections(
+      storedConnections,
+      connectedComposio.map((connection) => connection.provider),
+    );
   }
-  const connectedComposio = mergeConnectedPlugins(composioRows, liveSlugs);
-  const connectedPlugins = selectRunConnections(
-    storedConnections,
-    connectedComposio.map((connection) => connection.provider),
-  );
   const context = {
     operationId: runId,
     traceId: runId,
@@ -666,14 +661,10 @@ export async function connectRun(
       ),
     );
 
-  const connector = run.trigger === "created" ? undefined : deps.connector;
-  // Routine scripts and pinned watches can depend on direct tool names.
-  const mcpDiscovery =
-    run.trigger === "user" || run.trigger === "follow_up" || run.trigger === "messaging"
-      ? parts.records.checkpointNeedsDirectTools
-        ? "resume"
-        : "deferred"
-      : undefined;
+  const connector = run.trigger === "created" || nonOwnerMessagingRun ? undefined : deps.connector;
+  // Pinned watches call discoverTools directly without mcpDiscovery; saved routine scripts
+  // persist their deferred connector tool bindings alongside the script.
+  const mcpDiscovery = parts.records.checkpointNeedsDirectTools ? "resume" : "deferred";
   const discoveredPromise = connector
     ? parts.timing.measure("connector_discovery", () =>
         connector.discoverTools({
@@ -685,15 +676,17 @@ export async function connectRun(
   // Awaited steps later: if one before it throws, a rejection here would stop the process.
   void bestEffort("tool discovery", discoveredPromise);
   // A connection that cannot be read now leaves the cloud-agent tools out of this turn only.
-  const cloudAgentPromise = parts.timing
-    .measure("cloud_agents", () =>
-      cloudAgentsForActor(executorDeps, {
-        spaceId: run.spaceId,
-        userId: run.userId,
-        botIds: [bot.id],
-      }),
-    )
-    .catch(() => []);
+  const cloudAgentPromise = nonOwnerMessagingRun
+    ? Promise.resolve([])
+    : parts.timing
+        .measure("cloud_agents", () =>
+          cloudAgentsForActor(executorDeps, {
+            spaceId: run.spaceId,
+            userId: run.userId,
+            botIds: [bot.id],
+          }),
+        )
+        .catch(() => []);
   return {
     runAbortController,
     toolAbortController,

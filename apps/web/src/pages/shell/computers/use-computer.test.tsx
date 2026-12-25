@@ -771,6 +771,9 @@ it("closes the computer view on Escape, but not on the Escape that ends an IME c
     return (
       <>
         <textarea aria-label="Goal" />
+        <main data-beside-computer="true">
+          <input />
+        </main>
         <ComposerReplyPreview author="Helper" text="Quote" onDismiss={dismissReply} />
       </>
     );
@@ -795,6 +798,21 @@ it("closes the computer view on Escape, but not on the Escape that ends an IME c
   expect(dismissReply).not.toHaveBeenCalled();
   await press({ cancelable: true });
   expect(dismissReply).toHaveBeenCalledOnce();
+
+  // An Escape in the chat beside the computer is the chat's own, also when it removes its field.
+  await act(async () => state.setComputerOpen(true));
+  container.querySelector("main")!.addEventListener("keydown", (event) => {
+    (event.target as HTMLElement).remove();
+  });
+  await act(async () => {
+    container
+      .querySelector("main input")!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+  });
+  expect(state.computerOpen).toBe(true);
+  expect(dismissReply).toHaveBeenCalledTimes(2);
 });
 
 it("reads a running computer's screen for the bot panel without keeping it awake or waking it", async () => {

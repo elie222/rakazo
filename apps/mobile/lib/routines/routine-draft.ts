@@ -339,7 +339,6 @@ export function routineSaveRequest(
         timezone: zone,
         active: draft.active,
         sendToMessagingApp: draft.sendToMessagingApp,
-        rememberItems: draft.rememberItems,
         ...(endsAt ? { endsAt } : {}),
         notify: kept?.notify ?? true,
         ...(validatedSpaceEvents.length || appTriggers.length

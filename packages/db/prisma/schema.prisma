@@ -152,8 +152,6 @@ model User {
   botSecrets BotSecret[]
   vaultCredentials VaultCredential[]
   agentSecrets               AgentSecret[]
-  createdTickets              Ticket[]                     @relation("TicketCreatorUser")
-  ticketComments              TicketComment[]              @relation("TicketCommentAuthorUser")
   pushRegistrations           PushRegistration[]
   callPushDevices             CallPushDevice[]
   workActivityTokens          WorkActivityToken[]
@@ -1096,9 +1094,6 @@ model Space {
   vaultCredentialLimits       VaultCredentialLimit[]
   externalConversations       ExternalConversation[]
   agentSecrets                AgentSecret[]
-  board                       Board?
-  tickets                     Ticket[]
-  ticketComments              TicketComment[]
   agentSkillSpaces            AgentSkillSpace[]
   mcpServerSpaces             McpServerSpace[]
   organizationMcpServerSpaces OrganizationMcpServerSpace[]
@@ -1487,9 +1482,6 @@ model Bot {
   templateShares    BotTemplateShare[]
   groupMembers      ChatGroupMember[]
   botSecrets BotSecret[]
-  assignedTickets   Ticket[]          @relation("TicketAssigneeBot")
-  createdTickets    Ticket[]          @relation("TicketCreatorBot")
-  ticketComments    TicketComment[]   @relation("TicketCommentAuthorBot")
   createdCollections Collection[]     @relation("CollectionCreatedByBot")
   createdCollectionRecords CollectionRecord[] @relation("CollectionRecordCreatedByBot")
 
@@ -2134,7 +2126,6 @@ model Routine {
   /// Otherwise it runs on time alongside other work, with its recent results and the chat's last messages.
   inChat         Boolean   @default(false)
   sendToMessagingApp Boolean @default(true)
-  rememberItems  Boolean   @default(false)
   /// While set, a run may use the owner's own computer if its prompt hashes to this (see
   /// routineRunUsesOwnerComputer). Only the owner sets it, in the app. A database trigger clears it
   /// when the prompt, owner or bot changes, or it starts running in its chat or watching, and
@@ -2169,33 +2160,12 @@ model Routine {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   runs           Run[]
-  items          RoutineItem[]
 
   @@index([active, nextRunAt])
   @@index([spaceId, botId])
   @@index([spaceId, botId, memberUserId])
   // routines_ends_at_idx (routines with an end) is raw SQL: Prisma cannot express partial indexes.
   @@map("routines")
-}
-
-enum RoutineItemDecision {
-  reported
-  skipped
-}
-
-model RoutineItem {
-  id        String              @id
-  routineId String
-  routine   Routine             @relation(fields: [routineId], references: [id], onDelete: Cascade)
-  spaceId   String
-  userId    String
-  itemKey   String
-  decision  RoutineItemDecision
-  decidedAt DateTime
-
-  @@index([routineId, decidedAt(sort: Desc), id])
-  @@index([decidedAt, id])
-  @@map("routine_items")
 }
 
 /// A bot's inbound email name. The row outlives its bot, so a name is never handed out twice.
@@ -3739,67 +3709,6 @@ model IntegrationProviderConfig {
   @@map("integration_provider_configs")
 }
 
-model Board {
-  id           String   @id @default(cuid())
-  spaceId      String   @unique
-  space        Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  name         String   @default("Board")
-  ticketPrefix String   @default("RAK")
-  nextNumber   Int      @default(1)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  tickets      Ticket[]
-
-  @@map("boards")
-}
-
-model Ticket {
-  id              String    @id @default(cuid())
-  boardId         String
-  board           Board     @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  spaceId         String
-  space           Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  number          Int
-  title           String
-  description     String?
-  status          String    @default("todo")
-  priority        String?
-  assigneeBotId   String?
-  assigneeBot     Bot?      @relation("TicketAssigneeBot", fields: [assigneeBotId], references: [id], onDelete: SetNull)
-  createdByBotId  String?
-  createdByBot    Bot?      @relation("TicketCreatorBot", fields: [createdByBotId], references: [id], onDelete: SetNull)
-  createdByUserId String?
-  createdByUser   User?     @relation("TicketCreatorUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  completedAt     DateTime?
-  archivedAt      DateTime?
-  comments        TicketComment[]
-
-  @@unique([boardId, number])
-  @@index([spaceId, status])
-  @@index([boardId, status])
-  @@map("tickets")
-}
-
-model TicketComment {
-  id           String   @id @default(cuid())
-  ticketId     String
-  ticket       Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  spaceId      String
-  space        Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  authorBotId  String?
-  authorBot    Bot?     @relation("TicketCommentAuthorBot", fields: [authorBotId], references: [id], onDelete: SetNull)
-  authorUserId String?
-  authorUser   User?    @relation("TicketCommentAuthorUser", fields: [authorUserId], references: [id], onDelete: SetNull)
-  body         String
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([ticketId, createdAt])
-  @@map("ticket_comments")
-}
-
 /// Wallet projection; financial deltas live in the append-only billing journal.
 model ModelCreditAccount {
   organizationId        String             @id
@@ -4397,6 +4306,8 @@ model ExternalTrigger {
   event      String
   accountId  String
   account    ExternalTriggerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  configHash String                 @default("")
+  config     Json?
   externalId String
   cursor     String?
   expiresAt  DateTime?
@@ -4405,7 +4316,7 @@ model ExternalTrigger {
   createdAt  DateTime               @default(now())
   updatedAt  DateTime               @updatedAt
 
-  @@unique([spaceId, userId, provider, app, event, accountId])
+  @@unique([spaceId, userId, provider, app, event, accountId, configHash], map: "external_triggers_owner_provider_app_event_account_cfg_key")
   @@index([status, expiresAt])
   @@index([provider, app, event, externalId])
   @@map("external_triggers")

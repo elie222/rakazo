@@ -899,11 +899,19 @@ describe("Pi turn transcript", () => {
     }));
     let visibleTurnCache: string | undefined;
     const diagnostics: TurnDiagnostic[] = [];
-    const runTurn = async (id: string, text: string, withInterleaved = false) => {
-      if (withInterleaved) {
+    const runTurn = async (
+      id: string,
+      text: string,
+      options: {
+        withInterleaved?: boolean;
+        instructions?: string;
+        instructionDigests?: Record<string, string>;
+      } = {},
+    ) => {
+      if (options.withInterleaved) {
         // A message inserted between the last history message (h-9) and this prompt (id)
         // must not shift the inclusive anchor on h-9.
-        history.push({ id: "interleaved", role: "assistant", content: "Mid-turn status" });
+        history.push({ id: `interleaved-${id}`, role: "assistant", content: "Mid-turn status" });
       }
       history.push({ id, role: "user", speaker: "Teammate", content: text });
       const runtime = new PiAgentRuntime({
@@ -917,7 +925,8 @@ describe("Pi turn transcript", () => {
         threadId: "thread-interleaved",
         runId: `run-${id}`,
         sourceMessageId: id,
-        instructions: "Handle peer updates.",
+        instructions: options.instructions ?? "Handle peer updates.",
+        instructionDigests: options.instructionDigests ?? { identity: "a".repeat(64) },
         prompt: `<current_time>2026-12-25T00:00:00Z</current_time>\n${text}`,
         history: [...history],
         tools: [],
@@ -942,7 +951,79 @@ describe("Pi turn transcript", () => {
     expect(visibleTurnCache).toContain('"inclusive":true');
 
     // Turn 2 has an interleaved assistant message after h-9, yet still matches h-9's prefix!
-    await runTurn("p-2", "Second", true);
+    await runTurn("p-2", "Second", { withInterleaved: true });
+    expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+
+    // Turn 3 changes a system instruction section: even with an unhinted reply after the anchor,
+    // no-hint surfaces latestHint and changedSections from the rejected visibleTurnCache hint.
+    await runTurn("p-3", "Third", {
+      withInterleaved: true,
+      instructions: "Handle peer updates with changed guidance.",
+      instructionDigests: { identity: "b".repeat(64) },
+    });
+    expect(diagnostics.at(-1)).toMatchObject({
+      reason: "no-hint",
+      latestHint: "system",
+      changedSections: ["identity"],
+    });
+  });
+
+  it("keeps queued non-trailing prompts in place for visible-only turns so burst drains stay cache-aligned", async () => {
+    const history: AgentRunRequest["history"] = Array.from({ length: 8 }, (_, i) => ({
+      id: `h-${i}`,
+      role: i % 2 === 1 ? ("assistant" as const) : ("user" as const),
+      ...(i % 2 === 0 ? { speaker: "Teammate" } : {}),
+      content: `Turn ${i}: ${"context ".repeat(60)}`,
+    }));
+    // Three peer messages arrive before the bot processes any of them.
+    history.push(
+      { id: "q-1", role: "user", speaker: "Teammate", content: "Queued first" },
+      { id: "q-2", role: "user", speaker: "Teammate", content: "Queued second" },
+      { id: "q-3", role: "user", speaker: "Teammate", content: "Queued third" },
+    );
+    let visibleTurnCache: string | undefined;
+    const diagnostics: TurnDiagnostic[] = [];
+    const runQueued = async (id: string, text: string, appendReply = true) => {
+      const runtime = new PiAgentRuntime({
+        onContextDecision: ({ turnReuse }) => {
+          if (turnReuse) diagnostics.push(turnReuse);
+        },
+        modelFetch: async () => reply(`Handled ${id}.`, "save_note"),
+      });
+      for await (const _event of runtime.run({
+        botId: "bot",
+        threadId: "thread-queued-burst",
+        runId: `run-${id}`,
+        sourceMessageId: id,
+        instructions: "Handle peer updates.",
+        prompt: `<current_time>2026-12-25T00:00:00Z</current_time>\n${text}`,
+        history: [...history],
+        tools: [],
+        model: {
+          provider: "anthropic",
+          id: "claude-sonnet-4-5",
+          apiKey: "test-key",
+          cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
+        },
+        visibleTurnCache,
+        onVisibleTurnCache: (hint) => {
+          visibleTurnCache = hint;
+        },
+      })) {
+        // drain
+      }
+      if (appendReply) {
+        history.push({ id: `reply-${id}`, role: "assistant", content: `Handled ${id}.` });
+      }
+    };
+
+    // Quiet burst (no assistant replies saved between queued turns): q-3 stays trailing and
+    // carries the inclusive hint saved by q-1/q-2, so q-3 still retains the cached prefix.
+    await runQueued("q-1", "Queued first", false);
+    await runQueued("q-2", "Queued second", false);
+    expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+
+    await runQueued("q-3", "Queued third", true);
     expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
   });
 
@@ -1017,6 +1098,47 @@ describe("stored turn safety", () => {
     expect(kept).toBeDefined();
     expect(kept).not.toContain("sk-live-1");
     expect(kept).not.toContain('"abc"');
+
+    const secretRequestResult = JSON.stringify({
+      status: 200,
+      body: JSON.stringify({ deals: 3, key: "k-123", access_token: "tok-new" }),
+      truncated: true,
+    });
+    const keptDirect = keptTurnTranscript(turn("secret_request", secretRequestResult), ["k-123"]);
+    expect(keptDirect).toBeDefined();
+    expect(keptDirect).toContain("deals");
+    expect(keptDirect).not.toContain("k-123");
+    expect(keptDirect).not.toContain("tok-new");
+
+    const bridgedSecretRequest = turn("use_tool", secretRequestResult).replace(
+      '{"token":"abc"}',
+      '{"name":"secret_request","arguments":{"name":"crm"}}',
+    );
+    expect(keptTurnTranscript(bridgedSecretRequest, ["k-123"])).toBeDefined();
+
+    const replayed = toHistory(
+      [
+        { id: "ask", role: "user", content: "Check it." },
+        { id: "reply", role: "assistant", content: "Done.", transcript: keptDirect },
+      ],
+      "",
+      undefined,
+      new Set(["secret_request"]),
+    );
+    const toolResult = replayed.find((m) => m.role === "toolResult");
+    expect(toolResult).toMatchObject({
+      role: "toolResult",
+      toolName: "secret_request",
+    });
+    const replayedText =
+      toolResult && Array.isArray(toolResult.content) && toolResult.content[0]?.type === "text"
+        ? toolResult.content[0].text
+        : "";
+    expect(JSON.parse((JSON.parse(replayedText) as { body: string }).body)).toEqual({
+      deals: 3,
+      key: "[redacted]",
+      access_token: "[redacted]",
+    });
   });
 
   it("drops reasoning that had to be cleaned, since its signature no longer matches", () => {

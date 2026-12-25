@@ -106,6 +106,10 @@ const render = (props: Partial<ComponentProps<typeof McpApprovalCard>> = {}) =>
 
 it("approves once on a double tap, holds both buttons, then shows it connected", async () => {
   await render();
+  expect([...container.querySelectorAll("button")].map((item) => item.textContent)).toEqual([
+    "Not now",
+    "Connect",
+  ]);
   await act(async () => {
     button("Connect")!.click();
     button("Connect")!.click();

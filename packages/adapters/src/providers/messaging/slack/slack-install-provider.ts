@@ -17,6 +17,7 @@ const SLACK_REFUSED_CODES = new Set(["invalid_code", "code_already_used"]);
 const SCOPES = [
   "app_mentions:read",
   "chat:write",
+  "chat:write.customize",
   "channels:read",
   "channels:history",
   "groups:read",

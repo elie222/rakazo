@@ -41,6 +41,40 @@ it("keeps paging tokens while redacting known secrets in those fields", () => {
   });
 });
 
+it("redacts credential fields inside escaped paginated JSON bodies in linear time", () => {
+  const page = JSON.stringify({
+    access_token: 'issued"quote\\slash\\',
+    authHeader: "Bearer issued-bearer-token",
+    nextPageToken: "cursor-2",
+    records: [{ id: 1, name: "Acme" }],
+  });
+  const paginated = JSON.stringify({
+    status: 200,
+    body: page,
+    offset: 0,
+    truncated: true,
+    nextOffset: page.length,
+  });
+  const redacted = JSON.parse(redactKeptToolText(paginated, [])) as { body: string };
+  expect(JSON.parse(redacted.body)).toEqual({
+    access_token: "[redacted]",
+    authHeader: "Bearer [redacted]",
+    nextPageToken: "cursor-2",
+    records: [{ id: 1, name: "Acme" }],
+  });
+
+  const large = JSON.stringify({
+    body: JSON.stringify({ note: "token".repeat(120_000), api_key: "fake-example" }),
+  });
+  let largeOut = "";
+  expectLinearTime(() => {
+    largeOut = redactKeptToolText(large, []);
+  });
+  expect(JSON.parse((JSON.parse(largeOut) as { body: string }).body)).toMatchObject({
+    api_key: "[redacted]",
+  });
+});
+
 describe("redactConnectorPayload", () => {
   it("redacts secrets that JSON escapes in property names and values", () => {
     const secret = 'api"key';
