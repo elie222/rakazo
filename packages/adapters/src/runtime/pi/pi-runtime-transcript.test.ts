@@ -899,11 +899,19 @@ describe("Pi turn transcript", () => {
     }));
     let visibleTurnCache: string | undefined;
     const diagnostics: TurnDiagnostic[] = [];
-    const runTurn = async (id: string, text: string, withInterleaved = false) => {
-      if (withInterleaved) {
+    const runTurn = async (
+      id: string,
+      text: string,
+      options: {
+        withInterleaved?: boolean;
+        instructions?: string;
+        instructionDigests?: Record<string, string>;
+      } = {},
+    ) => {
+      if (options.withInterleaved) {
         // A message inserted between the last history message (h-9) and this prompt (id)
         // must not shift the inclusive anchor on h-9.
-        history.push({ id: "interleaved", role: "assistant", content: "Mid-turn status" });
+        history.push({ id: `interleaved-${id}`, role: "assistant", content: "Mid-turn status" });
       }
       history.push({ id, role: "user", speaker: "Teammate", content: text });
       const runtime = new PiAgentRuntime({
@@ -917,7 +925,8 @@ describe("Pi turn transcript", () => {
         threadId: "thread-interleaved",
         runId: `run-${id}`,
         sourceMessageId: id,
-        instructions: "Handle peer updates.",
+        instructions: options.instructions ?? "Handle peer updates.",
+        instructionDigests: options.instructionDigests ?? { identity: "a".repeat(64) },
         prompt: `<current_time>2026-12-25T00:00:00Z</current_time>\n${text}`,
         history: [...history],
         tools: [],
@@ -942,8 +951,21 @@ describe("Pi turn transcript", () => {
     expect(visibleTurnCache).toContain('"inclusive":true');
 
     // Turn 2 has an interleaved assistant message after h-9, yet still matches h-9's prefix!
-    await runTurn("p-2", "Second", true);
+    await runTurn("p-2", "Second", { withInterleaved: true });
     expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+
+    // Turn 3 changes a system instruction section: even with an unhinted reply after the anchor,
+    // no-hint surfaces latestHint and changedSections from the rejected visibleTurnCache hint.
+    await runTurn("p-3", "Third", {
+      withInterleaved: true,
+      instructions: "Handle peer updates with changed guidance.",
+      instructionDigests: { identity: "b".repeat(64) },
+    });
+    expect(diagnostics.at(-1)).toMatchObject({
+      reason: "no-hint",
+      latestHint: "system",
+      changedSections: ["identity"],
+    });
   });
 
   it("replays a turn from its stored reply when the message it answered is gone", async () => {

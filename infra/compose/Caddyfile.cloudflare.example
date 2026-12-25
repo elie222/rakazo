@@ -54,9 +54,10 @@
 			refresh 1s
 		}
 		# Live call state belongs to one process, even when the resume URL changes; other API
-		# requests stick to an API replica via cookie affinity so in-process caches stay warm.
+		# requests stick to an API replica by space header so web, desktop, and mobile share
+		# warm in-process caches.
 		lb_policy query callId {
-			fallback cookie
+			fallback header X-Rakazo-Space-Id
 		}
 		fail_duration 2s
 		import deploy_retry

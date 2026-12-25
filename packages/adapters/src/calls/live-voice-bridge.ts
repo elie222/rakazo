@@ -816,8 +816,6 @@ export class LiveVoiceBridge {
             }
             selecting = true;
             const target = parsed.target;
-            // Pin the matching row, never its decision. Recheck revocation without scanning history per frame.
-            let approvalId: string | undefined;
             const authorize = async () => {
               if (!setup)
                 return !!(await liveScreenApprovalId(
@@ -829,27 +827,13 @@ export class LiveVoiceBridge {
                 ));
               const [thread, grant] = await Promise.all([
                 this.deps.resolveBotThread(actor, setup.bot.id),
-                liveScreenApprovalId(
-                  this.deps.prisma,
-                  devices,
-                  actor,
-                  setup.bot.id,
-                  target,
-                  approvalId,
-                ),
+                liveScreenApprovalId(this.deps.prisma, devices, actor, setup.bot.id, target),
                 this.deps.assertCanSend?.(actor, setup.bot.id),
               ]);
-              if (!grant || thread?.threadId !== setup.threadId) return false;
-              approvalId = grant;
-              return true;
+              return Boolean(grant && thread?.threadId === setup.threadId);
             };
             void runAsTenant(actor, async () => {
-              if (!(await authorize())) {
-                // Dispatch by the exact approved identifier. Never transfer an alias's grant.
-                if (!setup || !target.alternateApp) throw new LiveScreenDenied(!setup);
-                target.app = target.alternateApp;
-                if (!(await authorize())) throw new LiveScreenDenied();
-              }
+              if (!(await authorize())) throw new LiveScreenDenied();
               if (closed) return;
               const candidate = liveScreenSession({
                 devices,

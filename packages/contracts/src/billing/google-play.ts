@@ -2,6 +2,12 @@
 export const GOOGLE_PLAY_OWN_KEY = {
   productId: "own_key",
   basePlans: { month: "monthly", year: "yearly" },
+  /**
+   * USD reference prices in cents for these legacy own-key base plans (Play sets local charges).
+   * Kept separate from `BYOK_TIERS.standard` so unified-plan price increases do not grant
+   * unified AI allowances to $15/$144 Play subscriptions.
+   */
+  priceCents: { month: 1500, year: 14400 },
   /** A free trial on each base plan, for new customers only. */
   trialOfferId: "trial",
 } as const;
