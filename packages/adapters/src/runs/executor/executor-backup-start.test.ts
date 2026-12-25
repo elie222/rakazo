@@ -378,26 +378,51 @@ describe("a main model that cannot start runs on the member's backup", () => {
         "run.send_to_model_ms": expect.any(Number),
         "run.attempt_to_model_ms": expect.any(Number),
       });
+      expect(
+        sink.events.find((e) => e.message === "model.primary_unavailable.backup_used"),
+      ).toMatchObject({
+        runId: "run-1",
+        "model.provider": BACKUP.provider,
+        "model.id": BACKUP.modelId,
+        reason: "no_primary_model",
+      });
     } finally {
       installLogger(original);
     }
   });
 
   it("starts on the explicit personal backup when its credit primary's operator key is missing", async () => {
-    const { request, run, operatorLookup, finalizeRun } = await runTurn({
-      primaryConnected: false,
-      creditPrimary: true,
-    });
-    expect(operatorLookup).toHaveBeenCalledWith({ where: { id: "missing-operator-key" } });
-    expect(request?.model).toMatchObject({
-      provider: BACKUP.provider,
-      id: BACKUP.modelId,
-      apiKey: "fake-backup-key",
-      connectionId: connection(BACKUP.provider, "secret-backup").id,
-    });
-    expect(request?.model.callObserver).toBeUndefined();
-    expect(run).toMatchObject({ modelProvider: BACKUP.provider, modelId: BACKUP.modelId });
-    expect(finalizeRun).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
+    const original = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      const { request, run, operatorLookup, finalizeRun } = await runTurn({
+        primaryConnected: false,
+        creditPrimary: true,
+      });
+      expect(operatorLookup).toHaveBeenCalledWith({ where: { id: "missing-operator-key" } });
+      expect(request?.model).toMatchObject({
+        provider: BACKUP.provider,
+        id: BACKUP.modelId,
+        apiKey: "fake-backup-key",
+        connectionId: connection(BACKUP.provider, "secret-backup").id,
+      });
+      expect(request?.model.callObserver).toBeUndefined();
+      expect(run).toMatchObject({ modelProvider: BACKUP.provider, modelId: BACKUP.modelId });
+      expect(finalizeRun).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
+      expect(
+        sink.events.find((e) => e.message === "model.primary_unavailable.backup_used"),
+      ).toMatchObject({
+        runId: "run-1",
+        "model.provider": BACKUP.provider,
+        "model.id": BACKUP.modelId,
+        "primary_model.provider": BACKUP.provider,
+        "primary_model.id": BACKUP.modelId,
+        reason: "credit_connection_unavailable",
+      });
+    } finally {
+      installLogger(original);
+    }
   });
   it("keeps secret-store outages retryable rather than treating them as broken model choices", () => {
     expect(isTerminalModelSetupError(new SecretStoreUnavailableError(503, "fake-outage"))).toBe(
