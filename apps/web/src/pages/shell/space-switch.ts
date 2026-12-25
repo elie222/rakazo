@@ -58,17 +58,22 @@ export function remountShellForSpace(commit: () => boolean, complete = false): v
   root.classList.add(SWITCHING_CLASS);
   const transition = document.startViewTransition(async () => {
     let resolveReady = () => {};
+    let timer: number | undefined;
     const ready = new Promise<void>((resolve) => {
       resolveReady = resolve;
-      window.setTimeout(resolve, READY_TIMEOUT_MS);
+      timer = window.setTimeout(resolve, READY_TIMEOUT_MS);
     });
     shellReady = resolveReady;
-    let remounted = false;
-    flushSync(() => {
-      remounted = remount();
-    });
-    if (remounted) await ready;
-    if (shellReady === resolveReady) shellReady = null;
+    try {
+      let remounted = false;
+      flushSync(() => {
+        remounted = remount();
+      });
+      if (remounted) await ready;
+    } finally {
+      window.clearTimeout(timer);
+      if (shellReady === resolveReady) shellReady = null;
+    }
   });
   const release = () => {
     activeTransitions -= 1;

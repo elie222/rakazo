@@ -9,6 +9,7 @@ function stubTransitions() {
   vi.stubGlobal("window", {
     matchMedia: () => ({ matches: false }),
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
   });
   vi.stubGlobal("document", {
     documentElement: {
@@ -72,6 +73,19 @@ describe("switching spaces in place", () => {
     remountShellForSpace(commit);
     await transitions[0]!.update();
     expect(commit).toHaveBeenCalledOnce();
+  });
+
+  it("clears the ready timeout when the new shell resolves early", async () => {
+    vi.useFakeTimers();
+    const { transitions } = stubTransitions();
+    const { markShellReady, remountShellForSpace } = await import("./space-switch");
+    remountShellForSpace(() => true);
+    const update = transitions[0]!.update();
+    expect(vi.getTimerCount()).toBe(1);
+    markShellReady();
+    await update;
+    expect(vi.getTimerCount()).toBe(0);
+    transitions[0]!.done();
   });
 
   it("releases each held screen with its own shell, even when switches overlap", async () => {
