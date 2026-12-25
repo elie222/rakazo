@@ -186,11 +186,8 @@ jobs:
           build-args: GIT_SHA=${{ github.sha }}
           provenance: mode=max
           sbom: true
-      - name: Check the Depot app image ships no credentials
-        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-build.outcome == 'success'
-        env:
-          IMAGE: ${{ steps.repo.outputs.image }}@${{ steps.depot-build.outputs.digest }}
-        run: bash infra/compose/check-image.sh "$IMAGE" linux/amd64
+      # infra/compose/Dockerfile runs check-image.sh / as its last root step before pushing, so
+      # Depot builds do not need to pull the image back from GHCR to scan it again.
       - name: Warn when falling back to GitHub runner
         if: vars.DEPOT_PROJECT_ID != '' && steps.depot-build.outcome != 'success'
         run: echo "::warning::Depot could not build production app; falling back to GitHub's runner."

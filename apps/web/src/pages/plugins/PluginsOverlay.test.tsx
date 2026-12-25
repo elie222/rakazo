@@ -17,7 +17,7 @@ const api = vi.hoisted(() => ({
     tools: vi.fn(),
     rename: vi.fn(),
   },
-  capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
+  capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn(), install: vi.fn() },
   mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
   marketplace: { catalog: vi.fn() },
   me: vi.fn(),
@@ -102,6 +102,8 @@ vi.mock("@rakazo/ui-web", async () => {
     [
       "Input",
       (props: {
+        id?: string;
+        type?: string;
         value?: string;
         disabled?: boolean;
         placeholder?: string;
@@ -109,6 +111,8 @@ vi.mock("@rakazo/ui-web", async () => {
         "aria-label"?: string;
       }) =>
         createElement("input", {
+          id: props.id,
+          type: props.type,
           value: props.value,
           disabled: props.disabled,
           placeholder: props.placeholder,
@@ -134,6 +138,7 @@ beforeEach(() => {
   api.connections.tools.mockReset().mockResolvedValue([]);
   api.capabilities.list.mockReset().mockResolvedValue([]);
   api.capabilities.sourcePresets.mockReset().mockResolvedValue([]);
+  api.capabilities.install.mockReset().mockResolvedValue({ id: "cap-1" });
   api.capabilities.catalogSearch
     .mockReset()
     .mockImplementation(async (input: { usePublicCatalog?: boolean }) =>
@@ -497,4 +502,59 @@ it("keeps edits made while an earlier account rename is saving", async () => {
   await act(async () => saved.resolve({ id: row.id }));
   await vi.waitFor(() => expect(state.pending).toBeNull());
   expect(state.labelDrafts.row).toBe("Second");
+});
+
+it("installs a self-hosted Postiz API preset with an encrypted API key instead of MCP OAuth", async () => {
+  api.capabilities.sourcePresets.mockResolvedValue([
+    {
+      id: "postiz-api",
+      name: "Postiz",
+      kind: "api",
+      description: "Schedule and publish social media posts",
+      site: "https://postiz.com",
+      url: "https://api.postiz.com/public/v1",
+      credentialHelpUrl: "https://platform.postiz.com/settings",
+    },
+  ]);
+
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Postiz"));
+
+  const postizButton = [...host.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Postiz"),
+  )!;
+  await act(async () => postizButton.click());
+
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="integrations-source-form"]')).not.toBeNull(),
+  );
+  expect(host.textContent).toContain("https://api.postiz.com/public/v1");
+  expect(host.textContent).toContain("API key");
+  expect(host.textContent).toContain("Get your API key");
+  expect(host.textContent).not.toContain("Save and sign in");
+  expect(host.querySelector('a[href="https://platform.postiz.com/settings"]')).not.toBeNull();
+
+  const keyInput = host.querySelector<HTMLInputElement>("input#source-credential")!;
+  expect(keyInput.type).toBe("password");
+  await type(keyInput, "synthetic-postiz-api-key");
+
+  const submit = [...host.querySelectorAll("button")].find(
+    (button) => button.getAttribute("type") === "submit",
+  )!;
+  await act(async () => submit.click());
+  await flush();
+
+  expect(api.capabilities.install).toHaveBeenCalledWith({
+    kind: "api",
+    name: "Postiz",
+    source: "https://api.postiz.com/public/v1",
+    credential: "synthetic-postiz-api-key",
+    config: { preset: "postiz-api" },
+  });
 });
