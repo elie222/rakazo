@@ -263,4 +263,71 @@ describe("GitHubAppTriggerProvider", () => {
       }),
     ).rejects.toThrow("503");
   });
+
+  it("extracts workflow and trigger fields, suppresses fork head_branch, and prefers signed payload event kind", async () => {
+    const provider = new GitHubAppTriggerProvider(CONFIG, fakeOAuth());
+    const loadAccounts = async () => [
+      {
+        accountId: "acc-1",
+        spaceId: "space-1",
+        userId: "user-1",
+        externalAccountId: "9876543",
+        credentials: { accessToken: "ghu_access_token" },
+        cursor: null,
+        configHash: "",
+        config: null,
+      },
+    ];
+
+    const forkBody = JSON.stringify({
+      action: "completed",
+      installation: { id: 9876543 },
+      repository: { id: 10, full_name: "acme/web" },
+      workflow: { name: "ci", path: ".github/workflows/ci.yml" },
+      workflow_run: {
+        name: "ci",
+        path: ".github/workflows/ci.yml",
+        event: "pull_request",
+        head_branch: "main",
+        conclusion: "failure",
+        head_repository: { id: 99, full_name: "fork-user/web" },
+      },
+    });
+    const fork = await provider.verifyAndParseWebhook({
+      rawBody: forkBody,
+      headers: new Headers({
+        "x-hub-signature-256": sign(forkBody),
+        "x-github-event": "workflow_run",
+        "x-github-delivery": "deliv-fork",
+      }),
+      loadAccounts,
+    });
+    expect(fork.kind).toBe("events");
+    if (fork.kind === "events") {
+      expect(fork.events[0]?.fields.branch).toBeUndefined();
+      expect(fork.events[0]?.fields.workflow).toEqual(["ci", ".github/workflows/ci.yml"]);
+      expect(fork.events[0]?.fields.trigger).toBe("pull_request");
+    }
+
+    const spoofedBody = JSON.stringify({
+      action: "opened",
+      installation: { id: 9876543 },
+      repository: { id: 10, full_name: "acme/web" },
+      issue: { id: 77, number: 5 },
+    });
+    const spoofed = await provider.verifyAndParseWebhook({
+      rawBody: spoofedBody,
+      headers: new Headers({
+        "x-hub-signature-256": sign(spoofedBody),
+        "x-github-event": "workflow_run",
+        "x-github-delivery": "deliv-spoof",
+      }),
+      loadAccounts,
+    });
+    expect(spoofed.kind).toBe("events");
+    if (spoofed.kind === "events") {
+      expect(spoofed.events[0]?.event).toBe("issues");
+      expect(spoofed.events[0]?.fields.event).toBe("issues");
+    }
+  });
 });

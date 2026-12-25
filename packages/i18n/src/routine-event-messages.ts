@@ -21,10 +21,13 @@ const fields: Record<string, RoutineEventMessage> = {
   authenticated: /* i18n */ { id: "lJ0bq3", message: "signed" },
   attachments: /* i18n */ { id: "qmtY3J", message: "attachments" },
   channel: /* i18n */ { id: "oRH6Dq", message: "channel" },
+  event: /* i18n */ { id: "event", message: "event" },
   action: /* i18n */ { id: "r6Y4GL", message: "action" },
   repository: /* i18n */ { id: "2j5U7M", message: "repository" },
   pull_request: /* i18n */ { id: "UfmiZT", message: "pull request" },
   branch: /* i18n */ { id: "qQHMSM", message: "branch" },
+  workflow: /* i18n */ { id: "workflow", message: "workflow" },
+  trigger: /* i18n */ { id: "trigger", message: "trigger" },
   result: /* i18n */ { id: "ORYfvg", message: "CI result" },
 };
 

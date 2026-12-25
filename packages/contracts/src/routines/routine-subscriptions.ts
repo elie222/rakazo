@@ -16,7 +16,7 @@ export const RoutineEventContainsSchema = z
   .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
   .max(ROUTINE_EVENT_CONTAINS_MAX);
 
-export const ROUTINE_EVENT_WHERE_MAX = 5;
+export const ROUTINE_EVENT_WHERE_MAX = 8;
 export const ROUTINE_EVENT_FIELD_MAX_LENGTH = 100;
 export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
 
@@ -27,7 +27,17 @@ export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
 export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
   email: ["from", "subject", "reply", "authenticated", "attachments"],
   chat: ["from", "channel"],
-  git: ["action", "repository", "pull_request", "from", "branch", "result"],
+  git: [
+    "event",
+    "action",
+    "repository",
+    "pull_request",
+    "from",
+    "branch",
+    "workflow",
+    "trigger",
+    "result",
+  ],
 };
 
 /**
@@ -37,7 +47,17 @@ export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly 
 export const ROUTINE_EVENT_WHOLE_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
   email: ["from"],
   chat: ["from", "channel"],
-  git: ["action", "repository", "pull_request", "from", "branch", "result"],
+  git: [
+    "event",
+    "action",
+    "repository",
+    "pull_request",
+    "from",
+    "branch",
+    "workflow",
+    "trigger",
+    "result",
+  ],
 };
 
 /**
