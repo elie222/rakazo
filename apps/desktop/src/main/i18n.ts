@@ -5,7 +5,7 @@ import { matchUiLocale } from "@rakazo/core/ui-locale";
 import type { DesktopCatalogTag, DesktopMessages } from "./locale-catalogs.js";
 import { desktopCatalogTags, loadDesktopCatalog } from "./locale-catalogs.js";
 
-export type DesktopLocale = "en" | DesktopCatalogTag;
+type DesktopLocale = "en" | DesktopCatalogTag;
 const ENGLISH_MESSAGES: DesktopMessages = {};
 const LANGUAGE_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
 

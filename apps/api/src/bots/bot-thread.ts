@@ -8,7 +8,7 @@ import {
   visibleBotWhere,
 } from "@rakazo/db";
 
-export type BotThreadDeps = {
+type BotThreadDeps = {
   prisma: PrismaClient;
   events: ThreadEvents;
 };

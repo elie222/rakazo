@@ -63,7 +63,7 @@ import {
   groupMessageBotUnavailableReason,
   routineRunToolUnavailableReason,
 } from "./run-tool-selection.prompt.js";
-import { USER_COMPUTER_SCREEN_TOOLS, USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
+import { USER_COMPUTER_SCREEN_TOOLS } from "./run-tools-user-computer.js";
 
 export const READ_ONLY_AGENT_TOOLS = new Set([
   "computer_observe",
@@ -106,20 +106,6 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_secrets",
   "cloud_agent_status",
   "purchase_status",
-]);
-
-/**
- * All a routine with its owner's computer is offered: the owner's computer, the web and the owner's
- * own answers. Everything else could hand it text the owner did not approve (mail, files, memory,
- * history, tickets, skills, connectors, other bots) or reach stored state. Once the run reads the
- * web, the owner's computer asks before every call (see userComputerGate).
- */
-const OWN_PROMPT_ONLY_TOOLS: ReadonlySet<string> = new Set([
-  "user_computer_list",
-  ...USER_COMPUTER_TOOLS,
-  "web_search",
-  "web_fetch",
-  "ask_user",
 ]);
 
 /** The bot's own inbox, offered only in its owner's runs outside groups and channels. */
@@ -247,8 +233,6 @@ export function selectBuiltinToolsForRun(options: {
   historyRetrievalEnabled?: boolean;
   /** See historyMyChatsAllowed; otherwise search_history offers only this chat. */
   historyMyChats?: boolean;
-  /** A routine with its owner's computer: only OWN_PROMPT_ONLY_TOOLS. */
-  ownPromptOnly?: boolean;
   meetingTranscriptsAvailable?: boolean;
   /** What the team chat conversation this run answers in supports; absent outside one. */
   teamChatCapabilities?: {
@@ -341,6 +325,11 @@ export function selectBuiltinToolsForRun(options: {
       if (tool.name === "message_bot" && options.onlyRequester) return { ...tool, deferred: true };
       if (tool.name === "message_user") return messageUserFromDelegatedTurn;
     }
+    // In a group chat, message_group is the only way to hand off to a teammate; outside a group it is deferred.
+    if (tool.name === "message_group" && options.groupId) return { ...tool, deferred: false };
+    // The creation intro only offers ask_user and update_bot, so list update_bot directly.
+    if (tool.name === "update_bot" && options.trigger === "created")
+      return { ...tool, deferred: false };
     if (tool.name === "send_email" && emailClaimOffered)
       return { ...tool, description: `${EMAIL_ADDRESS_SETUP} ${tool.description}` };
     if (tool.name === "search_history" && !options.historyMyChats) return searchHistoryThisChat;
@@ -395,9 +384,6 @@ export function selectBuiltinToolsForRun(options: {
       // Alone in its Space a bot has nobody to message. A bot it creates gets its first task
       // from spawn_bot, and its reply starts a run that offers message_bot.
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
-      // Space events can always be published (even with no teammates or subscribers yet), except
-      // inside inbound webhook/event runs to prevent recursive event chains.
-      (options.trigger !== "webhook" || tool.name !== "emit_event") &&
       // Outside a group message_group names one of the bot's groups, so it needs a group the bot
       // is in or can create.
       (Boolean(options.groupId) ||
@@ -431,7 +417,6 @@ export function selectBuiltinToolsForRun(options: {
       (options.readPhoneCallsEnabled || tool.name !== "read_phone_call") &&
       (options.historyRetrievalEnabled ||
         !["search_history", "read_history"].includes(tool.name)) &&
-      (!options.ownPromptOnly || OWN_PROMPT_ONLY_TOOLS.has(tool.name)) &&
       (options.meetingTranscriptsAvailable || tool.name !== READ_MEETING_TRANSCRIPT) &&
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&

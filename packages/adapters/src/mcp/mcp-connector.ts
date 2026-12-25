@@ -13,7 +13,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { isRecord, mcpApprovalProvider } from "@rakazo/core";
 import type { McpServer, PrismaClient } from "@rakazo/db";
-import { usableMcpServerIn } from "@rakazo/db";
+import { loadUsableBotMcpServers } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
@@ -281,28 +281,11 @@ export class McpConnector implements ConnectorProvider {
 
   private async assignments(context: AdapterContext) {
     if (!context.botId) return [];
-    const usable = await usableMcpServerIn(this.prisma, context);
-    const [assigned, shared] = await Promise.all([
-      this.prisma.botMcpServer.findMany({
-        where: {
-          botId: context.botId,
-          spaceId: context.spaceId,
-          userId: context.userId,
-          // A server no longer available in this space stays assigned but unused until it is again.
-          server: usable,
-        },
-        include: { server: true },
-      }),
-      this.prisma.mcpServer.findMany({
-        where: {
-          ...usable,
-          allBots: true,
-          assignments: {
-            none: { botId: context.botId, spaceId: context.spaceId, userId: context.userId },
-          },
-        },
-      }),
-    ]);
+    const { assigned, shared } = await loadUsableBotMcpServers(this.prisma, {
+      spaceId: context.spaceId,
+      userId: context.userId,
+      botId: context.botId,
+    });
     const all = [...assigned, ...shared.map(sharedMcpAssignment)];
     // Only a pinned watch can disambiguate same-slug servers by route.
     const ownSlugs = new Set(

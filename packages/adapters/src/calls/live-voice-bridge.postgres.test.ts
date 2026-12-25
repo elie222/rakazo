@@ -392,7 +392,6 @@ postgres("live voice bridge (PostgreSQL)", () => {
             botId,
             { title: "Rozmowa", farewell },
             "call:call-1:live-words",
-            false,
           ),
         );
         await realtime.publish(`thread:${threadId}`, "1");

@@ -92,7 +92,11 @@ const status = {
 const assign = vi.fn();
 
 function buttonByLabel(container: HTMLElement, label: string) {
-  const found = container.querySelector(`button[aria-label="${label}"]`);
+  const found =
+    container.querySelector(`button[aria-label="${label}"]`) ??
+    Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === label,
+    );
   expect(found, `button ${label}`).toBeDefined();
   return found as HTMLButtonElement;
 }
@@ -127,41 +131,59 @@ afterEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
 
-it.each([
-  {
-    name: "own key",
-    label: "Subscribe with your own AI",
-    open: () => billing.checkout.mockResolvedValue({ url: "https://checkout.example/plan" }),
-    url: "https://checkout.example/plan",
-  },
-  {
-    name: "credits",
-    label: "Subscribe to AI included",
-    open: () =>
-      billing.purchaseCredits.mockResolvedValue({ url: "https://checkout.example/credits" }),
-    url: "https://checkout.example/credits",
-  },
-])(
-  "re-enables the $name choice after the payment page opens outside",
-  async ({ label, open, url }) => {
-    open();
-    const { container, root } = await renderChoice();
-    const choice = buttonByLabel(container, label);
-    expect(choice.disabled).toBe(false);
+it("re-enables the plan choice after the payment page opens outside", async () => {
+  billing.checkout.mockResolvedValue({ url: "https://checkout.example/plan" });
+  const { container, root } = await renderChoice();
+  const choice = buttonByLabel(container, "Subscribe");
+  expect(choice.disabled).toBe(false);
 
-    // The desktop shell cancels the navigation and opens the system browser, so the
-    // page stays exactly as it was.
-    await settle(() => choice.click());
+  // The desktop shell cancels the navigation and opens the system browser, so the
+  // page stays exactly as it was.
+  await settle(() => choice.click());
 
-    expect(assign).toHaveBeenCalledWith(url);
-    expect(buttonByLabel(container, label).disabled).toBe(false);
-    expect(buttonByLabel(container, "Subscribe to AI included").disabled).toBe(false);
-    expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(false);
-    expect(accountMenuDisabled.at(-1)).toBe(false);
-    act(() => root.unmount());
-    container.remove();
-  },
-);
+  expect(assign).toHaveBeenCalledWith("https://checkout.example/plan");
+  expect(buttonByLabel(container, "Subscribe").disabled).toBe(false);
+  expect(accountMenuDisabled.at(-1)).toBe(false);
+  act(() => root.unmount());
+  container.remove();
+});
+
+it("renders side-by-side tier cards when paywallLayout is cards", async () => {
+  billing.selectFunding.mockResolvedValue({ url: "https://checkout.example/pro" });
+  const { container, root } = await renderChoice({
+    ...status,
+    byokFreeUntil: null,
+    paywallLayout: "cards",
+    byokTiers: [
+      {
+        tier: "standard",
+        name: "Standard",
+        monthlyPriceCents: 2000,
+        annualPriceCents: 20000,
+        computerSize: "standard",
+        computerHours: 15,
+        aiUsageMultiple: 1,
+      },
+      {
+        tier: "pro",
+        name: "Pro",
+        monthlyPriceCents: 5000,
+        annualPriceCents: 50000,
+        computerSize: "large",
+        computerHours: 40,
+        aiUsageMultiple: 3,
+      },
+    ],
+  });
+  const proButton = buttonByLabel(container, "Choose Pro");
+  await settle(() => proButton.click());
+  expect(billing.selectFunding).toHaveBeenCalledWith(
+    expect.objectContaining({ funding: "byok", tier: "pro", interval: "year" }),
+  );
+  expect(assign).toHaveBeenCalledWith("https://checkout.example/pro");
+  act(() => root.unmount());
+  container.remove();
+});
 
 it.each([true, false])(
   "checks access before leaving a conflicting checkout (access %s)",
@@ -169,7 +191,7 @@ it.each([true, false])(
     billing.selectFunding.mockRejectedValueOnce(new ORPCError("CONFLICT"));
     billing.refresh.mockResolvedValueOnce({ access });
     const { container, root } = await renderChoice({ ...status, byokFreeUntil: null });
-    await settle(() => buttonByLabel(container, "Subscribe with your own AI").click());
+    await settle(() => buttonByLabel(container, "Subscribe").click());
     if (access) expect(assign).toHaveBeenCalledWith("/onboarding");
     else {
       expect(assign).not.toHaveBeenCalled();
@@ -224,15 +246,13 @@ it("disables billing actions while opening the portal and re-enables them on fai
 
   await settle(() => manage?.click());
   expect(manage?.disabled).toBe(true);
-  expect(buttonByLabel(container, "Subscribe to AI included").disabled).toBe(true);
-  expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(true);
+  expect(buttonByLabel(container, "Subscribe").disabled).toBe(true);
 
   await settle(() => portal.reject(new Error("Portal unavailable")));
   expect(toast.error).toHaveBeenCalledWith("Could not open billing");
   expect(assign).not.toHaveBeenCalled();
   expect(manage?.disabled).toBe(false);
-  expect(buttonByLabel(container, "Subscribe to AI included").disabled).toBe(false);
-  expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(false);
+  expect(buttonByLabel(container, "Subscribe").disabled).toBe(false);
 
   act(() => root.unmount());
   container.remove();

@@ -258,7 +258,7 @@ function approvalAskBlock(
         : {}),
       status: "pending",
       actions: [
-        { id: "allow", label: "Allow in this space" },
+        { id: "allow", label: onceOnly ? "Allow once" : "Allow in this space" },
         { id: "deny", label: "Deny" },
       ],
     };
@@ -276,7 +276,7 @@ function approvalAskBlock(
       detailFormat: "code",
       status: "pending",
       actions: [
-        { id: "allow", label: "Allow in this space" },
+        { id: "allow", label: onceOnly ? "Allow once" : "Allow in this space" },
         { id: "deny", label: "Deny" },
       ],
     };

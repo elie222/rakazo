@@ -99,6 +99,5 @@ EXPOSE 3100 5173 7091
 # deploy-main.sh sends it only to an API whose image names one.
 LABEL org.rakazo.run-drain-signal=SIGUSR2
 USER node
-# Image handling loads native libraries lazily. Fail the build if the runtime cannot load them.
-RUN node -e "require('./apps/api/node_modules/sharp')"
+RUN bash infra/compose/check-native-addons.sh
 CMD ["pnpm", "--filter", "@rakazo/api", "start"]

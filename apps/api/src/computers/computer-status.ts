@@ -51,7 +51,7 @@ export async function resolveComputerWork(
   };
 }
 
-export interface ComputerWork {
+interface ComputerWork {
   busyBotName: string | null;
   takeoverRequested: boolean;
   /** The person the waiting run asked for help. Only they may answer it. */

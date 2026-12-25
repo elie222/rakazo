@@ -28,11 +28,7 @@ export const VOICE_TRANSCRIBE_BUDGET_MS = 20_000;
  * Why a file never reached the bot, in plain words: refused for its size or type, tried and
  * failed, or never tried because its time ran out first.
  */
-export type UnavailableReason =
-  | "too large"
-  | "unsupported type"
-  | "download failed"
-  | "not received";
+type UnavailableReason = "too large" | "unsupported type" | "download failed" | "not received";
 
 /** A file the store did not take for a reason other than a failed download. */
 export class InboundAttachmentUnavailableError extends AttachmentValidationError {

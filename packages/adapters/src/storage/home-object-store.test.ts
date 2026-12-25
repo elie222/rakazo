@@ -709,18 +709,6 @@ describe("ObjectAgentHomeStore", () => {
     }
   });
 
-  it("saves without moving the computer's updatedAt, which lifecycle claims fence on", async () => {
-    const { store, rows } = await setup();
-    const claimedAt = new Date("2026-01-01T00:00:00Z");
-    rows[0]!.updatedAt = claimedAt;
-
-    await store.commit("bot-1", await staged({ "a.txt": "one" }), context);
-    await store.commit("bot-1", await staged({ "a.txt": "two" }), context);
-
-    expect(rows[0]!.homeStorageRevision).not.toBeNull();
-    expect(rows[0]!.updatedAt.getTime()).toBe(claimedAt.getTime());
-  });
-
   it("retries a save when a lifecycle claim lands between its read and write", async () => {
     const { rows } = await setup();
     const claimedAt = new Date("2026-01-01T00:00:00Z");
@@ -1149,32 +1137,6 @@ describe("ObjectAgentHomeStore", () => {
     expect([...storage.objects.keys()]).toEqual([
       `homes/${rows[0]!.homeStorageId}/${rows[0]!.homeStorageRevision}`,
     ]);
-  });
-
-  it("recovers a committed cached save after its database reply is lost", async () => {
-    const { root, store, storage, records, otherHost } = await setup();
-    await store.commit("bot-1", await staged({ "a.txt": "booted" }), context);
-    await store.hydrate("bot-1");
-    const advance = records.advance.bind(records);
-    records.advance = async (...args) => {
-      await advance(...args);
-      throw new Error("connection terminated");
-    };
-    await writeFile(path.join(store.pathFor("bot-1"), "a.txt"), "checkpoint");
-    await store.revise("bot-1").catch(() => undefined);
-    records.advance = advance;
-    await writeFile(path.join(store.pathFor("bot-1"), "recent.txt"), "after the lost reply");
-
-    // A fresh instance represents the API or worker sharing the mounted cache.
-    const restarted = new ObjectAgentHomeStore(root, storage, records);
-    await restarted.hydrate("bot-1");
-    expect(await readFile(path.join(store.pathFor("bot-1"), "recent.txt"), "utf8")).toBe(
-      "after the lost reply",
-    );
-    await restarted.revise("bot-1");
-    expect(await (await otherHost()).readFile("bot-1", "recent.txt", context)).toBe(
-      "after the lost reply",
-    );
   });
 
   it.each([

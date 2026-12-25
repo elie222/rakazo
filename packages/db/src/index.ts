@@ -20,6 +20,7 @@ export * from "./billing/model-credit-cap.js";
 export * from "./billing/model-credit-grant.js";
 export * from "./billing/model-credits.js";
 export * from "./billing/onboarding-reward.js";
+export * from "./billing/plan-allowance.js";
 export * from "./billing/provider-transactions.js";
 export * from "./billing/sandbox-allowance.js";
 export * from "./billing/spending.js";
@@ -53,6 +54,7 @@ export {
   queryTimingSnapshot,
   withQueryTiming,
 } from "./database/query-timing.js";
+export * from "./database/read-cache.js";
 export * from "./database/row-id.js";
 export * from "./database/row-security.js";
 export * from "./database/scope.js";
