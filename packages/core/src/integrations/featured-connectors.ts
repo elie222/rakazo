@@ -18,6 +18,15 @@ export const FEATURED_CONNECTOR_LABELS: Record<FeaturedConnectorId, string> = {
   notion: "Notion",
 };
 
+/** Popular push-trigger apps surfaced for calm discovery in the routine trigger picker. */
+export const POPULAR_TRIGGER_APPS = [
+  { app: "github", label: "GitHub" },
+  { app: "slack", label: "Slack" },
+  { app: "notion", label: "Notion" },
+  { app: "linear", label: "Linear" },
+  { app: "sentry", label: "Sentry" },
+] as const;
+
 const FEATURED_ALIASES: Record<FeaturedConnectorId, readonly string[]> = {
   gmail: ["gmail", "googlemail", "google mail"],
   "google-calendar": ["googlecalendar", "google calendar", "google_calendar", "gcal"],

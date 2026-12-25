@@ -313,6 +313,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
     setPanel,
+    onConnectApps: () => setOverlay({ kind: "integrations" }),
     messagingIdentities,
     chatConnections,
     messagingProviders,
@@ -604,7 +605,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     bootstrapMe,
     closePanel: () => setPanel(null),
   });
-
   function openCreatedBot(bot: Bot) {
     roster.addCreatedBot(bot);
     navigate(`/app/${bot.id}`);

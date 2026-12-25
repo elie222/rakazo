@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { POPULAR_TRIGGER_APPS } from "@rakazo/core";
 import {
   Button,
   Field,
@@ -9,19 +10,29 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Switch,
 } from "@rakazo/ui-web";
 import { Plug, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Notice } from "../../../components/Notice";
 import { withSpaceHeaders } from "../../../lib/query/rpc";
 import type { AppTriggerDraft } from "../../../lib/routines/routine-draft";
 import { useEventListener } from "../../../lib/use-event-listener";
 
+type AppTriggerTypeInfo = {
+  provider?: string;
+  app: string;
+  event: string;
+  label: string;
+  description?: string;
+  configSchema?: Record<string, unknown>;
+};
+
 type AppTriggerProviderInfo = {
   id: string;
   name: string;
   capabilities: { oauth: boolean; renewable: boolean; apps: string[] };
-  triggers: Array<{ app: string; event: string; label: string }>;
+  triggers: AppTriggerTypeInfo[];
 };
 
 type AppTriggerAccountInfo = {
@@ -35,16 +46,74 @@ type AppTriggerAccountInfo = {
 type AppTriggerCatalog = {
   providers: AppTriggerProviderInfo[];
   accounts: AppTriggerAccountInfo[];
+  dynamicTriggers: Record<string, AppTriggerTypeInfo[]>;
+  loadingTriggers: Record<string, boolean>;
   connecting: string | null;
   error: string | null;
   connect: (providerId: string) => Promise<void>;
+  loadTriggers: (providerId: string, app: string) => void;
 };
+
+type ConfigSchemaField = {
+  name: string;
+  label: string;
+  type: string;
+  description?: string;
+  required: boolean;
+};
+
+function schemaKey(providerId: string, app: string): string {
+  return `${providerId}:${app.toLowerCase()}`;
+}
+
+function humanizeFieldName(name: string): string {
+  const spaced = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim();
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase() : name;
+}
+
+function parseConfigSchema(schema: Record<string, unknown> | undefined): ConfigSchemaField[] {
+  if (!schema || typeof schema !== "object") return [];
+  const rawProps = schema.properties;
+  if (!rawProps || typeof rawProps !== "object" || Array.isArray(rawProps)) return [];
+  const required = new Set(
+    Array.isArray(schema.required)
+      ? schema.required.filter((entry): entry is string => typeof entry === "string")
+      : [],
+  );
+  const fields: ConfigSchemaField[] = [];
+  for (const [name, rawDef] of Object.entries(rawProps as Record<string, unknown>)) {
+    if (!rawDef || typeof rawDef !== "object" || Array.isArray(rawDef)) continue;
+    const def = rawDef as Record<string, unknown>;
+    const type = typeof def.type === "string" ? def.type : "string";
+    if (type === "object" || type === "array") continue;
+    fields.push({
+      name,
+      label:
+        typeof def.title === "string" && def.title.trim()
+          ? def.title.trim()
+          : humanizeFieldName(name),
+      type,
+      description:
+        typeof def.description === "string" && def.description.trim()
+          ? def.description.trim()
+          : undefined,
+      required: required.has(name),
+    });
+  }
+  return fields.sort((a, b) => Number(b.required) - Number(a.required));
+}
 
 export function useAppTriggerCatalog(enabled: boolean): AppTriggerCatalog {
   const [providers, setProviders] = useState<AppTriggerProviderInfo[]>([]);
   const [accounts, setAccounts] = useState<AppTriggerAccountInfo[]>([]);
+  const [dynamicTriggers, setDynamicTriggers] = useState<Record<string, AppTriggerTypeInfo[]>>({});
+  const [loadingTriggers, setLoadingTriggers] = useState<Record<string, boolean>>({});
   const [connecting, setConnecting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const fetchedKeys = useRef(new Set<string>());
 
   const refreshAccounts = useCallback(async () => {
     try {
@@ -95,6 +164,47 @@ export function useAppTriggerCatalog(enabled: boolean): AppTriggerCatalog {
     }
   });
 
+  useEventListener(enabled ? window : null, "focus", () => {
+    void refreshAccounts();
+  });
+
+  const loadTriggers = useCallback((providerId: string, app: string) => {
+    const cleanProvider = providerId.trim();
+    const cleanApp = app.trim().toLowerCase();
+    if (!cleanProvider || !cleanApp) return;
+    const key = schemaKey(cleanProvider, cleanApp);
+    if (fetchedKeys.current.has(key)) return;
+    fetchedKeys.current.add(key);
+    setLoadingTriggers((prev) => ({ ...prev, [key]: true }));
+    void (async () => {
+      try {
+        const params = new URLSearchParams({ provider: cleanProvider, app: cleanApp });
+        const res = await fetch(`/api/v1/triggers/types?${params}`, {
+          credentials: "include",
+          headers: withSpaceHeaders(),
+        });
+        if (!res.ok) {
+          fetchedKeys.current.delete(key);
+          return;
+        }
+        const data = (await res.json()) as { triggers?: AppTriggerTypeInfo[] };
+        const triggers = Array.isArray(data.triggers) ? data.triggers : [];
+        if (triggers.length === 0) {
+          fetchedKeys.current.delete(key);
+          return;
+        }
+        setDynamicTriggers((prev) => ({
+          ...prev,
+          [key]: triggers,
+        }));
+      } catch {
+        fetchedKeys.current.delete(key);
+      } finally {
+        setLoadingTriggers((prev) => ({ ...prev, [key]: false }));
+      }
+    })();
+  }, []);
+
   const connect = useCallback(async (providerId: string) => {
     setConnecting(providerId);
     setError(null);
@@ -129,14 +239,25 @@ export function useAppTriggerCatalog(enabled: boolean): AppTriggerCatalog {
     }
   }, []);
 
-  return { providers, accounts, connecting, error, connect };
+  return {
+    providers,
+    accounts,
+    dynamicTriggers,
+    loadingTriggers,
+    connecting,
+    error,
+    connect,
+    loadTriggers,
+  };
 }
 
 export function defaultAppTriggerDraft(catalog: AppTriggerCatalog): AppTriggerDraft {
   const firstAccount = catalog.accounts[0];
   if (firstAccount) {
     const provider = catalog.providers.find((p) => p.id === firstAccount.provider);
-    const firstTrigger = provider?.triggers.find((tr) => tr.app === firstAccount.app);
+    const dynamic = catalog.dynamicTriggers[schemaKey(firstAccount.provider, firstAccount.app)];
+    const firstTrigger =
+      provider?.triggers.find((tr) => tr.app === firstAccount.app) ?? dynamic?.[0];
     return {
       provider: firstAccount.provider,
       app: firstAccount.app,
@@ -160,20 +281,84 @@ export function AppTriggerCard({
   idPrefix,
   onChange,
   onRemove,
+  onConnectApps,
 }: {
   value: AppTriggerDraft;
   catalog: AppTriggerCatalog;
   idPrefix: string;
   onChange: (next: AppTriggerDraft) => void;
   onRemove: () => void;
+  /** Opens the shared Connect Apps flow for multi-app trigger providers. */
+  onConnectApps?: () => void;
 }) {
   const { t } = useLingui();
   const selectedAccount = catalog.accounts.find((a) => a.id === value.accountId);
-  const selectedProvider = catalog.providers.find(
-    (p) => p.id === (selectedAccount?.provider ?? value.provider),
-  );
-  const triggers = selectedProvider?.triggers ?? [];
+  const providerId = selectedAccount?.provider ?? value.provider;
+  const appSlug = selectedAccount?.app ?? value.app;
+  const selectedProvider = catalog.providers.find((p) => p.id === providerId);
+
+  useEffect(() => {
+    if (providerId && appSlug) {
+      catalog.loadTriggers(providerId, appSlug);
+    }
+  }, [providerId, appSlug, catalog.loadTriggers]);
+
+  const staticTriggers = selectedProvider?.triggers ?? [];
+  const dynamicKey = providerId && appSlug ? schemaKey(providerId, appSlug) : "";
+  const dynamicList = dynamicKey ? (catalog.dynamicTriggers[dynamicKey] ?? []) : [];
+  const triggers = dynamicList.length > 0 ? dynamicList : staticTriggers;
+  const loadingEvents = Boolean(dynamicKey && catalog.loadingTriggers[dynamicKey]);
+  const selectedTrigger = triggers.find((tr) => tr.event === value.event);
+  const configFields = parseConfigSchema(selectedTrigger?.configSchema);
+
+  const connectedApps = new Set(catalog.accounts.map((a) => a.app.toLowerCase()));
   const oauthProviders = catalog.providers.filter((p) => p.capabilities.oauth);
+  const oauthAppSet = new Set(
+    oauthProviders.flatMap((p) => p.capabilities.apps.map((a) => a.toLowerCase())),
+  );
+  const hasCatalogProvider = catalog.providers.some((p) => !p.capabilities.oauth);
+
+  const connectButtons: Array<{
+    key: string;
+    label: string;
+    disabled?: boolean;
+    onClick: () => void;
+  }> = [];
+
+  for (const provider of oauthProviders) {
+    const providerApps = provider.capabilities.apps.map((a) => a.toLowerCase());
+    if (providerApps.length > 0 && providerApps.every((a) => connectedApps.has(a))) continue;
+    connectButtons.push({
+      key: `oauth:${provider.id}`,
+      label: provider.name,
+      disabled: catalog.connecting === provider.id,
+      onClick: () => void catalog.connect(provider.id),
+    });
+  }
+
+  if (hasCatalogProvider && onConnectApps) {
+    for (const popular of POPULAR_TRIGGER_APPS) {
+      if (connectedApps.has(popular.app) || oauthAppSet.has(popular.app)) continue;
+      connectButtons.push({
+        key: `app:${popular.app}`,
+        label: popular.label,
+        onClick: onConnectApps,
+      });
+    }
+  }
+
+  function updateConfigField(name: string, nextVal: unknown) {
+    const nextConfig: Record<string, unknown> = { ...(value.config ?? {}) };
+    if (nextVal === "" || nextVal === undefined || nextVal === null) {
+      delete nextConfig[name];
+    } else {
+      nextConfig[name] = nextVal;
+    }
+    onChange({
+      ...value,
+      config: Object.keys(nextConfig).length > 0 ? nextConfig : undefined,
+    });
+  }
 
   return (
     <div className="rounded-xl border border-border p-3">
@@ -206,13 +391,17 @@ export function AppTriggerCard({
                 const account = catalog.accounts.find((a) => a.id === accountId);
                 if (!account) return;
                 const provider = catalog.providers.find((p) => p.id === account.provider);
-                const firstTrigger = provider?.triggers.find((tr) => tr.app === account.app);
+                const cached = catalog.dynamicTriggers[schemaKey(account.provider, account.app)];
+                const firstTrigger =
+                  provider?.triggers.find((tr) => tr.app === account.app) ?? cached?.[0];
+                catalog.loadTriggers(account.provider, account.app);
                 onChange({
                   ...value,
                   provider: account.provider,
                   app: account.app,
                   accountId: account.id,
-                  event: firstTrigger?.event ?? value.event,
+                  event: firstTrigger?.event ?? "",
+                  config: undefined,
                 });
               }}
             >
@@ -239,7 +428,12 @@ export function AppTriggerCard({
                 onValueChange={(event) => {
                   if (!event) return;
                   const match = triggers.find((tr) => tr.event === event);
-                  onChange({ ...value, event, ...(match ? { app: match.app } : {}) });
+                  onChange({
+                    ...value,
+                    event,
+                    ...(match ? { app: match.app } : {}),
+                    config: undefined,
+                  });
                 }}
               >
                 <SelectTrigger id={`${idPrefix}-event`}>
@@ -257,24 +451,64 @@ export function AppTriggerCard({
               <Input
                 id={`${idPrefix}-event`}
                 value={value.event}
-                placeholder={t`Event name`}
+                placeholder={loadingEvents ? t`Loading events…` : t`Event name`}
                 onChange={(e) => onChange({ ...value, event: e.target.value })}
               />
             )}
           </Field>
 
-          {oauthProviders.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {oauthProviders.map((provider) => (
+          {configFields.map((field) => {
+            const fieldId = `${idPrefix}-cfg-${field.name}`;
+            const rawVal = value.config?.[field.name];
+            if (field.type === "boolean") {
+              return (
+                <Field key={field.name} orientation="horizontal">
+                  <FieldLabel htmlFor={fieldId} className="font-normal">
+                    {field.label}
+                  </FieldLabel>
+                  <Switch
+                    id={fieldId}
+                    checked={Boolean(rawVal)}
+                    onCheckedChange={(checked) => updateConfigField(field.name, checked)}
+                  />
+                </Field>
+              );
+            }
+            return (
+              <Field key={field.name}>
+                <FieldLabel htmlFor={fieldId} className="font-normal">
+                  {field.label}
+                </FieldLabel>
+                <Input
+                  id={fieldId}
+                  type={field.type === "integer" || field.type === "number" ? "number" : "text"}
+                  value={rawVal === undefined || rawVal === null ? "" : String(rawVal)}
+                  placeholder={field.description}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    if (field.type === "integer" || field.type === "number") {
+                      updateConfigField(field.name, next === "" ? "" : Number(next));
+                    } else {
+                      updateConfigField(field.name, next);
+                    }
+                  }}
+                />
+              </Field>
+            );
+          })}
+
+          {connectButtons.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {connectButtons.map((btn) => (
                 <Button
-                  key={provider.id}
+                  key={btn.key}
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={catalog.connecting === provider.id}
-                  onClick={() => void catalog.connect(provider.id)}
+                  disabled={btn.disabled}
+                  onClick={btn.onClick}
                 >
-                  <Trans>Connect {provider.name}</Trans>
+                  <Trans>Connect {btn.label}</Trans>
                 </Button>
               ))}
             </div>
@@ -282,18 +516,18 @@ export function AppTriggerCard({
         </div>
       ) : (
         <div className="mt-2.5 space-y-2">
-          {oauthProviders.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {oauthProviders.map((provider) => (
+          {connectButtons.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {connectButtons.map((btn) => (
                 <Button
-                  key={provider.id}
+                  key={btn.key}
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={catalog.connecting === provider.id}
-                  onClick={() => void catalog.connect(provider.id)}
+                  disabled={btn.disabled}
+                  onClick={btn.onClick}
                 >
-                  <Trans>Connect {provider.name}</Trans>
+                  <Trans>Connect {btn.label}</Trans>
                 </Button>
               ))}
             </div>
