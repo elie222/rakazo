@@ -156,6 +156,51 @@ it("counts a read that settles before the next render against the attachment lim
   expect(attachments.attachmentNotice).toBe("Skipped d2.txt (max 4 attachments)");
 });
 
+function attachText(text: string): boolean {
+  let added = false;
+  act(() => {
+    added = attachments.attachText(text);
+  });
+  return added;
+}
+
+it("attaches text up to the limit and says when it cannot", () => {
+  act(() => root.render(<Probe botId="bot-a" uploadConfig={{ maxAttachmentsPerMessage: 1 }} />));
+  expect(attachText("naïve")).toBe(true);
+  expect(attachments.activePendingAttachments).toMatchObject([
+    { name: "pasted-text.txt", mimeType: "text/plain", contentBase64: "bmHDr3Zl" },
+  ]);
+  expect(attachText("more")).toBe(false);
+  expect(attachments.activePendingAttachments).toHaveLength(1);
+  expect(attachments.attachmentNotice).toContain("pasted-text.txt");
+});
+
+it("refuses text over the size limit", () => {
+  act(() => root.render(<Probe botId="bot-a" uploadConfig={{ maxUploadSizeBytes: 3 }} />));
+  expect(attachText("four")).toBe(false);
+  expect(attachments.attachmentNotice).toContain("pasted-text.txt");
+});
+
+it("moves an attachment without disturbing another chat's", () => {
+  act(() => root.render(<Probe botId="bot-a" />));
+  act(() =>
+    attachments.setPendingAttachments([
+      attachment("one", "bot-a"),
+      attachment("other", "bot-b"),
+      attachment("two", "bot-a"),
+      attachment("three", "bot-a"),
+    ]),
+  );
+  const order = () => attachments.activePendingAttachments.map(({ id }) => id);
+  act(() => attachments.moveAttachment("one", "three"));
+  expect(order()).toEqual(["two", "three", "one"]);
+  act(() => attachments.moveAttachment("one", "two"));
+  expect(order()).toEqual(["one", "two", "three"]);
+  act(() => attachments.moveAttachment("one", "removed"));
+  expect(order()).toEqual(["one", "two", "three"]);
+  expect(attachments.pendingAttachments).toHaveLength(4);
+});
+
 it("never lands a file picked in a bot's shared chat in its private chat", async () => {
   const scope = (threadKey: string) => ({
     apiBase: "https://example.test",

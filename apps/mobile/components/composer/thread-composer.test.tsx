@@ -33,6 +33,7 @@ vi.mock("../../lib/api/api", () => ({
 const files = vi.hoisted(() => new Map<string, string>());
 const disk = vi.hoisted(() => ({ writes: 0, full: false, moveFails: false }));
 const appState = vi.hoisted(() => ({ listeners: new Set<(state: string) => void>() }));
+const back = vi.hoisted(() => ({ press: null as (() => boolean) | null }));
 vi.mock("expo-file-system", () => {
   const path = (parts: unknown[]) => parts.map(String).join("/");
   class Directory {
@@ -107,6 +108,16 @@ vi.mock("react-native", () => {
       addEventListener: (_type: string, listener: (state: string) => void) => {
         appState.listeners.add(listener);
         return { remove: () => appState.listeners.delete(listener) };
+      },
+    },
+    BackHandler: {
+      addEventListener: (_type: string, listener: () => boolean) => {
+        back.press = listener;
+        return {
+          remove: () => {
+            back.press = null;
+          },
+        };
       },
     },
     useWindowDimensions: () => dimensions,
@@ -302,6 +313,8 @@ const props: Omit<ComponentProps<typeof ThreadComposer>, "ref"> = {
   styles: { composerFill: {} },
   attachActions: [],
   attachFrom: vi.fn(),
+  attachText: vi.fn(() => true),
+  focused: true,
   send: vi.fn(async () => {}),
   startVoiceCall: vi.fn(async () => {}),
   onSlashAction: vi.fn(),
@@ -1648,6 +1661,87 @@ describe("thread composer isolation", () => {
       // The text and the trailing buttons share a row that keeps space between them.
       expect(style(button.parentElement!).columnGap).toBeGreaterThan(0);
     }
+  });
+
+  function rows(count: number) {
+    act(() => input.contentSize({ nativeEvent: { contentSize: { height: 22 * count } } }));
+  }
+
+  it("fills the screen from the third row and gives the same draft back", () => {
+    const attachText = vi.fn(() => true);
+    render({ attachText });
+    type("ask @He");
+    press("@{name}");
+    rows(2);
+    expect(container.querySelector('[aria-label="Expand"]')).toBeNull();
+    rows(3);
+    const mounted = field();
+    press("Expand");
+    expect(JSON.parse(field().dataset.style!).maxHeight).toBeUndefined();
+    type("ask @Helper now");
+    rows(1);
+    press("Collapse");
+    expect(field()).toBe(mounted);
+    expect(field().value).toBe("ask @Helper now");
+    expect(JSON.parse(field().dataset.mentions!)).toEqual(["@Helper"]);
+  });
+
+  it("closes the full screen on Back and on a send, and leaves Back alone behind another screen", () => {
+    type("long");
+    rows(3);
+    expect(back.press).toBeNull();
+    press("Expand");
+    render({ focused: false });
+    expect(back.press).toBeNull();
+    render();
+    act(() => void back.press!());
+    expect(field().value).toBe("long");
+    press("Expand");
+    act(() => composer.current!.reset());
+    expect(container.querySelector('[aria-label="Collapse"]')).toBeNull();
+    expect(back.press).toBeNull();
+  });
+
+  it("attaches a paste over 10,000 characters and keeps the draft from before it", () => {
+    const attachText = vi.fn(() => true);
+    render({ attachText });
+    type("ask @He");
+    press("@{name}");
+    type("ask @Helper Hello");
+    select(12);
+    const atLimit = "H".repeat(10_000);
+    type(`ask @Helper ${atLimit}Hello`);
+    expect(attachText).not.toHaveBeenCalled();
+    type("ask @Helper Hello");
+    select(12);
+    // It starts with the letter that follows the caret, so comparing letters would shift it.
+    const paste = `H${"x".repeat(10_000)}`;
+    type(`ask @Helper ${paste}Hello`);
+    expect(attachText).toHaveBeenCalledExactlyOnceWith(paste);
+    expect(field().value).toBe("ask @Helper Hello");
+    expect(JSON.parse(field().dataset.mentions!)).toEqual(["@Helper"]);
+    expect(JSON.parse(field().dataset.style!).maxHeight).toBe(110);
+  });
+
+  it("attaches a second long paste after a late selection event from the first", () => {
+    const attachText = vi.fn(() => true);
+    render({ attachText });
+    type("Hi");
+    select(2);
+    const paste = "x".repeat(10_001);
+    type(`Hi${paste}`);
+    select(10_003);
+    type(`Hi${paste}`);
+    expect(attachText).toHaveBeenCalledTimes(2);
+    expect(field().value).toBe("Hi");
+  });
+
+  it("leaves a long paste in the box when it cannot be attached", () => {
+    render({ attachText: () => false });
+    type("Hi");
+    select(2);
+    type(`Hi${"x".repeat(10_001)}`);
+    expect(composer.current!.snapshot().promptText).toHaveLength(10_003);
   });
 
   it("collapses to a single row after reset even if stale multi-line layout events arrive", () => {

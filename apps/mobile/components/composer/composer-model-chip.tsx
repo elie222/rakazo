@@ -77,3 +77,24 @@ export function ModelChip({
     </Pressable>
   );
 }
+
+/** Opens the message box to the whole screen, and closes it from the same corner. */
+export function ExpandButton({ expanded, onPress }: { expanded: boolean; onPress: () => void }) {
+  const { t } = useLingui();
+  const tokens = useMobileTokens();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={expanded ? t`Collapse` : t`Expand`}
+      onPress={onPress}
+      style={{ position: "absolute", top: 0, end: 0, padding: 14 }}
+    >
+      <NativeSymbol
+        ios={expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"}
+        android={expanded ? "contract-outline" : "expand-outline"}
+        size={16}
+        color={tokens.mutedForeground}
+      />
+    </Pressable>
+  );
+}

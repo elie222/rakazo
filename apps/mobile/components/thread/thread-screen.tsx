@@ -818,6 +818,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             hidden={readOnly}
             keyboardProgress={keyboard.progress}
             columnPadding={columnPadding}
+            topInset={headerClearance.padding}
             notice={
               <ThreadFetchErrorNotice
                 error={error}
@@ -847,6 +848,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             onDismissReply={() => replyToMessage(null)}
             attachmentNotice={attachments.attachmentNotice}
             attachments={attachments.activePendingAttachments}
+            onMoveAttachment={attachments.moveAttachment}
             selectionBar={
               selection.ids ? (
                 <SelectionBar
@@ -886,6 +888,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               styles={styles}
               attachActions={attachments.attachActions}
               attachFrom={attachments.attachFrom}
+              attachText={attachments.attachText}
+              focused={focused}
               send={composer.send}
               startVoiceCall={startVoiceCall}
               allowSideChat={Boolean(sideChats.start)}

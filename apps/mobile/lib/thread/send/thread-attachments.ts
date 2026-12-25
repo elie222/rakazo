@@ -2,7 +2,7 @@ import type { MenuAction } from "@expo/ui/community/menu";
 import { ph, t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { attachmentMaxBytes, attachmentMaxCount } from "@rakazo/contracts";
-import { attachmentsForThread } from "@rakazo/core";
+import { attachmentsForThread, bytesToBase64 } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ThreadComposerHandle } from "../../../components/composer/thread-composer";
@@ -15,7 +15,7 @@ import {
   retryIncomingShare,
   takeIncomingShare,
 } from "../../composer/incoming-share";
-import type { PickedAttachment } from "../../composer/pick-attachments";
+import type { PickedAttachment, PickSkip } from "../../composer/pick-attachments";
 import {
   pickDocuments,
   pickFromLibrary,
@@ -23,7 +23,10 @@ import {
   readSharedFiles,
   takePhoto,
 } from "../../composer/pick-attachments";
-import { attachmentCountSkipReason } from "../../composer/pick-attachments-filter";
+import {
+  attachmentCountSkipReason,
+  filterPickedAttachments,
+} from "../../composer/pick-attachments-filter";
 import { useFileDrop } from "../../composer/use-file-drop";
 import { reportMobileError } from "../../platform/monitoring";
 
@@ -206,6 +209,14 @@ export function useThreadAttachments({
       return;
     }
     if (attachmentKeyRef.current !== targetKey) return;
+    accept(result, targetKey);
+  }
+
+  /** Adds what fits and says what was left out. Returns how many files were added. */
+  function accept(
+    result: { attachments: PickedAttachment[]; skipped: PickSkip[] },
+    targetKey: string,
+  ): number {
     // Two drops can overlap, so the room left is settled against the draft as it
     // is now, not as it was when this read began.
     const room = Math.max(
@@ -233,6 +244,32 @@ export function useThreadAttachments({
         ? t`Skipped ${ph({ items: skipped.map((item) => formatAttachmentSkip(item)).join(", ") })}`
         : null,
     );
+    return accepted.length;
+  }
+
+  function attachText(text: string): boolean {
+    if (!attachmentKey) return false;
+    const bytes = new TextEncoder().encode(text);
+    const file = {
+      name: "pasted-text.txt",
+      mimeType: "text/plain",
+      size: bytes.length,
+      contentBase64: bytesToBase64(bytes),
+    };
+    const result = filterPickedAttachments(0, [file], attachmentMaxBytes(uploadConfig), maxCount);
+    return accept(result, attachmentKey) > 0;
+  }
+
+  /** Puts one attachment in another's place. */
+  function moveAttachment(id: string, targetId: string) {
+    setPendingAttachments((current) => {
+      const from = current.findIndex((item) => item.id === id);
+      const to = current.findIndex((item) => item.id === targetId);
+      if (from < 0 || to < 0) return current;
+      const next = [...current];
+      next.splice(to, 0, ...next.splice(from, 1));
+      return next;
+    });
   }
 
   useFileDrop(
@@ -260,6 +297,8 @@ export function useThreadAttachments({
     setAttachmentNotice,
     attachActions,
     attachFrom,
+    attachText,
+    moveAttachment,
     importingShare,
     shareImporting,
     setShareImporting,

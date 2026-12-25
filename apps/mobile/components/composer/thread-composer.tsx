@@ -27,33 +27,26 @@ import {
   resolveComposerMentionEdit,
   resolveMentionPickerKey,
   serializeComposerPrompt,
-  truncateSlashDescription,
 } from "@rakazo/core";
 import { MAX_FONT_SCALE } from "@rakazo/ui-tokens";
 import type { Ref } from "react";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { ScrollViewInstance, TextInputInstance, ViewStyle } from "react-native";
-import {
-  AppState,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { AppState, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useComposerDictation } from "../../lib/composer/composer-dictation";
 import type { ComposerDraftScope } from "../../lib/composer/composer-draft";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
+import { useBackPress } from "../../lib/native/use-back-press";
 import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
 import { ComposerKeyboard } from "./composer-keyboard";
 import { ComposerMentionPicker } from "./composer-mention-picker";
-import { ModelChip, TrailingControls } from "./composer-model-chip";
+import { ExpandButton, ModelChip, TrailingControls } from "./composer-model-chip";
+import { ComposerSlashPicker } from "./composer-slash-picker";
 import { DictationBar } from "./dictation-bar";
 
 type NativeEdit = {
@@ -76,6 +69,14 @@ export type ThreadComposerHandle = {
 };
 
 const DRAFT_SAVE_DELAY_MS = 500;
+/** A paste longer than this becomes an attached document. */
+const LONG_PASTE_LENGTH = 10_000;
+
+type LongPaste = {
+  text: string;
+  before: { text: string; bindings: ComposerMentionBinding[]; selection: ComposerMentionRange };
+  rows: number;
+};
 
 function samePickerQuery(first: ComposerMentionQuery | null, second: ComposerMentionQuery | null) {
   return (
@@ -100,6 +101,10 @@ type ThreadComposerProps = {
   styles: { composerFill: ViewStyle };
   attachActions: MenuAction[];
   attachFrom: (source: string) => void;
+  /** False when the text could not be attached; it then stays in the box. */
+  attachText: (text: string) => boolean;
+  /** The chat is the screen in front, so Android's Back is for it. */
+  focused: boolean;
   send: () => Promise<void>;
   startVoiceCall: () => Promise<void>;
   allowSideChat?: boolean;
@@ -126,6 +131,8 @@ export function ThreadComposer({
   styles,
   attachActions,
   attachFrom,
+  attachText,
+  focused,
   send,
   startVoiceCall,
   onSlashAction,
@@ -139,7 +146,7 @@ export function ThreadComposer({
     color: tokens.link,
     fontWeight: selected ? ("bold" as const) : undefined,
   });
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, height: windowHeight } = useWindowDimensions();
   // The input text stops growing at MAX_FONT_SCALE, so its height limits stop there too.
   const textScale = Math.min(fontScale, MAX_FONT_SCALE);
   const colorScheme = useResolvedAppearance();
@@ -149,8 +156,12 @@ export function ThreadComposer({
   const [draft, setDraft] = useState(saved.text);
   const [emptyRow, setEmptyRow] = useState<{ scale: number; height: number }>();
   const emptyRowHeight = emptyRow?.scale === textScale ? emptyRow.height : undefined;
-  // Text past one line moves the model, dictation and send to a row under it until the box empties.
-  const [wrapped, setWrapped] = useState(false);
+  // The most rows the text has taken since the box was empty. Past one, the model, dictation and
+  // send move to a row under it; past two, it can fill the screen.
+  const [rows, setRows] = useState(1);
+  const [expanded, setExpanded] = useState(false);
+  useBackPress(expanded && focused, () => setExpanded(false));
+  const [longPaste, setLongPaste] = useState<LongPaste | "restored" | null>(null);
   const draftRef = useRef(saved.text);
   const nativeSelection = useRef({ start: saved.text.length, end: saved.text.length });
   const completedSelection = useRef<number | null>(null);
@@ -188,7 +199,7 @@ export function ThreadComposer({
     dictated.current = next;
     draftRef.current = next;
     setDraft(next);
-    if (!next) setWrapped(false);
+    if (!next) setRows(1);
     const end = next.length;
     pendingNativeEdit.current = null;
     nativeSelection.current = { start: end, end };
@@ -245,6 +256,17 @@ export function ThreadComposer({
       flushDraftSave();
     };
   }, []);
+  // The paste is shown before it is taken out: the native field ignores a draft that never changed.
+  useEffect(() => {
+    if (!longPaste) return;
+    if (longPaste === "restored" || !attachText(longPaste.text)) {
+      setLongPaste(null);
+      return;
+    }
+    replaceDraft(longPaste.before);
+    setRows(longPaste.rows);
+    setLongPaste("restored");
+  }, [longPaste]);
   function withReply(text: string) {
     const current = draftRef.current.trimEnd();
     return current ? `${current} ${text}` : text;
@@ -270,7 +292,8 @@ export function ThreadComposer({
       inputRef.current?.clear();
       draftRef.current = "";
       setDraft("");
-      setWrapped(false);
+      setRows(1);
+      setExpanded(false);
       nativeSelection.current = { start: 0, end: 0 };
       completedSelection.current = null;
       setSelection({ start: 0, end: 0 });
@@ -368,6 +391,17 @@ export function ThreadComposer({
     // The native input can report the text it already shows again, for instance after the
     // composer moved its caret. That is no edit, and the caret it implies would be the end.
     if (nativeValue === previous) return;
+    // A late selection event can still describe a paste that was taken out again.
+    const start = Math.min(nativeSelection.current.start, previous.length);
+    const end = Math.min(nativeSelection.current.end, previous.length);
+    const pasted = nativeValue.slice(start, nativeValue.length - (previous.length - end));
+    if (
+      pasted.length > LONG_PASTE_LENGTH &&
+      nativeValue === previous.slice(0, start) + pasted + previous.slice(end)
+    ) {
+      const before = { text: previous, bindings: bindingsRef.current, selection: { start, end } };
+      setLongPaste({ text: pasted, before, rows });
+    }
     let prefix = 0;
     while (
       prefix < previous.length &&
@@ -417,7 +451,7 @@ export function ThreadComposer({
     draftRef.current = resolved.text;
     setDraft(resolved.text);
     // An emptied box goes back to one row even when its height did not change on the way.
-    if (!resolved.text) setWrapped(false);
+    if (!resolved.text) setRows(1);
     completedSelection.current = null;
     return resolved;
   }
@@ -438,21 +472,25 @@ export function ThreadComposer({
     inputRef.current?.focus();
   }
 
-  /** Takes the `/query` out of the draft, keeping the words and mentions around it. */
-  function removeSlashQuery(): boolean {
-    if (!slashQuery) return false;
-    const next = removeComposerSlashQuery(draftRef.current, slashQuery, bindingsRef.current);
-    draftRef.current = next.text;
-    setDraft(next.text);
-    if (!next.text) setWrapped(false);
-    nativeSelection.current = { start: next.caret, end: next.caret };
+  function replaceDraft({ text, bindings, selection: next }: LongPaste["before"]) {
+    draftRef.current = text;
+    setDraft(text);
+    if (!text) setRows(1);
+    nativeSelection.current = next;
     completedSelection.current = null;
-    setSelection(nativeSelection.current);
-    updateBindings(next.bindings);
+    setSelection(next);
+    updateBindings(bindings);
     selectMention(null);
     selectionHistory.current = [];
     pendingNativeEdit.current = null;
     setSlashQuery(null);
+  }
+
+  /** Takes the `/query` out of the draft, keeping the words and mentions around it. */
+  function removeSlashQuery(): boolean {
+    if (!slashQuery) return false;
+    const next = removeComposerSlashQuery(draftRef.current, slashQuery, bindingsRef.current);
+    replaceDraft({ ...next, selection: { start: next.caret, end: next.caret } });
     return true;
   }
 
@@ -485,7 +523,8 @@ export function ThreadComposer({
   const multiLineThreshold = singleLineHeight * 1.5;
   const lineHeight = Math.max(44, emptyRowHeight ?? 22 + singleLineHeight);
   // While dictating, the recording controls take a row under the text.
-  const stacked = recording || (Boolean(model) && Boolean(draft) && wrapped);
+  const stacked = expanded || recording || (Boolean(model) && Boolean(draft) && rows > 1);
+  const expandable = expanded || rows > 2;
   // Lines the controls up with a single line of text; under the text they center on each other.
   const pillInset = stacked ? 0 : (lineHeight - composerPillStyle.height) / 2;
 
@@ -579,92 +618,18 @@ export function ThreadComposer({
         />
       ) : null}
       {slashSkillOptions.length || slashActionOptions.length ? (
-        <ScrollView
-          ref={pickerScroll}
-          testID="slash-picker"
-          keyboardShouldPersistTaps="handled"
-          style={{
-            flexGrow: 0,
-            flexShrink: 1,
-            marginTop: 12,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: tokens.border,
-            backgroundColor: tokens.card,
-            overflow: "hidden",
+        <ComposerSlashPicker
+          skills={slashSkillOptions}
+          actions={slashActionOptions}
+          actionLabel={slashActionLabel}
+          highlightedIndex={activePickerIndex}
+          scrollRef={pickerScroll}
+          onRowLayout={(index, y) => {
+            pickerRowOffsets.current[index] = y;
           }}
-        >
-          {slashSkillOptions.map((skill, index) => (
-            <Pressable
-              accessibilityRole="button"
-              key={skill.id}
-              accessibilityLabel={t`Skill ${ph({ name: skill.name })}`}
-              onPress={() => insertSkill(skill)}
-              accessibilityState={{ selected: index === activePickerIndex }}
-              onLayout={(event) => {
-                pickerRowOffsets.current[index] = event.nativeEvent.layout.y;
-              }}
-              style={{
-                flexDirection: "row",
-                alignItems: "flex-start",
-                gap: 10,
-                paddingHorizontal: 14,
-                paddingVertical: 10,
-                backgroundColor: index === activePickerIndex ? tokens.muted : undefined,
-              }}
-            >
-              <NativeSymbol
-                ios="cube"
-                android="cube-outline"
-                size={16}
-                color={tokens.mutedForeground}
-              />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ color: tokens.foreground, fontSize: 14 }}>{skill.name}</Text>
-                <Text
-                  numberOfLines={1}
-                  style={{ color: tokens.mutedForeground, fontSize: 12.5, marginTop: 2 }}
-                >
-                  {truncateSlashDescription(skill.description)}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
-          {slashActionOptions.map((action, index) => (
-            <Pressable
-              accessibilityRole="button"
-              key={action.id}
-              accessibilityLabel={slashActionLabel(action.id)}
-              onPress={() => runSlashAction(action.id)}
-              accessibilityState={{
-                selected: slashSkillOptions.length + index === activePickerIndex,
-              }}
-              onLayout={(event) => {
-                pickerRowOffsets.current[slashSkillOptions.length + index] =
-                  event.nativeEvent.layout.y;
-              }}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-                paddingHorizontal: 14,
-                paddingVertical: 10,
-                backgroundColor:
-                  slashSkillOptions.length + index === activePickerIndex ? tokens.muted : undefined,
-              }}
-            >
-              <NativeSymbol
-                ios={action.id === "diagnose" ? "waveform.path.ecg" : "gearshape"}
-                android={action.id === "diagnose" ? "pulse-outline" : "settings-outline"}
-                size={16}
-                color={tokens.mutedForeground}
-              />
-              <Text style={{ color: tokens.foreground, fontSize: 14 }}>
-                {slashActionLabel(action.id)}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+          onPickSkill={insertSkill}
+          onPickAction={runSlashAction}
+        />
       ) : null}
       <GlassSurface
         shape="roundedRectangle"
@@ -678,8 +643,14 @@ export function ThreadComposer({
           // Inset the round buttons as far from the edge as from the top and bottom.
           paddingStart: 6,
           paddingEnd: 6,
+          // Asks for the whole window and shrinks to what the header and keyboard leave.
+          ...(expanded && {
+            height: windowHeight,
+            flexShrink: 1,
+            backgroundColor: tokens.background,
+          }),
         }}
-        fallbackStyle={styles.composerFill}
+        fallbackStyle={[styles.composerFill, expanded && { backgroundColor: tokens.background }]}
       >
         <MenuView
           actions={attachActions}
@@ -704,6 +675,7 @@ export function ThreadComposer({
         <View
           style={{
             flex: 1,
+            alignSelf: expanded ? "stretch" : undefined,
             flexDirection: stacked ? "column" : "row",
             alignItems: stacked ? "stretch" : "flex-end",
             // Keeps text clear of the call/send button even when it runs to the trailing edge (RTL).
@@ -717,13 +689,17 @@ export function ThreadComposer({
             pickerOpen={optionCount > 0}
             onHardwareKey={(event) => onHardwareKey(event.nativeEvent.key)}
             style={{
-              flex: stacked ? undefined : 1,
+              flex: stacked && !expanded ? undefined : 1,
               // Room for the text comes first; the model chip shrinks instead.
               minWidth: stacked ? undefined : 96,
               flexDirection: "row",
               flexWrap: "wrap",
-              alignItems: "center",
+              alignItems: expanded ? "flex-start" : "center",
+              alignContent: expanded ? "stretch" : undefined,
               gap: 6,
+              // Above Send the expand button has its own room; with the controls under the text it
+              // needs some beside it.
+              marginEnd: stacked && expandable ? composerPillStyle.width : undefined,
             }}
           >
             {selectedSkills.map((selectedSkill) => (
@@ -783,6 +759,7 @@ export function ThreadComposer({
                 flexGrow: 1,
                 flexShrink: 1,
                 minWidth: 96,
+                alignSelf: expanded ? "stretch" : undefined,
                 // Keep the inset outside the scrolling native input: iOS can scroll its
                 // padding out of view, leaving a partially visible line at the edge.
                 paddingVertical: 11,
@@ -875,12 +852,12 @@ export function ThreadComposer({
                 keyboardAppearance={colorScheme}
                 // Tracked even before a model chip loads, so a long restored draft stacks once it does.
                 onContentSizeChange={(event) => {
-                  // The stacked layout gives the text more width, so it stays until the box
-                  // empties; going back as soon as the text fits would flip between the two.
-                  if (!draftRef.current) setWrapped(false);
-                  else if (event.nativeEvent.contentSize.height > multiLineThreshold) {
-                    setWrapped(true);
-                  }
+                  const measured = Math.round(
+                    event.nativeEvent.contentSize.height / singleLineHeight,
+                  );
+                  // The stacked layout gives the text more width, so the rows never go down until
+                  // the box empties; following the text both ways would flip between the two.
+                  setRows((most) => (draftRef.current ? Math.max(most, measured) : 1));
                 }}
                 multiline
                 scrollEnabled
@@ -896,12 +873,17 @@ export function ThreadComposer({
                   // otherwise keep its previous multi-line height until the next keystroke.
                   // Before the first empty measurement, allow up to multiLineThreshold so taller
                   // native single-line font metrics (Android) are measured without clipping.
+                  // Right after a long paste leaves, iOS still measures it, so the same clamp holds
+                  // for one render.
                   minHeight: singleLineHeight,
-                  maxHeight: draft
-                    ? 110 * textScale
-                    : emptyRowHeight !== undefined
-                      ? Math.max(singleLineHeight, emptyRowHeight - 22)
-                      : multiLineThreshold,
+                  flex: expanded ? 1 : undefined,
+                  maxHeight: expanded
+                    ? undefined
+                    : draft && longPaste !== "restored"
+                      ? 110 * textScale
+                      : emptyRowHeight !== undefined
+                        ? Math.max(singleLineHeight, emptyRowHeight - 22)
+                        : multiLineThreshold,
                   writingDirection: "auto",
                 }}
               >
@@ -985,6 +967,9 @@ export function ThreadComposer({
             </TrailingControls>
           )}
         </View>
+        {expandable ? (
+          <ExpandButton expanded={expanded} onPress={() => setExpanded(!expanded)} />
+        ) : null}
       </GlassSurface>
     </>
   );
