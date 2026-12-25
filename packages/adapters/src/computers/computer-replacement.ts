@@ -383,6 +383,20 @@ export async function retireComputer(
       await runAsSystem("forget an erased computer's saved versions", () =>
         deps.prisma.computerHomeVersion.deleteMany({ where: { computerId } }),
       );
+      // Clear saved-home references while still holding the `suspending` claim so neither a
+      // concurrent reader (re-downloading the old archive) nor a concurrent boot (mounting the
+      // local folder mid-removal) can race with `removeAgentHome`.
+      const cleared = await deps.prisma.computer.updateMany({
+        where: {
+          id: computerId,
+          state: "suspending",
+          updatedAt: claimStamp,
+          maintenanceId: existing.maintenanceId ?? null,
+        },
+        data: { ...EMPTY_SAVED_HOME, updatedAt: claimStamp },
+      });
+      if (cleared.count !== 1) throw new ComputerBusyError();
+      await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
     }
     const stopped = await deps.prisma.computer.updateMany({
       where: {
@@ -401,14 +415,10 @@ export async function retireComputer(
         diskFreeBytes: null,
         diskDismissedPercent: null,
         updatedAt: claimStamp,
-        ...(mode === "erase" && EMPTY_SAVED_HOME),
       },
     });
     if (stopped.count !== 1) throw new ComputerBusyError();
     phase = "stopped";
-    // Clear the saved-home record before removing the local cache so a concurrent reader
-    // cannot re-download the old archive into the cache in the window between the two steps.
-    if (mode === "erase") await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
     await recordComputerRunEnd(deps.prisma, existing, "replaced");
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
   } catch (error) {
