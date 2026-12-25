@@ -64,7 +64,9 @@ export function importNeedMessage(need: AgentImportNeed): ImportNeedMessage {
 }
 
 export function englishImportNeed({ message, values }: ImportNeedMessage): string {
-  return message.replace(/\{(\w+)\}/g, (match, name: string) => values?.[name] ?? match);
+  return message.replace(/\{(\w+)\}/g, (match, name: string) =>
+    values && Object.hasOwn(values, name) ? (values[name] ?? match) : match,
+  );
 }
 
 export function importSkipMessage(
