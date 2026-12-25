@@ -94,6 +94,8 @@ it("recognizes only the enabled provider's authorization endpoint", () => {
     false,
   );
   expect(isBuiltinAuthorizationURL("oidc", "https://appleid.apple.com/auth/authorize")).toBe(false);
+  expect(isBuiltinAuthorizationURL("toString", "not-a-url")).toBe(false);
+  expect(isBuiltinAuthorizationURL("constructor", "https://example.com")).toBe(false);
 });
 
 it("fills a later Apple sign-in from the stored account when the token omits the email", async () => {
