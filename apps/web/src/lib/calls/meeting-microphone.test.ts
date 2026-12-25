@@ -38,3 +38,25 @@ it("stops waiting when a recording tab cannot respond", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("does not interrupt a failed meeting claimant on a subsequent voice claim", async () => {
+  vi.stubGlobal("window", {});
+  const holder = new AbortController();
+  const failed = new AbortController();
+  const call = new AbortController();
+  const failedInterrupt = vi.fn();
+  try {
+    await claimMeetingMicrophone(holder.signal, () => holder.abort());
+    await expect(claimMeetingMicrophone(failed.signal, failedInterrupt)).rejects.toMatchObject({
+      code: "MICROPHONE_BUSY",
+    });
+    await claimVoiceMicrophone(call.signal);
+    expect(holder.signal.aborted).toBe(true);
+    expect(failedInterrupt).not.toHaveBeenCalled();
+  } finally {
+    call.abort();
+    failed.abort();
+    holder.abort();
+    vi.unstubAllGlobals();
+  }
+});

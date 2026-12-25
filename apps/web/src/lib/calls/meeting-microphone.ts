@@ -6,8 +6,13 @@ const name = "rakazo-meeting-microphone";
 export function claimMeetingMicrophone(signal: AbortSignal, interrupt: () => void) {
   signal.throwIfAborted();
   const channel = new BroadcastChannel(name);
+  const closeChannel = () => {
+    signal.removeEventListener("abort", closeChannel);
+    channel.onmessage = null;
+    channel.close();
+  };
   channel.onmessage = interrupt;
-  signal.addEventListener("abort", () => channel.close(), { once: true });
+  signal.addEventListener("abort", closeChannel, { once: true });
   return new Promise<void>((resolve, reject) => {
     navigator.locks
       .request(name, { ifAvailable: true }, (lock) => {
@@ -18,7 +23,10 @@ export function claimMeetingMicrophone(signal: AbortSignal, interrupt: () => voi
           signal.addEventListener("abort", () => release(), { once: true }),
         );
       })
-      .catch(reject);
+      .catch((error) => {
+        closeChannel();
+        reject(error);
+      });
   });
 }
 
