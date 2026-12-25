@@ -21,7 +21,7 @@ PRD="$(git rev-parse --show-toplevel)/.agents/skills/pr-watch/pr-digest"
 
 ## When to merge vs. ask
 
-Once the completion gate passes, **squash-merge automatically** when:
+Once the completion gate passes, **squash-merge automatically** (only for PRs you opened for the maintainer, never external contributor PRs) when:
 
 - The change is **low risk** (bug fix, observability, tests, docs, small cleanup/refactor), **or**
 - The user already **approved the plan** (or said `"full send"`).
@@ -59,7 +59,7 @@ Reply to inline threads with:
 "$PRD" --reply <comment-id> "<public-safe reply>"
 ```
 
-For actionable top-level conversation comments, reply with `gh pr comment` quoting the full comment permalink.
+For actionable top-level conversation comments, reply with `gh pr comment` quoting the full comment permalink (and for Qodo review comments, also quote each exact finding title so `pr-digest` marks them answered).
 
 ## Completion gate
 
