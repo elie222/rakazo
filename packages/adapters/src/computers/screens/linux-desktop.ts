@@ -708,7 +708,12 @@ const INSTALL_SKILL_PYTHON = [
  */
 const INSTALL_PLAYWRIGHT_CLIENT = [
   "if [ ! -x /opt/rakazo-pw/bin/python ] && command -v uv >/dev/null 2>&1; then",
-  '  { $root timeout 60 uv venv /opt/rakazo-pw >/dev/null && $root timeout 60 uv pip install --quiet --python /opt/rakazo-pw/bin/python playwright; } || echo "could not install playwright client" >&2',
+  "  if ! { $root timeout 60 uv venv /opt/rakazo-pw >/dev/null &&",
+  "    $root timeout 60 uv pip install --quiet --python /opt/rakazo-pw/bin/python playwright &&",
+  "    /opt/rakazo-pw/bin/python -c 'import playwright.sync_api' >/dev/null 2>&1; }; then",
+  "    $root rm -rf /opt/rakazo-pw",
+  '    echo "could not install playwright client" >&2',
+  "  fi",
   "fi",
 ];
 
