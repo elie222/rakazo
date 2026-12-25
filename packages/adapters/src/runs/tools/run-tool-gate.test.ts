@@ -254,8 +254,6 @@ describe("gateToolCall: paid_request", () => {
       replayEffectToolName: "paid_request",
       fleetSummary: undefined,
       heldForApproval: false,
-      settingsChange: false,
-      ignoresAllowRules: false,
       purchase: undefined,
       cardUse: undefined,
       loginUse: undefined,
