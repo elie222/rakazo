@@ -684,7 +684,8 @@ function reviewOf(prepared: Prepared, readId: string, spaceId: string): Review {
           modelNote,
         };
       }),
-      changed(plan.routines) || plan.routines.some((entry) => !modelUsableFor(entry.model)),
+      changed(plan.routines) ||
+        plan.routines.some((entry) => entry.model && !modelUsableFor(entry.model)),
     ),
     ...section(
       "leftovers",
