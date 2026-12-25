@@ -817,10 +817,15 @@ export async function createMeetingRecap(
 ) {
   const { id, spaceId, userId, botId } = meeting;
   const bot = await tx.bot.findFirst({
-    where: { id: botId, spaceId, archivedAt: null },
-    select: { disabledBuiltinTools: true },
+    where: {
+      id: botId,
+      spaceId,
+      archivedAt: null,
+      NOT: { disabledBuiltinTools: { has: READ_MEETING_TRANSCRIPT } },
+    },
+    select: { id: true },
   });
-  if (!bot || bot.disabledBuiltinTools.includes(READ_MEETING_TRANSCRIPT)) return;
+  if (!bot) return;
   const chat = await linkedChatThread(tx, { spaceId, userId, botId });
   if (!chat) return;
   const owner = { spaceId, userId, botId, threadId: chat.id, status: "queued" };

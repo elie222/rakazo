@@ -183,14 +183,14 @@ export const ROUTINE_EARLIER_RESULTS = 2;
 
 /**
  * How much of the chat a run reads. A routine that runs in its chat reads all of it; one that runs
- * alongside reads its latest messages and its own earlier results. A creation intro, a check-in
- * and a meeting recap read none.
+ * alongside reads its latest messages and its own earlier results. A creation intro and a check-in
+ * read none.
  */
 export function runHistoryReach(run: {
   trigger: string;
   routine?: { inChat: boolean } | null;
 }): HistoryReach {
-  if (run.trigger === "created" || run.trigger === "meeting") return "none";
+  if (run.trigger === "created") return "none";
   if (run.trigger !== "routine") return "all";
   if (!run.routine) return "none";
   return run.routine.inChat ? "all" : "recent";
