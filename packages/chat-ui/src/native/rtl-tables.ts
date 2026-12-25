@@ -5,6 +5,9 @@ const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 // Each nested marker allows three spaces of indentation after the optional quote space.
 const BLOCKQUOTE_PREFIX = /^( {0,3}>(?: {0,4}>)* ?)/;
 const BLOCK_INTERRUPT = /^ {0,3}(?:#{1,6}(?:\s|$)|[-*+]\s|\d+[.)]\s)/;
+const INDENTED_CODE = /^(?: {4}|\t)/;
+const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 
 function isThematicBreak(content: string): boolean {
   const trimmed = content.trim();
@@ -171,6 +174,127 @@ function formatTableRow(prefix: string, cells: readonly string[]): string {
   return `${prefix}| ${cells.join(" | ")} |`;
 }
 
+type ParsedTable = {
+  headerCells: string[];
+  delimiterCells: string[];
+  bodyRows: string[][];
+  end: number;
+};
+
+function parseTableAt(
+  lines: readonly string[],
+  start: number,
+  prefix: string,
+  content: string,
+): ParsedTable | null {
+  const nextLine = lines[start + 1];
+  if (nextLine === undefined) return null;
+  const next = splitPrefix(nextLine);
+  if (next.prefix !== prefix) return null;
+  if (INDENTED_CODE.test(content) || INDENTED_CODE.test(next.content)) return null;
+
+  const headerCells = splitTableRow(content);
+  const delimiterCells = headerCells ? splitTableRow(next.content) : null;
+  if (
+    !headerCells ||
+    !delimiterCells ||
+    delimiterCells.length !== headerCells.length ||
+    !delimiterCells.every((cell) => DELIMITER_CELL.test(cell))
+  ) {
+    return null;
+  }
+
+  const bodyRows: string[][] = [];
+  let end = start + 2;
+  while (end < lines.length) {
+    const candidate = splitPrefix(lines[end]!);
+    if (candidate.prefix !== prefix) break;
+    if (!candidate.content.trim()) break;
+    if (openFence(candidate.prefix, candidate.content)) break;
+    if (BLOCK_INTERRUPT.test(candidate.content) || isThematicBreak(candidate.content)) break;
+    const cells = splitTableRow(candidate.content);
+    if (!cells) break;
+    bodyRows.push(cells);
+    end += 1;
+  }
+
+  return { headerCells, delimiterCells, bodyRows, end };
+}
+
+/**
+ * Inserts a blank line before a GFM table header that immediately follows a
+ * paragraph line. `react-native-enriched-markdown` (md4c) only recognizes a
+ * table delimiter row on the second line of a block, so without a blank line
+ * the table renders as raw pipe text.
+ */
+export function separateTablesFromParagraphs(markdown: string): string {
+  if (!markdown.includes("|")) return markdown;
+
+  const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
+  const lines = markdown.split(/\r?\n/);
+  const output: string[] = [];
+  let fence: FenceState | null = null;
+  let inParagraph = false;
+  let changed = false;
+
+  for (let i = 0; i < lines.length; ) {
+    const line = lines[i]!;
+    const { prefix, content } = splitPrefix(line);
+
+    if (fence && quoteDepth(prefix) < fence.depth) fence = null;
+    if (fence) {
+      output.push(line);
+      if (quoteDepth(prefix) === fence.depth && isClosingFence(content, fence)) {
+        fence = null;
+      }
+      inParagraph = false;
+      i += 1;
+      continue;
+    }
+
+    const opened = openFence(prefix, content);
+    if (opened) {
+      fence = opened;
+      output.push(line);
+      inParagraph = false;
+      i += 1;
+      continue;
+    }
+
+    if (prefix === "") {
+      const table = parseTableAt(lines, i, prefix, content);
+      if (table) {
+        if (inParagraph) {
+          output.push("");
+          changed = true;
+        }
+        for (let k = i; k < table.end; k += 1) output.push(lines[k]!);
+        inParagraph = false;
+        i = table.end;
+        continue;
+      }
+    }
+
+    output.push(line);
+    const indented = INDENTED_CODE.test(content);
+    if (
+      prefix !== "" ||
+      !content.trim() ||
+      (!inParagraph && indented) ||
+      ATX_HEADING.test(content) ||
+      (!indented && isThematicBreak(content)) ||
+      (inParagraph && SETEXT_UNDERLINE.test(content))
+    ) {
+      inParagraph = false;
+    } else {
+      inParagraph = true;
+    }
+    i += 1;
+  }
+
+  return changed ? output.join(eol) : markdown;
+}
+
 /**
  * Reverses GFM table columns (and sets default cell alignment) when a table's
  * reading direction differs from the native renderer's column layout direction.
@@ -209,66 +333,40 @@ export function reorderRtlTables(markdown: string, nativeLayoutRtl: boolean): st
       continue;
     }
 
-    const nextLine = lines[i + 1];
-    if (nextLine !== undefined) {
-      const next = splitPrefix(nextLine);
-      if (next.prefix === prefix) {
-        const headerCells = splitTableRow(content);
-        const delimiterCells = headerCells ? splitTableRow(next.content) : null;
-        if (
-          headerCells &&
-          delimiterCells &&
-          delimiterCells.length === headerCells.length &&
-          delimiterCells.every((cell) => DELIMITER_CELL.test(cell))
-        ) {
-          const bodyRows: string[][] = [];
-          let end = i + 2;
-          while (end < lines.length) {
-            const candidate = splitPrefix(lines[end]!);
-            if (candidate.prefix !== prefix) break;
-            if (!candidate.content.trim()) break;
-            if (openFence(candidate.prefix, candidate.content)) break;
-            if (BLOCK_INTERRUPT.test(candidate.content) || isThematicBreak(candidate.content))
-              break;
-            const cells = splitTableRow(candidate.content);
-            if (!cells) break;
-            bodyRows.push(cells);
-            end += 1;
-          }
+    const table = parseTableAt(lines, i, prefix, content);
+    if (table) {
+      const { headerCells, delimiterCells, bodyRows, end } = table;
+      const direction = tableTextDirection(
+        headerCells.map(visibleCellText),
+        bodyRows.map((row) => row.map(visibleCellText)),
+      );
+      const shouldReverse = (direction === "rtl") !== nativeLayoutRtl;
 
-          const direction = tableTextDirection(
-            headerCells.map(visibleCellText),
-            bodyRows.map((row) => row.map(visibleCellText)),
-          );
-          const shouldReverse = (direction === "rtl") !== nativeLayoutRtl;
-
-          if (shouldReverse) {
-            changed = true;
-            const colCount = headerCells.length;
-            output.push(formatTableRow(prefix, [...headerCells].reverse()));
-            output.push(
-              formatTableRow(
-                prefix,
-                delimiterCells.map((cell) => applyDefaultAlignment(cell, direction)).reverse(),
-              ),
-            );
-            for (const row of bodyRows) {
-              const normalized =
-                row.length === colCount
-                  ? row
-                  : row.length < colCount
-                    ? [...row, ...Array<string>(colCount - row.length).fill("")]
-                    : row.slice(0, colCount);
-              output.push(formatTableRow(prefix, [...normalized].reverse()));
-            }
-          } else {
-            for (let k = i; k < end; k += 1) output.push(lines[k]!);
-          }
-
-          i = end;
-          continue;
+      if (shouldReverse) {
+        changed = true;
+        const colCount = headerCells.length;
+        output.push(formatTableRow(prefix, [...headerCells].reverse()));
+        output.push(
+          formatTableRow(
+            prefix,
+            delimiterCells.map((cell) => applyDefaultAlignment(cell, direction)).reverse(),
+          ),
+        );
+        for (const row of bodyRows) {
+          const normalized =
+            row.length === colCount
+              ? row
+              : row.length < colCount
+                ? [...row, ...Array<string>(colCount - row.length).fill("")]
+                : row.slice(0, colCount);
+          output.push(formatTableRow(prefix, [...normalized].reverse()));
         }
+      } else {
+        for (let k = i; k < end; k += 1) output.push(lines[k]!);
       }
+
+      i = end;
+      continue;
     }
 
     output.push(line);

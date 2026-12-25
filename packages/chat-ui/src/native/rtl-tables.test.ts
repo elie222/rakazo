@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reorderRtlTables } from "./rtl-tables";
+import { reorderRtlTables, separateTablesFromParagraphs } from "./rtl-tables";
 
 describe("reorderRtlTables", () => {
   it("reverses columns and right-aligns unspecified columns for a Persian table", () => {
@@ -125,4 +125,78 @@ it("resumes table layout when a quoted code block closes or its quote ends", () 
 it("keeps code intact when indentation changes between nested quote markers", () => {
   const code = "> > ~~~\n>  > code\n> > | א | ב |\n> > | --- | --- |\n> > ~~~";
   expect(reorderRtlTables(code, false)).toBe(code);
+});
+
+describe("separateTablesFromParagraphs", () => {
+  it("inserts a blank line when a GFM table immediately follows a paragraph line", () => {
+    const markdown = ["**Summary**", "| Col A | Col B |", "|---|---|", "| a | b |"].join("\n");
+
+    expect(separateTablesFromParagraphs(markdown)).toBe(
+      ["**Summary**", "", "| Col A | Col B |", "|---|---|", "| a | b |"].join("\n"),
+    );
+  });
+
+  it("leaves a table already preceded by a blank line or at the start unchanged", () => {
+    const withBlank = ["**Summary**", "", "| Col A | Col B |", "|---|---|", "| a | b |"].join("\n");
+    const atStart = ["| Col A | Col B |", "|---|---|", "| a | b |"].join("\n");
+
+    expect(separateTablesFromParagraphs(withBlank)).toBe(withBlank);
+    expect(separateTablesFromParagraphs(atStart)).toBe(atStart);
+  });
+
+  it("leaves pipe lines inside backtick and tilde fenced code blocks untouched", () => {
+    const backtick = ["```markdown", "Summary", "| Col A | Col B |", "|---|---|", "```"].join("\n");
+    const tilde = ["~~~", "Summary", "| Col A | Col B |", "|---|---|", "~~~"].join("\n");
+
+    expect(separateTablesFromParagraphs(backtick)).toBe(backtick);
+    expect(separateTablesFromParagraphs(tilde)).toBe(tilde);
+  });
+
+  it("leaves indented code blocks and blockquotes untouched", () => {
+    const indented = ["    Summary", "    | Col A | Col B |", "    |---|---|"].join("\n");
+    const blockquote = ["> Summary", "> | Col A | Col B |", "> |---|---|", "> | a | b |"].join(
+      "\n",
+    );
+
+    expect(separateTablesFromParagraphs(indented)).toBe(indented);
+    expect(separateTablesFromParagraphs(blockquote)).toBe(blockquote);
+  });
+
+  it("leaves pipe lines not followed by a valid GFM delimiter row untouched", () => {
+    const noDelimiter = ["Summary", "| Col A | Col B |", "not a delimiter"].join("\n");
+    const mismatchedColumns = ["Summary", "| Col A | Col B |", "|---|"].join("\n");
+
+    expect(separateTablesFromParagraphs(noDelimiter)).toBe(noDelimiter);
+    expect(separateTablesFromParagraphs(mismatchedColumns)).toBe(mismatchedColumns);
+  });
+
+  it("handles multi-row tables and tables without outer pipes", () => {
+    const markdown = [
+      "Intro",
+      "a | b",
+      "---|---",
+      "1 | 2",
+      "3 | 4",
+      "Next",
+      "| X | Y |",
+      "| :--- | ---: |",
+      "| foo | bar |",
+    ].join("\n");
+
+    expect(separateTablesFromParagraphs(markdown)).toBe(
+      [
+        "Intro",
+        "",
+        "a | b",
+        "---|---",
+        "1 | 2",
+        "3 | 4",
+        "Next",
+        "",
+        "| X | Y |",
+        "| :--- | ---: |",
+        "| foo | bar |",
+      ].join("\n"),
+    );
+  });
 });
