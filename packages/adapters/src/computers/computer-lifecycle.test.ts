@@ -2258,6 +2258,292 @@ describe("computer provisioning", () => {
       await rm(dataDir, { recursive: true, force: true });
     }
   });
+
+  function sameClaimField(left: unknown, right: unknown) {
+    return left instanceof Date && right instanceof Date
+      ? left.getTime() === right.getTime()
+      : left === right;
+  }
+
+  function leaseLessBootRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "computer-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      homeKey: "bot-1",
+      providerRef: null as string | null,
+      kind: "fake",
+      scope: "dedicated",
+      state: "stopped",
+      controlLeaseId: null,
+      maintenanceId: null,
+      restorePending: false,
+      restoreRetryAt: null,
+      homeRevision: "empty",
+      homeRevisionAt: null as Date | null,
+      updatedAt: new Date("2024-01-01T00:00:00.000Z"),
+      ...overrides,
+    };
+  }
+
+  function leaseLessBootPrisma(row: ReturnType<typeof leaseLessBootRow>) {
+    const updateMany = vi.fn(
+      async ({
+        where,
+        data,
+      }: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        for (const [key, value] of Object.entries(where)) {
+          if (key === "AND" || !(key in row)) continue;
+          if (!sameClaimField(value, row[key as keyof typeof row])) return { count: 0 };
+        }
+        Object.assign(row, data);
+        return { count: 1 };
+      },
+    );
+    return {
+      updateMany,
+      prisma: transactional({
+        computer: {
+          findUniqueOrThrow: vi.fn(async () => ({ ...row })),
+          updateMany,
+        },
+        run: { findFirst: vi.fn(async () => null) },
+        computerRun: {
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          createMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+        $executeRaw: vi.fn().mockResolvedValue(0),
+      }),
+    };
+  }
+
+  it("renews a lease-less boot claim while provision is still pending past the stale window", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-claim-renew-"));
+    const sandbox = new FakeSandboxProvider();
+    const ref = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
+    const entered = deferred();
+    const release = deferred();
+    const provision = vi.spyOn(sandbox, "provision").mockImplementation(async () => {
+      entered.resolve();
+      await release.promise;
+      return ref;
+    });
+    const row = leaseLessBootRow();
+    const { prisma } = leaseLessBootPrisma(row);
+    const deps = {
+      prisma,
+      sandbox,
+      home: new LocalAgentHomeStore(dataDir),
+      jobs: jobQueue(),
+      events: {} as ThreadEvents,
+      dataDir,
+    };
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date("2024-06-01T12:00:00.000Z"));
+    const first = provisionComputer(deps, "computer-1", context);
+    const firstResult = first.then(
+      (value) => value,
+      (error: unknown) => error,
+    );
+
+    try {
+      await entered.promise;
+      const claimedAt = row.updatedAt.getTime();
+      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS + 1);
+      expect(row.state).toBe("booting");
+      expect(row.updatedAt.getTime()).toBeGreaterThan(claimedAt);
+      expect(Date.now() - row.updatedAt.getTime()).toBeLessThan(EXECUTION_LEASE_MS);
+
+      let secondOutcome: unknown = "pending";
+      void provisionComputer(deps, "computer-1", context).then(
+        (value) => {
+          secondOutcome = value;
+        },
+        (error: unknown) => {
+          secondOutcome = error;
+        },
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(secondOutcome).toBeInstanceOf(ComputerBusyError);
+      expect(provision).toHaveBeenCalledOnce();
+
+      release.resolve();
+      await expect(firstResult).resolves.toEqual({ ...ref, startSize: "standard" });
+      expect(row.state).toBe("running");
+    } finally {
+      release.resolve();
+      vi.useRealTimers();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("hands the renewed boot claim to workspace restore when provision finishes during a renewal", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-claim-handoff-"));
+    const home = new LocalAgentHomeStore(dataDir);
+    const sandbox = new FakeSandboxProvider();
+    const ref = {
+      ...(await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context)),
+      providerRef: "provider-1",
+      kind: "boat" as const,
+      fresh: true,
+    };
+    const entered = deferred();
+    const continueProvision = deferred();
+    vi.spyOn(sandbox, "provision").mockImplementation(async (request) => {
+      entered.resolve();
+      await continueProvision.promise;
+      const beginWorkspaceRestore =
+        "beginWorkspaceRestore" in request ? request.beginWorkspaceRestore : undefined;
+      if (typeof beginWorkspaceRestore === "function") await beginWorkspaceRestore();
+      return ref;
+    });
+    const row = leaseLessBootRow({
+      providerRef: "provider-1",
+      kind: "boat",
+      homeRevision: "revision-1",
+      homeRevisionAt: new Date("2024-01-01T00:00:00.000Z"),
+    });
+    const renewEntered = deferred();
+    const holdRenew = deferred();
+    const renewFinished = deferred();
+    let holdingRenew = false;
+    const { prisma, updateMany } = leaseLessBootPrisma(row);
+    updateMany.mockImplementation(
+      async ({
+        where,
+        data,
+      }: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        const renewOnly =
+          data.updatedAt instanceof Date &&
+          data.state === undefined &&
+          data.restorePending === undefined;
+        if (renewOnly && !holdingRenew) {
+          holdingRenew = true;
+          renewEntered.resolve();
+          await holdRenew.promise;
+        }
+        if (data.restorePending === true && holdingRenew) await renewFinished.promise;
+        for (const [key, value] of Object.entries(where)) {
+          if (key === "AND" || !(key in row)) continue;
+          if (!sameClaimField(value, row[key as keyof typeof row])) return { count: 0 };
+        }
+        Object.assign(row, data);
+        if (renewOnly && holdingRenew) {
+          holdingRenew = false;
+          renewFinished.resolve();
+        }
+        return { count: 1 };
+      },
+    );
+
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date("2024-06-01T12:00:00.000Z"));
+    const started = provisionComputer(
+      {
+        prisma,
+        sandbox,
+        home,
+        jobs: jobQueue(),
+        events: {} as ThreadEvents,
+        dataDir,
+      },
+      "computer-1",
+      context,
+    );
+    const startResult = started.then(
+      (value) => value,
+      (error: unknown) => error,
+    );
+
+    try {
+      await entered.promise;
+      const claimedAt = row.updatedAt.getTime();
+      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS / 5);
+      let renewHeld = false;
+      void renewEntered.promise.then(() => {
+        renewHeld = true;
+      });
+      await Promise.resolve();
+      expect(renewHeld).toBe(true);
+      expect(row.updatedAt.getTime()).toBe(claimedAt);
+
+      continueProvision.resolve();
+      await Promise.resolve();
+      holdRenew.resolve();
+      await expect(startResult).resolves.toEqual({ ...ref, startSize: "standard" });
+      expect(row.state).toBe("running");
+      expect(row.restorePending).toBe(false);
+    } finally {
+      continueProvision.resolve();
+      holdRenew.resolve();
+      vi.useRealTimers();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("stops boot-claim renewal and records the failure when provision rejects after renewing", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-claim-renew-fail-"));
+    const sandbox = new FakeSandboxProvider();
+    const entered = deferred();
+    const release = deferred();
+    const failure = new Error("provider unavailable");
+    vi.spyOn(sandbox, "provision").mockImplementation(async () => {
+      entered.resolve();
+      await release.promise;
+      throw failure;
+    });
+    const row = leaseLessBootRow();
+    const { prisma, updateMany } = leaseLessBootPrisma(row);
+    const leaked: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      leaked.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date("2024-06-01T12:00:00.000Z"));
+    const started = provisionComputer(
+      {
+        prisma,
+        sandbox,
+        home: new LocalAgentHomeStore(dataDir),
+        jobs: jobQueue(),
+        events: {} as ThreadEvents,
+        dataDir,
+      },
+      "computer-1",
+      context,
+    );
+    const startResult = started.then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    try {
+      await entered.promise;
+      const claimedAt = row.updatedAt.getTime();
+      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS + 1);
+      expect(row.updatedAt.getTime()).toBeGreaterThan(claimedAt);
+
+      release.resolve();
+      await expect(startResult).resolves.toBe(failure);
+      expect(row.state).toBe("error");
+      const writesAfterFailure = updateMany.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS);
+      expect(updateMany.mock.calls.length).toBe(writesAfterFailure);
+      expect(leaked).toEqual([]);
+    } finally {
+      release.resolve();
+      process.off("unhandledRejection", onUnhandled);
+      vi.useRealTimers();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the record of a machine a start created", () => {

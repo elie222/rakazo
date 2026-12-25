@@ -407,7 +407,7 @@ export async function provisionComputer(
     ...previousRef,
     maintenanceId: existing.maintenanceId ?? null,
   };
-  const renewBootClaim = async () => {
+  const renewBootClaimNow = async () => {
     const updatedAt = new Date(Math.max(Date.now(), bootClaim.updatedAt.getTime() + 1));
     const renewed = await deps.prisma.computer.updateMany({
       where: bootClaim,
@@ -417,6 +417,18 @@ export async function provisionComputer(
     bootClaim = { ...bootClaim, updatedAt };
     return true;
   };
+  // markIncomplete and renewBootClaim both match the current stamp. Queue those writes so a
+  // provision heartbeat cannot move updatedAt under a restore mark or the reverse.
+  let bootClaimWrite = Promise.resolve();
+  const withBootClaimWrite = <T>(write: () => Promise<T>): Promise<T> => {
+    const run = bootClaimWrite.then(write, write);
+    bootClaimWrite = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+  const renewBootClaim = () => withBootClaimWrite(renewBootClaimNow);
   const resumeOnly = needsOriginalDisk(existing);
   // A start that died may have left an empty machine or an older disk under the stored reference.
   const mayBeReplacement =
@@ -457,10 +469,12 @@ export async function provisionComputer(
     const owner = await computerOwnerLocale(deps.prisma, existing.userId);
     const markIncomplete = async () => {
       incomplete = true;
-      const claim = await deps.prisma.computer.updateMany({
-        where: bootClaim,
-        data: { restorePending: true, updatedAt: bootClaim.updatedAt },
-      });
+      const claim = await withBootClaimWrite(() =>
+        deps.prisma.computer.updateMany({
+          where: bootClaim,
+          data: { restorePending: true, updatedAt: bootClaim.updatedAt },
+        }),
+      );
       if (claim.count !== 1) throw busy("restore_claim_lost");
     };
     const provisionAt = (startSize: ComputerSize | undefined, useTrial = trial) =>
@@ -509,10 +523,22 @@ export async function provisionComputer(
       }
     };
     const provision = async () => {
-      const machine = await requestMachine().catch((error) => {
-        if (resumeOnly && isSandboxGoneError(error)) throw new ComputerRecoveryRequiredError();
-        throw error;
-      });
+      // Dedicated and lease-less creates can outlive BOOT_CLAIM_STALE_MS. Keep the stamp live
+      // until the provider returns, then join any in-flight renewal before the next claim write.
+      const finished = new AbortController();
+      const lost = new AbortController();
+      const renewing = keepBootClaim(renewBootClaim, finished.signal, lost);
+      let machine: ComputerRef;
+      try {
+        machine = await requestMachine().catch((error) => {
+          if (resumeOnly && isSandboxGoneError(error)) throw new ComputerRecoveryRequiredError();
+          throw error;
+        });
+      } finally {
+        finished.abort();
+        await renewing;
+      }
+      lost.signal.throwIfAborted();
       // A slow provider may have returned the same guest a successor has already resumed.
       if (isAbandonedLifecycleClaim(bootClaim.updatedAt) && !(await renewBootClaim()))
         throw busy("boot_claim_lost");
