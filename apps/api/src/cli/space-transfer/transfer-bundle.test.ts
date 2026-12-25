@@ -62,4 +62,12 @@ describe("space transfer bundle", () => {
       break;
     }
   });
+
+  it("counts rows accurately when a table name matches an Object.prototype property", async () => {
+    const stream = new PassThrough();
+    const writer = new BundleWriter(stream);
+    await writer.row("toString", JSON.stringify({ id: "1" }));
+    expect(writer.rows.toString).toBe(1);
+    stream.end();
+  });
 });

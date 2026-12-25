@@ -60,7 +60,7 @@ export class BundleWriter {
     this.batch ??= { table, rows: [], bytes: 0 };
     this.batch.rows.push(json);
     this.batch.bytes += json.length;
-    this.rows[table] = (this.rows[table] ?? 0) + 1;
+    this.rows[table] = (Object.hasOwn(this.rows, table) ? (this.rows[table] ?? 0) : 0) + 1;
   }
 
   async flush() {
