@@ -1,0 +1,300 @@
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import type {
+  AppTriggerDescriptor,
+  AppTriggerOAuthExchangeResult,
+  AppTriggerProvider,
+  AppTriggerSubscribeInput,
+  AppTriggerSubscriptionResult,
+  AppTriggerUnsubscribeInput,
+  AppTriggerWebhookOutcome,
+  NormalizedAppTriggerEvent,
+} from "@rakazo/adapter-kit";
+
+const GITHUB_SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/;
+const INSTALLATION_ID_RE = /^\d{1,20}$/;
+
+interface GitHubAppTriggerConfig {
+  appSlug: string;
+  webhookSecret: string;
+}
+
+export function githubAppTriggerConfigFromEnv(env: {
+  GITHUB_APP_SLUG?: string;
+  GITHUB_APP_WEBHOOK_SECRET?: string;
+}): GitHubAppTriggerConfig | undefined {
+  const appSlug = env.GITHUB_APP_SLUG?.trim();
+  const webhookSecret = env.GITHUB_APP_WEBHOOK_SECRET?.trim();
+  if (!appSlug || !webhookSecret) return undefined;
+  return { appSlug, webhookSecret };
+}
+
+const REPO_CONFIG_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    repository: {
+      type: "string",
+      description: 'Optional "owner/repo" filter. Omit to receive events from all installed repos.',
+    },
+  },
+};
+
+const GITHUB_FIELDS = ["action", "repository", "branch", "result", "from", "pull_request"] as const;
+
+const GITHUB_TRIGGERS: readonly AppTriggerDescriptor[] = [
+  {
+    app: "github",
+    event: "workflow_run",
+    label: "Workflow run",
+    description: "GitHub Actions workflow runs (requested, completed, failures)",
+    fields: GITHUB_FIELDS,
+    configSchema: REPO_CONFIG_SCHEMA,
+  },
+  {
+    app: "github",
+    event: "check_run",
+    label: "Check run",
+    description: "CI check runs on commits and pull requests",
+    fields: GITHUB_FIELDS,
+    configSchema: REPO_CONFIG_SCHEMA,
+  },
+  {
+    app: "github",
+    event: "pull_request",
+    label: "Pull request",
+    description: "Pull request opened, synchronized, closed, or merged",
+    fields: GITHUB_FIELDS,
+    configSchema: REPO_CONFIG_SCHEMA,
+  },
+  {
+    app: "github",
+    event: "issues",
+    label: "Issue",
+    description: "Issue opened, edited, labeled, or closed",
+    fields: GITHUB_FIELDS,
+    configSchema: REPO_CONFIG_SCHEMA,
+  },
+  {
+    app: "github",
+    event: "push",
+    label: "Push",
+    description: "Commits pushed to a branch",
+    fields: GITHUB_FIELDS,
+    configSchema: REPO_CONFIG_SCHEMA,
+  },
+  {
+    app: "github",
+    event: "release",
+    label: "Release",
+    description: "Repository release published or updated",
+    fields: GITHUB_FIELDS,
+    configSchema: REPO_CONFIG_SCHEMA,
+  },
+];
+
+function hasValidSignature(
+  signature: string | undefined,
+  secret: string,
+  rawBody: string,
+): boolean {
+  if (!signature || !GITHUB_SIGNATURE_RE.test(signature)) return false;
+  const expected = `sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`;
+  return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+}
+
+function asObject(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function normalizedRepo(config: Record<string, unknown> | null | undefined): string | undefined {
+  if (!config) return undefined;
+  const repo = text(config.repository) ?? text(config.repo);
+  if (!repo) return undefined;
+  const owner = text(config.owner);
+  const full = owner && !repo.includes("/") ? `${owner}/${repo}` : repo;
+  return full.toLowerCase();
+}
+
+function extractGitHubFields(
+  eventName: string,
+  payload: Record<string, unknown>,
+): Record<string, string> {
+  const fields: Record<string, string> = {};
+  const action = text(payload.action);
+  if (action) fields.action = action;
+
+  const repository = text(asObject(payload.repository)?.full_name);
+  if (repository) fields.repository = repository;
+
+  const sender = text(asObject(payload.sender)?.login);
+  if (sender) fields.from = sender;
+
+  const workflowRun = asObject(payload.workflow_run);
+  const checkRun = asObject(payload.check_run);
+  const pr = asObject(payload.pull_request);
+  const ref = text(payload.ref);
+
+  const branch =
+    text(workflowRun?.head_branch) ??
+    text(asObject(checkRun?.check_suite)?.head_branch) ??
+    text(asObject(pr?.head)?.ref) ??
+    (ref?.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : undefined);
+  if (branch) fields.branch = branch;
+
+  const result = text(workflowRun?.conclusion) ?? text(checkRun?.conclusion);
+  if (result) fields.result = result;
+
+  const prNumber = pr?.number;
+  if (typeof prNumber === "number" || typeof prNumber === "string") {
+    fields.pull_request = String(prNumber);
+  }
+
+  fields.event = eventName;
+  return fields;
+}
+
+function buildSummaryText(eventName: string, fields: Record<string, string>): string {
+  const lines = [`GitHub event: ${eventName}`];
+  for (const key of ["repository", "action", "branch", "result", "from", "pull_request"]) {
+    if (fields[key]) lines.push(`${key}: ${fields[key]}`);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Native GitHub App push trigger provider.
+ *
+ * Uses one GitHub App webhook URL (`/api/v1/triggers/webhook/github`) for all installations so
+ * users never create per-repo webhooks or copy signing secrets.
+ */
+export class GitHubAppTriggerProvider implements AppTriggerProvider {
+  constructor(private readonly config: GitHubAppTriggerConfig) {}
+
+  describe() {
+    return {
+      id: "github",
+      name: "GitHub",
+      contractVersion: "1.0.0" as const,
+      adapterVersion: "0.1.0",
+      capabilities: {
+        oauth: true,
+        renewable: false,
+        apps: ["github"],
+      },
+    };
+  }
+
+  listTriggers() {
+    return GITHUB_TRIGGERS;
+  }
+
+  buildOAuthUrl(input: { state: string; redirectUri: string }): string {
+    const query = new URLSearchParams({ state: input.state });
+    return `https://github.com/apps/${encodeURIComponent(this.config.appSlug)}/installations/new?${query}`;
+  }
+
+  async exchangeOAuthCode(input: {
+    code: string;
+    redirectUri: string;
+  }): Promise<AppTriggerOAuthExchangeResult> {
+    const installationId = input.code.trim();
+    if (!INSTALLATION_ID_RE.test(installationId)) {
+      throw new Error("Invalid GitHub App installation id.");
+    }
+    return {
+      externalAccountId: installationId,
+      label: `GitHub installation #${installationId}`,
+      credentials: { installationId },
+    };
+  }
+
+  async subscribe(input: AppTriggerSubscribeInput): Promise<AppTriggerSubscriptionResult> {
+    // GitHub App installations already deliver all subscribed app events to the single app webhook.
+    const repo = normalizedRepo(input.config) ?? "*";
+    return { externalId: `github:${input.externalAccountId}:${input.event}:${repo}` };
+  }
+
+  async unsubscribe(_input: AppTriggerUnsubscribeInput): Promise<void> {
+    // No per-repo webhook is created, so nothing needs to be deleted upstream.
+  }
+
+  async verifyAndParseWebhook(input: {
+    rawBody: string;
+    headers: Headers;
+    loadAccounts: (externalAccountId: string) => Promise<
+      Array<{
+        accountId: string;
+        spaceId: string;
+        userId: string;
+        externalAccountId: string;
+        credentials: Record<string, unknown>;
+        cursor: string | null;
+        externalTriggerId?: string;
+        configHash?: string;
+        config?: Record<string, unknown> | null;
+      }>
+    >;
+  }): Promise<AppTriggerWebhookOutcome> {
+    const signature = input.headers.get("x-hub-signature-256")?.trim();
+    if (!hasValidSignature(signature, this.config.webhookSecret, input.rawBody)) {
+      return { kind: "unauthorized" };
+    }
+
+    const eventName = input.headers.get("x-github-event")?.trim();
+    if (!eventName || eventName === "ping") return { kind: "ignored" };
+
+    let payload: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(input.rawBody);
+      const obj = asObject(parsed);
+      if (!obj) return { kind: "ignored" };
+      payload = obj;
+    } catch {
+      return { kind: "ignored" };
+    }
+
+    const installationId = asObject(payload.installation)?.id;
+    if (typeof installationId !== "number" && typeof installationId !== "string") {
+      return { kind: "ignored" };
+    }
+    const externalAccountId = String(installationId);
+    const accounts = await input.loadAccounts(externalAccountId);
+    if (accounts.length === 0) return { kind: "ignored" };
+
+    const repoFullName = text(asObject(payload.repository)?.full_name)?.toLowerCase();
+    const matchedAccounts = accounts.filter((account) => {
+      const wantedRepo = normalizedRepo(account.config);
+      return !wantedRepo || wantedRepo === repoFullName;
+    });
+    if (matchedAccounts.length === 0) return { kind: "ignored" };
+
+    const fields = extractGitHubFields(eventName, payload);
+    const summaryText = buildSummaryText(eventName, fields);
+    const deliveryId =
+      input.headers.get("x-github-delivery")?.trim() ||
+      createHash("sha256").update(input.rawBody).digest("hex");
+
+    const events: NormalizedAppTriggerEvent[] = matchedAccounts.map((account) => ({
+      provider: "github",
+      app: "github",
+      event: eventName,
+      accountId: account.accountId,
+      spaceId: account.spaceId,
+      userId: account.userId,
+      idempotencyKey: account.configHash
+        ? `github:${deliveryId}:${account.accountId}:${account.configHash}`
+        : `github:${deliveryId}:${account.accountId}`,
+      ...(account.configHash !== undefined ? { configHash: account.configHash } : {}),
+      fields,
+      payload,
+      summaryText,
+    }));
+
+    return { kind: "events", events };
+  }
+}

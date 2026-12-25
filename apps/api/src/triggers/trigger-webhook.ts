@@ -207,7 +207,8 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
       return c.text("Sign in to Rakazo in this browser, then connect the account again.", 401);
     }
     const provider = c.req.param("provider")?.trim();
-    const { state, code, error } = c.req.query();
+    const { state, code: rawCode, installation_id: installationId, error } = c.req.query();
+    const code = rawCode || installationId;
     if (!provider || !state || state.length > 512 || (code && code.length > 8192)) {
       return c.text("Invalid trigger authorization.", 400);
     }
