@@ -77,11 +77,17 @@ export async function ensureWebhookKey(
 }
 
 /** What a created or changed routine's events tell the bot. */
-export function eventsResult(events: Parameters<typeof routineEventsView>[0]) {
+export function eventsResult(
+  events: Parameters<typeof routineEventsView>[0],
+  options: { active?: boolean } = {},
+) {
   if (!hasRoutineEvents(events)) return {};
+  const active = options.active ?? true;
   return {
     on: routineEventsView(events),
-    ...(events.webhookEnabled || events.githubEnabled ? { setup: ROUTINE_WEBHOOK_SETUP_NOTE } : {}),
+    ...(active && (events.webhookEnabled || events.githubEnabled)
+      ? { setup: ROUTINE_WEBHOOK_SETUP_NOTE }
+      : {}),
     ...(events.messageProvider ? { chatNote: ROUTINE_CHAT_TRIGGER_NOTE } : {}),
   };
 }
