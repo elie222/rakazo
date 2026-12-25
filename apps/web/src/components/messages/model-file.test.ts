@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 /** A GLB of one triangle, whose picture and, when asked, whose points live at outside addresses. */
-function glb(outsideBuffer: boolean) {
+function glb(outsideBuffer: boolean, changes = {}) {
   const json = JSON.stringify({
     asset: { version: "2.0" },
     scene: 0,
@@ -34,6 +34,7 @@ function glb(outsideBuffer: boolean) {
     buffers: [
       { byteLength: 36, ...(outsideBuffer ? { uri: "https://tracker.example/points.bin" } : {}) },
     ],
+    ...changes,
   });
   const text = new TextEncoder().encode(json.padEnd(Math.ceil(json.length / 4) * 4));
   const points = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
@@ -77,6 +78,36 @@ it("refuses a GLB whose points are at an outside address, without fetching them"
   const asked = watchRequests();
   await expect(readModel(glb(true), "model/gltf-binary")).rejects.toThrow();
   expect(asked.filter((address) => !address.startsWith("data:"))).toEqual([]);
+});
+
+/** Points of which the file holds only the first: the rest are left at zero. */
+const sparse = (count: number) => ({
+  componentType: 5126,
+  count,
+  type: "VEC3",
+  sparse: {
+    count: 1,
+    indices: { bufferView: 0, componentType: 5121 },
+    values: { bufferView: 0, byteOffset: 12 },
+  },
+});
+
+it("refuses a GLB that declares more points than it has bytes", async () => {
+  watchRequests();
+  const bytes = glb(false, { accessors: [sparse(1_000_000)] });
+  await expect(readModel(bytes, "model/gltf-binary")).rejects.toThrow("GLB count too large");
+});
+
+it("reads a GLB with a sparse morph target", async () => {
+  watchRequests();
+  const points = { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" };
+  const primitives = [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 1 }] }];
+  const bytes = glb(false, {
+    accessors: [points, sparse(3)],
+    meshes: [{ primitives, weights: [1] }],
+  });
+  const model = await readModel(bytes, "model/gltf-binary");
+  expect([...modelTriangles(model)]).toEqual([1, 0, 0, 1, 0, 0, 0, 1, 0]);
 });
 
 it.each([false, true])("lights an STL whose normals are all zero (binary: %s)", async (binary) => {

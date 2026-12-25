@@ -52,6 +52,10 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
     const loader = new GLTFLoader(manager);
     // The default reads embedded pictures with fetch, which the app's content policy refuses.
     loader.register((parser) => {
+      // Points the file does not hold are still given memory, as many as it declares.
+      for (const { bufferView, count } of parser.json.accessors ?? [])
+        if (bufferView === undefined && count > bytes.length)
+          throw new Error("GLB count too large");
       parser.textureLoader = new TextureLoader(manager);
       return { name: "embedded-pictures" };
     });
