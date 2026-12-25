@@ -23,6 +23,7 @@ import {
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
+  APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
   expandSkillReferencesInPrompt,
   inboundRoutineBlock,
   meetingTranscriptMessage,
@@ -6973,6 +6974,84 @@ describe("Auto Review of targets only outside content named", () => {
     await f.run();
     expect(reviewMock).toHaveBeenCalledTimes(2);
     expect(reviewRequest(1)).not.toHaveProperty("outsideOnlyTargets");
+  });
+});
+
+describe("Auto Review of tasks the owner did not write", () => {
+  const request = "Send the summary to the team";
+  const write = { name: "demo_send_message", readOnly: false };
+  const read = { name: "demo_get_item" };
+  const builtin = { name: "create_space", builtin: true };
+
+  /** An Auto run whose approval model would pass everything. */
+  function run(
+    tool: Parameters<typeof fixture>[0],
+    options: Parameters<typeof fixture>[0],
+    fromChannel = false,
+  ) {
+    reviewMock.mockReset();
+    reviewMock.mockResolvedValue({ decision: "pass", reason: "Asked for", model: "mock" });
+    const f = fixture({ autoReview: true, prompt: request, ...tool, ...options });
+    if (fromChannel)
+      f.prisma.message.findUnique.mockResolvedValue({
+        role: "user",
+        blocks: [{ kind: "channel_message", channelId: "channel-1" }],
+      } as never);
+    f.setCalls([{ args: { id: "item-1", name: "Support" }, executionId: "call-1" }]);
+    return f;
+  }
+
+  const startedBy = [
+    ["someone else's channel message", { trigger: "messaging", sourceRole: "user" }, true],
+    ["another bot's message", { trigger: "bot_message" }, false],
+    ["another bot's group handoff", { trigger: "follow_up", sourceRole: "bot" }, false],
+    ["a new bot's first task", { trigger: "spawn" }, false],
+  ] as const;
+  const tools = [
+    ["a write on a connected app", write],
+    ["a read on a connected app", read],
+    ["a built-in", builtin],
+  ] as const;
+
+  it.each(
+    startedBy.flatMap(([who, options, fromChannel]) =>
+      tools.map(([what, tool]) => [what, who, tool, options, fromChannel] as const),
+    ),
+  )("asks the owner before %s in a run started by %s", async (_what, _who, tool, options, ch) => {
+    const f = run(tool, options, ch);
+    await f.run(true);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the owner's own continuation", { trigger: "follow_up", sourceRole: "user" }],
+    ["the owner's own chat app", { trigger: "messaging", sourceRole: "user" }],
+    ["the turn after the owner connects an app", { trigger: "follow_up", appConnected: true }],
+    ["a ticket run, whose task the product wrote", { trigger: "tickets" }],
+  ] as const)("still lets the approval model pass an action in %s", async (_run, options) => {
+    const { appConnected, ...rest } = { appConnected: false, ...options };
+    const f = run(write, rest);
+    if (appConnected)
+      Object.assign(f.storedRun, { clientNonce: `${APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX}ask-1` });
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledWith(
+      expect.objectContaining({ userTask: request }),
+      expect.anything(),
+    );
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(f.execute).toHaveBeenCalledOnce();
+  });
+
+  it("lets an Always allow rule skip the card in a run another bot started", async () => {
+    const f = run(write, {
+      trigger: "bot_message",
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "demo_send_message" }],
+    });
+    await f.run();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(f.execute).toHaveBeenCalledOnce();
   });
 });
 
