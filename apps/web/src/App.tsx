@@ -205,23 +205,28 @@ export function App() {
   );
 }
 
-function SessionApp() {
-  const [searchParams] = useSearchParams();
-  const next = signInNext(searchParams.get("next"));
-  const session = authClient.useSession();
-  const { pathname, search } = useLocation();
+function WorkspaceAppRailLayout() {
+  const { pathname } = useLocation();
   const collectionsRail = collectionsRailPreference.use();
   const spaceQueries = useSpaceQueries();
   const collectionsQuery = useQuery({
     ...spaceQueries.collections.list.queryOptions({ input: {} }),
-    enabled:
-      Boolean(session.data?.user.id) && collectionsRail === "auto" && pathname.startsWith("/app"),
+    enabled: collectionsRail === "auto",
   });
   const showCollectionsInRail =
     collectionsRail === "show" ||
     (collectionsRail === "auto" &&
       ((collectionsQuery.data?.length ?? 0) > 0 || pathname.startsWith("/app/collections")));
   const workspaceApps = useWorkspaceApps(showCollectionsInRail);
+  return <AppRailLayout apps={workspaceApps} />;
+}
+
+function SessionApp() {
+  const [searchParams] = useSearchParams();
+  const next = signInNext(searchParams.get("next"));
+  const session = authClient.useSession();
+  const { pathname, search } = useLocation();
+  const workspaceApps = useWorkspaceApps();
   const mailEnabled = workspaceApps.some((app) => app.id === "mail");
   const calendarEnabled = workspaceApps.some((app) => app.id === "calendar");
   const boardEnabled = workspaceApps.some((app) => app.id === "board");
@@ -560,7 +565,7 @@ function SessionApp() {
                   )
                 }
               >
-                <Route element={<AppRailLayout apps={workspaceApps} />}>
+                <Route element={<WorkspaceAppRailLayout />}>
                   <Route path="/app" element={<ShellPage />} />
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
                   <Route path="/app/:botId" element={<ShellPage />} />
