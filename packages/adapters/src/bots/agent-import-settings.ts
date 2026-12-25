@@ -30,6 +30,7 @@ import {
   readAgentImportConfig,
   readGrokBotExportJson,
   readRakazoBotImportJson,
+  replaceHermesSilentToken,
 } from "@rakazo/core";
 import { isCatalogProviderBaseUrl, listPiCatalog } from "../runtime/pi/models/pi-models.js";
 
@@ -623,7 +624,7 @@ function hermesJob(job: Json, profileTimezone: string): JobResult {
     Boolean(text(job.workdir));
   return routine(
     job,
-    text(job.prompt),
+    replaceHermesSilentToken(text(job.prompt)),
     cron,
     text(job.timezone) || profileTimezone,
     dropped,
