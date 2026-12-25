@@ -50,13 +50,15 @@ function looksLikeMention(content: string, channelName: string | null): boolean 
 /**
  * Chat SDK Slack thread ids are `slack:CHANNEL:threadTs`. Team-chat stores the
  * room conversation id separately from the in-channel reply thread, so outbound
- * sends must recombine them when a reply thread is present.
+ * sends must recombine them when a reply thread is present. A Teams reply thread
+ * is already a complete thread id, so it is used as it is.
  */
 export function resolveMessagingThreadId(
   conversationId: string,
   replyThreadId: string | null,
 ): string {
   if (!replyThreadId) return conversationId;
+  if (replyThreadId.startsWith(`${conversationId.split(":", 1)[0]}:`)) return replyThreadId;
   if (conversationId.endsWith(`:${replyThreadId}`)) return conversationId;
   const parts = conversationId.split(":");
   // provider:channel[:existingTs] → provider:channel:replyThreadId

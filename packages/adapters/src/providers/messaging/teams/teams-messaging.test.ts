@@ -1,11 +1,12 @@
 import { TeamsAdapter } from "@chat-adapter/teams";
-import type { MessagingInboundEvent } from "@rakazo/adapter-kit";
+import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import {
   messagingEnvFromProcess,
   messagingPlatformsFromEnv,
 } from "../../../messaging/messaging-platforms.js";
+import { resolveMessagingThreadId } from "../../../messaging/team-chat/team-chat-messaging.js";
 
 const credentials = {
   teamsAppId: "00000000-0000-4000-8000-000000000001",
@@ -27,7 +28,7 @@ describe("Teams messaging", () => {
     }
     expect(messagingPlatformsFromEnv(credentials)[0]).toMatchObject({
       provider: "teams",
-      capabilities: { direct: true, groups: false, receipt: "typing" },
+      capabilities: { direct: true, groups: true, receipt: "typing", teamRooms: true },
     });
   });
 
@@ -60,42 +61,153 @@ describe("Teams messaging", () => {
     }
   });
 
-  it("delivers personal messages and safely ignores channels and group chats", async () => {
+  const channel = "19:channel@thread.tacv2";
+  const bot = { id: `28:${credentials.teamsAppId}`, name: "Rakazo" };
+  const mention = [{ type: "mention", text: "<at>Rakazo</at>", mentioned: bot }];
+  const activity = (conversation: object, overrides: object = {}) => ({
+    type: "message",
+    id: "1700000000001",
+    text: "<at>Rakazo</at> hello",
+    entities: mention,
+    channelId: "msteams",
+    serviceUrl: "https://smba.trafficmanager.net/teams/",
+    from: { id: "29:sender", name: "Test Sender" },
+    recipient: bot,
+    conversation,
+    ...overrides,
+  });
+  const post = (root: string, overrides: object = {}) =>
+    activity(
+      { id: `${channel};messageid=${root}`, conversationType: "channel" },
+      { channelData: { team: { id: "19:team" }, channel: { id: channel } }, ...overrides },
+    );
+  const groupChat = (overrides: object = {}) =>
+    activity({ id: "19:chat@thread.v2", conversationType: "groupChat" }, overrides);
+
+  /** The mounted platform, given activities as the Teams SDK hands them over once verified. */
+  async function mounted() {
     const initialize = vi.spyOn(TeamsAdapter.prototype, "initialize");
-    const platforms = messagingPlatformsFromEnv(credentials);
-    const surface = new ChatSdkMessagingSurface(platforms);
-    const events: MessagingInboundEvent[] = [];
+    const surface = new ChatSdkMessagingSurface(messagingPlatformsFromEnv(credentials));
+    const events: MessagingInboundMessage[] = [];
     surface.onInbound(async (event) => {
-      events.push(event);
+      if (event.type === "message") events.push(event);
     });
-    try {
-      await surface.initialize();
-      const chat = initialize.mock.calls[0]![0];
-      const adapter = platforms[0]!.adapter;
-      // The SDK calls processMessage after webhook authentication; exercise that
-      // handoff with real Teams parsing, separately from the unsigned webhook test.
-      for (const conversationType of ["personal", "groupChat", "channel"]) {
-        const message = adapter.parseMessage({
-          type: "message",
-          id: `message-${conversationType}`,
-          text: "hello",
-          channelId: "msteams",
-          serviceUrl: "https://smba.trafficmanager.net/teams/",
-          from: { id: "29:sender", name: "Test Sender" },
-          recipient: { id: `28:${credentials.teamsAppId}` },
-          conversation: { id: `a:${conversationType}`, conversationType },
-        });
-        await chat.processMessage(adapter, message.threadId, message);
-      }
-      expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({
-        provider: "teams",
-        isDirect: true,
-        from: "29:sender",
-        content: "hello",
+    await surface.initialize();
+    const adapter = initialize.mock.contexts[0] as unknown as {
+      app: { apiFor: unknown; sendTo: unknown };
+      bridgeAdapter: { getWebhookOptions: () => unknown };
+      handleMessageActivity(ctx: unknown): Promise<void>;
+    };
+    initialize.mockRestore();
+    const rooms = {
+      teams: {
+        getById: vi.fn(async () => ({ name: "Marketing" })),
+        getConversations: vi.fn(async () => [{ id: channel }]),
+      },
+    };
+    adapter.app.apiFor = () => rooms;
+    const sendTo = vi.fn(async (_target: { conversationId: string }, _activity: unknown) => ({
+      id: "sent-1",
+    }));
+    adapter.app.sendTo = sendTo;
+    const receive = async (received: object) => {
+      const pending: Promise<unknown>[] = [];
+      adapter.bridgeAdapter.getWebhookOptions = () => ({
+        waitUntil: (task: Promise<unknown>) => pending.push(task),
       });
+      await adapter.handleMessageActivity({ activity: received });
+      await Promise.all(pending);
+    };
+    return { surface, events, rooms, sendTo, receive };
+  }
+
+  it("answers a channel mention in its own thread and a group chat in the chat", async () => {
+    const { surface, events, sendTo, receive } = await mounted();
+    try {
+      await receive(post("1700000000001"));
+      await receive(post("1700000000001", { id: "1700000000002" }));
+      await receive(post("1700000000003", { id: "1700000000003" }));
+      await receive(groupChat({ id: "1700000000004" }));
+      expect(events.map(({ kind, conversationKey }) => [kind, conversationKey])).toEqual([
+        ["mention", channel],
+        ["mention", channel],
+        ["mention", channel],
+        ["mention", "19:chat@thread.v2"],
+      ]);
+      expect(new Set(events.map(({ workspaceId }) => workspaceId))).toEqual(
+        new Set([credentials.teamsAppTenantId]),
+      );
+      // The room keeps only its newest thread, so each answer relies on its message's own.
+      const newest = events[2]!.threadId;
+      const send = (event: MessagingInboundMessage, room: string) =>
+        surface.sendToThread(
+          { threadId: resolveMessagingThreadId(room, event.replyThreadId ?? null), body: "Hi" },
+          {
+            operationId: "op",
+            traceId: "op",
+            spaceId: "",
+            userId: "",
+            signal: new AbortController().signal,
+          },
+        );
+      await send(events[1]!, newest);
+      await send(events[3]!, events[3]!.threadId);
+      expect(sendTo.mock.calls.map(([target]) => target.conversationId)).toEqual([
+        `${channel};messageid=1700000000001`,
+        "19:chat@thread.v2",
+      ]);
     } finally {
-      initialize.mockRestore();
+      await surface.shutdown();
+    }
+  });
+
+  it("drops its own posts and repeats, and only overhears other bots and unaddressed posts", async () => {
+    const { surface, events, receive } = await mounted();
+    try {
+      await receive(post("1700000000001", { from: bot }));
+      expect(events).toEqual([]);
+      await receive(post("1700000000002", { id: "1700000000002" }));
+      await receive(post("1700000000002", { id: "1700000000002" }));
+      await receive(
+        post("1700000000003", { id: "1700000000003", from: { id: "28:other", name: "Other" } }),
+      );
+      // Naming the bot in text is not a mention.
+      await receive(
+        post("1700000000004", { id: "1700000000004", text: "@Rakazo hello", entities: [] }),
+      );
+      expect(events.map(({ handle, kind, senderIsBot }) => [handle, kind, senderIsBot])).toEqual([
+        ["1700000000002", "mention", false],
+        ["1700000000003", "ambient", true],
+        ["1700000000004", "ambient", false],
+      ]);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
+  it("names rooms once and still delivers when Teams cannot name one", async () => {
+    const { surface, events, rooms, receive } = await mounted();
+    try {
+      rooms.teams.getById.mockRejectedValueOnce(new Error("not installed in the team"));
+      await receive(post("1700000000001"));
+      await receive(post("1700000000002", { id: "1700000000002" }));
+      await receive(post("1700000000003", { id: "1700000000003" }));
+      await receive(groupChat({ id: "1700000000004" }));
+      await receive(
+        groupChat({
+          id: "1700000000005",
+          conversation: { id: "19:b@thread.v2", conversationType: "groupChat", name: "Launch" },
+        }),
+      );
+      expect(events.map(({ channelName }) => channelName)).toEqual([
+        null,
+        "Marketing / General",
+        "Marketing / General",
+        null,
+        "Launch",
+      ]);
+      expect(rooms.teams.getById).toHaveBeenCalledTimes(2);
+    } finally {
       await surface.shutdown();
     }
   });

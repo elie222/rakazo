@@ -161,7 +161,7 @@ export async function startMessagingRuntime({
       ),
   } satisfies Parameters<typeof createMessagingInboundHandler>[0];
   const inbound = createMessagingInboundHandler(inboundDeps);
-  const handleTeamChatInbound = createTeamChatInboundHandler(inboundDeps, inbound, teamChat);
+  const handleTeamChatInbound = createTeamChatInboundHandler(inboundDeps, teamChat);
   const bridges = new Map<string, TeamChatBridge>();
   /** One bridge per bot and connected workspace; it holds no timers, so it is never stopped. */
   const bridgeFor = (
@@ -268,9 +268,14 @@ export async function startMessagingRuntime({
       env.teamChatBotId &&
       prefersTeamChatSurface(event, env.teamChatBotId)
     ) {
-      await handleTeamChatInbound(bridgeFor(env.teamChatBotId), event);
+      await handleTeamChatInbound(bridgeFor(env.teamChatBotId, undefined, event.provider), event);
       return;
     }
+    if (
+      !event.isDirect &&
+      (await messaging.describePlatform?.(event.provider))?.capabilities.teamRooms
+    )
+      return;
     await inbound(event);
   };
   messaging.onInbound((event) => runAsSystem("messaging inbound", () => handleInbound(event)));
