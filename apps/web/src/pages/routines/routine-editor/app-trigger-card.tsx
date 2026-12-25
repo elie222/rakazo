@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { POPULAR_TRIGGER_APPS, TRIGGER_APP_LOGOS, TRIGGER_APP_SITES } from "@rakazo/core";
+import { POPULAR_TRIGGER_APPS, TRIGGER_APP_SITES } from "@rakazo/core";
 import {
   Button,
   Field,
@@ -22,6 +22,7 @@ import { Notice } from "../../../components/Notice";
 import { withSpaceHeaders } from "../../../lib/query/rpc";
 import type { AppTriggerDraft } from "../../../lib/routines/routine-draft";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { triggerAppLogo } from "./app-trigger-logos";
 
 type AppTriggerTypeInfo = {
   provider?: string;
@@ -339,7 +340,7 @@ export function AppTriggerCard({
     connectableApps.push({
       value: `connect:${provider.id}`,
       label: provider.name,
-      logo: TRIGGER_APP_LOGOS[primaryApp],
+      logo: triggerAppLogo(primaryApp),
       site: TRIGGER_APP_SITES[primaryApp],
       disabled: catalog.connecting === provider.id,
       onSelect: () => void catalog.connect(provider.id),
@@ -352,7 +353,7 @@ export function AppTriggerCard({
       connectableApps.push({
         value: `connect-app:${popular.app}`,
         label: popular.label,
-        logo: TRIGGER_APP_LOGOS[popular.app],
+        logo: triggerAppLogo(popular.app),
         site: popular.site,
         onSelect: onConnectApps,
       });
@@ -444,7 +445,7 @@ export function AppTriggerCard({
                 {selectedAccount ? (
                   <AppLogo
                     name={selectedAccount.label}
-                    logo={TRIGGER_APP_LOGOS[selectedAccount.app.toLowerCase()]}
+                    logo={triggerAppLogo(selectedAccount.app)}
                     site={TRIGGER_APP_SITES[selectedAccount.app.toLowerCase()]}
                     size="xs"
                   />
@@ -464,7 +465,7 @@ export function AppTriggerCard({
                         <span className="flex items-center gap-2">
                           <AppLogo
                             name={account.label}
-                            logo={TRIGGER_APP_LOGOS[account.app.toLowerCase()]}
+                            logo={triggerAppLogo(account.app)}
                             site={TRIGGER_APP_SITES[account.app.toLowerCase()]}
                             size="xs"
                           />
