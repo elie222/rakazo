@@ -360,7 +360,7 @@ export async function updateScheduleFromTool(
     ...timing,
     ...(watch ? { everyMinutes: watch.everyMinutes } : {}),
     ...(input.watch !== undefined ? { watch: { ...watch, ...events.eventFilters.watch } } : {}),
-    ...(eventsChanged || input.on !== undefined ? eventsResult(events) : {}),
+    ...(eventsChanged || input.on !== undefined ? eventsResult(events, { active }) : {}),
     // An unchanged prompt is not echoed; an edited one appears only in `changes`, before and after.
     changes: routineChanges(
       {
@@ -518,7 +518,11 @@ export async function updateScheduleFromTool(
       ...routineNoticeTarget(existing),
       change: routineEditChange(existing, saved),
       name: saved.name,
-      routine: { webhookEnabled: saved.webhookEnabled, active: saved.active },
+      routine: {
+        webhookEnabled: saved.webhookEnabled,
+        githubEnabled: saved.githubEnabled,
+        active: saved.active,
+      },
     });
   }
 

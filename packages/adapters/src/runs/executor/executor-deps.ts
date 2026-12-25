@@ -92,10 +92,28 @@ export interface ExecutorDeps {
   phoneCalls?: PhoneCallService;
   /** The domain bot email addresses are on; absent when this server receives no email. */
   inboundEmailDomain?: string;
-  /** External app push triggers (direct Gmail, Composio, etc.) for schedule tools. */
+  /** External app push triggers (direct Gmail, Composio, Pipedream, etc.) for schedule tools. */
   appTriggers?: {
     getProvider(id: string): unknown;
     reconcileForOwner(spaceId: string, userId: string): Promise<void>;
+    listAccounts?(actor: {
+      spaceId: string;
+      userId: string;
+    }): Promise<Array<{ id: string; provider: string; app: string; label: string }>>;
+    discoverTriggers?(
+      actor: { spaceId: string; userId: string },
+      input: { provider?: string; app?: string; event?: string },
+    ): Promise<
+      Array<{
+        provider: string;
+        app: string;
+        event: string;
+        label: string;
+        description?: string;
+        fields?: readonly string[];
+        configSchema?: Record<string, unknown>;
+      }>
+    >;
   };
   /** Sends a bot's email from its own address; absent when this server sends no email. */
   email?: TransactionalEmailProvider;

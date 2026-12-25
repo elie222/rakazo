@@ -448,7 +448,11 @@ export function routinesRoutes(ctx: RouterContext) {
           ...routineNoticeTarget(row),
           change: "created",
           name: row.name,
-          routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+          routine: {
+            webhookEnabled: row.webhookEnabled,
+            githubEnabled: row.githubEnabled,
+            active: row.active,
+          },
         });
         return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
@@ -903,7 +907,11 @@ export function routinesRoutes(ctx: RouterContext) {
             ...routineNoticeTarget(existing),
             change: routineEditChange(existing, row),
             name: row.name,
-            routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+            routine: {
+              webhookEnabled: row.webhookEnabled,
+              githubEnabled: row.githubEnabled,
+              active: row.active,
+            },
           });
         }
         if (

@@ -761,7 +761,9 @@ export function botsRoutes(ctx: RouterContext) {
           metadata: { procedure: "bots.revealWebhookSecret", kind: "webhook", botId: bot.id },
         });
         const origin = deps.env.publishedInboundOrigin;
-        return origin ? { secret, url: botInboundUrl(origin, bot.id, "webhook") } : { secret };
+        if (!origin) return { secret };
+        const inbound = (kind: "webhook" | "github") => botInboundUrl(origin, bot.id, kind);
+        return { secret, url: inbound("webhook"), githubUrl: inbound("github") };
       }),
     },
     groups: {

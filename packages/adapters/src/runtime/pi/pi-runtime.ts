@@ -6,13 +6,14 @@ import type {
   AgentRunRequest,
   AgentRuntime,
   AgentRuntimeEvent,
+  AgentSteeringMessage,
   AgentUsage,
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
@@ -227,6 +228,16 @@ export class PiAgentRuntime implements AgentRuntime {
           queue.push({ type: "done" });
           return;
         }
+        // Overlap the initial steering DB probe with model, tool, and host setup.
+        let initialSteeringPromise: Promise<AgentSteeringMessage[]> | undefined;
+        if (request.claimSteering) {
+          request.onResponseStage?.("steering_start");
+          initialSteeringPromise = request.claimSteering([]).finally(() => {
+            request.onResponseStage?.("steering_done");
+          });
+          // Observed early so a synchronous setup throw never creates an unhandled rejection.
+          void bestEffort("claim initial steering", initialSteeringPromise);
+        }
         const { models, model, apiKey } = selectedModel;
         const toolDefs = request.tools;
         const completionModel = modelForCompletion(
@@ -290,7 +301,13 @@ export class PiAgentRuntime implements AgentRuntime {
         const output = createTurnOutput(host, saved?.quotaContinuation);
         host.hasNarrated = output.hasNarrated;
         const { tools: allTools, definitions } = prepareAgentTools(toolDefs, host);
-        const prepared = await preparePiTurn(host, allTools, this.sessionRecorder, definitions);
+        const prepared = await preparePiTurn(
+          host,
+          allTools,
+          this.sessionRecorder,
+          definitions,
+          initialSteeringPromise,
+        );
         request.onResponseStage?.("pi_prepared");
         const {
           toolsByAgentName,
