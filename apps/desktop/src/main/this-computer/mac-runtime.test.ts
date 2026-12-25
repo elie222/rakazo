@@ -164,6 +164,28 @@ describe("downloadVerified", () => {
       ),
     ).rejects.toBeInstanceOf(DownloadError);
   });
+
+  it("cancels the response body on non-OK HTTP responses", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    await expect(
+      downloadVerified(
+        {
+          fetch: async () => new Response(stream, { status: 502 }),
+          signal: new AbortController().signal,
+          onBytes: () => undefined,
+        },
+        "file",
+        pinnedFor(body),
+        path.join(dir, "file.bin"),
+      ),
+    ).rejects.toBeInstanceOf(DownloadError);
+    expect(cancelled).toBe(true);
+  });
 });
 
 describe("installers", () => {
@@ -563,6 +585,21 @@ describe("fetchServerBundle", () => {
     const fetch = async () => new Response(descriptor("1.2.0"));
     const signal = new AbortController().signal;
     await expect(fetchServerBundle({ fetch, signal }, current, "1.1.0")).resolves.toBeNull();
+  });
+
+  it("cancels the response body on non-OK HTTP responses", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const fetch = async () => new Response(stream, { status: 404 });
+    const signal = new AbortController().signal;
+    await expect(fetchServerBundle({ fetch, signal }, current, "1.1.0")).rejects.toBeInstanceOf(
+      DownloadError,
+    );
+    expect(cancelled).toBe(true);
   });
 });
 

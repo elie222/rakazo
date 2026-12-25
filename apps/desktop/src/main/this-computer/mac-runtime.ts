@@ -114,6 +114,7 @@ export async function fetchServerBundle(
   url.pathname = [...parts.slice(0, -2), `v${version}`, SERVER_BUNDLE_FILE].join("/");
   const response = await deps.fetch(url.toString(), { signal: deps.signal });
   if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
     throw new DownloadError(`${SERVER_BUNDLE_FILE} answered HTTP ${response.status}`);
   }
   const bundle = parseServerBundle(await response.text());
@@ -164,6 +165,7 @@ export async function downloadVerified(
         throw new DownloadError(`Download of ${name} failed: ${(error as Error).message}`);
       });
     if (!response.ok || response.body === null) {
+      await response.body?.cancel().catch(() => undefined);
       throw new DownloadError(`Download of ${name} answered HTTP ${response.status}`);
     }
     const hash = createHash("sha256");
