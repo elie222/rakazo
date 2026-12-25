@@ -128,7 +128,7 @@ function browserRunErrorKind(error: string): string | undefined {
   if (/playwright\._impl\._errors\.TimeoutError|\bTimeoutError:/.test(error)) {
     return "playwright_timeout";
   }
-  if (/\b(?:SyntaxError|IndentationError):/.test(error)) return "syntax_error";
+  if (/\b(?:SyntaxError|IndentationError|TabError):/.test(error)) return "syntax_error";
   if (/\b(?:ModuleNotFoundError|ImportError):/.test(error)) return "missing_module";
   if (/playwright\._impl\._errors\.Error:/.test(error)) return "playwright_error";
   return undefined;

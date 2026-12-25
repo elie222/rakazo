@@ -45,6 +45,15 @@ describe("pageBrowserFailureKind", () => {
     ).toBe("syntax_error");
     expect(
       pageBrowserFailureKind(
+        {
+          uncertain: false,
+          error: "TabError: inconsistent use of tabs and spaces in indentation",
+        },
+        "run",
+      ),
+    ).toBe("syntax_error");
+    expect(
+      pageBrowserFailureKind(
         { uncertain: true, error: "ModuleNotFoundError: No module named 'playwright'" },
         "run",
       ),
