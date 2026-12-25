@@ -305,7 +305,6 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
       thread: {
         userId: world.threads.find((thread) => thread.id === message.threadId)!.userId,
         spaceId: "ws-1",
-        externalConversation: { botId: "bot-1" },
       },
       replyTo: replyTo ? { id: replyTo.id, runId: replyTo.runId, blocks: replyTo.blocks } : null,
     };
@@ -2312,34 +2311,23 @@ describe("deliverRun for team chat", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
-  it("posts as the bot that wrote the message, else the conversation's, and never a group post", async () => {
+  it("names the bot that wrote each message, but not on a notice or a group post", async () => {
     const t = setup();
-    t.messaging.platforms = () =>
-      PLATFORMS.map((platform) => ({
-        ...platform,
-        capabilities: { ...platform.capabilities, senderIdentity: true },
-      }));
     addRun(t.world, { replies: [text("m-1", "Done.")] });
     Object.assign(t.world.messages.at(-1)!, { botId: "bot-2" });
-    const lane = threadLane(teamThread);
-    await t.delivery.record(lane, [
+    await t.delivery.record(threadLane(teamThread), [
       { ...post(teamThread, "Done."), kind: "team", sourceMessageId: "m-1" },
       { ...post(teamThread, "Could not finish."), kind: "team", sourceMessageId: "src-run-1" },
       { ...post(teamThread, "Alice's agent: Done."), sourceMessageId: "m-1" },
     ]);
+    const direct = { kind: "dm", identityId: "mi-1", body: "Done." };
     await t.delivery.record(dm, [
-      {
-        idempotencyKey: "msg:m-1",
-        kind: "dm",
-        identityId: "mi-1",
-        body: "Hi",
-        sourceMessageId: "m-1",
-      },
-      { idempotencyKey: "linked", kind: "dm", identityId: "mi-1", body: "Linked." },
+      { ...direct, idempotencyKey: "msg:m-1", sourceMessageId: "m-1" },
+      { ...direct, idempotencyKey: "linked" },
     ]);
-    expect(t.sendToThread.mock.calls.map(([request]) => request.sender?.name)).toEqual([
+    expect(requests(t).map((request) => request.botName)).toEqual([
       "Helper",
-      "Assistant",
+      undefined,
       undefined,
       "Helper",
       undefined,

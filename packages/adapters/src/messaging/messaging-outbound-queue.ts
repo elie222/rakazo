@@ -20,7 +20,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { isLinkedChat } from "../threads/linked-chat-thread.js";
 import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
-import { messageSender } from "./message-sender.js";
+import { messageBotName } from "./message-bot-name.js";
 import {
   applyMessagingOutboundStatus,
   lockDeliveryHandle,
@@ -751,7 +751,7 @@ export class MessagingOutboundQueue {
           body: row.body,
           idempotencyKey: row.idempotencyKey,
           ...(attachment ? { attachment } : {}),
-          ...(await messageSender(this.deps.prisma, row, platform)),
+          botName: await messageBotName(this.deps.prisma, row.sourceMessageId),
         },
         context,
       );
@@ -795,8 +795,7 @@ export class MessagingOutboundQueue {
     // A reply a deactivated person's bot queued for a group is not posted after all.
     if (group && source && (await accountDeactivated(this.deps.prisma, source.thread.userId)))
       return { kind: "failed" };
-    const platform = await this.resolvePlatform(provider);
-    const markdown = platform?.outbound?.markdown;
+    const markdown = file ? (await this.resolvePlatform(provider))?.outbound?.markdown : undefined;
     const attachment = file ? source && (await attach(source.thread.spaceId, markdown)) : undefined;
     if (attachment === null) return { kind: "failed" };
     const sent = await this.deps.messaging.sendToThread(
@@ -805,7 +804,7 @@ export class MessagingOutboundQueue {
         body: row.body,
         idempotencyKey: row.idempotencyKey,
         ...(attachment ? { attachment } : {}),
-        ...(await messageSender(this.deps.prisma, row, platform)),
+        botName: group ? undefined : await messageBotName(this.deps.prisma, row.sourceMessageId),
       },
       context,
     );

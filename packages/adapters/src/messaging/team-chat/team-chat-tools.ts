@@ -475,7 +475,7 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
           body,
           idempotencyKey,
           broadcastToChannel: index === 0,
-          ...(scope.capabilities.senderIdentity ? { sender: { name: ctx.bot.name } } : {}),
+          botName: ctx.bot.name,
         },
         adapterContext(ctx, BROADCAST_TEAM_CHAT_REPLY),
       );

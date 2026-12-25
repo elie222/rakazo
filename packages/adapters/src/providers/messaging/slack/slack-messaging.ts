@@ -5,9 +5,7 @@ import type {
   MessagingCapabilities,
   MessagingInboundMessage,
   MessagingOutbound,
-  MessagingSender,
 } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
 import type { Adapter } from "chat";
 import { convertEmojiPlaceholders } from "chat";
 import { boundInboundMarkdown } from "../../../messaging/chat-sdk-surface.js";
@@ -29,11 +27,7 @@ export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   broadcastReply: true,
   messageLinks: true,
   deleteOwnMessage: true,
-  senderIdentity: true,
 };
-
-/** How long a workspace that refused a sender's name is posted to without one. */
-const SLACK_SENDER_REFUSED_TTL_MS = 60 * 60_000;
 
 /**
  * A Slack message timestamp. Anything else is refused before the adapter sees it: its
@@ -67,9 +61,9 @@ export const slackMessaging = defineMessagingPlatform({
     let loaded: SlackAdapter | undefined;
     // Set while a post should also show in the channel; the adapter has no option for it.
     const broadcastReply = new AsyncLocalStorage<boolean>();
-    // The bot a post goes out as; the adapter has no option for it either.
-    const postingAs = new AsyncLocalStorage<MessagingSender>();
-    let senderRefusedUntil = 0;
+    // The bot name a post shows; the adapter has no option for it either.
+    const postingAs = new AsyncLocalStorage<string>();
+    let nameRefusedUntil = 0;
     const adapter = lazyChatAdapter("slack", async () => {
       const { createSlackAdapter } = await import("@chat-adapter/slack");
       const slack = createSlackAdapter(config);
@@ -81,26 +75,15 @@ export const slackMessaging = defineMessagingPlatform({
         const plain = broadcastReply.getStore()
           ? ({ ...args, reply_broadcast: true } as typeof args)
           : args;
-        const sender = postingAs.getStore();
-        if (!sender || Date.now() < senderRefusedUntil) return postMessage(plain);
-        const icon = httpsUrl(sender.avatarUrl);
-        try {
-          return await postMessage({
-            ...plain,
-            username: sender.name,
-            ...(icon ? { icon_url: icon } : {}),
-          } as typeof args);
-        } catch (error) {
+        const username = postingAs.getStore();
+        if (!username || Date.now() < nameRefusedUntil) return postMessage(plain);
+        return postMessage({ ...plain, username } as typeof args).catch((error: unknown) => {
           // A workspace connected before `chat:write.customize` was requested refuses the name,
-          // not the message. Reconnecting may keep the same token, so the name is tried again.
+          // not the message. Reconnecting may keep the same token, so it is tried again hourly.
           if (slackPlatformError(error) !== "missing_scope") throw error;
-          if (!senderRefusedUntil)
-            getLogger().warn(
-              "Slack replies post under the app's name until the workspace is reconnected with chat:write.customize",
-            );
-          senderRefusedUntil = Date.now() + SLACK_SENDER_REFUSED_TTL_MS;
+          nameRefusedUntil = Date.now() + 60 * 60_000;
           return postMessage(plain);
-        }
+        });
       }) as typeof chat.postMessage;
       boundInboundMarkdown(slack);
       // Slack's reactions.add fails with already_reacted when a replayed inbound reacts twice.
@@ -139,7 +122,7 @@ export const slackMessaging = defineMessagingPlatform({
       isPermanentSendError: (error) =>
         error instanceof SlackRequestError ||
         SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
-      postAs: (sender, post) => postingAs.run(sender, post),
+      postAs: (botName, post) => postingAs.run(botName, post),
       postBroadcast: async (threadId, message) => {
         const slack = slackClient();
         if (!slack.decodeThreadId(threadId).threadTs)

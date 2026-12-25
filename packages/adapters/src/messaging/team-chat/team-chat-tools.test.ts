@@ -331,7 +331,6 @@ beforeEach(() => {
 
 describe(BROADCAST_TEAM_CHAT_REPLY, () => {
   it("shows only the first part in the channel, records every part, and links the reply", async () => {
-    capabilities.senderIdentity = true;
     const result = await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped it all today" });
 
     expect(
@@ -340,7 +339,7 @@ describe(BROADCAST_TEAM_CHAT_REPLY, () => {
       ["slack:C1:1.001", "Shipped it", true],
       ["slack:C1:1.001", " all today", false],
     ]);
-    expect(sends.map((send) => send.sender?.name)).toEqual(["Assistant", "Assistant"]);
+    expect(sends.map((send) => send.botName)).toEqual(["Assistant", "Assistant"]);
     const recorded = outbound.slice(4);
     expect(recorded).toMatchObject([
       { kind: "team", status: "sent", providerHandle: "2.001", sourceMessageId: "msg-in-1" },

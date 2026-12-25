@@ -2,7 +2,6 @@ import { createHmac } from "node:crypto";
 import type * as SlackAdapterModule from "@chat-adapter/slack";
 import type { AdapterContext, MessagingInboundMessage } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import { getLogger } from "@rakazo/logging";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
@@ -16,8 +15,8 @@ const slack = vi.hoisted(() => ({
   requests: [] as SlackRequest[],
   reactionResult: { ok: true } as Record<string, unknown>,
   postMessageResponse: null as SlackResponse | null,
-  /** Whether a post that carries a sender's name is refused for lack of its scope. */
-  refuseSender: false,
+  /** Whether a post that carries a bot's name is refused for lack of its scope. */
+  refuseName: false,
   /** A method's answer for one test, in place of its usual one. */
   results: {} as Record<string, Record<string, unknown>>,
 }));
@@ -36,7 +35,7 @@ const slackResults: Record<string, () => Record<string, unknown>> = {
 };
 
 function slackResponse(method: string, params: Record<string, string>): SlackResponse {
-  if (slack.refuseSender && params.username)
+  if (slack.refuseName && params.username)
     return { status: 200, headers: {}, data: { ok: false, error: "missing_scope" } };
   if (method === "chat.postMessage" && slack.postMessageResponse) return slack.postMessageResponse;
   return {
@@ -89,12 +88,8 @@ function createSlackSurface() {
 }
 
 function mentionWebhook(retryNum?: number, text = "<@UBOT> ship it?"): Request {
-  const body = JSON.stringify({
-    type: "event_callback",
-    team_id: "TTEST",
-    event_id: "EvTEST",
-    authorizations: [{ user_id: "UBOT", is_bot: true }],
-    event: {
+  return eventWebhook(
+    {
       type: "message",
       channel_type: "channel",
       channel: "CTEST",
@@ -102,6 +97,17 @@ function mentionWebhook(retryNum?: number, text = "<@UBOT> ship it?"): Request {
       text,
       ts: "1700000000.000001",
     },
+    retryNum,
+  );
+}
+
+function eventWebhook(event: { ts: string } & Record<string, unknown>, retryNum?: number): Request {
+  const body = JSON.stringify({
+    type: "event_callback",
+    team_id: "TTEST",
+    event_id: `Ev${event.ts}`,
+    authorizations: [{ user_id: "UBOT", is_bot: true }],
+    event,
   });
   const timestamp = String(Math.floor(Date.now() / 1000));
   const signature = createHmac("sha256", signingSecret)
@@ -435,53 +441,79 @@ describe("Slack thread broadcasts, links and deletes", () => {
       ]);
     }));
 
-  const sender = { name: "Renewals Bot", avatarUrl: "https://cdn.example.test/bot.png" };
-  const reply = { threadId: "slack:CTEST:1700000000.000001", body: "hi", sender };
+  const reply = {
+    threadId: "slack:CTEST:1700000000.000001",
+    body: "hi",
+    botName: "Renewals Bot",
+  };
 
-  it("posts as the sender, ignoring a picture that is not https", () =>
+  it("posts under the bot's name, in the thread and in a broadcast", () =>
     withSurface(async (surface) => {
+      await surface.sendToThread(reply, context);
       await surface.sendToThread({ ...reply, broadcastToChannel: true }, context);
-      await surface.sendToThread(
-        { ...reply, sender: { ...sender, avatarUrl: "http://cdn.example.test/bot.png" } },
-        context,
-      );
-      const posts = requests("chat.postMessage").map((request) => request.params);
-      expect(posts).toEqual([
-        expect.objectContaining({
-          username: "Renewals Bot",
-          icon_url: sender.avatarUrl,
-          reply_broadcast: "true",
-        }),
+      expect(requests("chat.postMessage").map((request) => request.params)).toEqual([
         expect.objectContaining({ username: "Renewals Bot" }),
+        expect.objectContaining({ username: "Renewals Bot", reply_broadcast: "true" }),
       ]);
-      expect(posts[1]).not.toHaveProperty("icon_url");
     }));
 
-  it("posts without the sender where its scope is missing, warning once, until it is granted", () =>
+  it("posts without the name where its scope is missing, trying it again an hour later", () =>
     withSurface(async (surface) => {
-      const warn = vi.spyOn(getLogger(), "warn").mockImplementation(() => undefined);
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
-        slack.refuseSender = true;
+        slack.refuseName = true;
         const sent = { handle: "1700000000.000002" };
         await expect(surface.sendToThread(reply, context)).resolves.toEqual(sent);
         await expect(surface.sendToThread(reply, context)).resolves.toEqual(sent);
+        slack.refuseName = false;
         vi.setSystemTime(Date.now() + 60 * 60_000);
         await surface.sendToThread(reply, context);
-        slack.refuseSender = false;
-        vi.setSystemTime(Date.now() + 60 * 60_000);
-        await surface.sendToThread(reply, context);
-        const { name } = sender;
-        expect(requests("chat.postMessage").map((request) => request.params.username)).toEqual(
-          // Refused then plain, plain, refused then plain an hour on, then accepted.
-          [name, undefined, undefined, name, undefined, name],
-        );
-        expect(warn).toHaveBeenCalledTimes(1);
+        expect(requests("chat.postMessage").map((request) => request.params.username)).toEqual([
+          "Renewals Bot",
+          undefined,
+          undefined,
+          "Renewals Bot",
+        ]);
       } finally {
-        slack.refuseSender = false;
+        slack.refuseName = false;
         vi.useRealTimers();
-        warn.mockRestore();
       }
+    }));
+
+  it("knows its own post under a bot's name, live and in a thread's history", () =>
+    withSurface(async (surface) => {
+      // Slack returns such a post with the app's bot id and the name, but no user.
+      const post = (ts: string, botId: string) => ({
+        type: "message",
+        subtype: "bot_message",
+        channel_type: "channel",
+        channel: "CTEST",
+        thread_ts: "1700000000.000001",
+        ts,
+        bot_id: botId,
+        username: "Renewals Bot",
+        text: "<@UBOT> done",
+      });
+      const own = post("1700000000.000002", "BBOT");
+      const other = post("1700000000.000003", "BOTHER");
+      const handles: string[] = [];
+      surface.onInbound(async (event) => {
+        if (event.type === "message") handles.push(event.handle);
+      });
+      await surface.handleWebhook("slack", eventWebhook(own));
+      await surface.handleWebhook("slack", eventWebhook(other));
+      expect(handles).toEqual([other.ts]);
+
+      slack.results["conversations.replies"] = {
+        ok: true,
+        messages: [own, other, post("1700000000.000004", "BBOT")],
+      };
+      const history = await surface.fetchThreadHistory(
+        reply.threadId,
+        { before: "1700000000.000004", limit: 10 },
+        context,
+      );
+      expect(history.map((message) => message.handle)).toEqual([other.ts]);
     }));
 
   it("resolves mentions and emoji in a broadcast as in any reply, and shares only that post", () =>

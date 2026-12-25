@@ -17,15 +17,6 @@ export interface MessagingCapabilities {
   messageLinks?: boolean;
   /** Deletes a message this bot posted. */
   deleteOwnMessage?: boolean;
-  /** Posts under the name and picture of the bot that wrote the message. */
-  senderIdentity?: boolean;
-}
-
-/** The bot a message is posted as. */
-export interface MessagingSender {
-  name: string;
-  /** A picture the platform can fetch without signing in; anything but HTTPS is ignored. */
-  avatarUrl?: string;
 }
 
 /**
@@ -67,8 +58,8 @@ export interface MessagingSendRequest {
   attachment?: MessagingOutboundAttachment;
   /** Also show this thread reply in its parent channel; needs `broadcastReply`. */
   broadcastToChannel?: boolean;
-  /** Who the message is posted as, on platforms with `senderIdentity`. */
-  sender?: MessagingSender;
+  /** The bot that wrote the message, shown as its author where the platform can. */
+  botName?: string | undefined;
 }
 
 /** An outbound file, already read from the artifact store. */
