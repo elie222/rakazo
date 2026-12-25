@@ -128,8 +128,7 @@ function entryDotClasses(entry: CalendarEntry): string {
 export function CalendarPage() {
   const { t, i18n } = useLingui();
   const rail = useAppRail();
-  const workspaceApps = useWorkspaceApps();
-  const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
+  const collectionsEnabled = true;
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<CalendarMode>("month");

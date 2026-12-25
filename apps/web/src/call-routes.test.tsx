@@ -69,6 +69,7 @@ vi.mock("./lib/query/rpc", () => {
   const client = {
     me: mocks.me,
     voice: { status: mocks.voiceStatus },
+    collections: { list: vi.fn(async () => []) },
   };
   const rpc = {
     ...client,

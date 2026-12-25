@@ -264,23 +264,6 @@ describePostgres("account export (PostgreSQL)", () => {
           },
         ],
       });
-      for (const spaceId of [ownedSpace, sharedSpace]) {
-        const board = await prisma.board.create({ data: { spaceId, name: `Board ${spaceId}` } });
-        const ticket = await prisma.ticket.create({
-          data: {
-            boardId: board.id,
-            spaceId,
-            number: 1,
-            title: `Ticket in ${spaceId}`,
-            assigneeBotId: spaceId === ownedSpace ? `mine-${suffix}` : `theirs-${suffix}`,
-            createdByUserId: spaceId === ownedSpace ? exporter : other,
-            archivedAt: spaceId === ownedSpace ? new Date("2026-06-01T00:00:00.000Z") : null,
-          },
-        });
-        await prisma.ticketComment.create({
-          data: { ticketId: ticket.id, spaceId, authorUserId: exporter, body: "Looks good" },
-        });
-      }
     }),
   );
 
@@ -425,9 +408,6 @@ describePostgres("account export (PostgreSQL)", () => {
       "memory_document",
       "memory_revision",
       "agent_skill",
-      "board",
-      "ticket",
-      "ticket_comment",
     ]);
     const owns = <T extends AccountExportRecord["type"]>(type: T) =>
       owned.filter(

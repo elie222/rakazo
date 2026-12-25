@@ -7,7 +7,6 @@ import { gateToolCall } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 
 const plans = vi.hoisted(() => [] as string[]);
-const reviewOnly = vi.hoisted(() => [] as (boolean | undefined)[]);
 vi.mock("@rakazo/core", async (importOriginal) => {
   const core = await importOriginal<typeof Core>();
   return {
@@ -15,7 +14,6 @@ vi.mock("@rakazo/core", async (importOriginal) => {
     planActionGate: (input: Parameters<typeof core.planActionGate>[0]) => {
       const plan = core.planActionGate(input);
       plans.push(plan);
-      reviewOnly.push(input.reviewOnly);
       return plan;
     },
   };
@@ -63,8 +61,6 @@ function gate(options: {
     replayEffectToolName: "browser_act",
     fleetSummary: undefined,
     heldForApproval: false,
-    settingsChange: false,
-    ignoresAllowRules: false,
     purchase: undefined,
     cardUse: undefined,
     loginUse: options.asks === false ? undefined : loginUse,
@@ -172,8 +168,6 @@ describe("MCP resume explicit approval", () => {
         replayEffectToolName: name,
         fleetSummary: undefined,
         heldForApproval: false,
-        settingsChange: false,
-        ignoresAllowRules: false,
         purchase: undefined,
         cardUse: undefined,
         loginUse: undefined,

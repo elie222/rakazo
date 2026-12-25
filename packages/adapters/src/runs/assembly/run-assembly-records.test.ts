@@ -50,6 +50,40 @@ describe("connecting a run", () => {
       process.off("unhandledRejection", unhandled);
     }
   });
+
+  it("defers connector discovery for bot_message runs unless a checkpoint needs direct tools", async () => {
+    const discoverTools = vi.fn(async (_ctx: { mcpDiscovery?: string }) => []);
+    const run = async (trigger: string, checkpointNeedsDirectTools = false) => {
+      await connectRun(
+        { executorDeps: {} } as unknown as ConnectRunInput[0],
+        {
+          deps: { events: { append: async () => undefined }, connector: { discoverTools } },
+          run: { spaceId: "space-1", userId: "user-1", trigger, routineId: null },
+          runId: "run-1",
+          fence: 1,
+          current: { startedAt: null },
+          computerLease: null,
+          lease: { valid: true },
+          abort: { controller: null },
+        } as unknown as ConnectRunInput[1],
+        {
+          records: {
+            bot: { id: "bot-1" },
+            thread: { id: "thread-1" },
+            configuredMemory: null,
+            storedConnections: [],
+            checkpointNeedsDirectTools,
+          } as unknown as ConnectRunInput[2]["records"],
+          timing: assemblyTiming(),
+        },
+      );
+      return discoverTools.mock.calls.at(-1)?.[0]?.mcpDiscovery;
+    };
+
+    expect(await run("bot_message")).toBe("deferred");
+    expect(await run("bot_message", true)).toBe("resume");
+    expect(await run("routine")).toBeUndefined();
+  });
 });
 
 it("only skips recovery reads for a never-started user run on its first lease", () => {

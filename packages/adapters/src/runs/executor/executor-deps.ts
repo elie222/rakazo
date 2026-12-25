@@ -38,7 +38,6 @@ import type { MemoryProviderResolver } from "../../memory/memory-provider-factor
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
-import type { TicketChangeNotifier } from "../../tasks/ticket-changes.js";
 export interface ExecutorDeps {
   meetingCalendar?: Pick<MeetingCalendarService, "sync" | "prepareCalendarCleanup">;
   /** The present moment the agent is told; evals move it to a follow-up's due time. */
@@ -85,8 +84,6 @@ export interface ExecutorDeps {
   dataDir?: string;
   notifications?: NotificationProvider;
   jobs: JobPublisher;
-  /** Publishes board-change signals and wakes ticket owners; absent disables both. */
-  onTicketChange?: TicketChangeNotifier;
   /** Labs features this deployment turns on for every account. */
   deploymentLabs?: readonly LabFeature[];
   phoneCallsEnabled?: boolean;

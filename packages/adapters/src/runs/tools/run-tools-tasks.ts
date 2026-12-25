@@ -22,13 +22,6 @@ import {
   updateScratchpadItemFromTool,
 } from "../../tasks/scratchpad-tools.js";
 import { taskCatalogFromTool } from "../../tasks/task-catalog.js";
-import {
-  commentTicket,
-  createTicket,
-  getTicket,
-  listBoardTickets,
-  updateTicket,
-} from "../../tasks/ticket-tools.js";
 import { cardName } from "../../tools/fleet-tools.js";
 import { fitRoutineList, readRoutine } from "../../tools/routine-list-view.js";
 import type { ScheduleToolDeps } from "../../tools/schedule-tools.js";
@@ -158,75 +151,6 @@ export const taskTools: ToolHandlers = {
       itemId: String(args.itemId ?? ""),
     });
     return call.finish(removed);
-  },
-  async board_tickets(ctx, call) {
-    const { deps, run } = ctx;
-    const { args } = call;
-    return call.finish(
-      await listBoardTickets(deps, {
-        spaceId: run.spaceId,
-        status: args.status !== undefined ? String(args.status) : undefined,
-        archived: args.archived === true,
-        assigneeBotId: args.ownerBotId !== undefined ? String(args.ownerBotId) : undefined,
-        cursor: args.cursor !== undefined ? String(args.cursor) : undefined,
-      }),
-    );
-  },
-  async ticket_get(ctx, call) {
-    const { deps, run } = ctx;
-    const { args } = call;
-    return call.finish(
-      await getTicket(deps, {
-        spaceId: run.spaceId,
-        ref: String(args.ref ?? ""),
-      }),
-    );
-  },
-  async ticket_create(ctx, call) {
-    const { deps, run, bot } = ctx;
-    const { args } = call;
-    return call.finish(
-      await createTicket(deps, {
-        spaceId: run.spaceId,
-        botId: bot.id,
-        userId: run.userId,
-        title: String(args.title ?? ""),
-        description: args.description !== undefined ? String(args.description) : undefined,
-        priority: args.priority !== undefined ? String(args.priority) : undefined,
-        ownerBotId: args.ownerBotId !== undefined ? String(args.ownerBotId) : undefined,
-      }),
-    );
-  },
-  async ticket_update(ctx, call) {
-    const { deps, run, bot } = ctx;
-    const { args } = call;
-    return call.finish(
-      await updateTicket(deps, {
-        spaceId: run.spaceId,
-        botId: bot.id,
-        userId: run.userId,
-        id: String(args.id ?? ""),
-        title: args.title !== undefined ? String(args.title) : undefined,
-        description: args.description !== undefined ? String(args.description) : undefined,
-        priority: args.priority !== undefined ? String(args.priority) : undefined,
-        status: args.status !== undefined ? String(args.status) : undefined,
-        archived: typeof args.archived === "boolean" ? args.archived : undefined,
-        ownerBotId: args.ownerBotId !== undefined ? String(args.ownerBotId) : undefined,
-      }),
-    );
-  },
-  async ticket_comment(ctx, call) {
-    const { deps, run, bot } = ctx;
-    const { args } = call;
-    return call.finish(
-      await commentTicket(deps, {
-        spaceId: run.spaceId,
-        botId: bot.id,
-        userId: run.userId,
-        id: String(args.id ?? ""),
-        body: String(args.body ?? ""),
-      }),
-    );
   },
   async schedule_events(ctx, call) {
     const { deps, run, bot } = ctx;
