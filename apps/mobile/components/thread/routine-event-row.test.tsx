@@ -135,3 +135,31 @@ it("never shows a key that arrives after the person left the chat", async () => 
   await act(async () => pending.resolve({ secret: "key-123" }));
   expect(state.alert).not.toHaveBeenCalled();
 });
+
+it("shows the Git webhook URL and raw signing secret for a Git event routine", async () => {
+  act(() =>
+    root.render(
+      <WebhookKeyButton
+        botId="bot-1"
+        title="Repair CI"
+        color="gray"
+        webhook={false}
+        github={true}
+      />,
+    ),
+  );
+  state.rpc.mockResolvedValue({
+    secret: "git-secret-456",
+    url: "https://hooks.example.test/api/v1/bots/bot-1/webhook",
+    githubUrl: "https://hooks.example.test/api/v1/bots/bot-1/github",
+  });
+  await press();
+  await vi.waitFor(() => expect(state.alert).toHaveBeenCalled());
+  const [title, body, buttons] = state.alert.mock.calls[0]!;
+  expect(title).toBe("Repair CI");
+  expect(body).toBe("https://hooks.example.test/api/v1/bots/bot-1/github\n\ngit-secret-456");
+  buttons[0].onPress();
+  expect(state.copy).toHaveBeenCalledWith("https://hooks.example.test/api/v1/bots/bot-1/github");
+  buttons[1].onPress();
+  expect(state.copy).toHaveBeenCalledWith("git-secret-456");
+});

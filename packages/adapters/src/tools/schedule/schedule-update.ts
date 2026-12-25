@@ -495,7 +495,11 @@ export async function updateScheduleFromTool(
       ...routineNoticeTarget(existing),
       change: routineEditChange(existing, saved),
       name: saved.name,
-      routine: { webhookEnabled: saved.webhookEnabled, active: saved.active },
+      routine: {
+        webhookEnabled: saved.webhookEnabled,
+        githubEnabled: saved.githubEnabled,
+        active: saved.active,
+      },
     });
   }
 
