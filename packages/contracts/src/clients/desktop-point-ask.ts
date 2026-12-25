@@ -15,7 +15,9 @@ const XKB: Record<string, string> = {
 export function pointAskChord(accelerator: string) {
   const parts = accelerator.split("+");
   const key = parts.pop() ?? "";
-  const xkb = XKB[key] ?? (key.length === 1 ? key.toLowerCase() : key);
+  const xkb =
+    (Object.hasOwn(XKB, key) ? XKB[key] : undefined) ??
+    (key.length === 1 ? key.toLowerCase() : key);
   const mods = parts.map((mod) =>
     mod === "Alt" || mod === "Option"
       ? "Alt"
