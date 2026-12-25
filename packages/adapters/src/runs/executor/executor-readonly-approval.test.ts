@@ -7322,12 +7322,13 @@ describe("one bot's own rules", () => {
   });
 
   it.each([
-    ["web_fetch", [], 0],
-    ["paid_request", [], 1],
-    ["paid_request", [site("example.com", "always_allow")], 0],
+    ["web_fetch", { url: "https://example.com/page" }, [], 0],
+    ["paid_request", { url: "https://example.com/page" }, [], 1],
+    ["paid_request", { url: "https://example.com/page" }, [site("example.com", "always_allow")], 0],
+    ["paid_request", { purchase: "purchase-1" }, [], 0],
   ] as const)(
-    "with every site allowed over an account Ask, %s with %j shows %i cards",
-    async (name, named, cards) => {
+    "with every site allowed over an account Ask, %s of %j with %j shows %i cards",
+    async (name, args, named, cards) => {
       const f = fixture({
         name,
         builtin: true,
@@ -7336,7 +7337,7 @@ describe("one bot's own rules", () => {
         rules: [site("*", "require_approval"), ...named],
         botRules: [site("*", "always_allow")],
       });
-      f.setCalls([{ args: { url: "https://example.com/page" }, executionId: "call-1" }]);
+      f.setCalls([{ args, executionId: "call-1" }]);
       await f.run();
       expect(f.pauseRunForInput).toHaveBeenCalledTimes(cards);
     },

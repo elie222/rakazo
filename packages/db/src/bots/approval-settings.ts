@@ -175,7 +175,7 @@ export async function listRunApprovalRules(
     if (rule.effect === "deny" || !replaced.has(key(rule))) return [rule];
     // An every-site Allow covers only fetches, so the Ask it replaces still covers paid requests.
     return rule.effect === "require_approval" && key(rule) === `site:${ANY_SITE_RULE_VALUE}`
-      ? [{ ...rule, matchKind: "tool", matchValue: "paid_request" }]
+      ? [{ ...rule, onlyTool: "paid_request" }]
       : [];
   });
   return [...kept, ...own];
