@@ -1,5 +1,5 @@
 import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@rakazo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   addMenuPresets,
   browseMcpPresets,
@@ -9,6 +9,10 @@ import {
   presetsOutsideCatalog,
   signInMcpServers,
 } from "./integration-catalog.js";
+import {
+  IntegrationCatalogUnavailableError,
+  searchIntegrationCatalog,
+} from "./integration-catalog-search.js";
 
 function result(
   name: string,
@@ -191,5 +195,27 @@ describe("isFirstPartyCatalogHost", () => {
     expect(catalogMcpServers(entries, { firstPartyOnly: true })).toEqual([
       { name: "Linear", source: "https://mcp.linear.app/mcp", auth: oauth },
     ]);
+  });
+});
+
+describe("searchIntegrationCatalog", () => {
+  it("cancels the response body when declared content-length exceeds the limit", async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const body = new ReadableStream({ cancel });
+    const response = new Response(body, {
+      status: 200,
+      headers: { "content-length": "1000001" },
+    });
+
+    await expect(
+      searchIntegrationCatalog({
+        baseUrl: "https://catalog.example",
+        query: "linear",
+        signal: new AbortController().signal,
+        fetch: vi.fn<typeof globalThis.fetch>().mockResolvedValue(response),
+      }),
+    ).rejects.toThrow(IntegrationCatalogUnavailableError);
+
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });

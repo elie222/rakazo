@@ -87,6 +87,7 @@ function parseJson(body: string): unknown {
 async function readBoundedResponse(response: Response): Promise<string> {
   const declaredLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > RESPONSE_LIMIT) {
+    cancelResponseBody(response);
     throw new IntegrationCatalogUnavailableError("Integration catalog response is too large");
   }
   if (!response.body) return "";
