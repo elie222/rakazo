@@ -39,7 +39,6 @@ import { readComposerDraft, writeComposerDraft } from "../../lib/composer/compos
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
-import { useBackPress } from "../../lib/native/use-back-press";
 import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
@@ -75,7 +74,7 @@ const LONG_PASTE_LENGTH = 10_000;
 type LongPaste = {
   text: string;
   before: { text: string; bindings: ComposerMentionBinding[]; selection: ComposerMentionRange };
-  rows: number;
+  wrapped: boolean;
 };
 
 function samePickerQuery(first: ComposerMentionQuery | null, second: ComposerMentionQuery | null) {
@@ -103,8 +102,6 @@ type ThreadComposerProps = {
   attachFrom: (source: string) => void;
   /** False when the text could not be attached; it then stays in the box. */
   attachText: (text: string) => boolean;
-  /** The chat is the screen in front, so Android's Back is for it. */
-  focused: boolean;
   send: () => Promise<void>;
   startVoiceCall: () => Promise<void>;
   allowSideChat?: boolean;
@@ -132,7 +129,6 @@ export function ThreadComposer({
   attachActions,
   attachFrom,
   attachText,
-  focused,
   send,
   startVoiceCall,
   onSlashAction,
@@ -156,11 +152,10 @@ export function ThreadComposer({
   const [draft, setDraft] = useState(saved.text);
   const [emptyRow, setEmptyRow] = useState<{ scale: number; height: number }>();
   const emptyRowHeight = emptyRow?.scale === textScale ? emptyRow.height : undefined;
-  // The most rows the text has taken since the box was empty. Past one, the model, dictation and
-  // send move to a row under it; past two, it can fill the screen.
-  const [rows, setRows] = useState(1);
+  // Text past one line moves the model, dictation and send to a row under it until the box empties.
+  const [wrapped, setWrapped] = useState(false);
+  const [tall, setTall] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  useBackPress(expanded && focused, () => setExpanded(false));
   const [longPaste, setLongPaste] = useState<LongPaste | "restored" | null>(null);
   const draftRef = useRef(saved.text);
   const nativeSelection = useRef({ start: saved.text.length, end: saved.text.length });
@@ -199,7 +194,7 @@ export function ThreadComposer({
     dictated.current = next;
     draftRef.current = next;
     setDraft(next);
-    if (!next) setRows(1);
+    if (!next) setWrapped(false);
     const end = next.length;
     pendingNativeEdit.current = null;
     nativeSelection.current = { start: end, end };
@@ -259,12 +254,13 @@ export function ThreadComposer({
   // The paste is shown before it is taken out: the native field ignores a draft that never changed.
   useEffect(() => {
     if (!longPaste) return;
-    if (longPaste === "restored" || !attachText(longPaste.text)) {
+    // Until the chat is known (sending is blocked), an attachment would belong to no chat.
+    if (longPaste === "restored" || sending || !attachText(longPaste.text)) {
       setLongPaste(null);
       return;
     }
     replaceDraft(longPaste.before);
-    setRows(longPaste.rows);
+    setWrapped(longPaste.wrapped);
     setLongPaste("restored");
   }, [longPaste]);
   function withReply(text: string) {
@@ -292,7 +288,7 @@ export function ThreadComposer({
       inputRef.current?.clear();
       draftRef.current = "";
       setDraft("");
-      setRows(1);
+      setWrapped(false);
       setExpanded(false);
       nativeSelection.current = { start: 0, end: 0 };
       completedSelection.current = null;
@@ -391,17 +387,6 @@ export function ThreadComposer({
     // The native input can report the text it already shows again, for instance after the
     // composer moved its caret. That is no edit, and the caret it implies would be the end.
     if (nativeValue === previous) return;
-    // A late selection event can still describe a paste that was taken out again.
-    const start = Math.min(nativeSelection.current.start, previous.length);
-    const end = Math.min(nativeSelection.current.end, previous.length);
-    const pasted = nativeValue.slice(start, nativeValue.length - (previous.length - end));
-    if (
-      pasted.length > LONG_PASTE_LENGTH &&
-      nativeValue === previous.slice(0, start) + pasted + previous.slice(end)
-    ) {
-      const before = { text: previous, bindings: bindingsRef.current, selection: { start, end } };
-      setLongPaste({ text: pasted, before, rows });
-    }
     let prefix = 0;
     while (
       prefix < previous.length &&
@@ -425,6 +410,18 @@ export function ThreadComposer({
       beforeSelections: [nativeSelection.current, ...selectionHistory.current.toReversed()],
       selectedMention: selectedMentionRef.current,
     };
+    for (const selection of edit.beforeSelections) {
+      const { start, end } = selection;
+      const text = nativeValue.slice(start, nativeValue.length - (previous.length - end));
+      if (
+        text.length > LONG_PASTE_LENGTH &&
+        nativeValue === previous.slice(0, start) + text + previous.slice(end)
+      ) {
+        const before = { text: previous, bindings: edit.bindings, selection };
+        setLongPaste({ text, before, wrapped });
+        break;
+      }
+    }
     pendingNativeEdit.current = edit;
     selectionHistory.current = [];
     const { text: value, caret: widenedCaret } = applyNativeEdit(edit, nativeSelection.current);
@@ -451,7 +448,7 @@ export function ThreadComposer({
     draftRef.current = resolved.text;
     setDraft(resolved.text);
     // An emptied box goes back to one row even when its height did not change on the way.
-    if (!resolved.text) setRows(1);
+    if (!resolved.text) setWrapped(false);
     completedSelection.current = null;
     return resolved;
   }
@@ -475,13 +472,13 @@ export function ThreadComposer({
   function replaceDraft({ text, bindings, selection: next }: LongPaste["before"]) {
     draftRef.current = text;
     setDraft(text);
-    if (!text) setRows(1);
+    if (!text) setWrapped(false);
     nativeSelection.current = next;
     completedSelection.current = null;
     setSelection(next);
     updateBindings(bindings);
     selectMention(null);
-    selectionHistory.current = [];
+    selectionHistory.current = [next];
     pendingNativeEdit.current = null;
     setSlashQuery(null);
   }
@@ -523,8 +520,8 @@ export function ThreadComposer({
   const multiLineThreshold = singleLineHeight * 1.5;
   const lineHeight = Math.max(44, emptyRowHeight ?? 22 + singleLineHeight);
   // While dictating, the recording controls take a row under the text.
-  const stacked = expanded || recording || (Boolean(model) && Boolean(draft) && rows > 1);
-  const expandable = expanded || rows > 2;
+  const stacked = expanded || recording || (Boolean(draft) && wrapped);
+  const expandable = expanded || (wrapped && tall);
   // Lines the controls up with a single line of text; under the text they center on each other.
   const pillInset = stacked ? 0 : (lineHeight - composerPillStyle.height) / 2;
 
@@ -646,7 +643,8 @@ export function ThreadComposer({
           // Asks for the whole window and shrinks to what the header and keyboard leave.
           ...(expanded && {
             height: windowHeight,
-            flexShrink: 1,
+            // Before the suggestions and quotes above it do.
+            flexShrink: 100,
             backgroundColor: tokens.background,
           }),
         }}
@@ -697,9 +695,7 @@ export function ThreadComposer({
               alignItems: expanded ? "flex-start" : "center",
               alignContent: expanded ? "stretch" : undefined,
               gap: 6,
-              // Above Send the expand button has its own room; with the controls under the text it
-              // needs some beside it.
-              marginEnd: stacked && expandable ? composerPillStyle.width : undefined,
+              marginEnd: expandable ? composerPillStyle.width : undefined,
             }}
           >
             {selectedSkills.map((selectedSkill) => (
@@ -850,14 +846,16 @@ export function ThreadComposer({
                   }
                 }}
                 keyboardAppearance={colorScheme}
-                // Tracked even before a model chip loads, so a long restored draft stacks once it does.
                 onContentSizeChange={(event) => {
-                  const measured = Math.round(
-                    event.nativeEvent.contentSize.height / singleLineHeight,
-                  );
-                  // The stacked layout gives the text more width, so the rows never go down until
-                  // the box empties; following the text both ways would flip between the two.
-                  setRows((most) => (draftRef.current ? Math.max(most, measured) : 1));
+                  const { height } = event.nativeEvent.contentSize;
+                  // The stacked layout gives the text more width, so it stays until the box
+                  // empties; going back as soon as the text fits would flip between the two.
+                  if (!draftRef.current) setWrapped(false);
+                  // More rows than characters: iOS is still reporting a paste that has left.
+                  else if (height / singleLineHeight < draftRef.current.length + 2) {
+                    if (height > multiLineThreshold) setWrapped(true);
+                    setTall(height > singleLineHeight * 2.5);
+                  }
                 }}
                 multiline
                 scrollEnabled

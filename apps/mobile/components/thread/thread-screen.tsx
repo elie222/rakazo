@@ -889,7 +889,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               attachActions={attachments.attachActions}
               attachFrom={attachments.attachFrom}
               attachText={attachments.attachText}
-              focused={focused}
               send={composer.send}
               startVoiceCall={startVoiceCall}
               allowSideChat={Boolean(sideChats.start)}

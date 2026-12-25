@@ -33,7 +33,6 @@ vi.mock("../../lib/api/api", () => ({
 const files = vi.hoisted(() => new Map<string, string>());
 const disk = vi.hoisted(() => ({ writes: 0, full: false, moveFails: false }));
 const appState = vi.hoisted(() => ({ listeners: new Set<(state: string) => void>() }));
-const back = vi.hoisted(() => ({ press: null as (() => boolean) | null }));
 vi.mock("expo-file-system", () => {
   const path = (parts: unknown[]) => parts.map(String).join("/");
   class Directory {
@@ -108,16 +107,6 @@ vi.mock("react-native", () => {
       addEventListener: (_type: string, listener: (state: string) => void) => {
         appState.listeners.add(listener);
         return { remove: () => appState.listeners.delete(listener) };
-      },
-    },
-    BackHandler: {
-      addEventListener: (_type: string, listener: () => boolean) => {
-        back.press = listener;
-        return {
-          remove: () => {
-            back.press = null;
-          },
-        };
       },
     },
     useWindowDimensions: () => dimensions,
@@ -314,7 +303,6 @@ const props: Omit<ComponentProps<typeof ThreadComposer>, "ref"> = {
   attachActions: [],
   attachFrom: vi.fn(),
   attachText: vi.fn(() => true),
-  focused: true,
   send: vi.fn(async () => {}),
   startVoiceCall: vi.fn(async () => {}),
   onSlashAction: vi.fn(),
@@ -1668,8 +1656,6 @@ describe("thread composer isolation", () => {
   }
 
   it("fills the screen from the third row and gives the same draft back", () => {
-    const attachText = vi.fn(() => true);
-    render({ attachText });
     type("ask @He");
     press("@{name}");
     rows(2);
@@ -1686,20 +1672,44 @@ describe("thread composer isolation", () => {
     expect(JSON.parse(field().dataset.mentions!)).toEqual(["@Helper"]);
   });
 
-  it("closes the full screen on Back and on a send, and leaves Back alone behind another screen", () => {
+  it("closes the full screen on a send", () => {
     type("long");
     rows(3);
-    expect(back.press).toBeNull();
-    press("Expand");
-    render({ focused: false });
-    expect(back.press).toBeNull();
-    render();
-    act(() => void back.press!());
-    expect(field().value).toBe("long");
     press("Expand");
     act(() => composer.current!.reset());
     expect(container.querySelector('[aria-label="Collapse"]')).toBeNull();
-    expect(back.press).toBeNull();
+  });
+
+  it("shows the expand button only over text with the controls under it", () => {
+    type("one\ntwo\nthree");
+    rows(3);
+    const send = container.querySelector<HTMLElement>('[aria-label="Send"]')!;
+    expect(JSON.parse(send.dataset.style!).marginBottom).toBe(0);
+    type("one");
+    rows(1);
+    expect(container.querySelector('[aria-label="Expand"]')).toBeNull();
+  });
+
+  it("stays small when the size of a long paste is reported after it left", () => {
+    type("Hi");
+    select(2);
+    type(`Hi${"x".repeat(10_001)}`);
+    rows(250);
+    const send = container.querySelector<HTMLElement>('[aria-label="Send"]')!;
+    expect(JSON.parse(send.dataset.style!).marginBottom).toBe(6);
+    expect(container.querySelector('[aria-label="Expand"]')).toBeNull();
+  });
+
+  it("attaches a long paste over selected text after the caret moved to its end", () => {
+    const attachText = vi.fn(() => true);
+    render({ attachText });
+    type("keep this end");
+    select(5, 9);
+    select(9);
+    const paste = "x".repeat(10_001);
+    type(`keep ${paste} end`);
+    expect(attachText).toHaveBeenCalledExactlyOnceWith(paste);
+    expect(field().value).toBe("keep this end");
   });
 
   it("attaches a paste over 10,000 characters and keeps the draft from before it", () => {
@@ -1736,8 +1746,11 @@ describe("thread composer isolation", () => {
     expect(field().value).toBe("Hi");
   });
 
-  it("leaves a long paste in the box when it cannot be attached", () => {
-    render({ attachText: () => false });
+  it.each([
+    ["it cannot be attached", { attachText: () => false }],
+    ["the chat is not known yet", { sending: true }],
+  ])("leaves a long paste in the box when %s", (_, changes) => {
+    render(changes);
     type("Hi");
     select(2);
     type(`Hi${"x".repeat(10_001)}`);

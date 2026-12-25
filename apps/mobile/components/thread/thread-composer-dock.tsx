@@ -4,7 +4,7 @@ import { replyAttachment } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useRef, useState } from "react";
-import type { AccessibilityActionEvent, LayoutRectangle, ScrollViewInstance } from "react-native";
+import type { LayoutRectangle, ScrollViewInstance } from "react-native";
 import {
   Image,
   Platform,
@@ -17,19 +17,13 @@ import {
 } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import type { SharedValue } from "react-native-reanimated";
-import Animated, {
-  interpolate,
-  LinearTransition,
-  useAnimatedStyle,
-  useSharedValue,
-} from "react-native-reanimated";
+import Animated, { interpolate, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
-import { hapticImpact } from "../../lib/native/haptics";
 import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
 import type { PendingAttachment } from "../../lib/thread/send/thread-attachments";
 import type { ArmedQuote } from "../../lib/thread/send/thread-send";
@@ -183,7 +177,12 @@ export function ThreadComposerDock({
           {selectionBar}
           <View
             pointerEvents="box-none"
-            style={{ display: selectionBar || hidden ? "none" : "flex", flexShrink: 1 }}
+            style={{
+              display: selectionBar || hidden ? "none" : "flex",
+              flexShrink: 1,
+              // What does not fit goes up, so Send stays above the keyboard.
+              justifyContent: "flex-end",
+            }}
           >
             {replyQuotes.length ? (
               <ScrollView
@@ -261,17 +260,14 @@ export function ThreadComposerDock({
                   marginTop: 12,
                 }}
               >
-                {attachments.map((attachment, index) => (
+                {attachments.map((attachment) => (
                   <DraggableAttachment
                     key={attachment.id}
-                    enabled={attachments.length > 1}
                     onLayout={(frame) => frames.current.set(attachment.id, frame)}
                     onDrop={(x, y) => dropAttachment(attachment.id, x, y)}
                   >
                     <PendingAttachmentChip
                       attachment={attachment}
-                      neighbours={[attachments[index - 1]?.id, attachments[index + 1]?.id]}
-                      onMove={(targetId) => onMoveAttachment(attachment.id, targetId)}
                       onRemove={() => onRemoveAttachment(attachment.id)}
                     />
                   </DraggableAttachment>
@@ -288,45 +284,31 @@ export function ThreadComposerDock({
 
 /** Follows the finger after a hold and reports how far it was moved when let go. */
 function DraggableAttachment({
-  enabled,
   onLayout,
   onDrop,
   children,
 }: {
-  enabled: boolean;
   onLayout: (frame: LayoutRectangle) => void;
   onDrop: (x: number, y: number) => void;
   children: ReactNode;
 }) {
   const drag = useSharedValue<{ x: number; y: number } | null>(null);
   const pan = Gesture.Pan()
-    .enabled(enabled)
-    .activateAfterLongPress(200)
-    .onStart(() => {
-      drag.value = { x: 0, y: 0 };
-      scheduleOnRN(hapticImpact);
-    })
+    .activateAfterLongPress(500)
     .onUpdate((event) => {
       drag.value = { x: event.translationX, y: event.translationY };
     })
     .onEnd((event, success) => {
-      if (success) scheduleOnRN(onDrop, event.translationX, event.translationY);
-    })
-    .onFinalize(() => {
       drag.value = null;
+      if (success) scheduleOnRN(onDrop, event.translationX, event.translationY);
     });
   const dragged = useAnimatedStyle(() => ({
     transform: [{ translateX: drag.value?.x ?? 0 }, { translateY: drag.value?.y ?? 0 }],
     zIndex: drag.value ? 1 : 0,
-    opacity: drag.value ? 0.8 : 1,
   }));
   return (
     <GestureDetector gesture={pan}>
-      <Animated.View
-        layout={LinearTransition}
-        onLayout={(event) => onLayout(event.nativeEvent.layout)}
-        style={dragged}
-      >
+      <Animated.View onLayout={(event) => onLayout(event.nativeEvent.layout)} style={dragged}>
         {children}
       </Animated.View>
     </GestureDetector>
@@ -335,26 +317,13 @@ function DraggableAttachment({
 
 function PendingAttachmentChip({
   attachment,
-  neighbours: [previousId, nextId],
-  onMove,
   onRemove,
 }: {
   attachment: PendingAttachment;
-  neighbours: [previousId: string | undefined, nextId: string | undefined];
-  onMove: (targetId: string) => void;
   onRemove: () => void;
 }) {
   const tokens = mobileTokens();
   const { t } = useLingui();
-  // On the Remove button, since making the whole chip one element would hide that button.
-  const reorderActions = {
-    accessibilityActions: [
-      ...(previousId ? [{ name: previousId, label: t`Move up` }] : []),
-      ...(nextId ? [{ name: nextId, label: t`Move down` }] : []),
-    ],
-    onAccessibilityAction: (event: AccessibilityActionEvent) =>
-      onMove(event.nativeEvent.actionName),
-  };
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const previewUri = attachment.previewUri;
 
@@ -375,7 +344,6 @@ function PendingAttachmentChip({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t`Remove ${ph({ name: attachment.name })}`}
-          {...reorderActions}
           hitSlop={8}
           onPress={onRemove}
           style={{
@@ -426,7 +394,6 @@ function PendingAttachmentChip({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t`Remove ${ph({ name: attachment.name })}`}
-        {...reorderActions}
         onPress={onRemove}
       >
         <NativeSymbol ios="xmark" android="close" size={14} color={tokens.mutedForeground} />

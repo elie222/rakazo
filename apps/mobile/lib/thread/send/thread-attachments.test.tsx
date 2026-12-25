@@ -196,8 +196,6 @@ it("moves an attachment without disturbing another chat's", () => {
   expect(order()).toEqual(["two", "three", "one"]);
   act(() => attachments.moveAttachment("one", "two"));
   expect(order()).toEqual(["one", "two", "three"]);
-  act(() => attachments.moveAttachment("one", "removed"));
-  expect(order()).toEqual(["one", "two", "three"]);
   expect(attachments.pendingAttachments).toHaveLength(4);
 });
 

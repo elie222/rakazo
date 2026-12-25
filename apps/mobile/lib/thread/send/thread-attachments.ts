@@ -265,7 +265,6 @@ export function useThreadAttachments({
     setPendingAttachments((current) => {
       const from = current.findIndex((item) => item.id === id);
       const to = current.findIndex((item) => item.id === targetId);
-      if (from < 0 || to < 0) return current;
       const next = [...current];
       next.splice(to, 0, ...next.splice(from, 1));
       return next;
