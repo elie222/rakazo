@@ -53,9 +53,10 @@
 		dynamic a api 3100 {
 			refresh 1s
 		}
-		# Live call state belongs to one process, even when the resume URL changes.
+		# Live call state belongs to one process, even when the resume URL changes; other API
+		# requests stick to an API replica via cookie affinity so in-process caches stay warm.
 		lb_policy query callId {
-			fallback least_conn
+			fallback cookie
 		}
 		fail_duration 2s
 		import deploy_retry
