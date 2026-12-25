@@ -117,7 +117,7 @@ export async function startMessagingRuntime({
   app: Hono;
   prisma: PrismaClient;
   events: ThreadEvents;
-  jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancelIn"> & JobQueueOrder;
+  jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancel" | "cancelIn"> & JobQueueOrder;
   sandbox: SandboxProvider;
   secrets: SecretStore;
   artifacts: ArtifactStore;

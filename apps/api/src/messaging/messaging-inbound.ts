@@ -35,7 +35,7 @@ export interface MessagingInboundDeps {
    * The job queue, also asked whether a sender's backup jobs are still settling earlier messages,
    * and told when one settles so the jobs waiting for it are due.
    */
-  jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancelIn"> & JobQueueOrder;
+  jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancel" | "cancelIn"> & JobQueueOrder;
   /** Records the replies this line sends, and sends them straight away. */
   delivery: Pick<MessagingDelivery, "recordIn" | "send"> &
     Partial<Pick<MessagingDelivery, "allowsUnsolicitedDirect">>;

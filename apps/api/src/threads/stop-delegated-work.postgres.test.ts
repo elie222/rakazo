@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { JobPublisher } from "@rakazo/adapter-kit";
+import type { BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
+import { dispatchBackgroundJob } from "@rakazo/adapter-kit";
 import {
   CursorCloudAgentEmulator,
   CursorCloudAgentProvider,
   cancelThreadRuns,
+  createBackgroundJobHandlers,
   executeCloudAgentTool,
   finishThreadStop,
   handoffToGroupBot,
   messageBot,
   pollCloudAgent,
-  returnBotMessageOutcome,
   spawnBot,
   stopThreadRuns,
 } from "@rakazo/adapters";
@@ -43,9 +44,11 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
   let second: Chat;
   let third: Chat;
   const enqueue = vi.fn(async () => undefined);
+  const enqueueIn = vi.fn(async (_tx: unknown, _job: BackgroundJob) => undefined);
+  const cancelJob = vi.fn(async (_key: string) => undefined);
   const deps = () => ({
     prisma,
-    jobs: { enqueue } as unknown as JobPublisher,
+    jobs: { enqueue, enqueueIn, cancel: cancelJob } as unknown as JobPublisher,
     events: { notify: vi.fn(async () => undefined) } as never,
     sandbox: {} as never,
   });
@@ -134,6 +137,17 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
       sendThreadMessage(deps(), actor, await target(chat), { text, clientNonce: randomUUID() }),
     );
 
+  /** Runs the job the last Stop recorded, as a worker would. */
+  const runBackup = () => {
+    const { name, payload } = enqueueIn.mock.lastCall![1];
+    return dispatchBackgroundJob(createBackgroundJobHandlers(deps() as never), name, payload);
+  };
+  const expectBackupRemoved = () => {
+    const job = enqueueIn.mock.lastCall![1];
+    expect(job).toMatchObject({ name: "thread.stop" });
+    expect(cancelJob).toHaveBeenCalledExactlyOnceWith(job.replaceKey);
+  };
+
   it("stops work two bots away once the first bot only waits, and no one else's", async () => {
     const run = await asked(first);
     const other = await message(first, await asked(first, { userId: "another-person" }), second);
@@ -158,6 +172,7 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await system.run.count({ where: { threadId: first.threadId, status: "queued" } })).toBe(
       0,
     );
+    expectBackupRemoved();
   });
 
   it("leaves the asking bot's own work alone when the bot that answered is stopped", async () => {
@@ -178,6 +193,7 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     await stop(first);
     expect(await status(fromReply)).toBe("cancelled");
     expect(await status(fromEarlier)).toBe("cancelled");
+    expectBackupRemoved();
   });
 
   it("cancels every chat while a computer and the messaging service are slow", async () => {
@@ -218,6 +234,7 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
       slow.resolve();
       await stopping;
     }
+    expectBackupRemoved();
   });
 
   it("follows a group handoff, a new bot's task and what a helper handed on", async () => {
@@ -347,6 +364,27 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await agent.row()).toMatchObject({ cancelRequested: true });
   });
 
+  it("ends when a coding agent's own wake turn sent the follow-up", async () => {
+    const handed = await message(first, await asked(first), second);
+    const agent = await codingAgent(handed);
+    await end(handed);
+    const { generation } = await system.cloudAgent.update({
+      where: { id: agent.id },
+      data: { status: "completed" },
+    });
+    const wake = await asked(second, {
+      trigger: "cloud_agent",
+      clientNonce: `cloud-agent-wake-run:${agent.id}:${generation}`,
+    });
+    await agent.tool(wake, "reply", { id: agent.id, prompt: "And tests" });
+
+    await stop(third);
+    expect(await status(wake)).toBe("running");
+    await stop(first);
+    expect(await status(wake)).toBe("cancelled");
+    expect(await agent.row()).toMatchObject({ cancelRequested: true });
+  });
+
   it("gives a person waiting in the other chat their turn", async () => {
     const run = await asked(first);
     const handed = await message(first, run, second);
@@ -438,29 +476,59 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await status(answer)).toBe("cancelled");
   });
 
-  it("keeps an answer still on its way from waking the first bot", async () => {
-    const run = await asked(first);
-    const handed = await end(await message(first, run, second));
-    await stop(first);
-    await runAsSystem("bot at work", () =>
-      returnBotMessageOutcome(deps(), handed, { id: second.botId, name: second.name }, "Done"),
-    );
-    expect(await system.run.count({ where: { threadId: first.threadId, status: "queued" } })).toBe(
-      0,
-    );
+  it("leaves the asking bot's turn on a note about work it asked for", async () => {
+    const answering = await message(first, await asked(first), second);
+    const askedOn = await message(second, answering, third);
+    const answered = await message(third, askedOn, second, "result");
+    const note = await message(second, answered, first, "fyi");
+    await stop(second);
+    expect(await status(answered)).toBe("cancelled");
+    expect(await status(note)).toBe("running");
   });
 
-  it("stops the other chats and tries again when one of them fails", async () => {
+  it("finishes from its backup job, and keeps what was asked for after Stop", async () => {
     const run = await asked(first);
     const handed = [await message(first, run, second), await message(first, run, third)];
     await runAsTenant(actor, async () => {
       const chat = await target(first);
-      const stopped = await prisma.$transaction(cancelThreadRuns(actor, chat));
-      const failing = vi.spyOn(prisma, "$transaction").mockRejectedValueOnce(new Error("Timeout"));
-      await finishThreadStop(deps(), actor, chat, stopped);
-      failing.mockRestore();
+      // The process ends here: only the first commit and its job are left.
+      await prisma.$transaction((tx) => cancelThreadRuns(actor, chat)(tx, deps().jobs));
     });
+    const later = await message(first, await asked(first), second);
+    for (const one of handed) expect(await status(one)).toBe("running");
+
+    await runBackup();
+    await runBackup();
     for (const one of handed) expect(await status(one)).toBe("cancelled");
+    expect(await status(later)).toBe("running");
+  });
+
+  it("stops the other chats and leaves one that fails to the backup job", async () => {
+    const run = await asked(first);
+    const failing = await message(first, run, second);
+    const other = await message(first, run, third);
+    await runAsTenant(actor, async () => {
+      const chat = await target(first);
+      const stopped = await prisma.$transaction((tx) =>
+        cancelThreadRuns(actor, chat)(tx, deps().jobs),
+      );
+      const transaction = prisma.$transaction.bind(prisma);
+      const spy = vi.spyOn(prisma, "$transaction").mockImplementation((async (
+        ...args: Parameters<typeof transaction>
+      ) => {
+        // Every try on the first chat fails, however often it is made.
+        if (spy.mock.calls.length !== 2) throw new Error("Timeout");
+        return transaction(...args);
+      }) as never);
+      await finishThreadStop(deps(), actor, chat, stopped);
+      expect(spy).toHaveBeenCalledTimes(2);
+      spy.mockRestore();
+    });
+    expect([await status(failing), await status(other)].sort()).toEqual(["cancelled", "running"]);
+    expect(cancelJob).not.toHaveBeenCalled();
+
+    await runBackup();
+    for (const one of [failing, other]) expect(await status(one)).toBe("cancelled");
   });
 
   it("cancels an answer's turn that slips in, and keeps a request made after Stop", async () => {

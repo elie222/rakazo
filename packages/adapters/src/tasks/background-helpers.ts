@@ -48,10 +48,9 @@ const RESULT_LIMIT = 12_000;
  */
 export const HELPER_RUN_LIMITS = { contextBudgetTokens: 128_000, wrapUpAfterToolCalls: 60 };
 
-// Stop only settles a card, so it brings no job queue.
 type HelperDeps = Pick<ExecutorDeps, "prisma"> & {
   events: Pick<ExecutorDeps["events"], "notify">;
-  jobs?: Pick<ExecutorDeps["jobs"], "enqueue">;
+  jobs: Pick<ExecutorDeps["jobs"], "enqueue">;
 };
 type HelperBlock = Extract<MessageBlock, { kind: "subagent" }>;
 
@@ -491,7 +490,7 @@ export async function returnHelperOutcome(
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!committed) return;
   await deps.events.notify(committed.threadId, committed.eventSeq);
-  if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
+  if (committed.wakeRunId) await wakeRun(deps.jobs, committed.wakeRunId);
 }
 
 type ShownBlock = Extract<

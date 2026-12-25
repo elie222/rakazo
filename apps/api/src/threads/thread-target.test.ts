@@ -4727,7 +4727,7 @@ describe("stopThreadRuns", () => {
     } as unknown as Parameters<ReturnType<typeof cancelThreadRuns>>[0];
 
     await cancelThreadRuns(
-      { spaceId: "space-1" },
+      { spaceId: "space-1", userId: "user-1" },
       { kind: "bot", botId: "bot-1", threadId: "thread-1" },
       undefined,
       { routineId: "routine-1", runId: "run-1" },
@@ -4827,7 +4827,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: { releaseScreen, execute } as unknown as SandboxProvider,
         events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
-        jobs: { enqueue: vi.fn() },
+        jobs: { enqueue: vi.fn(), enqueueIn: vi.fn(), cancel: vi.fn() },
       },
       actor,
       target,
@@ -4971,7 +4971,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: {} as SandboxProvider,
         events: { notify } as never,
-        jobs: { enqueue: vi.fn() },
+        jobs: { enqueue: vi.fn(), enqueueIn: vi.fn(), cancel: vi.fn() },
       },
       actor,
       target,
@@ -5080,7 +5080,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: {} as SandboxProvider,
         events: { notify } as never,
-        jobs: { enqueue: vi.fn() },
+        jobs: { enqueue: vi.fn(), enqueueIn: vi.fn(), cancel: vi.fn() },
       },
       actor,
       target,
@@ -5115,7 +5115,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: {} as SandboxProvider,
         events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
-        jobs: { enqueue: vi.fn() },
+        jobs: { enqueue: vi.fn(), enqueueIn: vi.fn(), cancel: vi.fn() },
       },
       { spaceId: "workspace-1", userId: "user-1" } as Actor,
       {

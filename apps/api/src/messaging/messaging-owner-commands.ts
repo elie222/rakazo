@@ -96,7 +96,10 @@ export async function stopOwnerWork(
     ]);
     if (receipt.length === 0) return null;
     const delegated = await hasDelegatedWork(tx, identity, thread.id);
-    const stop = await cancelThreadRuns(identity, target, { botId: identity.botId, delegated })(tx);
+    const stop = await cancelThreadRuns(identity, target, { botId: identity.botId, delegated })(
+      tx,
+      deps.jobs,
+    );
     if (stop.runIds.length || delegated) {
       await tx.messagingOutbound.update({
         where: { id: receipt[0]! },

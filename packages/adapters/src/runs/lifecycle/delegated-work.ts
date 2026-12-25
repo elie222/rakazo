@@ -12,8 +12,13 @@ import { GROUP_HANDOFF_KEY_PREFIX } from "../../bots/group-handoff.js";
 
 type Db = Pick<Prisma.TransactionClient, "run" | "message" | "cloudAgent">;
 
-/** Whose work to follow, and the chat and time before which it was handed on. */
-export type DelegationSource = { spaceId: string; userId: string; threadId: string; before: Date };
+/** Whose work to follow, and the chat and time (epoch ms) before which it was handed on. */
+export type DelegationSource = {
+  spaceId: string;
+  userId: string;
+  threadId: string;
+  before: number;
+};
 
 const runSelect = {
   id: true,
@@ -48,18 +53,22 @@ const askedBy = (agent: { id: string; operationKey: string; launchRequest: Prism
 export async function findDelegatedWork(db: Db, source: DelegationSource) {
   const mine = { spaceId: source.spaceId, userId: source.userId };
 
-  /** The run that handed this one its work. */
+  const linkedRun = async (id: string | null | undefined) =>
+    id ? db.run.findFirst({ where: { ...mine, id }, select: runSelect }) : null;
+
+  /** The run that handed this one its work. It is always an older one, so following it ends. */
   const handedOnBy = async (run: LinkedRun): Promise<string | null | undefined> => {
     if (run.delegatedFromRunId) return run.delegatedFromRunId;
     // A new bot's task is keyed `spawn:<the run that created the bot>:...`.
     if (run.trigger === "spawn") return run.clientNonce?.split(":")[1];
     if (run.trigger === "cloud_agent") {
-      // The wake is keyed `cloud-agent-wake-run:<agent>:...`.
+      // The wake is keyed `cloud-agent-wake-run:<agent>:...`. It counts for the launch: the
+      // follow-up may be its own.
       const agent = await db.cloudAgent.findFirst({
         where: { ...mine, id: run.clientNonce?.split(":")[1] ?? "" },
-        select: { id: true, operationKey: true, launchRequest: true },
+        select: { operationKey: true },
       });
-      return agent && askedBy(agent);
+      return agent?.operationKey.split(":")[0];
     }
     const message = run.sourceMessage;
     if (message?.role === "bot" && message.clientNonce?.startsWith(GROUP_HANDOFF_KEY_PREFIX))
@@ -69,25 +78,21 @@ export async function findDelegatedWork(db: Db, source: DelegationSource) {
     const update = isQuietPeerUpdate(received.intent);
     if (update && message.replyTo) return message.replyTo.runId;
     const id = received.returnToMessageId;
-    const sent = id
-      ? (await db.message.findUnique({ where: { id }, select: { runId: true } }))?.runId
-      : null;
+    if (!id) return null;
+    const sent = (await db.message.findUnique({ where: { id }, select: { runId: true } }))?.runId;
     if (!sent || !update) return sent;
     // An answer continues the work of the bot that asked, not of the bot that answered.
-    const sender = await db.run.findFirst({
-      where: { ...mine, id: sent },
-      select: runSelect,
-    });
-    const asked =
-      sender?.sourceMessage && botMessageContext(storedMessageBlocks(sender.sourceMessage));
-    return sender && asked?.fromBotId === run.botId ? handedOnBy(sender) : sent;
+    for (let by = await linkedRun(sent); by; by = await linkedRun(await handedOnBy(by))) {
+      const asked = by.sourceMessage && botMessageContext(storedMessageBlocks(by.sourceMessage));
+      if (asked?.fromBotId === run.botId) return handedOnBy(by);
+    }
+    return sent;
   };
 
   const comesFromSource = async (runId: string | null | undefined): Promise<boolean> => {
-    const run =
-      runId && (await db.run.findFirst({ where: { ...mine, id: runId }, select: runSelect }));
+    const run = await linkedRun(runId);
     if (!run) return false;
-    if (run.threadId === source.threadId && run.createdAt < source.before) return true;
+    if (run.threadId === source.threadId && run.createdAt.getTime() < source.before) return true;
     return comesFromSource(await handedOnBy(run));
   };
 
@@ -95,17 +100,7 @@ export async function findDelegatedWork(db: Db, source: DelegationSource) {
   for (const run of await db.run.findMany({
     where: {
       ...mine,
-      AND: {
-        OR: [
-          { status: { in: [...ACTIVE_RUN_STATUSES] } },
-          // Its answer is still on its way and would wake the bot that asked.
-          {
-            trigger: "bot_message",
-            status: { in: ["completed", "failed"] },
-            botOutcomeReturnedAt: null,
-          },
-        ],
-      },
+      status: { in: [...ACTIVE_RUN_STATUSES] },
       OR: [
         {
           trigger: {
@@ -152,6 +147,6 @@ export async function hasDelegatedWork(
   { spaceId, userId }: { spaceId: string; userId: string },
   threadId: string,
 ): Promise<boolean> {
-  const work = await findDelegatedWork(db, { spaceId, userId, threadId, before: new Date() });
+  const work = await findDelegatedWork(db, { spaceId, userId, threadId, before: Date.now() });
   return work.runs.length > 0 || work.agents.length > 0;
 }

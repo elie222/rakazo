@@ -167,6 +167,7 @@ export interface BackgroundJobPayloads {
   "team_chat.ambient": { conversationId: string };
   /** Reconcile durable remote-agent intent; scope is loaded from the database. */
   "cloud_agent.poll": { agentId: string };
+  "thread.stop": { threadId: string; userId: string; before: number };
   "meeting.calendar-sync": { connectionId: string };
   "meeting.work": {
     sessionId: string;
@@ -457,6 +458,7 @@ const payloadSchemas = {
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
+  "thread.stop": z.object({ threadId: z.string(), userId: z.string(), before: z.number() }),
   "meeting.calendar-sync": z.object({
     connectionId: z.string().min(1),
   }),

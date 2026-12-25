@@ -398,7 +398,7 @@ export async function sendThreadMessage(
           // The stopped run is the receipt a retry of this send replays.
           payload: { ...payload, runIds: runs.map(({ id }) => id) },
         });
-        const stop = await cancelThreadRuns(actor, chat, { botId, delegated: !run })(tx);
+        const stop = await cancelThreadRuns(actor, chat, { botId, delegated: !run })(tx, deps.jobs);
         return { message, runs, routineRuns, eventSeq: event.seq, stop };
       };
 

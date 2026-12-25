@@ -53,6 +53,9 @@ export function stoppedRoutineNote(routineName: string) {
   return `Stopped the routine "${routineName}".`;
 }
 
+const STOP_BACKUP_MS = 60_000;
+const stopJobKey = ({ threadId, before }: DelegationSource) => `thread.stop:${threadId}:${before}`;
+
 /** A helper card's message, the run selected in the routines list, or work handed on to this chat. */
 type StopScope = string | { routineId: string; runId: string } | { delegatedRunIds: string[] };
 
@@ -60,7 +63,7 @@ type StopDeps = {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
-  jobs: Pick<JobPublisher, "enqueue">;
+  jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancel">;
 };
 
 const stopRunSelect = {
@@ -83,7 +86,7 @@ export async function stopThreadRuns(
   scope?: StopScope,
 ) {
   const stop = await deps.prisma.$transaction(
-    cancelThreadRuns(actor, target, undefined, scope),
+    (tx) => cancelThreadRuns(actor, target, undefined, scope)(tx, deps.jobs),
     THREAD_LOCK_TRANSACTION_OPTIONS,
   );
   await finishThreadStop(deps, actor, target, stop);
@@ -94,10 +97,10 @@ export async function stopThreadRuns(
  * the background helpers it started, and clears its pending steering under the thread lock.
  * `note` says so in the chat when anything was cancelled, or when only delegated work is left. A
  * scope limits Stop to the named helper or runs. Call finishThreadStop after commit, which, without
- * a scope, stops the work this chat handed on.
+ * a scope, stops the work this chat handed on; `jobs` records its backup.
  */
 export function cancelThreadRuns(
-  actor: Pick<Actor, "spaceId">,
+  actor: Pick<Actor, "spaceId" | "userId">,
   target: StopTarget,
   note?: { botId: string; delegated?: boolean },
   scope?: StopScope,
@@ -121,10 +124,21 @@ export function cancelThreadRuns(
             : { id: namedRuns.runId, routineId: namedRuns.routineId }),
         }
       : conversationRunsWhere(target.threadId);
-  return async (tx: Prisma.TransactionClient) => {
+  return async (tx: Prisma.TransactionClient, jobs?: Pick<JobPublisher, "enqueueIn">) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
     const where = { ...work, status: runStatusSources("cancelled") };
     const stoppedAt = new Date();
+    const { spaceId, userId } = actor;
+    const { threadId } = target;
+    const handedOn = scope ? null : { spaceId, userId, threadId, before: stoppedAt.getTime() };
+    if (handedOn) {
+      await jobs?.enqueueIn(tx, {
+        name: "thread.stop",
+        payload: handedOn,
+        availableAt: new Date(handedOn.before + STOP_BACKUP_MS),
+        replaceKey: stopJobKey(handedOn),
+      });
+    }
     const cancelled = namedRuns
       ? await cancelRunsInTransaction(
           tx,
@@ -150,10 +164,6 @@ export function cancelThreadRuns(
     // answered, even if it was read, gets the next turn.
     const continuationRunIds: string[] = [];
     if (delegated) {
-      await tx.run.updateMany({
-        where: { id: { in: namedRuns.delegatedRunIds }, trigger: "bot_message" },
-        data: { botOutcomeReturnedAt: stoppedAt },
-      });
       for (const runId of ids)
         await discardAnsweredSteering(tx, { runId, threadId: target.threadId });
       await tx.steeringMessage.updateMany({
@@ -247,7 +257,7 @@ export function cancelThreadRuns(
       });
     }
     return {
-      handedOnBefore: scope ? null : stoppedAt,
+      handedOn,
       continuationRunIds,
       runIds: ids,
       computers,
@@ -267,32 +277,29 @@ export async function finishThreadStop(
   target: { threadId: string },
   stop: Stopped,
 ) {
+  const { handedOn } = stop;
   await Promise.all([
     settleStoppedRuns(deps, actor, target, stop),
-    stop.handedOnBefore &&
-      stopDelegatedWork(deps, actor, {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        threadId: target.threadId,
-        before: stop.handedOnBefore,
-      }),
+    handedOn &&
+      stopDelegatedWork(deps, handedOn)
+        .then(() => deps.jobs.cancel(stopJobKey(handedOn)))
+        // The backup job finishes what is left.
+        .catch((error) => getLogger().error("stop handed-on work", error)),
   ]);
 }
 
 /**
  * Cancels what the chat's runs handed to other bots and coding agents. One chat is locked at a
  * time, so it never waits on a delivery that locks two. Work handed on or answered meanwhile is
- * found by the next pass. Slow computer cleanup waits until every chat is cancelled.
+ * found by the next pass. Slow computer cleanup waits until every chat is cancelled. Throws at
+ * the end when a chat could not be cancelled; running it again is safe.
  */
-async function stopDelegatedWork(
-  deps: StopDeps,
-  actor: Pick<Actor, "spaceId" | "userId">,
-  source: DelegationSource,
-) {
+export async function stopDelegatedWork(deps: StopDeps, source: DelegationSource) {
+  const failed = new Map<string, unknown>();
   const stopped: Array<{ delegated: LinkedRun[]; stop: Stopped }> = [];
   for (let pass = 0; pass < BOT_MESSAGE_MAX_HOPS; pass++) {
     const { runs, agents } = await findDelegatedWork(deps.prisma, source);
-    if (!runs.length && !agents.length) break;
+    if (!agents.length && runs.every((run) => failed.has(run.threadId))) break;
     for (const { id, generation } of agents) {
       // Its card still settles, but a cancelled agent has no news to wake its bot for.
       await deps.prisma.cloudAgent.updateMany({
@@ -307,27 +314,29 @@ async function stopDelegatedWork(
       await enqueueCloudAgent(deps, id);
     }
     for (const threadId of new Set(runs.map((run) => run.threadId))) {
+      if (failed.has(threadId)) continue;
       const delegated = runs.filter((run) => run.threadId === threadId);
       const target = { kind: "bot" as const, botId: delegated[0]!.botId, threadId };
-      // The next pass tries a chat that failed again; it must not keep the others running.
-      const stop = await deps.prisma
-        .$transaction(
-          cancelThreadRuns(actor, target, undefined, {
-            delegatedRunIds: delegated.map((run) => run.id),
-          }),
+      const scope = { delegatedRunIds: delegated.map((run) => run.id) };
+      try {
+        const stop = await deps.prisma.$transaction(
+          cancelThreadRuns(source, target, undefined, scope),
           THREAD_LOCK_TRANSACTION_OPTIONS,
-        )
-        .catch((error) => getLogger().error("stop handed-on work", error));
-      if (stop) stopped.push({ delegated, stop });
+        );
+        stopped.push({ delegated, stop });
+      } catch (error) {
+        failed.set(threadId, error);
+      }
     }
   }
   await Promise.all(
     stopped.map(async ({ delegated, stop }) => {
-      await settleStoppedRuns(deps, actor, delegated[0]!, stop);
+      await settleStoppedRuns(deps, source, delegated[0]!, stop);
       for (const runId of stop.continuationRunIds) await wakeRun(deps.jobs, runId);
       for (const run of delegated) await startNextRunWaitingOnChat(deps, run);
     }),
   );
+  if (failed.size) throw new AggregateError(failed.values(), "Some chats could not be stopped");
 }
 
 /** Wakes subscribers, settles stopped helpers' cards, and tears down the cancelled runs' computer work. */
@@ -389,6 +398,5 @@ async function settleStoppedRuns(
       await deps.sandbox.releaseScreen?.(ref, context).catch(() => undefined);
     }),
   );
-  if (runIds.length > 0)
-    await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
+  await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
 }

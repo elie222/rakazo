@@ -89,6 +89,7 @@ import {
   workspaceSaveTarget,
 } from "../assembly/run-computer.js";
 import type { createRunExecutor } from "../executor/executor.js";
+import { stopDelegatedWork } from "../lifecycle/thread-stop.js";
 
 type Tenant = { spaceId: string; userId: string };
 
@@ -528,6 +529,14 @@ export function createBackgroundJobHandlers(deps: {
         payload,
       );
     }),
+    // Backup for the work a stopped chat handed on, so a paused Space does not hold it.
+    "thread.stop": asOwner(
+      async (payload: BackgroundJobPayloads["thread.stop"]) => {
+        const chat = await thread(payload);
+        return chat && { spaceId: chat.spaceId, userId: payload.userId };
+      },
+      (payload, _execution, tenant) => stopDelegatedWork(deps, { ...payload, ...tenant }),
+    ),
     "meeting.calendar-sync": async (payload) => {
       await holdForSpaceOf(() =>
         deps.prisma.meetingCalendarConnection.findUnique({
