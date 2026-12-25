@@ -115,7 +115,6 @@ function Bubble(props: Partial<BubbleProps> & Pick<BubbleProps, "message">) {
   return (
     <MessageBubble
       botId="bot-1"
-      userId="user-1"
       bots={[]}
       showBotSenderName={false}
       canAnswer={false}

@@ -111,7 +111,6 @@ vi.mock("react-native", async () => {
   };
 });
 
-const saveDraft = vi.hoisted(() => vi.fn(() => true));
 vi.mock("../native/native", () => ({
   native: { fill: "fill" },
   useResolvedAppearance: () => "light",
@@ -182,11 +181,6 @@ vi.mock("../../components/cards/secret-ask-sheet", async () => {
 });
 
 vi.mock("@rakazo/chat-ui/native", () => ({ ChatMarkdown: () => null }));
-vi.mock("../api/api", () => ({ currentApiBase: () => "https://api.example.test" }));
-vi.mock("../composer/composer-draft", () => ({
-  readComposerDraft: () => ({ text: "", bindings: [] }),
-  writeComposerDraft: saveDraft,
-}));
 
 import { AskBlock } from "../../components/thread/ask-block";
 
@@ -218,8 +212,6 @@ async function render(
     root.render(
       <AskBlock
         ask={{ kind: "ask", text: longTitle, status: "pending", ...ask } as Ask}
-        messageId="message-1"
-        userId="user-1"
         canAnswer
         answerIsSeparate={answerIsSeparate}
         canDismiss
@@ -240,28 +232,6 @@ it("keeps an answered question without repeating the user's reply or leaving ans
   expect(container.querySelector("span")?.dataset.color).toBe("muted");
   expect(container.querySelector("input")).toBeNull();
   expect(container.querySelector("button")).toBeNull();
-});
-
-it("saves the step and given answers as the user's draft", async () => {
-  const option = (id: string) => ({ id, label: `Option ${id}` });
-  await render({
-    text: "1. Which city?\n2. Which day?",
-    questions: [
-      { text: "Which city?", options: [option("a"), option("b")] },
-      { text: "Which day?", options: [option("c"), option("d")] },
-    ],
-  });
-  for (const label of ["Option b", "Next"])
-    await act(async () =>
-      [...container.querySelectorAll("button")]
-        .find((button) => button.textContent?.endsWith(label))!
-        .click(),
-    );
-  expect(saveDraft).toHaveBeenLastCalledWith(
-    expect.objectContaining({ userId: "user-1", threadKey: "ask:message-1" }),
-    JSON.stringify({ step: 1, answers: [{ selectedIds: ["b"] }] }),
-    [],
-  );
 });
 
 it("sends the answers to several questions together", async () => {
@@ -288,10 +258,8 @@ it("sends the answers to several questions together", async () => {
     );
   await press("Option 2");
   await press("Option 2");
-  expect(container.textContent).toContain("1 of 2");
   await press("Next");
   await press("Send");
-  await press("Skip");
   expect(onAnswer).not.toHaveBeenCalled();
   await press("Back");
   expect(
@@ -300,7 +268,7 @@ it("sends the answers to several questions together", async () => {
       .map((row) => row.getAttribute("data-selected")),
   ).toEqual(["false", "true"]);
   await press("Next");
-  await press("Send");
+  await press("Skip");
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
     answers: [{ selectedIds: ["choice-2"] }, { selectedIds: [] }],
   });
@@ -391,8 +359,6 @@ it("closes an open login sheet once the viewer is no longer the run's user", asy
     act(async () =>
       root.render(
         <AskBlock
-          messageId="message-1"
-          userId="user-1"
           ask={{ kind: "ask", text: longTitle, status: "pending", ...loginAsk } as Ask}
           canAnswer
           canDismiss={canDismiss}
@@ -604,8 +570,6 @@ for (const input of ["secret", "login"]) {
     await act(async () =>
       root.render(
         <AskBlock
-          messageId="message-1"
-          userId="user-1"
           ask={block}
           canAnswer
           canDismiss={canDismiss}
@@ -772,8 +736,6 @@ it.each([
       act(async () =>
         root.render(
           <AskBlock
-            messageId="message-1"
-            userId="user-1"
             ask={
               { kind: "ask", text: "Secret", input: "secret", status: "pending", credential } as Ask
             }

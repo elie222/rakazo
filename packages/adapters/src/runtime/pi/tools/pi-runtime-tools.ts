@@ -44,7 +44,7 @@ import {
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
-import { askUserEvent, moreQuestionsArgument } from "./ask-user.js";
+import { askUserEvent } from "./ask-user.js";
 import type { RunChecklist } from "./checklist.js";
 import { checklistTool } from "./checklist.tool-definition.js";
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
@@ -294,7 +294,7 @@ function toAgentTool(
           // Keep a missing/invalid options value as-is so schema minItems can reject it;
           // coercing to [] would look like a valid empty list upstream.
           options,
-          ...moreQuestionsArgument(raw.more_questions),
+          ...(raw.more_questions ? { more_questions: raw.more_questions } : {}),
         };
       }
       if (tool.name === "request_secret") {

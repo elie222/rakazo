@@ -51,7 +51,6 @@ let container: HTMLDivElement;
 beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
-  localStorage.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -67,13 +66,10 @@ const render = (
   onAnswer: (answer: CardAnswer["answer"]) => Promise<void> = async () => undefined,
   shown: AskBlock = block,
   canAnswer = true,
-  messageId = "message-1",
 ) =>
   act(async () =>
     root.render(
       <AskCard
-        key={messageId}
-        messageId={messageId}
         block={shown}
         canAnswer={canAnswer}
         canDismiss={false}
@@ -82,11 +78,6 @@ const render = (
       />,
     ),
   );
-const reopen = async (...args: Parameters<typeof render>) => {
-  await act(async () => root.unmount());
-  root = createRoot(container);
-  await render(...args);
-};
 const control = (name: string) =>
   [...container.querySelectorAll<HTMLElement>("button, [role=checkbox]")].find(
     (item) =>
@@ -116,32 +107,43 @@ it("selects first, goes on with Next, and sends every answer with Send", async (
   expect(control("Next").disabled).toBe(true);
   await click("Berlin");
   await click("Seoul");
-  expect(container.textContent).toContain("1 of 3");
+  expect(container.textContent).toContain("Which city?");
   await click("Next");
-  expect(container.textContent).toContain("2 of 3");
+  expect(container.textContent).not.toContain("Which city?");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Which days?");
   await click("Monday");
   await click("Something else");
   await type("Friday");
   await click("Next");
-  await click("Skip");
+  await click("Quiet");
   expect(onAnswer).not.toHaveBeenCalled();
   await click("Send");
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
     answers: [
       { selectedIds: ["choice-2"] },
       { selectedIds: ["choice-3"], otherAnswer: "Friday" },
-      { selectedIds: [] },
+      { selectedIds: ["choice-6"] },
     ],
   });
-  expect(container.textContent).toBe(
-    "Which city?SeoulWhich days?Monday, FridayWhich hotel?Skipped",
-  );
-  await reopen();
-  expect(container.textContent).toContain("1 of 3");
 });
 
-it.each(["Monday", "Next", "Skip"])(
+it("sends the card with Skip on the last question, whatever is ticked there", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  await render(onAnswer);
+  await click("Seoul");
+  await click("Next");
+  await click("Skip");
+  await click("Quiet");
+  await click("Skip");
+  const answers = [{ selectedIds: ["choice-2"] }, { selectedIds: [] }, { selectedIds: [] }];
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ answers });
+  const answer = "1. Seoul\n2. Skipped\n3. Skipped";
+  await render(onAnswer, { ...block, status: "answered", answers, answer });
+  expect(container.querySelector("button")).toBeNull();
+  expect(container.textContent).toBe(`${block.text}${answer}`);
+});
+
+it.each(["Monday", "Next"])(
   "never sends the card with a double click on %s in the question before the last",
   async (name) => {
     const onAnswer = vi.fn(async () => undefined);
@@ -154,7 +156,7 @@ it.each(["Monday", "Next", "Skip"])(
     // control of the same kind.
     await click(name === "Next" ? "Send" : name);
     expect(onAnswer).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(name === "Monday" ? "2 of 3" : "3 of 3");
+    expect(container.textContent).toContain(name === "Monday" ? "Which days?" : "Which hotel?");
   },
 );
 
@@ -192,31 +194,14 @@ it("shows the earlier answer after Back, and Next takes what is on screen", asyn
   });
 });
 
-it("restores the step and given answers after leaving the chat, for that card only", async () => {
-  await render();
-  await click("Seoul");
-  await click("Next");
-  await reopen();
-  expect(container.textContent).toContain("2 of 3");
-  await click("Back");
-  expect(control("Seoul").getAttribute("aria-pressed")).toBe("true");
-  await reopen(undefined, block, true, "message-2");
-  expect(container.textContent).toContain("1 of 3");
-  expect(control("Seoul").getAttribute("aria-pressed")).toBe("false");
-  // Answered elsewhere: the saved answers go with it.
-  await reopen(undefined, { ...block, status: "answered", answer: "Seoul" });
-  await reopen();
-  expect(control("Seoul").getAttribute("aria-pressed")).toBe("false");
-});
-
 it("keeps an input method's Enter in the field", async () => {
   await render();
   await click("Something else");
   await type("ソウル");
   await enter({ isComposing: true });
-  expect(container.textContent).toContain("1 of 3");
+  expect(container.textContent).toContain("Which city?");
   await enter();
-  expect(container.textContent).toContain("2 of 3");
+  expect(container.textContent).toContain("Which days?");
 });
 
 it("sends once and keeps every answer when sending fails", async () => {
@@ -235,8 +220,7 @@ it("sends once and keeps every answer when sending fails", async () => {
   const again = vi.fn(async () => undefined);
   await render(again);
   await click("Back");
-  await click("Next");
-  await reopen(again);
+  await click("Skip");
   expect(control("Quiet").getAttribute("aria-pressed")).toBe("true");
   await click("Send");
   expect(again).toHaveBeenCalledExactlyOnceWith({
@@ -244,8 +228,10 @@ it("sends once and keeps every answer when sending fails", async () => {
   });
 });
 
-it("shows someone who may not answer the questions, not that the card is closed", async () => {
+it("shows the questions without controls once the card is closed", async () => {
   await render(undefined, block, false);
   expect(container.querySelector("button")).toBeNull();
-  expect(container.textContent).toBe("1. Which city?\n2. Which days?\n3. Which hotel?");
+  expect(container.textContent).toBe(
+    "1. Which city?\n2. Which days?\n3. Which hotel?No longer active",
+  );
 });

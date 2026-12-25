@@ -8,22 +8,6 @@ function asksToReviewContent(question: string): boolean {
   );
 }
 
-/** Rebuilds the extra questions field by field, as the first question's arguments are. */
-export function moreQuestionsArgument(raw: unknown): { more_questions?: unknown } {
-  if (raw == null || (Array.isArray(raw) && !raw.length)) return {};
-  if (!Array.isArray(raw)) return { more_questions: raw };
-  return {
-    more_questions: raw.map((entry) => {
-      const { question, multiple, options } = (entry ?? {}) as Record<string, unknown>;
-      return {
-        question: String(question ?? ""),
-        ...(multiple === true ? { multiple: true as const } : {}),
-        options: Array.isArray(options) ? options.map(String) : options,
-      };
-    }),
-  };
-}
-
 function askedQuestion(args: Record<string, unknown>, reviewable: boolean) {
   const options = Array.isArray(args.options)
     ? args.options.map((option) => String(option).trim())

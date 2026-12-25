@@ -25,6 +25,8 @@ import { AskOptionRow } from "./AskOptionRow";
 
 const styles = StyleSheet.create({
   optionLabel: { ...typeScale.body, flex: 1 },
+  controls: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 4 },
+  end: { marginStart: "auto", alignSelf: "center" },
 });
 
 export function AskActions({
@@ -70,7 +72,7 @@ export function AskActions({
   const [customOpen, setCustomOpen] = useState(Boolean(step?.given?.otherAnswer));
   const [customDraft, setCustomDraft] = useState(step?.given?.otherAnswer ?? "");
   const [picked, setPicked] = useState(step?.given?.selectedIds ?? []);
-  const selection = askSelection(picked, customOpen ? customDraft : undefined) ?? step?.skipped;
+  const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
   const choosing =
@@ -271,6 +273,28 @@ export function AskActions({
               busy={submitting}
               onPress={() => selection && void submit(selection)}
             />
+            {step ? (
+              <View style={styles.controls}>
+                {step.back ? (
+                  <NativeActionButton
+                    label={t`Back`}
+                    prominence="quiet"
+                    fill={false}
+                    style={{ alignSelf: "center" }}
+                    disabled={submitting}
+                    onPress={step.back}
+                  />
+                ) : null}
+                <NativeActionButton
+                  label={t`Skip`}
+                  prominence="quiet"
+                  fill={false}
+                  style={styles.end}
+                  disabled={submitting}
+                  onPress={() => void submit({ selectedIds: [] })}
+                />
+              </View>
+            ) : null}
           </>
         ) : customAnswer ? (
           <AskOptionRow
@@ -336,7 +360,6 @@ export function AskActions({
           )
         ) : null}
       </View>
-      {step?.controls(submitting)}
     </View>
   );
 }

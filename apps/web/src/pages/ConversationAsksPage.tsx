@@ -101,7 +101,6 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
               <AskCard
                 key={key}
                 block={block}
-                messageId={message.id}
                 canAnswer
                 canDismiss
                 rpc={rpc}

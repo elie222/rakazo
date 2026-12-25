@@ -1,9 +1,16 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AskStep } from "@rakazo/chat-ui/question-card";
+import { useQuestionCard } from "@rakazo/chat-ui/question-card";
 import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import type { AskReceipt, CardAnswer, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
+import type {
+  AskQuestion,
+  AskReceipt,
+  CardAnswer,
+  LoginFieldInput,
+  ThreadMessage,
+} from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   ALLOW_ANY_SITE_ANSWER,
@@ -46,7 +53,7 @@ import {
   Textarea,
 } from "@rakazo/ui-web";
 import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
@@ -57,7 +64,6 @@ import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
-import { QuestionCard } from "./QuestionCard";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
 const SecretAskCard = lazyComponent(() =>
@@ -173,8 +179,6 @@ type OneAnswer = Exclude<CardAnswer["answer"], { answers: unknown }>;
 
 export type AskCardProps = {
   block: AskBlock;
-  /** Names a card's unsent answers on this device; without it they last as long as the card. */
-  messageId?: string;
   canAnswer: boolean;
   answerIsSeparate?: boolean;
   canDismiss: boolean;
@@ -202,8 +206,34 @@ export function AskCard(props: AskCardProps) {
         <SecretAskCard {...props} />
       </Suspense>
     </ErrorBoundary>
+  ) : props.block.questions ? (
+    <QuestionSteps {...props} questions={props.block.questions} />
   ) : (
-    <QuestionCard {...props} Card={PromptAskCard} />
+    <PromptAskCard {...props} />
+  );
+}
+
+/** Several questions on one card: one at a time, then all their answers together. */
+function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQuestion[] }) {
+  const { block, canAnswer, onAnswer } = props;
+  const card = useQuestionCard(block, questions, onAnswer);
+  const { question, step } = card;
+  const moved = card.answers.length > 0;
+  const shown = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (moved) shown.current?.focus();
+  }, [step]);
+  // Closed or answered, it is the plain card with every question in its text.
+  if (block.status === "answered" || !canAnswer) return <PromptAskCard {...props} />;
+  return (
+    <fieldset
+      ref={shown}
+      tabIndex={-1}
+      aria-label={question.text}
+      className="min-w-0 max-w-full outline-none"
+    >
+      <PromptAskCard {...props} key={step} block={question} onAnswer={card.answer} step={card} />
+    </fieldset>
   );
 }
 
@@ -229,7 +259,7 @@ function PromptAskCard({
   const [undone, setUndone] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const selection = askSelection(picked, customOpen ? customDraft : undefined) ?? step?.skipped;
+  const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
   const result =
@@ -458,7 +488,6 @@ function PromptAskCard({
       size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
       className="@container"
     >
-      {step?.position}
       <div className="flex items-start gap-2">
         <div
           className={cn(
@@ -704,7 +733,7 @@ function PromptAskCard({
                   value={customDraft}
                   onChange={(event) => setCustomDraft(event.target.value)}
                   onKeyDown={(event) => {
-                    if (step && isComposingKey(event.nativeEvent)) return;
+                    if (isComposingKey(event.nativeEvent)) return;
                     if (event.key === "Enter" && selection && !submitting) {
                       event.preventDefault();
                       void submitAnswer(selection);
@@ -722,6 +751,28 @@ function PromptAskCard({
               >
                 {submitting ? t`Sending…` : step && !step.last ? t`Next` : t`Send`}
               </Button>
+              {step ? (
+                <div className="mt-3.5 flex items-center gap-2">
+                  {step.back ? (
+                    <Button
+                      variant="ghost"
+                      className="-ms-2.5"
+                      disabled={submitting}
+                      onClick={step.back}
+                    >
+                      <Trans>Back</Trans>
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="ghost"
+                    className="ms-auto"
+                    disabled={submitting}
+                    onClick={() => void submitAnswer({ selectedIds: [] })}
+                  >
+                    <Trans>Skip</Trans>
+                  </Button>
+                </div>
+              ) : null}
             </>
           ) : customAnswer ? (
             multiple ? (
@@ -826,7 +877,7 @@ function PromptAskCard({
                   askActions,
                 )}
         </ChatCardStatus>
-      ) : !canAnswer && !block.questions ? (
+      ) : !canAnswer ? (
         <ChatCardStatus>
           <Trans>No longer active</Trans>
         </ChatCardStatus>
@@ -877,7 +928,6 @@ function PromptAskCard({
         </div>
       ) : null}
 
-      {step?.controls(submitting)}
       {error ? (
         <p role="alert" className="mt-3 text-body-sm text-destructive">
           {error}

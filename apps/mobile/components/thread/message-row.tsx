@@ -106,7 +106,6 @@ type MessageRowProps = {
   actions: MessageRowActions;
   botId?: string;
   bubbleBotId: string;
-  userId: string;
   groupId?: string;
   botName?: string;
   hideSenderLabel?: boolean;
@@ -153,7 +152,6 @@ export const MessageRow = memo(function MessageRow({
   actions,
   botId,
   bubbleBotId,
-  userId,
   groupId,
   botName,
   hideSenderLabel,
@@ -649,7 +647,6 @@ export const MessageRow = memo(function MessageRow({
                   }
                   mentions={mentions}
                   botId={bubbleBotId}
-                  userId={userId}
                   groupId={groupId}
                   message={ownMessage}
                   authorName={authorName}

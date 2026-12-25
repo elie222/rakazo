@@ -245,7 +245,6 @@ export function useThreadRows({
           separateAnswers={separateAnswers.get(message.id)}
           actions={rowActions}
           botId={botId}
-          userId={userId}
           bubbleBotId={botId ?? snap?.members?.[0]?.botId ?? ""}
           groupId={groupId}
           botName={displayName}

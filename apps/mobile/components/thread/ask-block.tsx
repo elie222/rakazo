@@ -1,8 +1,10 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
+import { ChatMarkdown } from "@rakazo/chat-ui/native";
+import { useQuestionCard } from "@rakazo/chat-ui/question-card";
+import type { AskQuestion, CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import { normalizeOneTimeCode, vaultKind } from "@rakazo/contracts";
-import { isQuestionAskBlock, isSecretAskBlock, siteHost } from "@rakazo/core";
+import { askDetailIsMarkdown, isQuestionAskBlock, isSecretAskBlock, siteHost } from "@rakazo/core";
 import { secretAnswerErrorText } from "@rakazo/i18n/vault";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useRef, useState } from "react";
@@ -10,11 +12,11 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { plainAskTitle } from "../../lib/cards/ask-title";
-import { useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { secretDestinationLabel } from "../../lib/vault/secret-destination";
 import { secretFieldTraits } from "../../lib/vault/secret-field-traits";
 import { vaultKindSymbol } from "../../lib/vault/vault";
-import { QuestionCard } from "../cards/QuestionCard";
+import { AskActions } from "../cards/AskActions";
 import { SecretAskSheet } from "../cards/secret-ask-sheet";
 import { ThreadCard } from "../cards/ThreadCard";
 import { NativeActionButton } from "../native/native-action-button";
@@ -23,10 +25,8 @@ import { VaultItemEditor } from "../vault/vault-item-editor";
 import { VaultTile } from "../vault/vault-tile";
 import type { MessageActionProps } from "./message-bubble";
 
-export type AskBlockProps = {
+type AskBlockProps = {
   ask: Extract<MobileMessage["blocks"][number], { kind: "ask" }>;
-  messageId: string;
-  userId: string;
   canAnswer: boolean;
   answerIsSeparate?: boolean;
   canDismiss: boolean;
@@ -41,10 +41,45 @@ export type AskBlockProps = {
 };
 
 export function AskBlock(props: AskBlockProps) {
+  return props.ask.questions ? (
+    <QuestionSteps {...props} questions={props.ask.questions} />
+  ) : (
+    <PlainAskBlock {...props} />
+  );
+}
+
+/** Several questions on one card: one at a time, then all their answers together. */
+function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: AskQuestion[] }) {
+  const { ask, canAnswer, onAnswer, actionProps } = props;
+  const tokens = useMobileTokens();
+  const colorScheme = useResolvedAppearance();
+  const card = useQuestionCard(ask, questions, onAnswer);
+  const { question } = card;
+  // Closed or answered, it is the plain card with every question in its text.
+  if (ask.status === "answered" || !canAnswer) return <PlainAskBlock {...props} />;
   return (
-    <QuestionCard {...props}>
-      <PlainAskBlock {...props} />
-    </QuestionCard>
+    <ThreadCard sizing="thread" surface="card" gap={8}>
+      <Text {...actionProps} style={[typeScale.cardTitle, { color: tokens.foreground }]}>
+        {plainAskTitle(question.text)}
+      </Text>
+      {ask.detail && askDetailIsMarkdown(ask) ? (
+        <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
+          {ask.detail}
+        </ChatMarkdown>
+      ) : ask.detail ? (
+        <Text style={[typeScale.body, { color: tokens.foreground }]}>{ask.detail}</Text>
+      ) : null}
+      <AskActions
+        key={card.step}
+        actions={question.actions}
+        multiple={question.multiple}
+        approval={false}
+        accessibilityActions={actionProps.accessibilityActions}
+        onAccessibilityAction={actionProps.onAccessibilityAction}
+        onAnswer={card.answer}
+        step={card}
+      />
+    </ThreadCard>
   );
 }
 
