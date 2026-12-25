@@ -281,7 +281,7 @@ describe("tool step outcomes", () => {
     // Every trigger, so a new one must be decided here; any not allowed gets plain step labels.
     const expected: Record<RunTrigger, boolean> = {
       user: true,
-      call_end: true,
+      call_end: false,
       follow_up: true,
       messaging: true,
       routine: false,

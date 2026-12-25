@@ -293,7 +293,7 @@ describe("resolveActionApprovalDetail", () => {
 describe("isOwnerStartedRun", () => {
   it.each([
     ["user", false, true],
-    ["call_end", false, true],
+    ["call_end", false, false],
     ["follow_up", true, true],
     ["follow_up", false, false],
     ["routine", false, true],

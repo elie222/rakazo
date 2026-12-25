@@ -141,7 +141,6 @@ export async function createRunContext(
   const {
     acceptsImages,
     callClientNonceForRun,
-    callEndRun,
     cloudAgent,
     disabledBuiltinTools,
     graphicalToolsAllowed,
@@ -248,7 +247,6 @@ export async function createRunContext(
       conversationThreadId: conversationThread.id,
       myChatsAllowed,
       voiceCall,
-      callEndRun,
       callClientNonce: callClientNonceForRun,
       peerMessage,
       userComputerOwner: userComputerOwnerId,
@@ -401,7 +399,6 @@ export async function buildTurnPrompt(
   const { attachedFilesPrompt } = parts.computer;
   const {
     callClientNonceForRun,
-    callEndRun,
     disabledBuiltinTools,
     ownerStartedRun,
     userComputerConnected,
@@ -613,8 +610,7 @@ export async function buildTurnPrompt(
         : basePrompt,
     takeoverResume?.promptNote,
     approvalContinuation,
-    // A hang-up turn is read, not heard: no spoken-reply constraint.
-    voiceCall && !callEndRun
+    voiceCall
       ? voiceCallInstruction(
           disabledBuiltinTools,
           isLiveCallClientNonce(callClientNonceForRun) && backgroundHelpersAllowed(run),
