@@ -183,11 +183,19 @@ export function useAppTriggerCatalog(enabled: boolean): AppTriggerCatalog {
           credentials: "include",
           headers: withSpaceHeaders(),
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          fetchedKeys.current.delete(key);
+          return;
+        }
         const data = (await res.json()) as { triggers?: AppTriggerTypeInfo[] };
+        const triggers = Array.isArray(data.triggers) ? data.triggers : [];
+        if (triggers.length === 0) {
+          fetchedKeys.current.delete(key);
+          return;
+        }
         setDynamicTriggers((prev) => ({
           ...prev,
-          [key]: Array.isArray(data.triggers) ? data.triggers : [],
+          [key]: triggers,
         }));
       } catch {
         fetchedKeys.current.delete(key);
