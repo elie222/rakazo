@@ -7,6 +7,7 @@ export type PreviewContent =
   | { kind: "html"; html: string }
   | { kind: "markdown"; text: string }
   | { kind: "text"; text: string }
+  | { kind: "table"; mimeType: string; text: string; cut: boolean }
   | { kind: "pdf"; uri: string }
   | { kind: "image"; uri: string }
   | { kind: "video"; uri: string }
@@ -18,11 +19,16 @@ const TEXT_PREVIEW_LIMIT = 100_000;
 /** More than the limit can take: a character is at most three bytes of UTF-8. */
 const TEXT_PREVIEW_MAX_BYTES = 4 * TEXT_PREVIEW_LIMIT;
 
-async function readTextPreview(file: File): Promise<string> {
+async function readTextStart(file: File): Promise<{ text: string; cut: boolean }> {
   const text = file.size > TEXT_PREVIEW_MAX_BYTES ? await readStart(file) : await file.text();
   return text.length > TEXT_PREVIEW_LIMIT
-    ? `${truncatePlainText(text, TEXT_PREVIEW_LIMIT)}\n…`
-    : text;
+    ? { text: truncatePlainText(text, TEXT_PREVIEW_LIMIT), cut: true }
+    : { text, cut: false };
+}
+
+async function readTextPreview(file: File): Promise<string> {
+  const { text, cut } = await readTextStart(file);
+  return cut ? `${text}\n…` : text;
 }
 
 async function readStart(file: File): Promise<string> {
@@ -44,6 +50,8 @@ export async function computePreview(mimeType: string, file: File): Promise<Prev
     case "markdown":
       return { kind: "markdown", text: await readTextPreview(file) };
     case "text":
+      if (mimeType === "text/csv" || mimeType === "text/tab-separated-values")
+        return { kind: "table", mimeType, ...(await readTextStart(file)) };
       return { kind: "text", text: await readTextPreview(file) };
     case "pdf":
       return { kind: "pdf", uri: file.uri };

@@ -71,6 +71,7 @@ export const ATTACHMENT_FILE_MIME_TYPES = [
   "text/plain",
   "text/markdown",
   "text/csv",
+  "text/tab-separated-values",
   "application/vnd.ms-excel",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   // Word and PowerPoint files. Macro-free formats only: .docm, .pptm, .doc and .ppt are not added.
