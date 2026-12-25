@@ -408,7 +408,12 @@ class AgentBrowser:
                 raise AbError("agent-browser gave no answer", index)
             data = item.get("result") if isinstance(item.get("result"), dict) else {}
             # Only ever the browser on the screen: a page agent-browser opened itself is not the bot's.
-            if (data.get("lifecycle") or {}).get("launched") is True:
+            # agent-browser v0.45+ reports lifecycle.launched=True when first attaching a CDP session too,
+            # alongside settings.changes recording the requested cdp port.
+            lifecycle = data.get("lifecycle") or {}
+            changes = (lifecycle.get("settings") or {}).get("changes") or []
+            attached_cdp = any(isinstance(c, dict) and c.get("option") == "cdp" for c in changes)
+            if lifecycle.get("launched") is True and not attached_cdp:
                 raise RuntimeError("Page browser is not attached to this computer's Chrome.")
             if not item.get("success"):
                 if bail:
