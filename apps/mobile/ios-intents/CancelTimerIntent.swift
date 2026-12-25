@@ -18,10 +18,7 @@ struct CancelTimerIntent: LiveActivityIntent {
   }
 
   func perform() async throws -> some IntentResult {
-    guard let id = UUID(uuidString: timer) else { return .result() }
-    let alarms = AlarmManager.shared
-    let ringing = try alarms.alarms.contains { $0.id == id && $0.state == .alerting }
-    if ringing { try alarms.stop(id: id) } else { try alarms.cancel(id: id) }
+    if let id = UUID(uuidString: timer) { try AlarmManager.shared.cancel(id: id) }
     return .result()
   }
 }

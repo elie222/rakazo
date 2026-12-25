@@ -10,7 +10,7 @@ export const PhoneAlarmActions = {
   set_alarm: z.strictObject({ hour, minute, label }),
   start_timer: z.strictObject({ seconds, label }),
   list_alarms: z.strictObject({}),
-  /** `alarm` is what the approval card shows in place of the id. */
+  /** `alarm` tells the owner on the approval card which one the id means. */
   cancel_alarm: z.strictObject({ id: z.uuid(), alarm: label }),
 };
 

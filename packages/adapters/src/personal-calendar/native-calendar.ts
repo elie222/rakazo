@@ -20,7 +20,6 @@ import {
   NativeDeviceResults,
   NotesResults,
   nativeDeviceApp,
-  PhoneAlarmResults,
 } from "@rakazo/contracts";
 import { deadlineSignal, sanitizeJsonValue } from "@rakazo/core";
 import type { SealedBoxKey } from "@rakazo/core/node/sealed-box";
@@ -365,9 +364,8 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
     case "set_alarm":
     case "start_timer":
     case "list_alarms":
-      return true;
     case "cancel_alarm":
-      return PhoneAlarmResults.cancel_alarm.parse(data).id === operation.input.id;
+      return true;
     case "read_mac_messages": {
       const { chat } = operation.input;
       const { messages } = MacMessagesResults.read_mac_messages.parse(data);

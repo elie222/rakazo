@@ -43,9 +43,7 @@ public final class RakazoAlarmsModule: Module {
 
     AsyncFunction("cancel") { (id: String) throws in
       guard #available(iOS 26.1, *), let id = UUID(uuidString: id) else { throw AlarmsUnavailable() }
-      let alarms = AlarmManager.shared
-      let ringing = try alarms.alarms.contains { $0.id == id && $0.state == .alerting }
-      if ringing { try alarms.stop(id: id) } else { try alarms.cancel(id: id) }
+      try AlarmManager.shared.cancel(id: id)
     }
   }
 }

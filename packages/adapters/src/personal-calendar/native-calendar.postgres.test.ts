@@ -433,11 +433,11 @@ describe.skipIf(!url)("native device execution", () => {
         expect(
           await finishNativeCalendar(deps, origin, target, {
             status: "ok",
-            data: { id: randomUUID() },
+            data: { id },
           }),
-        ).toBe(false);
+        ).toBe(true);
       });
-      await expect(result).resolves.toEqual({ status: "uncertain" });
+      await expect(result).resolves.toEqual({ status: "ok", data: { id } });
     } finally {
       signal.abort();
       await settled;

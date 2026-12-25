@@ -52,7 +52,7 @@ export async function preparePhoneAlarm(
   if (operation.action === "list_alarms")
     return { perform: async () => ok({ alarms: await alarms.list() }) };
   const { id } = operation.input;
-  const set = (await alarms.list()).some((alarm) => alarm.id.toLowerCase() === id.toLowerCase());
+  const set = (await alarms.list()).some((alarm) => alarm.id === id);
   if (!set) return { status: "unavailable" };
   return {
     perform: async () => {
