@@ -149,13 +149,19 @@ export function modelStreamIdleWatchdog(
  * unarmed: aborting it would skip pi's retry backoff, and a thrown read error
  * is retried like any other transport failure.
  */
-function boundRetryableErrorBody(response: Response, idleTimeoutMs: number): Response {
+export function boundRetryableErrorBody(response: Response, idleTimeoutMs: number): Response {
   if (idleTimeoutMs === 0 || response.ok || response.body == null) return response;
   const reader = response.body.getReader();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let released = false;
   const clear = () => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
+  };
+  const release = () => {
+    if (released) return;
+    released = true;
+    reader.releaseLock();
   };
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -171,20 +177,32 @@ function boundRetryableErrorBody(response: Response, idleTimeoutMs: number): Res
       clear();
       if (outcome.kind === "timeout") {
         const error = new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE);
-        void reader.cancel(error).catch(() => undefined);
+        void reader
+          .cancel(error)
+          .catch(() => undefined)
+          .finally(release);
         controller.error(error);
         return;
       }
       if (outcome.kind === "error") {
+        release();
         controller.error(outcome.error);
         return;
       }
-      if (outcome.chunk.done) controller.close();
-      else controller.enqueue(outcome.chunk.value);
+      if (outcome.chunk.done) {
+        release();
+        controller.close();
+      } else {
+        controller.enqueue(outcome.chunk.value);
+      }
     },
-    cancel(reason) {
+    async cancel(reason) {
       clear();
-      return reader.cancel(reason);
+      try {
+        await reader.cancel(reason);
+      } finally {
+        release();
+      }
     },
   });
   const headers = new Headers(response.headers);

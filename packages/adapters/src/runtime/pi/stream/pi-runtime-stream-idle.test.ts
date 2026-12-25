@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createOpenAiCompatibleFetch } from "../models/pi-openai-compatible-provider.js";
 import { MODEL_STREAM_IDLE_TIMEOUT_MS, MODEL_STREAM_TIMEOUT_MS } from "../pi-runtime-limits.js";
 import {
+  boundRetryableErrorBody,
   MODEL_STREAM_IDLE_TIMEOUT_MESSAGE,
   modelStreamIdleWatchdog,
   reliableModelStream,
@@ -742,4 +743,69 @@ it("pairs the default stream transport with the compatible provider's guarded di
     cause: { message: "Public model server hostname resolved to a private address" },
   });
   expect(resolve).toHaveBeenCalledOnce();
+});
+
+describe("boundRetryableErrorBody", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("releases the source body reader lock on completion, error, timeout, and cancel", async () => {
+    // Completion
+    const completedSource = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("rate limited"));
+        controller.close();
+      },
+    });
+    const completedResponse = boundRetryableErrorBody(
+      new Response(completedSource, { status: 429 }),
+      100,
+    );
+    await expect(completedResponse.text()).resolves.toBe("rate limited");
+    expect(completedSource.locked).toBe(false);
+
+    // Error
+    const erroredSource = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error("socket reset"));
+      },
+    });
+    const erroredResponse = boundRetryableErrorBody(
+      new Response(erroredSource, { status: 503 }),
+      100,
+    );
+    await expect(erroredResponse.text()).rejects.toThrow("socket reset");
+    expect(erroredSource.locked).toBe(false);
+
+    // Timeout
+    vi.useFakeTimers();
+    const timeoutCancelled = deferred();
+    const timedOutSource = new ReadableStream<Uint8Array>({
+      cancel() {
+        timeoutCancelled.resolve();
+      },
+    });
+    const timedOutResponse = boundRetryableErrorBody(
+      new Response(timedOutSource, { status: 503 }),
+      100,
+    );
+    const pendingText = timedOutResponse.text();
+    const rejection = expect(pendingText).rejects.toThrow(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE);
+    await vi.advanceTimersByTimeAsync(100);
+    await rejection;
+    await timeoutCancelled.promise;
+    await Promise.resolve();
+    expect(timedOutSource.locked).toBe(false);
+    vi.useRealTimers();
+
+    // Cancel
+    const cancelledSource = new ReadableStream<Uint8Array>({});
+    const cancelledResponse = boundRetryableErrorBody(
+      new Response(cancelledSource, { status: 503 }),
+      100,
+    );
+    await cancelledResponse.body!.cancel("caller cancelled");
+    expect(cancelledSource.locked).toBe(false);
+  });
 });
