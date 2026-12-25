@@ -54,6 +54,10 @@ describe("pluginCategory", () => {
     expect(pluginCategory({ name: "something-new", category: "integrations" })).toBeNull();
     expect(pluginCategory({ name: "something-new", category: null })).toBeNull();
   });
+  it("ignores Object.prototype property names in registry categories", () => {
+    expect(pluginCategory({ name: "something-new", category: "constructor" })).toBeNull();
+    expect(pluginCategory({ name: "something-new", category: "toString" })).toBeNull();
+  });
 });
 
 describe("comparePlugins", () => {
@@ -282,6 +286,17 @@ describe("editCuratedSkillFiles", () => {
     const older = { "scripts/lib/env.py": "SOURCES = []\n" };
     expect(editCuratedSkillFiles(source, older)).toEqual({ files: older, missed: [] });
     expect(editCuratedSkillFiles("https://github.com/example/other-skill", { a: env })).toEqual({
+      files: { a: env },
+      missed: [],
+    });
+  });
+
+  it("ignores Object.prototype property names as install sources", () => {
+    expect(editCuratedSkillFiles("constructor", { a: env })).toEqual({
+      files: { a: env },
+      missed: [],
+    });
+    expect(editCuratedSkillFiles("toString", { a: env })).toEqual({
       files: { a: env },
       missed: [],
     });

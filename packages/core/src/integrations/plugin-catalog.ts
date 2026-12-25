@@ -182,7 +182,9 @@ type CategorySource = Pick<PluginMarketplaceEntry, "name" | "category">;
 export function pluginCategory(entry: CategorySource): PluginCategory | null {
   return (
     CATEGORY_BY_NAME.get(entry.name) ??
-    (entry.category ? REGISTRY_CATEGORIES[entry.category] : undefined) ??
+    (entry.category && Object.hasOwn(REGISTRY_CATEGORIES, entry.category)
+      ? REGISTRY_CATEGORIES[entry.category]
+      : undefined) ??
     null
   );
 }
@@ -454,7 +456,9 @@ export function editCuratedSkillFiles(
   installSource: string | undefined,
   files: Record<string, string>,
 ): { files: Record<string, string>; missed: string[] } {
-  const edits = CURATED_SKILL_EDITS[installSource?.toLowerCase() ?? ""] ?? [];
+  const key = installSource?.toLowerCase() ?? "";
+  const edits =
+    (Object.hasOwn(CURATED_SKILL_EDITS, key) ? CURATED_SKILL_EDITS[key] : undefined) ?? [];
   const edited = { ...files };
   const missed: string[] = [];
   for (const { file, marker, from, to } of edits) {
