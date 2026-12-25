@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { POPULAR_TRIGGER_APPS, TRIGGER_APP_SITES } from "@rakazo/core";
+import { POPULAR_TRIGGER_APPS, TRIGGER_APP_LOGOS, TRIGGER_APP_SITES } from "@rakazo/core";
 import {
   Button,
   Field,
@@ -325,6 +325,7 @@ export function AppTriggerCard({
   const connectableApps: Array<{
     value: string;
     label: string;
+    logo?: string;
     site?: string;
     isMore?: boolean;
     disabled?: boolean;
@@ -338,6 +339,7 @@ export function AppTriggerCard({
     connectableApps.push({
       value: `connect:${provider.id}`,
       label: provider.name,
+      logo: TRIGGER_APP_LOGOS[primaryApp],
       site: TRIGGER_APP_SITES[primaryApp],
       disabled: catalog.connecting === provider.id,
       onSelect: () => void catalog.connect(provider.id),
@@ -350,6 +352,7 @@ export function AppTriggerCard({
       connectableApps.push({
         value: `connect-app:${popular.app}`,
         label: popular.label,
+        logo: TRIGGER_APP_LOGOS[popular.app],
         site: popular.site,
         onSelect: onConnectApps,
       });
@@ -441,6 +444,7 @@ export function AppTriggerCard({
                 {selectedAccount ? (
                   <AppLogo
                     name={selectedAccount.label}
+                    logo={TRIGGER_APP_LOGOS[selectedAccount.app.toLowerCase()]}
                     site={TRIGGER_APP_SITES[selectedAccount.app.toLowerCase()]}
                     size="xs"
                   />
@@ -460,6 +464,7 @@ export function AppTriggerCard({
                         <span className="flex items-center gap-2">
                           <AppLogo
                             name={account.label}
+                            logo={TRIGGER_APP_LOGOS[account.app.toLowerCase()]}
                             site={TRIGGER_APP_SITES[account.app.toLowerCase()]}
                             size="xs"
                           />
@@ -487,7 +492,12 @@ export function AppTriggerCard({
                               aria-hidden
                             />
                           ) : (
-                            <AppLogo name={item.label} site={item.site} size="xs" />
+                            <AppLogo
+                              name={item.label}
+                              logo={item.logo}
+                              site={item.site}
+                              size="xs"
+                            />
                           )}
                           <span>{item.label}</span>
                         </span>
