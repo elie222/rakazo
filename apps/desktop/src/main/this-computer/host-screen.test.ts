@@ -234,6 +234,21 @@ describe("screen driver download", () => {
     await expect(install()).resolves.toBe(path.join(bin, release.driverSha256, "cua-driver"));
   });
 
+  it("cancels the response body on a non-OK HTTP response", async () => {
+    const bin = path.join(dir, "bin");
+    const cancel = vi.fn(async () => undefined);
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("error"));
+      },
+      cancel,
+    });
+    const fetch = vi.fn(async () => new Response(body, { status: 503 }));
+    const install = screenDriverInstaller({ dir: bin, fetch, release });
+    await expect(install()).rejects.toThrow(SCREEN_DRIVER_DOWNLOAD_MESSAGE);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("pins one checksummed release per platform from each driver's publisher", () => {
     const { darwin, win32 } = SCREEN_DRIVER_RELEASES;
     expect(darwin.url).toMatch(

@@ -109,7 +109,10 @@ export function screenDriverInstaller(options: {
     const staging = await mkdtemp(path.join(options.dir, ".download-"));
     try {
       const response = await options.fetch(release.url);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new Error(`HTTP ${response.status}`);
+      }
       const archive = Buffer.from(await response.arrayBuffer());
       if (createHash("sha256").update(archive).digest("hex") !== release.sha256)
         throw new Error("checksum mismatch");
