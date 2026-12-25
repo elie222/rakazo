@@ -10,7 +10,6 @@ import type {
   NormalizedAppTriggerEvent,
 } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
 
 const GITHUB_SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/;
 const INSTALLATION_ID_RE = /^\d{1,20}$/;
@@ -319,7 +318,8 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
     );
     if (response.status === 200) return "ok";
     if (response.status === 401) return "unauthorized";
-    return "denied";
+    if (response.status === 403 || response.status === 404) return "denied";
+    throw new Error(`GitHub repository access check failed (${response.status})`);
   }
 }
 
@@ -428,6 +428,7 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
         config?: Record<string, unknown> | null;
       }>
     >;
+    saveCredentials?: (accountId: string, credentials: Record<string, unknown>) => Promise<void>;
   }): Promise<AppTriggerWebhookOutcome> {
     const signature = input.headers.get("x-hub-signature-256")?.trim();
     if (!hasValidSignature(signature, this.config.webhookSecret, input.rawBody)) {
@@ -472,24 +473,18 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
         accessCache.set(account.accountId, false);
         return false;
       }
-      let check =
-        (await bestEffort(
-          "verify GitHub repository read access",
-          this.oauthClient.canReadRepository(accessToken, repoFullName),
-        )) ?? "denied";
+      let check = await this.oauthClient.canReadRepository(accessToken, repoFullName);
       if (check === "unauthorized" && this.oauthClient.refreshAccessToken) {
         const refreshToken = text(account.credentials.refreshToken);
         if (refreshToken) {
-          const refreshed = await bestEffort(
-            "refresh GitHub App user token",
-            this.oauthClient.refreshAccessToken(refreshToken),
-          );
+          const refreshed = await this.oauthClient.refreshAccessToken(refreshToken);
           if (refreshed?.accessToken) {
-            check =
-              (await bestEffort(
-                "verify GitHub repository read access after refresh",
-                this.oauthClient.canReadRepository(refreshed.accessToken, repoFullName),
-              )) ?? "denied";
+            await input.saveCredentials?.(account.accountId, {
+              ...account.credentials,
+              accessToken: refreshed.accessToken,
+              ...(refreshed.refreshToken ? { refreshToken: refreshed.refreshToken } : {}),
+            });
+            check = await this.oauthClient.canReadRepository(refreshed.accessToken, repoFullName);
           }
         }
       }

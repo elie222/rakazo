@@ -191,4 +191,79 @@ describe("GitHubAppTriggerProvider", () => {
       },
     });
   });
+
+  it("persists rotated OAuth tokens on 401 refresh and rethrows transient upstream errors", async () => {
+    const saveCredentials = vi.fn(async () => undefined);
+    const oauth = fakeOAuth({
+      canReadRepository: vi
+        .fn()
+        .mockResolvedValueOnce("unauthorized")
+        .mockResolvedValueOnce("ok")
+        .mockRejectedValueOnce(new Error("GitHub repository access check failed (503)")),
+      refreshAccessToken: vi.fn(async () => ({
+        accessToken: "ghu_new",
+        refreshToken: "ghr_new",
+      })),
+    });
+    const provider = new GitHubAppTriggerProvider(CONFIG, oauth);
+    const body = JSON.stringify({
+      action: "completed",
+      installation: { id: 9876543 },
+      repository: { full_name: "acme/web" },
+      workflow_run: { head_branch: "main", conclusion: "failure" },
+    });
+    const headers = new Headers({
+      "x-hub-signature-256": sign(body),
+      "x-github-event": "workflow_run",
+      "x-github-delivery": "deliv-2",
+    });
+
+    const refreshed = await provider.verifyAndParseWebhook({
+      rawBody: body,
+      headers,
+      loadAccounts: async () => [
+        {
+          accountId: "acc-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          externalAccountId: "9876543",
+          credentials: {
+            installationId: "9876543",
+            accessToken: "ghu_expired",
+            refreshToken: "ghr_old",
+          },
+          cursor: null,
+          configHash: "",
+          config: null,
+        },
+      ],
+      saveCredentials,
+    });
+    expect(refreshed.kind).toBe("events");
+    expect(saveCredentials).toHaveBeenCalledWith("acc-1", {
+      installationId: "9876543",
+      accessToken: "ghu_new",
+      refreshToken: "ghr_new",
+    });
+
+    // Transient 5xx / network error propagates so GitHub retries instead of silently dropping.
+    await expect(
+      provider.verifyAndParseWebhook({
+        rawBody: body,
+        headers,
+        loadAccounts: async () => [
+          {
+            accountId: "acc-1",
+            spaceId: "space-1",
+            userId: "user-1",
+            externalAccountId: "9876543",
+            credentials: { accessToken: "ghu_new" },
+            cursor: null,
+            configHash: "",
+            config: null,
+          },
+        ],
+      }),
+    ).rejects.toThrow("503");
+  });
 });

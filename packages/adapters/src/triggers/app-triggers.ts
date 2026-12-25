@@ -604,6 +604,22 @@ export class AppTriggerService {
             })),
           );
         },
+        saveCredentials: async (accountId, credentials) => {
+          const existing = await this.prisma.externalTriggerAccount.findUnique({
+            where: { id: accountId },
+            select: { spaceId: true, userId: true },
+          });
+          if (!existing) return;
+          const ciphertext = await this.sealCredentials(
+            existing.spaceId,
+            existing.userId,
+            credentials,
+          );
+          await this.prisma.externalTriggerAccount.update({
+            where: { id: accountId },
+            data: { credentialsCiphertext: ciphertext },
+          });
+        },
       }),
     );
 
