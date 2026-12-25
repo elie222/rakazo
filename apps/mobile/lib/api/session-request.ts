@@ -1,4 +1,4 @@
-import { withAbort } from "@rakazo/core";
+import { cancelResponseBody, withAbort } from "@rakazo/core";
 export const RPC_TIMEOUT_MS = 8000;
 export let clientBuild: { headers: () => Record<string, string>; onUpdateRequired: () => void } = {
   headers: () => ({}),
@@ -50,9 +50,11 @@ export async function requestAsSession<T>(
         answered.origin !== requested.origin ||
         answered.pathname.replace(/\/$/, "") !== requested.pathname
       ) {
+        cancelResponseBody(response);
         return null;
       }
     } else if (response.redirected) {
+      cancelResponseBody(response);
       return null;
     }
     return await read(response, controller.signal);
