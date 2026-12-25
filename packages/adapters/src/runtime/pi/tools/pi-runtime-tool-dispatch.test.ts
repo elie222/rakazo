@@ -1625,7 +1625,7 @@ describe("Pi connector tool dispatch", () => {
 
     expect(events).toContainEqual({
       type: "progress",
-      text: "Using destination_write",
+      text: "Using destination write",
       activity: true,
     });
     expect(events).not.toContainEqual({

@@ -281,18 +281,7 @@ export async function recoverCliCleanups(pool: Pool): Promise<void> {
     FROM pending`);
 }
 
-/**
- * Install or upgrade graphile-worker's schema. Runs as the migration role during
- * `pnpm db:migrate`, so the runtime role only needs grants on that schema.
- */
-export async function migrateJobQueue(connectionString: string): Promise<void> {
-  const utils = await makeWorkerUtils({ connectionString });
-  try {
-    await utils.migrate();
-  } finally {
-    await utils.release();
-  }
-}
+export { migrateJobQueue } from "./migrate-job-queue.js";
 
 /**
  * Graphile's own log lines as events of the process's logger, so they are one structured line each

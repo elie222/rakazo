@@ -1,8 +1,10 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
+import { botAllowsUserComputer } from "@rakazo/contracts";
 import type { LiveScreenTarget, ScreenApproval } from "@rakazo/contracts/voice-live";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
+  approvalModeFromPreference,
   ClientError,
   deadlineSignal,
   newClientId,
@@ -14,6 +16,7 @@ import { looksLikeCredential } from "@rakazo/core/credentials";
 import type { PrismaClient } from "@rakazo/db";
 import {
   accountPreferencesChangesScope,
+  findAutoReviewPreference,
   listApprovalRules,
   runAsTenant,
   spaceChangesTopic,
@@ -24,7 +27,6 @@ import type { HostComputerRequest } from "../computers/host/host-computer-protoc
 import {
   hasScreenControl,
   USER_COMPUTER_SCREEN_TOOLS,
-  userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
 import { controlRows } from "../computers/screens/control-rows.js";
@@ -48,7 +50,7 @@ import {
   DISCONNECTED_MESSAGE,
   UserDeviceOfflineError,
 } from "../devices/transport/desktop-forwarding.js";
-import { lastDeviceValue, screenApprovalId } from "../runs/tools/run-tools-user-computer.js";
+import { lastDeviceValue } from "../runs/tools/run-tools-user-computer.js";
 import {
   canNavigate,
   inspectControls,
@@ -99,7 +101,7 @@ export class LiveScreenDenied extends ClientError {
       "FORBIDDEN",
       standalone
         ? "Live control is unavailable on this computer."
-        : "Allow this app in a bot chat before using live control.",
+        : "Allow screen control in your approval settings before using live control.",
     );
   }
 }
@@ -110,12 +112,11 @@ export async function liveScreenApprovalId(
   actor: Actor,
   botId: string | undefined,
   target: LiveScreenTarget,
-  approvalId?: string,
 ) {
   const { app, deviceId } = target;
   if ((!app && botId !== undefined) || app.length > 200 || !deviceId || deviceId.length > 64)
     return;
-  const [bot, device, pairedSince, rules] = await Promise.all([
+  const [bot, device, pairedSince, rules, preference] = await Promise.all([
     botId === undefined
       ? undefined
       : prisma.bot.findFirst({
@@ -125,14 +126,20 @@ export async function liveScreenApprovalId(
             spaceId: actor.spaceId,
             conversationMode: "private",
           },
-          select: { id: true },
+          select: { id: true, disabledBuiltinTools: true },
         }),
     devices.connected(actor.userId, deviceId),
     devices.pairedSince(actor.userId, deviceId),
     listApprovalRules(prisma, actor),
+    botId === undefined ? null : findAutoReviewPreference(prisma, actor),
   ]);
   if (
-    (botId !== undefined && !bot) ||
+    (botId !== undefined &&
+      (!bot ||
+        !botAllowsUserComputer(bot.disabledBuiltinTools) ||
+        [...USER_COMPUTER_SCREEN_TOOLS].some((tool) =>
+          bot.disabledBuiltinTools?.includes(tool),
+        ))) ||
     !device ||
     device.deviceId !== deviceId ||
     !hasScreenControl(device.platform) ||
@@ -146,16 +153,8 @@ export async function liveScreenApprovalId(
   if (resolved.decision === "deny") return;
   // Standalone permission comes from the live desktop session, checked before opening audio.
   if (botId === undefined) return target.liveGrant;
-  if (device.platform === "darwin")
-    return screenApprovalId(
-      prisma,
-      actor,
-      pairedSince,
-      { bundleId: app },
-      { deviceId, approvalId },
-    );
-  if (userComputerAppName(app) !== app) return;
-  return screenApprovalId(prisma, actor, pairedSince, app.toLowerCase(), { deviceId, approvalId });
+  const mode = approvalModeFromPreference(preference ?? { enabled: true, skipApprovals: false });
+  return mode === "never" || resolved.source === "always_allow" ? target.liveGrant : undefined;
 }
 
 /** Each turn has one consumable view. Speech and app changes invalidate old targets. */

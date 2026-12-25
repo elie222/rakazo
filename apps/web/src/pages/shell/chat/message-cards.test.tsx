@@ -158,7 +158,13 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
         />,
       ),
     );
-    await act(async () => host.querySelector("button")?.click());
+    const button = (label: string) =>
+      Array.from(host.querySelectorAll("button")).find((el) => el.textContent === label);
+    expect(Array.from(host.querySelectorAll("button"), (el) => el.textContent)).toEqual([
+      "Not now",
+      "Connect",
+    ]);
+    await act(async () => button("Connect")!.click());
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(calls.oauthBegin).toHaveBeenCalledWith(
       expect.objectContaining({ card: { botId: "bot", threadId: "thread", messageId: "message" } }),
@@ -825,12 +831,14 @@ it("links OAuth failures in chat to the shared recovery guide without approving 
         />,
       ),
     );
-    await act(async () => host.querySelector("button")?.click());
+    const button = (label: string) =>
+      Array.from(host.querySelectorAll("button")).find((el) => el.textContent === label);
+    await act(async () => button("Connect")!.click());
     expect(host.querySelector('[role="alert"] a')?.getAttribute("href")).toBe(
       "https://rakazo.com/docs/troubleshooting/#mcp-oauth-redirect-mismatch",
     );
     expect(calls.approve.mock.calls).toHaveLength(approvalsBefore);
-    expect(host.querySelector("button")?.disabled).toBe(false);
+    expect(button("Connect")?.disabled).toBe(false);
   } finally {
     await act(async () => root.unmount());
   }
