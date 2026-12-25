@@ -574,7 +574,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const closeFind = useCallback(() => setFinding(false), []);
   // The bar covers the message box, so a reply or an attachment gives the box back.
   useEffect(closeFind, [
-    threadKey,
+    draftScope,
     replyTarget?.id,
     replyQuotes.length,
     attachments.activePendingAttachments.length,
@@ -909,7 +909,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               allowSideChat={Boolean(sideChats.start)}
               onSlashAction={composer.runSlashAction}
               onEmptied={composer.composerEmptied}
-              onDraftChange={closeFind}
+              onTextAdded={closeFind}
               model={composerModel}
             />
           </ThreadComposerDock>
