@@ -10,7 +10,6 @@ import {
   TOOL_RESULT_UNAVAILABLE,
 } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
-import type { ChecklistState } from "../../runtime/pi/tools/checklist.js";
 import { withoutThinkingFrom } from "../../runtime/thinking-signatures.js";
 import { isAnsweredOnResumeCall } from "./answered-on-resume.js";
 
@@ -72,7 +71,6 @@ export interface TurnCheckpoint {
   reply?: unknown;
   pendingWorkspaceSave?: string;
   quotaContinuation?: { text: string };
-  checklist?: ChecklistState;
   routineItemsEnabled?: true;
   routineItemNotes?: unknown;
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */
@@ -117,13 +115,7 @@ export function serializeTurnCheckpoint(
         }),
       );
     }
-    if (
-      key === "arguments" ||
-      key === "details" ||
-      key === "reply" ||
-      key === "routineItemNotes" ||
-      key === "checklist"
-    )
+    if (key === "arguments" || key === "details" || key === "reply" || key === "routineItemNotes")
       return value === undefined ? value : redactConnectorPayload(value, coordinates);
     if (typeof value === "string" && (key === "text" || key === "thinking" || key === "content"))
       return redactSecrets(value, coordinates);

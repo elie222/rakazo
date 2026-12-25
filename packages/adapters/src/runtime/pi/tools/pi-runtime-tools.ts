@@ -45,12 +45,10 @@ import {
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
-import type { RunChecklist } from "./checklist.js";
-import { checklistTool } from "./checklist.tool-definition.js";
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
-import { canonicalTools, normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
+import { normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
 import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
@@ -107,11 +105,6 @@ export function prepareAgentTools(toolDefs: readonly ConnectorTool[], host: Tool
   if (toolDefs.some(supportsResultRecovery))
     host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
   const named = namedAgentTools(listed, deferred, host.request.botId);
-  if (host.checklist) {
-    if ([...named, ...deferred].some((tool) => tool.name === checklistTool.name))
-      host.checklist = undefined;
-    else named.push({ tool: checklistTool, name: checklistTool.name });
-  }
   return {
     tools: bindAgentTools(host, listed, deferred, named),
     definitions: definitionMap(deferred, named),
@@ -133,12 +126,7 @@ function bindAgentTools(
   if (!bridge && code < 0) return tools;
   const runnable = new Map(
     [...tools, ...deferred.map((tool) => toAgentTool(tool, host, tool.name, { viaUseTool: true }))]
-      .filter(
-        (tool) =>
-          tool !== tools[code] &&
-          !(host.checklist && tool.name === checklistTool.name) &&
-          isBridgeTarget(tool.name),
-      )
+      .filter((tool) => tool !== tools[code] && isBridgeTarget(tool.name))
       .map((tool) => [tool.name, tool]),
   );
   // A connector's held-back tools run through its catalog, as find_tool found them.
@@ -204,7 +192,37 @@ export function namedAgentTools(
   deferred: readonly ConnectorTool[],
   botId: string,
 ) {
-  const ordered = canonicalTools(toolDefs);
+  // Registration order is incidental. Canonicalize before allocating collision suffixes
+  // so both provider-visible names and JSON schema serialization stay stable.
+  const canonicalJson = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonicalJson);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([key, item]) => [key, canonicalJson(item)]),
+      );
+    }
+    return value;
+  };
+  // Only colliding names need the full canonical tie-breaker.
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const namesSeen = new Set<string>();
+  const collisions = new Set<string>();
+  for (const tool of toolDefs) {
+    if (namesSeen.has(tool.name)) collisions.add(tool.name);
+    namesSeen.add(tool.name);
+  }
+  const ordered = toolDefs
+    .map((tool) => ({
+      tool: {
+        ...tool,
+        inputSchema: canonicalJson(tool.inputSchema) as Record<string, unknown>,
+      },
+      key: collisions.has(tool.name) ? JSON.stringify(canonicalJson(tool)) : "",
+    }))
+    .sort((a, b) => compare(a.tool.name, b.tool.name) || compare(a.key, b.key))
+    .map(({ tool }) => tool);
   // The notice must name the local reader even if a connector claims that name.
   if (toolDefs.some(supportsResultRecovery) || deferred.some(supportsResultRecovery))
     ordered.unshift(readToolResult);
@@ -267,9 +285,7 @@ function toAgentTool(
     name: exposedName,
     label: tool.name,
     description: tool.description,
-    ...(tool === checklistTool || runsInOrder(tool)
-      ? { executionMode: "sequential" as const }
-      : {}),
+    ...(runsInOrder(tool) ? { executionMode: "sequential" as const } : {}),
     parameters: parametersFor(tool),
     prepareArguments: (args: unknown) => {
       const raw = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
@@ -443,14 +459,6 @@ function toAgentTool(
           let failure: unknown;
           try {
             result = await (async () => {
-              if (tool === checklistTool && host.checklist) {
-                const details = host.checklist.update(
-                  args,
-                  host.request.secrets ?? [],
-                  host.toolCallBudget.count,
-                );
-                return { content: [{ type: "text", text: JSON.stringify(details) }], details };
-              }
               if (tool.name === READ_TOOL_RESULT && !tool.route && host.toolResultRecovery) {
                 return {
                   content: [{ type: "text", text: host.toolResultRecovery.read(args) }],
@@ -579,7 +587,6 @@ function toAgentTool(
                 };
               }
               if (host.request.executeTool) {
-                if (!tool.readOnly) host.checklist?.recordAction(exposedName);
                 const result = await host.request.executeTool(
                   tool.name,
                   args,
@@ -748,7 +755,6 @@ export interface EventQueue {
 }
 
 export interface ToolHost {
-  checklist?: RunChecklist;
   context?: Partial<AdapterContext>;
   modelFetch?: typeof globalThis.fetch;
   onContextDecision?: PiAgentRuntimeOptions["onContextDecision"];
