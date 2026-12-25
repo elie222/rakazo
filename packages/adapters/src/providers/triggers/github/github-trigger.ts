@@ -9,23 +9,38 @@ import type {
   AppTriggerWebhookOutcome,
   NormalizedAppTriggerEvent,
 } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 
 const GITHUB_SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/;
 const INSTALLATION_ID_RE = /^\d{1,20}$/;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 interface GitHubAppTriggerConfig {
   appSlug: string;
+  clientId: string;
+  clientSecret: string;
   webhookSecret: string;
+}
+
+export interface GitHubOAuthClient {
+  exchangeCode(input: { code: string; redirectUri: string }): Promise<string>;
+  listUserInstallations(
+    accessToken: string,
+  ): Promise<Array<{ id: number; account?: { login?: string } }>>;
 }
 
 export function githubAppTriggerConfigFromEnv(env: {
   GITHUB_APP_SLUG?: string;
+  GITHUB_APP_CLIENT_ID?: string;
+  GITHUB_APP_CLIENT_SECRET?: string;
   GITHUB_APP_WEBHOOK_SECRET?: string;
 }): GitHubAppTriggerConfig | undefined {
   const appSlug = env.GITHUB_APP_SLUG?.trim();
+  const clientId = env.GITHUB_APP_CLIENT_ID?.trim();
+  const clientSecret = env.GITHUB_APP_CLIENT_SECRET?.trim();
   const webhookSecret = env.GITHUB_APP_WEBHOOK_SECRET?.trim();
-  if (!appSlug || !webhookSecret) return undefined;
-  return { appSlug, webhookSecret };
+  if (!appSlug || !clientId || !clientSecret || !webhookSecret) return undefined;
+  return { appSlug, clientId, clientSecret, webhookSecret };
 }
 
 const REPO_CONFIG_SCHEMA: Record<string, unknown> = {
@@ -123,8 +138,8 @@ function normalizedRepo(config: Record<string, unknown> | null | undefined): str
 function extractGitHubFields(
   eventName: string,
   payload: Record<string, unknown>,
-): Record<string, string> {
-  const fields: Record<string, string> = {};
+): Record<string, string | readonly string[]> {
+  const fields: Record<string, string | readonly string[]> = {};
   const action = text(payload.action);
   if (action) fields.action = action;
 
@@ -149,31 +164,115 @@ function extractGitHubFields(
   const result = text(workflowRun?.conclusion) ?? text(checkRun?.conclusion);
   if (result) fields.result = result;
 
-  const prNumber = pr?.number;
-  if (typeof prNumber === "number" || typeof prNumber === "string") {
-    fields.pull_request = String(prNumber);
+  const prNumbers = new Set<string>();
+  if (typeof pr?.number === "number" || typeof pr?.number === "string") {
+    prNumbers.add(String(pr.number));
+  }
+  for (const list of [workflowRun?.pull_requests, checkRun?.pull_requests]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const num = asObject(item)?.number;
+      if (typeof num === "number" || typeof num === "string") prNumbers.add(String(num));
+    }
+  }
+  if (prNumbers.size === 1) {
+    fields.pull_request = [...prNumbers][0]!;
+  } else if (prNumbers.size > 1) {
+    fields.pull_request = [...prNumbers];
   }
 
   fields.event = eventName;
   return fields;
 }
 
-function buildSummaryText(eventName: string, fields: Record<string, string>): string {
+function buildSummaryText(
+  eventName: string,
+  fields: Record<string, string | readonly string[]>,
+): string {
   const lines = [`GitHub event: ${eventName}`];
   for (const key of ["repository", "action", "branch", "result", "from", "pull_request"]) {
-    if (fields[key]) lines.push(`${key}: ${fields[key]}`);
+    const val = fields[key];
+    if (typeof val === "string" && val) lines.push(`${key}: ${val}`);
+    else if (Array.isArray(val) && val.length > 0) lines.push(`${key}: ${val.join(", ")}`);
   }
   return lines.join("\n");
+}
+
+class HttpGitHubOAuthClient implements GitHubOAuthClient {
+  constructor(private readonly config: GitHubAppTriggerConfig) {}
+
+  async exchangeCode(input: { code: string; redirectUri: string }): Promise<string> {
+    const response = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        client_id: this.config.clientId,
+        client_secret: this.config.clientSecret,
+        code: input.code,
+        redirect_uri: input.redirectUri,
+      }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      throw new ClientError("BAD_REQUEST", "Could not verify GitHub authorization code.");
+    }
+    const body = (await response.json()) as { access_token?: string };
+    if (!body.access_token) {
+      throw new ClientError("BAD_REQUEST", "GitHub authorization code is invalid or expired.");
+    }
+    return body.access_token;
+  }
+
+  async listUserInstallations(
+    accessToken: string,
+  ): Promise<Array<{ id: number; account?: { login?: string } }>> {
+    const installations: Array<{ id: number; account?: { login?: string } }> = [];
+    for (let page = 1; page <= 5; page++) {
+      const response = await fetch(
+        `https://api.github.com/user/installations?per_page=100&page=${page}`,
+        {
+          headers: {
+            accept: "application/vnd.github+json",
+            authorization: `Bearer ${accessToken}`,
+            "x-github-api-version": "2022-11-28",
+          },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        },
+      );
+      if (!response.ok) {
+        throw new ClientError("FORBIDDEN", "Could not verify GitHub App installation access.");
+      }
+      const body = (await response.json()) as {
+        installations?: Array<{ id: number; account?: { login?: string } }>;
+      };
+      const items = body.installations ?? [];
+      installations.push(...items);
+      if (items.length < 100) break;
+    }
+    return installations;
+  }
 }
 
 /**
  * Native GitHub App push trigger provider.
  *
  * Uses one GitHub App webhook URL (`/api/v1/triggers/webhook/github`) for all installations so
- * users never create per-repo webhooks or copy signing secrets.
+ * users never create per-repo webhooks or copy signing secrets. Installation binding requires a
+ * GitHub OAuth user authorization code and verifies installation membership via
+ * `GET /user/installations` before associating an installation ID with a Rakazo account.
  */
 export class GitHubAppTriggerProvider implements AppTriggerProvider {
-  constructor(private readonly config: GitHubAppTriggerConfig) {}
+  private readonly oauthClient: GitHubOAuthClient;
+
+  constructor(
+    private readonly config: GitHubAppTriggerConfig,
+    oauthClientOverride?: GitHubOAuthClient,
+  ) {
+    this.oauthClient = oauthClientOverride ?? new HttpGitHubOAuthClient(config);
+  }
 
   describe() {
     return {
@@ -201,15 +300,34 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
   async exchangeOAuthCode(input: {
     code: string;
     redirectUri: string;
+    installationId?: string;
   }): Promise<AppTriggerOAuthExchangeResult> {
-    const installationId = input.code.trim();
-    if (!INSTALLATION_ID_RE.test(installationId)) {
-      throw new Error("Invalid GitHub App installation id.");
+    const requestedId = input.installationId?.trim();
+    if (requestedId && !INSTALLATION_ID_RE.test(requestedId)) {
+      throw new ClientError("BAD_REQUEST", "Invalid GitHub App installation id.");
     }
+    const accessToken = await this.oauthClient.exchangeCode({
+      code: input.code,
+      redirectUri: input.redirectUri,
+    });
+    const installations = await this.oauthClient.listUserInstallations(accessToken);
+    const matched = requestedId
+      ? installations.find((inst) => String(inst.id) === requestedId)
+      : installations.length === 1
+        ? installations[0]
+        : undefined;
+    if (!matched) {
+      throw new ClientError(
+        "FORBIDDEN",
+        "Your GitHub account does not have access to that GitHub App installation.",
+      );
+    }
+    const externalAccountId = String(matched.id);
+    const login = text(matched.account?.login);
     return {
-      externalAccountId: installationId,
-      label: `GitHub installation #${installationId}`,
-      credentials: { installationId },
+      externalAccountId,
+      label: login ? `GitHub (${login})` : `GitHub installation #${externalAccountId}`,
+      credentials: { installationId: externalAccountId },
     };
   }
 

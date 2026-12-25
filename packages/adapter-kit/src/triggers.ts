@@ -119,6 +119,7 @@ export interface AppTriggerProvider {
   exchangeOAuthCode?(input: {
     code: string;
     redirectUri: string;
+    installationId?: string;
   }): Promise<AppTriggerOAuthExchangeResult>;
   listConnectedAccounts?(input: { userId: string }): Promise<
     Array<{

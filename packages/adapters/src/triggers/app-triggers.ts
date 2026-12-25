@@ -287,6 +287,7 @@ export class AppTriggerService {
       state: string;
       code: string;
       redirectUri: string;
+      installationId?: string;
     },
   ) {
     const provider = this.registry.get(input.provider);
@@ -305,6 +306,7 @@ export class AppTriggerService {
     const exchanged = await provider.exchangeOAuthCode({
       code: input.code,
       redirectUri: input.redirectUri,
+      ...(input.installationId ? { installationId: input.installationId } : {}),
     });
     const app = provider.describe().capabilities.apps[0] ?? input.provider;
     const ciphertext = await this.sealCredentials(
@@ -356,6 +358,7 @@ export class AppTriggerService {
       state: string;
       code: string;
       redirectUri: string;
+      installationId?: string;
     },
   ) {
     const verified = this.verifyOAuthState(input.state);
