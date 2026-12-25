@@ -57,7 +57,7 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     deps = {
       prisma,
       events: createThreadEvents(prisma),
-      jobs: { enqueue, cancel: vi.fn(), close: async () => undefined },
+      jobs: { enqueue, enqueueIn: vi.fn(), cancel: vi.fn(), close: async () => undefined },
       secrets: { load: vi.fn() },
       sandbox: {},
       env: { agentRuntime: "pi", deploymentModelConfigured: false },

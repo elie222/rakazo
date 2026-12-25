@@ -413,7 +413,15 @@ function createDeps(
   return {
     prisma,
     events: { sendUserMessage, notify },
-    jobs: { enqueue, enqueueIn, cancelIn, pendingUntil, lockQueueIn, releaseFollowersIn },
+    jobs: {
+      enqueue,
+      enqueueIn,
+      cancel: vi.fn(),
+      cancelIn,
+      pendingUntil,
+      lockQueueIn,
+      releaseFollowersIn,
+    },
     delivery: { recordIn, send },
     provision,
     openSignup: true,

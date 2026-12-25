@@ -398,5 +398,6 @@ async function settleStoppedRuns(
       await deps.sandbox.releaseScreen?.(ref, context).catch(() => undefined);
     }),
   );
-  await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
+  if (runIds.length > 0)
+    await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
 }
