@@ -539,6 +539,12 @@ export function toHistory(
   deferred: ReadonlySet<string> = new Set(),
   /** Optional visible-history prefix hint (version 2) carried on the thread for non-tool-replaying runs. */
   visibleTurnCache?: string,
+  /**
+   * When true (non-tool-replaying runs), keep a queued prompt in its original chronological
+   * position if later messages already follow it in history, so draining a queued burst stays
+   * append-only for prompt caching instead of mutating the middle of the prefix on every turn.
+   */
+  keepNonTrailingPrompt = false,
 ): HistoryMessage[] {
   let duplicatePromptIndex = -1;
   for (let index = history.length - 1; index >= 0; index -= 1) {
@@ -551,8 +557,12 @@ export function toHistory(
       break;
     }
   }
+  const hasLaterHistory =
+    duplicatePromptIndex >= 0 &&
+    history.slice(duplicatePromptIndex + 1).some((message) => !isEmptySystemNotice(message));
+  const skipDuplicateIndex = keepNonTrailingPrompt && hasLaterHistory ? -1 : duplicatePromptIndex;
   const prior = history.filter(
-    (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
+    (message, index) => index !== skipDuplicateIndex && !isEmptySystemNotice(message),
   );
   const stored = storedTurns(prior, offered, deferred);
   if (visibleTurnCache) {
