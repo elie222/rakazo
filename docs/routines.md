@@ -97,9 +97,8 @@ read the signed payload. Removing a trigger removes its words.
 When words can't express the choice, fill in **Only when it fits this description** on a webhook or
 email trigger, such as "a customer complaint", or tell the bot. Each event that passes the
 trigger's words and fields is then checked against the description with one small model call before
-anything starts. An event that does not fit starts nothing and is kept for 30 days. The routine's
-owner sees the newest 50 under **Skipped events** in the routine on web and desktop. Open one to
-read the first 4,000 characters of what arrived.
+anything starts. An event that does not fit starts nothing. An email is judged by its sender,
+subject and text.
 
 The check uses the bot's model, or the one set with `TEAM_CHAT_JUDGE_PROVIDER` and
 `TEAM_CHAT_JUDGE_MODEL`. It has 20 seconds for an email but only 4 for a webhook, whose sender may

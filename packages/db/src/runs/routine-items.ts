@@ -1,6 +1,5 @@
 import { createHmac, hkdfSync } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
-import { sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { runAsSystem } from "../database/row-security.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
@@ -20,9 +19,6 @@ export type RoutineItemScope = {
   spaceId: string;
   botId: string;
 };
-
-/** Keeps skipped events apart from remembered items, whose id is only a digest. */
-const SKIPPED_EVENT_ID_PREFIX = "event:";
 
 const cutoff = (now: Date) => new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 const itemId = (indexKey: Uint8Array, routineId: string, key: string) =>
@@ -60,7 +56,6 @@ export async function readRoutineItems(
       spaceId: scope.spaceId,
       userId: scope.userId,
       routine: routineWhere(scope),
-      NOT: { id: { startsWith: SKIPPED_EVENT_ID_PREFIX } },
       decidedAt: { gt: cutoff(now) },
       ...(keys && indexKey
         ? { id: { in: keys.map((key) => itemId(indexKey, scope.routineId, key)) } }
@@ -73,64 +68,6 @@ export async function readRoutineItems(
   return rows.map(({ itemKey, decision, decidedAt }) => ({
     key: itemKey,
     decision,
-    at: decidedAt.toISOString(),
-  }));
-}
-
-type SkippedEventScope = Omit<RoutineItemScope, "botId">;
-
-/** Long enough to reach the message behind an event's ids and metadata. */
-const SKIPPED_EVENT_TEXT_MAX = 4_000;
-const SKIPPED_EVENTS_SHOWN = 50;
-
-/** Save an event that did not fit the routine's description, once, by the start of its text. */
-export async function recordSkippedEvent(
-  db: PrismaClient,
-  { routineId, spaceId, userId }: SkippedEventScope,
-  event: { key: string; text: string },
-  now: Date,
-) {
-  const indexKey = await routineItemIndexKey(db, spaceId, true);
-  if (!indexKey) throw new Error("Routine item index key is unavailable");
-  const text = event.text.trim();
-  await db.routineItem.createMany({
-    data: {
-      id: `${SKIPPED_EVENT_ID_PREFIX}${itemId(indexKey, routineId, event.key)}`,
-      routineId,
-      spaceId,
-      userId,
-      itemKey:
-        text.length > SKIPPED_EVENT_TEXT_MAX
-          ? `${sliceWellFormed(text, SKIPPED_EVENT_TEXT_MAX)}…`
-          : text,
-      decision: "skipped",
-      decidedAt: now,
-    },
-    skipDuplicates: true,
-  });
-}
-
-/** The newest events the routine skipped, for its owner. */
-export async function listSkippedEvents(
-  db: PrismaClient,
-  { routineId, spaceId, userId }: SkippedEventScope,
-  now: Date,
-) {
-  const rows = await db.routineItem.findMany({
-    where: {
-      routineId,
-      spaceId,
-      userId,
-      id: { startsWith: SKIPPED_EVENT_ID_PREFIX },
-      decidedAt: { gt: cutoff(now) },
-    },
-    orderBy: [{ decidedAt: "desc" }, { id: "asc" }],
-    take: SKIPPED_EVENTS_SHOWN,
-    select: { id: true, itemKey: true, decidedAt: true },
-  });
-  return rows.map(({ id, itemKey, decidedAt }) => ({
-    id,
-    text: itemKey,
     at: decidedAt.toISOString(),
   }));
 }

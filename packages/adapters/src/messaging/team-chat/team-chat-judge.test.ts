@@ -995,7 +995,7 @@ it("tells a routine event that does not fit from a check that gave no answer", a
             modelCredentialId: null,
           }),
         },
-        user: { findUnique: async () => ({ timezone: "Asia/Tokyo" }) },
+        user: { findUnique: async () => null },
         deploymentSettings: { findUnique: async () => ({ modelCreditsEnabled: true }) },
         spaceMember: {
           findUnique: async () => ({
@@ -1027,8 +1027,7 @@ it("tells a routine event that does not fit from a check that gave no answer", a
   expect(
     refused.run.mock.calls[0]?.[0].prompt.match(/<\/untrusted_delivery_payload>/g),
   ).toHaveLength(1);
-  // "An invitation for this week" needs a date, and a waiting webhook sender needs a fast answer.
-  expect(refused.run.mock.calls[0]?.[0].prompt).toContain("(Asia/Tokyo)");
+  // A waiting webhook sender needs a fast answer.
   expect(refused.run.mock.calls[0]?.[0].model?.thinkingLevel).toBe("low");
   await expect(check(() => '{"fits":true}').fits).resolves.toBe(true);
   await expect(check(() => "I cannot say").fits).resolves.toBeUndefined();

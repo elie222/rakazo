@@ -164,8 +164,8 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge, Ro
     const text = await this.ask(
       { ...bot, id, spaceId, userId },
       "routine event check failed",
-      (ownerTimeZone) => ({
-        prompt: renderRoutineEventCheckPrompt(input.description, input.event, ownerTimeZone),
+      () => ({
+        prompt: renderRoutineEventCheckPrompt(input.description, input.event),
         instructions: ROUTINE_EVENT_CHECK_INSTRUCTIONS,
       }),
       // A webhook's sender waits for this answer. Models that must think refuse "off".

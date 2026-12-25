@@ -15,7 +15,7 @@ import {
 import type { MessageBlock, RoutineEmailSenders } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
-import type { Prisma, PrismaClient, SendUserMessageInput, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, SendUserMessageInput } from "@rakazo/db";
 import {
   accountDeactivated,
   ChatMovedError,
@@ -27,7 +27,7 @@ import type { Context } from "hono";
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
 export const WEBHOOK_SECRET_KIND = "webhook";
 
-type WebhookEvents = Partial<Pick<ThreadEvents, "publishSpaceChange">> & {
+type WebhookEvents = {
   sendUserMessage(input: {
     spaceId: string;
     threadId: string;

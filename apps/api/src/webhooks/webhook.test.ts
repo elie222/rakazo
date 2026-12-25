@@ -651,8 +651,7 @@ describe("inbound webhook HTTP route", () => {
     });
     expect(unsure.started).toHaveBeenCalledOnce();
     expect((await deliver(described, true)).started).toHaveBeenCalledOnce();
-    // This database cannot save the skip, so dropping the event would hide it from its owner.
-    expect((await deliver(described, false)).started).toHaveBeenCalledOnce();
+    expect((await deliver(described, false)).started).not.toHaveBeenCalled();
   });
 
   it("starts routines with and without a description in one delivery", async () => {

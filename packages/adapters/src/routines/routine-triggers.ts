@@ -449,13 +449,6 @@ const WHERE_ERROR = `where is up to ${ROUTINE_EVENT_WHERE_MAX} fields, each with
 
 const DESCRIPTION_ERROR = `description is text of at most ${ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH} characters.`;
 
-/** A tool's `description` as the routine stores it; empty when it gives none. */
-function toolEventDescription(value: unknown): string | undefined {
-  if (value === undefined || value === null) return "";
-  if (typeof value !== "string") return undefined;
-  return value.trim() && RoutineEventDescriptionSchema.safeParse(value).data;
-}
-
 /** Words or values as a tool gives them: one or a list, trimmed, without blanks or repeats. */
 function toolPhrases(value: unknown): string[] | undefined {
   if (value === undefined || value === null || value === "") return [];
@@ -517,10 +510,11 @@ function toolTrigger(
   }
   const read = toolCondition(fields, name, `on.${name}`);
   if ("error" in read) return read;
-  const description = toolEventDescription(fields.description);
-  if (description === undefined) return { error: `on.${name}.${DESCRIPTION_ERROR}` };
-  const filter = description ? { ...read.filter, description } : read.filter;
-  return { value: key ? fields[key] : true, ...(filter ? { filter } : {}) };
+  const base = { value: key ? fields[key] : true, ...read };
+  if (!fields.description) return base;
+  const { data: description } = RoutineEventDescriptionSchema.safeParse(fields.description);
+  if (!description) return { error: `on.${name}.${DESCRIPTION_ERROR}` };
+  return { ...base, filter: { ...read.filter, description } };
 }
 
 /** The `contains` and `where` of a tool's trigger object, as `name`'s stored condition. */

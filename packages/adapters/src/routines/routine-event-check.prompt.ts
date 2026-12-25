@@ -1,5 +1,4 @@
 import { escapePromptData, INBOUND_PAYLOAD_TAG } from "@rakazo/core";
-import { formatCurrentTimeInstruction } from "../runs/assembly/current-time.prompt.js";
 
 export const ROUTINE_EVENT_CHECK_INSTRUCTIONS = [
   "Decide whether an event fits the owner's description. Only an event that fits starts the owner's routine.",
@@ -9,10 +8,6 @@ export const ROUTINE_EVENT_CHECK_INSTRUCTIONS = [
   'Return JSON only: {"fits":true} or {"fits":false}.',
 ].join(" ");
 
-export function renderRoutineEventCheckPrompt(
-  description: string,
-  event: string,
-  ownerTimeZone?: string | null,
-): string {
-  return `${formatCurrentTimeInstruction(new Date(), ownerTimeZone)}\n\nDESCRIPTION\n${description}\n\nEVENT\n<${INBOUND_PAYLOAD_TAG}>\n${escapePromptData(event)}\n</${INBOUND_PAYLOAD_TAG}>`;
+export function renderRoutineEventCheckPrompt(description: string, event: string): string {
+  return `DESCRIPTION\n${description}\n\nEVENT\n<${INBOUND_PAYLOAD_TAG}>\n${escapePromptData(event)}\n</${INBOUND_PAYLOAD_TAG}>`;
 }

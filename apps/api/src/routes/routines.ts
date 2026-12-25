@@ -61,7 +61,6 @@ import {
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
-  listSkippedEvents,
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
@@ -326,11 +325,6 @@ export function routinesRoutes(ctx: RouterContext) {
       history: authed.routines.history.handler(async ({ context, input }) =>
         listRoutineRuns(deps.prisma, context.actor, input.routineId, input.before, input.limit),
       ),
-      skippedEvents: authed.routines.skippedEvents.handler(async ({ context, input }) => {
-        const { spaceId, userId } = context.actor;
-        const scope = { routineId: input.routineId, spaceId, userId };
-        return listSkippedEvents(deps.prisma, scope, new Date());
-      }),
       list: authed.routines.list.handler(async ({ context, input }) => {
         const { actor } = context;
         const bot = await repos.getBot(actor, input.botId);

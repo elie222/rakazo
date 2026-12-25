@@ -1,6 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
-import { ROUTINE_DESCRIBED_TRIGGERS, ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  ROUTINE_DESCRIBED_TRIGGERS,
+  ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH,
+  ROUTINE_NAME_MAX_LENGTH,
+} from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
 import { eventContainsText } from "@rakazo/core/routine-presets";
 import {
@@ -17,7 +21,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, X } from "lucide-react";
-import { Fragment, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useIdentityConfirmation } from "../../components/account/ConfirmIdentityDialog";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -32,7 +36,6 @@ import {
 import { PanelHeader } from "../shell/panel-header";
 import { RoutineRunHistory } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
-import { RoutineSkippedEvents } from "./RoutineSkippedEvents";
 import { RoutineOwnerNote } from "./routine-editor/access-note";
 import { AddTriggerMenu } from "./routine-editor/add-trigger-menu";
 import {
@@ -44,7 +47,6 @@ import { RoutineModelSettings } from "./routine-editor/model-settings";
 import {
   EmailTriggerCard,
   EventContainsField,
-  EventDescriptionField,
   EventWhereList,
   InboundTriggerCard,
   MessageTriggerCard,
@@ -148,6 +150,8 @@ export function RoutineEditor({
       <>
         <EventContainsField
           id={`${fieldId}-${trigger}-contains`}
+          label={t`Only when it contains`}
+          placeholder={t`invoice, past due`}
           value={
             draft.eventContains[trigger] ?? eventContainsText(draft.savedEventFilters, trigger)
           }
@@ -156,8 +160,11 @@ export function RoutineEditor({
           }
         />
         {ROUTINE_DESCRIBED_TRIGGERS.includes(trigger) ? (
-          <EventDescriptionField
+          <EventContainsField
             id={`${fieldId}-${trigger}-description`}
+            label={t`Only when it fits this description`}
+            placeholder={t`a customer complaint`}
+            maxLength={ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH}
             value={
               draft.eventDescription[trigger] ?? draft.savedEventFilters[trigger]?.description ?? ""
             }
@@ -521,12 +528,7 @@ export function RoutineEditor({
         </p>
       ) : null}
 
-      {editing ? (
-        <Fragment key={editing.id}>
-          <RoutineRunHistory routineId={editing.id} />
-          <RoutineSkippedEvents routineId={editing.id} />
-        </Fragment>
-      ) : null}
+      {editing ? <RoutineRunHistory key={editing.id} routineId={editing.id} /> : null}
       {identityDialog}
       <ConfirmDialog
         open={leaving !== null}

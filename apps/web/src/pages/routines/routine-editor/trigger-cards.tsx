@@ -6,11 +6,7 @@ import type {
   RoutineEventTrigger,
   RoutineEventWhere,
 } from "@rakazo/contracts";
-import {
-  RESTOCK_VARIANT_MAX,
-  ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH,
-  ROUTINE_WATCH_MIN_MINUTES,
-} from "@rakazo/contracts";
+import { RESTOCK_VARIANT_MAX, ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
 import { mcpEventLabel } from "@rakazo/core/routine-presets";
 import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
@@ -539,55 +535,26 @@ export function InboundTriggerCard({
   );
 }
 
-/** The words one trigger's events must contain, any one of them, to start the routine. */
+/** What one trigger's events must contain or fit to start the routine. */
 export function EventContainsField({
   id,
-  value,
+  label,
   onChange,
+  ...input
 }: {
   id: string;
+  label: string;
+  placeholder: string;
+  maxLength?: number;
   value: string;
   onChange: (value: string) => void;
 }) {
-  const { t } = useLingui();
   return (
     <Field className="mt-2.5">
       <FieldLabel htmlFor={id} className="font-normal">
-        <Trans>Only when it contains</Trans>
+        {label}
       </FieldLabel>
-      <Input
-        id={id}
-        value={value}
-        placeholder={t`invoice, past due`}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </Field>
-  );
-}
-
-/** Which of one trigger's events start the routine, in the owner's own words. */
-export function EventDescriptionField({
-  id,
-  value,
-  onChange,
-}: {
-  id: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const { t } = useLingui();
-  return (
-    <Field className="mt-2.5">
-      <FieldLabel htmlFor={id} className="font-normal">
-        <Trans>Only when it fits this description</Trans>
-      </FieldLabel>
-      <Input
-        id={id}
-        value={value}
-        maxLength={ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH}
-        placeholder={t`a customer complaint`}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      <Input id={id} {...input} onChange={(e) => onChange(e.target.value)} />
     </Field>
   );
 }

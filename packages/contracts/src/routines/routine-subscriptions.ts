@@ -262,16 +262,14 @@ export const RoutineSubscriptionsSchema = z
 function filterParts(filter: RoutineEventFilter | undefined): {
   contains?: string[];
   where?: RoutineEventWhere;
+  description?: string;
 } {
   if (!filter) return {};
   return {
     ...(filter.contains?.length ? { contains: filter.contains } : {}),
     ...(filter.where && Object.keys(filter.where).length > 0 ? { where: filter.where } : {}),
+    ...(filter.description ? { description: filter.description } : {}),
   };
-}
-
-function descriptionPart(filter: RoutineEventFilter | undefined): { description?: string } {
-  return filter?.description ? { description: filter.description } : {};
 }
 
 /**
@@ -288,11 +286,7 @@ export function subscriptionsFromLegacyRoutine(input: {
   const filters = input.eventFilters ?? {};
   const subscriptions: RoutineSubscription[] = [];
   if (input.webhookEnabled) {
-    subscriptions.push({
-      kind: "webhook",
-      ...filterParts(filters.webhook),
-      ...descriptionPart(filters.webhook),
-    });
+    subscriptions.push({ kind: "webhook", ...filterParts(filters.webhook) });
   }
   if (input.githubEnabled) {
     subscriptions.push({ kind: "git", ...filterParts(filters.git) });
@@ -302,7 +296,6 @@ export function subscriptionsFromLegacyRoutine(input: {
       kind: "email",
       senders: input.emailSenders,
       ...filterParts(filters.email),
-      ...descriptionPart(filters.email),
     });
   }
   if (input.messageProvider) {
@@ -336,10 +329,7 @@ export function legacyRoutineFromSubscriptions(
   const eventFilters: RoutineEventFilters = {};
 
   for (const sub of subscriptions) {
-    const filter = {
-      ...filterParts(sub),
-      ...("description" in sub ? descriptionPart(sub) : {}),
-    };
+    const filter = filterParts(sub);
     const hasFilter = Object.keys(filter).length > 0;
     switch (sub.kind) {
       case "webhook":

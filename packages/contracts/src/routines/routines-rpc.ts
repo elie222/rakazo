@@ -44,10 +44,6 @@ export const routinesRpc = {
         }),
       )
       .output(RoutineHistorySchema),
-    /** Events that did not fit the routine's description; empty for anyone but its owner. */
-    skippedEvents: oc
-      .input(z.object({ routineId: Id }))
-      .output(z.array(z.object({ id: z.string(), text: z.string(), at: IsoDate }))),
     create: oc.input(CreateRoutineInput).output(RoutineSchema),
     update: oc
       .input(

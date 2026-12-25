@@ -6,12 +6,7 @@ import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
 import { finalizeRun } from "../threads/events.js";
 import type { RoutineItemNote, RoutineItemScope } from "./routine-items.js";
-import {
-  listSkippedEvents,
-  pruneRoutineItems,
-  readRoutineItems,
-  recordSkippedEvent,
-} from "./routine-items.js";
+import { pruneRoutineItems, readRoutineItems } from "./routine-items.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -307,19 +302,6 @@ describePostgres("routine item decisions", () => {
 
     expect(await system.routineItem.count({ where: { routineId, decidedAt: expired } })).toBe(0);
     expect(await system.routineItem.findUnique({ where: { id: liveId } })).toBeTruthy();
-  });
-
-  it("lists the newest 50 skipped events, apart from the items a run remembers", async () => {
-    const now = new Date();
-    for (let at = 0; at < 51; at++) {
-      const event = { key: `skipped-${at}`, text: `${"x".repeat(1_000)} Refund ${at}` };
-      await recordSkippedEvent(system, scope, event, new Date(now.getTime() - at * 1_000));
-    }
-    const events = await listSkippedEvents(system, scope, now);
-    expect(events).toHaveLength(50);
-    expect(events[0]?.text).toMatch(/Refund 0$/);
-    expect(events[49]?.text).toMatch(/Refund 49$/);
-    expect(JSON.stringify(await readRoutineItems(system, scope, now))).not.toContain("Refund");
   });
 
   it("forgets decisions when a routine changes owners", async () => {

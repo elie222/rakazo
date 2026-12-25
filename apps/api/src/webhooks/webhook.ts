@@ -105,12 +105,19 @@ export function mountWebhookHttpRoutes(
     const contentType = c.req.header("content-type");
     const payload = parseWebhookPayload(raw, contentType);
     // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
-    const matched = storedRoutinesStartedBy(
-      candidates,
+    const webhookRoutines = await routinesFittingEvent(
+      deps.eventJudge,
+      target.bot,
+      storedRoutinesStartedBy(
+        candidates,
+        "webhook",
+        webhookRoutineEvent(raw, contentType, payload),
+      ),
       "webhook",
-      webhookRoutineEvent(raw, contentType, payload),
+      payload,
+      INBOUND_ROUTINE_MAX,
     );
-    if (matched.length === 0) {
+    if (webhookRoutines.length === 0) {
       return c.json({ ok: true, ignored: true });
     }
     const eventPrompt = formatWebhookPrompt(payload);
@@ -125,17 +132,6 @@ export function mountWebhookHttpRoutes(
       c.req.header("svix-id")?.trim() ||
       (typeof payload.id === "string" || typeof payload.event_id === "string" ? raw : "") ||
       undefined;
-
-    const webhookRoutines = await routinesFittingEvent(
-      deps,
-      target.bot,
-      matched,
-      { source: "webhook", key: idempotencyKey, payload },
-      INBOUND_ROUTINE_MAX,
-    );
-    if (webhookRoutines.length === 0) {
-      return c.json({ ok: true, ignored: true });
-    }
 
     return webhookDeliveryResponse(
       c,

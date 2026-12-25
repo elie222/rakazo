@@ -203,31 +203,15 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
         { emailSenders: { in: allowed } },
       )
     : [];
-  const name = email.from.name.slice(0, HEADER_MAX_CHARS);
-  const message = {
-    from: name ? `${name} <${sender}>` : sender,
-    to: listed(email.to),
-    ...(email.cc.length ? { cc: listed(email.cc) } : {}),
-    subject: email.subject.slice(0, HEADER_MAX_CHARS),
-    ...(email.date ? { date: email.date } : {}),
-    text: email.modelText,
-  };
-  const files = listed(email.attachments.map((file) => file.name.slice(0, HEADER_MAX_CHARS)));
+  const from = `${email.from.name} <${sender}>`;
   // A routine that asks for certain words or a description starts only on mail that fits: narrowed
   // before the cap for the same reason.
   const matched = await routinesFittingEvent(
-    deps,
+    deps.eventJudge,
     bot,
-    storedRoutinesStartedBy(
-      candidates,
-      "email",
-      emailRoutineEvent(email, `${email.from.name} <${sender}>`, sender),
-    ),
-    {
-      source: "email",
-      key: email.key,
-      payload: { ...message, ...(files.length ? { files } : {}) },
-    },
+    storedRoutinesStartedBy(candidates, "email", emailRoutineEvent(email, from, sender)),
+    "email",
+    { from, subject: email.subject.slice(0, HEADER_MAX_CHARS), text: email.modelText },
     INBOUND_ROUTINE_MAX,
   );
   // Mail a routine was waiting for, but without what it asks for: it starts nothing at all, or a
@@ -297,9 +281,15 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   const unavailable = saved.files
     .filter((file) => !file.artifactId)
     .map((file) => `[file: ${sanitizeMessagingLabel(file.name)} (unavailable)]`);
+  const name = email.from.name.slice(0, HEADER_MAX_CHARS);
   const payload = {
     id: saved.id,
-    ...message,
+    from: name ? `${name} <${sender}>` : sender,
+    to: listed(email.to),
+    ...(email.cc.length ? { cc: listed(email.cc) } : {}),
+    subject: email.subject.slice(0, HEADER_MAX_CHARS),
+    ...(email.date ? { date: email.date } : {}),
+    text: email.modelText,
     ...(artifacts.length
       ? { files: artifacts.map(({ name, mimeType, size }) => ({ name, mimeType, size })) }
       : {}),
