@@ -74,7 +74,7 @@ const baseUrlOf = (entry: Json, field: "base_url" | "baseUrl") =>
 
 /** Provider-key variables, each with its `*_BASE_URL` when one is set. */
 function providerKeyVars<T>(vars: Record<string, T>): [string, T][] {
-  const keys = Object.keys(vars).filter((name) => name in AGENT_IMPORT_PROVIDER_KEYS);
+  const keys = Object.keys(vars).filter((name) => Object.hasOwn(AGENT_IMPORT_PROVIDER_KEYS, name));
   const urls = keys.map((name) => name.replace(/_API_KEY$/, "_BASE_URL"));
   return Object.entries(vars).filter(([name]) => keys.includes(name) || urls.includes(name));
 }
@@ -343,7 +343,7 @@ export function hasAgentImportSecrets(path: string, content: string): boolean {
   return (
     Object.entries(isRecord(models.providers) ? models.providers : {}).some(
       ([id, entry]) => keyed(id) && isRecord(entry) && entry.apiKey !== undefined,
-    ) || Object.keys(vars).some((name) => name in AGENT_IMPORT_PROVIDER_KEYS)
+    ) || Object.keys(vars).some((name) => Object.hasOwn(AGENT_IMPORT_PROVIDER_KEYS, name))
   );
 }
 
