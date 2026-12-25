@@ -36,8 +36,14 @@ export function turnRetentionMs(model: Model<Api>, caps?: CacheCapabilities) {
  * These estimates never select a provider write mode.
  */
 export function observedCacheWindowMs(model: Model<Api>) {
-  if (model.api !== "openai-completions" && model.api !== "openai-responses") return 300_000;
+  if (
+    model.api !== "openai-completions" &&
+    model.api !== "openai-responses" &&
+    model.api !== "openai-codex-responses"
+  )
+    return 300_000;
   if (model.provider === "deepseek") return 60 * 60_000;
+  if (model.provider === "openai-codex") return 30 * 60_000;
   if (model.provider === "openai") return 10 * 60_000;
   const gateway = cacheGateway(model);
   if (gateway) {
