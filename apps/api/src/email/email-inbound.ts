@@ -204,6 +204,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
       )
     : [];
   const from = `${email.from.name} <${sender}>`;
+  const files = listed(email.attachments.map((file) => file.name.slice(0, HEADER_MAX_CHARS)));
   // A routine that asks for certain words or a description starts only on mail that fits: narrowed
   // before the cap for the same reason.
   const matched = await routinesFittingEvent(
@@ -211,7 +212,12 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     bot,
     storedRoutinesStartedBy(candidates, "email", emailRoutineEvent(email, from, sender)),
     "email",
-    { from, subject: email.subject.slice(0, HEADER_MAX_CHARS), text: email.modelText },
+    {
+      from,
+      subject: email.subject.slice(0, HEADER_MAX_CHARS),
+      text: email.modelText,
+      ...(files.length ? { files } : {}),
+    },
     INBOUND_ROUTINE_MAX,
   );
   // Mail a routine was waiting for, but without what it asks for: it starts nothing at all, or a
