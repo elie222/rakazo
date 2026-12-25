@@ -35,7 +35,10 @@ async function loadAuthCapabilities(): Promise<AuthCapabilities> {
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const response = await fetch("/api/auth/capabilities", { signal: controller.signal });
-    if (!response.ok) throw new Error("Could not load authentication capabilities");
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error("Could not load authentication capabilities");
+    }
     const length = Number(response.headers.get("content-length") ?? Number.NaN);
     let body: unknown;
     if (

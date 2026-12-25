@@ -51,6 +51,27 @@ it("rejects HTTP errors", async () => {
   await expect(fetchAuthCapabilities()).rejects.toThrow();
 });
 
+it("cancels the response body on HTTP errors", async () => {
+  const cancel = vi.fn();
+  const response = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+      },
+      cancel,
+    }),
+    { status: 503 },
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => response),
+  );
+  await expect(fetchAuthCapabilities()).rejects.toThrow(
+    "Could not load authentication capabilities",
+  );
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
 it("accepts old capabilities for the bundled desktop client", async () => {
   vi.stubGlobal(
     "fetch",
