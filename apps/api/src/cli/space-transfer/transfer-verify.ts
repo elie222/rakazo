@@ -202,10 +202,11 @@ export function formatCounts(destination: Record<string, number>, source?: Recor
   const tables = [...new Set([...Object.keys(source ?? {}), ...Object.keys(destination)])].sort();
   const width = Math.max(...tables.map((table) => table.length), 5);
   const lines = tables.map((table) => {
-    const here = String(destination[table] ?? 0).padStart(11);
+    const to = Object.hasOwn(destination, table) ? (destination[table] ?? 0) : 0;
+    const here = String(to).padStart(11);
     if (!source) return `${table.padEnd(width)}  ${here}`;
-    const from = source[table] ?? 0;
-    const mismatch = from === (destination[table] ?? 0) ? "" : "  MISMATCH";
+    const from = Object.hasOwn(source, table) ? (source[table] ?? 0) : 0;
+    const mismatch = from === to ? "" : "  MISMATCH";
     return `${table.padEnd(width)}  ${String(from).padStart(7)}  ${here}${mismatch}`;
   });
   const heading = source
