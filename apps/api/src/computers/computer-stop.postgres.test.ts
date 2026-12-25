@@ -18,6 +18,7 @@ import {
 import {
   ComputerRecoveryRequiredError,
   createIdleComputerSweeper,
+  EXECUTION_LEASE_MS,
   FakeSandboxProvider,
   LocalAgentHomeStore,
   provisionComputer,
@@ -222,6 +223,14 @@ describePostgres("computer stop (PostgreSQL)", () => {
     const restartHandler = new RPCHandler(router, {
       clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
     });
+    const status = async () => {
+      const response = await stopHandler.handle(computerRequest("status", { botId: bot.id }), {
+        prefix: "/rpc",
+        context: { actor },
+      });
+      const body = (await response.response?.json()) as { json?: { state: string } } | undefined;
+      return body?.json;
+    };
     const stop = async () =>
       (
         await stopHandler.handle(computerRequest("stop", { botId: bot.id }), {
@@ -254,6 +263,7 @@ describePostgres("computer stop (PostgreSQL)", () => {
       enqueue,
       jobs,
       stop,
+      status,
       restart,
       waitForWakeLeaseRead: () => {
         const read = deferred();
@@ -865,6 +875,29 @@ describePostgres("computer stop (PostgreSQL)", () => {
       state: "running",
       providerRef: initial.providerRef,
       screenGeneration: replaced.screenGeneration,
+    });
+  });
+
+  it("recovers an abandoned booting computer to error on status read so it can be started again", async () => {
+    const { computer, status, wake } = await runningComputer();
+    await system.computer.update({
+      where: { id: computer.id },
+      data: {
+        state: "booting",
+        providerRef: null,
+        maintenanceId: null,
+        updatedAt: new Date(Date.now() - EXECUTION_LEASE_MS - 1_000),
+      },
+    });
+
+    expect(await status()).toMatchObject({ state: "error" });
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "error",
+    });
+
+    expect(await wake()).toBe(200);
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "running",
     });
   });
 });

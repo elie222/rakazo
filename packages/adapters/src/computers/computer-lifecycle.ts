@@ -112,7 +112,7 @@ const BOOT_WAIT_ATTEMPTS = 40;
 const BOOT_WAIT_MS = 250;
 const RUNNING_CHECK_RETRY_MS = [250, 750];
 
-export { ComputerRecoveryRequiredError } from "./computer-recovery.js";
+export { ComputerRecoveryRequiredError, recoverAbandonedBoot } from "./computer-recovery.js";
 export { toComputerRef } from "./screens/computer-support.js";
 
 /**

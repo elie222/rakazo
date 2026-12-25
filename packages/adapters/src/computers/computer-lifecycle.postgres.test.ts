@@ -12,13 +12,15 @@ import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js"
 import { takeoverContinuePlan } from "../runs/turn/takeover-resume.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
 import { currentSaveLimit } from "./computer-disk.js";
-import { sleepComputerIfIdle } from "./computer-idle.js";
+import { createIdleComputerSweeper, sleepComputerIfIdle } from "./computer-idle.js";
 import {
   acquireComputerExecutionLease,
   ComputerBusyError,
   ComputerRecoveryRequiredError,
+  EXECUTION_LEASE_MS,
   holdComputerExecutionLeaseForTakeover,
   provisionComputer,
+  recoverAbandonedBoot,
   releaseComputerExecutionLease,
   renewComputerExecutionLease,
   replaceComputer,
@@ -1863,4 +1865,135 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       }
     },
   );
+
+  it("recovers abandoned booting computers for Team and dedicated scopes without touching live starts", async () => {
+    const staleAt = new Date(Date.now() - EXECUTION_LEASE_MS - 1_000);
+    const futureLease = new Date(Date.now() + 60_000);
+    const jobs = { enqueue: vi.fn().mockResolvedValue(undefined) } as unknown as JobPublisher;
+    const events = { append: vi.fn().mockResolvedValue(undefined) } as unknown as ThreadEvents;
+    const dedicatedBot = await prisma.bot.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        name: "Dedicated Bot",
+        color: "#3b82f6",
+      },
+    });
+    const dedicatedComputer = await prisma.computer.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        scope: "dedicated",
+        scopeKey: `dedicated:${dedicatedBot.id}`,
+        homeKey: `dedicated-${dedicatedBot.id}`,
+        kind: "e2b",
+        state: "booting",
+        providerRef: null,
+        updatedAt: staleAt,
+      },
+    });
+    await prisma.bot.update({
+      where: { id: dedicatedBot.id },
+      data: { computerId: dedicatedComputer.id },
+    });
+    const dedicatedThread = await prisma.thread.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        botId: dedicatedBot.id,
+      },
+    });
+    const dedicatedTask = await prisma.task.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        botId: dedicatedBot.id,
+        threadId: dedicatedThread.id,
+        prompt: "test",
+        status: "running",
+      },
+    });
+    const liveRun = await prisma.run.create({
+      data: {
+        spaceId: identity.spaceId,
+        botId: dedicatedBot.id,
+        threadId: dedicatedThread.id,
+        taskId: dedicatedTask.id,
+        userId: identity.userId,
+        status: "running",
+        trigger: "chat",
+        leaseOwner: "worker-1",
+        leaseExpiresAt: futureLease,
+        computerUseStartedAt: new Date(),
+      },
+    });
+    try {
+      // 1. Team computer with a live execution lease stays booting even when updatedAt is stale.
+      await prisma.computer.update({
+        where: { id: computerId },
+        data: { state: "booting", providerRef: null, maintenanceId: null, updatedAt: staleAt },
+      });
+      await prisma.computerExecutionLease.upsert({
+        where: { computerId_botId: { computerId, botId: identity.botId } },
+        update: { runId: "boot:live", fence: 99, expiresAt: futureLease },
+        create: {
+          computerId,
+          botId: identity.botId,
+          runId: "boot:live",
+          fence: 99,
+          expiresAt: futureLease,
+        },
+      });
+      await createIdleComputerSweeper({ prisma, jobs, events })();
+      expect(await prisma.computer.findUniqueOrThrow({ where: { id: computerId } })).toMatchObject({
+        state: "booting",
+      });
+      // 2. Dedicated computer with a live run lease stays booting even when updatedAt is stale.
+      expect(
+        await prisma.computer.findUniqueOrThrow({ where: { id: dedicatedComputer.id } }),
+      ).toMatchObject({ state: "booting" });
+
+      // 3. Once leases expire, both Team and dedicated abandoned boots transition to error.
+      await prisma.computerExecutionLease.updateMany({
+        where: { computerId },
+        data: { expiresAt: new Date(0) },
+      });
+      await prisma.run.update({
+        where: { id: liveRun.id },
+        data: { leaseExpiresAt: new Date(0) },
+      });
+      await createIdleComputerSweeper({ prisma, jobs, events })();
+      expect(await prisma.computer.findUniqueOrThrow({ where: { id: computerId } })).toMatchObject({
+        state: "error",
+      });
+      expect(
+        await prisma.computer.findUniqueOrThrow({ where: { id: dedicatedComputer.id } }),
+      ).toMatchObject({ state: "error" });
+
+      // 4. Fresh booting claim is never touched.
+      await prisma.computer.update({
+        where: { id: computerId },
+        data: { state: "booting", updatedAt: new Date() },
+      });
+      const fresh = await prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
+      await expect(recoverAbandonedBoot({ prisma }, fresh)).resolves.toBe(false);
+      expect(await prisma.computer.findUniqueOrThrow({ where: { id: computerId } })).toMatchObject({
+        state: "booting",
+      });
+    } finally {
+      await prisma.run.deleteMany({ where: { id: liveRun.id } });
+      await prisma.task.deleteMany({ where: { id: dedicatedTask.id } });
+      await prisma.thread.deleteMany({ where: { id: dedicatedThread.id } });
+      await prisma.bot.deleteMany({ where: { id: dedicatedBot.id } });
+      await prisma.computer.deleteMany({ where: { id: dedicatedComputer.id } });
+      await prisma.computerExecutionLease.updateMany({
+        where: { computerId },
+        data: { expiresAt: new Date(0) },
+      });
+      await prisma.computer.update({
+        where: { id: computerId },
+        data: { state: "stopped", providerRef: null, maintenanceId: null },
+      });
+    }
+  });
 });
