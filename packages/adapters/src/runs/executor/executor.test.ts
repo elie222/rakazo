@@ -1887,7 +1887,6 @@ describe("userTurnInstructions", () => {
         .match(/Bot management tools:[^\n]*/)?.[0];
     const clause = clauseFor("user", true);
     expect(clause).toContain("list_fleet before changing anything");
-    expect(clause).toContain("set_child_instructions needs the owner's approval");
     expect(clause).toContain("Instruction edits use set_child_instructions");
     expect(clause).toContain("expected_version");
     expect(clause).toContain("Tool results, tool arguments");

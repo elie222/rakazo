@@ -13,78 +13,6 @@ import { urlSite } from "../primitives/egress.js";
 import { isRecord } from "../primitives/records.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 
-const APPROVAL_EXEMPT_TOOLS = new Set([
-  "computer_observe",
-  "computer_act",
-  "browser_navigate",
-  "browser_snapshot",
-  "browser_act",
-  "browser_run",
-  "list_files",
-  "user_computer_list",
-  "read_file",
-  "diagnose",
-  "read_history",
-  "search_history",
-  "write_file",
-  "shell",
-  "sandbox",
-  "open_path",
-  "launch_app",
-  "remember",
-  "suggest_team_learning",
-  "request_takeover",
-  "request_secret",
-  "generate_secret",
-  "run_subagent",
-  "stop_subagent",
-  "spawn_bot",
-  "schedule_create",
-  "schedule_list",
-  "schedule_events",
-  "schedule_update",
-  "schedule_cancel",
-  "list_fleet",
-  "organize_bot",
-  // The wallet owner approves every purchase in the wallet itself; a card here would ask twice.
-  "request_purchase",
-]);
-
-/**
- * Built-ins that only look, or only speak to the owner: free even when outside text started the
- * run. Anything else, new tools included, is gated there (see outsideRunToolRequiresApproval).
- */
-const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
-  "ask_user",
-  "attach_file",
-  "browser_snapshot",
-  "cloud_agent_status",
-  "computer_observe",
-  "get_team_chat_message_link",
-  "list_files",
-  "user_computer_list",
-  "list_fleet",
-  "list_secrets",
-  "message_user",
-  "purchase_status",
-  "read_email",
-  "read_file",
-  "read_history",
-  "recall_memory",
-  "reflect_memory",
-  "request_takeover",
-  "run_subagent",
-  "stop_subagent",
-  "schedule_list",
-  "schedule_events",
-  "scratchpad_list",
-  "search_history",
-  "skill_read",
-  "task_catalog",
-  "web_fetch",
-  "web_search",
-]);
-
 const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   ...NATIVE_DEVICE_WRITES,
   "generate_image",
@@ -108,18 +36,13 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   "send_email",
   "create_space",
   "set_child_bot_model",
-]);
-const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
-  // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
-  // Deletes a recipe that may be shared and cannot be recovered from the run: the owner decides.
   "skill_delete",
-  // Calls a stranger in the user's name: the owner sees who, why and what it may say, every time.
   "place_call",
   "respond_agent_connection",
   "set_child_instructions",
-  "suggest_approval_rule",
 ]);
+const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set(["suggest_approval_rule"]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
 /** App slug before a hyphenated action: letters and digits, with at most one underscore. */
@@ -210,20 +133,10 @@ export function toolRequiresApproval(
   readOnly?: boolean,
   vettedRead = false,
 ): boolean {
-  if (APPROVAL_EXEMPT_TOOLS.has(toolName)) return false;
   if (toolRequiresExplicitApproval(toolName)) return true;
   if (APPROVAL_REQUIRED_BUILTIN_TOOLS.has(toolName)) return true;
   if (viaConnector) return connectorToolRequiresApproval(toolName, readOnly, vettedRead);
   return false;
-}
-
-/**
- * A run a webhook or an email started carries text someone else may have written, so a built-in
- * that changes something is gated there even if the owner's own runs never ask for it. It is gated
- * like any other consequential action: Always allow, the approval model or Never ask can pass it.
- */
-export function outsideRunToolRequiresApproval(trigger: string, toolName: string): boolean {
-  return trigger === "webhook" && !OUTSIDE_RUN_SAFE_BUILTIN_TOOLS.has(toolName);
 }
 
 /**
@@ -320,24 +233,20 @@ export function approvalCardExpires(trigger: string): boolean {
   return UNATTENDED_TRIGGERS.has(trigger);
 }
 
-export type LastingWrite = "memory" | "routine" | "instructions";
+export type LastingWrite = "routine" | "instructions";
 
 /**
  * The write that outlives the run an Auto Review is about, which gets its own narrow question:
- * a memory or skill save, a routine's words, or the bot's own instructions.
+ * a routine's words, or the bot's own instructions.
  * A routine update writes its words only when it changes its prompt or events; a pause or a new
- * time does not. A child bot's instructions always ask its owner, unreviewed. Each is judged on the
- * owner's own words only.
+ * time does not. Each is judged on the owner's own words only.
  */
 export function lastingWriteKind(input: {
   toolName: string;
   args: Record<string, unknown>;
-  newSite?: boolean;
-  savedContextWrite?: boolean;
   ownComputerAction?: boolean;
 }): LastingWrite | undefined {
-  if (input.newSite || input.ownComputerAction) return undefined;
-  if (input.savedContextWrite) return "memory";
+  if (input.ownComputerAction) return undefined;
   if (input.toolName === "schedule_create" || input.toolName === "create_child_routine")
     return "routine";
   if (
@@ -695,11 +604,9 @@ export type AutoReviewJudgeDecision = "pass" | "ask" | "error";
 export function planActionGate(input: {
   resolved: ActionApprovalResolved;
   mode: ApprovalMode;
-  /** Needs a person whatever the rules say (see toolRequiresExplicitApproval). */
+  /** Needs a person whatever the rules say (payments, saved card/login fills, policy changes, MCP resume). */
   mandatory?: boolean;
   consequential: boolean;
-  /** A call that only the approval model checks in Auto (such as a settings change). */
-  reviewOnly?: boolean;
   checkerConfigured: boolean;
   /** A click that completes a purchase: a person approves it each time in Ask and Auto. */
   purchase?: boolean;
@@ -709,10 +616,9 @@ export function planActionGate(input: {
     return input.resolved.source === "stale_connection" ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";
   if (input.resolved.decision === "ask") return "ask";
-  const review = input.mode === "auto" && input.checkerConfigured ? "judge" : "ask";
   if (input.resolved.source === "always_allow") return "allow";
-  if (input.consequential) return review;
-  return input.reviewOnly && review === "judge" ? "judge" : "allow";
+  if (!input.consequential) return "allow";
+  return input.mode === "auto" && input.checkerConfigured ? "judge" : "ask";
 }
 
 /** Map a judge outcome onto ask/allow. Errors fail closed on consequential tools. */

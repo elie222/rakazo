@@ -122,8 +122,6 @@
   "packages/adapters/src/approvals/auto-review-backups.ts:AutoReviewCheckerRole",
   "packages/adapters/src/approvals/auto-review-factory.ts:CreateAutoReviewProviderOptions",
   "packages/adapters/src/approvals/auto-review.prompt.ts:AUTO_REVIEW_READ_PASS",
-  "packages/adapters/src/approvals/auto-review.prompt.ts:NEW_SITE_ASK",
-  "packages/adapters/src/approvals/auto-review.prompt.ts:NEW_SITE_PASS",
   "packages/adapters/src/approvals/auto-review.prompt.ts:reviewContextNotes",
   "packages/adapters/src/approvals/auto-review.ts:AutoReviewJudgeResult",
   "packages/adapters/src/approvals/auto-review.ts:AutoReviewProviderKind",

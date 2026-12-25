@@ -397,7 +397,6 @@ export function ownComputerReviewArgs(
  * actions in a batch call, so these always ask the owner.
  */
 export function reviewArgsTooLong(request: AutoReviewRequest): boolean {
-  if (request.newSite) return false;
   try {
     return (JSON.stringify(request.args)?.length ?? 0) > MAX_ARGS_CHARS;
   } catch {

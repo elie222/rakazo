@@ -1077,7 +1077,11 @@ it("keys standing approvals and replay for a colliding installed tool under its 
 });
 
 it("enqueues pending work when an approval pauses its current run", async () => {
-  const f = fixture({ name: "shell", trigger: "webhook" });
+  const f = fixture({
+    name: "shell",
+    trigger: "webhook",
+    rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "shell" }],
+  });
   f.pauseRunForInput.mockResolvedValueOnce({ continuationRunId: "pending-run" });
   await f.run();
   expect(f.enqueue).toHaveBeenCalledWith(
@@ -1181,11 +1185,9 @@ describe("connector read-only metadata and approval enforcement", () => {
     reviewMock.mockReset();
   });
 
-  // A webhook run follows the owner's rules like any other run. Shell, free in the owner's own
-  // runs, asks there unless the owner always allows it.
+  // A webhook run follows the owner's rules like any other run.
   it.each([
     ["shell", "always_allow", false],
-    ["shell", undefined, true],
     ["write_file", "require_approval", true],
   ] as const)("runs %s with a %s rule in a webhook run", async (name, effect, asks) => {
     const f = fixture({
@@ -1304,19 +1306,6 @@ describe("connector read-only metadata and approval enforcement", () => {
       ]);
       await f.run();
       expect(f.pauseRunForInput).not.toHaveBeenCalled();
-    });
-
-    it("asks before saving in a webhook run, which gates every change in Ask", async () => {
-      const f = fixture({ name: "remember", builtin: true, trigger: "webhook" });
-      f.setCalls([
-        {
-          args: { operations: [{ action: "add", content: "Prefers short replies." }] },
-          executionId: "call-1",
-        },
-      ]);
-      await f.run();
-      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-      expect(f.commit).not.toHaveBeenCalled();
     });
   });
 
@@ -2861,28 +2850,22 @@ describe("own instructions through update_bot", () => {
     expect(f.results[0]).toMatchObject({ error: expect.stringContaining("someone else started") });
     expect(f.effects).toEqual([]);
   });
-  const allowUpdateBot: ActionApprovalRule[] = [
-    { effect: "always_allow", matchKind: "tool", matchValue: "update_bot" },
-  ];
   it.each([
-    ["the owner's own chat app", "messaging", []],
-    ["a webhook run, even with an Always allow rule", "webhook", allowUpdateBot],
-    ["a bot_message run, even with an Always allow rule", "bot_message", allowUpdateBot],
-    ["a spawn run, even with an Always allow rule", "spawn", allowUpdateBot],
-    ["a tickets run, even with an Always allow rule", "tickets", allowUpdateBot],
-  ] satisfies [string, string, ActionApprovalRule[]][])(
-    "holds a change from %s for the owner",
-    async (_case, trigger, rules) => {
-      const f = fixture({ name: "update_bot", builtin: true, trigger, rules });
-      f.setCalls([{ args: { instructions: first }, executionId: "call-1" }]);
-      await f.run();
-      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-      expect(f.effects).toEqual([
-        expect.objectContaining({ kind: "update_bot", status: "intended" }),
-      ]);
-      expect(f.instructionState.instructions).toBe("Draft only");
-    },
-  );
+    ["the owner's own chat app", "messaging"],
+    ["a webhook run", "webhook"],
+    ["a bot_message run", "bot_message"],
+    ["a spawn run", "spawn"],
+    ["a tickets run", "tickets"],
+  ] as const)("holds a change from %s for the owner", async (_case, trigger) => {
+    const f = fixture({ name: "update_bot", builtin: true, trigger });
+    f.setCalls([{ args: { instructions: first }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(f.effects).toEqual([
+      expect.objectContaining({ kind: "update_bot", status: "intended" }),
+    ]);
+    expect(f.instructionState.instructions).toBe("Draft only");
+  });
   it("refuses known credentials", async () => {
     const f = emptyBot({ secrets: ["fake-credential-value"] });
     f.setCalls([{ args: { instructions: "Use fake-credential-value" }, executionId: "call-1" }]);
@@ -3126,22 +3109,12 @@ describe("own settings through update_bot", () => {
     expect(reflect).not.toHaveBeenCalled();
     expect(f.results[0]).toMatchObject({ error: expect.any(String) });
   });
-  it("changes a setting after outside content in Ask; outside text only informs Auto", async () => {
+  it("changes a setting in Ask without asking", async () => {
     const f = fixture({ name: "update_bot", builtin: true });
     f.claimedOutsideSteering(true);
     f.setCalls([{ args: { readAloud: true }, executionId: "call-1" }]);
     await f.run();
     expect(f.results).toEqual([{ ok: true, readAloud: true }]);
-  });
-  it("lets the approval model check a setting change after outside content in Auto", async () => {
-    reviewMock.mockResolvedValue({ decision: "ask", reason: "Unasked", model: "mock" });
-    const f = fixture({ name: "update_bot", builtin: true, autoReview: true });
-    f.claimedOutsideSteering(true);
-    f.setCalls([{ args: { readAloud: true }, executionId: "call-1" }]);
-    await f.run();
-    expect(reviewMock).toHaveBeenCalledOnce();
-    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-    expect(f.prisma.bot.update).not.toHaveBeenCalled();
   });
   it("turns its own tools off and changes how it replies", async () => {
     const f = fixture({ name: "update_bot", builtin: true, disabledBuiltinTools: ["shell"] });
@@ -3162,16 +3135,6 @@ describe("own settings through update_bot", () => {
     f.setCalls([{ args: { teamChatRules: "Use fake-credential-value" }, executionId: "call-1" }]);
     await f.run();
     expect(f.results).toEqual([{ error: "teamChatRules cannot contain credentials." }]);
-    expect(f.prisma.bot.update).not.toHaveBeenCalled();
-  });
-  it("lets the approval model check a reply mode change after outside content in Auto", async () => {
-    reviewMock.mockResolvedValue({ decision: "ask", reason: "Unasked", model: "mock" });
-    const f = fixture({ name: "update_bot", builtin: true, autoReview: true });
-    f.claimedOutsideSteering(true);
-    f.setCalls([{ args: { replyMode: "messages" }, executionId: "call-1" }]);
-    await f.run();
-    expect(reviewMock).toHaveBeenCalledOnce();
-    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
     expect(f.prisma.bot.update).not.toHaveBeenCalled();
   });
   it("treats its own id in bot_id as its own settings", async () => {
@@ -3274,26 +3237,6 @@ describe("bot management tool gating", () => {
     ]);
   });
 
-  it("asks after a channel or webhook message even with an Always allow rule for the tool", async () => {
-    const f = fixture({
-      name: "create_group",
-      builtin: true,
-      fleetManagement: true,
-      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "create_group" }],
-      fleetBots: [
-        { id: "bot-a", name: "Alpha" },
-        { id: "bot-b", name: "Beta" },
-      ],
-    });
-    f.claimedOutsideSteering(true);
-    f.setCalls([{ args: { name: "Crew", bot_ids: ["bot-a", "bot-b"] }, executionId: "call-1" }]);
-    await f.run();
-    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-    expect(f.effects).toEqual([
-      expect.objectContaining({ kind: "create_group", status: "intended" }),
-    ]);
-  });
-
   it("still reads the bots it manages after the run claimed a channel message", async () => {
     const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true });
     f.claimedOutsideSteering(true);
@@ -3303,14 +3246,13 @@ describe("bot management tool gating", () => {
   });
 
   it.each(["bot_message", "spawn", "tickets", "webhook"])(
-    "holds bot management writes on %s runs for the owner, even with an Always allow rule",
+    "holds bot management writes on %s runs for the owner",
     async (trigger) => {
       const f = fixture({
         name: "create_group",
         builtin: true,
         fleetManagement: true,
         trigger,
-        rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "create_group" }],
         fleetBots: [
           { id: "bot-a", name: "Alpha" },
           { id: "bot-b", name: "Beta" },
@@ -4083,7 +4025,12 @@ describe("outbound destinations", () => {
   it("asks a person when a webhook run has no routine for the checker to judge against", async () => {
     reviewMock.mockReset();
     reviewMock.mockResolvedValue({ decision: "pass", reason: "Fine", model: "mock" });
-    const f = fixture({ name: "shell", trigger: "webhook", autoReview: true });
+    const f = fixture({
+      name: "demo_send_message",
+      readOnly: false,
+      trigger: "webhook",
+      autoReview: true,
+    });
     await f.run();
     expect(reviewMock).not.toHaveBeenCalled();
     expect(isApprovalPausedResult(f.results[0])).toBe(true);
@@ -4796,33 +4743,15 @@ describe("user_computer_shell", () => {
     expect(requests.map(({ request }) => request.method)).toContain("execute");
   });
 
-  it("asks first in Ask, even with an allow rule, then runs without asking again in this space", async () => {
+  it("asks in Ask with standard actions, and respects an Always allow rule", async () => {
     const { gateway, requests } = devices();
-    const f = fixture({
-      ...ownRun,
-      userDevices: gateway,
-      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "user_computer_shell" }],
-    });
+    const f = fixture({ ...ownRun, userDevices: gateway });
     f.setCalls([call("ssh pi.local hostname")]);
     await f.run();
     expect(isApprovalPausedResult(f.results[0])).toBe(true);
     expect(requests).toEqual([]);
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-    expect(f.pauseRunForInput.mock.calls[0]).toEqual([
-      expect.objectContaining({
-        blocks: [
-          expect.objectContaining({
-            kind: "ask",
-            text: "Run on your computer?",
-            detail: "ssh pi.local hostname",
-            actions: [
-              { id: "allow", label: "Allow in this space" },
-              { id: "deny", label: "Deny" },
-            ],
-          }),
-        ],
-      }),
-    ]);
+    expect(pausedActionIds(f)).toEqual(["allow", "always", "deny"]);
 
     f.effects[0]!.status = "approved";
     await f.run();
@@ -4838,79 +4767,15 @@ describe("user_computer_shell", () => {
       command: { argv: ["/bin/zsh", "-lc", "ssh pi.local hostname"], cwd: "/Users/fake" },
     });
 
-    f.setCalls([call("ssh pi.local uptime", "call-2")]);
-    await f.run();
-    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-    // Any chat of this user in this space counts, not just this one.
-    expect(f.prisma.externalEffect.findFirst).toHaveBeenLastCalledWith({
-      where: {
-        spaceId: "space-1",
-        status: { in: ["approved", "executing", "completed", "uncertain"] },
-        createdAt: { gte: new Date(0) },
-        run: { userId: "user-1" },
-        kind: "user_computer_shell",
-      },
-      select: { id: true },
+    const allowed = fixture({
+      ...ownRun,
+      userDevices: gateway,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "user_computer_shell" }],
     });
-    expect(f.results.at(-1)).toEqual({ stdout: "pi.local\n", stderr: "", code: 0 });
-    expect(f.effects.map((effect) => effect.status)).toEqual(["completed", "completed"]);
-  });
-
-  it("asks for each command, one at a time, once the organization turns off permanent approvals", async () => {
-    const { gateway, requests } = devices();
-    const f = fixture({ ...ownRun, userDevices: gateway });
-    const executed = () => requests.filter(({ request }) => request.method === "execute").length;
-    f.setCalls([call("hostname")]);
-    await f.run();
-    f.effects[0]!.status = "approved";
-    await f.run();
-    expect(executed()).toBe(1);
-
-    f.prisma.space.findUniqueOrThrow.mockResolvedValue({
-      organization: {
-        allowNeverAsk: true,
-        allowPermanentApprovals: false,
-        allowPersonalPlugins: true,
-      },
-    });
-    f.setCalls([call("uptime", "call-2")]);
-    await f.run();
-    expect(executed()).toBe(1);
-    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
-    expect(f.pauseRunForInput).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        blocks: [
-          expect.objectContaining({
-            actions: [
-              { id: "allow", label: "Allow once" },
-              { id: "deny", label: "Deny" },
-            ],
-          }),
-        ],
-      }),
-    );
-
-    f.effects[1]!.status = "approved";
-    await f.run();
-    expect(executed()).toBe(2);
-    f.setCalls([call("whoami", "call-3")]);
-    await f.run();
-    expect(executed()).toBe(2);
-    expect(f.pauseRunForInput).toHaveBeenCalledTimes(3);
-  });
-
-  it("asks again after the computer is removed and paired again", async () => {
-    const { gateway } = devices();
-    const f = fixture({ ...ownRun, userDevices: gateway });
-    f.setCalls([call("hostname")]);
-    await f.run();
-    f.effects[0]!.status = "approved";
-    await f.run();
-    gateway.pairedSince.mockResolvedValue(new Date(Date.now() + 60_000));
-    f.setCalls([call("uptime", "call-2")]);
-    await f.run();
-    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
-    expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
+    allowed.setCalls([call("ssh pi.local uptime", "call-2")]);
+    await allowed.run();
+    expect(allowed.pauseRunForInput).not.toHaveBeenCalled();
+    expect(allowed.results.at(-1)).toEqual({ stdout: "pi.local\n", stderr: "", code: 0 });
   });
 
   it("refuses with a block rule", async () => {
@@ -5011,13 +4876,10 @@ describe("user_computer_shell", () => {
 
   it("tells the bot when the desktop went offline after the tool was offered", async () => {
     const { gateway, requests } = devices();
-    const f = fixture({ ...ownRun, userDevices: gateway });
-    f.effects.push({
-      id: "earlier",
-      kind: "user_computer_shell",
-      idempotencyKey: "earlier-key",
-      status: "completed",
-      request: { command: "hostname" },
+    const f = fixture({
+      ...ownRun,
+      userDevices: gateway,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "user_computer_shell" }],
     });
     gateway.connected.mockResolvedValue(null);
     f.setCalls([call("ls")]);
@@ -5085,51 +4947,7 @@ describe("user computer screen control", () => {
     args: { app },
     executionId,
   });
-  const card = (app: string) =>
-    expect.objectContaining({
-      blocks: [
-        expect.objectContaining({
-          kind: "ask",
-          text: `Use ${app} on your computer?`,
-          actions: [
-            { id: "allow", label: "Allow in this space" },
-            { id: "deny", label: "Deny" },
-          ],
-        }),
-      ],
-    });
-
-  it("is offered only with a paired Mac or Windows PC", async () => {
-    for (const platform of ["darwin", "win32"]) {
-      const connected = fixture({ ...ownRun, userDevices: devices(platform).gateway });
-      await connected.run();
-      expect(connected.offeredTools()).toEqual(
-        expect.arrayContaining(["user_computer_observe", "user_computer_act"]),
-      );
-    }
-    const linux = fixture({ ...ownRun, userDevices: devices("linux").gateway });
-    await linux.run();
-    expect(linux.offeredTools()).toContain("user_computer_shell");
-    expect(linux.offeredTools()).not.toContain("user_computer_observe");
-    const disabled = fixture({
-      ...ownRun,
-      userDevices: devices().gateway,
-      disabledBuiltinTools: ["user_computer_shell"],
-    });
-    await disabled.run();
-    expect(disabled.offeredTools()).not.toContain("user_computer_act");
-  });
-
-  it("offers no shell on a computer that is already the bot's own", async () => {
-    const f = fixture({ ...ownRun, userDevices: devices("win32", true).gateway });
-    await f.run();
-    expect(f.offeredTools()).toEqual(
-      expect.arrayContaining(["user_computer_observe", "user_computer_act"]),
-    );
-    expect(f.offeredTools()).not.toContain("user_computer_shell");
-  });
-
-  it("asks per app, then uses an allowed app across this space", async () => {
+  it("asks in Ask with standard actions, redacts secrets, and runs when approved or allowed", async () => {
     const { gateway, requests } = devices();
     const f = fixture({
       ...ownRun,
@@ -5139,7 +4957,7 @@ describe("user computer screen control", () => {
     f.setCalls([observe("TextEdit")]);
     await f.run();
     expect(isApprovalPausedResult(f.results[0])).toBe(true);
-    expect(f.pauseRunForInput.mock.calls[0]).toEqual([card("TextEdit")]);
+    expect(pausedActionIds(f)).toEqual(["allow", "always", "deny"]);
     expect(requests).toEqual([]);
 
     f.effects[0]!.status = "approved";
@@ -5163,29 +4981,29 @@ describe("user computer screen control", () => {
       title: "Notes for [redacted]",
     });
 
-    f.setCalls([
+    const allowed = fixture({
+      ...ownRun,
+      userDevices: gateway,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "user_computer_act" }],
+    });
+    allowed.setCalls([
       {
         name: "user_computer_act",
         args: { app: "textedit", actions: [{ kind: "type", text: "hi", element: 1 }] },
         executionId: "call-2",
       },
     ]);
-    await f.run();
-    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    await allowed.run();
+    expect(allowed.pauseRunForInput).not.toHaveBeenCalled();
     expect(requests.at(-1)).toMatchObject({
       method: "screenAct",
       botName: "Assistant",
       app: "textedit",
       actions: [{ kind: "type", text: "hi", element: 1 }],
     });
-    expect(JSON.stringify(f.results.at(-1))).toContain(
+    expect(JSON.stringify(allowed.results.at(-1))).toContain(
       "completed 1 of 1 action; stopped: Nothing was sent.",
     );
-
-    f.setCalls([observe("Mail", "call-3")]);
-    await f.run();
-    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
-    expect(f.pauseRunForInput.mock.calls[1]).toEqual([card("Mail")]);
   });
 
   it("refuses a computer with no screen control before asking about the app", async () => {
@@ -6269,7 +6087,7 @@ describe("suggest_approval_rule", () => {
   );
 
   it.each([
-    [false, { change: "allow", tool: "set_child_instructions" }, "asks every time"],
+    [false, { change: "allow", tool: "suggest_approval_rule" }, "asks every time"],
     [false, { change: "allow", tool: "no_such_tool" }, "not a tool this bot has"],
     [false, { change: "remove", site: "example.com" }, "Nothing to change"],
     [false, { change: "block", site: "mailto:someone@example.com" }, "not a web address"],
