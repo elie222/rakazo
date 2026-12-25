@@ -1189,7 +1189,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
         ],
       });
       expect((await system.task.findUniqueOrThrow({ where: { id: fixture.task.id } })).prompt).toBe(
-        "1. Seoul\n2. Monday, Tuesday 5th, Friday\n3. Skipped",
+        "1. Seoul\n2. Monday, Tuesday 5th, Friday\n3. Skipped by the user. Go on with your best assumption.",
       );
     });
 

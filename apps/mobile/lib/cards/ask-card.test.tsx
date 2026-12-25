@@ -263,7 +263,10 @@ it("saves the step and given answers as the user's draft", async () => {
     expect.objectContaining({ userId: "user-1", threadKey: "ask:message-1" }),
     JSON.stringify({
       step: 1,
-      drafts: [{ picked: ["b"], customOpen: false, customDraft: "" }],
+      drafts: [
+        { picked: ["b"], customOpen: false, customDraft: "" },
+        { picked: [], customOpen: false, customDraft: "" },
+      ],
     }),
     [],
   );
@@ -728,6 +731,8 @@ it("fills the message column only for secret asks, including answered and login 
       >
         <AskBlock
           ask={{ kind: "ask", text: longTitle, status: "pending" } as Ask}
+          messageId="message-1"
+          userId="user-1"
           canAnswer
           canDismiss
           onAnswer={async () => undefined}

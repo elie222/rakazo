@@ -299,6 +299,45 @@ it("keeps what is ticked and typed before Next, without taking the cursor back",
   expect(container.contains(document.activeElement)).toBe(false);
 });
 
+const seoul = { picked: ["choice-2"], customOpen: false, customDraft: "" };
+const days = { picked: ["choice-3"], customOpen: true, customDraft: "Friday" };
+const save = (draft: unknown) =>
+  localStorage.setItem("rakazo.composerDraft.ask:bot:bot-1:message-1", JSON.stringify(draft));
+
+it.each([
+  ["nothing", null],
+  ["the older shape", { step: 1, answers: [{ selectedIds: ["choice-2"] }] }],
+  ["drafts that are no list", { step: 2, drafts: "x" }],
+  ["another question's pick", { step: 1, drafts: [days, days] }],
+  ["two answers to a single choice", { step: 1, drafts: [{ ...seoul, customOpen: true }] }],
+  ["the same pick twice", { step: 1, drafts: [{ ...seoul, picked: ["choice-2", "choice-2"] }] }],
+  ["a skip that is not true", { step: 1, drafts: [{ ...seoul, skipped: "no" }] }],
+  ["a typed answer that is no text", { step: 1, drafts: [{ ...seoul, customDraft: 5 }] }],
+])("starts a question empty when its saved draft holds %s", async (_, draft) => {
+  save(draft);
+  const onAnswer = vi.fn(async () => undefined);
+  await render(onAnswer);
+  expect(container.textContent).toContain("1 of 3");
+  expect(control("Next").disabled).toBe(true);
+  await click("Berlin");
+  await click("Next");
+  await click("Skip");
+  await click("Skip");
+  await click("Send");
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+    answers: [{ selectedIds: ["choice-1"] }, { selectedIds: [] }, { selectedIds: [] }],
+  });
+});
+
+it.each([
+  ["2 of 3", { step: 2, drafts: [seoul] }],
+  ["3 of 3", { step: 7, drafts: [seoul, days] }],
+])("opens at %s, the first question left open", async (position, draft) => {
+  save(draft);
+  await render();
+  expect(container.textContent).toContain(position);
+});
+
 it("keeps the given answers while the card briefly reads as closed", async () => {
   await render();
   await click("Seoul");

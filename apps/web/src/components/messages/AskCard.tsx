@@ -1,16 +1,9 @@
-import { ph, t } from "@lingui/core/macro";
+import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AskStep } from "@rakazo/chat-ui/question-card";
-import { useAskDraft, useQuestionCard } from "@rakazo/chat-ui/question-card";
+import { useAskDraft } from "@rakazo/chat-ui/question-card";
 import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import type {
-  AskQuestion,
-  AskReceipt,
-  CardAnswer,
-  LoginFieldInput,
-  ThreadMessage,
-} from "@rakazo/contracts";
+import type { AskReceipt, CardAnswer, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   ALLOW_ANY_SITE_ANSWER,
@@ -52,8 +45,7 @@ import {
   Textarea,
 } from "@rakazo/ui-web";
 import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
-import { Suspense, useEffect, useRef, useState } from "react";
-import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
+import { Suspense, useRef, useState } from "react";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
@@ -61,10 +53,11 @@ import { errorText } from "../../lib/query/user-error";
 import { isComposingKey } from "../../pages/shell/shell-shortcuts";
 import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
-import { AnsweredQuestions } from "./AnsweredQuestions";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
+import type { ShownStep } from "./QuestionSteps";
+import { QuestionSteps } from "./QuestionSteps";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
 const SecretAskCard = lazyComponent(() =>
@@ -212,59 +205,11 @@ export function AskCard(props: AskCardProps) {
       </Suspense>
     </ErrorBoundary>
   ) : props.block.questions ? (
-    <QuestionSteps {...props} questions={props.block.questions} />
+    <QuestionSteps {...props} questions={props.block.questions}>
+      {(shown) => <PromptAskCard {...props} {...shown} />}
+    </QuestionSteps>
   ) : (
     <PromptAskCard {...props} />
-  );
-}
-
-/** Several questions on one card: one at a time, then all their answers together. */
-function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQuestion[] }) {
-  const { t } = useLingui();
-  const { block, draftKey = "", canAnswer, onAnswer } = props;
-  const card = useQuestionCard(
-    block,
-    questions,
-    {
-      read: () => readComposerDraft(draftKey),
-      write: (draft) => writeComposerDraft(draftKey, draft),
-    },
-    onAnswer,
-  );
-  const { answers, question, step, turn } = card;
-  const shown = useRef<HTMLFieldSetElement>(null);
-  useEffect(() => {
-    if (!turn) return;
-    shown.current?.focus({ preventScroll: true });
-    // The whole card if it fits, and always the start of the question.
-    shown.current?.scrollIntoView?.({ block: "nearest" });
-    shown.current?.querySelector("p")?.scrollIntoView?.({ block: "nearest" });
-  }, [turn]);
-  if (answers) return <AnsweredQuestions block={block} questions={questions} answers={answers} />;
-  // Closed or answered by typing, it is the plain card with every question in its text.
-  if (block.status === "answered" || !canAnswer) return <PromptAskCard {...props} />;
-  const position = t`${ph({ picked: step + 1 })} of ${ph({ total: questions.length })}`;
-  return (
-    <fieldset
-      ref={shown}
-      tabIndex={-1}
-      aria-label={question.text}
-      onClickCapture={(event) => {
-        if (!card.justMoved()) return;
-        // Also keeps the browser from flipping a checkbox that stays as it was.
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-      className="min-w-0 max-w-full outline-none"
-    >
-      <PromptAskCard
-        {...props}
-        key={turn}
-        block={question}
-        onAnswer={card.answer}
-        step={{ ...card, position }}
-      />
-    </fieldset>
   );
 }
 
@@ -278,7 +223,7 @@ function PromptAskCard({
   onOpenAgentImport,
   onOpenApprovalSettings,
   step,
-}: AskCardProps & { step?: AskStep & { position: string } }) {
+}: AskCardProps & { step?: ShownStep }) {
   const { t } = useLingui();
   const controls = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -837,7 +782,9 @@ function PromptAskCard({
                   disabled={submitting}
                   onChange={(event) => change({ customDraft: event.target.value })}
                   onKeyDown={(event) => {
-                    if (event.key === "Escape") change({ customOpen: false, customDraft: "" });
+                    if (event.key === "Escape") {
+                      change({ customOpen: false, customDraft: "" });
+                    }
                   }}
                   onBlur={() => {
                     if (!customDraft.trim() && !submitting) change({ customOpen: false });

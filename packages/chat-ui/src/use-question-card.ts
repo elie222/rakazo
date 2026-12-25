@@ -53,12 +53,35 @@ const DOUBLE_CLICK_MS = 300;
 
 type CardDraft = { step: number; drafts: AskDraft[] };
 
-function readDraft(saved: string): CardDraft {
+/** The saved draft of this card; anything that does not fit its questions starts empty. */
+function readDraft(saved: string, questions: AskQuestion[]): CardDraft {
+  let stored: { step?: unknown; drafts?: unknown } | null = null;
   try {
-    return JSON.parse(saved);
+    stored = JSON.parse(saved);
   } catch {
-    return { step: 0, drafts: [] };
+    // Nothing saved yet, or not a draft.
   }
+  const kept: unknown[] = Array.isArray(stored?.drafts) ? stored.drafts : [];
+  const drafts = questions.map((question, index) => {
+    const draft = kept[index];
+    return fitsQuestion(draft, question) ? draft : EMPTY_DRAFT;
+  });
+  // A question left open comes before the saved step.
+  const step = drafts.findIndex((draft, index) => index === stored?.step || !draftedAnswer(draft));
+  return { step: Math.max(step, 0), drafts };
+}
+
+function fitsQuestion(saved: unknown, { options, multiple }: AskQuestion): saved is AskDraft {
+  const draft = saved as Partial<AskDraft> | null | undefined;
+  const picked = draft?.picked;
+  return (
+    Array.isArray(picked) &&
+    picked.length === options.filter(({ id }) => picked.includes(id)).length &&
+    (multiple || picked.length + (draft?.customOpen ? 1 : 0) <= 1) &&
+    typeof draft?.customOpen === "boolean" &&
+    typeof draft.customDraft === "string" &&
+    (draft.skipped ?? true) === true
+  );
 }
 
 /** Steps through a card that asks several questions and sends their answers together. */
@@ -69,7 +92,7 @@ export function useQuestionCard(
   saved: { read: () => string; write: (draft: string) => void },
   send: (answer: { answers: AskQuestionAnswer[] }) => Promise<void>,
 ) {
-  const [card, setCard] = useState(() => readDraft(saved.read()));
+  const [card, setCard] = useState(() => readDraft(saved.read(), questions));
   const [turn, setTurn] = useState(0);
   const [sent, setSent] = useState<AskQuestionAnswer[]>();
   const answered = block.status === "answered";
@@ -84,7 +107,7 @@ export function useQuestionCard(
     if (turn) movedAt.current = performance.now();
   }, [step]);
   const { text, options, multiple } = questions[step]!;
-  const draft = card.drafts[step] ?? EMPTY_DRAFT;
+  const draft = card.drafts[step]!;
   const last = step === questions.length - 1;
   const change = (next: AskDraft, nextStep = step) => {
     const drafts = [...card.drafts];

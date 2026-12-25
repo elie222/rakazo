@@ -1,6 +1,7 @@
 import type { AskQuestionAnswer, MessageBlock } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
 import { ClientError, isQuestionAskBlock } from "@rakazo/core";
+import { SKIPPED_QUESTION } from "./choice-ask.prompt.js";
 
 const CHOICE_ASK_CHECKPOINT_KIND = "choice_ask_v1";
 
@@ -76,15 +77,15 @@ export function questionCardAnswer(
       throw new ClientError("BAD_REQUEST", "Pick from the options offered for each question.");
     return { selected, otherAnswer };
   });
-  const text = (label: (option: { id: string; label: string }) => string) =>
+  const text = (label: (option: { id: string; label: string }) => string, skipped: string) =>
     given
       .map(({ selected, otherAnswer }, index) => {
         const labels = selected.map(label).concat(otherAnswer ?? []);
-        return `${index + 1}. ${labels.join(", ") || "Skipped"}`;
+        return `${index + 1}. ${labels.join(", ") || skipped}`;
       })
       .join("\n");
   return {
-    stored: { answers, answer: text((option) => option.label) },
-    prompt: text((option) => resumeChoiceLabel(option, checkpoint)),
+    stored: { answers, answer: text((option) => option.label, "Skipped") },
+    prompt: text((option) => resumeChoiceLabel(option, checkpoint), SKIPPED_QUESTION),
   };
 }
