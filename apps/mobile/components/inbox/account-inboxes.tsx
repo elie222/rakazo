@@ -429,7 +429,7 @@ export function AccountChatRow({
           day={day}
           now={now}
           onPress={onPress}
-          onAction={SWIPE_ROWS ? handleAction : undefined}
+          onAction={handleAction}
           onLongPress={
             !SWIPE_ROWS && onLongPressChat
               ? () =>
@@ -450,7 +450,7 @@ export function AccountChatRow({
           day={day}
           now={now}
           onPress={onPress}
-          onAction={SWIPE_ROWS ? handleAction : undefined}
+          onAction={handleAction}
           onLongPress={
             !SWIPE_ROWS && onLongPressChat
               ? () =>
