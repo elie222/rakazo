@@ -17,6 +17,7 @@ import {
   CLIENT_UPDATE_REQUIRED_RETRIES,
   CLIENT_UPDATE_SPREAD_MS,
   createClientUpdates,
+  fetchServedBuild,
 } from "./client-update";
 
 const OLD = "20261022090000";
@@ -424,5 +425,18 @@ describe("client updates", () => {
       await flush();
       expect(deps.reload).toHaveBeenCalledOnce();
     }
+  });
+
+  it("cancels the response body when /build-id returns a non-OK status", async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const body = { cancel } as unknown as ReadableStream<Uint8Array>;
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 503,
+      body,
+    } as Response);
+
+    await expect(fetchServedBuild()).resolves.toBeNull();
+    expect(cancel).toHaveBeenCalledOnce();
   });
 });

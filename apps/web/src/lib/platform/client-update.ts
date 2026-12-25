@@ -248,6 +248,15 @@ function sessionStorageOrNull(): Storage | null {
   }
 }
 
+export async function fetchServedBuild(): Promise<string | null> {
+  const response = await fetch("/build-id", { cache: "no-store", credentials: "omit" });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  return (await response.text()).trim();
+}
+
 /** The tab's one update tracker. */
 export function clientUpdates(): ReturnType<typeof createClientUpdates> {
   shared ??= createClientUpdates({
@@ -260,10 +269,7 @@ export function clientUpdates(): ReturnType<typeof createClientUpdates> {
       return () => target.removeEventListener(type, listener, { capture: true });
     },
     responses: onRpcResponse,
-    servedBuild: async () => {
-      const response = await fetch("/build-id", { cache: "no-store", credentials: "omit" });
-      return response.ok ? (await response.text()).trim() : null;
-    },
+    servedBuild: fetchServedBuild,
     reload: recoveryReload,
     holdsUnsavedWork: () => voiceWorkInProgress() || composerHoldsUnsavedWork(),
     blocksRequiredReload: () => voiceWorkInProgress() || composerBlocksRequiredReload(),
