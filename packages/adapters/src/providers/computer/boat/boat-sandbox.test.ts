@@ -3749,6 +3749,54 @@ describe("BoatSandboxProvider", () => {
     expect(sink.events.filter((e) => e.message === "sandbox.download_failed")).toEqual([]);
   });
 
+  it("releases the signed download response reader lock on completion, cancellation, and error", async () => {
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/large.bin", {
+      content: Buffer.alloc(BOAT_ARTIFACT_MAX_BYTES + 1),
+      executable: false,
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+
+    const completedBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Uint8Array.from([1, 2, 3]));
+        controller.close();
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(completedBody));
+    expect(await provider.readFile(computer, "large.bin", context)).toEqual(
+      Uint8Array.from([1, 2, 3]),
+    );
+    expect(completedBody.locked).toBe(false);
+
+    const cancelledBody = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          controller.enqueue(new Uint8Array(BOAT_ARTIFACT_MAX_BYTES + 20));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    fetchMock.mockResolvedValueOnce(new Response(cancelledBody));
+    await expect(
+      provider.readFile(computer, "large.bin", context, {
+        maxBytes: BOAT_ARTIFACT_MAX_BYTES + 10,
+      }),
+    ).rejects.toBeInstanceOf(SandboxFileTooLargeError);
+    expect(cancelledBody.locked).toBe(false);
+
+    const erroredBody = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new TypeError("terminated"));
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(erroredBody));
+    await expect(provider.readFile(computer, "large.bin", context)).rejects.toBeInstanceOf(
+      SandboxUnresponsiveError,
+    );
+    expect(erroredBody.locked).toBe(false);
+  });
+
   it.each(["same", "changed", "short", "cancelled"])(
     "handles an interrupted workspace download (%s)",
     async (replay) => {

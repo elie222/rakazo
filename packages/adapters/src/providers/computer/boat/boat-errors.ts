@@ -344,3 +344,49 @@ async function readErrorBody(
     return undefined;
   }
 }
+
+const SAFE_TRANSPORT_CODE = /^[A-Z0-9_]{2,40}$/;
+
+export function boatApiStatus(error: unknown): number | undefined {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    if (current instanceof BoatApiError) return current.response.status;
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return undefined;
+}
+
+/** Extracts a short OS/undici transport code without exposing raw error messages or signed URLs. */
+export function safeTransportCode(error: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const code = "code" in current ? current.code : undefined;
+    if (typeof code === "string" && SAFE_TRANSPORT_CODE.test(code)) return code;
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return undefined;
+}
+
+/** A signed transfer Boat failed on its side is an outage there, like any other Boat call. */
+export function transferError(
+  direction: "upload" | "download",
+  status: number,
+  retryAfterMs?: number,
+): Error {
+  if (status === 429) return new SandboxRateLimitError({ retryAfterMs });
+  const message = `Boat file ${direction} failed (HTTP ${status})`;
+  return status >= 500 ? new SandboxUnresponsiveError(message) : new Error(message);
+}
+
+/** The artifact route refuses files over its size cap with this error. */
+export function isArtifactTooLarge(error: unknown): boolean {
+  return (
+    error instanceof BoatApiError &&
+    (error.response.status === 413 ||
+      (error.response.status === 400 && error.code === "artifact_failed"))
+  );
+}

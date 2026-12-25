@@ -9,7 +9,6 @@ import type {
 } from "@rakazo/adapter-kit";
 import {
   SandboxFileTooLargeError,
-  SandboxRateLimitError,
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
   WorkspaceTooLargeError,
@@ -54,7 +53,12 @@ import {
 } from "./boat-command-result.js";
 import type { BoatCommands } from "./boat-commands.js";
 import { directFileCommand, directMetadata, verifiedFile } from "./boat-direct-export.js";
-import { BoatApiError } from "./boat-errors.js";
+import {
+  boatApiStatus,
+  isArtifactTooLarge,
+  safeTransportCode,
+  transferError,
+} from "./boat-errors.js";
 import { filterExport } from "./boat-export.js";
 import type { parseParts } from "./boat-export-parts.js";
 import {
@@ -738,6 +742,12 @@ export class BoatFiles {
     const activeTimeout = timeout!;
     const reader = response.body.getReader();
     let cancelled = false;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      reader.releaseLock();
+    };
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {
         let read: ReadableStreamReadResult<Uint8Array>;
@@ -745,6 +755,7 @@ export class BoatFiles {
           read = await reader.read();
         } catch (error) {
           if (cancelled) return;
+          release();
           if (!signal?.aborted) {
             const timedOut = activeTimeout.aborted;
             const code = timedOut ? undefined : safeTransportCode(error);
@@ -765,12 +776,20 @@ export class BoatFiles {
           return;
         }
         if (cancelled) return;
-        if (read.done) controller.close();
-        else controller.enqueue(read.value);
+        if (read.done) {
+          release();
+          controller.close();
+        } else {
+          controller.enqueue(read.value);
+        }
       },
-      cancel(reason) {
+      async cancel(reason) {
         cancelled = true;
-        return reader.cancel(reason);
+        try {
+          await reader.cancel(reason);
+        } finally {
+          release();
+        }
       },
     });
     return new Response(body, { status: response.status, headers: response.headers });
@@ -830,43 +849,6 @@ function downloadRetryDelayMs(attempt: number, error: unknown): number {
     return Math.max(base, error.retryAfterMs);
   }
   return base;
-}
-
-const SAFE_TRANSPORT_CODE = /^[A-Z0-9_]{2,40}$/;
-
-function boatApiStatus(error: unknown): number | undefined {
-  const seen = new Set<unknown>();
-  let current: unknown = error;
-  while (current && typeof current === "object" && !seen.has(current)) {
-    seen.add(current);
-    if (current instanceof BoatApiError) return current.response.status;
-    current = "cause" in current ? current.cause : undefined;
-  }
-  return undefined;
-}
-
-/** Extracts a short OS/undici transport code without exposing raw error messages or signed URLs. */
-function safeTransportCode(error: unknown): string | undefined {
-  const seen = new Set<unknown>();
-  let current: unknown = error;
-  while (current && typeof current === "object" && !seen.has(current)) {
-    seen.add(current);
-    const code = "code" in current ? current.code : undefined;
-    if (typeof code === "string" && SAFE_TRANSPORT_CODE.test(code)) return code;
-    current = "cause" in current ? current.cause : undefined;
-  }
-  return undefined;
-}
-
-/** A signed transfer Boat failed on its side is an outage there, like any other Boat call. */
-function transferError(
-  direction: "upload" | "download",
-  status: number,
-  retryAfterMs?: number,
-): Error {
-  if (status === 429) return new SandboxRateLimitError({ retryAfterMs });
-  const message = `Boat file ${direction} failed (HTTP ${status})`;
-  return status >= 500 ? new SandboxUnresponsiveError(message) : new Error(message);
 }
 
 /**
@@ -986,13 +968,4 @@ function parseBoatFileEntries(listing: Uint8Array, directory: string): ComputerF
       };
     })
     .sort((a, b) => a.path.localeCompare(b.path));
-}
-
-/** The artifact route refuses files over its size cap with this error. */
-function isArtifactTooLarge(error: unknown): boolean {
-  return (
-    error instanceof BoatApiError &&
-    (error.response.status === 413 ||
-      (error.response.status === 400 && error.code === "artifact_failed"))
-  );
 }
