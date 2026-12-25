@@ -69,3 +69,36 @@ it("localizes non-JSON successful account-security responses", async () => {
   );
   await expect(fetchAccountSecurity()).rejects.toThrow("Could not load sign-in options");
 });
+
+it("cancels the response body on 404 account-security fallback", async () => {
+  const response = new Response("Not found", { status: 404 });
+  const cancel = vi.spyOn(response.body!, "cancel");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => response),
+  );
+  await fetchAccountSecurity();
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+it("cancels the response body on non-OK account-security responses", async () => {
+  const response = Response.json({}, { status: 500 });
+  const cancel = vi.spyOn(response.body!, "cancel");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => response),
+  );
+  await expect(fetchAccountSecurity()).rejects.toThrow();
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+it("cancels the response body on successful postAuth responses", async () => {
+  const response = new Response("ok", { status: 200 });
+  const cancel = vi.spyOn(response.body!, "cancel");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => response),
+  );
+  await expect(requestAccountDeletionCode()).resolves.toBeUndefined();
+  expect(cancel).toHaveBeenCalledTimes(1);
+});

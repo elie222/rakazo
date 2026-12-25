@@ -8,8 +8,14 @@ export async function fetchAccountSecurity() {
     signal: AbortSignal.timeout(8_000),
   });
   // Electron ships this client independently of the connected API version.
-  if (response.status === 404) return legacyAccountSecurity;
-  if (!response.ok) throw new Error(t`Could not load sign-in options`);
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => undefined);
+    return legacyAccountSecurity;
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(t`Could not load sign-in options`);
+  }
   try {
     return accountSecuritySchema.parse(await readBoundedJsonResponse<unknown>(response, 64 * 1024));
   } catch {
@@ -34,6 +40,7 @@ async function postAuth(path: string, body?: Record<string, string>) {
     }
     throw new Error(authErrorText(error, t`Could not continue`));
   }
+  await response.body?.cancel().catch(() => undefined);
 }
 
 export const requestAccountDeletionCode = () => postAuth("/request-account-deletion");
