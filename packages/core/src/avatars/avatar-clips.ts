@@ -202,7 +202,7 @@ const NO_CLIP: AvatarClip = { duration: 0 };
 /** The clip called `name`, or an empty one. */
 export function avatarClip(name: AvatarClipName): AvatarClip {
   "worklet";
-  return AVATAR_CLIPS[name] ?? NO_CLIP;
+  return Object.hasOwn(AVATAR_CLIPS, name) ? (AVATAR_CLIPS[name] ?? NO_CLIP) : NO_CLIP;
 }
 
 /** Which clips each state plays; a pool may repeat a clip to make it likelier. */

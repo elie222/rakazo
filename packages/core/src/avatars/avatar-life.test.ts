@@ -195,6 +195,11 @@ describe("avatar clips", () => {
     expect(avatarSchedule([], 0, AVATAR_REST_POSE, seeded(1))).toEqual([]);
     expect(avatarSchedulePose([], 3)).toEqual(AVATAR_REST_POSE);
   });
+
+  it("ignores inherited Object.prototype keys when looking up a clip", () => {
+    expect(avatarClip("toString" as never)).toEqual({ duration: 0 });
+    expect(avatarClip("constructor" as never)).toEqual({ duration: 0 });
+  });
 });
 
 describe("flat avatar frames", () => {
