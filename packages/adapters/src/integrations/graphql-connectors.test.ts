@@ -169,6 +169,37 @@ describe("GraphQL connector import", () => {
     expect(JSON.stringify(fetch.mock.calls)).toContain("__schema");
   });
 
+  it.each([
+    [
+      "non-OK status",
+      { status: 502, headers: { "content-type": "application/json" } },
+      /returned HTTP 502/,
+    ],
+    [
+      "oversized content-length",
+      { status: 200, headers: { "content-length": String(2_000_001) } },
+      /too large/,
+    ],
+  ])("cancels the response body on introspection %s", async (_label, init, expectedMessage) => {
+    const cancel = vi.fn(async () => undefined);
+    const body = new ReadableStream<Uint8Array>({
+      cancel,
+    });
+    const fetch = vi.fn(async () => new Response(body, init));
+
+    await expect(
+      prepareGraphqlInstall({
+        source: "https://graphql.example.test/graphql",
+        config: { auth: { type: "none" } },
+        remote: {
+          fetch: fetch as unknown as typeof globalThis.fetch,
+          resolveHostname: async () => [{ address: "203.0.113.10", family: 4 as const }],
+        },
+      }),
+    ).rejects.toThrow(expectedMessage);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it.each<{ headers: Record<string, string>; contentType: string; accept: string }>([
     { headers: {}, contentType: "application/json", accept: "application/json" },
     {

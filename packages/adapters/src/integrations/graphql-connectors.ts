@@ -376,11 +376,15 @@ async function introspectGraphqlEndpoint(
       body: JSON.stringify({ query: INTROSPECTION_QUERY, operationName: "RakazoIntrospection" }),
       signal: combineSignals(signal, AbortSignal.timeout(15_000)),
     });
-    if (!response.ok)
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       throw new ConnectionSetupError(`GraphQL introspection returned HTTP ${response.status}`);
+    }
     const size = Number(response.headers.get("content-length") ?? 0);
-    if (size > 2_000_000)
+    if (size > 2_000_000) {
+      await response.body?.cancel().catch(() => undefined);
       throw new ConnectionSetupError("GraphQL introspection response is too large");
+    }
     const { text, truncated } = await readBoundedText(response, 2_000_000);
     if (truncated) throw new ConnectionSetupError("GraphQL introspection response is too large");
     const payload = parseIntrospection(text);
