@@ -1424,9 +1424,10 @@ describe("interim messages in a chat app", () => {
 it("asks for contact links only where the app shows the reply, after the cached prefix", async () => {
   const request = async (options: { trigger: string; directChat?: boolean }) =>
     (await runTurn("Done.", false, undefined, [], "fyi", options)).runtimeRun.mock.calls[0]![0];
-  const [user, routine, direct, channel] = await Promise.all([
+  const [user, routine, phoneCall, direct, channel] = await Promise.all([
     request({ trigger: "user" }),
     request({ trigger: "routine" }),
+    request({ trigger: "phone_call" }),
     request({ trigger: "messaging", directChat: true }),
     request({ trigger: "messaging" }),
   ]);
@@ -1435,6 +1436,7 @@ it("asks for contact links only where the app shows the reply, after the cached 
     user.staticInstructionsLength!,
   );
   expect(routine.instructions).toContain(CONTACT_LINK_INSTRUCTION);
+  expect(phoneCall.instructions).toContain(CONTACT_LINK_INSTRUCTION);
   expect(direct.instructions).not.toContain(CONTACT_LINK_INSTRUCTION);
   expect(channel.instructions).not.toContain(CONTACT_LINK_INSTRUCTION);
 });

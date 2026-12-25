@@ -60,7 +60,11 @@ describe("chat export", () => {
         }),
         message({ role: "bot", botId: "b", blocks: [{ kind: "steps", steps: [] }] as never }),
         message({ blocks: [{ kind: "bot_message_sent", text: "hi" }] as never }),
-        message({ role: "bot", botId: "b", blocks: [{ kind: "text", text: "On it." }] }),
+        message({
+          role: "bot",
+          botId: "b",
+          blocks: [{ kind: "text", text: "On it [Friday](event:2026-12-18)." }],
+        }),
       ],
       (botId) => (botId === "b" ? "Chief" : undefined),
     );
@@ -71,7 +75,7 @@ describe("chat export", () => {
         "Plan Friday",
         "- brief.pdf",
         "**Chief** · 2026-12-05 14:03 UTC",
-        "On it.\n",
+        "On it Friday.\n",
       ].join("\n\n"),
     );
   });

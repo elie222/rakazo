@@ -41,8 +41,8 @@ const PAGE_LINK = "^page:";
 const MARK_LINK = "^(?:phone:\\+?\\d{3,15}|event:\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2})?)$";
 const CONTACT_LINK = new RegExp(`${MARK_LINK}|^(?:tel|mailto):`, "i");
 // Addresses the app will not open (any scheme but these) read as plain text, as they do on web.
-const UNOPENABLE_LINK =
-  "^(?![Hh][Tt][Tt][Pp][Ss]?:|[Mm][Aa][Ii][Ll][Tt][Oo]:|[Tt][Ee][Ll]:|rakazo-mention:|page:)";
+const unopenableLink = (marksOpen: boolean) =>
+  `^(?!${marksOpen ? `${MARK_LINK}|` : ""}[Hh][Tt][Tt][Pp][Ss]?:|[Mm][Aa][Ii][Ll][Tt][Oo]:|[Tt][Ee][Ll]:|rakazo-mention:|page:)`;
 
 /** How a mention link draws and opens: its bot's color, or nothing for a bot that is gone. */
 export type MentionLink = { color: string; open: () => void };
@@ -75,8 +75,7 @@ function nativeMarkdownStyle(
     linkVariants[`^${escapeRegExp(href)}$`] = { color, underline: false };
   }
   Object.assign(linkVariants, {
-    ...(marksOpen ? { [MARK_LINK]: { color: palette.link, underline: true } } : {}),
-    [UNOPENABLE_LINK]: { color: palette.foreground, underline: false },
+    [unopenableLink(marksOpen)]: { color: palette.foreground, underline: false },
     [WEBSITE_LINK]: {
       color: palette.foreground,
       underline: true,

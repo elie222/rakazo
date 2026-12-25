@@ -660,10 +660,7 @@ export async function resolveRunCapabilities(
   const callEndRun = run.trigger === "call_end";
   const callClientNonceForRun = callEndRun ? run.clientNonce : sourceClientNonce;
   const voiceCall = callEndRun || isCallClientNonce(sourceClientNonce);
-  const readInApp =
-    ["user", "follow_up", "routine"].includes(conversationRun.trigger) &&
-    !nonOwnerChatRun &&
-    !voiceCall;
+  const readInApp = conversationRun.trigger !== "messaging" && !nonOwnerChatRun && !voiceCall;
   const acceptsImages =
     deps.runtime.describe().capabilities.scripted ||
     modelSeesImages ||

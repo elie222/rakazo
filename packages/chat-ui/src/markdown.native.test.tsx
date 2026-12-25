@@ -335,11 +335,11 @@ async function pressLink(url: string) {
   });
 }
 
-/** The style the native view gives this URL: the first variant whose pattern matches. */
+/** The style the native view gives this URL: it tries the longest pattern first. */
 function variantFor(url: string) {
-  return Object.entries(nativeProps().markdownStyle?.linkVariants ?? {}).find(([pattern]) =>
-    new RegExp(pattern).test(url),
-  )?.[1];
+  return Object.entries(nativeProps().markdownStyle?.linkVariants ?? {})
+    .sort(([a], [b]) => b.length - a.length)
+    .find(([pattern]) => new RegExp(pattern).test(url))?.[1];
 }
 
 const image = (url: string, placement: MarkdownImageOccurrence["placement"] = "inline") => ({
@@ -1087,7 +1087,9 @@ describe("native contact links", () => {
     );
     for (const url of urls) await pressLink(url);
     expect(openContact.mock.calls).toEqual(urls.map((url) => [url]));
-    for (const url of urls.slice(0, 3)) expect(variantFor(url)).toMatchObject({ underline: true });
+    // No variant is the default link style, which is underlined.
+    for (const url of urls) expect(variantFor(url)).toBeUndefined();
+    expect(nativeProps().markdownStyle?.link).toMatchObject({ underline: true });
     for (const url of ["phone:call-me", "event:friday", "event:2026-12-18?title=x"]) {
       expect(variantFor(url)).toMatchObject({ underline: false });
       await pressLink(url);
