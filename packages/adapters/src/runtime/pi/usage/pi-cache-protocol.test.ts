@@ -5,6 +5,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { describe, expect, it, vi } from "vitest";
 import { shouldUseLongRoutineCache } from "../../../runs/turn/run-model-turn.js";
 import {
+  downgradeTrailingLongCacheTtl,
   effectivePiCacheRetention,
   markBeforePrompt,
   markStaticSystemPrefix,
@@ -478,4 +479,221 @@ it("auto-selects 1h Anthropic retention only for 6-55m routines without overridi
     ),
   ).toBeUndefined();
   expect(effectivePiCacheRetention(model, undefined, true)).toBeUndefined();
+});
+
+it("downgrades only the trailing message marker from 1h to 5m for auto-long routine caches", async () => {
+  const longMarker = { type: "ephemeral", ttl: "1h" };
+  const shortMarker = { type: "ephemeral" };
+  const effort = { role: "system", content: [], output_config: { effort: "medium" } };
+
+  // Call 1 with history: tools, system, and pre-prompt reply keep 1h; live prompt becomes 5m.
+  const openingWithHistory = markBeforePrompt({
+    tools: [{ name: "check", cache_control: longMarker }],
+    system: [{ type: "text", text: "Shared\n\nBot", cache_control: longMarker }],
+    messages: [
+      { role: "assistant", content: [{ type: "text", text: "Prior routine reply" }] },
+      { role: "user", content: [{ type: "text", text: "Run now", cache_control: longMarker }] },
+      effort,
+    ],
+  });
+  expect(downgradeTrailingLongCacheTtl(openingWithHistory)).toEqual({
+    tools: [{ name: "check", cache_control: longMarker }],
+    system: [{ type: "text", text: "Shared\n\nBot", cache_control: longMarker }],
+    messages: [
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Prior routine reply", cache_control: longMarker }],
+      },
+      { role: "user", content: [{ type: "text", text: "Run now", cache_control: shortMarker }] },
+      effort,
+    ],
+  });
+
+  // Call 2+ mid-turn tool result: system/tools keep 1h; tool_result becomes 5m.
+  const midTurnToolResult = {
+    tools: [{ name: "check", cache_control: longMarker }],
+    system: [{ type: "text", text: "Shared\n\nBot", cache_control: longMarker }],
+    messages: [
+      { role: "user", content: [{ type: "text", text: "Run now" }] },
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "check", input: {} }] },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "t1", content: "ok", cache_control: longMarker },
+        ],
+      },
+    ],
+  };
+  expect(downgradeTrailingLongCacheTtl(midTurnToolResult)).toEqual({
+    ...midTurnToolResult,
+    messages: [
+      ...midTurnToolResult.messages.slice(0, 2),
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "t1", content: "ok", cache_control: shortMarker },
+        ],
+      },
+    ],
+  });
+
+  // OpenAI Chat Completions with Anthropic markers: system keeps 1h, trailing tool becomes 5m.
+  const chatTool = {
+    tools: [{ type: "function", function: { name: "check" }, cache_control: longMarker }],
+    messages: [
+      { role: "system", content: [{ type: "text", text: "Rules", cache_control: longMarker }] },
+      { role: "tool", content: [{ type: "text", text: "ok", cache_control: longMarker }] },
+    ],
+  };
+  expect(downgradeTrailingLongCacheTtl(chatTool)).toEqual({
+    ...chatTool,
+    messages: [
+      chatTool.messages[0],
+      { role: "tool", content: [{ type: "text", text: "ok", cache_control: shortMarker }] },
+    ],
+  });
+
+  // No-op when top-level automatic caching is active, only system exists, or already 5m.
+  const auto = { ...midTurnToolResult, cache_control: longMarker };
+  expect(downgradeTrailingLongCacheTtl(auto)).toBe(auto);
+  const systemOnly = {
+    messages: [
+      { role: "system", content: [{ type: "text", text: "Rules", cache_control: longMarker }] },
+    ],
+  };
+  expect(downgradeTrailingLongCacheTtl(systemOnly)).toBe(systemOnly);
+  const alreadyShort = {
+    messages: [
+      { role: "user", content: [{ type: "text", text: "Hi", cache_control: shortMarker }] },
+    ],
+  };
+  expect(downgradeTrailingLongCacheTtl(alreadyShort)).toBe(alreadyShort);
+
+  // Wire check through observedPiStream + anthropicMessagesApi: shortTrailingCache downgrades
+  // the trailing tool_result while keeping system and tools at 1h; explicit long keeps all 1h.
+  const anthropic = {
+    ...model,
+    api: "anthropic-messages" as const,
+    compat: { supportsLongCacheRetention: true, supportsCacheControlOnTools: true },
+  };
+  const runWire = async (shortTrailingCache: boolean) => {
+    let payload: Record<string, unknown> = {};
+    const api = anthropicMessagesApi();
+    const stream = observedPiStream(
+      { streamSimple: api.streamSimple } as unknown as Parameters<typeof observedPiStream>[0],
+      anthropic,
+      {
+        messages: [
+          {
+            role: "system",
+            content: "Stable routine guidance",
+            toolsAdded: [
+              {
+                name: "check",
+                description: "Check inbox",
+                parameters: { type: "object", properties: {} },
+              },
+            ],
+            timestamp: 0,
+          },
+          { role: "user", content: "Check inbox", timestamp: 0 },
+          {
+            role: "assistant",
+            content: [{ type: "toolCall", id: "toolu_1", name: "check", arguments: {} }],
+            api: "anthropic-messages",
+            provider: "fixture",
+            model: "fixture",
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            stopReason: "toolUse",
+            timestamp: 1,
+          },
+          {
+            role: "toolResult",
+            toolCallId: "toolu_1",
+            toolName: "check",
+            content: [{ type: "text", text: "No new items" }],
+            isError: false,
+            timestamp: 2,
+          },
+        ],
+      } as unknown as Parameters<typeof observedPiStream>[2],
+      {
+        apiKey: "fake-fixture-key",
+        sessionId: "fixture-session",
+        cacheRetention: "long",
+        fetch: async (_input, init) => {
+          payload = JSON.parse(String(init?.body));
+          const events = [
+            {
+              type: "message_start",
+              message: {
+                id: "fixture",
+                type: "message",
+                role: "assistant",
+                model: "fixture",
+                content: [],
+                stop_reason: null,
+                usage: {
+                  input_tokens: 1,
+                  output_tokens: 0,
+                  cache_read_input_tokens: 0,
+                  cache_creation_input_tokens: 0,
+                },
+              },
+            },
+            {
+              type: "message_delta",
+              delta: { stop_reason: "end_turn" },
+              usage: { output_tokens: 0 },
+            },
+            { type: "message_stop" },
+          ];
+          return new Response(
+            events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""),
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        },
+      },
+      () => {},
+      undefined,
+      { operationKind: "answer" },
+      { shortTrailingCache },
+    );
+    for await (const _event of stream) {
+      /* drain */
+    }
+    expect((await stream.result()).stopReason).not.toBe("error");
+    return payload;
+  };
+
+  const routineWire = await runWire(true);
+  expect(routineWire.system).toEqual([
+    { type: "text", text: "Stable routine guidance", cache_control: longMarker },
+  ]);
+  expect((routineWire.tools as Array<Record<string, unknown>>).at(-1)).toMatchObject({
+    name: "check",
+    cache_control: longMarker,
+  });
+  const routineLast = (routineWire.messages as Array<{ content: unknown[] }>).at(-1);
+  expect(routineLast?.content.at(-1)).toMatchObject({
+    type: "tool_result",
+    cache_control: shortMarker,
+  });
+  expect(
+    (routineLast?.content.at(-1) as { cache_control?: Record<string, unknown> })?.cache_control,
+  ).not.toHaveProperty("ttl");
+
+  const explicitLongWire = await runWire(false);
+  const explicitLast = (explicitLongWire.messages as Array<{ content: unknown[] }>).at(-1);
+  expect(explicitLast?.content.at(-1)).toMatchObject({
+    type: "tool_result",
+    cache_control: longMarker,
+  });
 });
