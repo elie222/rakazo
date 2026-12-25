@@ -135,6 +135,25 @@ describe("built-in tool bridge", () => {
     expect(listed.map((tool) => tool.name)).toContain("handoff_to_bot");
   });
 
+  it("reaches the user's computer tools through find_tool instead of listing user_-prefixed names", async () => {
+    const { listed, deferred } = partitionTools(
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        userComputer: true,
+      }),
+    );
+    for (const name of ["user_computer_list", "user_computer_shell"]) {
+      expect(listed.some((tool) => tool.name === name)).toBe(false);
+      expect((await find(deferred, { names: [name] })).tools.map((tool) => tool.name)).toEqual([
+        name,
+      ]);
+    }
+  });
+
   it("names only real built-ins as core", () => {
     for (const name of CORE_BUILTIN_TOOL_NAMES) expect(BUILTIN_AGENT_TOOL_NAMES).toContain(name);
   });
