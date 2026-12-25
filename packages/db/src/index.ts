@@ -8,8 +8,6 @@ export * from "./account/product-email-sends.js";
 export * from "./account/security-events.js";
 export * from "./account/sessions.js";
 export * from "./artifacts/artifact-versions.js";
-export * from "./artifacts/board.js";
-export * from "./artifacts/board-live.js";
 export * from "./artifacts/calendar.js";
 export * from "./artifacts/collection-reads.js";
 export * from "./artifacts/collections.js";
