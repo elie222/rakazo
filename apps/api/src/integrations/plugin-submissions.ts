@@ -10,6 +10,7 @@ import {
   pluginDisplayName,
   previewPluginInstall,
   readRemoteMcpDetails,
+  truncateListingDescription,
 } from "@rakazo/adapters";
 import {
   emailLocale,
@@ -845,7 +846,6 @@ export async function approvedPluginEntries(
 
 const ApprovedPluginActionsSchema = ApprovedPluginActionSchema.array();
 const MAX_STORED_ACTIONS = 100;
-
 function cleanActionText(value: string, maxCodePoints: number): string {
   return [...value.replaceAll("\0", "").trim()].slice(0, maxCodePoints).join("");
 }
@@ -864,7 +864,7 @@ async function collectPluginActions(
     seen.add(name);
     actions.push({
       name,
-      description: cleanActionText(action.description, 300),
+      description: truncateListingDescription(action.description, 300),
       readOnly: action.readOnly,
     });
   };
