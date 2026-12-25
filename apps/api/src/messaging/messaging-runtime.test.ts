@@ -78,20 +78,24 @@ describe("startMessagingRuntime", () => {
     const prisma = {
       messagingIdentity: {
         findUnique: vi.fn(
-          async ({ where }: { where: { provider_address: { address: string } } }) =>
-            where.provider_address.address === "111"
-              ? { userId: "user-alice", spaceId: "space-1", botId: "bot-alice" }
-              : null,
+          async ({ where }: { where: { provider_address: { address: string } } }) => {
+            const users = new Map([
+              ["111", "user-alice"],
+              ["333", "user-carol"],
+            ]);
+            const userId = users.get(where.provider_address.address);
+            return userId ? { userId, spaceId: "space-1", botId: "bot-alice" } : null;
+          },
         ),
       },
       user: { findUnique: vi.fn(async () => ({ deactivatedAt: null })) },
       space: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
       bot: {
-        findFirst: vi.fn(async () => ({
-          id: "bot-alice",
-          spaceId: "space-1",
-          userId: "user-alice",
-        })),
+        findFirst: vi.fn(async ({ where }: { where: { userId?: string } }) =>
+          where.userId && where.userId !== "user-alice"
+            ? null
+            : { id: "bot-alice", spaceId: "space-1", userId: "user-alice" },
+        ),
         findUnique: vi.fn(async () => ({
           id: "bot-alice",
           spaceId: "space-1",
@@ -175,6 +179,28 @@ describe("startMessagingRuntime", () => {
       kind: "direct",
       replyThreadId: null,
       content: "Hello?",
+      mediaUrl: null,
+    });
+    expect(upserted).toHaveLength(0);
+    expect(directMessages.handle).not.toHaveBeenCalled();
+
+    // A member linked to someone else's private bot never shares their customers' chats with it.
+    await onInbound?.({
+      type: "message",
+      provider: "telegram",
+      handle: "444:1",
+      threadId: "telegram:biz:conn-carol:444",
+      isDirect: true,
+      from: "444",
+      fromLabel: "Dan",
+      businessOwnerAddress: "333",
+      workspaceId: "biz:conn-carol",
+      conversationKey: "444",
+      channelName: "Dan",
+      participants: [],
+      kind: "direct",
+      replyThreadId: null,
+      content: "Is my order ready?",
       mediaUrl: null,
     });
     expect(upserted).toHaveLength(0);

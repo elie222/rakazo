@@ -1,7 +1,7 @@
 {
   "apps/mobile/modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications/RakazoNotificationService.kt": 105,
   "apps/www/src/components/ProductDemo.tsx": 422,
-  "apps/www/src/styles/global.css": 5047,
+  "apps/www/src/styles/global.css": 5045,
   "infra/sandboxes/supervisor/src/routes.ts": 155,
   "packages/adapters/src/bots/child-bots.ts": 56,
   "packages/adapters/src/integrations/installed-connectors.ts": 216,

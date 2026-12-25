@@ -70,8 +70,10 @@ function database() {
     Object.entries(where).every(([key, value]) => {
       if (key === "OR")
         return (value as Array<Record<string, unknown>>).some((branch) => matches(row, branch));
-      // As the vault's bot filter reads: no item is limited to chosen bots here.
-      if (key === "limits") return true;
+      if (key === "AND")
+        return (value as Array<Record<string, unknown>>).every((branch) => matches(row, branch));
+      // These persistence fixtures have neither per-Space limits nor provider grants.
+      if (key === "limits" || key === "providerBotIds") return true;
       if (key === "bots") return false;
       const actual = row[key as keyof Row];
       if (value && typeof value === "object" && "not" in value) return actual !== value.not;

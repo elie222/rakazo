@@ -18,6 +18,7 @@ import {
   storedCreditAllocations,
   syncLotBalance,
 } from "./model-credit-lots.js";
+import { ensureUnifiedPlanAllowance } from "./plan-allowance.js";
 
 export const MICROS_PER_DOLLAR = 1_000_000;
 /** A charge the reconciler settled from counted tokens once the provider could not report one. */
@@ -335,17 +336,32 @@ export async function reserveModelCredits(
 ) {
   if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0 || maxCostUsd > 10_000)
     throw new Error(MODEL_UNPRICED_FOR_CREDITS_ERROR);
+  await ensureUnifiedPlanAllowance(prisma, organizationId, now);
   const amountMicros = BigInt(Math.ceil(maxCostUsd * MICROS_PER_DOLLAR));
   const callId = attribution?.callId ?? randomUUID();
   const source = `call:${callId}`;
   return prisma.$transaction(async (tx) => {
-    // Piggyback the nullable cap lookup and lot-cleanliness check on the account lock we already
-    // take, avoiding 6 serial repair/expiry round trips when lots already match the balance.
-    const [account] = await tx.$queryRaw<
-      Array<{ modelCreditCapMicros: bigint | null; lotsClean: boolean }>
+    // Acquire the account lock first so the combined post-lock read sees committed state even
+    // when this transaction waited behind a concurrent reservation or budget update.
+    await tx.$queryRaw`
+      SELECT "organizationId" FROM model_credit_accounts
+      WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    const [state] = await tx.$queryRaw<
+      Array<{
+        balanceMicros: bigint;
+        modelCreditCapMicros: bigint | null;
+        hasExistingCall: boolean;
+        memberBudgetCents: number | null;
+        lotsClean: boolean;
+        firstLotId: string | null;
+        firstLotAvailable: bigint | null;
+      }>
     >`
       SELECT
+        a."balanceMicros" AS "balanceMicros",
         (SELECT "modelCreditCapMicros" FROM "user" WHERE id=${attribution?.userId ?? null}) AS "modelCreditCapMicros",
+        EXISTS (SELECT 1 FROM model_credit_entries WHERE "callId"=${callId}) AS "hasExistingCall",
+        (SELECT "monthlyCreditBudgetCents" FROM "member" WHERE "organizationId"=${organizationId} AND "userId"=${attribution?.userId ?? null} LIMIT 1) AS "memberBudgetCents",
         (
           a."balanceMicros" >= 0
           AND COALESCE((SELECT SUM("availableMicros") FROM model_credit_lots WHERE "organizationId"=${organizationId} AND "availableMicros" > 0), 0) = a."balanceMicros"
@@ -360,9 +376,74 @@ export async function reserveModelCredits(
             WHERE "organizationId"=${organizationId} AND source LIKE 'call:%'
               AND ((allocations IS NULL AND "amountMicros" < 0) OR "fundedMicros" > GREATEST(-"amountMicros", 0))
           )
-        ) AS "lotsClean"
-      FROM model_credit_accounts a WHERE a."organizationId"=${organizationId} FOR UPDATE`;
-    const existing = await tx.modelCreditEntry.findUnique({ where: { callId } });
+        ) AS "lotsClean",
+        lot.id AS "firstLotId",
+        lot."availableMicros" AS "firstLotAvailable"
+      FROM model_credit_accounts a
+      LEFT JOIN LATERAL (
+        SELECT id, "availableMicros"
+        FROM model_credit_lots
+        WHERE "organizationId"=${organizationId}
+          AND "availableMicros" > 0
+          AND ("expiresAt" IS NULL OR "expiresAt" > ${now})
+        ORDER BY "expiresAt" ASC NULLS LAST, "createdAt" ASC, id ASC
+        LIMIT 1
+      ) lot ON true
+      WHERE a."organizationId"=${organizationId}`;
+
+    // Fast path for the common case: clean lots, single covering lot, no duplicate callId,
+    // and no member budget or user cap. Collapses account debit, lot allocation, and journal
+    // insert into one round trip under the held account lock.
+    if (
+      state &&
+      !state.hasExistingCall &&
+      state.memberBudgetCents == null &&
+      state.modelCreditCapMicros == null &&
+      state.lotsClean &&
+      state.balanceMicros >= amountMicros &&
+      state.firstLotId != null &&
+      state.firstLotAvailable != null &&
+      state.firstLotAvailable >= amountMicros
+    ) {
+      const usageJson = attribution?.usage ? JSON.stringify(attribution.usage) : null;
+      const allocationsJson = JSON.stringify([
+        { lotId: state.firstLotId, amountMicros: amountMicros.toString() },
+      ]);
+      const nextReconcileAt = new Date(Date.now() + 5 * 60_000);
+      const [inserted] = await tx.$queryRaw<Array<{ id: string }>>`
+        WITH acct AS (
+          UPDATE model_credit_accounts
+          SET "balanceMicros" = "balanceMicros" - ${amountMicros}, "updatedAt" = NOW()
+          WHERE "organizationId"=${organizationId} AND "balanceMicros" >= ${amountMicros}
+          RETURNING "organizationId"
+        ),
+        lot AS (
+          UPDATE model_credit_lots
+          SET "availableMicros" = "availableMicros" - ${amountMicros},
+              "usedMicros" = "usedMicros" + ${amountMicros}
+          WHERE id=${state.firstLotId} AND "availableMicros" >= ${amountMicros}
+            AND EXISTS (SELECT 1 FROM acct)
+          RETURNING id
+        )
+        INSERT INTO model_credit_entries (
+          id, "organizationId", source, "amountMicros", pending, "callId",
+          "userId", "spaceId", "runId", provider, model, usage,
+          allocations, "fundedMicros", "reconciliationState", "nextReconcileAt", "createdAt"
+        )
+        SELECT
+          ${callId}, ${organizationId}, ${source}, ${-amountMicros}, true, ${callId},
+          ${attribution?.userId ?? null}, ${attribution?.spaceId ?? null}, ${attribution?.runId ?? null},
+          ${attribution?.provider ?? null}, ${attribution?.model ?? null}, ${usageJson}::jsonb,
+          ${allocationsJson}::jsonb, ${amountMicros}, 'pending', ${nextReconcileAt}, ${now}
+        WHERE EXISTS (SELECT 1 FROM lot)
+        RETURNING id`;
+      if (inserted) return inserted.id;
+    }
+
+    const existing =
+      !state || state.hasExistingCall
+        ? await tx.modelCreditEntry.findUnique({ where: { callId } })
+        : null;
     if (existing) {
       if (existing.organizationId !== organizationId)
         throw new Error("Model call belongs to another account");
@@ -378,12 +459,12 @@ export async function reserveModelCredits(
         throw new Error("Model call funding snapshot changed");
       return existing.id;
     }
-    if (attribution?.userId)
+    if (attribution?.userId && (!state || state.memberBudgetCents != null))
       await enforceMemberBudget(tx, organizationId, attribution.userId, amountMicros, now);
-    if (attribution?.userId && account?.modelCreditCapMicros != null)
+    if (attribution?.userId && state?.modelCreditCapMicros != null)
       await enforceModelCreditCap(tx, attribution.userId, amountMicros);
     let withheldMicros = 0n;
-    if (!account?.lotsClean) {
+    if (!state?.lotsClean) {
       withheldMicros = await prepareCreditLots(tx, organizationId, now);
       await expireCreditLots(tx, organizationId, now);
     }
