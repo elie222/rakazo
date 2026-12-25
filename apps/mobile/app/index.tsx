@@ -10,12 +10,8 @@ import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter }
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, AppState, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { ListRow } from "../components/inbox/account-inboxes";
-import {
-  AccountChatRow,
-  AccountHeading,
-  useAccountInboxes,
-} from "../components/inbox/account-inboxes";
+import type { ListRow, ParkedPinChoice } from "../components/inbox/account-inboxes";
+import { AccountInboxRow, useAccountInboxes } from "../components/inbox/account-inboxes";
 import { BotOrganizeModal } from "../components/inbox/bot-organize-modal";
 import { BotReorderList } from "../components/inbox/bot-reorder-list";
 import { InboxErrorState } from "../components/inbox/inbox-error-state";
@@ -198,6 +194,7 @@ function Home({
   const [hasSession, setHasSession] = useState(false);
   const [returningUser, setReturningUser] = useState(false);
   const [organizeTarget, setOrganizeTarget] = useState<OrganizeTarget | null>(null);
+  const [parkedPinTarget, setParkedPinTarget] = useState<ParkedPinChoice | null>(null);
   const organizeRequestId = useRef(0);
   const [activityMode, setActivityMode] = useState(false);
   const [activityModeLoaded, setActivityModeLoaded] = useState(false);
@@ -847,49 +844,33 @@ function Home({
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
-  const renderItem = ({ item }: { item: ListRow }) => {
-    if (item.type === "accountHeader") return listHeader;
-    if (item.type === "accountEnd")
-      return (
-        <>
-          {!activeRows.length ? listEmpty : null}
-          {listFooter}
-        </>
-      );
-    if (item.type === "accountTitle")
-      return (
-        <AccountHeading
-          title={item.title}
-          status={item.status}
-          collapsed={item.collapsed}
-          count={item.count}
-          canMoveUp={item.canMoveUp}
-          canMoveDown={item.canMoveDown}
-          onToggle={() => accounts.toggleAccount(item.accountKey)}
-          onMoveUp={() => accounts.moveAccount(item.accountKey, -1)}
-          onMoveDown={() => accounts.moveAccount(item.accountKey, 1)}
-          appearance={appearance}
-        />
-      );
-    if (item.type === "accountChat") {
-      const { chat } = item;
-      return (
-        <AccountChatRow
-          item={item}
-          day={day}
-          now={snoozeNow}
-          onPress={() => {
-            if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
-            accounts.open(item, () => {
-              if (chat.type === "bot") openBot({ ...chat.bot, spaceId: item.spaceId });
-              else openGroup({ ...chat.group, spaceId: item.spaceId });
-            });
-          }}
-        />
-      );
-    }
-    return renderActiveItem({ item });
-  };
+  const renderItem = ({ item }: { item: ListRow }) =>
+    item.type === "accountHeader" ||
+    item.type === "accountEnd" ||
+    item.type === "accountTitle" ||
+    item.type === "accountPinned" ||
+    item.type === "accountChat" ? (
+      <AccountInboxRow
+        item={item}
+        accounts={accounts}
+        appearance={appearance}
+        day={day}
+        now={snoozeNow}
+        canOpen={() => !spaceActionRef.current.busy && !spaceActionRef.current.recoveryId}
+        onOpenBot={openBot}
+        onOpenGroup={openGroup}
+        onSelectParkedPin={setParkedPinTarget}
+        activeHeader={listHeader}
+        activeEnd={
+          <>
+            {!activeRows.length ? listEmpty : null}
+            {listFooter}
+          </>
+        }
+      />
+    ) : (
+      renderActiveItem({ item })
+    );
   const refreshInbox = () =>
     Promise.all([refreshBots(), loadActivity(), checklist.refresh(), accounts.refresh()]).then(
       () => undefined,
@@ -968,6 +949,29 @@ function Home({
             await loadBots();
           }}
           onReorder={organizeTarget.kind === "bot" && canReorder ? enterReorder : undefined}
+        />
+      ) : null}
+      {parkedPinTarget ? (
+        <BotOrganizeModal
+          bot={{
+            name: parkedPinTarget.chat.name,
+            pinned: parkedPinTarget.chat.pinned,
+            sectionId: null,
+          }}
+          onClose={() => setParkedPinTarget(null)}
+          onUpdate={async ({ pinned }) => {
+            if (pinned === undefined) return;
+            await accounts.pinChat(
+              {
+                account: parkedPinTarget.account,
+                spaceId: parkedPinTarget.spaceId,
+                kind: parkedPinTarget.kind,
+                chatId: parkedPinTarget.chat.id,
+                pinned,
+              },
+              { alertOnError: false },
+            );
+          }}
         />
       ) : null}
     </View>

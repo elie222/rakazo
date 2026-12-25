@@ -1,4 +1,10 @@
-import { withAbort } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  MAX_RPC_RESPONSE_BYTES,
+  readBoundedJsonResponse,
+  withAbort,
+} from "@rakazo/core";
+import { errorText } from "./user-error";
 export const RPC_TIMEOUT_MS = 8000;
 export let clientBuild: { headers: () => Record<string, string>; onUpdateRequired: () => void } = {
   headers: () => ({}),
@@ -61,4 +67,39 @@ export async function requestAsSession<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** A parked pin write must never recover, expire or mutate the active session. */
+export async function updateSessionChatPin(
+  record: SessionRequest,
+  spaceId: string,
+  kind: "bot" | "group",
+  chatId: string,
+  pinned: boolean,
+): Promise<{ ok: true } | { ok: false; error?: string }> {
+  const result = await requestAsSession<{ ok: true } | { ok: false; error?: string }>(
+    {
+      ...record,
+      headers: { ...record.headers, ...(spaceId ? { "x-rakazo-space-id": spaceId } : {}) },
+    },
+    `/rpc/${kind}s/update`,
+    JSON.stringify({
+      json: { ...(kind === "bot" ? { botId: chatId } : { groupId: chatId }), pinned },
+    }),
+    async (response, signal) => {
+      if (response.ok) {
+        cancelResponseBody(response);
+        return { ok: true };
+      }
+      const parsed = await readBoundedJsonResponse<{ json?: { message?: unknown } }>(
+        response,
+        MAX_RPC_RESPONSE_BYTES,
+        signal,
+      ).catch(() => ({ json: undefined }));
+      const message =
+        typeof parsed.json?.message === "string" ? errorText(parsed.json.message) : undefined;
+      return { ok: false, error: message || undefined };
+    },
+  );
+  return result ?? { ok: false };
 }

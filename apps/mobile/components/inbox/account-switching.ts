@@ -77,9 +77,17 @@ export function useAccountSwitching(
     }
   }
 
-  const switchToAccount = (target: ParkedAccount, open?: () => void) =>
+  const switchToAccount = (
+    target: ParkedAccount,
+    open?: () => void,
+    beforeSwitch?: () => Promise<void>,
+  ) =>
     run(async (stillCurrent) => {
       const listed = () => stillCurrent() && parkedAccounts().includes(target);
+      if (beforeSwitch) {
+        await beforeSwitch();
+        if (!listed()) return;
+      }
       const sameServer = target.apiBase === current;
       const server = accountServer(target);
       if (!sameServer) {
