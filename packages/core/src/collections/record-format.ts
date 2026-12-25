@@ -2,8 +2,6 @@ import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
 import { entryDayKeys, localDateKey } from "../calendar/local-day.js";
 import { localDayOfIso, parseLocalDate } from "../primitives/time.js";
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-
 /**
  * Local days a collection record covers in `days`. `startsAt`/`endsAt` keep the
  * existing timed and multi-day plotting. Otherwise the first `date` field with a
@@ -35,10 +33,7 @@ function dateFieldDayKeys(value: string, days: readonly Date[]): string[] | null
   if (!text) return null;
   const day = localDayOfIso(text);
   if (!day) return null;
-  if (DATE_ONLY.test(text)) {
-    return days.some((candidate) => localDateKey(candidate) === day) ? [day] : [];
-  }
-  return entryDayKeys(text, null, days);
+  return days.some((candidate) => localDateKey(candidate) === day) ? [day] : [];
 }
 
 export function collectionRecordTitle(

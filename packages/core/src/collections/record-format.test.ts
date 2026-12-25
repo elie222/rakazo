@@ -138,6 +138,47 @@ describe("collectionRecordDayKeys", () => {
     ).toEqual(["2026-12-26"]);
   });
 
+  it("plots an hour-only ISO offset datetime on its local calendar day", () => {
+    const previous = process.env.TZ;
+    try {
+      process.env.TZ = "UTC";
+      expect(
+        collectionRecordDayKeys(
+          [due],
+          { startsAt: null, endsAt: null, values: { due: "2026-12-26T12:00:00+05" } },
+          december,
+        ),
+      ).toEqual(["2026-12-26"]);
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
+  });
+
+  it("plots an hour-only ISO offset on the previous local day in US Pacific time", () => {
+    const previous = process.env.TZ;
+    try {
+      process.env.TZ = "America/Los_Angeles";
+      expect(
+        collectionRecordDayKeys(
+          [due],
+          { startsAt: null, endsAt: null, values: { due: "2026-12-26T12:00:00+05" } },
+          december,
+        ),
+      ).toEqual(["2026-12-25"]);
+      expect(
+        collectionRecordDayKeys(
+          [due],
+          { startsAt: null, endsAt: null, values: { due: "2026-12-26T02:00:00Z" } },
+          december,
+        ),
+      ).toEqual(["2026-12-25"]);
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
+  });
+
   it("uses the first date field with a real value", () => {
     expect(
       collectionRecordDayKeys(
