@@ -153,6 +153,10 @@ export function repeatsDeniedAction(input: {
   denied: unknown[];
 }): boolean {
   return input.denied.some((request) => {
+    if (input.toolName === "browser_navigate") {
+      // Both requests carry the normalized URL used for approval.
+      return isRecord(request) && isRecord(input.args) && request.url === input.args.url;
+    }
     if (input.toolName === "attach_file") {
       const screenshot = (args: unknown) => isRecord(args) && args.screenshot === true;
       return screenshot(request) === screenshot(input.args);

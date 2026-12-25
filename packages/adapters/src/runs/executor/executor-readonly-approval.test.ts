@@ -3939,6 +3939,25 @@ describe("outbound destinations", () => {
     );
   });
 
+  it("keeps a navigation denial specific to the requested URL", async () => {
+    const f = fixture({ builtin: true, browser: new FakeBrowserProvider() });
+    const visit = (url: string, executionId: string) => ({
+      name: "browser_navigate",
+      args: { url },
+      executionId,
+    });
+    f.setCalls([visit("https://example.com", "call-1")]);
+    await f.run();
+    f.effects[0]!.status = "denied";
+    f.setCalls([
+      visit("https://example.com/", "call-2"),
+      visit("https://example.com/docs", "call-3"),
+    ]);
+    await f.run();
+    expect(f.results[1]).toEqual({ error: DENIED_ACTION_ERROR });
+    expect(isApprovalPausedResult(f.results[2])).toBe(true);
+  });
+
   it("honors a site block on browser navigation even in Never ask", async () => {
     const browser = new FakeBrowserProvider();
     const navigate = vi.spyOn(browser, "navigate");
