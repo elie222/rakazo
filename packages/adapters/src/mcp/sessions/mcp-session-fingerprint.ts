@@ -3,7 +3,15 @@ import type { RemoteMcpOptions } from "../remote-mcp.js";
 // Sign only for these process-local caches. The key cannot be exported or persisted.
 let key: Promise<CryptoKey> | undefined;
 function sessionKey() {
-  key ??= crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  if (!key) {
+    const pending = crypto.subtle
+      .generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"])
+      .catch((error) => {
+        if (key === pending) key = undefined;
+        throw error;
+      });
+    key = pending;
+  }
   return key;
 }
 
