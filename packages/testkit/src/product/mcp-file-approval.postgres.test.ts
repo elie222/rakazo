@@ -332,7 +332,7 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
       status: "pending",
       approvalEffectId: first.approvalEffectId,
       detail: expect.stringMatching(
-        /^The file changed after you approved this.*\nFile: report.pdf \(PDF, 28 B\)/,
+        /^The file changed after you approved this.*\nFile: report.pdf \(PDF, 28 B, changed\)/,
       ),
     });
     expect((await chat.cards())[0]).toMatchObject({ status: "answered", expired: true });

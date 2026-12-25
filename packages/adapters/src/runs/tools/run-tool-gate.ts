@@ -105,6 +105,8 @@ export interface ToolCall {
   readonly executionId: string;
   readonly observer: AgentToolExecutionObserver | undefined;
   readonly connectorCall: ConnectorCall;
+  /** By path, the hash of each file the approved card showed and the connector may send. */
+  approvedFiles?: Record<string, string>;
   /** Idempotency key of this call's effect; also the delivery key of what it sends. */
   readonly effectKey: string;
   /** The effect recorded for this call. Read-only tools that need no approval have none. */
@@ -654,7 +656,8 @@ export async function gateToolCall(
     } else if (gate.action === "execute") {
       const check = await checkApprovedFiles(ctx, call);
       if (check && "error" in check) return { result: await closeUnsent(ctx, call, check.error) };
-      if (check) {
+      if (check && "approved" in check) call.approvedFiles = check.approved;
+      else if (check) {
         const { askAgain: reviewReason, files } = check;
         try {
           return { result: await requestApproval(ctx, call, { ...card, reviewReason, files }) };

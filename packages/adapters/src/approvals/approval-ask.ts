@@ -323,10 +323,10 @@ function sentFiles(files: CallFile[], call: ConnectorCall | undefined) {
   return {
     title: `Send ${what} to ${inTitle(app ?? tool)}?`,
     lines: [
-      ...files.map(({ name, size }) => {
+      ...files.map(({ name, size, changed }) => {
         const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1];
         const type = extension ? extension.toUpperCase() : "unknown type";
-        return `File: ${oneLine(name)} (${type}, ${formatFileSize(size)})`;
+        return `File: ${oneLine(name)} (${type}, ${formatFileSize(size)}${changed ? ", changed" : ""})`;
       }),
       ...(app ? [`Tool: ${tool}`] : []),
     ],

@@ -30,6 +30,8 @@ export interface CallFile {
   /** SHA-256 of the contents; empty when the file could not be read. */
   hash: string;
   error?: string;
+  /** Not the file the last card showed. */
+  changed?: true;
 }
 
 const hashOf = ({ content }: ComputerFile) => createHash("sha256").update(content).digest("hex");
@@ -75,22 +77,31 @@ export async function readCallFiles(
 }
 
 /**
- * Compares an approved call's files with the ones its card showed. Undefined when they are the
- * same; `askAgain` is the reason a new card gives; `error` when a file can no longer be read.
+ * Compares an approved call's files with the ones its card showed. `approved` holds their hashes by
+ * path when they are the same; `askAgain` is the reason a new card gives; `error` when a file can no
+ * longer be read. Undefined when the connector names no files.
  */
 export async function checkApprovedFiles(
   ctx: RunContext,
   call: ToolCall,
-): Promise<{ askAgain: string; files: CallFile[] } | { error: string } | undefined> {
+): Promise<
+  | { approved: Record<string, string> }
+  | { askAgain: string; files: CallFile[] }
+  | { error: string }
+  | undefined
+> {
   const { files, error } = await readCallFiles(ctx, call);
   if (error) return { error };
   if (!files.length) return undefined;
   const shown = await loadShownFiles(ctx.deps.prisma, ctx.run, call.applied!.effect.id);
   if (!shown) return { askAgain: FILE_NOT_COMPARED_ON_CARD, files };
-  const same =
-    new Set(files.map(({ path }) => path)).size === Object.keys(shown).length &&
-    files.every(({ path, hash }) => shown[path] === hash);
-  return same ? undefined : { askAgain: FILE_CHANGED_ON_CARD, files };
+  const compared = files.map((file) =>
+    shown[file.path] === file.hash ? file : { ...file, changed: true as const },
+  );
+  const paths = new Set(files.map(({ path }) => path));
+  return compared.some((file) => file.changed) || paths.size !== Object.keys(shown).length
+    ? { askAgain: FILE_CHANGED_ON_CARD, files: compared }
+    : { approved: shown };
 }
 
 /**
@@ -117,28 +128,25 @@ export async function recordShownFiles(
 }
 
 /**
- * Reads the files a connector sends. When a person approved the call, each has to be the file the
- * card showed; any other stops the call before it sends, and `refused` says so.
+ * Reads the files a connector sends. When the gate compared them with an approved card, each still
+ * has to be that file; any other stops the call before it sends, and `refused` says so.
  */
 export function approvedFileReader(ctx: RunContext, call: ToolCall) {
   const read = connectorFileReader(ctx, call);
-  const effect = call.applied?.effect;
-  if (effect?.status !== "approved") return { read, refused: () => false };
+  const { approvedFiles } = call;
+  if (!approvedFiles) return { read, refused: () => false };
   let refused = false;
-  let shown: ReturnType<typeof loadShownFiles> | undefined;
   return {
     refused: () => refused,
     read: async (path: string): Promise<ComputerFile> => {
       try {
         const file = await read(path);
-        shown ??= loadShownFiles(ctx.deps.prisma, ctx.run, effect.id);
-        if ((await shown)?.[path] === hashOf(file)) return file;
+        if (approvedFiles[path] !== hashOf(file)) throw new Error(FILE_CHANGED_RESULT);
+        return file;
       } catch (error) {
         refused = true;
         throw error;
       }
-      refused = true;
-      throw new Error(FILE_CHANGED_RESULT);
     },
   };
 }
