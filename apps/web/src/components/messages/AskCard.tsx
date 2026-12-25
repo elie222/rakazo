@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AskStep } from "@rakazo/chat-ui/question-card";
-import { useQuestionCard } from "@rakazo/chat-ui/question-card";
+import { useAskDraft, useQuestionCard } from "@rakazo/chat-ui/question-card";
 import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type {
@@ -20,7 +20,6 @@ import {
   approvalMenuAnswers,
   askDetailIsMarkdown,
   askOptionLetter,
-  askSelection,
   emailApprovalContent,
   inlineCustomAskAnswer,
   isApprovalAccepted,
@@ -62,6 +61,7 @@ import { errorText } from "../../lib/query/user-error";
 import { isComposingKey } from "../../pages/shell/shell-shortcuts";
 import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
+import { AnsweredQuestions } from "./AnsweredQuestions";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
@@ -218,6 +218,7 @@ export function AskCard(props: AskCardProps) {
 
 /** Several questions on one card: one at a time, then all their answers together. */
 function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQuestion[] }) {
+  const { t } = useLingui();
   const { block, messageId, canAnswer, onAnswer } = props;
   const draftKey = messageId ? `ask:${messageId}` : "";
   const card = useQuestionCard(
@@ -233,13 +234,16 @@ function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQ
   useEffect(() => {
     if (!canAnswer) writeComposerDraft(draftKey, "");
   }, [canAnswer]);
-  const { question, turn } = card;
+  const { answers, question, step, turn } = card;
   const shown = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
     if (turn) shown.current?.focus();
   }, [turn]);
-  // Closed or answered, it is the plain card with every question in its text.
+  if (answers) return <AnsweredQuestions block={block} questions={questions} answers={answers} />;
+  // Closed or answered by typing, it is the plain card with every question in its text.
   if (block.status === "answered" || !canAnswer) return <PromptAskCard {...props} />;
+  const position = step + 1;
+  const total = questions.length;
   return (
     <fieldset
       ref={shown}
@@ -247,7 +251,20 @@ function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQ
       aria-label={question.text}
       className="min-w-0 max-w-full outline-none"
     >
-      <PromptAskCard {...props} key={turn} block={question} onAnswer={card.answer} step={card} />
+      <PromptAskCard
+        {...props}
+        key={turn}
+        block={question}
+        onAnswer={card.answer}
+        step={{
+          ...card,
+          position: (
+            <p className="mb-1 text-body-sm text-muted-foreground tabular-nums">
+              {t`${position} of ${total}`}
+            </p>
+          ),
+        }}
+      />
     </fieldset>
   );
 }
@@ -267,14 +284,12 @@ function PromptAskCard({
   const email = block.emailEnvelope ? emailApprovalContent(block.detail ?? "", expanded) : null;
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
-  const [customOpen, setCustomOpen] = useState(Boolean(step?.given?.otherAnswer));
-  const [customDraft, setCustomDraft] = useState(step?.given?.otherAnswer ?? "");
+  const { picked, customOpen, customDraft, skipped, selection, typing, change, pickOne } =
+    useAskDraft(step);
   const [acceptedAnswer, setAcceptedAnswer] = useState<OneAnswer>();
-  const [picked, setPicked] = useState(step?.given?.selectedIds ?? []);
   const [undone, setUndone] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
   const result =
@@ -297,12 +312,6 @@ function PromptAskCard({
   const optionQuestion =
     !approvalActions && !block.instructionUpdate && Boolean(askActions?.length);
   const multiple = optionQuestion && block.multiple;
-  /** In a step, one option or the own answer is selected and the card's button moves on. */
-  const pickOne = (id?: string) => {
-    setPicked(id ? [id] : []);
-    setCustomOpen(!id);
-    if (id) setCustomDraft("");
-  };
   const chosenOption =
     answered && displayedAnswer ? resolveAskChoice(displayedAnswer, askActions) : undefined;
   const selectedIds =
@@ -503,6 +512,7 @@ function PromptAskCard({
       size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
       className="@container"
     >
+      {step?.position}
       <div className="flex items-start gap-2">
         <div
           className={cn(
@@ -686,7 +696,7 @@ function PromptAskCard({
                 checked={(optionsClosed ? selectedIds : picked)?.includes(action.id) ?? false}
                 disabled={optionsClosed || submitting}
                 dimmed={optionsClosed && !selectedIds}
-                onChange={() => setPicked((ids) => toggleAskChoice(ids, action.id))}
+                onChange={() => change({ picked: toggleAskChoice(picked, action.id) })}
               />
             ) : (
               <OptionRow
@@ -727,7 +737,7 @@ function PromptAskCard({
                   label={t`Something else`}
                   checked={customOpen}
                   disabled={submitting}
-                  onChange={setCustomOpen}
+                  onChange={(customOpen) => change({ customOpen })}
                 />
               ) : (
                 <OptionRow
@@ -741,20 +751,19 @@ function PromptAskCard({
               )}
               {customOpen ? (
                 <Input
-                  autoFocus
+                  autoFocus={typing}
                   aria-label={t`Your answer`}
                   placeholder={t`Your answer`}
                   disabled={submitting}
                   value={customDraft}
-                  onChange={(event) => setCustomDraft(event.target.value)}
+                  onChange={(event) => change({ customDraft: event.target.value })}
                   onKeyDown={(event) => {
                     if (isComposingKey(event.nativeEvent)) return;
                     if (event.key === "Enter" && selection && !submitting) {
                       event.preventDefault();
                       void submitAnswer(selection);
                     } else if (event.key === "Escape") {
-                      setCustomOpen(false);
-                      setCustomDraft("");
+                      change({ customOpen: false, customDraft: "" });
                     }
                   }}
                 />
@@ -781,10 +790,10 @@ function PromptAskCard({
                   <Button
                     variant="ghost"
                     className="ms-auto"
-                    disabled={submitting}
-                    onClick={() => void submitAnswer({ selectedIds: [] })}
+                    disabled={submitting || skipped}
+                    onClick={step.skip}
                   >
-                    <Trans>Skip</Trans>
+                    {skipped ? <Trans>Skipped</Trans> : <Trans>Skip</Trans>}
                   </Button>
                 </div>
               ) : null}
@@ -822,15 +831,14 @@ function PromptAskCard({
                   placeholder={t`Something else`}
                   value={customDraft}
                   disabled={submitting}
-                  onChange={(event) => setCustomDraft(event.target.value)}
+                  onChange={(event) => change({ customDraft: event.target.value })}
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
-                      setCustomOpen(false);
-                      setCustomDraft("");
+                      change({ customOpen: false, customDraft: "" });
                     }
                   }}
                   onBlur={() => {
-                    if (!customDraft.trim() && !submitting) setCustomOpen(false);
+                    if (!customDraft.trim() && !submitting) change({ customOpen: false });
                   }}
                   className="flex-1 border-transparent bg-transparent px-0 text-body-lg shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent md:text-body-lg"
                 />
@@ -847,7 +855,7 @@ function PromptAskCard({
               <OptionRow
                 letter={customLetter}
                 disabled={submitting}
-                onClick={() => setCustomOpen(true)}
+                onClick={() => change({ customOpen: true })}
               >
                 <span className="text-muted-foreground">
                   <Trans>Something else</Trans>

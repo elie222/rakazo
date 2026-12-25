@@ -4,7 +4,13 @@ import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import { useQuestionCard } from "@rakazo/chat-ui/question-card";
 import type { AskQuestion, CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import { normalizeOneTimeCode, vaultKind } from "@rakazo/contracts";
-import { askDetailIsMarkdown, isQuestionAskBlock, isSecretAskBlock, siteHost } from "@rakazo/core";
+import {
+  askDetailIsMarkdown,
+  isQuestionAskBlock,
+  isSecretAskBlock,
+  questionAnswerLabels,
+  siteHost,
+} from "@rakazo/core";
 import { secretAnswerErrorText } from "@rakazo/i18n/vault";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useRef, useState } from "react";
@@ -55,6 +61,7 @@ export function AskBlock(props: AskBlockProps) {
 /** Several questions on one card: one at a time, then all their answers together. */
 function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: AskQuestion[] }) {
   const { ask, messageId, userId, canAnswer, onAnswer, actionProps } = props;
+  const { t } = useLingui();
   const tokens = useMobileTokens();
   const colorScheme = useResolvedAppearance();
   const [scope] = useState(() => ({
@@ -71,21 +78,56 @@ function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: Ask
     },
     onAnswer,
   );
-  const { question } = card;
-  // Closed or answered, it is the plain card with every question in its text.
+  const { answers, question } = card;
+  const detail =
+    ask.detail && askDetailIsMarkdown(ask) ? (
+      <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
+        {ask.detail}
+      </ChatMarkdown>
+    ) : ask.detail ? (
+      <Text style={[typeScale.body, { color: tokens.foreground }]}>{ask.detail}</Text>
+    ) : null;
+  if (answers)
+    return (
+      <ThreadCard sizing="thread" surface="card" gap={12}>
+        {questions.map((asked, index) => {
+          const labels = questionAnswerLabels(asked, answers[index]!).join(", ");
+          return (
+            <View key={index} style={{ gap: 2 }}>
+              <Text
+                {...actionProps}
+                style={[typeScale.secondary, { color: tokens.mutedForeground }]}
+              >
+                {plainAskTitle(asked.text)}
+              </Text>
+              <Text
+                {...actionProps}
+                style={[
+                  typeScale.body,
+                  { color: labels ? tokens.foreground : tokens.mutedForeground },
+                ]}
+              >
+                {labels || t`Skipped`}
+              </Text>
+            </View>
+          );
+        })}
+        {detail}
+      </ThreadCard>
+    );
+  // Closed or answered by typing, it is the plain card with every question in its text.
   if (ask.status === "answered" || !canAnswer) return <PlainAskBlock {...props} />;
+  const position = card.step + 1;
+  const total = questions.length;
   return (
     <ThreadCard sizing="thread" surface="card" gap={8}>
+      <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>
+        {t`${position} of ${total}`}
+      </Text>
       <Text {...actionProps} style={[typeScale.cardTitle, { color: tokens.foreground }]}>
         {plainAskTitle(question.text)}
       </Text>
-      {ask.detail && askDetailIsMarkdown(ask) ? (
-        <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
-          {ask.detail}
-        </ChatMarkdown>
-      ) : ask.detail ? (
-        <Text style={[typeScale.body, { color: tokens.foreground }]}>{ask.detail}</Text>
-      ) : null}
+      {detail}
       <AskActions
         key={card.turn}
         actions={question.actions}

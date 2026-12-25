@@ -113,6 +113,7 @@ const enter = (init: KeyboardEventInit = {}) =>
 it("selects first, goes on with Next, and sends every answer with Send", async () => {
   const onAnswer = vi.fn(async () => undefined);
   await render(onAnswer);
+  expect(container.textContent).toContain("1 of 3");
   expect(control("Next").disabled).toBe(true);
   await click("Berlin");
   await click("Seoul");
@@ -138,7 +139,7 @@ it("selects first, goes on with Next, and sends every answer with Send", async (
   expect(container.textContent).toContain("Which city?");
 });
 
-it("sends the card with Skip on the last question, whatever is ticked there", async () => {
+it("keeps the last question open after Skip and leaves sending to Send", async () => {
   const onAnswer = vi.fn(async () => undefined);
   await render(onAnswer);
   await click("Seoul");
@@ -146,15 +147,38 @@ it("sends the card with Skip on the last question, whatever is ticked there", as
   await click("Skip");
   await click("Quiet");
   await click("Skip");
+  expect(onAnswer).not.toHaveBeenCalled();
+  expect(control("Quiet").getAttribute("aria-pressed")).toBe("false");
+  expect(control("Skipped").disabled).toBe(true);
+  // Going on with the question takes the skip back, also while nothing is typed yet.
+  await click("Something else");
+  expect(control("Skip").disabled).toBe(false);
+  expect(control("Send").disabled).toBe(true);
+  await click("Skip");
+  await click("Send");
   const answers = [{ selectedIds: ["choice-2"] }, { selectedIds: [] }, { selectedIds: [] }];
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ answers });
-  const answer = "1. Seoul\n2. Skipped\n3. Skipped";
-  await render(onAnswer, { ...block, status: "answered", answers, answer });
   expect(container.querySelector("button")).toBeNull();
-  expect(container.textContent).toBe(`${block.text}${answer}`);
+  expect(container.textContent).toBe("Which city?SeoulWhich days?SkippedWhich hotel?Skipped");
 });
 
-it.each(["Monday", "Next"])(
+it("lists each question with its answer once answered", async () => {
+  const answers = [
+    { selectedIds: ["choice-2"] },
+    { selectedIds: ["choice-3"], otherAnswer: "Friday" },
+    { selectedIds: [] },
+  ];
+  const answer = "1. Seoul\n2. Monday, Friday\n3. Skipped";
+  await render(undefined, { ...block, status: "answered", detail: "For May", answers, answer });
+  expect(container.textContent).toBe(
+    "Which city?SeoulWhich days?Monday, FridayWhich hotel?SkippedFor May",
+  );
+  const typed = "Seoul, any day";
+  await render(undefined, { ...block, status: "answered", answer: typed });
+  expect(container.textContent).toBe(`${block.text}${typed}`);
+});
+
+it.each(["Monday", "Next", "Skip"])(
   "never sends the card with a double click on %s in the question before the last",
   async (name) => {
     const onAnswer = vi.fn(async () => undefined);
@@ -167,7 +191,7 @@ it.each(["Monday", "Next"])(
     // control of the same kind.
     await click(name === "Next" ? "Send" : name);
     expect(onAnswer).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(name === "Monday" ? "Which days?" : "Which hotel?");
+    expect(container.textContent).toContain(name === "Monday" ? "2 of 3" : "3 of 3");
   },
 );
 
@@ -222,6 +246,23 @@ it("restores the step and given answers after leaving the chat, for that card on
   expect(control("Seoul").getAttribute("aria-pressed")).toBe("false");
 });
 
+it("keeps what is ticked and typed before Next, without taking the cursor back", async () => {
+  await render();
+  await click("Skip");
+  await click("Monday");
+  await click("Something else");
+  await type("Weekends");
+  await click("Back");
+  expect(control("Skipped").disabled).toBe(true);
+  await click("Next");
+  expect(typedText()).toBe("Weekends");
+  await reopen();
+  expect(container.textContent).toContain("2 of 3");
+  expect(control("Monday").getAttribute("aria-checked")).toBe("true");
+  expect(typedText()).toBe("Weekends");
+  expect(container.contains(document.activeElement)).toBe(false);
+});
+
 it("forgets the given answers once the bot is stopped", async () => {
   await render();
   await click("Seoul");
@@ -257,7 +298,7 @@ it("sends once and keeps every answer when sending fails", async () => {
   const again = vi.fn(async () => undefined);
   await render(again);
   await click("Back");
-  await click("Skip");
+  await click("Next");
   await reopen(again);
   expect(control("Quiet").getAttribute("aria-pressed")).toBe("true");
   await click("Send");

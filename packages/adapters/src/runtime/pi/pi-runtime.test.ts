@@ -156,6 +156,24 @@ describe("redactAskUserDetailInMessage", () => {
     ]);
   });
 
+  it.each(["ask_user", "use_tool"])("drops a detail added to a later question in %s", (name) => {
+    const more = { question: "Which day?", options: ["Monday", "Tuesday"] };
+    const args = {
+      question: "Which city?",
+      options: ["Berlin", "Seoul"],
+      more_questions: [{ ...more, detail: "token sk-test-1" }, null],
+    };
+    const content = [
+      {
+        type: "toolCall",
+        name,
+        arguments: name === "use_tool" ? { name: "ask_user", arguments: args } : args,
+      },
+    ];
+    redactAskUserDetailInMessage({ role: "assistant", content }, ["sk-test-1"]);
+    expect(args.more_questions).toEqual([more, null]);
+  });
+
   it("redacts secrets in ask_user arguments a use_tool wrapper carries as a bare string", () => {
     const content = [
       {

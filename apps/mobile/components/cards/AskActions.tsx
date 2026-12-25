@@ -1,11 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AskStep } from "@rakazo/chat-ui/question-card";
+import { useAskDraft } from "@rakazo/chat-ui/question-card";
 import type { CardAnswer } from "@rakazo/contracts";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import {
   approvalMenuAnswers,
   askOptionLetter,
-  askSelection,
   inlineCustomAskAnswer,
   resolveAskChoice,
   toggleAskChoice,
@@ -69,20 +69,12 @@ export function AskActions({
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(instructions ?? "");
-  const [customOpen, setCustomOpen] = useState(Boolean(step?.given?.otherAnswer));
-  const [customDraft, setCustomDraft] = useState(step?.given?.otherAnswer ?? "");
-  const [picked, setPicked] = useState(step?.given?.selectedIds ?? []);
-  const selection = askSelection(picked, customOpen ? customDraft : undefined);
+  const { picked, customOpen, customDraft, skipped, selection, typing, change, pickOne } =
+    useAskDraft(step);
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
   const choosing =
     optionQuestion && (multiple || step) && !disabled && selectedAnswer === undefined;
-  /** In a step, one option or the own answer is selected and the card's button moves on. */
-  const pickOne = (id?: string) => {
-    setPicked(id ? [id] : []);
-    setCustomOpen(!id);
-    if (id) setCustomDraft("");
-  };
   const chosenOption =
     optionQuestion && selectedAnswer !== undefined
       ? resolveAskChoice(selectedAnswer, actions)
@@ -217,7 +209,7 @@ export function AskActions({
               onPress={() =>
                 choosing
                   ? multiple
-                    ? setPicked((ids) => toggleAskChoice(ids, action.id))
+                    ? change({ picked: toggleAskChoice(picked, action.id) })
                     : pickOne(action.id)
                   : void submit(action.id)
               }
@@ -239,16 +231,16 @@ export function AskActions({
               selected={customOpen}
               disabled={submitting}
               accessibilityState={{ checked: customOpen, disabled: submitting }}
-              onPress={() => (multiple ? setCustomOpen((open) => !open) : pickOne())}
+              onPress={() => (multiple ? change({ customOpen: !customOpen }) : pickOne())}
             />
             {customOpen ? (
               <TextInput
-                autoFocus
+                autoFocus={typing}
                 accessibilityLabel={t`Your answer`}
                 placeholder={t`Your answer`}
                 placeholderTextColor={tokens.mutedForeground}
                 value={customDraft}
-                onChangeText={setCustomDraft}
+                onChangeText={(customDraft) => change({ customDraft })}
                 editable={!submitting}
                 returnKeyType="send"
                 onSubmitEditing={() => {
@@ -286,12 +278,12 @@ export function AskActions({
                   />
                 ) : null}
                 <NativeActionButton
-                  label={t`Skip`}
+                  label={skipped ? t`Skipped` : t`Skip`}
                   prominence="quiet"
                   fill={false}
                   style={styles.end}
-                  disabled={submitting}
-                  onPress={() => void submit({ selectedIds: [] })}
+                  disabled={submitting || skipped}
+                  onPress={step.skip}
                 />
               </View>
             ) : null}
@@ -338,13 +330,13 @@ export function AskActions({
                 value={customDraft}
                 editable={!submitting}
                 returnKeyType="send"
-                onChangeText={setCustomDraft}
+                onChangeText={(customDraft) => change({ customDraft })}
                 onSubmitEditing={() => {
                   const trimmed = customDraft.trim();
                   if (trimmed) void submit(trimmed);
                 }}
                 onBlur={() => {
-                  if (!customDraft.trim() && !submitting) setCustomOpen(false);
+                  if (!customDraft.trim() && !submitting) change({ customOpen: false });
                 }}
                 style={[styles.optionLabel, { color: tokens.foreground, paddingVertical: 0 }]}
               />
@@ -355,7 +347,7 @@ export function AskActions({
               label={t`Something else`}
               muted
               disabled={submitting}
-              onPress={() => setCustomOpen(true)}
+              onPress={() => change({ customOpen: true })}
             />
           )
         ) : null}

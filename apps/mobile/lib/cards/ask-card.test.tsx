@@ -259,7 +259,10 @@ it("saves the step and given answers as the user's draft", async () => {
     );
   expect(saveDraft).toHaveBeenLastCalledWith(
     expect.objectContaining({ userId: "user-1", threadKey: "ask:message-1" }),
-    JSON.stringify({ step: 1, answers: [{ selectedIds: ["b"] }] }),
+    JSON.stringify({
+      step: 1,
+      drafts: [{ picked: ["b"], customOpen: false, customDraft: "" }],
+    }),
     [],
   );
 });
@@ -286,6 +289,7 @@ it("sends the answers to several questions together", async () => {
         .find((button) => button.textContent?.endsWith(label))!
         .click(),
     );
+  expect(container.textContent).toContain("1 of 2");
   await press("Option 2");
   await press("Option 2");
   await press("Next");
@@ -299,9 +303,13 @@ it("sends the answers to several questions together", async () => {
   ).toEqual(["false", "true"]);
   await press("Next");
   await press("Skip");
+  expect(onAnswer).not.toHaveBeenCalled();
+  await press("Send");
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
     answers: [{ selectedIds: ["choice-2"] }, { selectedIds: [] }],
   });
+  expect(container.querySelector("button")).toBeNull();
+  expect(container.textContent).toBe("Which city?Option 2Which day?Skipped");
 });
 
 it("shows the full login request and site on the card", async () => {

@@ -7,6 +7,7 @@ const fakeAgentState = vi.hoisted(() => ({
   detail: undefined as string | undefined,
   more: undefined as unknown,
   narration: "",
+  viaUseTool: false,
   tools: [] as Array<{
     name: string;
     prepareArguments?: (args: unknown) => Record<string, unknown>;
@@ -49,6 +50,13 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
         ...(fakeAgentState.detail === undefined ? {} : { detail: fakeAgentState.detail }),
         ...(fakeAgentState.more === undefined ? {} : { more_questions: fakeAgentState.more }),
       };
+      if (fakeAgentState.viaUseTool) {
+        const useTool = this.tools.find((tool) => tool.name === "use_tool");
+        if (!useTool) throw new Error("use_tool tool missing");
+        const call = { name: "ask_user", arguments: raw };
+        await useTool.execute("call-choice-1", useTool.prepareArguments?.(call) ?? call);
+        return;
+      }
       const args = askUser.prepareArguments?.(raw) ?? raw;
       await askUser.execute("call-choice-1", args);
     }
@@ -79,6 +87,7 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
   registerOpenAiCompatibleRuntime: (models: unknown) => models,
 }));
 
+import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 
 const choiceTool: ConnectorTool = {
@@ -120,6 +129,7 @@ describe("Pi choice asks", () => {
     fakeAgentState.options = ["Berlin", "Seoul", "Toronto"];
     fakeAgentState.detail = undefined;
     fakeAgentState.more = undefined;
+    fakeAgentState.viaUseTool = false;
     fakeAgentState.narration = "";
     fakeAgentState.question = "Which city should I use?";
   });
@@ -172,6 +182,29 @@ describe("Pi choice asks", () => {
         },
       ],
     });
+  });
+
+  it.each([false, true])("records no detail of a later question, via use_tool: %s", async (via) => {
+    fakeAgentState.viaUseTool = via;
+    fakeAgentState.more = [
+      { question: "Which day?", options: ["Monday", "Tuesday"], detail: "token sk-test-1" },
+    ];
+    const events: AgentRuntimeEvent[] = [];
+    // A deferred tool exposes use_tool, through which the model names ask_user.
+    const deferred = builtinAgentTools.filter((tool) => tool.name === "schedule_cancel");
+    const tools = [choiceTool, ...(via ? deferred : [])];
+    for await (const event of new PiAgentRuntime().run({ ...runRequest, tools }, runContext))
+      events.push(event);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "tool",
+        name: "ask_user",
+        args: expect.objectContaining({
+          more_questions: [{ question: "Which day?", options: ["Monday", "Tuesday"] }],
+        }),
+      }),
+    );
+    expect(JSON.stringify(events)).not.toContain("sk-test-1");
   });
 
   it.each([
