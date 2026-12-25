@@ -104,8 +104,13 @@ export function messageToAgentHistoryText(message: ReplyMessage): string {
     .join("\n\n");
 }
 
+type RunMessage = { runId?: string | null; toolHistory?: string | null };
+
 /** Derive all replay fields from the same quote lookup and validated tool history. */
-export function messageReplay(message: ReplyMessage & { toolHistory?: string | null }): {
+export function messageReplay(
+  message: ReplyMessage & RunMessage,
+  messages: readonly RunMessage[] = [],
+): {
   text: string;
   transcript: string | undefined;
   segments: AgentHistorySegment[] | undefined;
@@ -116,8 +121,18 @@ export function messageReplay(message: ReplyMessage & { toolHistory?: string | n
   const segments = blocks.some((block) => block.kind === "steps")
     ? blocksToAgentHistorySegments(withToolHistory(blocks, history))
     : [];
-  // The replayed call holds a money card's figures. As the bot's own words, later replies copy them.
-  const spoken = blocks.filter((block) => block.kind !== "money");
+  // Later replies copy a money card's text, so it is left out when its call, kept on the run's
+  // answer, is replayed with the same figures.
+  const spoken = blocks.filter(
+    (block) =>
+      block.kind !== "money" ||
+      !messages.some(
+        ({ runId, toolHistory }) =>
+          runId &&
+          runId === message.runId &&
+          parsedToolHistory(toolHistory)?.steps.some((step) => step?.tool === "show_money"),
+      ),
+  );
   return {
     text: [context?.note, blocksToAgentHistoryText(spoken)].filter(Boolean).join("\n\n"),
     transcript: history?.transcript,

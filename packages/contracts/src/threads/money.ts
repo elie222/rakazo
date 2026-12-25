@@ -46,7 +46,7 @@ const SpendingPeriodInput = z
     largest: z
       .array(MoneyTransaction)
       .max(5)
-      .describe("The month's largest transactions")
+      .describe("The month's largest transactions, if you already read them")
       .optional(),
   })
   .refine(({ from, to }) => from <= to, "from must not be after to");
@@ -60,7 +60,7 @@ export const MoneyInputSchema = z.strictObject({
     z.strictObject({
       type: z.literal("spending"),
       subtitle: Name.describe(
-        "Set when the figures cover only some categories: their names, in the user's language",
+        "Set when the figures cover only some categories: just their names, no dates, in the user's language",
       ).optional(),
       periods: z
         .array(SpendingPeriodInput)

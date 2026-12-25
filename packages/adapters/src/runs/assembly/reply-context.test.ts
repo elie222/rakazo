@@ -362,11 +362,12 @@ describe("earlier turns' tool work", () => {
     ).toBeUndefined();
   });
 
-  it("never replays a money card as the bot's own words, but quotes it in a reply", () => {
+  it("leaves out a money card's text only when its call is replayed, but quotes it in a reply", () => {
     const card = {
       id: "card",
       threadId: "thread",
       role: "bot",
+      runId: "run",
       blocks: [
         {
           kind: "money",
@@ -375,7 +376,13 @@ describe("earlier turns' tool work", () => {
         },
       ],
     };
-    expect(messageReplay(card).text).toBe("");
+    const answer = (tool: string, runId = "run") => ({
+      runId,
+      toolHistory: JSON.stringify({ steps: [{ tool, calls: [] }] }),
+    });
+    expect(messageReplay(card, [card, answer("show_money")]).text).toBe("");
+    for (const messages of [[card], [card, answer("shell")], [answer("show_money", "other")]])
+      expect(messageReplay(card, messages).text).toContain("Everyday: $5.00");
     expect(
       messageToAgentHistoryText({
         id: "question",
