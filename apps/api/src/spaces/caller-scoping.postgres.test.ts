@@ -221,12 +221,16 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     expect(canUnlock).toBe(false);
   });
 
-  it("reports only visible bots and the member's routines inheriting a lost main model", async () => {
+  it("reports visible bots and the member's routines inheriting a lost main model across Spaces", async () => {
     const { defaultSpaceId: spaceId } = await createOrganizationForUser(system, {
       userId: userA,
       name: "Plans",
     });
-    const actor = { ...actorA, spaceId };
+    const { defaultSpaceId } = await createOrganizationForUser(system, {
+      userId: userA,
+      name: "Refresh origin",
+    });
+    const actor = { ...actorA, spaceId: defaultSpaceId };
     const member = { spaceId, userId: userA };
     const provider = "fixture-cli";
     const { id: credentialId } = await system.userModelCredential.create({
@@ -248,7 +252,12 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     const sharedBot = await bot(spaceId, userB, { name: "Shared" });
     await bot(spaceId, userB, { name: "Restricted", access: "selected" });
     await bot(spaceId, userA, { name: "Archived", archivedAt: new Date() });
-    await bot(spaceId, userA, { name: "Pinned", ...TEXT_ONLY });
+    await bot(spaceId, userA, {
+      name: "Pinned",
+      modelProvider: provider,
+      modelId: "kept",
+      modelCredentialId: credentialId,
+    });
     const routine = { ...member, botId: sharedBot.id, prompt: "fixture", crons: [] };
     await system.routine.createMany({
       data: [
@@ -262,7 +271,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       secrets: {
         put: async (ciphertext: string) => ({ ciphertext }),
         load: async () =>
-          JSON.stringify({ kind: "cli", profileId: "fixture", enabledModelIds: ["old"] }),
+          JSON.stringify({ kind: "cli", profileId: "fixture", enabledModelIds: ["old", "kept"] }),
       },
     } as unknown as RouterDeps;
     const refresh = () =>
@@ -275,7 +284,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
               actor,
               { provider, credentialId },
               undefined,
-              async () => ({ models: [] }),
+              async () => ({ models: [{ id: "kept", label: "Kept", thinkingLevels: [] }] }),
             )
           ).affectedNames,
       );
@@ -298,6 +307,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       },
     });
     expect.soft(await refresh()).toEqual([account, local]);
+    await system.organization.delete({ where: { id: defaultSpaceId } });
     await system.userModelCredential.delete({ where: { id: credentialId } });
     await system.organization.delete({ where: { id: spaceId } });
   });

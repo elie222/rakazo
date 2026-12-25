@@ -12,7 +12,7 @@ import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { usableModelId } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { accountPreferencesChangesScope, runAsSystem } from "@rakazo/db";
+import { accountPreferencesChangesScope, runAsSystemInTransaction } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { modelBotVisibility } from "../bots/model-pins.js";
 import type { RouterDeps } from "../router.js";
@@ -160,7 +160,8 @@ async function affectedAssignments(
   };
   const roleSelect = { role: true, position: true, modelId: true, credentialId: true } as const;
   const override = { setting: "models" };
-  const [bots, routines, accountRoles, spaceRoles] = await runAsSystem(
+  const [bots, routines, accountRoles, spaceRoles] = await runAsSystemInTransaction(
+    tx,
     "list member's affected model assignments",
     () =>
       Promise.all([
@@ -256,7 +257,8 @@ async function affectedAssignments(
   }
   if (lostMain.length) {
     const unpinned = { modelProvider: null, modelId: null };
-    const followers = await runAsSystem(
+    const followers = await runAsSystemInTransaction(
+      tx,
       "list visible bots inheriting the member's main model",
       () =>
         tx.bot.findMany({
