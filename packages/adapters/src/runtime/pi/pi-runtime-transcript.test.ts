@@ -1098,6 +1098,47 @@ describe("stored turn safety", () => {
     expect(kept).toBeDefined();
     expect(kept).not.toContain("sk-live-1");
     expect(kept).not.toContain('"abc"');
+
+    const secretRequestResult = JSON.stringify({
+      status: 200,
+      body: JSON.stringify({ deals: 3, key: "k-123", access_token: "tok-new" }),
+      truncated: true,
+    });
+    const keptDirect = keptTurnTranscript(turn("secret_request", secretRequestResult), ["k-123"]);
+    expect(keptDirect).toBeDefined();
+    expect(keptDirect).toContain("deals");
+    expect(keptDirect).not.toContain("k-123");
+    expect(keptDirect).not.toContain("tok-new");
+
+    const bridgedSecretRequest = turn("use_tool", secretRequestResult).replace(
+      '{"token":"abc"}',
+      '{"name":"secret_request","arguments":{"name":"crm"}}',
+    );
+    expect(keptTurnTranscript(bridgedSecretRequest, ["k-123"])).toBeDefined();
+
+    const replayed = toHistory(
+      [
+        { id: "ask", role: "user", content: "Check it." },
+        { id: "reply", role: "assistant", content: "Done.", transcript: keptDirect },
+      ],
+      "",
+      undefined,
+      new Set(["secret_request"]),
+    );
+    const toolResult = replayed.find((m) => m.role === "toolResult");
+    expect(toolResult).toMatchObject({
+      role: "toolResult",
+      toolName: "secret_request",
+    });
+    const replayedText =
+      toolResult && Array.isArray(toolResult.content) && toolResult.content[0]?.type === "text"
+        ? toolResult.content[0].text
+        : "";
+    expect(JSON.parse((JSON.parse(replayedText) as { body: string }).body)).toEqual({
+      deals: 3,
+      key: "[redacted]",
+      access_token: "[redacted]",
+    });
   });
 
   it("drops reasoning that had to be cleaned, since its signature no longer matches", () => {
