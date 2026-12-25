@@ -6,16 +6,18 @@ import {
   planWindowRemainingPercent,
   usdToCredits,
 } from "@rakazo/contracts";
-import { modelMark } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { formatCredits, formatResetWait } from "@rakazo/i18n/billing";
 import { Button, Progress } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
+import { Suspense } from "react";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { ModelMarkIcon } from "../models/ModelMarkIcon";
 import { SettingsGroup } from "../settings/SettingsRows";
 import { useBilling } from "./SubscriptionGate";
+
+const ProviderMark = lazyComponent(() => import("./ProviderMark").then((m) => m.ProviderMark));
 
 const PLAN_LIMITS_INPUT = { includeUnavailable: true } as const;
 
@@ -61,10 +63,9 @@ export function ProviderAllowances({ plans }: { plans: readonly PlanLimits[] }) 
         const left = t`${Math.round(Math.max(0, 100 - used))}% left`;
         return (
           <span key={name} title={`${name} ${left}`} className="inline-flex items-center gap-1">
-            <ModelMarkIcon
-              mark={modelMark({ provider: name })}
-              className="size-4 text-foreground"
-            />
+            <Suspense fallback={<span aria-hidden="true" className="size-4" />}>
+              <ProviderMark name={name} />
+            </Suspense>
             <span className="sr-only">{name} </span>
             {left}
           </span>
