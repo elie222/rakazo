@@ -10,6 +10,7 @@ import type {
   NormalizedAppTriggerEvent,
 } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 
 const GITHUB_SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/;
 const INSTALLATION_ID_RE = /^\d{1,20}$/;
@@ -23,11 +24,21 @@ interface GitHubAppTriggerConfig {
 }
 
 export interface GitHubOAuthClient {
-  exchangeCode(input: { code: string; redirectUri: string }): Promise<string>;
+  exchangeCode(input: { code: string; redirectUri: string }): Promise<{
+    accessToken: string;
+    refreshToken?: string;
+  }>;
+  refreshAccessToken?(refreshToken: string): Promise<{
+    accessToken: string;
+    refreshToken?: string;
+  } | null>;
   listUserInstallations(
     accessToken: string,
   ): Promise<Array<{ id: number; account?: { login?: string } }>>;
-  listInstallationRepositories(accessToken: string, installationId: string): Promise<string[]>;
+  canReadRepository(
+    accessToken: string,
+    repoFullName: string,
+  ): Promise<"ok" | "unauthorized" | "denied">;
 }
 
 export function githubAppTriggerConfigFromEnv(env: {
@@ -202,7 +213,10 @@ function buildSummaryText(
 class HttpGitHubOAuthClient implements GitHubOAuthClient {
   constructor(private readonly config: GitHubAppTriggerConfig) {}
 
-  async exchangeCode(input: { code: string; redirectUri: string }): Promise<string> {
+  async exchangeCode(input: {
+    code: string;
+    redirectUri: string;
+  }): Promise<{ accessToken: string; refreshToken?: string }> {
     const response = await fetch("https://github.com/login/oauth/access_token", {
       method: "POST",
       headers: {
@@ -220,11 +234,40 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
     if (!response.ok) {
       throw new ClientError("BAD_REQUEST", "Could not verify GitHub authorization code.");
     }
-    const body = (await response.json()) as { access_token?: string };
+    const body = (await response.json()) as { access_token?: string; refresh_token?: string };
     if (!body.access_token) {
       throw new ClientError("BAD_REQUEST", "GitHub authorization code is invalid or expired.");
     }
-    return body.access_token;
+    return {
+      accessToken: body.access_token,
+      ...(body.refresh_token ? { refreshToken: body.refresh_token } : {}),
+    };
+  }
+
+  async refreshAccessToken(
+    refreshToken: string,
+  ): Promise<{ accessToken: string; refreshToken?: string } | null> {
+    const response = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        client_id: this.config.clientId,
+        client_secret: this.config.clientSecret,
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+      }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { access_token?: string; refresh_token?: string };
+    if (!body.access_token) return null;
+    return {
+      accessToken: body.access_token,
+      ...(body.refresh_token ? { refreshToken: body.refresh_token } : {}),
+    };
   }
 
   async listUserInstallations(
@@ -256,37 +299,27 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
     return installations;
   }
 
-  async listInstallationRepositories(
+  async canReadRepository(
     accessToken: string,
-    installationId: string,
-  ): Promise<string[]> {
-    const repos: string[] = [];
-    for (let page = 1; page <= 10; page++) {
-      const response = await fetch(
-        `https://api.github.com/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=100&page=${page}`,
-        {
-          headers: {
-            accept: "application/vnd.github+json",
-            authorization: `Bearer ${accessToken}`,
-            "x-github-api-version": "2022-11-28",
-          },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    repoFullName: string,
+  ): Promise<"ok" | "unauthorized" | "denied"> {
+    const parts = repoFullName.split("/");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return "denied";
+    const [owner, repo] = parts;
+    const response = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+      {
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${accessToken}`,
+          "x-github-api-version": "2022-11-28",
         },
-      );
-      if (!response.ok) {
-        throw new ClientError("FORBIDDEN", "Could not verify accessible GitHub repositories.");
-      }
-      const body = (await response.json()) as {
-        repositories?: Array<{ full_name?: string }>;
-      };
-      const items = body.repositories ?? [];
-      for (const item of items) {
-        const name = text(item.full_name)?.toLowerCase();
-        if (name) repos.push(name);
-      }
-      if (items.length < 100) break;
-    }
-    return repos;
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      },
+    );
+    if (response.status === 200) return "ok";
+    if (response.status === 401) return "unauthorized";
+    return "denied";
   }
 }
 
@@ -340,11 +373,11 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
     if (requestedId && !INSTALLATION_ID_RE.test(requestedId)) {
       throw new ClientError("BAD_REQUEST", "Invalid GitHub App installation id.");
     }
-    const accessToken = await this.oauthClient.exchangeCode({
+    const tokens = await this.oauthClient.exchangeCode({
       code: input.code,
       redirectUri: input.redirectUri,
     });
-    const installations = await this.oauthClient.listUserInstallations(accessToken);
+    const installations = await this.oauthClient.listUserInstallations(tokens.accessToken);
     const matched = requestedId
       ? installations.find((inst) => String(inst.id) === requestedId)
       : installations.length === 1
@@ -357,15 +390,15 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
       );
     }
     const externalAccountId = String(matched.id);
-    const allowedRepositories = await this.oauthClient.listInstallationRepositories(
-      accessToken,
-      externalAccountId,
-    );
     const login = text(matched.account?.login);
     return {
       externalAccountId,
       label: login ? `GitHub (${login})` : `GitHub installation #${externalAccountId}`,
-      credentials: { installationId: externalAccountId, allowedRepositories },
+      credentials: {
+        installationId: externalAccountId,
+        accessToken: tokens.accessToken,
+        ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+      },
     };
   }
 
@@ -423,14 +456,54 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
     if (accounts.length === 0) return { kind: "ignored" };
 
     const repoFullName = text(asObject(payload.repository)?.full_name)?.toLowerCase();
-    const matchedAccounts = accounts.filter((account) => {
-      const allowed = Array.isArray(account.credentials.allowedRepositories)
-        ? account.credentials.allowedRepositories.filter((r): r is string => typeof r === "string")
-        : [];
-      if (!repoFullName || !allowed.includes(repoFullName)) return false;
+    if (!repoFullName) return { kind: "ignored" };
+
+    // Verify live repository read access per accountId so removed collaborators lose access immediately
+    // and large installations (>1000 repos) never rely on a truncated snapshot.
+    const accessCache = new Map<string, boolean>();
+    const hasLiveRepoAccess = async (account: {
+      accountId: string;
+      credentials: Record<string, unknown>;
+    }): Promise<boolean> => {
+      const cached = accessCache.get(account.accountId);
+      if (cached !== undefined) return cached;
+      const accessToken = text(account.credentials.accessToken);
+      if (!accessToken) {
+        accessCache.set(account.accountId, false);
+        return false;
+      }
+      let check =
+        (await bestEffort(
+          "verify GitHub repository read access",
+          this.oauthClient.canReadRepository(accessToken, repoFullName),
+        )) ?? "denied";
+      if (check === "unauthorized" && this.oauthClient.refreshAccessToken) {
+        const refreshToken = text(account.credentials.refreshToken);
+        if (refreshToken) {
+          const refreshed = await bestEffort(
+            "refresh GitHub App user token",
+            this.oauthClient.refreshAccessToken(refreshToken),
+          );
+          if (refreshed?.accessToken) {
+            check =
+              (await bestEffort(
+                "verify GitHub repository read access after refresh",
+                this.oauthClient.canReadRepository(refreshed.accessToken, repoFullName),
+              )) ?? "denied";
+          }
+        }
+      }
+      const allowed = check === "ok";
+      accessCache.set(account.accountId, allowed);
+      return allowed;
+    };
+
+    const matchedAccounts = [];
+    for (const account of accounts) {
       const wantedRepo = normalizedRepo(account.config);
-      return !wantedRepo || wantedRepo === repoFullName;
-    });
+      if (wantedRepo && wantedRepo !== repoFullName) continue;
+      if (await hasLiveRepoAccess(account)) matchedAccounts.push(account);
+    }
     if (matchedAccounts.length === 0) return { kind: "ignored" };
 
     const fields = extractGitHubFields(eventName, payload);

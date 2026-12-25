@@ -12,9 +12,15 @@ const CONFIG = {
 
 function fakeOAuth(overrides: Partial<GitHubOAuthClient> = {}): GitHubOAuthClient {
   return {
-    exchangeCode: vi.fn(async () => "ghu_access_token"),
+    exchangeCode: vi.fn(async () => ({
+      accessToken: "ghu_access_token",
+      refreshToken: "ghr_refresh_token",
+    })),
+    refreshAccessToken: vi.fn(async () => ({ accessToken: "ghu_refreshed" })),
     listUserInstallations: vi.fn(async () => [{ id: 9876543, account: { login: "acme" } }]),
-    listInstallationRepositories: vi.fn(async () => ["acme/web", "acme/api"]),
+    canReadRepository: vi.fn(async (token, repo) =>
+      token === "ghu_access_token" && repo === "acme/web" ? "ok" : "denied",
+    ),
     ...overrides,
   };
 }
@@ -72,7 +78,8 @@ describe("GitHubAppTriggerProvider", () => {
       label: "GitHub (acme)",
       credentials: {
         installationId: "9876543",
-        allowedRepositories: ["acme/web", "acme/api"],
+        accessToken: "ghu_access_token",
+        refreshToken: "ghr_refresh_token",
       },
     });
 
@@ -134,7 +141,7 @@ describe("GitHubAppTriggerProvider", () => {
                 spaceId: "space-1",
                 userId: "user-1",
                 externalAccountId: "9876543",
-                credentials: { allowedRepositories: ["acme/web", "acme/api"] },
+                credentials: { accessToken: "ghu_access_token" },
                 cursor: null,
                 configHash: "hash_web",
                 config: { repository: "acme/web" },
@@ -144,18 +151,18 @@ describe("GitHubAppTriggerProvider", () => {
                 spaceId: "space-1",
                 userId: "user-1",
                 externalAccountId: "9876543",
-                credentials: { allowedRepositories: ["acme/web", "acme/api"] },
+                credentials: { accessToken: "ghu_access_token" },
                 cursor: null,
                 configHash: "hash_api",
                 config: { repository: "acme/api" },
               },
               {
-                // Org member without access to acme/web must never receive its events even with wildcard config.
+                // Removed collaborator / org member without live read access to acme/web must be denied.
                 accountId: "acc-2",
                 spaceId: "space-1",
                 userId: "user-2",
                 externalAccountId: "9876543",
-                credentials: { allowedRepositories: ["acme/public-only"] },
+                credentials: { accessToken: "ghu_revoked_user" },
                 cursor: null,
                 configHash: "",
                 config: null,
