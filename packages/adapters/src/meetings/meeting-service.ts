@@ -813,9 +813,8 @@ export class MeetingService {
 /** Queues the bot's recap of a transcript its Space can read, in the chat of who sent the bot. */
 async function createMeetingRecap(
   tx: Prisma.TransactionClient,
-  meeting: Pick<Session, "id" | "spaceId" | "userId" | "botId">,
+  { id, spaceId, userId, botId }: Session,
 ) {
-  const { id, spaceId, userId, botId } = meeting;
   const bot = await tx.bot.findFirst({
     where: {
       id: botId,
@@ -831,12 +830,7 @@ async function createMeetingRecap(
   const owner = { spaceId, userId, botId, threadId: chat.id, status: "queued" };
   const task = await tx.task.create({ data: { ...owner, prompt: meetingRecapPrompt(id) } });
   const run = await tx.run.create({
-    data: {
-      ...owner,
-      taskId: task.id,
-      trigger: "meeting",
-      clientNonce: `meeting-recap:${id}`,
-    },
+    data: { ...owner, taskId: task.id, trigger: "meeting", clientNonce: `meeting-recap:${id}` },
     select: { id: true },
   });
   return run.id;
