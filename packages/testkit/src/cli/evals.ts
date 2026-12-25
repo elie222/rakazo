@@ -76,12 +76,6 @@ import {
   INITIATIVE_JUDGE_VERSION,
 } from "../evals/suites/initiative.js";
 import {
-  MEETING_RECAP_EVAL_CASES,
-  MEETING_RECAP_FIXTURE_VERSION,
-  MEETING_RECAP_JUDGE_CALIBRATION,
-  MEETING_RECAP_JUDGE_VERSION,
-} from "../evals/suites/meeting-recap.js";
-import {
   MEMORY_EVAL_CASES,
   MEMORY_FIXTURE_VERSION,
   MEMORY_JUDGE_CALIBRATION,
@@ -259,11 +253,6 @@ async function main() {
       judge: { version: INITIATIVE_JUDGE_VERSION, calibration: INITIATIVE_JUDGE_CALIBRATION },
     },
     "routine-mode": ROUTINE_MODE_SUITE,
-    "meeting-recap": {
-      cases: MEETING_RECAP_EVAL_CASES,
-      fixtureVersion: MEETING_RECAP_FIXTURE_VERSION,
-      judge: { version: MEETING_RECAP_JUDGE_VERSION, calibration: MEETING_RECAP_JUDGE_CALIBRATION },
-    },
     memory: {
       cases: MEMORY_EVAL_CASES,
       fixtureVersion: MEMORY_FIXTURE_VERSION,

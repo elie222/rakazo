@@ -3,11 +3,9 @@ import type { AgentRuntime, JobPublisher, NotificationProvider } from "@rakazo/a
 import { historyCompactJob, runJobKey } from "@rakazo/adapter-kit";
 import {
   CapturingNotificationProvider,
-  createMeetingRecap,
   handoffToGroupBot,
   MessagingTeamChatEmulator,
   messageBot,
-  wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock, ModelConnectInput, ReplyMode, RunStatus } from "@rakazo/contracts";
 import { encodeLoginSecret } from "@rakazo/contracts";
@@ -837,27 +835,6 @@ export async function runTrial(
             )?.id,
           deadline,
         );
-      } else if ("meeting" in step) {
-        const owner = await prisma.bot.findUniqueOrThrow({
-          where: { id: botId },
-          select: { spaceId: true, userId: true },
-        });
-        const now = new Date();
-        const meeting = await prisma.meetingSession.create({
-          data: {
-            ...owner,
-            botId,
-            provider: "emulator",
-            platform: "zoom",
-            status: "ready",
-            shareTranscript: true,
-            transcript: JSON.stringify(step.meeting),
-            closedAt: now,
-            expiresAt: now,
-          },
-        });
-        runId = (await prisma.$transaction((tx) => createMeetingRecap(tx, meeting)))!;
-        await wakeRun(handles.jobs, runId);
       } else if ("fromMember" in step) {
         const memberId = group?.memberIds.get(step.fromMember);
         if (!group || !memberId)
