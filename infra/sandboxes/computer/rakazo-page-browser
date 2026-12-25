@@ -1240,7 +1240,7 @@ class PageBrowser:
         if isinstance(value, str) and value and value != text:
             wanted = "".join(ch.casefold() for ch in text if ch.isalnum())
             actual = "".join(ch.casefold() for ch in value if ch.isalnum())
-            if not wanted or wanted not in actual:
+            if actual != wanted and not _same_number(text, value):
                 raise RuntimeError("Input did not accept the requested value")
 
     def type_focused(self, text: str) -> None:
@@ -1341,8 +1341,10 @@ class PageBrowser:
                         refused = purchase_refusal(step, site, buying, completed)
                         if refused:
                             return refused
+                    uncertain = True
                     self.step([["press", key]])
                     completed += 1
+                    uncertain = False
                     continue
                 if kind == "scroll":
                     if ref is not None:
@@ -1573,9 +1575,27 @@ TYPE_DONE = "(() => {" + CODE_BOXES + r"""
     return { kept: letters(shown).slice(0, wanted.length) === wanted };
   }
   if (!el.isConnected) return { kept: true };
-  const shown = letters(el.isContentEditable ? el.innerText : el.value);
-  return { kept: shown === wanted || (wanted.length > 0 && shown.includes(wanted)) };
+  const raw = el.isContentEditable ? el.innerText : el.value;
+  const shown = letters(raw);
+  const asNum = (s) => {
+    const cleaned = String(s).replace(/[$€£₪¥,\s]/g, "");
+    return /^-?\d+(?:\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
+  };
+  const sameNum = !Number.isNaN(asNum(TEXT)) && asNum(TEXT) === asNum(raw);
+  return { kept: shown === wanted || sameNum };
 })()"""
+
+
+def _same_number(a: str, b: str) -> bool:
+    """Whether two strings represent the same finite number after currency/grouping formatting."""
+    def parse(s: str) -> float | None:
+        cleaned = re.sub(r"[$€£₪¥,\s]", "", s)
+        if not re.fullmatch(r"-?\d+(?:\.\d+)?", cleaned):
+            return None
+        val = float(cleaned)
+        return val if math.isfinite(val) else None
+    na, nb = parse(a), parse(b)
+    return na is not None and nb is not None and na == nb
 
 
 def key_command(char: str) -> list[str]:
@@ -2790,10 +2810,15 @@ def validate_actions(actions: Any) -> None:
     """Every step is checked before any runs, so a bad one cannot leave a half-done form."""
     if not isinstance(actions, list) or not actions or len(actions) > 24:
         raise RuntimeError("Expected 1 to 24 actions")
+    total_wait_ms = 0
     for step in actions:
         if not isinstance(step, dict) or step.get("kind") not in ("click", "fill", "type", "upload", "pay_token", "scroll", "press", "wait"):
             raise RuntimeError("Invalid browser action")
         if step["kind"] == "wait":
+            ms = step.get("ms")
+            total_wait_ms += min(5000, max(0, int(ms))) if isinstance(ms, (int, float)) else 500
+            if total_wait_ms > 10000:
+                raise RuntimeError("Total wait time in one browser_act call cannot exceed 10000 ms")
             continue
         if step["kind"] == "press":
             if not isinstance(step.get("key"), str) or not step["key"].strip():
@@ -2898,7 +2923,7 @@ ALLOWED_PAGE_ATTRS = frozenset({
     "url", "title", "content", "inner_text", "text_content", "goto", "go_back", "go_forward", "reload",
     "locator", "get_by_role", "get_by_text", "get_by_label", "get_by_placeholder", "get_by_test_id",
     "get_by_alt_text", "get_by_title", "frame_locator", "query_selector", "query_selector_all",
-    "click", "dblclick", "fill", "type", "press", "check", "uncheck", "select_option", "set_input_files",
+    "click", "dblclick", "fill", "type", "press", "check", "uncheck", "select_option",
     "hover", "focus", "evaluate", "wait_for_selector", "wait_for_load_state", "wait_for_timeout",
     "wait_for_url", "wait_for_function", "screenshot", "mouse", "keyboard", "viewport_size",
 })

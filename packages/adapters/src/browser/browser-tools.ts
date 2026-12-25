@@ -446,6 +446,7 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
       `browser_act accepts at most ${MAX_ACTIONS_PER_CALL} actions but got ${value.length}; none ran. Send the first ${MAX_ACTIONS_PER_CALL} or fewer now, then the rest in a separate call.`,
     );
   }
+  let totalWaitMs = 0;
   return value.map((raw, index) => {
     if (!raw || typeof raw !== "object") {
       throw new BrowserToolInputError(`browser_act action ${index} must be an object`);
@@ -463,6 +464,12 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
         typeof action.ms === "number" && Number.isFinite(action.ms)
           ? Math.min(5_000, Math.max(0, Math.round(action.ms)))
           : undefined;
+      totalWaitMs += ms ?? 500;
+      if (totalWaitMs > 10_000) {
+        throw new BrowserToolInputError(
+          "browser_act total wait time cannot exceed 10000 ms in one call",
+        );
+      }
       return { kind, ...(ms !== undefined ? { ms } : {}) };
     }
     if (kind === "press") {
