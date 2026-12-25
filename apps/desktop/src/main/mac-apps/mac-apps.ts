@@ -83,6 +83,7 @@ export function createMacApps(deps: {
       request: unknown;
       controller: AbortController;
       signal: AbortSignal;
+      cleanup: () => void;
       perform: () => Promise<RakazoDesktopMacAppResponse>;
       expiresAt: number;
     }
@@ -149,12 +150,14 @@ export function createMacApps(deps: {
         controller.signal,
         AbortSignal.timeout(Math.max(1, startBy - Date.now())),
       ]);
-      startSignal.addEventListener("abort", () => tickets.delete(ticket));
+      const onAbort = () => tickets.delete(ticket);
+      startSignal.addEventListener("abort", onAbort, { once: true });
       tickets.set(ticket, {
         page: event,
         request,
         controller,
         signal: startSignal,
+        cleanup: () => startSignal.removeEventListener("abort", onAbort),
         perform: prepared.perform,
         expiresAt: startBy,
       });
@@ -166,6 +169,7 @@ export function createMacApps(deps: {
       const entry = tickets.get(ticket);
       if (!entry) return UNAVAILABLE;
       tickets.delete(ticket);
+      entry.cleanup();
       if (
         entry.page.sender !== event.sender ||
         entry.page.senderFrame !== event.senderFrame ||

@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import type { WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import type { IpcCaller } from "../ipc/ipc.js";
@@ -88,6 +89,26 @@ describe("createMacApps", () => {
     const prepared = await macApps.prepare(page, { kind: "calendar", operation: {} });
     if (!("ticket" in prepared)) throw new Error("expected a ticket");
     expect(await macApps.perform(page, prepared.ticket)).toEqual({ status: "uncertain" });
+  });
+
+  it("removes the ticket abort listener when perform consumes a ticket", async () => {
+    const originalAny = AbortSignal.any;
+    let startSignal: AbortSignal | undefined;
+    const anySpy = vi.spyOn(AbortSignal, "any").mockImplementation((signals) => {
+      startSignal = originalAny.call(AbortSignal, signals);
+      return startSignal;
+    });
+    try {
+      const page = caller();
+      const mac = bridge(performs().handler);
+      const prepared = await mac.prepare(page, { kind: "calendar", operation: {} });
+      if (!("ticket" in prepared)) throw new Error("expected a ticket");
+      expect(getEventListeners(startSignal!, "abort")).toHaveLength(1);
+      expect(await mac.perform(page, prepared.ticket)).toEqual({ status: "ok", data: {} });
+      expect(getEventListeners(startSignal!, "abort")).toHaveLength(0);
+    } finally {
+      anySpy.mockRestore();
+    }
   });
 });
 
