@@ -375,6 +375,42 @@ describe("an item whose text looks like it contains a key", () => {
     );
   });
 
+  it("does not call a routine model unavailable while its provider key is ticked", async () => {
+    importPreview.mockResolvedValue({
+      ...plan,
+      apiKeys: [{ id: "key:openrouter", title: "OpenRouter", provider: "openrouter" }],
+      routines: [
+        {
+          id: "routine:a",
+          title: "Morning",
+          content: "0 9 * * *\n\nHi",
+          warnings: [],
+          status: { kind: "needs_setup", needs: [{ kind: "turn_on" }] },
+          model: {
+            id: "model",
+            title: "openrouter/anthropic/claude-sonnet-4.6",
+            provider: "openrouter",
+            modelId: "anthropic/claude-sonnet-4.6",
+            status: "needs_key",
+          },
+        },
+      ],
+    } satisfies AgentImportPlan);
+    await open("Another assistant");
+    const reply = field<HTMLTextAreaElement>('[data-testid="agent-import-another"] textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        reply,
+        "# Instructions\nBe brief.\n",
+      );
+      reply.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Continue");
+    const routines = container!.querySelector('[data-testid="agent-import-routines"]')!;
+    await act(async () => (routines.querySelector("button") as HTMLButtonElement).click());
+    expect(routines.textContent).not.toContain("unavailable");
+  });
+
   it("never shows a key as a title: a key-looking heading or skill name gets a plain label", async () => {
     // Synthetic, built from parts so no scanner mistakes it for a leak.
     const key = ["sk", "-proj-", "Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA12345678"].join("");

@@ -59,6 +59,7 @@ export function AgentImportPlanReview({
     secretsAvailable,
     toggleSecrets,
     modelUsable,
+    modelUsableFor,
     tooLong,
   } = source;
 
@@ -208,6 +209,9 @@ export function AgentImportPlanReview({
     );
   };
 
+  const routineModelLost = plan.routines.some(
+    (entry) => entry.model && !modelUsableFor(entry.model),
+  );
   return (
     <div data-testid="agent-import-preview">
       <label htmlFor={`${ids}-name`} className={`block ${headingClass}`}>
@@ -417,7 +421,7 @@ export function AgentImportPlanReview({
                     entry.content,
                     <>
                       {looksLikeCredential(entry.content) ? note(keyNote) : null}
-                      {entry.model && entry.model.status !== "ready"
+                      {entry.model && !modelUsableFor(entry.model)
                         ? note(
                             t`Model ${entry.model.title} is unavailable; this routine will use the bot model.`,
                           )
@@ -427,7 +431,7 @@ export function AgentImportPlanReview({
                   ),
                 )}
               </ul>,
-              changed(plan.routines),
+              changed(plan.routines) || routineModelLost,
             )
           : null}
         {plan.workspaceFiles?.length

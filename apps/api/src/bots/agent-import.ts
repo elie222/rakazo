@@ -317,7 +317,11 @@ async function buildPlan(
       if (usable) {
         modelFields = { modelProvider: provider, modelId };
       } else {
-        if (!warnings.includes("dropped_settings")) warnings = [...warnings, "dropped_settings"];
+        // The key may be imported in this same step; whether it is ticked is decided at create.
+        const keyOffered = known && settings.apiKeys.some((key) => key.provider === provider);
+        if (!keyOffered && !warnings.includes("dropped_settings")) {
+          warnings = [...warnings, "dropped_settings"];
+        }
         routineModel = {
           id: "model",
           title,
@@ -410,6 +414,26 @@ export async function previewAgentImport(
   input: { files: AgentImportFile[]; includeSecrets: boolean; skillFiles: SkillFiles },
 ): Promise<AgentImportPlan> {
   return (await buildPlan(services, actor, input)).plan;
+}
+
+/**
+ * A plan model is usable now, or once a key for its provider is selected and it is a valid
+ * catalog model. The bot's model and each routine model share this one rule.
+ */
+function planModelUsable(
+  model:
+    | { provider: string; modelId: string; status: "ready" | "needs_key" | "unknown" }
+    | null
+    | undefined,
+  keyedProviders: ReadonlySet<string>,
+): boolean {
+  if (!model) return false;
+  return (
+    model.status === "ready" ||
+    (model.status === "needs_key" &&
+      keyedProviders.has(model.provider) &&
+      isCatalogModelChoice(model.provider, model.modelId))
+  );
 }
 
 /** In plan order; unknown or repeated ids are refused. */
@@ -599,9 +623,6 @@ export async function writeImportedBot<PreparedKey>(
         }))
       : [];
   const servers = built.allowPersonalMcp === false ? [] : remainingServers;
-  const routines = selected(plan.routines, input.selection.routines).map(
-    (item) => routineInputs.get(item.id)!,
-  );
   const leftovers = selected(plan.leftovers, input.selection.leftovers ?? []).map(
     (item) => leftoverInputs?.get(item.id) ?? item,
   );
@@ -636,18 +657,24 @@ export async function writeImportedBot<PreparedKey>(
     plan.apiKeys,
     input.selection.apiKeys.filter((id) => !connectedKeyIds.has(id)),
   );
+  const keyedProviders = new Set(keys.map((key) => key.provider));
   const model = input.selection.model ? plan.model : null;
-  if (input.selection.model) {
-    const keyed = keys.some((key) => key.provider === model?.provider);
-    const usable =
-      model?.status === "ready" ||
-      (model?.status === "needs_key" &&
-        keyed &&
-        isCatalogModelChoice(model.provider, model.modelId));
-    if (!model || !usable) {
-      throw refused("BAD_REQUEST", "model_needs_key", "Connect this model's provider first.");
-    }
+  if (input.selection.model && !planModelUsable(model, keyedProviders)) {
+    throw refused("BAD_REQUEST", "model_needs_key", "Connect this model's provider first.");
   }
+  // Routine model pins depend on the selected keys, so build their inputs now, before the
+  // schedule checks below.
+  const routines = selected(plan.routines, input.selection.routines).map((item) => {
+    const routineInput = routineInputs.get(item.id)!;
+    if (item.model && planModelUsable(item.model, keyedProviders)) {
+      return CreateRoutineInput.parse({
+        ...routineInput,
+        modelProvider: item.model.provider,
+        modelId: item.model.modelId,
+      });
+    }
+    return routineInput;
+  });
   for (const routine of routines) {
     services.assertRoutineSchedule(routine);
     services.routineNextRunAt(routine);

@@ -143,8 +143,7 @@ export function readAgentImportSettings(
     if (!isRecord(job)) continue;
     // A job bound to another OpenClaw agent belongs to that agent's import.
     if (text(job.agentId) && text(job.agentId) !== agentId) continue;
-    const result =
-      folder.source === "hermes" ? hermesJob(job, text(config.timezone)) : openClawJob(job);
+    const result = folder.source === "hermes" ? hermesJob(job, config) : openClawJob(job);
     const label = `cron/jobs.json: ${text(job.name) || text(job.id) || index + 1}`;
     if ("reason" in result) skipped.push({ path: label, reason: result.reason });
     else routines.push({ ...result, id: `routine:${text(job.id) || index}` });
@@ -615,8 +614,10 @@ function openClawJob(job: Json): JobResult {
   return routine(job, message, cron, text(schedule.tz), dropped, schedule.kind === "every", model);
 }
 
-// A job runs in its own time zone, else the profile's `timezone`.
-function hermesJob(job: Json, profileTimezone: string): JobResult {
+// A job runs in its own time zone, else the profile's `timezone`. A job without a provider
+// runs on the profile model's provider; a custom base_url can serve a different model under
+// the same name, so it is not pinned.
+function hermesJob(job: Json, config: Json): JobResult {
   if (text(job.script) || job.no_agent === true) return { reason: "unsupported" };
   const schedule = isRecord(job.schedule) ? job.schedule : {};
   const cron =
@@ -627,26 +628,37 @@ function hermesJob(job: Json, profileTimezone: string): JobResult {
         : null;
   const list = (value: unknown) => Array.isArray(value) && value.length > 0;
   const modelId = text(job.model);
-  const provider = text(job.provider);
+  let provider = text(job.provider);
+  if (!provider && modelId) provider = profileModelProvider(config);
+  const jobBaseUrl = text(job.base_url);
+  const customBaseUrl =
+    Boolean(jobBaseUrl) && !(provider && isCatalogProviderBaseUrl(provider, jobBaseUrl));
   const model =
-    modelId && provider ? catalogModel(`${provider}/${modelId}`, provider, modelId) : null;
+    modelId && provider && !customBaseUrl
+      ? catalogModel(`${provider}/${modelId}`, provider, modelId)
+      : null;
   const modelWithoutProvider = Boolean(modelId || provider) && model === null;
   const dropped =
     list(job.skills) ||
     Boolean(text(job.skill)) ||
     modelWithoutProvider ||
-    Boolean(text(job.base_url)) ||
+    customBaseUrl ||
     list(job.enabled_toolsets) ||
     Boolean(text(job.workdir));
   return routine(
     job,
     replaceHermesSilentToken(text(job.prompt)),
     cron,
-    text(job.timezone) || profileTimezone,
+    text(job.timezone) || text(config.timezone),
     dropped,
     schedule.kind === "interval",
     model,
   );
+}
+
+function profileModelProvider(config: Json): string {
+  const model = isRecord(config.model) ? config.model : {};
+  return text(model.provider);
 }
 
 function routine(

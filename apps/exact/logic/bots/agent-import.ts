@@ -539,6 +539,13 @@ function reviewOf(prepared: Prepared, readId: string, spaceId: string): Review {
     return part ? `${name} ${part}` : name;
   };
   const ticked = (id: string) => !unchecked.has(id);
+  const keyedProviders = new Set(
+    plan.apiKeys.filter((key) => ticked(key.id)).map((key) => key.provider),
+  );
+  const modelUsableFor = (model: AgentImportPlan["routines"][number]["model"]) =>
+    Boolean(model) &&
+    (model!.status === "ready" ||
+      (model!.status === "needs_key" && keyedProviders.has(model!.provider)));
   const section = (key: string, title: string, items: Item[], forceOpen = false): Section[] =>
     items.length
       ? [{ key, title, open: forceOpen || items.some((item) => item.off || !item.checked), items }]
@@ -661,13 +668,13 @@ function reviewOf(prepared: Prepared, readId: string, spaceId: string): Review {
         checked: ticked(entry.id),
         note: join([
           looksLikeCredential(entry.content) && KEY_NOTE,
-          entry.model && entry.model.status !== "ready"
+          entry.model && !modelUsableFor(entry.model)
             ? `Model ${entry.model.title} is unavailable; this routine will use the bot model.`
             : "",
           statusNote(entry.status, entry.warnings),
         ]),
       })),
-      changed(plan.routines),
+      changed(plan.routines) || plan.routines.some((entry) => !modelUsableFor(entry.model)),
     ),
     ...section(
       "leftovers",

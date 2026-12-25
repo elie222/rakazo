@@ -217,6 +217,102 @@ describe("Hermes routine models", () => {
     });
     expect(["needs_key", "unknown"]).toContain(plan.routines[0]?.model?.status);
   });
+
+  const keyFiles = [
+    ...files.filter((file) => file.path !== ".hermes/cron/jobs.json"),
+    { path: ".hermes/.env", content: "OPENROUTER_API_KEY=placeholder-openrouter-key\n" },
+    {
+      path: ".hermes/cron/jobs.json",
+      content: JSON.stringify({
+        jobs: [
+          {
+            id: "a",
+            name: "morning",
+            prompt: "Summarise my day",
+            model: "anthropic/claude-sonnet-4.6",
+            provider: "openrouter",
+            schedule: { kind: "cron", expr: "0 9 * * *" },
+          },
+        ],
+      }),
+    },
+  ];
+
+  it("previews a routine model that needs the imported key without a dropped warning", async () => {
+    const plan = await previewAgentImport(
+      services({ validateBotModel: async () => "Connect that model provider first" }),
+      actor,
+      { files: keyFiles, includeSecrets: true, skillFiles: {} },
+    );
+    expect(plan.apiKeys.map((key) => key.provider)).toEqual(["openrouter"]);
+    expect(plan.routines[0]).toMatchObject({
+      warnings: [],
+      model: {
+        title: "openrouter/anthropic/claude-sonnet-4.6",
+        provider: "openrouter",
+        modelId: "anthropic/claude-sonnet-4.6",
+        status: "needs_key",
+      },
+    });
+  });
+
+  it("pins the routine model when its provider key is selected", async () => {
+    const routineRowData = vi.fn((_actor, routine) => ({ ...routine }));
+    const input = AgentImportCreateInput.parse({
+      files: keyFiles,
+      name: "Imported",
+      includeSecrets: true,
+      selection: {
+        instructions: [],
+        memory: [],
+        skills: [],
+        routines: ["routine:a"],
+        apiKeys: ["key:openrouter"],
+      },
+    });
+    await createImportedBot(
+      services({
+        validateBotModel: async () => "Connect that model provider first",
+        routineRowData,
+      }),
+      actor,
+      input,
+    );
+    expect(routineRowData.mock.calls[0]?.[1]).toMatchObject({
+      modelProvider: "openrouter",
+      modelId: "anthropic/claude-sonnet-4.6",
+    });
+  });
+
+  it("leaves the routine on the bot model when the provider key is not selected", async () => {
+    const routineRowData = vi.fn((_actor, routine) => ({ ...routine }));
+    const input = AgentImportCreateInput.parse({
+      files: keyFiles,
+      name: "Imported",
+      includeSecrets: true,
+      selection: {
+        instructions: [],
+        memory: [],
+        skills: [],
+        routines: ["routine:a"],
+        apiKeys: [],
+      },
+    });
+    await createImportedBot(
+      services({
+        validateBotModel: async () => "Connect that model provider first",
+        routineRowData,
+      }),
+      actor,
+      input,
+    );
+    const routine = routineRowData.mock.calls[0]?.[1] as {
+      modelProvider?: string;
+      modelId?: string;
+    };
+    expect(routine.modelProvider ?? null).toBeNull();
+    expect(routine.modelId ?? null).toBeNull();
+  });
 });
 
 describe("a Grok Bot's event routines", () => {
