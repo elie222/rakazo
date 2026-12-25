@@ -24,7 +24,6 @@ import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
 import { replyPageDescription } from "@rakazo/i18n/page-review";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import { workingFallback } from "@rakazo/i18n/working-label";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import {
@@ -543,14 +542,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // Event actions read the latest committed screen state without invalidating settled rows.
   const jump = useCallback(
     (id: string) => {
-      void bestEffort(
-        "jump to thread message",
-        applyMessageJump({
-          botId,
-          groupId,
-          messageId: reactionView.foldedInto.get(id) ?? id,
-        }),
-      );
+      setError(null);
+      applyMessageJump({
+        botId,
+        groupId,
+        messageId: reactionView.foldedInto.get(id) ?? id,
+      }).catch((err: unknown) => setFetchError(errorText(err, t`Could not open message`)));
     },
     [applyMessageJump, botId, groupId, reactionView.foldedInto],
   );
@@ -575,8 +572,13 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const [finding, setFinding] = useState(false);
   const openFind = useCallback(() => setFinding(true), []);
   const closeFind = useCallback(() => setFinding(false), []);
-  // The bar covers the message box, so a reply started from a message gives the box back.
-  useEffect(closeFind, [threadKey, replyTarget?.id, replyQuotes.length]);
+  // The bar covers the message box, so a reply or an attachment gives the box back.
+  useEffect(closeFind, [
+    threadKey,
+    replyTarget?.id,
+    replyQuotes.length,
+    attachments.activePendingAttachments.length,
+  ]);
 
   const headerOptions = useThreadHeader({
     threadId: shownThreadId,
@@ -592,7 +594,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     canManageAccess: currentBot?.canManageAccess,
     composingBots,
     pinnedPages: pins.pages,
-    onFind: readOnly || sideThreadId ? undefined : openFind,
+    onFind: readOnly || sideThreadId || selection.ids ? undefined : openFind,
     onShowPins: pins.show,
     onShowCart: cart.show,
     cartCount: cart.count,
@@ -907,6 +909,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               allowSideChat={Boolean(sideChats.start)}
               onSlashAction={composer.runSlashAction}
               onEmptied={composer.composerEmptied}
+              onDraftChange={closeFind}
               model={composerModel}
             />
           </ThreadComposerDock>

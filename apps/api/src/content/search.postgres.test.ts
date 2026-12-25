@@ -345,7 +345,7 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         expect(await kinds(kind)).toEqual([kind]);
     }));
 
-  it("finds group messages under Messages after more bot messages than fit without a filter", () =>
+  it("finds group messages under Messages when bot chats fill their own limit", () =>
     system(async () => {
       const { prisma } = off;
       const peer = await prisma.bot.create({
@@ -360,7 +360,7 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         },
       });
       const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
-      for (let index = 0; index < 26; index++) await say(prisma, `invoice ${index}`);
+      for (let index = 0; index < 101; index++) await say(prisma, `invoice ${index}`);
       const inGroup = await createThreadMessage(prisma, {
         threadId: thread.id,
         role: "bot",
@@ -368,7 +368,7 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         blocks: [{ kind: "text", text: "invoice for the group" }],
       });
       const hits = await querySpaceSearch(prisma, actor, "invoice", undefined, { kind: "message" });
-      expect(hits).toHaveLength(27);
+      expect(hits).toHaveLength(51);
       expect(hits.at(-1)).toMatchObject({ groupId: group.id, messageId: inGroup.id });
     }));
 

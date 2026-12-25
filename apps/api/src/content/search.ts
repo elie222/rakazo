@@ -193,6 +193,7 @@ export async function querySpaceSearch(
   const textOnly = kind === "message";
   const wants = (candidate: SearchHit["kind"]) => !kind || kind === candidate;
   const limit = kind ? FILTERED_SEARCH_LIMIT : SEARCH_LIMIT;
+  const nameLimit = kind ? SEARCH_LIMIT : CONVERSATION_HIT_LIMIT;
   const query = q.trim();
   // Postgres stores no NUL byte in text or jsonb, so a query containing one matches nothing.
   if (!query || query.includes("\u0000")) return [];
@@ -236,7 +237,7 @@ export async function querySpaceSearch(
       ],
       AND: [botVisibility],
     },
-    take: wants("conversation") ? CONVERSATION_HIT_LIMIT : 0,
+    take: wants("conversation") ? nameLimit : 0,
   });
   for (const bot of bots) {
     pushInto(
@@ -248,7 +249,7 @@ export async function querySpaceSearch(
         title: bot.name,
         snippet: bot.description || displayName(bot.name, ""),
       },
-      CONVERSATION_HIT_LIMIT * 2,
+      nameLimit * 2,
     );
   }
 
@@ -275,7 +276,7 @@ export async function querySpaceSearch(
       id: { in: openableGroupIds },
       name: { contains: likeQuery, mode: "insensitive" },
     },
-    take: wants("conversation") ? CONVERSATION_HIT_LIMIT : 0,
+    take: wants("conversation") ? nameLimit : 0,
   });
   for (const group of groups) {
     pushInto(
@@ -287,7 +288,7 @@ export async function querySpaceSearch(
         title: group.name,
         snippet: displayName(group.name, ""),
       },
-      CONVERSATION_HIT_LIMIT * 2,
+      nameLimit * 2,
     );
   }
 
@@ -440,6 +441,8 @@ export async function querySpaceSearch(
     },
   ];
   for (const scope of scopes) {
+    // Under Messages, bot chats and group chats get half each, so neither hides the other.
+    const budget = textOnly && !inChat ? contentHits.length + limit / 2 : contentBudget;
     for await (const rows of messagePages(prisma, match, scope, signal)) {
       for (const row of rows) {
         pushMessageHits(storedMessageBlocks(row), {
@@ -451,10 +454,11 @@ export async function querySpaceSearch(
           seq: row.seq,
           query,
           textOnly,
-          push: (hit) => pushInto(contentHits, hit, contentBudget),
+          push: (hit) => pushInto(contentHits, hit, budget),
         });
       }
       if (full()) return [...conversationHits, ...contentHits];
+      if (contentHits.length >= budget) break;
     }
   }
 
