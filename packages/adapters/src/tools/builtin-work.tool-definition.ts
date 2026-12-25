@@ -113,6 +113,8 @@ const routineEventsSpec = {
     git: {},
     chat: {},
     email: { anyOf: [{ type: "string", enum: ["owner", "domain"] }, { type: "object" }] },
+    event: {},
+    app: {},
   },
   additionalProperties: false,
 };
@@ -185,7 +187,7 @@ const scheduleCreateInputSchema = {
 };
 
 const SCHEDULE_CREATE_USE =
-  "Repeat with cron or every/unit, once with runAt, delayMinutes or delaySeconds. For a limited period use one routine with endAt. Events (on) alone or with repeats/watches: webhook or git true (user adds GitHub webhook with routine URL and key, no app needed), chat app name, email owner/domain. Filter with {contains:[phrases],where:{field:[values]}} alongside app or senders.";
+  "Repeat: cron or every/unit; once: runAt, delayMinutes or delaySeconds; optional endAt. Events (on) alone or with repeats/watches: git: true (Git/GitHub webhook with routine URL and key), webhook: true, chat app, email owner/domain, event topic, or app {provider,app,event,accountId}. Filter: {contains:[phrases],where:{field:[values]}}.";
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates

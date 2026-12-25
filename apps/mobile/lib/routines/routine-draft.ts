@@ -1,5 +1,10 @@
-import type { Routine, RpcInput } from "@rakazo/contracts";
-import { filtersForActiveTriggers, routineEventTriggers } from "@rakazo/contracts";
+import type { Routine, RoutineEventWhere, RoutineSubscription, RpcInput } from "@rakazo/contracts";
+import {
+  filtersForActiveTriggers,
+  routineEventTriggers,
+  SpaceEventTopicSchema,
+  subscriptionsFromLegacyRoutine,
+} from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
   cronFromPreset,
@@ -23,15 +28,78 @@ export class WebhookKeyForbiddenError extends Error {
   }
 }
 
+type MobileSpaceEventDraft = {
+  topic: string;
+  contains?: string[];
+  where?: RoutineEventWhere;
+};
+
 /**
  * The editor's draft. A web-only trigger is left out until the person changes it here: a draft
- * turns any of them off, and can turn a webhook or a chat app on.
+ * turns any of them off, and can turn a webhook, Space event, or chat app on.
  */
 export type MobileRoutineDraft = RoutineDraft &
   Partial<Pick<Routine, RoutineWebTrigger>> & {
     /** Set once the owner flips "Use my computer"; see Routine.useComputer. */
     useComputer?: boolean;
+    /** Space event subscriptions edited on mobile; undefined keeps whatever the routine already has. */
+    spaceEvents?: MobileSpaceEventDraft[];
+    /** External app push trigger subscriptions; undefined keeps whatever the routine already has. */
+    appTriggers?: Array<Extract<RoutineSubscription, { kind: "app" }>>;
   };
+
+export function routineSpaceEvents(
+  routine: Pick<Routine, "subscriptions"> | null,
+): MobileSpaceEventDraft[] {
+  return (routine?.subscriptions ?? [])
+    .filter((sub): sub is Extract<RoutineSubscription, { kind: "event" }> => sub.kind === "event")
+    .map(({ topic, contains, where }) => ({
+      topic,
+      ...(contains ? { contains } : {}),
+      ...(where ? { where } : {}),
+    }));
+}
+
+export function routineAppTriggers(
+  routine: Pick<Routine, "subscriptions"> | null,
+): Array<Extract<RoutineSubscription, { kind: "app" }>> {
+  return (routine?.subscriptions ?? []).filter(
+    (sub): sub is Extract<RoutineSubscription, { kind: "app" }> => sub.kind === "app",
+  );
+}
+
+function effectiveAppTriggers(
+  draft: MobileRoutineDraft,
+  source: Routine | null,
+): Array<Extract<RoutineSubscription, { kind: "app" }>> {
+  return draft.appTriggers ?? routineAppTriggers(source);
+}
+
+function effectiveSpaceEvents(
+  draft: MobileRoutineDraft,
+  source: Routine | null,
+): MobileSpaceEventDraft[] {
+  return draft.spaceEvents ?? routineSpaceEvents(source);
+}
+
+function validateSpaceEvents(
+  events: readonly MobileSpaceEventDraft[],
+): Array<Extract<RoutineSubscription, { kind: "event" }>> | null {
+  const seen = new Set<string>();
+  const out: Array<Extract<RoutineSubscription, { kind: "event" }>> = [];
+  for (const item of events) {
+    const parsed = SpaceEventTopicSchema.safeParse(item.topic);
+    if (!parsed.success || seen.has(parsed.data)) return null;
+    seen.add(parsed.data);
+    out.push({
+      kind: "event",
+      topic: parsed.data,
+      ...(item.contains?.length ? { contains: item.contains } : {}),
+      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
+    });
+  }
+  return out;
+}
 
 /** The routine as this draft would leave it, for the triggers mobile can't edit. */
 export function routineWithDraftTriggers<R extends Pick<Routine, RoutineWebTrigger>>(
@@ -67,10 +135,17 @@ export function routineDraftEventTriggered(
   draft: MobileRoutineDraft,
   source: Routine | null,
 ): boolean {
-  return routineEventTriggered({
-    ...draftWebTriggers(source, draft),
-    emailSenders: draft.emailSenders,
-  });
+  const web = draftWebTriggers(source, draft);
+  return (
+    routineEventTriggered({
+      webhookEnabled: web.webhookEnabled,
+      githubEnabled: web.githubEnabled,
+      messageProvider: web.messageProvider,
+      emailSenders: draft.emailSenders,
+    }) ||
+    effectiveSpaceEvents(draft, source).length > 0 ||
+    effectiveAppTriggers(draft, source).length > 0
+  );
 }
 
 /** A one-shot is set up from chat with its run time; its schedule can't change here. */
@@ -92,6 +167,22 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
   const savedCrons = draftFromRoutine(routine).schedules.map(cronFromPreset);
   const name = draft.name !== routine.name ? draft.name.trim() : undefined;
   const prompt = draft.prompt !== routine.prompt ? draft.prompt.trim() : undefined;
+  const savedEvents = routineSpaceEvents(routine);
+  const nextEvents = effectiveSpaceEvents(draft, routine);
+  const savedApps = routineAppTriggers(routine);
+  const nextApps = effectiveAppTriggers(draft, routine);
+  const eventsChanged =
+    JSON.stringify(nextEvents) !== JSON.stringify(savedEvents) ||
+    JSON.stringify(nextApps) !== JSON.stringify(savedApps);
+  const validatedEvents = eventsChanged ? validateSpaceEvents(nextEvents) : null;
+  const effectiveLegacy = {
+    webhookEnabled: draft.webhookEnabled ?? routine.webhookEnabled,
+    githubEnabled: draft.githubEnabled ?? routine.githubEnabled,
+    messageProvider:
+      draft.messageProvider !== undefined ? draft.messageProvider : routine.messageProvider,
+    emailSenders: draft.emailSenders,
+    eventFilters: routine.eventFilters,
+  };
   return {
     ...(name !== undefined ? { name } : {}),
     ...(prompt !== undefined ? { prompt } : {}),
@@ -99,13 +190,26 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
     ...(draft.emailSenders !== routine.emailSenders ? { emailSenders: draft.emailSenders } : {}),
     ...(draft.active !== routine.active ? { active: draft.active } : {}),
     ...routinePreferenceUpdate(draft, routine),
-    ...(draft.webhookEnabled !== undefined && draft.webhookEnabled !== routine.webhookEnabled
-      ? { webhookEnabled: draft.webhookEnabled }
-      : {}),
-    ...(draft.githubEnabled === false && routine.githubEnabled ? { githubEnabled: false } : {}),
-    ...(draft.messageProvider !== undefined && draft.messageProvider !== routine.messageProvider
-      ? { messageProvider: draft.messageProvider }
-      : {}),
+    ...(eventsChanged && validatedEvents
+      ? {
+          subscriptions: [
+            ...subscriptionsFromLegacyRoutine(effectiveLegacy),
+            ...validatedEvents,
+            ...nextApps,
+          ],
+        }
+      : {
+          ...(draft.webhookEnabled !== undefined && draft.webhookEnabled !== routine.webhookEnabled
+            ? { webhookEnabled: draft.webhookEnabled }
+            : {}),
+          ...(draft.githubEnabled === false && routine.githubEnabled
+            ? { githubEnabled: false }
+            : {}),
+          ...(draft.messageProvider !== undefined &&
+          draft.messageProvider !== routine.messageProvider
+            ? { messageProvider: draft.messageProvider }
+            : {}),
+        }),
     ...(draft.watch === null && routine.watch ? { watch: null } : {}),
     ...routineEndUpdate(
       routine,
@@ -134,14 +238,23 @@ export function routineDraftChanged(draft: MobileRoutineDraft, routine: Routine 
         draft.schedules.length ||
         draft.emailSenders ||
         draft.webhookEnabled ||
-        draft.messageProvider,
+        draft.messageProvider ||
+        draft.spaceEvents?.length,
     );
+  }
+  if (
+    (draft.spaceEvents !== undefined &&
+      JSON.stringify(draft.spaceEvents) !== JSON.stringify(routineSpaceEvents(routine))) ||
+    (draft.appTriggers !== undefined &&
+      JSON.stringify(draft.appTriggers) !== JSON.stringify(routineAppTriggers(routine)))
+  ) {
+    return true;
   }
   return Object.keys(routineChanges(draft, routine)).length > 0;
 }
 
 export type RoutineSaveRequest =
-  | { error: "name" | "prompt" | "trigger" }
+  | { error: "name" | "prompt" | "trigger" | "topic" }
   | { create: RpcInput<"routines/create"> }
   | { update: RpcInput<"routines/update"> }
   | { unchanged: true };
@@ -171,7 +284,19 @@ export function routineSaveRequest(
   const source = routine ?? copyOf;
   const kept = source ? routineWithDraftTriggers(source, draft) : null;
   const otherTriggers = routineWebTriggers(draftWebTriggers(source, draft)).length > 0;
-  if (!crons.length && !draft.emailSenders && !otherTriggers) return { error: "trigger" };
+  const spaceEvents = effectiveSpaceEvents(draft, source);
+  const appTriggers = effectiveAppTriggers(draft, source);
+  const validatedSpaceEvents = validateSpaceEvents(spaceEvents);
+  if (!validatedSpaceEvents) return { error: "topic" };
+  if (
+    !crons.length &&
+    !draft.emailSenders &&
+    !otherTriggers &&
+    !validatedSpaceEvents.length &&
+    !appTriggers.length
+  ) {
+    return { error: "trigger" };
+  }
   if (!routine) {
     const zone = draft.timezone ?? timezone;
     const endsAt = routineDraftEndsAt(
@@ -179,6 +304,32 @@ export function routineSaveRequest(
       routineCanEnd(crons, Boolean(kept?.watch), routineDraftEventTriggered(draft, copyOf)),
       zone,
     );
+    const eventFilters = kept
+      ? filtersForActiveTriggers(
+          kept.eventFilters,
+          routineEventTriggers({
+            ...kept,
+            messageProvider:
+              kept.messageProvider === source?.messageProvider ? kept.messageProvider : null,
+            emailSenders: draft.emailSenders,
+          }),
+        )
+      : undefined;
+    const createLegacy = kept
+      ? {
+          webhookEnabled: kept.webhookEnabled,
+          githubEnabled: kept.githubEnabled,
+          messageProvider: kept.messageProvider,
+          emailSenders: draft.emailSenders,
+          eventFilters,
+        }
+      : {
+          webhookEnabled: Boolean(draft.webhookEnabled),
+          githubEnabled: false,
+          messageProvider: draft.messageProvider ?? null,
+          emailSenders: draft.emailSenders,
+          eventFilters: {},
+        };
     return {
       create: {
         botId,
@@ -191,29 +342,30 @@ export function routineSaveRequest(
         rememberItems: draft.rememberItems,
         ...(endsAt ? { endsAt } : {}),
         notify: kept?.notify ?? true,
-        ...(draft.emailSenders ? { emailSenders: draft.emailSenders } : {}),
-        ...(kept
+        ...(validatedSpaceEvents.length || appTriggers.length
           ? {
-              webhookEnabled: kept.webhookEnabled,
-              githubEnabled: kept.githubEnabled,
-              messageProvider: kept.messageProvider,
-              watch: kept.watch,
-              inChat: kept.inChat,
-              // A copy starts on the same events as its original, so it keeps what narrows them,
-              // except a chat condition when it now starts from another app.
-              eventFilters: filtersForActiveTriggers(
-                kept.eventFilters,
-                routineEventTriggers({
-                  ...kept,
-                  messageProvider:
-                    kept.messageProvider === source?.messageProvider ? kept.messageProvider : null,
-                  emailSenders: draft.emailSenders,
-                }),
-              ),
+              subscriptions: [
+                ...subscriptionsFromLegacyRoutine(createLegacy),
+                ...validatedSpaceEvents,
+                ...appTriggers,
+              ],
+              ...(kept ? { watch: kept.watch, inChat: kept.inChat, eventFilters } : {}),
             }
           : {
-              ...(draft.webhookEnabled ? { webhookEnabled: true } : {}),
-              ...(draft.messageProvider ? { messageProvider: draft.messageProvider } : {}),
+              ...(draft.emailSenders ? { emailSenders: draft.emailSenders } : {}),
+              ...(kept
+                ? {
+                    webhookEnabled: kept.webhookEnabled,
+                    githubEnabled: kept.githubEnabled,
+                    messageProvider: kept.messageProvider,
+                    watch: kept.watch,
+                    inChat: kept.inChat,
+                    eventFilters,
+                  }
+                : {
+                    ...(draft.webhookEnabled ? { webhookEnabled: true } : {}),
+                    ...(draft.messageProvider ? { messageProvider: draft.messageProvider } : {}),
+                  }),
             }),
       },
     };

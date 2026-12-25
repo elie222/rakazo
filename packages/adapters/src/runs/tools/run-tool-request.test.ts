@@ -1,5 +1,6 @@
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { REDACTED_MARKER } from "@rakazo/core";
+import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApprovalAskBlock } from "../../approvals/approval-ask.js";
 import { relabelVaultItem, resolveLoginFill, storeBotSecret } from "../../secrets/bot-secrets.js";
@@ -26,6 +27,7 @@ function ownBotUpdateCall() {
           }),
           findUniqueOrThrow: async () => ({ instructions: "" }),
         },
+        threadRead: { findFirst: async (): Promise<{ muted: boolean | null } | null> => null },
       },
     },
     run: { trigger: "user", threadId: "thread-1" },
@@ -79,6 +81,22 @@ describe("prepareToolRequest: update_bot owner settings after outside content", 
     for (let index = 0; index < 3; index += 1) {
       await expect(prepareToolRequest(ctx as never, request())).resolves.toBeUndefined();
     }
+  });
+});
+
+describe("prepareToolRequest: a mute sent again", () => {
+  it("keeps a mute that already matches, so the member's handler acknowledges it", async () => {
+    const { ctx, request } = ownBotUpdateCall();
+    Object.assign(ctx.deps.prisma, {
+      bot: {
+        findUnique: async () => ({ notifyOnFinish: true, conversationMode: "private" }),
+      },
+      thread: { findUnique: async () => null },
+    });
+    Object.assign(ctx.run, { botId: "bot-1", userId: "member-1" });
+    const prepared = { ...request(), args: { notifyOnFinish: true } };
+    await expect(prepareToolRequest(ctx as never, prepared)).resolves.toBeUndefined();
+    expect(prepared.args).toEqual({ notifyOnFinish: true });
   });
 });
 
@@ -162,8 +180,7 @@ describe("private task tools after shared-channel messages", () => {
     "schedule_update",
     "schedule_cancel",
     "skill_read",
-    "skill_create",
-    "skill_update",
+    "skill_manage",
     "skill_delete",
     "remove_mcp_server",
   ])("refuses %s for original and claimed shared-channel messages", async (name) => {
@@ -904,6 +921,93 @@ describe("the user's phone after a routine or webhook joined the run", () => {
 
   it("names the granted phone in the owner's own run", async () => {
     const { ctx, request } = phoneCall(null);
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+    expect(request.args).toEqual({ phone: "phone-1" });
+  });
+
+  function resumedPhoneCall() {
+    const { ctx, request } = phoneCall(null);
+    request.args = { phone: "Pixel", app: "Reader" };
+    const saved = { phone: "phone-2", app: "Reader" };
+    const key = toolEffectIdempotencyKey(ctx.runId, request.name, saved);
+    const resumed = {
+      ...ctx,
+      fence: 2,
+      run: { ...ctx.run, spaceId: "space-1" },
+      state: { effects: { consumedIds: new Set(), counts: new Map() } },
+      deps: {
+        prisma: {
+          ...ctx.deps.prisma,
+          externalEffect: {
+            findMany: async () => [{ id: "prior", request: saved, idempotencyKey: key }],
+          },
+        },
+      },
+    };
+    return { resumed, request, key };
+  }
+
+  it("does not redirect an interrupted app query to another phone with the same name", async () => {
+    const { resumed, request } = resumedPhoneCall();
+    request.args.app = "reader";
+    await expect(prepareToolRequest(resumed as never, request)).resolves.toHaveProperty("error");
+  });
+
+  it("lets the resumed turn ask for a different phone by its distinct name", async () => {
+    const { resumed, request } = resumedPhoneCall();
+    resumed.deps.prisma.userDevice.findMany.mockResolvedValue([
+      { id: "phone-1", name: "Pixel" },
+      { id: "phone-2", name: "Work" },
+    ]);
+    await expect(prepareToolRequest(resumed as never, request)).resolves.toBeUndefined();
+    expect(request.args).toEqual({ phone: "phone-1", app: "Reader" });
+  });
+
+  it("keeps the original query spelling for the effect key on the same phone", async () => {
+    const { resumed, request, key } = resumedPhoneCall();
+    request.args = { phone: "phone-2", app: "READER" };
+    resumed.deps.prisma.userDevice.findMany.mockResolvedValue([{ id: "phone-2", name: "Pixel" }]);
+    await expect(prepareToolRequest(resumed as never, request)).resolves.toBeUndefined();
+    expect(toolEffectIdempotencyKey(resumed.runId, request.name, request.args)).toBe(key);
+  });
+
+  it("preserves a matching replay even when another saved phone request is unreadable", async () => {
+    const { resumed, request, key } = resumedPhoneCall();
+    request.args = { phone: "phone-2", app: "reader" };
+    resumed.deps.prisma.userDevice.findMany.mockResolvedValue([{ id: "phone-2", name: "Pixel" }]);
+    const effects = resumed.deps.prisma.externalEffect;
+    const prior = await effects.findMany();
+    effects.findMany = async () => [
+      { id: "other", request: { phone: "", app: "Other" }, idempotencyKey: "other" },
+      ...prior,
+    ];
+    await expect(prepareToolRequest(resumed as never, request)).resolves.toBeUndefined();
+    expect(toolEffectIdempotencyKey(resumed.runId, request.name, request.args)).toBe(key);
+  });
+
+  it("refuses to guess a target from a name when the old binding is unreadable", async () => {
+    const { resumed, request, key } = resumedPhoneCall();
+    resumed.deps.prisma.externalEffect.findMany = async () => [
+      { id: "prior", request: { phone: "", app: "Reader" }, idempotencyKey: key },
+    ];
+    await expect(prepareToolRequest(resumed as never, request)).resolves.toHaveProperty("error");
+  });
+
+  it("allows another phone query after the first was answered in the saved turn", async () => {
+    const { resumed, request, key } = resumedPhoneCall();
+    resumed.state.effects.counts.set(key, 1);
+    await expect(prepareToolRequest(resumed as never, request)).resolves.toBeUndefined();
+    expect(request.args).toEqual({ phone: "phone-1", app: "Reader" });
+  });
+
+  it("treats the phone in an approved request only as an id", async () => {
+    const { ctx, request } = phoneCall(null);
+    request.nextApprovedTool = request.name;
+    request.args = { phone: "phone-1" };
+    ctx.deps.prisma.userDevice.findMany.mockResolvedValue([
+      { id: "phone-1", name: "Pixel" },
+      { id: "phone-2", name: "phone-1" },
+    ]);
     await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
     expect(request.args).toEqual({ phone: "phone-1" });
   });

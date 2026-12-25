@@ -64,6 +64,7 @@ import {
   followIncomingCallSignals,
   followThreadEvents,
   mapProductEvent,
+  notifyAppendedEvent,
   notifyCommittedEvent,
   notifyRealtime,
 } from "./event-stream.js";
@@ -207,7 +208,7 @@ export type FinalizeRunInput = FinalizeRunBase &
         markUnread?: boolean;
         /** Only an explicit false permits team-chat files. Older completions lack this decision. */
         explicitSilence?: boolean;
-        enqueueWorkspaceSave?: (tx: Prisma.TransactionClient) => Promise<void>;
+        enqueueReplyBackups?: (tx: Prisma.TransactionClient) => Promise<void>;
         routineScript?: string;
         routineItemNotes?: readonly RoutineItemNote[];
         /** The runtime's record of the turn as sent, kept with the reply's tool history. */
@@ -354,7 +355,7 @@ export async function clearThread(
       data: { nextMessageSeq: { increment: 0 } },
       select: { nextMessageSeq: true, historyCompactionGeneration: true, userId: true },
     });
-    await clearThreadReads(tx, input.threadId);
+    await clearThreadReads(tx, input.threadId, thread.nextMessageSeq);
     const { threadIds, activeRuns } = await runsForChatClear(tx, input);
     const now = new Date();
     const runIds = (await cancelRunsInTransaction(tx, activeRuns, now)).map((run) => run.id);
@@ -720,13 +721,7 @@ export async function appendEvent(
   ) {
     void captureRunAnalytics(prisma, analytics, input.runId, input.type);
   }
-  await notifyCommittedEvent(
-    prisma,
-    realtime,
-    input.threadId,
-    event.seq,
-    event.firstResponse ? input.runId : undefined,
-  );
+  await notifyAppendedEvent(prisma, realtime, input, event);
   return mapProductEvent(event);
 }
 
@@ -890,7 +885,7 @@ async function finalizeRunOnce(
       },
     });
     if (terminal.count !== 1) return null;
-    if (input.outcome === "completed") await input.enqueueWorkspaceSave?.(tx);
+    if (input.outcome === "completed") await input.enqueueReplyBackups?.(tx);
     await tx.externalEffect.deleteMany({
       where: {
         runId: input.runId,

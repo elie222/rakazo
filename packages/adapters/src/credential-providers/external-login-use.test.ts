@@ -12,6 +12,7 @@ import { runLoginKind } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApprovedEffectReplayQueue } from "../approvals/approval-effect.js";
+import { vaultProvider } from "../providers/credential/configured.js";
 import { routineWatchNote } from "../routines/routine-watch.prompt.js";
 import type * as RunContextModule from "../runs/assembly/run-context.js";
 import type * as RunEffectsModule from "../runs/lifecycle/run-effects.js";
@@ -32,7 +33,12 @@ import {
   storeBotSecret,
 } from "../secrets/bot-secrets.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
-import { createConnection, saveConnection } from "./credential-provider-store.js";
+import {
+  createConnection,
+  loadConnection,
+  saveCatalog,
+  saveConnection,
+} from "./credential-provider-store.js";
 import { NO_AUTHENTICATOR_KEY, PROVIDER_FILL_FAILED } from "./external-login.prompt.js";
 import {
   findProviderLogin,
@@ -329,6 +335,39 @@ async function signInCall(
 const seen = (value: unknown) => JSON.stringify(value);
 
 describe("a provider login is read safely by every reader of saved logins", () => {
+  it("uses the direct vault through the browser gate and drops a fill revoked in flight", async () => {
+    const w = await world();
+    const provider = vaultProvider("1password")!;
+    const access = { vaultId: "shared", token: "fake-service-account" };
+    await saveConnection(w.store, w.scope, {
+      id: "conn1",
+      v: 1,
+      label: "Work",
+      createdAt: new Date().toISOString(),
+      origin: provider.id,
+      access,
+    });
+    vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", provider.id);
+    const result = {
+      fields: [
+        { label: "Username", value: USERNAME, hidden: false },
+        { label: "Password", value: CANARY, hidden: true },
+      ],
+    };
+    const read = vi.spyOn(provider, "read").mockResolvedValue(result);
+    await signInCall(w);
+    expect(seen(w.acts)).toContain(CANARY);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]?.[0]).toEqual(access);
+    w.acts.length = 0;
+    read.mockImplementationOnce(async () => {
+      vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", "");
+      return result;
+    });
+    expect(seen(await signInCall(w))).toContain(PROVIDER_FILL_FAILED);
+    expect(w.acts).toHaveLength(0);
+  });
+
   it("has no values to redact, preview or reveal, and reveal shows no provider ids", async () => {
     const w = await world();
     expect(await loadLoginPasswordRedactions(w.db.prisma, w.secretStore, w.scope)).toEqual([]);
@@ -499,6 +538,23 @@ describe("a browser_act call that fills a provider login", () => {
       { nextApprovedTool: "browser_act" },
     );
     expect(replay.refusal).toEqual({ error: expect.stringContaining("Sign in first") });
+  });
+
+  it("stops a bot outside a collection grant before contacting the provider", async () => {
+    const w = await world();
+    const connection = (await loadConnection(w.store, USER, "conn1"))!;
+    await saveCatalog(
+      w.store,
+      w.scope,
+      connection,
+      [],
+      { key: "credential-provider-catalog:test", fence: 1 },
+      false,
+      { selected: { id: "work", name: "Work" }, bots: ["another"] },
+    );
+    const { refusal } = await prepare(w, { actions: signIn() });
+    expect(refusal).toEqual({ error: PROVIDER_FILL_FAILED });
+    expect(w.provider.control.requests).toBe(0);
   });
 
   it("refuses a helper, which fills nothing itself", async () => {

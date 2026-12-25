@@ -145,7 +145,7 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
       });
       // Speech gets a fifth of the tier's list price, renewing with the same period.
       expect(await speechAllowancePlan(prisma, organizationId, now)).toEqual({
-        limitMicros: 9_800_000n,
+        limitMicros: 10_000_000n,
         since: periodStart,
       });
       // Media gets its own dollar balance on the same period, apart from computer hours.

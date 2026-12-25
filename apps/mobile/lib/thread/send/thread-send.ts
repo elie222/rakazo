@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput, MessageReaction } from "@rakazo/contracts";
 import {
   FEEDBACK_ISSUE_URL,
   MAX_REPLY_QUOTES,
@@ -475,7 +475,7 @@ export function useThreadSend({
   const answer = useCallback(
     (
       message: MobileMessage,
-      answer: string,
+      answer: CardAnswer["answer"],
       fields?: readonly LoginFieldInput[],
       dismiss?: boolean,
       remember?: false,

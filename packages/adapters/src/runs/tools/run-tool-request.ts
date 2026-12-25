@@ -1,11 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
-import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import {
-  approvalCardExpires,
-  extractForcedSkillName,
-  redactSecrets,
-  textEditsGiven,
-} from "@rakazo/core";
+import { BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
+import { approvalCardExpires, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
@@ -25,18 +20,11 @@ import {
 import { prepareAgentConnectionResponse } from "../../bots/agent-connections.js";
 import { childSettingsGiven, prepareChildBotUpdate } from "../../bots/child-bot-settings.js";
 import { listDefaultVoices } from "../../bots/own-bot-settings.js";
-import {
-  argumentGiven,
-  BOT_SETTING_ARGS,
-  dropUnchangedOwnBotArgs,
-} from "../../bots/update-bot-patch.js";
+import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
 import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
-import { resolvePhoneTarget } from "../../devices/tools/phone-app-usage.js";
-import {
-  PHONE_APP_USAGE_TOOL,
-  phoneAppUsageArgs,
-} from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { preparePhoneUsage } from "../../devices/tools/phone-app-usage.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
@@ -46,10 +34,7 @@ import {
   purchaseApprovalOf,
   purchaseCardSummary,
 } from "../../payments/purchase-gate.js";
-import {
-  routineComputerFingerprint,
-  routineRunUsesOwnerComputer,
-} from "../../routines/routine-owner-computer.js";
+import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { reachesManagedRoutines } from "../../routines/routine-target.js";
 import { canonicalToolEvents } from "../../routines/routine-triggers.js";
 import { listVaultItems } from "../../secrets/bot-secrets.js";
@@ -66,14 +51,9 @@ import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-defi
 import { isFleetApprovalTool, prepareFleetRequest, resolveBot } from "../../tools/fleet-tools.js";
 import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
-import { listAgentSkillRecords, SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
+import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
-import {
-  isRunTainted,
-  markReadOutsideContent,
-  neverAsks,
-  OWN_INSTRUCTIONS_BASELINE_UNKNOWN_ERROR,
-} from "../assembly/run-context.js";
+import { isRunTainted, markReadOutsideContent } from "../assembly/run-context.js";
 import {
   approvalReplayEffectToolName,
   CATALOG_APPROVAL_TOOL,
@@ -81,12 +61,12 @@ import {
 } from "../lifecycle/run-effects.js";
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
+import { prepareOwnBotUpdate } from "./own-bot-update-request.js";
 import { dispatchToolName, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
 import {
   prepareApprovalRuleSuggestion,
   SUGGEST_APPROVAL_RULE,
 } from "./run-tools-approval-rules.js";
-import { currentModelNames } from "./run-tools-fleet.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
@@ -134,12 +114,7 @@ async function ownerDeviceRefusal(
 ): Promise<string | undefined> {
   const { prisma } = ctx.deps;
   if (ctx.source.ownerComputerRoutine) {
-    const prompt = ctx.task.prompt;
-    if (
-      !(await routineRunUsesOwnerComputer(prisma, ctx.run)) ||
-      ((prompt.includes("@") || extractForcedSkillName(prompt)) &&
-        routineComputerFingerprint(prompt, await listAgentSkillRecords(prisma, ctx.run)) === null)
-    )
+    if (!(await routineRunUsesOwnerComputer(prisma, ctx.run)))
       return `This routine no longer has permission to use the user's ${device}.`;
   }
   const handedOver = await prisma.steeringMessage.findFirst({
@@ -156,7 +131,7 @@ async function ownerDeviceRefusal(
 }
 
 /** A prepare-step refusal: a plain error, or a result that ends the turn on a repeat. */
-type PrepareRefusal = ToolError | TerminatingToolResult;
+export type PrepareRefusal = ToolError | TerminatingToolResult;
 
 /**
  * Resolve catalog and bound connector routes, and line the call up with the next approved
@@ -517,11 +492,9 @@ export async function prepareToolRequest(
       return refusal("phone_unavailable", "The user's phone is not available in this run.");
     const refused = await ownerDeviceRefusal(ctx, "phone");
     if (refused) return refusal("phone_unavailable", refused);
-    const input = phoneAppUsageArgs.safeParse(args);
-    if (!input.success) return refusal("phone_args_invalid", input.error.issues[0]!.message);
-    const target = await resolvePhoneTarget(deps.prisma, owner, input.data.phone);
-    if ("error" in target) return refusal("phone_unavailable", target.error);
-    args = { ...input.data, phone: target.deviceId };
+    const prepared = await preparePhoneUsage(ctx, owner, args, nextApprovedTool === name);
+    if ("error" in prepared) return prepared;
+    args = prepared;
     request.effectRequest = args;
   }
   // The card shows and the effect stores the events in their short form, so padding can't hide one.
@@ -841,160 +814,4 @@ function uncheckedPress(why: UncheckedPress): { error: string } {
         "The page couldn't be read, so nothing was pressed. Reload the page or take a screenshot and try once more; if it still can't be read, stop and tell the user.",
       );
   }
-}
-
-/**
- * Settings that change what this bot runs on, how it speaks or how it works; only the owner's chat
- * sets them, and Auto Review checks them after outside content.
- */
-const OWNER_SETTINGS = ["model", "thinkingLevel", "voice", "readAloud", ...BOT_SETTING_ARGS];
-
-/**
- * Everything a bot may change on itself. Credentials, access, approvals and turning tools back
- * on stay in Settings.
- */
-const OWN_FIELDS = new Set([
-  ...OWNER_SETTINGS,
-  "name",
-  "description",
-  "instructions",
-  "instructions_offset",
-  "instructionsOffset",
-  "color",
-  "artifact_id",
-  "use_attached_image",
-  "notifyOnFinish",
-  "dailyCheckIns",
-  "notify_on_finish",
-  "bot_id",
-]);
-
-/**
- * `update_bot` on this bot itself. Under Never ask instructions are written at once; otherwise
- * they go through approval like any other action, and runs someone else started cannot change
- * them, except a run nobody is watching, whose owner answers its card.
- */
-async function prepareOwnBotUpdate(
-  ctx: RunContext,
-  request: ToolRequest,
-): Promise<PrepareRefusal | undefined> {
-  const { run } = ctx;
-  const { executionId, nextApprovedTool } = request;
-  if (nextApprovedTool === "update_bot") {
-    // The approved replay runs the stored request.
-    request.heldForApproval = typeof request.args.previousInstructions === "string";
-    return undefined;
-  }
-  const { previousInstructions: _previous, reason: _reason, ...given } = request.args;
-  const current = await ctx.deps.prisma.bot.findUnique({
-    where: { id: run.botId },
-    select: {
-      name: true,
-      description: true,
-      instructions: true,
-      color: true,
-      notifyOnFinish: true,
-      dailyCheckIns: true,
-      modelProvider: true,
-      modelId: true,
-      thinkingLevel: true,
-      autoSpeak: true,
-      voiceId: true,
-      replyMode: true,
-      teamChatAmbientEnabled: true,
-      teamChatRules: true,
-      memoryScope: true,
-      disabledBuiltinTools: true,
-    },
-  });
-  const args = current
-    ? dropUnchangedOwnBotArgs(
-        given,
-        current,
-        argumentGiven(given.model) ? await currentModelNames(ctx, current) : [],
-        current.thinkingLevel ? undefined : run.thinkingLevel,
-      )
-    : given;
-  request.args = args;
-  // A paged read never writes: the handler answers with the settings and names every other field
-  // it left out, so the write checks below do not apply to those fields.
-  if (argumentGiven(args.instructions_offset ?? args.instructionsOffset)) return undefined;
-  const settingsOnly = Object.keys(args).filter(
-    (key) => !OWN_FIELDS.has(key) && argumentGiven(args[key]),
-  );
-  if (settingsOnly.length)
-    return refusal(
-      "owner_only_settings",
-      `Only the owner can change ${settingsOnly.join(", ")}, in Settings.`,
-    );
-  if (
-    typeof args.teamChatRules === "string" &&
-    redactSecrets(args.teamChatRules, ctx.secrets) !== args.teamChatRules
-  )
-    return refusal(
-      "team_chat_rules_contain_credentials",
-      "teamChatRules cannot contain credentials.",
-    );
-  // Shared memory widens what this bot reads, so only the owner grants it.
-  if (args.memoryScope === "shared")
-    return refusal("owner_only_settings", "Only the owner can share your memory, in Settings.");
-  const unguarded = await neverAsks(ctx);
-  // A run nobody is watching asks its owner on a card that expires unanswered.
-  const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);
-  if (OWNER_SETTINGS.some((key) => argumentGiven(args[key]))) {
-    if (
-      isSubagentToolExecution(executionId) ||
-      (!unguarded && !ctx.source.ownerStartedRun && !unattended)
-    )
-      return refusal(
-        "owner_only_model_settings",
-        "Only the owner can change your settings, from their own chat.",
-      );
-    request.settingsChange = true;
-    if (unattended) {
-      request.heldForApproval = true;
-      request.ignoresAllowRules = true;
-    }
-  }
-  if (!argumentGiven(args.instructions)) return undefined;
-  if (isSubagentToolExecution(executionId))
-    return refusal("helper_instructions", "Helpers cannot set instructions.");
-  const instructions = String(args.instructions).trim();
-  if (instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH)
-    return refusal(
-      "instructions_too_long",
-      `instructions must be at most ${BOT_INSTRUCTIONS_MAX_LENGTH} characters.`,
-    );
-  if (redactSecrets(instructions, ctx.secrets) !== instructions)
-    return refusal("instructions_contain_credentials", "Instructions cannot contain credentials.");
-  request.args = { ...args, instructions };
-  if (unguarded) return undefined;
-  // A run someone else started acts with their authority, and its card is theirs to answer. A new
-  // bot's first run sets the instructions its creator asked for, and the owner answers the card of
-  // a run nobody is watching.
-  if (run.trigger !== "created" && !ctx.source.ownerStartedRun && !unattended)
-    return refusal(
-      "instructions_run_not_owner_started",
-      "Instruction changes are blocked for runs someone else started.",
-    );
-  if (Object.keys(args).some((key) => key !== "instructions"))
-    return refusal(
-      "instructions_need_own_call",
-      "Change your instructions in their own update_bot call.",
-    );
-  // An older checkpoint predates the baseline; this attempt must not guess.
-  if (ctx.state.ownInstructionsBaseline === undefined)
-    return refusal("instructions_baseline_unknown", OWN_INSTRUCTIONS_BASELINE_UNKNOWN_ERROR);
-  request.args = {
-    instructions,
-    reason: "Set in chat",
-    // The text the model worked from, not a fresh read: a change that landed since the
-    // attempt started conflicts at approval instead of being overwritten.
-    previousInstructions: ctx.state.ownInstructionsBaseline,
-    // Provenance the approved replay checks; requests stored before the baseline lack it.
-    previousInstructionsFromBaseline: true,
-  };
-  request.heldForApproval = true;
-  if (unattended) request.ignoresAllowRules = true;
-  return undefined;
 }

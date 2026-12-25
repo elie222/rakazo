@@ -483,7 +483,7 @@ export function GeneralSettingsPanels({
       {desktopBridge() && me?.chatPreferences?.notificationSounds !== undefined ? (
         <SettingsGroup title={<Trans>Notifications</Trans>}>
           <SettingsSwitchRow
-            label={<Trans>Sound for alerts that need attention</Trans>}
+            label={<Trans>Notification sounds</Trans>}
             checked={me.chatPreferences.notificationSounds}
             disabled={chatSaveDisabled}
             onCheckedChange={(notificationSounds) => chatSave.run({ notificationSounds })}

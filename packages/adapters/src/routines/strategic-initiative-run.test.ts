@@ -15,15 +15,22 @@ async function context(
 ) {
   const createMany = vi.fn(async () => ({ count: 1 }));
   const append = vi.fn();
-  const finalizeRun = vi.fn(async () => ({}));
-  const enqueue = vi.fn(async () => undefined);
+  const finalizeRun = vi.fn(
+    async (input: { enqueueReplyBackups?: (tx: unknown) => Promise<void> }) => {
+      await input.enqueueReplyBackups?.(tx);
+      return {};
+    },
+  );
+  const enqueueIn = vi.fn(async () => undefined);
+  const cancel = vi.fn(async () => undefined);
   const updateMany = vi.fn(async (_args: { data?: object }) => ({ count: 1 }));
   const tx = { usageRecord: { createMany } };
   const deps = {
     prisma: {
       attempt: { count: async () => options.attempts ?? 1 },
       message: { findMany: async () => [] },
-      run: { updateMany },
+      run: { updateMany, findUnique: async () => null },
+      space: { findUnique: async () => null },
       steeringMessage: {
         findMany: async () => (options.steeredIds ?? []).map((messageId) => ({ messageId })),
       },
@@ -33,7 +40,7 @@ async function context(
       $transaction: async (fn: (client: typeof tx) => unknown) => fn(tx),
     },
     events: { append, finalizeRun },
-    jobs: { enqueue },
+    jobs: { enqueueIn, cancel },
   };
   const run = {
     id: "run-1",
@@ -54,7 +61,7 @@ async function context(
     workerId: "worker-1",
     fence: 1,
     bot: { id: run.botId },
-    thread: { id: run.threadId, botId: run.botId, groupId: null },
+    thread: { id: run.threadId, botId: run.botId, groupId: null, historyCompactionGeneration: 0 },
     attempt: { id: "attempt-1" },
     state: {
       reply,
@@ -67,13 +74,16 @@ async function context(
     tools: { approvedReplays: { assertDrained: () => {} } },
     source: {},
     trust: { receivedOutsideMessage: async () => options.outsideMessage ?? false },
-    memory: { semantic: { retainConversation: async () => undefined }, scope: "isolated" },
+    memory: {
+      semantic: { connectionIdentity: "fixture", retainConversation: async () => undefined },
+      scope: "isolated",
+    },
     secrets: [],
     allowSilentEmptyRun: true,
     settleRunningHelpers: async () => {},
     stopHeartbeatAfterCompletion: () => {},
   } as unknown as RunContext;
-  return { ctx, createMany, append, finalizeRun, enqueue, updateMany };
+  return { ctx, createMany, append, finalizeRun, enqueueIn, cancel, updateMany };
 }
 
 async function* events(...items: AgentRuntimeEvent[]) {
@@ -153,26 +163,38 @@ describe("daily check-in routine execution", () => {
 });
 
 describe("learning a finished turn", () => {
-  it("learns a plain turn with its replies", async () => {
-    const { ctx, enqueue } = await context({ trigger: "user" });
+  const target = { connectionIdentity: "fixture", generation: 0, scope: "isolated" };
+  it("commits a delayed backup with the reply and retires it when the run is gone", async () => {
+    const { ctx, enqueueIn, cancel } = await context({ trigger: "user" });
     await completeRun(ctx);
-    expect(enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "memory.retain-turn", payload: { runId: "run-1" } }),
+    expect(enqueueIn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        name: "memory.submit-turn",
+        availableAt: expect.any(Date),
+        payload: { runId: "run-1", target, messageIds: [] },
+      }),
     );
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledWith("memory.submit-turn:run-1"));
+    expect(enqueueIn).toHaveBeenCalledBefore(cancel);
   });
 
   it("includes what the person sent while the run worked", async () => {
-    const { ctx, enqueue } = await context({ trigger: "user", steeredIds: ["steer-1"] });
+    const { ctx, enqueueIn } = await context({ trigger: "user", steeredIds: ["steer-1"] });
     await completeRun(ctx);
-    expect(enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ payload: { runId: "run-1", messageIds: ["steer-1"] } }),
+    expect(enqueueIn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: { runId: "run-1", target, messageIds: ["steer-1"] } }),
     );
   });
 
   it("keeps learning from a turn after outside input", async () => {
-    const { ctx, enqueue } = await context({ trigger: "user" });
+    const { ctx, enqueueIn } = await context({ trigger: "user" });
     ctx.state.tainted = true;
     await completeRun(ctx);
-    expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ payload: { runId: "run-1" } }));
+    expect(enqueueIn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: { runId: "run-1", target, messageIds: [] } }),
+    );
   });
 });

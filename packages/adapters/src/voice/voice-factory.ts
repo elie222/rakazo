@@ -50,13 +50,15 @@ export function createVoiceProvider(
 }
 
 export class NoVoiceConfigured extends Error {
-  readonly reason: "key" | "voice";
+  readonly reason: "key" | "voice" | "transcription";
 
-  constructor(reason: "key" | "voice") {
+  constructor(reason: NoVoiceConfigured["reason"]) {
     super(
       reason === "key"
         ? "Connect a voice provider in Voice settings."
-        : "Pick a voice in Voice settings.",
+        : reason === "transcription"
+          ? "Choose a connection with transcription enabled in Voice settings."
+          : "Pick a voice in Voice settings.",
     );
     this.reason = reason;
     this.name = "NoVoiceConfigured";

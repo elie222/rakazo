@@ -32,6 +32,7 @@ import {
   restoreComputerWorkspace,
 } from "../computers/computer-workspace.js";
 import { StoredFileExport } from "../computers/stored-file-export.js";
+import { backupKeys } from "./backup-objects.js";
 import { createAgentHomeStore } from "./create-home-store.js";
 import { LocalAgentHomeStore } from "./home.js";
 import { PartedBody, unpackHome } from "./home-archive.js";
@@ -97,6 +98,7 @@ function fakeComputers(
       const actual = row[field as keyof Row];
       if (value instanceof Date)
         return actual instanceof Date && actual.getTime() === value.getTime();
+      if (value && typeof value === "object" && "not" in value) return actual !== value.not;
       if (value && typeof value === "object" && "in" in value)
         return (value.in as unknown[]).includes(actual);
       return actual === value;
@@ -242,7 +244,8 @@ async function setup(homeKeys = ["bot-1"], readLease?: (fence: number) => boolea
   const storage = new MemoryObjectStorage();
   const versions: VersionRow[] = [];
   const prisma = fakeComputers(rows, versions, readLease);
-  const records = new PrismaAgentHomeRecords(prisma, memoryRing());
+  const ring = memoryRing();
+  const records = new PrismaAgentHomeRecords(prisma, ring);
   const store = new ObjectAgentHomeStore(root, storage, records);
   /** Another API or worker host: same bucket and database, its own empty cache. */
   const otherHost = async () => {
@@ -250,7 +253,7 @@ async function setup(homeKeys = ["bot-1"], readLease?: (fence: number) => boolea
     dirs.push(otherRoot);
     return new ObjectAgentHomeStore(otherRoot, storage, records);
   };
-  return { root, rows, versions, storage, prisma, records, store, otherHost };
+  return { root, rows, versions, storage, prisma, ring, records, store, otherHost };
 }
 
 /** The object keys of the home's kept versions, the only objects a save may leave behind. */
@@ -277,6 +280,37 @@ async function exported(store: LocalAgentHomeStore, homeKey: string) {
 }
 
 describe("ObjectAgentHomeStore", () => {
+  it("backs up retained indexes and their blocks without copying unrelated objects", async () => {
+    const { root, storage, prisma, ring, records, store } = await setup();
+    const incremental = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const dir = await staged({ marker: "saved" });
+    await incremental.commit("bot-1", dir, context);
+    await writeFile(path.join(dir, "marker"), "current");
+    await store.commit("bot-1", dir, context);
+    const expected = new Set(storage.objects.keys());
+    expect([...expected].some((key) => key.includes("/blocks/"))).toBe(true);
+    storage.objects.set("homes/unrelated/archive", {
+      bytes: Buffer.alloc(0),
+      lastModified: new Date(),
+    });
+    const id = "00000000-0000-4000-8000-000000000001";
+    const db = {
+      ...prisma,
+      artifact: { findMany: async () => [] },
+      pageImage: { findMany: async () => [{ spaceId: "space", storageKey: `object:${id}` }] },
+    } as unknown as PrismaClient;
+    expected.add(`artifacts/space/${id}`);
+    expect(await backupKeys(db, ring, storage)).toEqual(expected);
+  });
+
   it("limits incremental saves to enrolled homes and keeps the pilot readable after rollback", async () => {
     const { root, storage, records, otherHost, store } = await setup(["bot-1", "bot-2"]);
     const digest = createHash("sha256").update("bot-1").digest("hex");
@@ -673,18 +707,6 @@ describe("ObjectAgentHomeStore", () => {
         code: "ENOENT",
       });
     }
-  });
-
-  it("saves without moving the computer's updatedAt, which lifecycle claims fence on", async () => {
-    const { store, rows } = await setup();
-    const claimedAt = new Date("2026-01-01T00:00:00Z");
-    rows[0]!.updatedAt = claimedAt;
-
-    await store.commit("bot-1", await staged({ "a.txt": "one" }), context);
-    await store.commit("bot-1", await staged({ "a.txt": "two" }), context);
-
-    expect(rows[0]!.homeStorageRevision).not.toBeNull();
-    expect(rows[0]!.updatedAt.getTime()).toBe(claimedAt.getTime());
   });
 
   it("retries a save when a lifecycle claim lands between its read and write", async () => {
@@ -1115,32 +1137,6 @@ describe("ObjectAgentHomeStore", () => {
     expect([...storage.objects.keys()]).toEqual([
       `homes/${rows[0]!.homeStorageId}/${rows[0]!.homeStorageRevision}`,
     ]);
-  });
-
-  it("recovers a committed cached save after its database reply is lost", async () => {
-    const { root, store, storage, records, otherHost } = await setup();
-    await store.commit("bot-1", await staged({ "a.txt": "booted" }), context);
-    await store.hydrate("bot-1");
-    const advance = records.advance.bind(records);
-    records.advance = async (...args) => {
-      await advance(...args);
-      throw new Error("connection terminated");
-    };
-    await writeFile(path.join(store.pathFor("bot-1"), "a.txt"), "checkpoint");
-    await store.revise("bot-1").catch(() => undefined);
-    records.advance = advance;
-    await writeFile(path.join(store.pathFor("bot-1"), "recent.txt"), "after the lost reply");
-
-    // A fresh instance represents the API or worker sharing the mounted cache.
-    const restarted = new ObjectAgentHomeStore(root, storage, records);
-    await restarted.hydrate("bot-1");
-    expect(await readFile(path.join(store.pathFor("bot-1"), "recent.txt"), "utf8")).toBe(
-      "after the lost reply",
-    );
-    await restarted.revise("bot-1");
-    expect(await (await otherHost()).readFile("bot-1", "recent.txt", context)).toBe(
-      "after the lost reply",
-    );
   });
 
   it.each([

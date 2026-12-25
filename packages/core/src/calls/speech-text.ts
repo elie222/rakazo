@@ -38,15 +38,28 @@ const FILE_PATH = /(?:[\w.@-]+\/)+([\w.-]+\.\w{1,6})\b/g;
 const MAX_PATH_LENGTH = 512;
 
 const FILE_NAME = /^[\w.-]+\.\w{1,6}$/;
+/** `4.5`, `v3.12`, `U.S.`: numbers and initials joined by a slash are words to say, not a path. */
+const NUMBER_OR_INITIALS = /^(?:v?\d+|[a-z])(?:\.(?:\d+|[a-z]))*\.?$/i;
 
 /** `a/b/c/file.ts` → `file.ts`. A path's directories are for the eye. */
 function shortenPaths(text: string): string {
   return text.replace(PATH_LIKE, (run) => {
-    if (run.length <= MAX_PATH_LENGTH) return run.replace(FILE_PATH, "$1");
+    if (run.length <= MAX_PATH_LENGTH) {
+      return run.replace(FILE_PATH, (path: string, name: string) =>
+        path.split("/").every((part) => NUMBER_OR_INITIALS.test(part)) ? path : name,
+      );
+    }
     const name = run.slice(run.lastIndexOf("/") + 1);
     return name !== run && FILE_NAME.test(name) ? name : run;
   });
 }
+
+/**
+ * A bare link, without the marks after it that belong to the sentence. It ends at a backtick or
+ * CJK punctuation, which often has no space after it, so the words that follow are still said.
+ */
+const BARE_LINK =
+  /\bhttps?:\/\/[^\s`、。〈-】（）！，．：；？｡…]*[^\s`、。〈-】（）！，．：；？｡….,;:!?*]/g;
 
 const ENDS_SENTENCE = /[.!?:;]\s*$/;
 
@@ -134,7 +147,7 @@ export function speakable(input: string): string {
   );
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
   text = text.replace(/<https?:\/\/[^>\s]+>/g, " a link ");
-  text = text.replace(/\bhttps?:\/\/\S+/g, " a link ");
+  text = text.replace(BARE_LINK, " a link ");
 
   text = text.replace(/^\s*\|?[\s:-]*\|[\s|:-]*$/gm, "");
   text = text.replace(/^\s*\|(.+)\|\s*$/gm, (_m, row: string) =>

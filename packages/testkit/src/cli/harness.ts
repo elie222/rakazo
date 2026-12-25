@@ -1,7 +1,8 @@
-import { execSync } from "node:child_process";
-import { globSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { createReadStream, createWriteStream, existsSync, globSync, statSync } from "node:fs";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { createApp } from "@rakazo/api/app";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import type { runAsSystem as RunAsSystem } from "@rakazo/db";
@@ -131,8 +132,29 @@ async function main() {
     }
     process.env.CI = "1";
 
-    execSync("pnpm --filter @rakazo/db generate", { stdio: "inherit", env: process.env });
-    execSync("pnpm db:migrate", { stdio: "inherit", env: process.env });
+    await runProcess("pnpm", ["--filter", "@rakazo/db", "generate"], process.env);
+
+    const playwrightEnv = !integration
+      ? {
+          ...process.env,
+          CI: "1",
+          DATABASE_URL: migrationUrl,
+          // Pin English so e2e selectors match source messages regardless of runner locale.
+          VITE_DEFAULT_UI_LOCALE: "en",
+        }
+      : undefined;
+    // Start shard discovery after Prisma generate (some nightly specs import @rakazo/db) so it
+    // overlaps migrations and API boot without racing on the generated client.
+    const balancedSpecsPromise =
+      playwrightEnv && shard && !e2eSpec && !e2eGrep
+        ? selectBalancedE2eShard(shard, playwrightEnv)
+        : Promise.resolve(null);
+    // Avoid unhandled rejection if migrations or API boot fail before we await shard discovery.
+    balancedSpecsPromise.catch(() => undefined);
+
+    const [adapters, db] = await Promise.all([import("@rakazo/adapters"), import("@rakazo/db")]);
+    await migrateOrRestoreSchema(migrationUrl, db, adapters);
+    await db.provisionRuntimeRole(migrationUrl, databaseUrl);
 
     if (integration) {
       // Every *.postgres.test.ts file runs here, so a new one cannot be left out;
@@ -177,25 +199,21 @@ async function main() {
       return;
     }
 
-    const [
-      {
-        ComposioConnector,
-        FakeComposioClient,
-        listPiCatalog,
-        DestinationEmulator,
-        EmailEmulator,
-        PipedreamConnector,
-        ThirdPartyConnectorEmulator,
-        UserDeviceEmulator,
-      },
-      { createApp },
-      { drainUnscopedDatabaseAccess, runAsSystem },
-    ] = await Promise.all([
-      import("@rakazo/adapters"),
+    const {
+      ComposioConnector,
+      FakeComposioClient,
+      listPiCatalog,
+      DestinationEmulator,
+      EmailEmulator,
+      PipedreamConnector,
+      ThirdPartyConnectorEmulator,
+      UserDeviceEmulator,
+    } = adapters;
+    const { drainUnscopedDatabaseAccess, runAsSystem } = db;
+    const [{ createApp }, { serve }] = await Promise.all([
       import("@rakazo/api/app"),
-      import("@rakazo/db"),
+      import("@hono/node-server"),
     ]);
-    const { serve } = await import("@hono/node-server");
     const thirdParties = new ThirdPartyConnectorEmulator();
     const marketplace = new PluginMarketplaceFixture(thirdParties.fetch);
     const pipedream = new PipedreamConnector(
@@ -258,15 +276,7 @@ async function main() {
 
     try {
       try {
-        const playwrightEnv = {
-          ...process.env,
-          CI: "1",
-          DATABASE_URL: migrationUrl,
-          // Pin English so e2e selectors match source messages regardless of runner locale.
-          VITE_DEFAULT_UI_LOCALE: "en",
-        };
-        const balancedSpecs =
-          shard && !e2eSpec && !e2eGrep ? await selectBalancedE2eShard(shard, playwrightEnv) : null;
+        const balancedSpecs = await balancedSpecsPromise;
         await runProcess(
           "pnpm",
           [
@@ -280,7 +290,7 @@ async function main() {
             ...(balancedSpecs ? balancedSpecs : shard ? ["--shard", shard] : []),
           ],
           {
-            ...playwrightEnv,
+            ...playwrightEnv!,
             ...(balancedSpecs && shard ? { E2E_SHARD_NAME: shard.replace("/", "-of-") } : {}),
           },
         );
@@ -389,6 +399,106 @@ async function waitForHealth(url: string, ms: number) {
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`API health check failed for ${url}: ${last}`);
+}
+
+async function migrateOrRestoreSchema(
+  migrationUrl: string,
+  db: typeof import("@rakazo/db"),
+  adapters: typeof import("@rakazo/adapters"),
+) {
+  const schemaCachePath = process.env.CI_POSTGRES_SCHEMA_CACHE?.trim();
+  const containerName = process.env.CI_POSTGRES_CONTAINER?.trim();
+  const parsed = new URL(migrationUrl);
+  const pgUser = decodeURIComponent(parsed.username) || "postgres";
+  const pgDb = decodeURIComponent(parsed.pathname.replace(/^\//, "")) || "rakazo";
+
+  if (
+    schemaCachePath &&
+    containerName &&
+    existsSync(schemaCachePath) &&
+    statSync(schemaCachePath).size > 0
+  ) {
+    // Policies and grants in the dump reference the NOLOGIN runtime group role.
+    await execDocker(
+      [
+        "exec",
+        containerName,
+        "psql",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-q",
+        "-U",
+        pgUser,
+        "-d",
+        pgDb,
+        "-c",
+        `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${db.RUNTIME_ROLE}') THEN CREATE ROLE ${db.RUNTIME_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE; END IF; END $$;`,
+      ],
+      {},
+    );
+    await execDocker(
+      [
+        "exec",
+        "-i",
+        containerName,
+        "psql",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-q",
+        "-U",
+        pgUser,
+        "-d",
+        pgDb,
+      ],
+      { stdinPath: schemaCachePath },
+    );
+    console.log(`Restored migrated Postgres schema from ${schemaCachePath}`);
+    return;
+  }
+
+  await db.deployMigrations({
+    migrationUrl,
+    dbPackageDir: path.resolve("packages/db"),
+  });
+  await adapters.migrateJobQueue(migrationUrl);
+
+  if (schemaCachePath && containerName) {
+    const tmpPath = `${schemaCachePath}.${process.pid}.tmp`;
+    try {
+      await mkdir(path.dirname(schemaCachePath), { recursive: true });
+      await execDocker(["exec", containerName, "pg_dump", "--no-owner", "-U", pgUser, "-d", pgDb], {
+        stdoutPath: tmpPath,
+      });
+      await rename(tmpPath, schemaCachePath);
+    } catch (error) {
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+      console.warn("Could not write Postgres schema cache:", error);
+    }
+  }
+}
+
+async function execDocker(
+  args: string[],
+  io: { stdinPath?: string; stdoutPath?: string },
+): Promise<void> {
+  const child = spawn("docker", args, {
+    stdio: [io.stdinPath ? "pipe" : "ignore", io.stdoutPath ? "pipe" : "inherit", "inherit"],
+  });
+  const ioTasks: Promise<void>[] = [];
+  if (io.stdinPath && child.stdin) {
+    ioTasks.push(pipeline(createReadStream(io.stdinPath), child.stdin));
+  }
+  if (io.stdoutPath && child.stdout) {
+    ioTasks.push(pipeline(child.stdout, createWriteStream(io.stdoutPath)));
+  }
+  const exited = new Promise<void>((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`docker ${args.join(" ")} exited with code ${code}`));
+    });
+  });
+  await Promise.all([exited, ...ioTasks]);
 }
 
 main().then(

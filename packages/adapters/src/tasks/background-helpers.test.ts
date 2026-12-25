@@ -4,6 +4,8 @@ import type * as Db from "@rakazo/db";
 import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { aiRecipient } from "../models/ai-consent.js";
+import { selectConfiguredModel } from "../models/model-roles.js";
+import { runModelChoice } from "../models/model-selection.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import { messagingTools } from "../runs/tools/run-tools-messaging.js";
@@ -386,6 +388,96 @@ describe("starting a background helper", () => {
       }),
       select: { id: true },
     });
+  });
+
+  const BOT = {
+    modelProvider: "bot-provider",
+    modelId: "bot-model",
+    thinkingLevel: "low",
+    modelCredentialId: "bot-connection",
+  };
+  const helperRun = (h: ReturnType<typeof harness>) =>
+    (h.createRun.mock.calls[0]![0] as { data: Parameters<typeof runModelChoice>[0] }).data;
+
+  it.each([
+    ["asked for", { modelProvider: "opencode-go", modelId: "claude-haiku-5-5" }, {}],
+    [
+      "inherited",
+      {},
+      { modelPinned: true, modelProvider: "opencode-go", modelId: "claude-haiku-5-5" },
+    ],
+  ])(
+    "runs a helper on the model it %s at its own thinking level",
+    async (_label, input, parent) => {
+      const h = harness({ providers: ["opencode-go"] });
+      Object.assign(h.ctx.run, parent);
+      await expect(
+        startBackgroundHelper(h.ctx, { ...START, ...input, thinkingLevel: "high" }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(runModelChoice(helperRun(h), BOT)).toEqual({
+        modelProvider: "opencode-go",
+        modelId: "claude-haiku-5-5",
+        thinkingLevel: "high",
+      });
+    },
+  );
+
+  it("follows the bot's model and connection at its own thinking level", async () => {
+    const h = harness();
+    Object.assign(h.ctx.bot, BOT);
+    await startBackgroundHelper(h.ctx, { ...START, thinkingLevel: "high" });
+    const run = helperRun(h);
+    expect(run).toMatchObject({ thinkingLevel: "high" });
+    expect(run).not.toHaveProperty("modelPinned");
+    expect(runModelChoice(run, BOT)).toEqual({ ...BOT, thinkingLevel: "high" });
+    expect(h.ctx.bot).toEqual({ id: "bot", ...BOT });
+  });
+
+  it("follows the Main model at its own thinking level when the bot has no model", async () => {
+    const h = harness();
+    await startBackgroundHelper(h.ctx, { ...START, thinkingLevel: "high" });
+    const main = {
+      provider: "main-provider",
+      modelId: "main-model",
+      thinkingLevel: "low" as const,
+      credentialId: "main-connection",
+      credential: null,
+    };
+    expect(
+      selectConfiguredModel({
+        override: runModelChoice(helperRun(h), {
+          modelProvider: null,
+          modelId: null,
+          thinkingLevel: null,
+        }),
+        overrideCredential: null,
+        main,
+        defaults: {},
+      }),
+    ).toMatchObject({ provider: "main-provider", id: "main-model", thinkingLevel: "high" });
+  });
+
+  it("keeps the bot's thinking level when none is given", async () => {
+    const h = harness();
+    await startBackgroundHelper(h.ctx, START);
+    expect(helperRun(h)).not.toHaveProperty("thinkingLevel");
+    expect(runModelChoice(helperRun(h), BOT)).toEqual(BOT);
+  });
+
+  it("refuses an unknown thinking level and starts nothing", async () => {
+    const h = harness();
+    const call = {
+      name: "run_subagent",
+      args: { name: "scout", task: "compare the venues", thinking_level: "extreme" },
+      executionId: "call-1",
+      effectKey: "effect-1",
+      finish: async (result: unknown) => result,
+    } as unknown as ToolCall;
+    await expect(messagingTools.run_subagent!(h.ctx, call)).resolves.toEqual({
+      error: "thinking_level must be one of: off, minimal, low, medium, high, xhigh, max",
+    });
+    expect(h.createRun).not.toHaveBeenCalled();
+    expect(h.enqueue).not.toHaveBeenCalled();
   });
 
   it("returns an error and starts nothing when the model pair cannot be resolved", async () => {

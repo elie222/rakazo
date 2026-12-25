@@ -21,6 +21,7 @@ export function healthRoutes(
   database?: (() => Promise<unknown>) | ReadinessDatabaseCheck,
 ) {
   const app = new Hono();
+  const instanceId = crypto.randomUUID();
   const check = typeof database === "function" ? database : database?.check;
   const recentlyHealthy = typeof database === "function" ? undefined : database?.recentlyHealthy;
   // Require a live readiness probe to succeed before trusting recent traffic, so startup
@@ -70,7 +71,7 @@ export function healthRoutes(
     // (a test, or the app asking itself) has no peer.
     const peer = socketPeer(c);
     if (peer !== undefined && !isPrivateNetworkAddress(unmapped(peer))) return c.notFound();
-    return c.json({ ok: true, ...details(), telemetry: logSinkHealth() });
+    return c.json({ ok: true, ...details(), instanceId, telemetry: logSinkHealth() });
   });
   return app;
 }

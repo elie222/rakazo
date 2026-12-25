@@ -1,0 +1,394 @@
+import * as z from "zod";
+
+/** Whose authenticated mail starts an email routine: the bot owner, or anyone at the owner's domain. */
+export const RoutineEmailSendersSchema = z.enum(["owner", "domain"]);
+export type RoutineEmailSenders = z.infer<typeof RoutineEmailSendersSchema>;
+
+export const ROUTINE_EVENT_CONTAINS_MAX = 10;
+export const ROUTINE_EVENT_PHRASE_MAX_LENGTH = 200;
+
+/** The triggers whose events a routine can narrow, each on its own. */
+export const ROUTINE_EVENT_TRIGGERS = ["webhook", "git", "email", "chat", "watch"] as const;
+export type RoutineEventTrigger = (typeof ROUTINE_EVENT_TRIGGERS)[number];
+
+/** Words or phrases an event must contain, any one of them, to start the routine. */
+export const RoutineEventContainsSchema = z
+  .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
+  .max(ROUTINE_EVENT_CONTAINS_MAX);
+
+export const ROUTINE_EVENT_WHERE_MAX = 5;
+export const ROUTINE_EVENT_FIELD_MAX_LENGTH = 100;
+export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
+
+/**
+ * Named fields for email, chat, and Git. Webhook fields come from the body, and watch fields
+ * come from the changed item or connected-app event.
+ */
+export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
+  email: ["from", "subject", "reply", "authenticated", "attachments"],
+  chat: ["from", "channel"],
+  git: ["action", "repository", "pull_request", "from", "branch", "result"],
+};
+
+/**
+ * Named fields that say who or where, matched as a whole value so `bob` never matches `bobby`. An
+ * email's sender matches by its whole address or its whole domain.
+ */
+export const ROUTINE_EVENT_WHOLE_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
+  email: ["from"],
+  chat: ["from", "channel"],
+  git: ["action", "repository", "pull_request", "from", "branch", "result"],
+};
+
+/**
+ * Fields an event must have, each matching one of its values, whatever its capitals: a whole
+ * value for the fields `ROUTINE_EVENT_WHOLE_FIELDS` names, any other text that contains one, or a
+ * number or yes/no that equals one.
+ */
+export const RoutineEventWhereSchema = z
+  .record(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(ROUTINE_EVENT_FIELD_MAX_LENGTH)
+      .refine((name) => name !== "__proto__", "Not a field name"),
+    z
+      .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
+      .min(1)
+      .max(ROUTINE_EVENT_FIELD_VALUES_MAX),
+  )
+  .refine((where) => Object.keys(where).length <= ROUTINE_EVENT_WHERE_MAX, {
+    message: `Use at most ${ROUTINE_EVENT_WHERE_MAX} fields`,
+  });
+export type RoutineEventWhere = z.infer<typeof RoutineEventWhereSchema>;
+
+/** What one trigger's events must have to start the routine; every part given must pass. */
+export const RoutineEventFilterSchema = z
+  .object({
+    contains: RoutineEventContainsSchema.min(1).optional(),
+    where: RoutineEventWhereSchema.refine((where) => Object.keys(where).length > 0).optional(),
+  })
+  .refine((filter) => Object.values(filter).some(Boolean), "Give a condition");
+export type RoutineEventFilter = z.infer<typeof RoutineEventFilterSchema>;
+
+/** Conditions by trigger. A trigger without one starts on every event it receives. */
+export const RoutineEventFiltersSchema = z
+  .partialRecord(z.enum(ROUTINE_EVENT_TRIGGERS), RoutineEventFilterSchema)
+  .superRefine((filters, ctx) => {
+    for (const trigger of ROUTINE_EVENT_TRIGGERS) {
+      const named = ROUTINE_EVENT_FIELDS[trigger];
+      for (const field of Object.keys(filters[trigger]?.where ?? {})) {
+        if (named && !named.includes(field)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `A ${trigger} event's fields are ${named.join(", ")}`,
+            path: [trigger, "where", field],
+          });
+        }
+      }
+    }
+  });
+export type RoutineEventFilters = z.infer<typeof RoutineEventFiltersSchema>;
+
+/** Maximum number of event subscriptions a single routine can carry. */
+const ROUTINE_SUBSCRIPTIONS_MAX = 20;
+
+const SPACE_EVENT_TOPIC_MAX_LENGTH = 100;
+export const SPACE_EVENT_MAX_BYTES = 64 * 1024;
+export const SpaceEventTopicSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SPACE_EVENT_TOPIC_MAX_LENGTH)
+  .regex(/^[a-z0-9][a-z0-9._-]*$/, "Use lowercase letters, numbers, dots, hyphens, or underscores");
+
+const ROUTINE_SUBSCRIPTION_KINDS = ["webhook", "git", "email", "chat", "event", "app"] as const;
+export type RoutineSubscriptionKind = (typeof ROUTINE_SUBSCRIPTION_KINDS)[number];
+
+const AppTriggerSlugSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z0-9._-]+$/);
+
+const AppTriggerEventSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[a-z0-9._-]+$/i);
+
+const AppTriggerAccountIdSchema = z.string().trim().min(1).max(128);
+
+const MessageProviderSchema = z
+  .string()
+  .min(1)
+  .max(50)
+  .regex(/^[a-z0-9._-]+$/i);
+
+const SubscriptionContains = RoutineEventContainsSchema.min(1).optional();
+const SubscriptionWhere = RoutineEventWhereSchema.refine(
+  (where) => Object.keys(where).length > 0,
+).optional();
+
+function whereFieldsFor(kind: Exclude<RoutineSubscriptionKind, "event" | "app">) {
+  const named = ROUTINE_EVENT_FIELDS[kind];
+  if (!named) return SubscriptionWhere;
+  return SubscriptionWhere.superRefine((where, ctx) => {
+    if (!where) return;
+    for (const field of Object.keys(where)) {
+      if (!named.includes(field)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `A ${kind} event's fields are ${named.join(", ")}`,
+          path: [field],
+        });
+      }
+    }
+  });
+}
+
+export const AppTriggerRoutineSubscriptionSchema = z.object({
+  kind: z.literal("app"),
+  provider: AppTriggerSlugSchema,
+  app: AppTriggerSlugSchema,
+  event: AppTriggerEventSchema,
+  accountId: AppTriggerAccountIdSchema,
+  contains: SubscriptionContains,
+  where: SubscriptionWhere,
+});
+
+const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("webhook"),
+    contains: SubscriptionContains,
+    where: whereFieldsFor("webhook"),
+  }),
+  z.object({
+    kind: z.literal("git"),
+    contains: SubscriptionContains,
+    where: whereFieldsFor("git"),
+  }),
+  z.object({
+    kind: z.literal("email"),
+    senders: RoutineEmailSendersSchema,
+    contains: SubscriptionContains,
+    where: whereFieldsFor("email"),
+  }),
+  z.object({
+    kind: z.literal("chat"),
+    provider: MessageProviderSchema,
+    contains: SubscriptionContains,
+    where: whereFieldsFor("chat"),
+  }),
+  z.object({
+    kind: z.literal("event"),
+    topic: SpaceEventTopicSchema,
+    contains: SubscriptionContains,
+    where: SubscriptionWhere,
+  }),
+  AppTriggerRoutineSubscriptionSchema,
+]);
+export type RoutineSubscription = z.infer<typeof RoutineSubscriptionSchema>;
+export type AppTriggerRoutineSubscription = Extract<RoutineSubscription, { kind: "app" }>;
+
+export const RoutineSubscriptionsSchema = z
+  .array(RoutineSubscriptionSchema)
+  .max(ROUTINE_SUBSCRIPTIONS_MAX)
+  .superRefine((subscriptions, ctx) => {
+    const seenKinds = new Set<RoutineSubscriptionKind>();
+    const seenTopics = new Set<string>();
+    const seenAppTriggers = new Set<string>();
+    for (let i = 0; i < subscriptions.length; i++) {
+      const sub = subscriptions[i]!;
+      if (sub.kind === "event") {
+        if (seenTopics.has(sub.topic)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Duplicate event subscription for topic "${sub.topic}"`,
+            path: [i, "topic"],
+          });
+        }
+        seenTopics.add(sub.topic);
+        continue;
+      }
+      if (sub.kind === "app") {
+        const key = `${sub.provider}:${sub.app}:${sub.event}:${sub.accountId}`;
+        if (seenAppTriggers.has(key)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Duplicate app trigger subscription for "${sub.app}.${sub.event}"`,
+            path: [i, "event"],
+          });
+        }
+        seenAppTriggers.add(key);
+        continue;
+      }
+      if (seenKinds.has(sub.kind)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `A routine can have at most one ${sub.kind} subscription`,
+          path: [i, "kind"],
+        });
+      }
+      seenKinds.add(sub.kind);
+    }
+  });
+
+function filterParts(filter: RoutineEventFilter | undefined): {
+  contains?: string[];
+  where?: RoutineEventWhere;
+} {
+  if (!filter) return {};
+  return {
+    ...(filter.contains?.length ? { contains: filter.contains } : {}),
+    ...(filter.where && Object.keys(filter.where).length > 0 ? { where: filter.where } : {}),
+  };
+}
+
+/**
+ * Convert legacy per-source routine columns + `eventFilters` into canonical subscriptions.
+ * compat-shim(after v0.41.0)
+ */
+export function subscriptionsFromLegacyRoutine(input: {
+  webhookEnabled: boolean;
+  githubEnabled: boolean;
+  messageProvider: string | null;
+  emailSenders: RoutineEmailSenders | null;
+  eventFilters?: RoutineEventFilters;
+}): RoutineSubscription[] {
+  const filters = input.eventFilters ?? {};
+  const subscriptions: RoutineSubscription[] = [];
+  if (input.webhookEnabled) {
+    subscriptions.push({ kind: "webhook", ...filterParts(filters.webhook) });
+  }
+  if (input.githubEnabled) {
+    subscriptions.push({ kind: "git", ...filterParts(filters.git) });
+  }
+  if (input.emailSenders) {
+    subscriptions.push({
+      kind: "email",
+      senders: input.emailSenders,
+      ...filterParts(filters.email),
+    });
+  }
+  if (input.messageProvider) {
+    subscriptions.push({
+      kind: "chat",
+      provider: input.messageProvider,
+      ...filterParts(filters.chat),
+    });
+  }
+  return subscriptions;
+}
+
+/**
+ * Project canonical subscriptions back to legacy columns + `eventFilters` for rollout compatibility.
+ * compat-shim(after v0.41.0)
+ */
+export function legacyRoutineFromSubscriptions(
+  subscriptions: readonly RoutineSubscription[],
+  watchFilter?: RoutineEventFilter,
+): {
+  webhookEnabled: boolean;
+  githubEnabled: boolean;
+  messageProvider: string | null;
+  emailSenders: RoutineEmailSenders | null;
+  eventFilters: RoutineEventFilters;
+} {
+  let webhookEnabled = false;
+  let githubEnabled = false;
+  let messageProvider: string | null = null;
+  let emailSenders: RoutineEmailSenders | null = null;
+  const eventFilters: RoutineEventFilters = {};
+
+  for (const sub of subscriptions) {
+    const filter = filterParts(sub);
+    const hasFilter = Boolean(filter.contains || filter.where);
+    switch (sub.kind) {
+      case "webhook":
+        webhookEnabled = true;
+        if (hasFilter) eventFilters.webhook = filter;
+        break;
+      case "git":
+        githubEnabled = true;
+        if (hasFilter) eventFilters.git = filter;
+        break;
+      case "email":
+        emailSenders = sub.senders;
+        if (hasFilter) eventFilters.email = filter;
+        break;
+      case "chat":
+        messageProvider = sub.provider;
+        if (hasFilter) eventFilters.chat = filter;
+        break;
+      case "event":
+      case "app":
+        // Space events and external app triggers have no legacy column representation.
+        break;
+    }
+  }
+  if (
+    watchFilter &&
+    (watchFilter.contains?.length || Object.keys(watchFilter.where ?? {}).length)
+  ) {
+    eventFilters.watch = watchFilter;
+  }
+
+  return { webhookEnabled, githubEnabled, messageProvider, emailSenders, eventFilters };
+}
+
+export function isNonLegacySubscription(sub: RoutineSubscription): boolean {
+  return sub.kind === "event" || sub.kind === "app";
+}
+
+export function hasNonLegacySubscriptions(
+  subscriptions: readonly RoutineSubscription[] | null | undefined,
+): boolean {
+  return Boolean(subscriptions?.some(isNonLegacySubscription));
+}
+
+/**
+ * Merge persisted non-legacy subscriptions (Space events, app triggers) with legacy-column-derived
+ * subscriptions so rolling deploys stay consistent with older writers.
+ * compat-shim(after v0.41.0)
+ */
+export function mergeSubscriptionsWithLegacy(
+  storedSubscriptions: readonly RoutineSubscription[],
+  legacy: Parameters<typeof subscriptionsFromLegacyRoutine>[0],
+): RoutineSubscription[] {
+  return [
+    ...subscriptionsFromLegacyRoutine(legacy),
+    ...storedSubscriptions.filter(isNonLegacySubscription),
+  ];
+}
+
+function hasRoutineSubscriptions(
+  subscriptions: readonly RoutineSubscription[] | null | undefined,
+): boolean {
+  return Boolean(subscriptions && subscriptions.length > 0);
+}
+
+/** Whether a routine has at least one schedule, watch, or event subscription trigger. */
+export function hasRoutineTriggers(input: {
+  crons: readonly string[];
+  subscriptions?: readonly RoutineSubscription[];
+  webhookEnabled?: boolean;
+  githubEnabled?: boolean;
+  messageProvider?: string | null;
+  emailSenders?: string | null;
+  watch?: unknown;
+}): boolean {
+  const hasEvents =
+    input.subscriptions !== undefined
+      ? hasRoutineSubscriptions(input.subscriptions)
+      : Boolean(
+          input.webhookEnabled ||
+            input.githubEnabled ||
+            input.messageProvider ||
+            input.emailSenders,
+        );
+  return input.crons.length > 0 || hasEvents || input.watch != null;
+}

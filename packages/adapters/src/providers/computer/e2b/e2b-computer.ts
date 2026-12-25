@@ -14,6 +14,7 @@ export const e2bComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    refNamesLatestDisk: true,
     remoteDiskMount: "in-guest",
   },
   env: { e2bApiKey: { name: "E2B_API_KEY", read: raw, required: true } },
