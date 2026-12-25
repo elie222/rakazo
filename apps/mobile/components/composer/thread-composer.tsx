@@ -414,7 +414,7 @@ export function ThreadComposer({
       const { start, end } = selection;
       const text = nativeValue.slice(start, nativeValue.length - (previous.length - end));
       if (
-        text.length > LONG_PASTE_LENGTH &&
+        nativeValue.length - suffix - prefix > LONG_PASTE_LENGTH &&
         nativeValue === previous.slice(0, start) + text + previous.slice(end)
       ) {
         const before = { text: previous, bindings: edit.bindings, selection };

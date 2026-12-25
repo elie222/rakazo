@@ -1712,6 +1712,22 @@ describe("thread composer isolation", () => {
     expect(field().value).toBe("keep this end");
   });
 
+  it.each([
+    ["typing a letter", (draft: string) => `${draft}y`],
+    ["Backspace", (draft: string) => draft.slice(0, -1)],
+  ])("keeps a long draft that was selected earlier in the box after %s", (_, edit) => {
+    const attachText = vi.fn(() => true);
+    render({ attachText });
+    const draft = "x".repeat(12_000);
+    type(draft.slice(6_000));
+    type(draft);
+    select(0, 12_000);
+    select(12_000);
+    type(edit(draft));
+    expect(attachText).not.toHaveBeenCalled();
+    expect(field().value).toBe(edit(draft));
+  });
+
   it("attaches a paste over 10,000 characters and keeps the draft from before it", () => {
     const attachText = vi.fn(() => true);
     render({ attachText });
