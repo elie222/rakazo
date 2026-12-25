@@ -36,7 +36,9 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
   const update = vi.fn(({ data }: { where: { id: string }; data: { ciphertext: string } }) => {
     saved = data.ciphertext;
   });
+  const lockCatalog = vi.fn(async () => [{ id: credential.secretId }]);
   const tx = {
+    $queryRaw: lockCatalog,
     $executeRaw: vi.fn(),
     secret: {
       findFirst: async () => ({ ciphertext: saved ?? snapshot(profileId, lockedModels) }),
@@ -51,7 +53,7 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
   const held = vi.fn(async () => []);
   const prisma = {
     space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
-    $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+    $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn({ ...prisma, ...tx }),
     secret: { findFirst: async () => ({ ciphertext: saved ?? snapshot("original") }) },
     userModelCredential: {
       findFirst: async ({ where }: { where: { id: string } }) =>
@@ -93,7 +95,7 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
       put: async (ciphertext: string) => ({ ciphertext }),
     },
   } as unknown as RouterDeps;
-  return { deps, update, bots, held };
+  return { deps, update, bots, held, lockCatalog };
 }
 
 it("refreshes the same secret without changing preferences or roles and reports shared assignments", async () => {
@@ -293,4 +295,25 @@ it("reports inherited routines when a shared override is unavailable to this mem
   expect(affectedNames).toContain("Fallback");
   expect(affectedNames).toContain("Daily");
   expect(affectedNames).not.toContain("Connected");
+});
+
+it("includes a routine committed while refresh waits for the catalog write lock", async () => {
+  const { deps, bots, update, lockCatalog } = fixture();
+  bots.mockResolvedValue([]);
+  Object.assign(deps.prisma.userModelRoleChoice, { findMany: async () => [] });
+  const routines: { name: string; modelId: string }[] = [];
+  Object.assign(deps.prisma.routine, {
+    findMany: async ({ where }: { where: { accountFailures?: unknown } }) =>
+      where.accountFailures ? [] : [...routines],
+  });
+  lockCatalog.mockImplementationOnce(async () => {
+    routines.push({ name: "Just saved", modelId: "retired" });
+    return [{ id: "stable" }];
+  });
+  const refresh = () => refreshCliModels(deps, actor, input, undefined, probe);
+  expect(await refresh()).toEqual({ affectedNames: ["Just saved"] });
+  expect(parseModelSecret(update.mock.calls[0]![0].data.ciphertext)).toMatchObject({
+    unresolvedModelIds: ["retired"],
+  });
+  expect(await refresh()).toEqual({ affectedNames: ["Just saved"] });
 });

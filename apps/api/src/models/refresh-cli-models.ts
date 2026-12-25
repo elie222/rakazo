@@ -50,10 +50,6 @@ export async function refreshCliModels(
   );
   if (secret.kind !== "cli" || !secret.profileId)
     throw new ClientError("BAD_REQUEST", "This connection has no personal CLI profile.");
-  const previousIds = new Set([
-    ...(secret.enabledModelIds ?? []),
-    ...(secret.unresolvedModelIds ?? []),
-  ]);
   const result = await probe(
     provider,
     actor.userId,
@@ -82,6 +78,68 @@ export async function refreshCliModels(
     );
   });
   const catalog = cliCatalog(result);
+  let affectedNames: string[] = [];
+  // Refresh only the snapshot. Reconnecting would rotate the secret, reorder preferences
+  // and repair the main role before the member could see which choices need attention.
+  const updated = await updateStoredModelSecret(
+    deps.prisma,
+    deps.secrets,
+    actor,
+    credential.secretId,
+    async (current, ciphertext, tx) => {
+      signal?.throwIfAborted();
+      if (
+        ciphertext !== row.ciphertext ||
+        current.kind !== "cli" ||
+        current.profileId !== secret.profileId
+      )
+        throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
+      // Routine saves hold FOR SHARE through commit. Wait for them before reading
+      // assignments, and keep later saves from validating the old catalog.
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM secrets
+        WHERE id = ${credential.secretId} AND "userId" = ${actor.userId} AND "spaceId" IS NULL
+          AND ciphertext = ${ciphertext} FOR UPDATE`;
+      if (!locked.length) throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
+      const { names, unresolved } = await affectedAssignments(
+        tx,
+        deps,
+        actor,
+        input,
+        current,
+        catalog,
+      );
+      affectedNames = [...names].sort();
+      signal?.throwIfAborted();
+      return {
+        ...current,
+        ...catalog,
+        unresolvedModelIds: unresolved.size ? [...unresolved] : undefined,
+      };
+    },
+  );
+  if (!updated) throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
+  (deps.providerCatalog ?? providerCatalogCache).invalidate(provider);
+  releaseHeldModelRoutines(deps, actor);
+  await bestEffort(
+    "signal refreshed CLI models",
+    deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "preferences"),
+  );
+  return { affectedNames };
+}
+
+async function affectedAssignments(
+  tx: Prisma.TransactionClient,
+  deps: Pick<RouterDeps, "secrets" | "billing" | "env">,
+  actor: Actor,
+  { provider, credentialId }: { provider: string; credentialId: string },
+  secret: Extract<ReturnType<typeof parseModelSecret>, { kind: "cli" }>,
+  catalog: ReturnType<typeof cliCatalog>,
+) {
+  const previousIds = new Set([
+    ...(secret.enabledModelIds ?? []),
+    ...(secret.unresolvedModelIds ?? []),
+  ]);
+  const names = new Set<string>();
   const ids = catalog.enabledModelIds;
   // Resolve against the proposed catalog before committing. A failed lookup can be
   // retried against the same previous list without losing unbound repair notices.
@@ -106,11 +164,11 @@ export async function refreshCliModels(
     "list member's affected model assignments",
     () =>
       Promise.all([
-        deps.prisma.bot.findMany({
+        tx.bot.findMany({
           where: { ...where, ...visibleBot },
           select: { name: true, modelId: true, modelCredentialId: true },
         }),
-        deps.prisma.routine.findMany({
+        tx.routine.findMany({
           where: {
             userId: actor.userId,
             space: where.space,
@@ -130,8 +188,8 @@ export async function refreshCliModels(
             bot: { select: { modelId: true, modelCredentialId: true } },
           },
         }),
-        deps.prisma.userModelRoleChoice.findMany({ where: roleWhere, select: roleSelect }),
-        deps.prisma.spaceModelRoleChoice.findMany({
+        tx.userModelRoleChoice.findMany({ where: roleWhere, select: roleSelect }),
+        tx.spaceModelRoleChoice.findMany({
           where: {
             ...roleWhere,
             spaceMember: { settingOverrides: { some: override } },
@@ -143,7 +201,6 @@ export async function refreshCliModels(
         }),
       ]),
   );
-  const names = new Set<string>();
   // Carry only still-unserved assignments forward, separately from the live catalog.
   const unresolved = new Set<string>();
   const selected = new Map<string, boolean>();
@@ -153,7 +210,7 @@ export async function refreshCliModels(
     const key = JSON.stringify([modelId, bound]);
     if (!selected.has(key)) {
       const choice = await findConnectedModelCredential(
-        deps.prisma,
+        tx,
         deps.secrets,
         actor,
         provider,
@@ -202,7 +259,7 @@ export async function refreshCliModels(
     const followers = await runAsSystem(
       "list visible bots inheriting the member's main model",
       () =>
-        deps.prisma.bot.findMany({
+        tx.bot.findMany({
           where: {
             ...visibleBot,
             space: {
@@ -227,7 +284,7 @@ export async function refreshCliModels(
       if (bot.modelProvider && model) {
         if (modelTakesPrecedence(hosted, bot.modelProvider, null, model)) continue;
         const connected = await findConnectedModelCredential(
-          deps.prisma,
+          tx,
           deps.secrets,
           actor,
           bot.modelProvider,
@@ -240,34 +297,5 @@ export async function refreshCliModels(
       for (const routine of bot.routines) names.add(routine.name);
     }
   }
-  // Refresh only the snapshot. Reconnecting would rotate the secret, reorder preferences
-  // and repair the main role before the member could see which choices need attention.
-  const updated = await updateStoredModelSecret(
-    deps.prisma,
-    deps.secrets,
-    actor,
-    credential.secretId,
-    (current, ciphertext) => {
-      signal?.throwIfAborted();
-      if (
-        ciphertext !== row.ciphertext ||
-        current.kind !== "cli" ||
-        current.profileId !== secret.profileId
-      )
-        throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
-      return {
-        ...current,
-        ...catalog,
-        unresolvedModelIds: unresolved.size ? [...unresolved] : undefined,
-      };
-    },
-  );
-  if (!updated) throw new ClientError("CONFLICT", "Connection changed. Refresh again.");
-  (deps.providerCatalog ?? providerCatalogCache).invalidate(provider);
-  releaseHeldModelRoutines(deps, actor);
-  await bestEffort(
-    "signal refreshed CLI models",
-    deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "preferences"),
-  );
-  return { affectedNames: [...names].sort() };
+  return { names, unresolved };
 }
