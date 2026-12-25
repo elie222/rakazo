@@ -80,6 +80,7 @@ import {
   createDb,
   databaseCapacityBackoffMs,
   databaseOutage,
+  migrateBoardsToCollections,
   parsePositiveInteger,
   runAsSystem,
 } from "@rakazo/db";
@@ -113,6 +114,36 @@ async function main() {
     keyProvider: contentKeyProviderFromEnv(),
   });
   const { pool } = created;
+  // Migrate legacy Kanban boards into Collections once on worker boot (where content keys / KMS
+  // are available; the schema-only `migrate` container intentionally has no encryption keys).
+  // Fail startup if the copy errors so the worker retries instead of letting a later deferred
+  // drop remove uncopied tickets.
+  {
+    const client = await pool.connect();
+    let locked = false;
+    try {
+      await client.query(
+        "SELECT pg_advisory_lock(hashtext('rakazo:migrate-boards-to-collections'))",
+      );
+      locked = true;
+      const result = await runAsSystem("migrate boards to collections", () =>
+        migrateBoardsToCollections(created.prisma),
+      );
+      if (result.boardsMigrated > 0 || result.ticketsMigrated > 0) {
+        logger.info("Migrated legacy boards to collections", result);
+      }
+    } finally {
+      if (locked) {
+        await bestEffort(
+          "unlock legacy board migration advisory lock",
+          client.query(
+            "SELECT pg_advisory_unlock(hashtext('rakazo:migrate-boards-to-collections'))",
+          ),
+        );
+      }
+      client.release();
+    }
+  }
   const foundation = await startServerFoundation({
     prisma: created.prisma,
     realtime: new PostgresRealtimeFanout({
