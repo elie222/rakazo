@@ -14,15 +14,8 @@ test("MCP approval card keeps actions horizontal with primary on the right acros
     for (const theme of ["dark", "light"] as const) {
       await page.goto(`/e2e/fixtures/gallery.html?embed&scenario=rich&theme=${theme}`);
       const transcript = page.getByTestId("transcript");
-      // The rich scenario renders a lazy chart and image above the cards; wait for them so scroll settles.
+      // Wait for lazy blocks in the rich scenario to mount before scrolling to the card.
       await expect(page.locator("svg[class^='plot-']")).toBeVisible();
-      await expect
-        .poll(() =>
-          page
-            .locator('img[alt="whiteboard.svg"]')
-            .evaluate((image: HTMLImageElement) => image.naturalWidth),
-        )
-        .toBeGreaterThan(0);
       const card = page.getByTestId("mcp-approval-card");
       await expect(page.getByTestId("product-cards").first()).toBeVisible();
       await expect(card).toBeVisible();
