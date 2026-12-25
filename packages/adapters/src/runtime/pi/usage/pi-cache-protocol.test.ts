@@ -258,18 +258,20 @@ describe("installed Pi cache protocol controls", () => {
   });
 
   it.each([
-    ["deepseek", "deepseek-flash", 60],
-    ["openai", "gpt-6-luna", 10],
-    ["openrouter", "openai/gpt-6-luna", 10],
-    ["openrouter", "deepseek/deepseek-v4.1-flash", 30],
-    ["openrouter", "anthropic/claude-haiku-5.5", 5],
-    ["openrouter", "other/deepseek-copy", 5],
-    ["openai-compatible", "relace/deepseek-v4-1-flash", 30],
-    ["openai-compatible", "deepseek-v4-1-flash", 30],
-    ["openai-compatible", "gpt-6-luna", 10],
-    ["openai-compatible", "unknown", 5],
-  ] as const)("estimates observed reuse on %s for %s", (provider, id, minutes) => {
-    const route = { ...model, provider, id, baseUrl: "https://api.concentrate.ai/v1" };
+    ["deepseek", "openai-completions", "deepseek-flash", 60],
+    ["openai", "openai-responses", "gpt-6-luna", 10],
+    ["openai-codex", "openai-codex-responses", "gpt-6-sol", 30],
+    ["custom-provider", "openai-codex-responses", "gpt-6-sol", 5],
+    ["openrouter", "openai-completions", "openai/gpt-6-luna", 10],
+    ["openrouter", "openai-completions", "deepseek/deepseek-v4.1-flash", 30],
+    ["openrouter", "openai-completions", "anthropic/claude-haiku-5.5", 5],
+    ["openrouter", "openai-completions", "other/deepseek-copy", 5],
+    ["openai-compatible", "openai-responses", "relace/deepseek-v4-1-flash", 30],
+    ["openai-compatible", "openai-responses", "deepseek-v4-1-flash", 30],
+    ["openai-compatible", "openai-responses", "gpt-6-luna", 10],
+    ["openai-compatible", "openai-responses", "unknown", 5],
+  ] as const)("estimates observed reuse on %s (%s) for %s", (provider, api, id, minutes) => {
+    const route = { ...model, provider, api, id, baseUrl: "https://api.concentrate.ai/v1" };
     expect(observedCacheWindowMs(route)).toBe(minutes * 60_000);
     expect(turnRetentionMs(route)).toBeUndefined();
     if (provider === "openai-compatible")
