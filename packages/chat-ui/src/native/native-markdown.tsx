@@ -2,7 +2,7 @@ import { linkLabel } from "@rakazo/contracts";
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { fontWeight, MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import type { ReactElement } from "react";
-import { useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { I18nManager, Platform } from "react-native";
 import type {
   LinkPillContent,
@@ -37,12 +37,18 @@ const BLOCK_GAP = 8;
 const WEBSITE_LINK = "^[Hh][Tt][Tt][Pp][Ss]?://";
 const MENTION_LINK = "^rakazo-mention:";
 const PAGE_LINK = "^page:";
+// The links a bot writes for the phone's own actions. Every other surface shows only their words.
+const MARK_LINK = "^(?:phone:\\+?\\d{3,15}|event:\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2})?)$";
+const CONTACT_LINK = new RegExp(`${MARK_LINK}|^(?:tel|mailto):`, "i");
 // Addresses the app will not open (any scheme but these) read as plain text, as they do on web.
 const UNOPENABLE_LINK =
   "^(?![Hh][Tt][Tt][Pp][Ss]?:|[Mm][Aa][Ii][Ll][Tt][Oo]:|[Tt][Ee][Ll]:|rakazo-mention:|page:)";
 
 /** How a mention link draws and opens: its bot's color, or nothing for a bot that is gone. */
 export type MentionLink = { color: string; open: () => void };
+
+/** Opens a phone number, email address or date in a bot's message; without it a mark is plain. */
+export const ContactLinkContext = createContext<((url: string) => void) | undefined>(undefined);
 
 function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -52,6 +58,7 @@ function nativeMarkdownStyle(
   palette: ColorTokens,
   mentionColors: ReadonlyMap<string, string>,
   pagesOpen: boolean,
+  marksOpen: boolean,
 ): MarkdownStyle {
   const block = { marginTop: 0, marginBottom: BLOCK_GAP };
   const text = { ...block, color: palette.foreground, fontSize: typeScale.body.fontSize };
@@ -68,6 +75,7 @@ function nativeMarkdownStyle(
     linkVariants[`^${escapeRegExp(href)}$`] = { color, underline: false };
   }
   Object.assign(linkVariants, {
+    ...(marksOpen ? { [MARK_LINK]: { color: palette.link, underline: true } } : {}),
     [UNOPENABLE_LINK]: { color: palette.foreground, underline: false },
     [WEBSITE_LINK]: {
       color: palette.foreground,
@@ -192,9 +200,10 @@ export function NativeMarkdown({
     () => new Map<string, string>(JSON.parse(mentionColorList)),
     [mentionColorList],
   );
+  const openContact = useContext(ContactLinkContext);
   const style = useMemo(
-    () => nativeMarkdownStyle(palette, mentionColors, Boolean(onOpenPage)),
-    [palette, mentionColors, onOpenPage],
+    () => nativeMarkdownStyle(palette, mentionColors, Boolean(onOpenPage), Boolean(openContact)),
+    [palette, mentionColors, onOpenPage, openContact],
   );
   // A pill label applies to every occurrence of its URL. Preserve the original text
   // everywhere if even one occurrence has a label of its own.
@@ -287,9 +296,10 @@ export function NativeMarkdown({
         onOpenPage?.(pageId);
         return;
       }
-      if (sanitizeMarkdownUrl(url)) onOpenLink(url);
+      if (openContact && CONTACT_LINK.test(url)) openContact(url);
+      else if (sanitizeMarkdownUrl(url)) onOpenLink(url);
     },
-    [mentionLink, onOpenPage, onOpenLink],
+    [mentionLink, onOpenPage, openContact, onOpenLink],
   );
 
   // iOS lays table columns out left-to-right regardless of app direction; Android follows isRTL.

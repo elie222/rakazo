@@ -42,8 +42,10 @@ vi.mock("../../lib/api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("../../lib/artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
 vi.mock("../../lib/native/native", () => ({ native: {}, useResolvedAppearance: () => "dark" }));
 
+vi.mock("expo-clipboard", () => ({}));
 vi.mock("@rakazo/chat-ui/native", () => ({
   MarkdownLongPressContext: createContext(undefined),
+  ContactLinkContext: createContext(undefined),
   ChatMarkdown: () => null,
   plainTextLinkParts: (text: string) =>
     text

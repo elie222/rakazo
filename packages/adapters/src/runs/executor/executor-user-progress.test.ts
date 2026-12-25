@@ -20,6 +20,7 @@ import {
 } from "../../messaging/bot-messages.js";
 import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import type * as ModelVisionModule from "../../models/model-vision.js";
+import { CONTACT_LINK_INSTRUCTION } from "../assembly/run-instructions.prompt.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   messagesModeReplyGuidance,
@@ -1418,6 +1419,24 @@ describe("interim messages in a chat app", () => {
     expect(texts(messages)).toEqual(["Opening the report."]);
     expect(sentOn(messagingDelivery)).toEqual([["run-1", { progress: true }]]);
   });
+});
+
+it("asks for contact links only where the app shows the reply, after the cached prefix", async () => {
+  const request = async (options: { trigger: string; directChat?: boolean }) =>
+    (await runTurn("Done.", false, undefined, [], "fyi", options)).runtimeRun.mock.calls[0]![0];
+  const [user, routine, direct, channel] = await Promise.all([
+    request({ trigger: "user" }),
+    request({ trigger: "routine" }),
+    request({ trigger: "messaging", directChat: true }),
+    request({ trigger: "messaging" }),
+  ]);
+  expect(user.instructions).toContain(CONTACT_LINK_INSTRUCTION);
+  expect(user.instructions.indexOf(CONTACT_LINK_INSTRUCTION)).toBeGreaterThan(
+    user.staticInstructionsLength!,
+  );
+  expect(routine.instructions).toContain(CONTACT_LINK_INSTRUCTION);
+  expect(direct.instructions).not.toContain(CONTACT_LINK_INSTRUCTION);
+  expect(channel.instructions).not.toContain(CONTACT_LINK_INSTRUCTION);
 });
 
 describe("messages mode", () => {

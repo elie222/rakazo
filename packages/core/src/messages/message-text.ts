@@ -1,5 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { messagingProviderLabel } from "../messaging/messaging-providers.js";
+import { pageLinksAsTitles } from "./page-links.js";
 import { productTextLines } from "./product-text.js";
 
 /** A relayed chat-app message with who sent it and over what. */
@@ -41,7 +42,7 @@ export function selectableMessageText(message: { blocks: readonly MessageBlock[]
 
 /** Plain message text for clipboard copy. */
 export function copyableMessageText(message: { blocks: readonly MessageBlock[] }): string {
-  return selectableMessageText(message).trim();
+  return pageLinksAsTitles(selectableMessageText(message), null).trim();
 }
 
 /** Several messages for one clipboard copy, in the order given, a blank line between them. */
