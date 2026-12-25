@@ -31,7 +31,7 @@ export function AppLogo({
   const resolvedSize = size ?? (large ? "lg" : "md");
   const box =
     resolvedSize === "xs"
-      ? "h-4 w-4 rounded-sm text-[10px]"
+      ? "h-4 w-4 rounded-sm text-caption"
       : resolvedSize === "lg"
         ? "h-14 w-14 rounded-2xl text-heading2"
         : "h-10 w-10 rounded-xl text-body";
