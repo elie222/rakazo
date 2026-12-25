@@ -31,6 +31,7 @@ import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
 import { macAppTool } from "../../personal-calendar/run-mac-app-tool.js";
+import { phoneAlarmTools } from "../../phone-alarms/phone-alarms.tool-definition.js";
 import {
   replayRoutineItemResult,
   runRoutineItemsTool,
@@ -143,7 +144,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
       return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
     },
   ],
-  ...macAppTools.map(({ name }) => [name, macAppTool] as const),
+  ...[...macAppTools, ...phoneAlarmTools].map(({ name }) => [name, macAppTool] as const),
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 

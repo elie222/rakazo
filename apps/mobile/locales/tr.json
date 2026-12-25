@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Rakazo, bir bota gönderilen mesaja fotoğraf ekleyebilmeniz için kamerayı kullanır.",
+    "NSAlarmKitUsageDescription": "Rakazo, botlarınızdan istediğiniz alarmları ve zamanlayıcıları kurar.",
     "NSPhotoLibraryUsageDescription": "Rakazo, bir bota gönderilen mesaja görsel ekleyebilmeniz için fotoğraf arşivinizi kullanır.",
     "NSPhotoLibraryAddUsageDescription": "Rakazo, Çıktılar'dan indirdiğiniz fotoğrafları ve videoları fotoğraf arşivinize kaydeder.",
     "NSLocalNetworkUsageDescription": "Rakazo, yerel ağınızdaki kendi barındırdığınız Rakazo sunucusuna bağlanır.",

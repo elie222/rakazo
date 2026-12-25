@@ -1,7 +1,7 @@
-import { isCalendarOperation } from "@rakazo/contracts";
+import { isCalendarOperation, isPhoneAlarmOperation } from "@rakazo/contracts";
 import { serveNativeRequests } from "@rakazo/core";
 import { useEffect, useRef } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { captureApiRequestContext, currentApiBase, rpc, selectedSpaceId } from "../api/api";
 import { useSpaceChanges } from "../api/roster-signals";
 import { currentSessionGeneration } from "../api/session";
@@ -68,6 +68,10 @@ async function serve(botId: string, signal: AbortSignal) {
     pending: () =>
       rpc("threads/nativeCalendarPending", { botId, deviceKey }, { ...options, signal }),
     prepare: async ({ operation }, active) => {
+      if (isPhoneAlarmOperation(operation)) {
+        const { preparePhoneAlarm } = await import("../phone-alarms/phone-alarms");
+        return active() ? preparePhoneAlarm(operation, Platform.OS === "android") : undefined;
+      }
       if (!isCalendarOperation(operation)) return;
       const { prepareDeviceCalendar, validateDeviceCalendarResult } = await import(
         "./device-calendar"

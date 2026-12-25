@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Rakazo 使用相机，以便你在发给 Bot 的消息中附加照片。",
+    "NSAlarmKitUsageDescription": "Rakazo 会设置你让 Bot 设定的闹钟和计时器。",
     "NSPhotoLibraryUsageDescription": "Rakazo 使用你的照片图库，以便你在发给 Bot 的消息中附加图片。",
     "NSPhotoLibraryAddUsageDescription": "Rakazo 会将你从产物中下载的照片和视频保存到你的照片图库。",
     "NSLocalNetworkUsageDescription": "Rakazo 会连接到你本地网络中自托管的 Rakazo 服务器。",

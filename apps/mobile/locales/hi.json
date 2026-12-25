@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Rakazo कैमरे का उपयोग करता है ताकि आप बॉट को भेजे जाने वाले संदेश में फ़ोटो जोड़ सकें।",
+    "NSAlarmKitUsageDescription": "आप अपने बॉट से जो अलार्म और टाइमर लगाने को कहते हैं, Rakazo उन्हें सेट करता है।",
     "NSPhotoLibraryUsageDescription": "Rakazo आपकी फ़ोटो लाइब्रेरी का उपयोग करता है ताकि आप बॉट को भेजे जाने वाले संदेश में इमेज जोड़ सकें।",
     "NSPhotoLibraryAddUsageDescription": "Rakazo आर्टिफ़ैक्ट से डाउनलोड की गई फ़ोटो और वीडियो को आपकी फ़ोटो लाइब्रेरी में सहेजता है।",
     "NSLocalNetworkUsageDescription": "Rakazo आपके लोकल नेटवर्क पर सेल्फ़-होस्टेड Rakazo सर्वर से कनेक्ट होता है।",

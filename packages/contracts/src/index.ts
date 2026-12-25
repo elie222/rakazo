@@ -107,6 +107,7 @@ export * from "./personal-contacts/personal-contacts.js";
 export * from "./personal-location/personal-location.js";
 export * from "./personal-mail/personal-mail.js";
 export * from "./personal-notes/personal-notes.js";
+export * from "./phone-alarms/phone-alarms.js";
 export * from "./phone-calls/phone-calls.js";
 export * from "./routines/routine.js";
 export * from "./routines/routine-subscriptions.js";

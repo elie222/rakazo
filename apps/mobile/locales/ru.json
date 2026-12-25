@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Rakazo использует камеру, чтобы вы могли прикреплять фото к сообщению для бота.",
+    "NSAlarmKitUsageDescription": "Rakazo ставит будильники и таймеры, о которых вы просите ботов.",
     "NSPhotoLibraryUsageDescription": "Rakazo использует медиатеку, чтобы вы могли прикреплять изображения к сообщению для бота.",
     "NSPhotoLibraryAddUsageDescription": "Rakazo сохраняет в медиатеку фото и видео, которые вы скачиваете из артефактов.",
     "NSLocalNetworkUsageDescription": "Rakazo подключается к собственному серверу Rakazo в вашей локальной сети.",

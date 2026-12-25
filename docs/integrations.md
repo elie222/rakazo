@@ -34,6 +34,15 @@ If your phone asks for Calendar or Reminders access, allow it only if you want t
 Review any approval request in chat, and check the calendar or reminder list shown on your phone
 before confirming the request there.
 
+## Set alarms and timers on your phone
+
+In the mobile app, open a private text chat with a bot, ask it to wake you at 7 or start a 20-minute
+timer, and keep the chat open until it answers. An alarm rings once; a timer runs for up to 24 hours.
+
+- **iPhone:** needs iOS 26.1 or later. Allow alarms when iOS asks. The bot can also list and cancel
+  the alarms and timers bots set.
+- **Android:** the bot hands them to your Clock app, so check there that they are set.
+
 ## Use your Mac's calendar
 
 In the desktop app on a Mac, open a private text chat with a bot and ask what's on your calendar or

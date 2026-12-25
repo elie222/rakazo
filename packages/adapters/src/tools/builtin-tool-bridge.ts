@@ -98,7 +98,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
   ],
   ["skills", (name) => name.startsWith("skill_")],
   ["collections", (name) => name.includes("collection")],
-  ["calendar", (name) => /calendar|reminder/.test(name)],
+  ["calendar", (name) => /calendar|reminder|alarm|timer/.test(name)],
   ["schedules", (name) => name.startsWith("schedule_") || name === "emit_event"],
   ["memory", (name) => name.includes("memory")],
   [
