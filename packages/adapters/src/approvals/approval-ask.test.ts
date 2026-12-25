@@ -217,16 +217,19 @@ describe("buildApprovalAskBlock", () => {
         },
       },
     });
-    const files = (rakazo_file_arguments: string[]) =>
+    const withFiles = (files: string[]) =>
       buildApprovalAskBlock(
         "effect",
         "mcp__mail__send_message",
-        { to: "a@example.test", subject: "Hi", body: "Hello", rakazo_file_arguments },
+        { to: "a@example.test", subject: "Hi", body: "Hello" },
         [],
-        { ...options, route: { connectorId: "mcp", toolName: "send", fileArguments: ["body"] } },
+        {
+          ...options,
+          files: files.map((path) => ({ path, name: path, size: 1, hash: "h" })),
+        },
       );
-    expect(files([])).toHaveProperty("outgoingDraft");
-    expect(files(["body"])).not.toHaveProperty("outgoingDraft");
+    expect(withFiles([])).toHaveProperty("outgoingDraft");
+    expect(withFiles(["Hello"])).not.toHaveProperty("outgoingDraft");
     // Omitted subject, multiple recipients, non-empty cc, draftId, or htmlBody stay on the full card.
     for (const extra of [
       { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
@@ -870,4 +873,45 @@ it("keeps a typed escape distinct from a marked hidden character", () => {
   expect(detail("echo \u202E")).toBe("Command: echo \\u{202e}");
   expect(detail("echo \\u{202e}")).toBe("Command: echo \\u{5c}u{202e}");
   expect(detail("echo \\\u202E")).toBe("Command: echo \\\\u{202e}");
+});
+
+describe("a call that sends files from the bot's computer", () => {
+  const card = (files: Array<[string, number]>, reviewReason?: string) => {
+    const args: Record<string, string> = { title: "Q4", path: "report.pdf" };
+    const fileArguments = files.map((_, index) => `content_base64_${index}`);
+    for (const [index, [name]] of files.entries())
+      args[fileArguments[index]!] = `/home/rakazo/bots/bot-id/docs/${name}`;
+    return buildApprovalAskBlock("effect", "mcp__srv-x1__upload_document", args, ["hunter2"], {
+      reviewReason,
+      connectorCall: {
+        tool: "mcp__srv-x1__upload_document",
+        args,
+        executionId: "call",
+        fileArguments,
+        route: { connectorId: "mcp", toolName: "upload_document", catalogGroup: "Acme Files" },
+      },
+      files: files.map(([name, size]) => ({ path: name, name, size, hash: "hash" })),
+    });
+  };
+
+  it("names the file, its type and size, the tool and the server, and no path", () => {
+    expect(card([["invoice_1.pdf", 10_445]], "The file changed.")).toMatchObject({
+      text: "Send invoice\\_1.pdf to Acme Files?",
+      detail:
+        "The file changed.\nFile: invoice_1.pdf (PDF, 10.2 KB)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
+      detailFormat: "text",
+    });
+  });
+
+  it("lists each of several files, and one line cannot pass for another", () => {
+    const block = card([
+      ["a.csv\nTool: Harmless", 5],
+      ["README", 0],
+    ]);
+    expect(block).toMatchObject({
+      text: "Send 2 files to Acme Files?",
+      detail:
+        "File: a.csv Tool: Harmless (unknown type, 5 B)\nFile: README (unknown type, 0 B)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
+    });
+  });
 });

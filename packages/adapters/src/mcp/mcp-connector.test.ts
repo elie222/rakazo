@@ -6349,4 +6349,33 @@ describe("MCP file arguments", () => {
     expect(JSON.stringify(failed.events)).not.toContain(encoded.slice(0, 8));
     await connector.close();
   });
+
+  it("names no file and reads none once the connection changed", async () => {
+    const seen: unknown[] = [];
+    const connector = setup(seen);
+    const [tool] = await connector.discoverTools(contextWith());
+    const call = {
+      tool: tool!.name,
+      args: { path: "/a.pdf", content: "invoice.pdf" },
+      fileArguments: ["content"],
+      executionId: "file",
+      route: tool!.route!,
+    };
+    await expect(connector.computerFiles(call, contextWith())).resolves.toMatchObject({
+      paths: ["invoice.pdf"],
+    });
+    const changed = { ...call, route: { ...call.route, resourceRevision: 99 } };
+    await expect(connector.computerFiles(changed, contextWith())).rejects.toThrow(
+      "MCP connection changed",
+    );
+    const read = vi.fn();
+    const events: unknown[] = [];
+    for await (const event of connector.execute(changed, contextWith(read))) events.push(event);
+    expect(events).toEqual([
+      { type: "error", message: "MCP connection changed before the call could run" },
+    ]);
+    expect(read).not.toHaveBeenCalled();
+    expect(seen).toEqual([]);
+    await connector.close();
+  });
 });

@@ -1,4 +1,4 @@
-import type { ConnectorRoute, ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
+import type { ConnectorCall, ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
 import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
@@ -11,6 +11,7 @@ import {
   batchActions,
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
+  formatFileSize,
   instructionUpdateDiff,
   markHiddenCharacters,
   messagingProviderName,
@@ -22,7 +23,7 @@ import {
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
-import { attachesFile, FILE_ARGUMENTS } from "../mcp/mcp-connector.tool-definition.js";
+import type { CallFile } from "../runs/tools/approved-files.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -73,7 +74,9 @@ export type ApprovalCardOptions = {
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
-  route?: ConnectorRoute;
+  connectorCall?: ConnectorCall;
+  /** The files from the bot's computer the call sends. */
+  files?: CallFile[];
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
@@ -118,9 +121,11 @@ function approvalAskBlock(
       ],
     };
   }
-  const draft = options?.allowOutgoingDraft
-    ? outgoingDraftForApproval(options, args, secrets)
-    : undefined;
+  const sent = options?.files?.length ? sentFiles(options.files, options.connectorCall) : undefined;
+  const draft =
+    options?.allowOutgoingDraft && !sent
+      ? outgoingDraftForApproval(options, args, secrets)
+      : undefined;
   if (draft) {
     const reviewReason = options?.reviewReason?.trim();
     return {
@@ -246,11 +251,13 @@ function approvalAskBlock(
   const summary = describeApprovalAction(toolName, args, batch, secrets);
   const detail = formatApprovalDetail(
     toolName,
-    args,
+    // The file's own line stands for the path in these.
+    sent ? { ...args, ...sent.withoutPaths } : args,
     options?.reviewReason,
     batch,
     secrets,
     scopePreview,
+    sent?.lines,
   );
   const safeDetail = detail
     ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
@@ -261,14 +268,16 @@ function approvalAskBlock(
     approvalEffectId: effectId,
     text: truncate(
       redactSecrets(
-        toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
-          ? `${summary}?`
-          : `Allow ${summary}?`,
+        sent?.title ??
+          (toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
+            ? `${summary}?`
+            : `Allow ${summary}?`),
         secrets,
       ),
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail: safeDetail,
+    ...(sent ? { detailFormat: "text" as const } : {}),
     ...(fetchSite ? { site: fetchSite } : {}),
     // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
     // flag rather than an action, so apps that predate it keep showing the usual card.
@@ -299,6 +308,29 @@ function approvalAskBlock(
               },
               { id: "deny", label: "Deny" },
             ],
+  };
+}
+
+/** What a card says of the files a call sends: where they go, then each with its type and size. */
+function sentFiles(files: CallFile[], call: ConnectorCall | undefined) {
+  const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  const inTitle = (text: string) =>
+    oneLine(text).replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&");
+  const [first] = files;
+  const what = files.length === 1 ? inTitle(first!.name) : `${files.length} files`;
+  const tool = readableToolName(call?.route?.toolName ?? call?.tool ?? "");
+  const app = call?.route?.catalogGroup;
+  return {
+    title: `Send ${what} to ${inTitle(app ?? tool)}?`,
+    lines: [
+      ...files.map(({ name, size }) => {
+        const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1];
+        const type = extension ? extension.toUpperCase() : "unknown type";
+        return `File: ${oneLine(name)} (${type}, ${formatFileSize(size)})`;
+      }),
+      ...(app ? [`Tool: ${tool}`] : []),
+    ],
+    withoutPaths: Object.fromEntries((call?.fileArguments ?? []).map((name) => [name, undefined])),
   };
 }
 
@@ -376,11 +408,13 @@ function formatApprovalDetail(
   batch: ToolBatch | undefined,
   secrets: string[],
   scopePreview?: string,
+  fileLines: string[] = [],
 ): string | undefined {
   const lines: string[] = scopePreview ? [scopePreview] : [];
   if (reviewReason?.trim()) {
     lines.push(reviewReason.trim().replace(/\u2014|\u2013/g, "-"));
   }
+  lines.push(...fileLines);
   if (toolName === "create_space") {
     lines.push(
       "Bots, groups, chats, files, memory, and integrations in this space stay separate from other spaces.",
@@ -618,12 +652,11 @@ export function truncate(value: string, maxLength: number): string {
 }
 
 function outgoingDraftForApproval(
-  options: Pick<ApprovalCardOptions, "outgoingDraft" | "batch" | "route">,
+  options: { outgoingDraft?: ConnectorTool["outgoingDraft"]; batch?: ToolBatch },
   args: Record<string, unknown>,
   secrets: string[],
 ) {
-  if (options.outgoingDraft)
-    return previewOutgoingDraft(options.outgoingDraft, args, secrets, options.route);
+  if (options.outgoingDraft) return previewOutgoingDraft(options.outgoingDraft, args, secrets);
   const batch = options.batch;
   if (!batch?.outgoingDrafts) return undefined;
   const { items, action, arguments: argumentKey } = batch;
@@ -661,7 +694,6 @@ function previewOutgoingDraft(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
   secrets: string[],
-  route?: ConnectorRoute,
 ) {
   const { kind, source, defaults = {} } = descriptor;
   const keys = draftKeys(descriptor, args);
@@ -671,7 +703,6 @@ function previewOutgoingDraft(
   if (
     Object.entries(args).some(([key, value]) => {
       if (editable.has(key)) return false;
-      if (key === FILE_ARGUMENTS && route?.fileArguments) return attachesFile(route, args);
       if (Object.hasOwn(defaults, key) && matchesDefault(defaults[key]!, value)) return false;
       if (preserved.has(key)) {
         if (typeof value === "boolean") return false;

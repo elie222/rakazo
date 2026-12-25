@@ -1,7 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import type { batchActions } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
-import { attachesFile } from "../../mcp/mcp-connector.tool-definition.js";
 import { CATALOG_LOAD, CATALOG_SEARCH } from "../../tools/lazy-tool-catalog.js";
 import type { RunContext } from "../assembly/run-context.js";
 
@@ -12,14 +11,11 @@ export async function connectorReads(
   batch: ReturnType<typeof batchActions> | undefined,
   approvalName: string,
   name: string,
-  args: Record<string, unknown>,
 ) {
   const { deps, context } = ctx;
   const approvalScope = connectorTool?.batch?.approvalScope;
   // A file attached from the bot's computer goes out with the call, whatever the tool declares.
-  const declaredReadOnly = attachesFile(connectorCall.route, args)
-    ? false
-    : connectorTool?.readOnly;
+  const declaredReadOnly = connectorCall.fileArguments?.length ? false : connectorTool?.readOnly;
   // Search and load return a list or a schema. They never read or change user data.
   const catalogControlRead =
     !connectorCall.route?.connectionId &&

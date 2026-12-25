@@ -1,5 +1,4 @@
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import type { ConnectorRoute, ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { McpServer } from "@rakazo/db";
 import { MAX_GROUP_LENGTH } from "../tools/lazy-tool-catalog.tool-definition.js";
 
@@ -61,79 +60,6 @@ export function unavailableTool(
       resourceRevision: server.revision,
       toolName: UNAVAILABLE_TOOL,
       catalogGroup,
-    },
-  };
-}
-
-/** Argument through which the model marks string arguments that hold a file from its computer. */
-export const FILE_ARGUMENTS = "rakazo_file_arguments";
-
-/**
- * The string arguments a file can be attached to, unless the tool has an argument of that name. An
- * argument limited to fixed values cannot hold a path or a file.
- */
-export function fileArgumentNames(schema: Tool["inputSchema"]): string[] | undefined {
-  const properties = schema.properties as Record<string, Record<string, unknown>> | undefined;
-  if (!properties || FILE_ARGUMENTS in properties) return undefined;
-  const names = Object.keys(properties).filter((name) => {
-    const property = properties[name];
-    return property?.type === "string" && !("enum" in property) && !("const" in property);
-  });
-  return names.length > 0 ? names : undefined;
-}
-
-/** Whether a call uses the attachment its tool was offered. An empty list attaches nothing. */
-export function attachesFile(
-  route: ConnectorRoute | undefined,
-  args: Record<string, unknown>,
-): boolean {
-  if (!route?.fileArguments || !Object.hasOwn(args, FILE_ARGUMENTS)) return false;
-  const files = args[FILE_ARGUMENTS];
-  return !Array.isArray(files) || files.length > 0;
-}
-
-/** Keywords that limit a string, so a path set in its place could fail them. */
-const STRING_LIMITS = [
-  "pattern",
-  "format",
-  "minLength",
-  "maxLength",
-  "contentEncoding",
-  "contentMediaType",
-];
-
-/**
- * Offers file attachment on a tool's string arguments: the model sets one to a file's path. An
- * argument whose own pattern, format or length would reject a path also accepts a plain string;
- * the server still checks the value it gets.
- */
-export function withFileArguments(schema: Tool["inputSchema"]): Tool["inputSchema"] {
-  const names = fileArgumentNames(schema);
-  if (!names) return schema;
-  const properties = { ...schema.properties } as Record<string, unknown>;
-  for (const name of names) {
-    const property = properties[name] as Record<string, unknown>;
-    if (!STRING_LIMITS.some((keyword) => keyword in property)) continue;
-    properties[name] = {
-      anyOf: [
-        property,
-        {
-          type: "string",
-          description: `The path of a file on your computer, listed in ${FILE_ARGUMENTS}.`,
-        },
-      ],
-    };
-  }
-  return {
-    ...schema,
-    properties: {
-      ...properties,
-      [FILE_ARGUMENTS]: {
-        type: "array",
-        description:
-          "Optional. Names the string arguments you set to the path of a file on your computer. Each file's base64 is sent in place of its path.",
-        items: { type: "string", enum: names },
-      },
     },
   };
 }
