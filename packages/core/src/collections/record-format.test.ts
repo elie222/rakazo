@@ -1,6 +1,11 @@
 import type { CollectionField } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { collectionRecordTitle, formatFieldValue } from "./record-format.js";
+import { monthGridDays } from "../calendar/local-day.js";
+import {
+  collectionRecordDayKeys,
+  collectionRecordTitle,
+  formatFieldValue,
+} from "./record-format.js";
 
 it("uses the current option label when a select supplies the record title", () => {
   const field: CollectionField = {
@@ -73,4 +78,103 @@ it("keeps a calendar date even when the viewer's zone skipped the whole day", ()
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
   }
+});
+
+describe("collectionRecordDayKeys", () => {
+  const december = monthGridDays(new Date(2026, 11, 15));
+  const due: CollectionField = { id: "due", name: "Due", type: "date" };
+  const title: CollectionField = { id: "title", name: "Title", type: "text", primary: true };
+  const start: CollectionField = { id: "start", name: "Start", type: "date" };
+
+  it("plots a date-only field on that calendar day when startsAt is unset", () => {
+    expect(
+      collectionRecordDayKeys(
+        [title, due],
+        { startsAt: null, endsAt: null, values: { title: "Ship", due: "2026-12-26" } },
+        december,
+      ),
+    ).toEqual(["2026-12-26"]);
+  });
+
+  it("keeps a date-only field on that calendar day in US Pacific time", () => {
+    const previous = process.env.TZ;
+    try {
+      process.env.TZ = "America/Los_Angeles";
+      expect(
+        collectionRecordDayKeys(
+          [due],
+          { startsAt: null, endsAt: null, values: { due: "2026-12-26" } },
+          december,
+        ),
+      ).toEqual(["2026-12-26"]);
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
+  });
+
+  it("keeps startsAt and endsAt multi-day plotting ahead of a date field", () => {
+    expect(
+      collectionRecordDayKeys(
+        [due],
+        {
+          startsAt: new Date(2026, 11, 10, 9).toISOString(),
+          endsAt: new Date(2026, 11, 12, 9).toISOString(),
+          values: { due: "2026-12-26" },
+        },
+        december,
+      ),
+    ).toEqual(["2026-12-10", "2026-12-11", "2026-12-12"]);
+  });
+
+  it("plots a full ISO datetime in a date field on its local day", () => {
+    const startsAt = new Date(2026, 11, 26, 15).toISOString();
+    expect(
+      collectionRecordDayKeys(
+        [due],
+        { startsAt: null, endsAt: null, values: { due: startsAt } },
+        december,
+      ),
+    ).toEqual(["2026-12-26"]);
+  });
+
+  it("uses the first date field with a real value", () => {
+    expect(
+      collectionRecordDayKeys(
+        [title, due],
+        { startsAt: null, endsAt: null, values: { title: "Ship", due: "2026-12-26" } },
+        december,
+      ),
+    ).toEqual(["2026-12-26"]);
+    expect(
+      collectionRecordDayKeys(
+        [start, due],
+        { startsAt: null, endsAt: null, values: { start: "", due: "2026-12-26" } },
+        december,
+      ),
+    ).toEqual(["2026-12-26"]);
+  });
+
+  it("ignores blank, non-string, and impossible date field values", () => {
+    const record = (dueValue: unknown) => ({
+      startsAt: null,
+      endsAt: null,
+      values: { due: dueValue },
+    });
+    expect(collectionRecordDayKeys([due], record(""), december)).toEqual([]);
+    expect(collectionRecordDayKeys([due], record("not-a-date"), december)).toEqual([]);
+    expect(collectionRecordDayKeys([due], record("2026-02-31"), december)).toEqual([]);
+    expect(collectionRecordDayKeys([due], record(123), december)).toEqual([]);
+    expect(collectionRecordDayKeys([due], record(null), december)).toEqual([]);
+  });
+
+  it("omits a date field that falls outside the visible month grid", () => {
+    expect(
+      collectionRecordDayKeys(
+        [due],
+        { startsAt: null, endsAt: null, values: { due: "2027-02-01" } },
+        december,
+      ),
+    ).toEqual([]);
+  });
 });
