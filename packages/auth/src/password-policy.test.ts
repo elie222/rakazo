@@ -112,14 +112,17 @@ describe("breached password check", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("fails open when the service returns an error", async () => {
+  it("fails open when the service returns an error and cancels the response body", async () => {
+    const response = new Response("service unavailable", { status: 503 });
+    const cancel = vi.spyOn(response.body!, "cancel");
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response("", { status: 503 })),
+      vi.fn(async () => response),
     );
     const f = fixture({ breachedPasswordCheck: true });
     expect((await f.signup(strongPassword)).status).toBe(200);
     expect(f.log).toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it("fails open without reading an oversized range response", async () => {

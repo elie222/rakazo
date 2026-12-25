@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, readResponseWithin } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  readResponseWithin,
+} from "@rakazo/core";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 
@@ -71,7 +76,10 @@ async function isPasswordBreached(password: string): Promise<boolean> {
     headers: { "Add-Padding": "true" },
     signal,
   });
-  if (!response.ok) throw new Error(`Breach lookup failed with status ${response.status}`);
+  if (!response.ok) {
+    cancelResponseBody(response);
+    throw new Error(`Breach lookup failed with status ${response.status}`);
+  }
   const range = await readResponseWithin(response, {
     maxBytes: MAX_RANGE_RESPONSE_BYTES,
     tooLargeMessage: "Breach lookup response is too large",
