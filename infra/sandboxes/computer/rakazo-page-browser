@@ -2920,12 +2920,19 @@ PLAYWRIGHT_RUNNER = r"""import base64, json, sys
 from playwright.sync_api import sync_playwright
 
 ALLOWED_PAGE_ATTRS = frozenset({
-    "url", "title", "content", "inner_text", "text_content", "goto", "go_back", "go_forward", "reload",
+    "url", "title", "content", "inner_text", "inner_html", "text_content", "get_attribute",
+    "input_value", "is_visible", "is_hidden", "is_enabled", "is_disabled", "is_checked",
+    "is_editable", "goto", "go_back", "go_forward", "reload", "bring_to_front",
     "locator", "get_by_role", "get_by_text", "get_by_label", "get_by_placeholder", "get_by_test_id",
     "get_by_alt_text", "get_by_title", "frame_locator", "query_selector", "query_selector_all",
-    "click", "dblclick", "fill", "type", "press", "check", "uncheck", "select_option",
-    "hover", "focus", "evaluate", "wait_for_selector", "wait_for_load_state", "wait_for_timeout",
-    "wait_for_url", "wait_for_function", "screenshot", "mouse", "keyboard", "viewport_size",
+    "click", "dblclick", "tap", "fill", "type", "press", "check", "uncheck", "select_option",
+    "hover", "focus", "drag_and_drop", "dispatch_event",
+    "evaluate", "eval_on_selector", "eval_on_selector_all",
+    "wait_for_selector", "wait_for_load_state", "wait_for_timeout", "wait_for_url",
+    "wait_for_function", "wait_for_response", "wait_for_request",
+    "expect_navigation", "expect_response", "expect_request",
+    "screenshot", "mouse", "keyboard", "viewport_size", "set_viewport_size",
+    "set_default_timeout", "set_default_navigation_timeout",
 })
 
 class _SafePage:

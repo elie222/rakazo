@@ -207,8 +207,9 @@ export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
 /**
  * Built-in tools a run started by someone other than the bot's owner (a shared channel or team
  * chat) may use. Everything else—the bot's computer, private pages, bot profile and settings,
- * secrets, personal apps, memory, routines, skills, billing, and fleet—stays hidden by default
- * so new built-ins cannot leak into shared channels.
+ * secrets, personal apps, memory, routines, skills, billing, fleet, and stop_subagent (which lists
+ * helpers on the shared thread)—stays hidden by default so new built-ins cannot leak into shared
+ * channels. Delegated helpers inherit this same allowlist through loadRunOrigin.
  */
 export const NON_OWNER_CHAT_ALLOWED_TOOLS: ReadonlySet<string> = new Set([
   "web_search",
@@ -217,6 +218,7 @@ export const NON_OWNER_CHAT_ALLOWED_TOOLS: ReadonlySet<string> = new Set([
   "read_history",
   "show_products",
   "message_user",
+  "run_subagent",
   BROADCAST_TEAM_CHAT_REPLY,
   GET_TEAM_CHAT_MESSAGE_LINK,
   DELETE_TEAM_CHAT_MESSAGE,
