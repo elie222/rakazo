@@ -47,11 +47,13 @@ it("returns null when the store does not list the app", async () => {
     vi.fn(async () => Response.json({ results: [] })),
   );
   await expect(fetchStoreListing("com.example.app")).resolves.toBeNull();
+  const cancel = vi.fn();
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response("", { status: 503 })),
+    vi.fn(async () => new Response(new ReadableStream({ cancel }), { status: 503 })),
   );
   await expect(fetchStoreListing("com.example.app")).resolves.toBeNull();
+  expect(cancel).toHaveBeenCalledOnce();
 });
 
 it("opens the cached listing for the current branded bundle without refetching", () => {

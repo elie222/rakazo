@@ -53,7 +53,10 @@ export async function fetchStoreListing(bundleId: string): Promise<StoreListing 
   const response = await fetch(
     `${STORE_LOOKUP_URL}?bundleId=${encodeURIComponent(bundleId)}&_=${Date.now()}`,
   );
-  if (!response.ok) return null;
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
   const body = (await response.json()) as {
     results?: Array<{ version?: unknown; trackViewUrl?: unknown }>;
   };
