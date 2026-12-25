@@ -6,6 +6,7 @@ import {
   ownerChatThreadId,
   readInboundEmail,
   resolveInboundThread,
+  routinesFittingEvent,
   storedRoutinesStartedBy,
 } from "@rakazo/adapters";
 import type { RoutineEmailSenders } from "@rakazo/contracts";
@@ -42,7 +43,7 @@ import { deliverWebhookEvent, findInboundRoutines } from "../webhooks/webhook-in
 
 export const INBOUND_EMAIL_PATH = "/api/v1/email/inbound";
 
-export type EmailInboundDeps = Pick<WebhookDeps, "prisma" | "jobs"> & {
+export type EmailInboundDeps = Pick<WebhookDeps, "prisma" | "jobs" | "eventJudge"> & {
   events: WebhookDeps["events"] &
     Pick<ThreadEvents, "notify"> &
     Partial<Pick<ThreadEvents, "publishSpaceChange">>;
@@ -202,12 +203,21 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
         { emailSenders: { in: allowed } },
       )
     : [];
-  // A routine that asks for certain words starts only on mail that has them: narrowed before the
-  // cap for the same reason.
-  const matched = storedRoutinesStartedBy(
-    candidates,
+  const from = `${email.from.name} <${sender}>`;
+  const files = listed(email.attachments.map((file) => file.name.slice(0, HEADER_MAX_CHARS)));
+  // A routine that asks for certain words or a description starts only on mail that fits: narrowed
+  // before the cap for the same reason.
+  const matched = await routinesFittingEvent(
+    deps.eventJudge,
+    bot,
+    storedRoutinesStartedBy(candidates, "email", emailRoutineEvent(email, from, sender)),
     "email",
-    emailRoutineEvent(email, `${email.from.name} <${sender}>`, sender),
+    {
+      from,
+      subject: email.subject.slice(0, HEADER_MAX_CHARS),
+      text: email.modelText,
+      ...(files.length ? { files } : {}),
+    },
     INBOUND_ROUTINE_MAX,
   );
   // Mail a routine was waiting for, but without what it asks for: it starts nothing at all, or a

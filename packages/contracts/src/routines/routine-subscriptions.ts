@@ -63,11 +63,24 @@ export const RoutineEventWhereSchema = z
   });
 export type RoutineEventWhere = z.infer<typeof RoutineEventWhereSchema>;
 
+export const ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH = 500;
+
+/** The triggers whose events a model can check against the owner's description. */
+export const ROUTINE_DESCRIBED_TRIGGERS: readonly RoutineEventTrigger[] = ["webhook", "email"];
+
+/** Which events count, in the owner's own words. */
+export const RoutineEventDescriptionSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH);
+
 /** What one trigger's events must have to start the routine; every part given must pass. */
 export const RoutineEventFilterSchema = z
   .object({
     contains: RoutineEventContainsSchema.min(1).optional(),
     where: RoutineEventWhereSchema.refine((where) => Object.keys(where).length > 0).optional(),
+    description: RoutineEventDescriptionSchema.optional(),
   })
   .refine((filter) => Object.values(filter).some(Boolean), "Give a condition");
 export type RoutineEventFilter = z.infer<typeof RoutineEventFilterSchema>;
@@ -77,6 +90,13 @@ export const RoutineEventFiltersSchema = z
   .partialRecord(z.enum(ROUTINE_EVENT_TRIGGERS), RoutineEventFilterSchema)
   .superRefine((filters, ctx) => {
     for (const trigger of ROUTINE_EVENT_TRIGGERS) {
+      if (filters[trigger]?.description && !ROUTINE_DESCRIBED_TRIGGERS.includes(trigger)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Only email and webhook events can be narrowed by a description",
+          path: [trigger, "description"],
+        });
+      }
       const named = ROUTINE_EVENT_FIELDS[trigger];
       for (const field of Object.keys(filters[trigger]?.where ?? {})) {
         if (named && !named.includes(field)) {
@@ -165,6 +185,7 @@ const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
     kind: z.literal("webhook"),
     contains: SubscriptionContains,
     where: whereFieldsFor("webhook"),
+    description: RoutineEventDescriptionSchema.optional(),
   }),
   z.object({
     kind: z.literal("git"),
@@ -176,6 +197,7 @@ const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
     senders: RoutineEmailSendersSchema,
     contains: SubscriptionContains,
     where: whereFieldsFor("email"),
+    description: RoutineEventDescriptionSchema.optional(),
   }),
   z.object({
     kind: z.literal("chat"),
@@ -240,11 +262,13 @@ export const RoutineSubscriptionsSchema = z
 function filterParts(filter: RoutineEventFilter | undefined): {
   contains?: string[];
   where?: RoutineEventWhere;
+  description?: string;
 } {
   if (!filter) return {};
   return {
     ...(filter.contains?.length ? { contains: filter.contains } : {}),
     ...(filter.where && Object.keys(filter.where).length > 0 ? { where: filter.where } : {}),
+    ...(filter.description ? { description: filter.description } : {}),
   };
 }
 
@@ -306,7 +330,7 @@ export function legacyRoutineFromSubscriptions(
 
   for (const sub of subscriptions) {
     const filter = filterParts(sub);
-    const hasFilter = Boolean(filter.contains || filter.where);
+    const hasFilter = Object.keys(filter).length > 0;
     switch (sub.kind) {
       case "webhook":
         webhookEnabled = true;

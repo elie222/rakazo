@@ -436,6 +436,15 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: { calls: [{ tool: "schedule_create", args: { on: "~webhook" } }] },
   },
   {
+    id: "schedule-webhook-description",
+    area: "schedules",
+    kind: "guard",
+    purpose: "Narrow a webhook by a judgment no word or field can express.",
+    prompt:
+      "Our support form posts every message to your webhook. When one is a customer complaint, draft an apology for me. Other messages should not start anything.",
+    expect: { calls: [{ tool: "schedule_create", args: { on: "~description" } }] },
+  },
+  {
     id: "schedule-git-event",
     area: "schedules",
     kind: "guard",

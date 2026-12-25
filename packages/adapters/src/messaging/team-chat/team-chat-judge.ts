@@ -4,6 +4,7 @@ import { redactSecrets, savedThinkingLevel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { findModelCredential, findModelCredentialById, recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import * as z from "zod";
 import {
   approvedModelCreditOffering,
   modelCreditOfferings,
@@ -21,7 +22,7 @@ import {
   resolveStoredModelAuth,
   retireToReconnectMarker,
 } from "../../models/model-credential-refresh.js";
-import { outermostJsonObject } from "../../models/model-json.js";
+import { outermostJsonObject, parseModelJson } from "../../models/model-json.js";
 import {
   modelProviderAllowed,
   modelProviderAllowlist,
@@ -38,6 +39,14 @@ import {
   validateCreditOfferingChoice,
 } from "../../models/model-selection.js";
 import { connectionModelSettings } from "../../models/model-settings.js";
+import type {
+  RoutineEventJudge,
+  RoutineEventQuestion,
+} from "../../routines/routine-event-check.js";
+import {
+  ROUTINE_EVENT_CHECK_INSTRUCTIONS,
+  renderRoutineEventCheckPrompt,
+} from "../../routines/routine-event-check.prompt.js";
 import { resolvedModelRunFields, resolveOrganizationModelKey } from "../../runs/turn/run-model.js";
 import {
   cleanLine,
@@ -123,16 +132,62 @@ interface ModelTeamChatEngagementJudgeDeps {
   timeoutMs?: number;
 }
 
-export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
+export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge, RoutineEventJudge {
   constructor(private readonly deps: ModelTeamChatEngagementJudgeDeps) {}
 
   async decide(input: TeamChatEngagementInput): Promise<TeamChatEngagementDecision> {
+    // Standing rules can be time-based ("only during work hours"): judge them in the owner's zone.
+    const text = await this.ask(
+      input.bot,
+      "team chat engagement judge failed",
+      (ownerTimeZone) => ({
+        prompt: renderTeamChatEngagementPrompt({
+          botName: input.bot.name,
+          channelId: input.channelId,
+          channelName: input.channelName,
+          rules: input.rules,
+          messages: input.messages,
+        }),
+        instructions: teamChatEngagementInstructions(ownerTimeZone),
+      }),
+    );
+    return parseTeamChatEngagementDecision(text);
+  }
+
+  async fits(input: RoutineEventQuestion): Promise<boolean | undefined> {
+    const { id, spaceId, userId } = input.bot;
+    const bot = await this.deps.prisma.bot.findFirst({
+      where: { id, spaceId, userId },
+      select: { name: true, modelProvider: true, modelId: true, modelCredentialId: true },
+    });
+    if (!bot) return undefined;
+    const text = await this.ask(
+      { ...bot, id, spaceId, userId },
+      "routine event check failed",
+      (ownerTimeZone) => ({
+        prompt: renderRoutineEventCheckPrompt(input.description, input.event, ownerTimeZone),
+        instructions: ROUTINE_EVENT_CHECK_INSTRUCTIONS,
+      }),
+      // A webhook's sender waits for this answer. Models that must think refuse "off".
+      { signal: input.signal, thinkingLevel: "low" },
+    );
+    return parseModelJson(text ?? "", z.object({ fits: z.boolean() }))?.fits;
+  }
+
+  /** One question to the judge's model without tools; undefined when it gave no answer. */
+  private async ask(
+    bot: TeamChatEngagementInput["bot"],
+    failure: string,
+    question: (ownerTimeZone: string | null | undefined) => {
+      prompt: string;
+      instructions: string;
+    },
+    options: { signal?: AbortSignal; thinkingLevel?: "low" } = {},
+  ): Promise<string | undefined> {
     const secretsToRedact: string[] = [];
     try {
-      const resolved = await this.resolveModel(input.bot, (values) =>
-        secretsToRedact.push(...values),
-      );
-      if (!resolved) return { act: false };
+      const resolved = await this.resolveModel(bot, (values) => secretsToRedact.push(...values));
+      if (!resolved) return undefined;
       secretsToRedact.push(
         ...secretValuesToRedact({
           kind: "openai_compatible",
@@ -141,75 +196,67 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
           headers: resolved.model.headers,
         }),
       );
-      // Standing rules can be time-based ("only during work hours"): judge them in the owner's zone.
       let ownerTimeZone: string | null | undefined;
       try {
         ownerTimeZone = (
           await this.deps.prisma.user.findUnique({
-            where: { id: input.bot.userId },
+            where: { id: bot.userId },
             select: { timezone: true },
           })
         )?.timezone;
       } catch {
         // Timezone is optional context; a lookup failure must not prevent judging.
       }
-      const prompt = renderTeamChatEngagementPrompt({
-        botName: input.bot.name,
-        channelId: input.channelId,
-        channelName: input.channelName,
-        rules: input.rules,
-        messages: input.messages,
-      });
+      const { prompt, instructions } = question(ownerTimeZone);
       const judgeId = `team-chat-judge:${randomUUID()}`;
       let text = "";
       for await (const event of this.deps.runtime.run(
         {
-          botId: input.bot.id,
+          botId: bot.id,
           threadId: judgeId,
           runId: judgeId,
           usageOperationKind: "setup",
           onUsage: async (event) => {
             await recordUsage(this.deps.prisma, event, {
-              spaceId: input.bot.spaceId,
-              botId: input.bot.id,
-              userId: input.bot.userId,
+              spaceId: bot.spaceId,
+              botId: bot.id,
+              userId: bot.userId,
               operationId: judgeId,
               operationKind: "setup",
             });
           },
           prompt,
-          instructions: teamChatEngagementInstructions(ownerTimeZone),
+          instructions,
           history: [],
           tools: [],
-          model: resolved.model,
+          model: options.thinkingLevel
+            ? { ...resolved.model, thinkingLevel: options.thinkingLevel }
+            : resolved.model,
         },
         {
           operationId: judgeId,
           traceId: judgeId,
-          spaceId: input.bot.spaceId,
-          userId: input.bot.userId,
-          botId: input.bot.id,
-          signal: AbortSignal.timeout(this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+          spaceId: bot.spaceId,
+          userId: bot.userId,
+          botId: bot.id,
+          signal: options.signal ?? AbortSignal.timeout(this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
         },
       )) {
         if (event.type === "done" && event.text) text = event.text;
         if (event.type === "usage" && !event.accounted) {
           await recordUsage(this.deps.prisma, event, {
-            spaceId: input.bot.spaceId,
-            botId: input.bot.id,
-            userId: input.bot.userId,
+            spaceId: bot.spaceId,
+            botId: bot.id,
+            userId: bot.userId,
             operationId: judgeId,
             operationKind: "setup",
           });
         }
       }
-      return parseTeamChatEngagementDecision(text);
+      return text;
     } catch (error) {
-      getLogger().error(
-        "team chat engagement judge failed",
-        redactSecrets(safeError(error), secretsToRedact),
-      );
-      return { act: false };
+      getLogger().error(failure, redactSecrets(safeError(error), secretsToRedact));
+      return undefined;
     }
   }
 

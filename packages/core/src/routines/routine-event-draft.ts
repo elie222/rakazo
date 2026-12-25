@@ -16,11 +16,13 @@ export function buildRoutineEventFilters({
   saved,
   text,
   fields,
+  descriptions = {},
 }: {
   active: Record<RoutineEventTrigger, boolean>;
   saved: RoutineEventFilters;
   text: Partial<Record<RoutineEventTrigger, string>>;
   fields: Partial<Record<RoutineEventTrigger, RoutineEventWhere>>;
+  descriptions?: Partial<Record<RoutineEventTrigger, string>>;
 }): { filters: RoutineEventFilters; edited: boolean } | { invalidPhrases: true } {
   const filters: RoutineEventFilters = {};
   let edited = false;
@@ -46,10 +48,13 @@ export function buildRoutineEventFilters({
     const where = fields[trigger] ?? previous?.where;
     if (Object.keys(where ?? {}).length !== Object.keys(previous?.where ?? {}).length)
       edited = true;
-    if (contains || (where && Object.keys(where).length)) {
+    const description = (descriptions[trigger] ?? previous?.description ?? "").trim();
+    if (description !== (previous?.description ?? "")) edited = true;
+    if (contains || (where && Object.keys(where).length) || description) {
       filters[trigger] = {
         ...(contains ? { contains } : {}),
         ...(where && Object.keys(where).length ? { where } : {}),
+        ...(description ? { description } : {}),
       };
     }
   }

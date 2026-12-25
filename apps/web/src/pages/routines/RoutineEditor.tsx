@@ -1,6 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
-import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  ROUTINE_DESCRIBED_TRIGGERS,
+  ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH,
+  ROUTINE_NAME_MAX_LENGTH,
+} from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
 import { eventContainsText } from "@rakazo/core/routine-presets";
 import {
@@ -146,6 +150,8 @@ export function RoutineEditor({
       <>
         <EventContainsField
           id={`${fieldId}-${trigger}-contains`}
+          label={t`Only when it contains`}
+          placeholder={t`invoice, past due`}
           value={
             draft.eventContains[trigger] ?? eventContainsText(draft.savedEventFilters, trigger)
           }
@@ -153,6 +159,23 @@ export function RoutineEditor({
             onChange({ ...draft, eventContains: { ...draft.eventContains, [trigger]: text } })
           }
         />
+        {ROUTINE_DESCRIBED_TRIGGERS.includes(trigger) ? (
+          <EventContainsField
+            id={`${fieldId}-${trigger}-description`}
+            label={t`Only when it fits this description`}
+            placeholder={t`a customer complaint`}
+            maxLength={ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH}
+            value={
+              draft.eventDescription[trigger] ?? draft.savedEventFilters[trigger]?.description ?? ""
+            }
+            onChange={(text) =>
+              onChange({
+                ...draft,
+                eventDescription: { ...draft.eventDescription, [trigger]: text },
+              })
+            }
+          />
+        ) : null}
         <EventWhereList
           trigger={trigger}
           where={where}

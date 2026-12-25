@@ -615,6 +615,89 @@ describe("inbound webhook HTTP route", () => {
     expect(prompt).not.toContain('Run routine "Alerts"');
   });
 
+  it("asks about a description only on a routine that has one, and starts it when unsure", async () => {
+    const described = {
+      ...WEBHOOK_ROUTINE,
+      eventFilters: { webhook: { contains: ["ticket"], description: "a customer complaint" } },
+    };
+    const deliver = async (
+      routine: typeof WEBHOOK_ROUTINE,
+      fits: boolean | undefined,
+      body = "ticket: where is my order?",
+    ) => {
+      const deps = createDeps({ routines: [routine] });
+      const eventJudge = { fits: vi.fn(async () => fits) };
+      const response = await mount({ ...deps, eventJudge }).request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET}` },
+        body,
+      });
+      expect(response.status).toBe(200);
+      return { asked: eventJudge.fits, started: deps.sendUserMessage };
+    };
+
+    const plain = await deliver(WEBHOOK_ROUTINE, false);
+    expect(plain.asked).not.toHaveBeenCalled();
+    expect(plain.started).toHaveBeenCalledOnce();
+    const wordless = await deliver(described, true, "lunch on Friday?");
+    expect(wordless.asked).not.toHaveBeenCalled();
+    expect(wordless.started).not.toHaveBeenCalled();
+    const unsure = await deliver(described, undefined);
+    expect(unsure.asked).toHaveBeenCalledWith({
+      bot: expect.objectContaining({ id: "bot-1", spaceId: "ws-1", userId: "user-1" }),
+      description: "a customer complaint",
+      event: expect.stringContaining("where is my order?"),
+      signal: expect.any(AbortSignal),
+    });
+    expect(unsure.started).toHaveBeenCalledOnce();
+    expect((await deliver(described, true)).started).toHaveBeenCalledOnce();
+    expect((await deliver(described, false)).started).not.toHaveBeenCalled();
+  });
+
+  it("starts routines with and without a description in one delivery", async () => {
+    const described = {
+      ...WEBHOOK_ROUTINE,
+      id: "described",
+      name: "Complaints",
+      eventFilters: { webhook: { description: "a customer complaint" } },
+    };
+    const deps = createDeps({ routines: [WEBHOOK_ROUTINE, described] });
+    const eventJudge = { fits: async () => true };
+    await mount({ ...deps, eventJudge }).request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: { authorization: `Bearer ${SECRET}` },
+      body: "My order never came",
+    });
+    expect(deps.sendUserMessage).toHaveBeenCalledOnce();
+    const { prompt } = deps.sendUserMessage.mock.calls[0]![0];
+    expect(prompt).toContain('Run routine "Complaints"');
+    expect(prompt).toContain(`Run routine "${WEBHOOK_ROUTINE.name}"`);
+  });
+
+  it("answers the sender within 5 seconds when the check does not", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      expect(ms).toBeLessThan(5_000);
+      return AbortSignal.abort(new DOMException("Too slow", "TimeoutError"));
+    });
+    try {
+      const deps = createDeps({
+        routines: [
+          { ...WEBHOOK_ROUTINE, eventFilters: { webhook: { description: "a complaint" } } },
+        ],
+      });
+      const eventJudge = { fits: () => new Promise<boolean>(() => {}) };
+      const response = await mount({ ...deps, eventJudge }).request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET}` },
+        body: "ticket",
+      });
+      expect(response.status).toBe(200);
+      expect(deps.sendUserMessage).toHaveBeenCalledOnce();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it.each([
     ["an escaped character", "application/json", '{"text":"caf\\u00e9 ouvert"}', "café"],
     ["a form", "application/x-www-form-urlencoded", "Body=hello+world%21", "hello world!"],

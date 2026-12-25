@@ -4,11 +4,11 @@ use FieldFrame, FieldLabel from "../ui/fields.contract"
 fn conditionFor(conditions: RoutineCondition[], trigger: string): RoutineCondition =
   match first(conditions.filter(c => c.trigger == trigger)) {
     case some(c) => c,
-    case none => RoutineCondition(trigger=trigger, text="", phrases=[], fields=[], removed=[])
+    case none => RoutineCondition(trigger=trigger, text="", phrases=[], description="", fields=[], removed=[])
   }
 
 fn writeCondition(conditions: RoutineCondition[], next: RoutineCondition): RoutineCondition[] = (
-  next.text == "" and next.phrases.length == 0 and next.fields.length == 0 ? conditions.filter(c => c.trigger != next.trigger) :
+  next.text == "" and next.phrases.length == 0 and next.fields.length == 0 and next.description == "" ? conditions.filter(c => c.trigger != next.trigger) :
   conditions.filter(c => c.trigger == next.trigger).length == 0 ? conditions.concat([next]) :
   conditions.map(c => c.trigger == next.trigger ? next : c)
 )

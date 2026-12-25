@@ -16,7 +16,7 @@ describe("routine subscriptions", () => {
       eventFilters: {
         webhook: { contains: ["invoice"], where: { "data.status": ["paid"] } },
         git: { where: { action: ["opened"], branch: ["main"] } },
-        email: { where: { from: ["alice@example.com"] } },
+        email: { where: { from: ["alice@example.com"] }, description: "a customer complaint" },
         chat: { contains: ["urgent"], where: { channel: ["ops"] } },
         watch: { where: { status: ["open"] } },
       },
@@ -26,7 +26,12 @@ describe("routine subscriptions", () => {
     expect(subscriptions).toEqual([
       { kind: "webhook", contains: ["invoice"], where: { "data.status": ["paid"] } },
       { kind: "git", where: { action: ["opened"], branch: ["main"] } },
-      { kind: "email", senders: "domain", where: { from: ["alice@example.com"] } },
+      {
+        kind: "email",
+        senders: "domain",
+        where: { from: ["alice@example.com"] },
+        description: "a customer complaint",
+      },
       { kind: "chat", provider: "slack", contains: ["urgent"], where: { channel: ["ops"] } },
     ]);
 

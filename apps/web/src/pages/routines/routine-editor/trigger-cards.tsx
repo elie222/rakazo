@@ -535,28 +535,26 @@ export function InboundTriggerCard({
   );
 }
 
-/** The words one trigger's events must contain, any one of them, to start the routine. */
+/** What one trigger's events must contain or fit to start the routine. */
 export function EventContainsField({
   id,
-  value,
+  label,
   onChange,
+  ...input
 }: {
   id: string;
+  label: string;
+  placeholder: string;
+  maxLength?: number;
   value: string;
   onChange: (value: string) => void;
 }) {
-  const { t } = useLingui();
   return (
     <Field className="mt-2.5">
       <FieldLabel htmlFor={id} className="font-normal">
-        <Trans>Only when it contains</Trans>
+        {label}
       </FieldLabel>
-      <Input
-        id={id}
-        value={value}
-        placeholder={t`invoice, past due`}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      <Input id={id} {...input} onChange={(e) => onChange(e.target.value)} />
     </Field>
   );
 }

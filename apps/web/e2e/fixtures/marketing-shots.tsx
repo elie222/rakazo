@@ -178,6 +178,7 @@ function RoutineShot() {
     eventContains: {},
     savedEventFilters: {},
     eventWhere: {},
+    eventDescription: {},
     active: true,
     timezone: null,
     endsOn: "",

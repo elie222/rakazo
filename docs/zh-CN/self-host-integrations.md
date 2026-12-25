@@ -112,7 +112,7 @@ Photon 通过 API 的出站流接收消息，因此不需要公开 URL。如要�
 
 人们在 **Messaging** 设置中把聊天应用绑定到账号。设置 `MESSAGING_OPEN_SIGNUP=true` 时，未知发件人会获得只聊天的账号，其运行使用部署模型。
 
-在房间中，机器人用自己的模型决定是否回应环境消息。如果该判断要使用单独模型，请同时设置 `TEAM_CHAT_JUDGE_PROVIDER` 和 `TEAM_CHAT_JUDGE_MODEL`。
+在房间中，机器人用自己的模型决定是否回应环境消息。如果该判断要使用单独模型，请同时设置 `TEAM_CHAT_JUDGE_PROVIDER` 和 `TEAM_CHAT_JUDGE_MODEL`。该模型也会检查电子邮件和 webhook 是否符合例程的[描述](../routines.md#only-some-events)。
 
 ### Microsoft Teams
 

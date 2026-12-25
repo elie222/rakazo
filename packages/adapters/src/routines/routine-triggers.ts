@@ -13,7 +13,9 @@ import type {
 import {
   AppTriggerRoutineSubscriptionSchema,
   filtersForActiveTriggers,
+  ROUTINE_DESCRIBED_TRIGGERS,
   ROUTINE_EVENT_CONTAINS_MAX,
+  ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH,
   ROUTINE_EVENT_FIELD_VALUES_MAX,
   ROUTINE_EVENT_FIELDS,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
@@ -21,6 +23,7 @@ import {
   ROUTINE_EVENT_WHERE_MAX,
   RoutineEmailSendersSchema,
   RoutineEventContainsSchema,
+  RoutineEventDescriptionSchema,
   RoutineEventFiltersSchema,
   RoutineEventWhereSchema,
   RoutineSubscriptionsSchema,
@@ -398,13 +401,15 @@ export function routineEventsInWords(on: ReturnType<typeof routineEventsView>): 
       if (typeof value !== "object" || value === null) {
         return value === true ? key : `${key} ${value}`;
       }
-      const { contains, where, ...named } = value as RoutineEventFilter & Record<string, unknown>;
+      const { contains, where, description, ...named } = value as RoutineEventFilter &
+        Record<string, unknown>;
       const source = Object.values(named).find((item) => typeof item === "string");
       const conditions = [
         ...(contains ? [`it contains ${quotedEventPhrases(contains, "en")}`] : []),
         ...Object.entries(where ?? {}).map(
           ([field, values]) => `${field} has ${quotedEventPhrases(values, "en")}`,
         ),
+        ...(description ? [`it fits ${quotedEventPhrases([description], "en")}`] : []),
       ];
       return `${key}${source ? ` ${source}` : ""}${
         conditions.length ? ` only when ${conditions.join(" and ")}` : ""
@@ -441,6 +446,8 @@ type ToolEvents = {
 const CONTAINS_ERROR = `contains is up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases, each at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters.`;
 
 const WHERE_ERROR = `where is up to ${ROUTINE_EVENT_WHERE_MAX} fields, each with up to ${ROUTINE_EVENT_FIELD_VALUES_MAX} values, like {"subject":["invoice"]}.`;
+
+const DESCRIPTION_ERROR = `description is text of at most ${ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH} characters.`;
 
 /** Words or values as a tool gives them: one or a list, trimmed, without blanks or repeats. */
 function toolPhrases(value: unknown): string[] | undefined {
@@ -489,19 +496,25 @@ function toolTrigger(
 ): { value: unknown; filter?: RoutineEventFilter } | { error: string } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { value };
   const fields = value as Record<string, unknown>;
-  const unknown = Object.keys(fields).find(
-    (field) => field !== key && field !== "contains" && field !== "where",
-  );
+  const conditions = ROUTINE_DESCRIBED_TRIGGERS.includes(name)
+    ? ["contains", "where", "description"]
+    : ["contains", "where"];
+  const unknown = Object.keys(fields).find((field) => field !== key && !conditions.includes(field));
   if (unknown) {
     return {
-      error: `on.${name} takes ${key ? `${key}, ` : ""}contains and where, not ${unknown}.`,
+      error: `on.${name} takes ${key ? `${key}, ` : ""}${conditions.join(" and ")}, not ${unknown}.`,
     };
   }
   if (key && (fields[key] === undefined || fields[key] === null || fields[key] === "")) {
     return { error: `on.${name} needs ${key} beside its condition.` };
   }
   const read = toolCondition(fields, name, `on.${name}`);
-  return "error" in read ? read : { value: key ? fields[key] : true, ...read };
+  if ("error" in read) return read;
+  const base = { value: key ? fields[key] : true, ...read };
+  if (!fields.description) return base;
+  const { data: description } = RoutineEventDescriptionSchema.safeParse(fields.description);
+  if (!description) return { error: `on.${name}.${DESCRIPTION_ERROR}` };
+  return { ...base, filter: { ...read.filter, description } };
 }
 
 /** The `contains` and `where` of a tool's trigger object, as `name`'s stored condition. */

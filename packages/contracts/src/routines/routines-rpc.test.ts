@@ -102,6 +102,17 @@ describe("the conditions that limit which events start a routine", () => {
     expect(where("webhook", { status: [] }).success).toBe(false);
   });
 
+  it("takes a description of which events count on email and webhooks only", () => {
+    const described = (trigger: string) =>
+      CreateRoutineInput.safeParse({
+        ...webhook,
+        githubEnabled: true,
+        eventFilters: { [trigger]: { description: "a customer complaint" } },
+      });
+    expect(described("webhook").success).toBe(true);
+    expect(described("git").error?.issues[0]?.path).toEqual(["eventFilters", "git", "description"]);
+  });
+
   it("lets a change trigger carry a condition only when it compares items or events", () => {
     const watched = (watch: Record<string, unknown>) =>
       CreateRoutineInput.safeParse({

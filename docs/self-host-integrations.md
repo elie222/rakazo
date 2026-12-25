@@ -393,7 +393,8 @@ People link a chat app to their account from **Messaging** settings. `MESSAGING_
 instead gives unknown senders their own chat-only accounts, whose runs use the deployment model.
 
 In rooms, a bot decides whether to answer ambient messages with its own model. To use a separate
-model for that decision, set both `TEAM_CHAT_JUDGE_PROVIDER` and `TEAM_CHAT_JUDGE_MODEL`.
+model for that decision, set both `TEAM_CHAT_JUDGE_PROVIDER` and `TEAM_CHAT_JUDGE_MODEL`. The same
+model then checks emails and webhooks against a routine's [description](./routines.md#only-some-events).
 
 ### Microsoft Teams
 

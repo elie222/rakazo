@@ -38,6 +38,7 @@ export function routineConditionDraft(filters: RoutineEventFilters): Draft["cond
         trigger,
         text: phrases.join(", "),
         phrases,
+        description: filter.description ?? "",
         fields: Object.entries(filter.where ?? {}).map(([name, values]) => ({
           name,
           values,
@@ -58,11 +59,12 @@ export function routineEventFiltersFromDraft(draft: Draft, watch: RoutineWatch |
     watch,
   });
   const saved = Object.fromEntries(
-    draft.conditions.map(({ trigger, phrases, fields }) => [
+    draft.conditions.map(({ trigger, phrases, description, fields }) => [
       trigger,
       {
         ...(phrases.length ? { contains: phrases } : {}),
         where: Object.fromEntries(fields.map(({ name, values }) => [name, values])),
+        ...(description ? { description } : {}),
       },
     ]),
   );

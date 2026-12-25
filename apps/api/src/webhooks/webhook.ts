@@ -1,6 +1,6 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { AppTriggerService } from "@rakazo/adapters";
-import { storedRoutinesStartedBy } from "@rakazo/adapters";
+import { routinesFittingEvent, storedRoutinesStartedBy } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
@@ -105,10 +105,16 @@ export function mountWebhookHttpRoutes(
     const contentType = c.req.header("content-type");
     const payload = parseWebhookPayload(raw, contentType);
     // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
-    const webhookRoutines = storedRoutinesStartedBy(
-      candidates,
+    const webhookRoutines = await routinesFittingEvent(
+      deps.eventJudge,
+      target.bot,
+      storedRoutinesStartedBy(
+        candidates,
+        "webhook",
+        webhookRoutineEvent(raw, contentType, payload),
+      ),
       "webhook",
-      webhookRoutineEvent(raw, contentType, payload),
+      payload,
       INBOUND_ROUTINE_MAX,
     );
     if (webhookRoutines.length === 0) {
