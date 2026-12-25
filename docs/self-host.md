@@ -52,6 +52,10 @@ The installer downloads the Compose files from the release the images run: the p
 when `RAKAZO_IMAGE_TAG` is one such as `v0.8.0`, the same commit for a `sha-<full-commit>` tag, or
 the newest stable release for `latest`. Other tags, such as `edge`, use `main`.
 
+**Use local Docker computers only for personal, single-user installs.** For shared or production
+instances, [choose a remote computer provider](./self-host-sandbox-providers.md#quick-pick) before
+inviting users. You can still run Rakazo itself with Docker Compose.
+
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.
 Signup and local Docker computers work without an E2B account. Optional remote providers: set
