@@ -5,6 +5,7 @@ import {
   botNameColor,
   displayName,
   loadPeerHistory,
+  moneyTextLines,
   newestPageCards,
   peerConversations,
   productTextLines,
@@ -214,6 +215,12 @@ export default function PeerChat() {
                     );
                   if (block.kind === "chart")
                     return <Text key={index} style={styles.muted}>{`[chart: ${block.name}]`}</Text>;
+                  if (block.kind === "money")
+                    return (
+                      <Text key={index} style={styles.muted}>
+                        {moneyTextLines(block).join("\n")}
+                      </Text>
+                    );
                   if (block.kind === "products")
                     return (
                       <Text key={index} style={styles.muted}>

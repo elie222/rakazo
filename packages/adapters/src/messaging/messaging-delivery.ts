@@ -8,6 +8,7 @@ import {
   chatAppAskText,
   chatAppCardText,
   chatAppTakeoverText,
+  moneyTextLines,
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
@@ -951,6 +952,8 @@ function extractText(
           return ask ? [ask] : [];
         }
         if (options.appCards && block?.kind === "app") return [chatAppCardText(options.appUrl)];
+        // Only the person's own linked chat: groups and channels never get their finances.
+        if (options.appCards && block?.kind === "money") return moneyTextLines(block);
         if (options.asks && block?.kind === "computer") {
           const takeover = chatAppTakeoverText(block as Parameters<typeof chatAppTakeoverText>[0]);
           return takeover ? [takeover] : [];

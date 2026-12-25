@@ -168,6 +168,19 @@ vi.mock("@rakazo/chat-ui/native", () => ({
 vi.mock("../messages/message-caption", () => ({
   MessageCaption: ({ text }: { text: string }) => <span>{text}</span>,
 }));
+vi.mock("react-native-svg", () => ({ default: () => null, Circle: () => null }));
+vi.mock("../native/form-modal-sheet", () => ({
+  FormModalSheet: ({ children }: { children: ReactNode }) => <section>{children}</section>,
+}));
+vi.mock("../native/glass-icon-button", () => ({
+  GlassIconButton: ({
+    accessibilityLabel,
+    onPress,
+  }: {
+    accessibilityLabel: string;
+    onPress: () => void;
+  }) => <button type="button" aria-label={accessibilityLabel} onClick={onPress} />,
+}));
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => <i /> }));
 vi.mock("../native/native-symbol", () => ({
   NativeSymbol: ({ ios }: { ios: string }) => <i data-symbol={ios} />,
@@ -571,6 +584,40 @@ describe("thread cards", () => {
     expect(container.children).toHaveLength(1);
     expect(container.textContent).toBe("First\nSecond");
     expect(container.querySelectorAll("button")).toHaveLength(1);
+  });
+
+  it("opens a money card's months behind Show more", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const month = (from: string, to: string, amount: number) => ({
+      from,
+      to,
+      categories: [{ name: "Rent", icon: "home" as const, amount }],
+    });
+    renderBlocks([
+      {
+        kind: "money",
+        currency: "USD",
+        card: {
+          type: "spending",
+          periods: [
+            month("2026-10-01", "2026-10-31", 1000),
+            month("2026-11-01", "2026-11-30", 1100),
+          ],
+        },
+      },
+    ]);
+    expect(container.textContent).toContain("$1,100.00");
+    expect(container.textContent).not.toContain("$1,000.00");
+    const press = (name: string) =>
+      act(() =>
+        [...container.querySelectorAll("button")]
+          .find((button) => (button.getAttribute("aria-label") ?? button.textContent) === name)!
+          .click(),
+      );
+    press("Show more");
+    press("Earlier spending");
+    expect(container.textContent).toContain("$1,000.00");
   });
 
   it("swipes the product cards one at a time without a scroll bar", () => {

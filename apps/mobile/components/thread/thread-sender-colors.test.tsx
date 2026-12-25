@@ -48,6 +48,7 @@ vi.mock("../messages/message-caption", () => ({
 }));
 vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
 vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
+vi.mock("./money-card", () => ({ MoneyCard: () => null }));
 vi.mock("../cards/ComputerCard", () => ({
   ComputerCard: ({ onOpen }: { onOpen: () => void }) => {
     onOpen();

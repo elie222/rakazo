@@ -293,6 +293,28 @@ describe("built-in tool bridge", () => {
     expect(byQuery.unavailable).toEqual({ schedule_update: reason });
   });
 
+  it("reads nulls in a money card as left out, never as text or zero", async () => {
+    const calls: unknown[] = [];
+    const useTool = toAgentTools(
+      ownerChat,
+      hostFor(async (_name, args) => {
+        calls.push(args);
+        return { shown: true };
+      }),
+    ).find((tool) => tool.name === USE_TOOL)!;
+    const show = (account: Record<string, unknown>) =>
+      useTool.execute("call", {
+        name: "show_money",
+        arguments: { currency: "USD", card: { type: "balances", accounts: [account] } },
+      });
+    await show({ name: "Everyday", type: null, amount: 5 });
+    expect(calls).toEqual([
+      { currency: "USD", card: { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] } },
+    ]);
+    await expect(show({ name: "Everyday", amount: null })).rejects.toThrow("amount");
+    expect(calls).toHaveLength(1);
+  });
+
   it("shows the real tool as activity", () => {
     expect(
       describeToolActivity(USE_TOOL, { name: "create_space", arguments: { name: "Finance" } }),

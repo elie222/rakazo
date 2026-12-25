@@ -10,6 +10,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import {
   ATTACHMENT_MAX_BYTES,
   isAttachmentImageMimeType,
+  MoneyInputSchema,
   ProductItemSchema,
   ProductsInputSchema,
 } from "@rakazo/contracts";
@@ -22,6 +23,7 @@ import {
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
+  moneyTextLines,
   productPhotoUrl,
   productTextLines,
   redactSecrets,
@@ -596,6 +598,15 @@ export const fileTools: ToolHandlers = {
       return call.finish({ error: "These products together contain a secret. Don't show them." });
     const message = await publishMessage(deps, run, "bot", [block]);
     return call.finish({ shown: message === null ? 0 : checked.data.items.length });
+  },
+  async show_money({ deps, run, secrets }, call) {
+    const parsed = MoneyInputSchema.safeParse(call.args);
+    if (!parsed.success) return call.finish({ error: z.prettifyError(parsed.error) });
+    const block = { kind: "money" as const, ...parsed.data };
+    if (containsSecret([block, moneyTextLines(block).join("\n")], secrets))
+      return call.finish({ error: "This card contains a secret. Don't show it." });
+    const message = await publishMessage(deps, run, "bot", [block]);
+    return call.finish({ shown: message !== null });
   },
   async attach_file(ctx, call) {
     const { deps, run, bot } = ctx;

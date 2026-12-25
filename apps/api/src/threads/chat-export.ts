@@ -9,6 +9,7 @@ import {
   isQuestionAskBlock,
   isSecretAskBlock,
   MAX_RPC_RESPONSE_BYTES,
+  moneyTextLines,
   productTextLines,
   resolveAskChoice,
 } from "@rakazo/core";
@@ -146,6 +147,11 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   ],
   products: (block) => [
     productTextLines(block)
+      .map((line) => `- ${line}`)
+      .join("\n"),
+  ],
+  money: (block) => [
+    moneyTextLines(block)
       .map((line) => `- ${line}`)
       .join("\n"),
   ],

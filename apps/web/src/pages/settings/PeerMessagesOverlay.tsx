@@ -33,6 +33,7 @@ import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { ArtifactImage, ChartBlockView } from "../shell/chat/message-cards";
+import { MoneyCard } from "../shell/chat/money/money-card";
 import { ProductsBlockView } from "../shell/chat/products-block";
 
 /**
@@ -238,6 +239,8 @@ export function PeerMessagesOverlay({
                           />
                         ) : block.kind === "products" ? (
                           <ProductsBlockView key={index} items={block.items} />
+                        ) : block.kind === "money" ? (
+                          <MoneyCard key={index} block={block} />
                         ) : block.kind === "page" ? (
                           <PageBlockCard
                             key={index}

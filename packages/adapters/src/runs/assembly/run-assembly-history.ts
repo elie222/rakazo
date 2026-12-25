@@ -72,6 +72,7 @@ function historyTurn(
     case "image":
     case "chart":
     case "products":
+    case "money":
     case "app":
       return { runId, kind: "outbound" } as const;
   }
@@ -186,7 +187,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
         const neutral = (value: string) => (speakers ? neutralizeSpeakerLabels(value) : value);
         const replay =
           m.role !== "user" && m.role !== "system" && !speaker && replaysToolHistory
-            ? messageReplay(m)
+            ? messageReplay(m, readable)
             : undefined;
         const text = neutral(replay?.text ?? messageToAgentHistoryText(m));
         const partial = isPartialReplyClientNonce(m.clientNonce);

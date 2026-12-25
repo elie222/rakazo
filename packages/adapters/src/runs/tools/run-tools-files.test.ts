@@ -196,6 +196,44 @@ const show = (items: unknown[], secrets: string[] = []) =>
     } as unknown as ToolCall,
   );
 
+describe("show_money", () => {
+  beforeEach(() => vi.mocked(publishMessage).mockReset());
+  const showMoney = (card: unknown, secrets: string[] = []) =>
+    fileTools.show_money!(
+      { run, deps, secrets } as RunContext,
+      {
+        args: { currency: "USD", card },
+        finish: async (result: unknown) => result,
+      } as unknown as ToolCall,
+    );
+  const balances = (name: string) => ({ type: "balances", accounts: [{ name, amount: 12.5 }] });
+
+  it("posts the card as given", async () => {
+    expect(await showMoney(balances("Everyday"))).toEqual({ shown: true });
+    expect(publishMessage).toHaveBeenCalledExactlyOnceWith(deps, run, "bot", [
+      { kind: "money", currency: "USD", card: balances("Everyday") },
+    ]);
+  });
+
+  it.each([
+    ["a period that ends before it starts", { from: "2026-11-30", to: "2026-11-01" }],
+    ["a date that does not exist", { from: "2026-02-01", to: "2026-02-30" }],
+  ])("refuses %s", async (_, dates) => {
+    const categories = [{ name: "Rent", icon: "home", amount: 5 }];
+    const card = { type: "spending", periods: [{ ...dates, categories }] };
+    expect(await showMoney(card)).toEqual({ error: expect.any(String) });
+    expect(publishMessage).not.toHaveBeenCalled();
+  });
+
+  it("refuses a card holding a secret, also one split by a hidden character", async () => {
+    for (const name of ["hunter2-token", "hunter2\u202e-token"])
+      expect(await showMoney(balances(name), ["hunter2-token"])).toEqual({
+        error: expect.stringContaining("secret"),
+      });
+    expect(publishMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe("show_products", () => {
   beforeEach(() => vi.mocked(publishMessage).mockReset());
   it("drops unsafe URLs before publishing", async () => {
