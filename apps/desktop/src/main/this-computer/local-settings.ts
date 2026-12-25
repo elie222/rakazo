@@ -26,7 +26,11 @@ export async function saveLocalComputerHost(
     redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
-  if (!response.ok) throw new Error("Could not save local computer choice");
+  try {
+    if (!response.ok) throw new Error("Could not save local computer choice");
+  } finally {
+    await response.body?.cancel().catch(() => undefined);
+  }
 }
 
 type ComputerHost = "docker" | "this-mac";

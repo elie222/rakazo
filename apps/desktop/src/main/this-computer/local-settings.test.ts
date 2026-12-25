@@ -26,6 +26,21 @@ describe("native computer host transport", () => {
       saveLocalComputerHost(target, "this-mac", async () => new Response("", { status: 403 })),
     ).rejects.toThrow("Could not save local computer choice");
   });
+  it("cancels the response body on both ok and error responses", async () => {
+    const cancelOk = vi.fn(async () => undefined);
+    const okResponse = new Response(new ReadableStream({ cancel: cancelOk }), { status: 200 });
+    await saveLocalComputerHost(target, "this-mac", async () => okResponse);
+    expect(cancelOk).toHaveBeenCalledOnce();
+
+    const cancelError = vi.fn(async () => undefined);
+    const errorResponse = new Response(new ReadableStream({ cancel: cancelError }), {
+      status: 500,
+    });
+    await expect(
+      saveLocalComputerHost(target, "this-mac", async () => errorResponse),
+    ).rejects.toThrow("Could not save local computer choice");
+    expect(cancelError).toHaveBeenCalledOnce();
+  });
 });
 
 describe("local computer choice", () => {
