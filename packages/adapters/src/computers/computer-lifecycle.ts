@@ -423,10 +423,9 @@ export async function provisionComputer(
     if (existing.providerRef)
       existing = { ...existing, ...(await readComputerDiskState(deps.prisma, computerId)) };
   };
-  await refreshDiskState();
-  const resumeOnly = needsOriginalDisk(existing);
+  let resumeOnly = needsOriginalDisk(existing);
   // A start that died may have left an empty machine or an older disk under the stored reference.
-  const mayBeReplacement =
+  let mayBeReplacement =
     reclaimStamp !== null &&
     !resumeOnly &&
     !sandboxKindCapabilities(existing.kind).refNamesLatestDisk;
@@ -436,6 +435,13 @@ export async function provisionComputer(
   let browserSetupPending = false;
   let restoring = false;
   try {
+    await refreshDiskState();
+    resumeOnly = needsOriginalDisk(existing);
+    mayBeReplacement =
+      reclaimStamp !== null &&
+      !resumeOnly &&
+      !sandboxKindCapabilities(existing.kind).refNamesLatestDisk;
+    incomplete = mayBeReplacement;
     // A computer that mounts the server's home boots on the object store's cached copy, so that
     // copy must hold the stored revision before provision. The kind is the one provision will
     // produce; any other computer downloads the revision only if a replacement restores it below.
