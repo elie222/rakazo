@@ -1,7 +1,7 @@
 import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import { pendingVoiceConsent } from "../calls/voice-consent";
-import { askPageBot, createPageSession, readPageSource } from "./pages";
+import { askPageBot, createPageSession, fetchPageRuntime, readPageSource } from "./pages";
 
 const card = {
   id: "m1",
@@ -126,5 +126,22 @@ describe("page questions", () => {
     expect(answer).toBeNull();
     expect(status).not.toHaveBeenCalled();
     expect(ask).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchPageRuntime", () => {
+  it("cancels the response body before throwing on a non-OK response", async () => {
+    const cancel = vi.fn(async () => undefined);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 503,
+      body: { cancel },
+    } as unknown as Response);
+    try {
+      await expect(fetchPageRuntime()).rejects.toThrow("Page runtime returned 503");
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

@@ -71,9 +71,12 @@ export function useAppTheme(): "light" | "dark" {
   return useSyncExternalStore(subscribeTheme, readTheme, () => "dark" as const);
 }
 
-async function fetchPageRuntime(): Promise<string> {
+export async function fetchPageRuntime(): Promise<string> {
   const response = await fetch(PAGE_RUNTIME_PATH);
-  if (!response.ok) throw new Error(`Page runtime returned ${response.status}`);
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`Page runtime returned ${response.status}`);
+  }
   return response.text();
 }
 
