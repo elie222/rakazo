@@ -94,10 +94,13 @@ describe("deploymentPolicyRefusal", () => {
     expect(await deploymentPolicyRefusal(policy, call, 5)).toBe(DEPLOYMENT_POLICY_FAILED);
   });
 
-  it("refuses the call when the policy answers with something that is not a refusal", async () => {
-    const policy = { toolCall: () => ({ allow: true }) } as unknown as DeploymentPolicy;
-    expect(await deploymentPolicyRefusal(policy, call)).toBe(DEPLOYMENT_POLICY_FAILED);
-  });
+  it.each([[{ allow: true }], [null], [false]])(
+    "refuses the call when the policy answers %j instead of a refusal",
+    async (answer) => {
+      const policy = { toolCall: () => answer } as unknown as DeploymentPolicy;
+      expect(await deploymentPolicyRefusal(policy, call)).toBe(DEPLOYMENT_POLICY_FAILED);
+    },
+  );
 
   it("hands the policy a copy, so it cannot change the arguments the call runs with", async () => {
     const args = { command: "ls", options: { cwd: "/work" } };

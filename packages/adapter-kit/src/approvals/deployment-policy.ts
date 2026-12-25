@@ -4,7 +4,8 @@ export interface DeploymentPolicyToolCall {
   userId: string;
   spaceId: string;
   botId: string;
-  runId: string;
+  /** Absent when a routine's change trigger makes the call, which happens before any run. */
+  runId?: string;
   /** The tool the bot called. */
   tool: string;
   /**

@@ -147,8 +147,9 @@ export default {
 DEPLOYMENT_POLICY_MODULE=/app/policy/policy.mjs
 ```
 
-`toolCall` runs for every tool call a bot makes, before the app's own approval checks. It receives
-`userId`, `spaceId`, `botId`, `runId`, `tool`, `args` (a copy) and `actions`: the names approval
+`toolCall` runs for every tool call a bot makes, before the app's own approval checks, and each time
+a routine's change trigger checks a command (`shell`), a page (`web_fetch`) or an app. It receives
+`userId`, `spaceId`, `botId`, `runId` (absent for a change trigger), `tool`, `args` (a copy) and `actions`: the names approval
 rules match, which for a connected app is its own name for the tool and for a batch tool is each
 action it was asked to run. Return `{ refuse: "..." }` to stop the call; the bot reads that
 sentence in place of the result, so say what it should tell the user. Return nothing to leave the
@@ -158,6 +159,8 @@ call to the usual checks. The type is `DeploymentPolicy` in `@rakazo/adapter-kit
 - A policy that throws, takes longer than five seconds or returns anything else refuses the call,
   and the failure is logged as `deployment_policy.failed` without the arguments.
 - A refused call is recorded as denied in the [audit log](./self-host-audit-log.md).
+- A refused change trigger pauses its routine and shows the sentence there.
+- A page's live data is read for the person viewing it, so a policy does not see those reads.
 - The API and the worker each load the module when they start, and neither starts if it cannot be
   loaded. With Compose, mount the file into both services at the same path.
 - The module runs inside the API and worker with everything they can reach, so treat it like the

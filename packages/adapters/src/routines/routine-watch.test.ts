@@ -2429,6 +2429,43 @@ describe("watch tool guard", () => {
     return { deps, routine, execute };
   }
 
+  it("asks the deployment's policy about the app tool a check calls", async () => {
+    const { deps, routine, execute } = setupTool(
+      { name: "read_note", readOnly: true },
+      { note: "secret" },
+    );
+    const toolCall = vi.fn(() => ({ refuse: "Notes are off on this server." }));
+    await expect(
+      checkRoutineWatch({ ...deps, deploymentPolicy: { toolCall } }, routine),
+    ).rejects.toThrow("Notes are off on this server.");
+    expect(toolCall).toHaveBeenCalledExactlyOnceWith({
+      userId: "u",
+      spaceId: "s",
+      botId: "b",
+      tool: "read_note",
+      actions: ["read_note"],
+      args: { note: "secret" },
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ kind: "command", command: "ls" }, "shell", { command: "ls" }],
+    [{ kind: "http", url: "https://example.com/a" }, "web_fetch", { url: "https://example.com/a" }],
+    [
+      { kind: "restock", url: "https://example.com/b" },
+      "web_fetch",
+      { url: "https://example.com/b" },
+    ],
+  ])("asks the deployment's policy about a %o check", async (watch, tool, args) => {
+    const { deps, routine } = setupTool({ name: "read_note", readOnly: true }, {});
+    const toolCall = vi.fn(() => ({ refuse: "Off on this server." }));
+    await expect(
+      checkRoutineWatch({ ...deps, deploymentPolicy: { toolCall } }, { ...routine, watch }),
+    ).rejects.toThrow("Off on this server.");
+    expect(toolCall).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tool, args }));
+  });
+
   it("does not rebind a missing watched source to another install with the same operation", async () => {
     const { deps, routine, execute } = setupTool({ name: "read_note" }, {});
     const replacement = {

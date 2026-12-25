@@ -1,6 +1,7 @@
 export * from "./adapter-context.js";
 export * from "./agent-runtime.js";
 export * from "./analytics.js";
+export * from "./approvals/deployment-policy.js";
 export * from "./auto-review.js";
 export * from "./background-jobs.js";
 export * from "./billing.js";
@@ -12,7 +13,6 @@ export * from "./connector-errors.js";
 export * from "./connectors.js";
 export * from "./credential-proxy.js";
 export * from "./decisions.js";
-export * from "./deployment-policy.js";
 export * from "./dev-sandboxes/jobs.js";
 export * from "./email-errors.js";
 export * from "./ingress.js";

@@ -59,8 +59,8 @@ export async function deploymentPolicyRefusal(
     // against the clock.
     if (performance.now() - started > timeoutMs)
       throw new DOMException("The policy took too long.", "TimeoutError");
-    if (decision === undefined || decision === null) return undefined;
-    const refuse = (decision as { refuse?: unknown }).refuse;
+    if (decision === undefined) return undefined;
+    const refuse = (decision as { refuse?: unknown } | null)?.refuse;
     if (typeof refuse !== "string") throw new TypeError("not a refusal");
     return refuse.trim().slice(0, MAX_REFUSAL_LENGTH) || DEPLOYMENT_POLICY_REFUSED;
   } catch (error) {
