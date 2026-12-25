@@ -49,7 +49,7 @@ export class T3CodeConnections implements UserCloudAgents {
   }: CloudAgentActor & { botIds?: string[] }): Promise<CloudAgentConnection[]> {
     let servers: McpServer[];
     let assignmentByServerId:
-      | Map<string, { allowAllTools: boolean; allowedTools: string[] }>
+      | Map<string, { allowAllTools: boolean; allowedTools: unknown }>
       | undefined;
     if (botIds?.length === 1 && hasReadCache() && typeof this.prisma.$connect === "function") {
       const loaded = await loadUsableBotMcpServers(this.prisma, {
