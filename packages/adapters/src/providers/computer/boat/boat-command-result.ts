@@ -1,5 +1,5 @@
 import type { ProcessEvent } from "@rakazo/adapter-kit";
-import { WorkspaceSaveFailedError } from "@rakazo/adapter-kit";
+import { SandboxDamagedError, WorkspaceSaveFailedError } from "@rakazo/adapter-kit";
 
 export interface BoatCommandResult {
   stdout: string;
@@ -90,4 +90,12 @@ export function exportFailure(result: BoatCommandResult) {
       ? "unreadable"
       : diskFailure(result.stderr);
   return reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
+}
+
+/** Why a Boat home setup command failed; a dead home mount marks the sandbox damaged. */
+export function prepareFailure(label: string, result: BoatCommandResult): Error {
+  const failure = new Error(`${label} (${commandFailure(result)})`);
+  return diskFailure(result.stderr) === "disk_error"
+    ? new SandboxDamagedError({ cause: failure })
+    : failure;
 }

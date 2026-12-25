@@ -78,7 +78,12 @@ import {
 } from "../../../computers/screens/linux-desktop.js";
 import type { BoatKey, BoatSandboxSdk } from "./boat-client.js";
 import { BOAT_GONE_CHECK_TIMEOUT_MS, createBoatClient, nextPoll } from "./boat-client.js";
-import { commandEvents, commandFailure, diskFailure } from "./boat-command-result.js";
+import {
+  commandEvents,
+  commandFailure,
+  diskFailure,
+  prepareFailure,
+} from "./boat-command-result.js";
 import { BoatCommands, isAbortError } from "./boat-commands.js";
 import {
   boatComputer,
@@ -425,7 +430,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       if (result.timedOut)
         throw new SandboxUnresponsiveError("could not prepare Boat workspace (timed out)");
       if (result.exitCode !== 0) {
-        throw new Error(`could not prepare Boat workspace (${commandFailure(result)})`);
+        throw prepareFailure("could not prepare Boat workspace", result);
       }
       const runtime = await this.commands.runCommand(
         sandbox,
@@ -930,7 +935,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         signal,
       );
       if (result.exitCode !== 0) {
-        throw new Error(`could not prepare Boat command environment (${commandFailure(result)})`);
+        throw prepareFailure("could not prepare Boat command environment", result);
       }
     }
     await this.lifecycle.whenRunnable(sandbox, signal, () =>
