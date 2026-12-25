@@ -220,7 +220,9 @@ function modelToken(value: string): string {
 /** API id for a known DeepSeek display label, when it differs from `modelId`. */
 function canonicalApiModelId(provider: string, modelId: string): string | undefined {
   if (provider !== "deepseek") return undefined;
-  const canonical = DEEPSEEK_DISPLAY_MODEL_IDS[modelToken(modelId)];
+  const token = modelToken(modelId);
+  if (!Object.hasOwn(DEEPSEEK_DISPLAY_MODEL_IDS, token)) return undefined;
+  const canonical = DEEPSEEK_DISPLAY_MODEL_IDS[token];
   if (!canonical || canonical === modelId) return undefined;
   return canonical;
 }

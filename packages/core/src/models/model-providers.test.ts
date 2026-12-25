@@ -486,6 +486,10 @@ describe("connected model choices", () => {
     );
     expect(resolveSelectableModelId(deepseek, "deepseek", "my-finetune")).toBe("my-finetune");
   });
+
+  it("ignores Object.prototype keys when resolving DeepSeek model ids", () => {
+    expect(resolveSelectableModelId([], "deepseek", "constructor")).toBe("constructor");
+  });
 });
 
 describe("chat model choices", () => {
