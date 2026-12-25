@@ -294,6 +294,32 @@ describe("modelConnectRequest", () => {
     });
   });
 
+  it("changes session affinity without copying a server's cache settings to another URL", () => {
+    const saved = credential({
+      baseUrl: "https://gateway.example/v1",
+      cacheCapabilities: { scope: "account", retentionMs: 300000, sessionAffinity: true },
+    });
+    const save = (baseUrl: string, sessionAffinity: boolean) => {
+      const request = modelConnectRequest({
+        selected: { provider: COMPATIBLE, id: "m" },
+        credential: saved,
+        credentialId: saved.id,
+        form: draft({ baseUrl, modelId: "m", sessionAffinity }),
+      });
+      if (request.status !== "ready") throw new Error("Missing connection");
+      return request.input.cacheCapabilities;
+    };
+    expect(save("https://gateway.example/v1/", false)).toEqual({
+      ...saved.cacheCapabilities,
+      sessionAffinity: false,
+    });
+    expect(save("https://other.example/v1", false)).toBeUndefined();
+    expect(save("https://other.example/v1", true)).toEqual({
+      scope: "connection",
+      sessionAffinity: true,
+    });
+  });
+
   it("saves an OpenAI-compatible connection without repeating its default in the enabled list", () => {
     const request = modelConnectRequest({
       form: draft({

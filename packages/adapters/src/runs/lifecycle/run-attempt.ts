@@ -215,7 +215,6 @@ async function startClaimedAttempt(
     takeover,
     stampedStartedAt,
     computerSwitching,
-    precreatedAttempt,
   }: ClaimedRun,
 ) {
   const { resumeCheckpoint, heldForTakeover, takeoverResume } = takeover;
@@ -345,11 +344,9 @@ async function startClaimedAttempt(
     getLogger().info("run.execution_started", {
       ...(run.createdAt ? runTimingFields({ ...run, startedAt: executionStartedAt }) : {}),
     });
-    attempt =
-      precreatedAttempt ??
-      (await deps.prisma.attempt.create({
-        data: { runId, fence, status: "running" },
-      }));
+    attempt = await deps.prisma.attempt.create({
+      data: { runId, fence, status: "running" },
+    });
   } catch (error) {
     await bestEffort(
       "release computer execution lease",

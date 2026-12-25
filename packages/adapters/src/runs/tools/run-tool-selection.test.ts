@@ -93,15 +93,13 @@ describe("unavailableBuiltinToolReasons", () => {
     expect(reasons.ticket_comment).toBe("ticket_comment is turned off for this bot.");
   });
 
-  it("explains routine-hidden schedule_update without masking disabled or offered tools", () => {
+  it("does not report schedule_update as unavailable in routine runs unless disabled", () => {
     const routineReasons = unavailableBuiltinToolReasons(
       { groupId: null, trigger: "routine" },
       none,
     );
 
-    expect(routineReasons.schedule_update).toBe(
-      "schedule_update is not available in routine runs.",
-    );
+    expect(routineReasons).not.toHaveProperty("schedule_update");
     expect(routineReasons).not.toHaveProperty("schedule_create");
     expect(routineReasons).not.toHaveProperty("schedule_list");
     expect(routineReasons).not.toHaveProperty("schedule_cancel");
@@ -111,11 +109,6 @@ describe("unavailableBuiltinToolReasons", () => {
       none,
     );
     expect(disabledInRoutine.schedule_update).toBe("schedule_update is turned off for this bot.");
-
-    const offeredInRoutine = unavailableBuiltinToolReasons({ groupId: null, trigger: "routine" }, [
-      { name: "schedule_update" },
-    ]);
-    expect(offeredInRoutine).not.toHaveProperty("schedule_update");
   });
 
   it("explains a tool the bot turned off", () => {
