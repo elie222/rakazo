@@ -40,5 +40,5 @@ const labels: Record<string, { id: string; message: string }> = {
 
 export function avatarMessage(key: string, group?: string) {
   if (key === "none" && group) return labels[group === "hat" ? "noHat" : "noProp"]!;
-  return labels[key] ?? labels.avatar!;
+  return Object.hasOwn(labels, key) ? labels[key]! : labels.avatar!;
 }
