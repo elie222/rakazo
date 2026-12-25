@@ -135,9 +135,10 @@ export class RestoreFiles implements AsyncIterable<PortableFile> {
     private readonly signal: AbortSignal,
     private readonly stored?: () => Promise<AsyncIterable<Uint8Array> | undefined>,
   ) {}
-  async *archive(reuse?: ReadonlySet<string>) {
+  async *archive(reuse?: ReadonlySet<string> | (() => Promise<ReadonlySet<string> | undefined>)) {
     const archive = await this.stored?.();
     if (archive) return yield* archive;
+    const reused = typeof reuse === "function" ? await reuse() : reuse;
     for await (const root of this.roots) {
       // A lower save cap must never truncate a previously accepted revision.
       const limits = DEFAULT_HOME_ARCHIVE_LIMITS;
@@ -146,7 +147,7 @@ export class RestoreFiles implements AsyncIterable<PortableFile> {
         limits,
         { maxBytes: limits.maxBytes, maxFiles: limits.maxEntries },
         () => this.signal.throwIfAborted(),
-        reuse,
+        reused,
       );
     }
   }

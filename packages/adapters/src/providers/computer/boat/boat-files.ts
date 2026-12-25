@@ -74,7 +74,7 @@ import { knownPartsPath, MAX_LARGE_LIST_BYTES, separateLargeFiles } from "./boat
 import { BOAT_ARCHIVE_PREFIX } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
-import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
+import { inventoryCommand, parseInventory, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { readPackedWorkspace } from "./boat-small-files.js";
 
 export const BOAT_HOME = "/home/user";
@@ -334,12 +334,16 @@ export class BoatFiles {
   ): Promise<void> {
     if (files instanceof RestoreFiles) {
       const parts = BOAT_ARCHIVE_PREFIX + randomUUID();
-      const run = async (step: "prepare" | "inventory" | "apply", command: string) => {
+      const run = async (
+        step: "prepare" | "inventory" | "apply",
+        command: string,
+        timeoutMs = BOAT_ARCHIVE_TIMEOUT_MS,
+      ) => {
         const result = await this.commands.runCommand(
           sandbox,
           command,
           undefined,
-          BOAT_ARCHIVE_TIMEOUT_MS,
+          timeoutMs,
           context.signal,
         );
         if (result.exitCode === 0 && !result.timedOut) return;
@@ -363,22 +367,19 @@ export class BoatFiles {
         const status = result.timedOut ? "timed out" : `exit ${result.exitCode}`;
         throw new Error(`Boat restore failed during ${phase} (${status})`);
       };
-      await run("prepare", `mkdir -m 700 -- ${shellQuote(parts)}`);
+      await run("prepare", `mkdir -m 700 -- ${shellQuote(parts)}`, 60_000);
       try {
-        let reuse: Set<string> | undefined;
-        if (kept) {
-          const index = `${parts}/index`;
-          await run("inventory", inventoryCommand(BOAT_WORKSPACE, index));
-          const bytes = await this.readRemoteFile(sandbox, index, context.signal, 6500000);
-          reuse = new Set(
-            Buffer.from(bytes)
-              .toString("ascii")
-              .split("\n")
-              .filter((line) => line.length === 64),
-          );
-        }
+        const prepareReuse = kept
+          ? async () => {
+              const index = `${parts}/index`;
+              await run("inventory", inventoryCommand(BOAT_WORKSPACE, index));
+              return parseInventory(
+                await this.readRemoteFile(sandbox, index, context.signal, 6500000),
+              );
+            }
+          : undefined;
         const { count, digest, uploadedBytes } = await uploadRestore(
-          files.archive(reuse),
+          files.archive(prepareReuse),
           (index, bytes) => this.uploadBytes(sandbox, `${parts}/${index}`, bytes, context),
           context.signal,
         );
