@@ -24,7 +24,9 @@ export function messagingProviderName(provider: string): string {
   // Extra named Photon projects mount as "photon-<name>".
   const photonProject = /^photon-(.+)$/.exec(provider)?.[1];
   if (photonProject) return `iMessage (${photonProject})`;
-  return PROVIDER_NAMES[provider] ?? provider;
+  return Object.hasOwn(PROVIDER_NAMES, provider)
+    ? (PROVIDER_NAMES[provider] ?? provider)
+    : provider;
 }
 
 /** A chat app one of the person's bots answers: their own link, or a workspace's channels. */

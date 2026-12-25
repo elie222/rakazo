@@ -21,6 +21,8 @@ describe("messaging provider labels", () => {
     expect(messagingProviderName("photon")).toBe("iMessage (Photon)");
     expect(messagingProviderName("teams")).toBe("Microsoft Teams");
     expect(messagingProviderName("signal")).toBe("signal");
+    expect(messagingProviderName("toString")).toBe("toString");
+    expect(messagingProviderName("constructor")).toBe("constructor");
   });
 
   it("finds a provider a user names by its id or its name", () => {
