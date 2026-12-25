@@ -22,7 +22,7 @@ export async function organizationsLeaving(
   );
   const kept = new Set<string>();
   for (const key of catalog.foreignKeys) {
-    const plan = TABLE_PLANS[key.table];
+    const plan = Object.hasOwn(TABLE_PLANS, key.table) ? TABLE_PLANS[key.table] : undefined;
     if (key.references !== "organization" || !plan || !isSkipped(plan) || plan.leaves) continue;
     const { rows: named } = await client.query<{ id: string }>(
       `SELECT DISTINCT ${quote(key.columns[0]!)} AS id FROM ${quote(key.table)} WHERE ${quote(key.columns[0]!)} = ANY($1)`,
