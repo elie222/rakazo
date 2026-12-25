@@ -334,7 +334,6 @@ function formatAppEventView(apps: AppEventSub[]) {
     app: sub.app,
     event: sub.event,
     accountId: sub.accountId,
-    ...(sub.config && Object.keys(sub.config).length > 0 ? { config: sub.config } : {}),
     ...(sub.contains ? { contains: sub.contains } : {}),
     ...(sub.where ? { where: sub.where } : {}),
   }));

@@ -8,6 +8,7 @@ import type {
   AppTriggerWebhookOutcome,
   NormalizedAppTriggerEvent,
 } from "@rakazo/adapter-kit";
+import { connectorActorId } from "../../../integrations/connector-accounts.js";
 
 const API_BASE = "https://api.pipedream.com";
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -18,6 +19,7 @@ interface PipedreamTriggerConfig {
   projectId: string;
   environment: "development" | "production";
   webhookSecret: string;
+  identitySecret: string;
 }
 
 export function pipedreamTriggerConfigFromEnv(env: {
@@ -26,18 +28,23 @@ export function pipedreamTriggerConfigFromEnv(env: {
   PIPEDREAM_PROJECT_ID?: string;
   PIPEDREAM_ENVIRONMENT?: string;
   PIPEDREAM_WEBHOOK_SECRET?: string;
+  ENCRYPTION_KEY?: string;
 }): PipedreamTriggerConfig | undefined {
   const clientId = env.PIPEDREAM_CLIENT_ID?.trim();
   const clientSecret = env.PIPEDREAM_CLIENT_SECRET?.trim();
   const projectId = env.PIPEDREAM_PROJECT_ID?.trim();
   const webhookSecret = env.PIPEDREAM_WEBHOOK_SECRET?.trim();
-  if (!clientId || !clientSecret || !projectId || !webhookSecret) return undefined;
+  const identitySecret = env.ENCRYPTION_KEY?.trim();
+  if (!clientId || !clientSecret || !projectId || !webhookSecret || !identitySecret) {
+    return undefined;
+  }
   return {
     clientId,
     clientSecret,
     projectId,
     environment: env.PIPEDREAM_ENVIRONMENT === "production" ? "production" : "development",
     webhookSecret,
+    identitySecret,
   };
 }
 
@@ -300,8 +307,12 @@ export class PipedreamTriggerProvider implements AppTriggerProvider {
     return comp ? toDescriptor(comp) : null;
   }
 
-  async listConnectedAccounts(input: { userId: string }) {
-    const accounts = await this.client.listConnectedAccounts(input.userId);
+  async listConnectedAccounts(input: { spaceId?: string; userId: string }) {
+    const externalUserId = connectorActorId(this.config.identitySecret, {
+      spaceId: input.spaceId ?? "",
+      userId: input.userId,
+    });
+    const accounts = await this.client.listConnectedAccounts(externalUserId);
     return accounts
       .filter((item) => Boolean(item.id && item.app?.name_slug))
       .map((item) => {
@@ -310,7 +321,7 @@ export class PipedreamTriggerProvider implements AppTriggerProvider {
           app,
           externalAccountId: item.id,
           label: item.name?.trim() || `${app} (${item.id.slice(0, 8)})`,
-          credentials: { externalUserId: input.userId },
+          credentials: { externalUserId },
         };
       });
   }
@@ -385,10 +396,10 @@ export class PipedreamTriggerProvider implements AppTriggerProvider {
       (typeof parsed.deployed_trigger_id === "string" && parsed.deployed_trigger_id.trim()) ||
       (typeof parsed.trigger_id === "string" && parsed.trigger_id.trim()) ||
       "";
-    const matchedAccounts =
-      deployedTriggerId && accounts.some((a) => a.externalTriggerId === deployedTriggerId)
-        ? accounts.filter((a) => a.externalTriggerId === deployedTriggerId)
-        : accounts;
+    const matchedAccounts = deployedTriggerId
+      ? accounts.filter((a) => a.externalTriggerId === deployedTriggerId)
+      : accounts;
+    if (matchedAccounts.length === 0) return { kind: "ignored" };
 
     const eventSlug =
       (typeof parsed.component_key === "string" && parsed.component_key.trim()) ||

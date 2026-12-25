@@ -9,6 +9,7 @@ const CONFIG = {
   projectId: "proj_1",
   environment: "production" as const,
   webhookSecret: "pd_whsec_test",
+  identitySecret: "enc_key_test",
 };
 
 function fakeClient(overrides: Partial<PipedreamTriggersClient> = {}): PipedreamTriggersClient {
@@ -58,6 +59,7 @@ describe("PipedreamTriggerProvider", () => {
         PIPEDREAM_PROJECT_ID: "p",
         PIPEDREAM_ENVIRONMENT: "production",
         PIPEDREAM_WEBHOOK_SECRET: "wh",
+        ENCRYPTION_KEY: "enc",
       }),
     ).toEqual({
       clientId: "c",
@@ -65,6 +67,7 @@ describe("PipedreamTriggerProvider", () => {
       projectId: "p",
       environment: "production",
       webhookSecret: "wh",
+      identitySecret: "enc",
     });
   });
 
@@ -179,5 +182,35 @@ describe("PipedreamTriggerProvider", () => {
       idempotencyKey: "pipedream:evt_77:acc-1:hash_web",
       fields: { repo: "acme/web", sha: "abc123" },
     });
+
+    // Unknown deployed_trigger_id must be ignored instead of falling back to all subscriptions.
+    const unknown = await provider.verifyAndParseWebhook({
+      rawBody: body,
+      headers: new Headers({ "x-pipedream-signature": `sha256=${sig}` }),
+      loadAccounts: async () => [
+        {
+          accountId: "acc-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          externalAccountId: "apn_123",
+          credentials: {},
+          cursor: null,
+          externalTriggerId: "dc_other",
+          configHash: "hash_other",
+        },
+      ],
+    });
+    expect(unknown).toEqual({ kind: "ignored" });
+  });
+
+  it("queries connected accounts using connectorActorId (rkz_ prefix)", async () => {
+    const client = fakeClient();
+    const provider = new PipedreamTriggerProvider(CONFIG, client);
+    const accounts = await provider.listConnectedAccounts({
+      spaceId: "space-1",
+      userId: "user-1",
+    });
+    expect(client.listConnectedAccounts).toHaveBeenCalledWith(expect.stringMatching(/^rkz_/));
+    expect(accounts[0]?.credentials?.externalUserId).toMatch(/^rkz_/);
   });
 });

@@ -37,7 +37,11 @@ export function createAppTriggerService(
   env: { encryptionKey: string; webOrigin: string },
 ): AppTriggerService {
   const apiOrigin = process.env.API_URL?.trim() || env.webOrigin;
-  const registry = configuredAppTriggerRegistry({ ...process.env, API_URL: apiOrigin });
+  const registry = configuredAppTriggerRegistry({
+    ...process.env,
+    API_URL: apiOrigin,
+    ENCRYPTION_KEY: env.encryptionKey,
+  });
   return new AppTriggerService(prisma, registry, {
     encryptionKey: env.encryptionKey,
     apiOrigin,
