@@ -27,6 +27,7 @@ export interface GitHubOAuthClient {
   listUserInstallations(
     accessToken: string,
   ): Promise<Array<{ id: number; account?: { login?: string } }>>;
+  listInstallationRepositories(accessToken: string, installationId: string): Promise<string[]>;
 }
 
 export function githubAppTriggerConfigFromEnv(env: {
@@ -254,6 +255,39 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
     }
     return installations;
   }
+
+  async listInstallationRepositories(
+    accessToken: string,
+    installationId: string,
+  ): Promise<string[]> {
+    const repos: string[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const response = await fetch(
+        `https://api.github.com/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=100&page=${page}`,
+        {
+          headers: {
+            accept: "application/vnd.github+json",
+            authorization: `Bearer ${accessToken}`,
+            "x-github-api-version": "2022-11-28",
+          },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        },
+      );
+      if (!response.ok) {
+        throw new ClientError("FORBIDDEN", "Could not verify accessible GitHub repositories.");
+      }
+      const body = (await response.json()) as {
+        repositories?: Array<{ full_name?: string }>;
+      };
+      const items = body.repositories ?? [];
+      for (const item of items) {
+        const name = text(item.full_name)?.toLowerCase();
+        if (name) repos.push(name);
+      }
+      if (items.length < 100) break;
+    }
+    return repos;
+  }
 }
 
 /**
@@ -323,11 +357,15 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
       );
     }
     const externalAccountId = String(matched.id);
+    const allowedRepositories = await this.oauthClient.listInstallationRepositories(
+      accessToken,
+      externalAccountId,
+    );
     const login = text(matched.account?.login);
     return {
       externalAccountId,
       label: login ? `GitHub (${login})` : `GitHub installation #${externalAccountId}`,
-      credentials: { installationId: externalAccountId },
+      credentials: { installationId: externalAccountId, allowedRepositories },
     };
   }
 
@@ -386,6 +424,10 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
 
     const repoFullName = text(asObject(payload.repository)?.full_name)?.toLowerCase();
     const matchedAccounts = accounts.filter((account) => {
+      const allowed = Array.isArray(account.credentials.allowedRepositories)
+        ? account.credentials.allowedRepositories.filter((r): r is string => typeof r === "string")
+        : [];
+      if (!repoFullName || !allowed.includes(repoFullName)) return false;
       const wantedRepo = normalizedRepo(account.config);
       return !wantedRepo || wantedRepo === repoFullName;
     });

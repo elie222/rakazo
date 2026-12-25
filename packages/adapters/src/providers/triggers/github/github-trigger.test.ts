@@ -14,6 +14,7 @@ function fakeOAuth(overrides: Partial<GitHubOAuthClient> = {}): GitHubOAuthClien
   return {
     exchangeCode: vi.fn(async () => "ghu_access_token"),
     listUserInstallations: vi.fn(async () => [{ id: 9876543, account: { login: "acme" } }]),
+    listInstallationRepositories: vi.fn(async () => ["acme/web", "acme/api"]),
     ...overrides,
   };
 }
@@ -69,7 +70,10 @@ describe("GitHubAppTriggerProvider", () => {
     expect(account).toEqual({
       externalAccountId: "9876543",
       label: "GitHub (acme)",
-      credentials: { installationId: "9876543" },
+      credentials: {
+        installationId: "9876543",
+        allowedRepositories: ["acme/web", "acme/api"],
+      },
     });
 
     // Another tenant's installation ID not present in /user/installations must be rejected.
@@ -130,7 +134,7 @@ describe("GitHubAppTriggerProvider", () => {
                 spaceId: "space-1",
                 userId: "user-1",
                 externalAccountId: "9876543",
-                credentials: {},
+                credentials: { allowedRepositories: ["acme/web", "acme/api"] },
                 cursor: null,
                 configHash: "hash_web",
                 config: { repository: "acme/web" },
@@ -140,10 +144,21 @@ describe("GitHubAppTriggerProvider", () => {
                 spaceId: "space-1",
                 userId: "user-1",
                 externalAccountId: "9876543",
-                credentials: {},
+                credentials: { allowedRepositories: ["acme/web", "acme/api"] },
                 cursor: null,
                 configHash: "hash_api",
                 config: { repository: "acme/api" },
+              },
+              {
+                // Org member without access to acme/web must never receive its events even with wildcard config.
+                accountId: "acc-2",
+                spaceId: "space-1",
+                userId: "user-2",
+                externalAccountId: "9876543",
+                credentials: { allowedRepositories: ["acme/public-only"] },
+                cursor: null,
+                configHash: "",
+                config: null,
               },
             ]
           : [],
