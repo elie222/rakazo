@@ -29,7 +29,9 @@ const fields: Record<string, RoutineEventMessage> = {
 };
 
 export function englishRoutineEventMessage({ message, values }: RoutineEventMessage): string {
-  return message.replace(/\{(\w+)\}/g, (match, key: string) => values?.[key] ?? match);
+  return message.replace(/\{(\w+)\}/g, (match, key: string) =>
+    values && Object.hasOwn(values, key) ? (values[key] ?? match) : match,
+  );
 }
 
 /** The saved field in words. Body paths and item fields use the owner's own wording. */
