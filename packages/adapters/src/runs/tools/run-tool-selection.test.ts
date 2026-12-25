@@ -344,6 +344,7 @@ describe("selectBuiltinToolsForRun", () => {
       "purchase_status",
       "connect_app",
       "add_mcp_server",
+      "stop_subagent",
     ]) {
       expect(offered).not.toContain(blocked);
     }

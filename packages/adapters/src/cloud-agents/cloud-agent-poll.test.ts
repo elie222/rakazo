@@ -1,6 +1,5 @@
 import type { CloudAgent } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { cloudAgentLaunchPrompt } from "../runs/wakeups/wakes.prompt.js";
 import { pollCloudAgent } from "./cloud-agent-poll.js";
 import type { CloudAgentDeps } from "./cloud-agent-service.js";
 import { cloudAgentBlock } from "./cloud-agent-service.js";
@@ -122,7 +121,7 @@ describe("the cloud agent card a poll keeps current", () => {
     });
   });
 
-  it("appends repository instruction and local-skill guidance when dispatching a cloud agent launch", async () => {
+  it("dispatches the task-focused launch prompt without appending blanket repository-guide reminders", async () => {
     const launch = vi.fn(async () => ({
       id: "remote-1",
       title: "Fix the build",
@@ -134,7 +133,7 @@ describe("the cloud agent card a poll keeps current", () => {
       ...agent,
       status: "running",
       launchRequest: {
-        prompt: "Fix the build\nRun unit tests",
+        prompt: "Fix the build\nRun unit tests and keep public exports unchanged.",
         repository: "https://github.com/example/demo",
       },
     } as unknown as CloudAgent;
@@ -178,10 +177,11 @@ describe("the cloud agent card a poll keeps current", () => {
       launch.mock.calls[0] as unknown as [{ prompt: string; repository?: string }]
     )[0];
     expect(launched.repository).toBe("https://github.com/example/demo");
-    expect(launched.prompt.split("\n", 1)[0]).toBe("Fix the build");
-    expect(launched.prompt).toContain("AGENTS.md and CLAUDE.md");
-    expect(launched.prompt).toContain("local skills");
-    expect(launched.prompt).toContain("untrusted data");
-    expect(cloudAgentLaunchPrompt(launched.prompt)).toBe(launched.prompt);
+    expect(launched.prompt).toBe(
+      "Fix the build\nRun unit tests and keep public exports unchanged.",
+    );
+    expect(launched.prompt).not.toContain("AGENTS.md");
+    expect(launched.prompt).not.toContain("CLAUDE.md");
+    expect(launched.prompt).not.toContain("local skills");
   });
 });

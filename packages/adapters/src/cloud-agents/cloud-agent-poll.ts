@@ -19,7 +19,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { completionModelPin } from "../models/model-selection.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
-import { cloudAgentLaunchPrompt, cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
+import { cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { CloudAgentPermissionDenied } from "./cloud-agent-factory.js";
 import type { CloudAgentDeps } from "./cloud-agent-service.js";
 import { cloudAgentBlock, cloudAgentFor, enqueueCloudAgent } from "./cloud-agent-service.js";
@@ -94,14 +94,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
       if (!marked.count) return;
       const request = cloudAgentLaunchSchema.parse(agent.launchRequest);
       try {
-        const snapshot = await provider.launch(
-          {
-            ...request,
-            prompt: cloudAgentLaunchPrompt(request.prompt),
-            idempotencyKey: agent.id,
-          },
-          context,
-        );
+        const snapshot = await provider.launch({ ...request, idempotencyKey: agent.id }, context);
         await finishPoll(
           deps,
           agent,

@@ -701,6 +701,22 @@ const INSTALL_SKILL_PYTHON = [
   'modern_python || install_python || echo "could not install Python 3.13" >&2',
 ];
 
+/**
+ * Pre-install the Playwright Python client (no browser binaries) used by `browser_run` so it does
+ * not pay `uv run --with playwright` startup overhead on every call. Best-effort: `rakazo-page-browser`
+ * falls back to `uv run` if this venv is absent.
+ */
+const INSTALL_PLAYWRIGHT_CLIENT = [
+  "if [ ! -x /opt/rakazo-pw/bin/python ] && command -v uv >/dev/null 2>&1; then",
+  "  if ! { $root timeout 60 uv venv /opt/rakazo-pw >/dev/null &&",
+  "    $root timeout 60 uv pip install --quiet --python /opt/rakazo-pw/bin/python playwright &&",
+  "    /opt/rakazo-pw/bin/python -c 'import playwright.sync_api' >/dev/null 2>&1; }; then",
+  "    $root rm -rf /opt/rakazo-pw",
+  '    echo "could not install playwright client" >&2',
+  "  fi",
+  "fi",
+];
+
 export const PREPARE_LINUX_DESKTOP = [
   "set -eu",
   // Two processes can prepare the same computer at once, and their package installs would
@@ -743,6 +759,7 @@ export const PREPARE_LINUX_DESKTOP = [
   "fi",
   linkPythonCommand("$root "),
   ...INSTALL_SKILL_PYTHON,
+  ...INSTALL_PLAYWRIGHT_CLIENT,
   // Bots read pages visually; without a color emoji font every emoji is an empty box. The
   // desktop works without it, so an image whose package manager is broken still runs.
   "if [ ! -e /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ]; then",

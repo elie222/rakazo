@@ -13,6 +13,8 @@ import {
   messagingChannelId,
 } from "@rakazo/core";
 import {
+  businessChatOfRun,
+  businessComputerSharedWithOthers,
   effectiveMemoryScope,
   expireRunToolQuestions,
   inboundHistorySources,
@@ -503,11 +505,23 @@ export async function loadRunRecords(
   const memberComputer = privateMemberUserId
     ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
     : undefined;
+  const businessChat =
+    !privateMemberUserId &&
+    !isPrivateBot(bot) &&
+    (thread.externalConversationId || thread.helperBotId)
+      ? await businessChatOfRun(deps.prisma, run.id)
+      : null;
+  const businessComputerOff = businessChat
+    ? await businessComputerSharedWithOthers(deps.prisma, bot, businessChat.memberUserId)
+    : false;
   return {
     sourceMessage,
     privateMemberUserId,
-    // A private bot's shared computer is off for every chat; a private chat's run gets its member's own.
-    computerOff: !memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot)),
+    // A private bot's shared computer is off for every chat (a private chat gets its member's
+    // own), and a Business chat stays off any computer another Space member can reach.
+    computerOff:
+      (!memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot))) ||
+      businessComputerOff,
     historyReach,
     ownerComputerRoutine,
     routineInstructions,

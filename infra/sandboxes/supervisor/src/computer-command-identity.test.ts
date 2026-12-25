@@ -235,7 +235,9 @@ describe("computer command identity", () => {
       content: Buffer.from("hello").toString("base64"),
     });
     expect(response.status).toBe(200);
-    expect(execs().at(-1)?.Cmd[0]).toBe("python3");
+    const command = execs().at(-1)?.Cmd;
+    expect(command?.[0]).toBe("timeout");
+    expect(command?.slice(-5, -2)).toEqual(["/usr/bin/python3", "-I", "-c"]);
     expectContainerUser();
   });
 });
