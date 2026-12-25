@@ -36,6 +36,7 @@ import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-r
 import {
   backgroundHelperLimitNote,
   HELPER_MODEL_DECLINED,
+  HELPER_MODEL_OVERRIDE_UNAVAILABLE,
   helperPrompt,
   resultPrompt,
   SUBAGENT_DELEGATION_UNAVAILABLE,
@@ -125,6 +126,9 @@ export async function startBackgroundHelper(
     return {
       error: SUBAGENT_DELEGATION_UNAVAILABLE,
     };
+  }
+  if (ctx.source?.nonOwnerMessagingRun && (input.modelProvider || input.modelId)) {
+    return { error: HELPER_MODEL_OVERRIDE_UNAVAILABLE };
   }
   if (Boolean(input.modelProvider) !== Boolean(input.modelId)) {
     return { error: "model_provider and model_id must both be set" };

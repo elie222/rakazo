@@ -506,6 +506,18 @@ describe("starting a background helper", () => {
     expect(h.enqueue).not.toHaveBeenCalled();
   });
 
+  it("refuses custom model overrides in a non-owner shared-channel run without probing connections", async () => {
+    const h = harness({ providers: ["opencode-go"] });
+    const ctx = { ...h.ctx, source: { nonOwnerMessagingRun: true } } as typeof h.ctx;
+    await expect(
+      startBackgroundHelper(ctx, { ...START, modelProvider: "openai", modelId: "gpt-x" }),
+    ).resolves.toEqual({ error: "Custom helper models are unavailable in a shared channel." });
+    expect(h.prisma.$transaction).not.toHaveBeenCalled();
+    expect(h.createRun).not.toHaveBeenCalled();
+    expect(h.enqueue).not.toHaveBeenCalled();
+    await expect(startBackgroundHelper(ctx, START)).resolves.toMatchObject({ ok: true });
+  });
+
   it("describes model_provider as a provider id and model_id as an id or provider/id", () => {
     const tool = fleetTools.find((entry) => entry.name === "run_subagent");
     expect(tool?.inputSchema).toMatchObject({

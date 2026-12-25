@@ -531,7 +531,7 @@ export async function preloadRunMetadata(
         select: { id: true },
         take: 1,
       }),
-      helperToolAllowed("stop_subagent", run.trigger)
+      helperToolAllowed("stop_subagent", run.trigger) && !records.nonOwnerChatRun
         ? bestEffort(
             "load running subagents",
             runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),
