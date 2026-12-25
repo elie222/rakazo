@@ -120,7 +120,7 @@ describe("TwilioTelephonyProvider", () => {
 
   it("rings the user into a live call and joins them only on a key press", async () => {
     const { twilio, requests } = provider([[200, { sid: CALL, status: "in-progress" }]]);
-    const stepUrl = "https://rakazo.example/api/phone-calls/take-over?call=call-1";
+    const stepUrl = "https://rakazo.example/api/phone-calls/events/take-over?call=call-1";
     await twilio.ringUser(
       CALL,
       { from: "+15550001111", to: "+15550002222", introduction: "Hold & wait", stepUrl },

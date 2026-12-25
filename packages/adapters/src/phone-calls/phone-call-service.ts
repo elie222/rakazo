@@ -74,7 +74,7 @@ export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
   status: "/api/phone-calls/events",
   inbound: "/api/phone-calls/inbound",
-  takeOver: "/api/phone-calls/take-over",
+  takeOver: "/api/phone-calls/events/take-over",
 } as const;
 
 /** What a caller to one of the deployment's numbers hears. */

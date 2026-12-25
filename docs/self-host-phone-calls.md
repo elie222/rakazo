@@ -26,12 +26,12 @@ Separate Space IDs with commas. App-wide access includes Spaces created after de
 
 Twilio must reach the API at a public HTTPS and WSS origin: the API's public address, or the public ingress address when one is set (see [Webhooks on a private network](./self-host-webhooks.md)). Rakazo gives Twilio these routes itself, so there is nothing to configure in the Twilio Console for them:
 
-| Route                             | Used for                                                                   |
-| --------------------------------- | -------------------------------------------------------------------------- |
-| `POST /api/phone-calls/events`    | Call status updates. Rejected unless Twilio's signature checks out.        |
-| `POST /api/phone-calls/inbound`   | Answers calls to the deployment's numbers.                                 |
-| `POST /api/phone-calls/take-over` | Joins a user to their call. Rejected unless Twilio's signature checks out. |
-| `WS /api/phone-calls/media`       | The call's audio. Each call carries its own secret token.                  |
+| Route                                    | Used for                                                                   |
+| ---------------------------------------- | -------------------------------------------------------------------------- |
+| `POST /api/phone-calls/events`           | Call status updates. Rejected unless Twilio's signature checks out.        |
+| `POST /api/phone-calls/inbound`          | Answers calls to the deployment's numbers.                                 |
+| `POST /api/phone-calls/events/take-over` | Joins a user to their call. Rejected unless Twilio's signature checks out. |
+| `WS /api/phone-calls/media`              | The call's audio. Each call carries its own secret token.                  |
 
 ### Set up Twilio
 
