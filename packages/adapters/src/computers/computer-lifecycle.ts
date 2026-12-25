@@ -44,11 +44,13 @@ import {
 } from "./computer-execution-lease.js";
 import {
   ComputerRecoveryRequiredError,
+  claimAutoRecovery,
   damageRecovery,
   failedProvision,
   needsOriginalDisk,
   needsWorkspaceRestore,
   provisionRollback,
+  readComputerDiskState,
 } from "./computer-recovery.js";
 
 import type {
@@ -441,9 +443,13 @@ export async function provisionComputer(
       () => busy(lostReason),
       work,
     );
-  const resumeOnly = needsOriginalDisk(existing);
+  const refreshDiskState = async () => {
+    if (existing.providerRef)
+      existing = { ...existing, ...(await readComputerDiskState(deps.prisma, computerId)) };
+  };
+  let resumeOnly = needsOriginalDisk(existing);
   // A start that died may have left an empty machine or an older disk under the stored reference.
-  const mayBeReplacement =
+  let mayBeReplacement =
     reclaimStamp !== null &&
     !resumeOnly &&
     !sandboxKindCapabilities(existing.kind).refNamesLatestDisk;
@@ -453,6 +459,13 @@ export async function provisionComputer(
   let browserSetupPending = false;
   let restoring = false;
   try {
+    await refreshDiskState();
+    resumeOnly = needsOriginalDisk(existing);
+    mayBeReplacement =
+      reclaimStamp !== null &&
+      !resumeOnly &&
+      !sandboxKindCapabilities(existing.kind).refNamesLatestDisk;
+    incomplete = mayBeReplacement;
     // A computer that mounts the server's home boots on the object store's cached copy, so that
     // copy must hold the stored revision before provision. The kind is the one provision will
     // produce; any other computer downloads the revision only if a replacement restores it below.
@@ -554,7 +567,9 @@ export async function provisionComputer(
     // the row marked; a failed start records the mark even if this write did not land.
     const markReplacement = async (next: ComputerRef) => {
       const same = next.kind === existing.kind && next.providerRef === existing.providerRef;
-      if (resumeOnly) {
+      const freshReplacement = !same || next.fresh;
+      if (freshReplacement) await refreshDiskState();
+      if (resumeOnly || (freshReplacement && needsOriginalDisk(existing))) {
         if (!same || (next.fresh && !(await homeIsMounted(deps.home, deps.sandbox, next, context))))
           throw new ComputerRecoveryRequiredError();
         return;
@@ -888,23 +903,6 @@ async function confirmedRunning(
       await abortableDelay(wait, context.signal);
     }
   }
-}
-
-/**
- * Takes the one automatic recovery a damaged computer gets until a later save shows it works
- * again, so one that comes back damaged is not stopped and started on every use.
- */
-async function claimAutoRecovery(
-  prisma: PrismaClient,
-  computer: { id: string; autoRecoveredAt: Date | null },
-  claimStamp: Date,
-): Promise<boolean> {
-  const last = computer.autoRecoveredAt;
-  const claimed = await prisma.computer.updateMany({
-    where: { id: computer.id, state: "booting", updatedAt: claimStamp, autoRecoveredAt: last },
-    data: { autoRecoveredAt: new Date(), updatedAt: claimStamp },
-  });
-  return claimed.count === 1;
 }
 
 async function waitForComputerReady(

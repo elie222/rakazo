@@ -1,7 +1,8 @@
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
-import { RELEASED_CONTROL } from "@rakazo/core";
+import { RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
 import { mayHaveRefusedSaveOnDisk } from "./computer-disk.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
@@ -25,6 +26,46 @@ type DiskState = {
   restorePending?: boolean;
 };
 
+export function readComputerDiskState(prisma: Pick<PrismaClient, "computer">, computerId: string) {
+  return prisma.computer.findUnique?.({
+    where: { id: computerId },
+    select: {
+      homeRevision: true,
+      homeRevisionAt: true,
+      homeBackupPendingAt: true,
+      homeSaveLimit: true,
+      homeStorageRevision: true,
+      homeDiskId: true,
+      autoRecoveredAt: true,
+    },
+  });
+}
+
+async function readLockedComputerDisk(
+  tx: Pick<PrismaClient, "$queryRaw" | "computer">,
+  computerId: string,
+) {
+  await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computerId} FOR UPDATE`;
+  return readComputerDiskState(tx, computerId);
+}
+
+export async function lostComputerDiskUpdate(
+  tx: Pick<PrismaClient, "$queryRaw" | "computer">,
+  computer: DiskState & { id: string },
+  ignorePendingAt?: Date,
+) {
+  const latest = await readLockedComputerDisk(tx, computer.id);
+  const pending =
+    ignorePendingAt && latest?.homeBackupPendingAt?.getTime() === ignorePendingAt.getTime()
+      ? { homeBackupPendingAt: computer.homeBackupPendingAt }
+      : {};
+  const keepDisk = needsOriginalDisk({ ...computer, ...latest, ...pending });
+  return {
+    ...stoppedComputer({ machine: keepDisk ? "kept" : "gone", control: "release" }),
+    ...(!keepDisk && pending),
+  };
+}
+
 export function needsOriginalDisk(computer: DiskState) {
   return Boolean(
     computer.providerRef &&
@@ -46,6 +87,23 @@ export function damageRecovery(
   const last = computer.autoRecoveredAt;
   if (last && !(computer.homeRevisionAt && computer.homeRevisionAt > last)) return "quarantine";
   return ref.fresh ? "destroy" : "stop";
+}
+
+/**
+ * Takes the one automatic recovery a damaged computer gets until a later save shows it works
+ * again, so one that comes back damaged is not stopped and started on every use.
+ */
+export async function claimAutoRecovery(
+  prisma: PrismaClient,
+  computer: { id: string; autoRecoveredAt: Date | null },
+  claimStamp: Date,
+): Promise<boolean> {
+  const last = computer.autoRecoveredAt;
+  const claimed = await prisma.computer.updateMany({
+    where: { id: computer.id, state: "booting", updatedAt: claimStamp, autoRecoveredAt: last },
+    data: { autoRecoveredAt: new Date(), updatedAt: claimStamp },
+  });
+  return claimed.count === 1;
 }
 
 export function provisionRollback(
