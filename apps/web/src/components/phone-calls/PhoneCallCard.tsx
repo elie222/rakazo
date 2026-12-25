@@ -33,7 +33,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const { t } = useLingui();
   const live = phoneCallLive(block);
   const seconds = useSecondsSince(
-    block.takeover === "joined" ? "joined" : block.status,
+    block.status,
     block.status === "connected" || block.status === "on_hold",
   );
   const [open, setOpen] = useState(false);
@@ -84,11 +84,6 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
             {question}
           </p>
         </div>
-      ) : null}
-      {live && block.takeover === "missed" ? (
-        <p className="text-body text-muted-foreground">
-          <Trans>You did not join, so the AI is still on the call.</Trans>
-        </p>
       ) : null}
       {live && !phoneCallTakenOver(block) ? <PhoneCallSay callId={block.callId} /> : null}
       {!live && block.outcome ? (
@@ -180,30 +175,20 @@ function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () =>
       onCancel={onClose}
       onConfirm={() => takeOver.run()}
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (ready) takeOver.run();
-        }}
-      >
-        <Field>
-          <FieldLabel htmlFor={id}>
-            <Trans>Your phone number</Trans>
-          </FieldLabel>
-          <Input
-            id={id}
-            type="tel"
-            autoComplete="tel"
-            value={phone}
-            onChange={(event) => {
-              takeOver.reset();
-              setPhone(event.target.value);
-            }}
-            maxLength={PHONE_NUMBER_MAX_CHARS}
-            readOnly={takeOver.pending}
-          />
-        </Field>
-      </form>
+      <Field>
+        <FieldLabel htmlFor={id}>
+          <Trans>Your phone number</Trans>
+        </FieldLabel>
+        <Input
+          id={id}
+          type="tel"
+          autoComplete="tel"
+          value={phone}
+          onChange={(event) => setPhone(event.target.value)}
+          maxLength={PHONE_NUMBER_MAX_CHARS}
+          readOnly={takeOver.pending}
+        />
+      </Field>
     </ConfirmDialog>
   );
 }

@@ -587,14 +587,6 @@ export class PhoneCallBridge {
       }
     };
 
-    // A takeover refuses changes while the call goes on, so the agent stays and tries again.
-    const stopUnlessLive = async () => {
-      const row = await this.load(call.id);
-      if (row && row.status !== "ended" && !row.endReason)
-        throw new Error("The call is being taken over");
-      stop();
-    };
-
     const handleTool = async (toolCallId: string, name: string, rawArgs: string) => {
       const args = parseArgs(rawArgs);
       const reply = (output: string, respond: boolean) =>
@@ -622,7 +614,7 @@ export class PhoneCallBridge {
             try {
               if (!(await service.setStatus(call, hold ? "on_hold" : "connected", lease))) {
                 // Our own hangup intent rejects queued changes while the goodbye plays.
-                if (lifecycle.phase === "live") await stopUnlessLive();
+                if (lifecycle.phase === "live") stop();
                 return;
               }
               onHold = hold;
@@ -658,8 +650,7 @@ export class PhoneCallBridge {
           const outcome = typeof args.outcome === "string" ? args.outcome : undefined;
           lifecycle.phase = "requesting";
           try {
-            if (!(await service.requestHangup(call.id, { outcome, lease })))
-              return await stopUnlessLive();
+            if (!(await service.requestHangup(call.id, { outcome, lease }))) return stop();
           } catch (error) {
             if (!done.signal.aborted) {
               lifecycle.phase = "live";

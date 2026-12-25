@@ -32,8 +32,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
       wakes,
       dialed: telephony.calls.get(externalId)!,
       takeOver: (actor = run) => takeOverPhoneCall(calls, actor, callId, PHONE),
-      step: (step: "accepted" | "finished", onHold = false) =>
-        phoneTakeoverStep(calls, callId, step, onHold),
+      step: (step: "accepted" | "finished") => phoneTakeoverStep(calls, callId, step),
     };
   }
 
@@ -74,7 +73,9 @@ postgres("taking over a phone call (PostgreSQL)", () => {
       status: "connected",
       streamTokenHash: hashToken(reply.parameters.token!),
     });
-    expect(await card(run, callId)).toMatchObject({ takeover: "missed", lines: 1 });
+    const resumed = await card(run, callId);
+    expect(resumed).toMatchObject({ status: "connected", lines: 1 });
+    expect(resumed?.takeover).toBeUndefined();
 
     // A key press handled after the ring already ended must not mark them as on the line.
     expect(await step("accepted")).toBe("hang_up");
@@ -82,20 +83,6 @@ postgres("taking over a phone call (PostgreSQL)", () => {
 
     await takeOver();
     expect((await card(run, callId))?.takeover).toBe("ringing");
-  });
-
-  it("puts a held call back on hold when nobody pressed a key", async () => {
-    const { run, calls, callId, takeOver, step } = await connected();
-    await fixture(() =>
-      db.prisma.phoneCall.update({ where: { id: callId }, data: { status: "on_hold" } }),
-    );
-    const ring = vi.spyOn(calls.telephony, "ringUser");
-    await takeOver();
-    expect(new URL(ring.mock.lastCall![1].stepUrl).searchParams.get("hold")).toBe("1");
-    ring.mockRestore();
-    await step("finished", true);
-    expect((await row(callId)).status).toBe("on_hold");
-    expect(await card(run, callId)).toMatchObject({ status: "on_hold", takeover: "missed" });
   });
 
   it("keeps the AI on the call as it was when the provider refuses to ring", async () => {

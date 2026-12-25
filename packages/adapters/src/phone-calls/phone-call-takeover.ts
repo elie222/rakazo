@@ -18,18 +18,10 @@ const JOIN_PROMPT = "Your assistant has a phone call for you to join. Press 1 to
 
 type TakeoverCall = { id: string; threadId: string; connectedAt: Date | null };
 
-/**
- * Where the provider reports each step of a takeover. It signs the whole URL, so the call and the
- * status to go back to can be trusted.
- */
-export function phoneTakeoverUrl(
-  { deps }: PhoneCallService,
-  callId: string,
-  onHold: boolean,
-): string {
+/** Where the provider reports each step of a takeover. It signs the whole URL, call included. */
+export function phoneTakeoverUrl({ deps }: PhoneCallService, callId: string): string {
   const url = new URL(PHONE_CALL_ROUTES.takeOver, deps.publicOrigin);
   url.searchParams.set("call", callId);
-  if (onHold) url.searchParams.set("hold", "1");
   return url.href;
 }
 
@@ -73,7 +65,7 @@ export async function takeOverPhoneCall(
         from: line.number,
         to: to.number,
         introduction: INTRODUCTION,
-        stepUrl: phoneTakeoverUrl(service, callId, status === "on_hold"),
+        stepUrl: phoneTakeoverUrl(service, callId),
       },
       AbortSignal.timeout(15_000),
     );
@@ -98,7 +90,6 @@ export async function phoneTakeoverStep(
   service: PhoneCallService,
   callId: string,
   step: PhoneJoinStep,
-  onHold: boolean,
 ): Promise<PhoneJoinReply> {
   if (step === "answered") return { ask: JOIN_PROMPT };
   const call = await runAsSystem("find a call being taken over", () =>
@@ -121,13 +112,12 @@ export async function phoneTakeoverStep(
   }
   // Only a key press joins them. The provider reports voicemail as an answered call too.
   const token = randomBytes(32).toString("base64url");
-  const status = onHold ? "on_hold" : "connected";
   const resumed = await change(
     service,
     call,
     { status: { notIn: ["ended", "with_user"] } },
-    { status, streamTokenHash: hashToken(token) },
-    { status, takeover: "missed" },
+    { status: "connected", streamTokenHash: hashToken(token) },
+    { takeover: undefined },
     USER_MISSED_NOTE,
   );
   if (!resumed) return "hang_up";

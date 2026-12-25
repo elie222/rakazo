@@ -11,7 +11,7 @@ export function phoneCallLive(block: Pick<PhoneCallBlock, "status">): boolean {
 
 /** True while the user's phone rings or they are on the line, so nobody can message the AI. */
 export function phoneCallTakenOver(block: Pick<PhoneCallBlock, "status" | "takeover">): boolean {
-  return phoneCallLive(block) && (block.takeover === "ringing" || block.takeover === "joined");
+  return phoneCallLive(block) && block.takeover !== undefined;
 }
 
 /** The user can take over once the other side has answered. */

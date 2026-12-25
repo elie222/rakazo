@@ -39,7 +39,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const readOnly = useThreadReadOnly();
   const live = phoneCallLive(block);
   const seconds = useSecondsSince(
-    block.takeover === "joined" ? "joined" : block.status,
+    block.status,
     block.status === "connected" || block.status === "on_hold",
   );
   const [open, setOpen] = useState(false);
@@ -94,11 +94,6 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           </Text>
           <Text style={[styles.body, { color: tokens.foreground }]}>{question}</Text>
         </View>
-      ) : null}
-      {live && block.takeover === "missed" ? (
-        <Text style={[styles.secondary, { color: tokens.mutedForeground }]}>
-          {t`You did not join, so the AI is still on the call.`}
-        </Text>
       ) : null}
       {live && !readOnly && !phoneCallTakenOver(block) ? (
         <PhoneCallSay callId={block.callId} />
