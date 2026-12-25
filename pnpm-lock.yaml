@@ -163,6 +163,9 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  parse5@>=7 <8.1.1: 8.1.1
+  domutils@<4.1.0: 4.1.2
+  es-toolkit@>=1 <1.53.1: 1.54.0
   set-cookie-parser@>=2 <2.7.3: 2.7.3
   set-cookie-parser@>=3 <3.2.3: 3.2.3
   mysql2@>=3 <3.26.7: 3.26.7
@@ -224,15 +227,17 @@ patchedDependencies:
   '@electron/asar@3.4.1': 396ca9094103421a2eaf7acac112400624168df3baf9ffaf2d98d3cbc6fd00bd
   '@expo/ui@58.1.1': fc26372aa5caa22e1c2d62c302cb62f39ad6093924396ae49d911b925f210541
   dockerode@5.0.1: 403e430f65af44de0d8ed7b581ae29cdd3430136633fc357769a9d8a0ce50810
+  domutils@4.1.2: 3178c25524213821e69e27dff5e5a7dae098e1bcf8df20e0afdc3c5b55dc4f8b
   eas-cli@27.5.0: da482a1922acfa0a0a0c6dfba1ceae3ced2a6dbe6149bcf578adb2a9e1de7f20
   expo-audio@58.0.12: 6aade52fa226eeca66cad118fcecc5495e40d2fccb2e36f2c655a1b0b7028ab0
   expo-sharing@58.0.24: 4d559596bca9b5e9e62d8144a26bdf6e6f2e2e17c341969313dcd419fdacda37
-  expo-speech@58.0.4: 946559d8cae1d53c35a01e9f348e8bbb5664ae68002aa251b43d34f55f997117
+  expo-speech@58.0.4: 1c90d8b2a72b359662c3d0aa65b1ac8bc0e8a2408b703c7ebc89fc34974e1611
   fflate@0.8.3: 714376135bb621edb5604ee53e6831513d435a7f1e01bc481fac77a61ac4e14d
   node-gyp@12.4.0: 17ee5d42e7757ef480317d0fac8c5a412a7f2894cb29d586a896bcc43c1fc009
   react-native-enriched-markdown@1.2.0: 2f25adc78fe8179f7efc7e394c3490d5c5d41b45eacbfb0bfda50f3104361109
   react-native@0.88.2: 7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720
   rimraf@2.6.3: 1b30e5d0ce36523c367005554cbe5931e3b321535c90276673d238f929a06a98
+  zod@4.6.7: 289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd
 
 importers:
 
@@ -265,6 +270,9 @@ importers:
       jscpd:
         specifier: 5.4.4
         version: 5.4.4
+      tla-ts:
+        specifier: 0.0.24
+        version: 0.0.24
       tsrs:
         specifier: 7.1.0-beta.tsrs4
         version: 7.1.0-beta.tsrs4
@@ -288,7 +296,7 @@ importers:
         version: 2.1.13(hono@4.13.27)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
-        version: 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7)
+        version: 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@orpc/server':
         specifier: 1.17.4
         version: 1.17.4(@opentelemetry/api@1.10.0)(crossws@0.3.5)(ws@8.23.2)
@@ -339,7 +347,7 @@ importers:
         version: 4.23.16
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       typescript:
         specifier: 7.0.2
@@ -441,7 +449,7 @@ importers:
         version: link:../../packages/ui-tokens
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       lucide-react:
         specifier: 1.70.0
@@ -568,7 +576,7 @@ importers:
         version: 58.0.24(patch_hash=4d559596bca9b5e9e62d8144a26bdf6e6f2e2e17c341969313dcd419fdacda37)(expo@58.1.2)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)(typescript@6.0.3)
       expo-speech:
         specifier: 58.0.4
-        version: 58.0.4(patch_hash=946559d8cae1d53c35a01e9f348e8bbb5664ae68002aa251b43d34f55f997117)(expo@58.1.2)
+        version: 58.0.4(patch_hash=1c90d8b2a72b359662c3d0aa65b1ac8bc0e8a2408b703c7ebc89fc34974e1611)(expo@58.1.2)
       expo-speech-recognition:
         specifier: 58.0.1
         version: 58.0.1(expo@58.1.2)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -637,7 +645,7 @@ importers:
         version: 0.13.0(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       '@lingui/babel-plugin-lingui-macro':
         specifier: 6.13.0
@@ -689,7 +697,7 @@ importers:
         version: 7.29.13(supports-color@8.1.1)
       '@better-auth/passkey':
         specifier: 1.7.30
-        version: 1.7.30(a6095c72ec426b513cf819748ff55bcb)
+        version: 1.7.30(b7a4b6b55bc9abd8e9c79112c3346187)
       '@lingui/babel-plugin-lingui-macro':
         specifier: 6.13.0
         version: 6.13.0(@babel/core@7.29.13(supports-color@8.1.1))
@@ -800,7 +808,7 @@ importers:
         version: 8.23.2
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       '@lingui/cli':
         specifier: 6.13.0
@@ -904,7 +912,7 @@ importers:
         version: 19.3.1(react@19.3.1)
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       '@astrojs/check':
         specifier: 0.9.12
@@ -959,7 +967,7 @@ importers:
         version: 4.23.16
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       '@types/dockerode':
         specifier: 4.0.2
@@ -1009,7 +1017,7 @@ importers:
         version: link:../contracts
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       typescript:
         specifier: 7.0.2
@@ -1020,6 +1028,9 @@ importers:
 
   packages/adapters:
     dependencies:
+      '@1password/sdk':
+        specifier: 0.6.0
+        version: 0.6.0
       '@alicloud/appstream-center20210218':
         specifier: 1.2.1
         version: 1.2.1(supports-color@8.1.1)
@@ -1035,6 +1046,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: 3.1191.0
         version: 3.1191.0
+      '@aws-sdk/credential-provider-web-identity':
+        specifier: 3.973.0
+        version: 3.973.0
       '@azure/identity':
         specifier: 4.14.1
         version: 4.14.1(supports-color@8.1.1)
@@ -1049,25 +1063,25 @@ importers:
         version: 0.3.9
       '@chat-adapter/shared':
         specifier: 4.49.0
-        version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+        version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@chat-adapter/slack':
         specifier: 4.49.0
-        version: 4.49.0(@opentelemetry/api@1.10.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7)
+        version: 4.49.0(@opentelemetry/api@1.10.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@chat-adapter/state-memory':
         specifier: 4.49.0
-        version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+        version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@chat-adapter/teams':
         specifier: 4.49.0
-        version: 4.49.0(@opentelemetry/api@1.10.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7)
+        version: 4.49.0(@opentelemetry/api@1.10.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@chat-adapter/telegram':
         specifier: 4.49.0
-        version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+        version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@chat-adapter/whatsapp':
         specifier: 4.49.0
-        version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+        version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@composio/core':
         specifier: 0.35.0
-        version: 0.35.0(@aws-sdk/credential-provider-node@3.973.0)(@smithy/signature-v4@5.7.6)(effect@3.22.4)(google-auth-library@10.9.1(supports-color@8.1.1))(ws@8.23.2)(zod@4.6.7)
+        version: 0.35.0(@aws-sdk/credential-provider-node@3.973.0)(@smithy/signature-v4@5.7.6)(effect@3.22.4)(google-auth-library@10.9.1(supports-color@8.1.1))(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@darabonba/typescript':
         specifier: 1.0.7
         version: 1.0.7(supports-color@8.1.1)
@@ -1079,10 +1093,10 @@ importers:
         version: 2.5.1
       '@earendil-works/pi-agent-core':
         specifier: 1.7.0
-        version: 1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@8.14.1)(ws@8.23.2)(zod@4.6.7)
+        version: 1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@8.14.1)(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@earendil-works/pi-ai':
         specifier: 1.7.0
-        version: 1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@8.14.1)(ws@8.23.2)(zod@4.6.7)
+        version: 1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@8.14.1)(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@earendil-works/pi-codemode':
         specifier: 1.10.0
         version: 1.10.0
@@ -1103,10 +1117,10 @@ importers:
         version: 1.78.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@linqapp/chat-sdk-adapter':
         specifier: 0.6.0
-        version: 0.6.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7))
+        version: 0.6.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
-        version: 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7)
+        version: 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@mozilla/readability':
         specifier: 0.6.0
         version: 0.6.0
@@ -1130,7 +1144,7 @@ importers:
         version: 3.1.2(@opentelemetry/api@1.10.0)
       '@photon-ai/chat-adapter-imessage':
         specifier: 3.2.1
-        version: 3.2.1(@opentelemetry/api@1.10.0)(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7))(supports-color@8.1.1)(typescript@7.0.2)(zod@4.6.7)
+        version: 3.2.1(@opentelemetry/api@1.10.0)(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(supports-color@8.1.1)(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@rakazo/adapter-kit':
         specifier: workspace:*
         version: link:../adapter-kit
@@ -1154,13 +1168,13 @@ importers:
         version: 0.15.0
       chat:
         specifier: 4.49.0
-        version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+        version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       chat-adapter-sendblue:
         specifier: 0.2.0
-        version: 0.2.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7))
+        version: 0.2.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))
       disk:
         specifier: 1.21.1
-        version: 1.21.1(zod@4.6.7)
+        version: 1.21.1(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       eventsource-parser:
         specifier: 3.1.1
         version: 3.1.1
@@ -1190,7 +1204,7 @@ importers:
         version: 8.2.1
       mppx:
         specifier: 0.23.5
-        version: 0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(express@5.3.0(supports-color@8.1.1))(hono@4.13.27)(typescript@7.0.2)(viem@2.58.13)
+        version: 0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(express@5.3.0(supports-color@8.1.1))(hono@4.13.27)(typescript@7.0.2)(viem@2.58.13)
       nodemailer:
         specifier: 10.6.7
         version: 10.6.7
@@ -1235,11 +1249,11 @@ importers:
         version: 2.9.1
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       '@chat-adapter/tests':
         specifier: 4.49.0
-        version: 4.49.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7))(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))
+        version: 4.49.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))
       '@types/jsdom':
         specifier: 30.0.0
         version: 30.0.0
@@ -1269,28 +1283,28 @@ importers:
     dependencies:
       '@better-auth/api-key':
         specifier: 1.7.30
-        version: 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(better-auth@1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1))))(better-call@1.4.6(zod@4.6.7))
+        version: 1.7.30(fc1804df1a01707201380118e6a0edff)
       '@better-auth/cimd':
         specifier: 1.7.30
-        version: 1.7.30(5c8f8cecd5e6090a956d3df95247ce25)
+        version: 1.7.30(07e6cca989a6190be917826d229a79d9)
       '@better-auth/core':
         specifier: 1.7.30
-        version: 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+        version: 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/expo':
         specifier: 1.7.30
-        version: 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(better-auth@1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1))))(better-call@1.4.6(zod@4.6.7))
+        version: 1.7.30(ca844ec81542f6416d47766693cbba7b)
       '@better-auth/mcp':
         specifier: 1.7.30
-        version: 1.7.30(3a5dcc38904f1990e6cbb7dd9d302be9)
+        version: 1.7.30(76cf9671ddb32a18c75d5c9d1d1d84aa)
       '@better-auth/oauth-provider':
         specifier: 1.7.30
-        version: 1.7.30(3a5dcc38904f1990e6cbb7dd9d302be9)
+        version: 1.7.30(76cf9671ddb32a18c75d5c9d1d1d84aa)
       '@better-auth/passkey':
         specifier: 1.7.30
-        version: 1.7.30(a6095c72ec426b513cf819748ff55bcb)
+        version: 1.7.30(b7a4b6b55bc9abd8e9c79112c3346187)
       '@better-auth/scim':
         specifier: 1.7.30
-        version: 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(better-auth@1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1))))(better-call@1.4.6(zod@4.6.7))
+        version: 1.7.30(fc1804df1a01707201380118e6a0edff)
       '@rakazo/adapter-kit':
         specifier: workspace:*
         version: link:../adapter-kit
@@ -1355,9 +1369,6 @@ importers:
       katex:
         specifier: 0.19.1
         version: 0.19.1
-      linkify-it:
-        specifier: 5.0.2
-        version: 5.0.2
       mermaid:
         specifier: 11.17.2
         version: 11.17.2
@@ -1424,7 +1435,7 @@ importers:
         version: 1.17.4(@opentelemetry/api@1.10.0)
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       typescript:
         specifier: 7.0.2
@@ -1468,6 +1479,9 @@ importers:
       json5:
         specifier: 2.2.3
         version: 2.2.3
+      linkify-it:
+        specifier: 5.0.2
+        version: 5.0.2
       mdast-util-to-hast:
         specifier: 13.2.2
         version: 13.2.2
@@ -1540,7 +1554,7 @@ importers:
         version: 7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       '@types/pg':
         specifier: 8.23.1
@@ -1668,7 +1682,7 @@ importers:
         version: 6.13.0
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
-        version: 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7)
+        version: 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@rakazo/adapter-kit':
         specifier: workspace:*
         version: link:../adapter-kit
@@ -1701,7 +1715,7 @@ importers:
         version: 7.0.0
       zod:
         specifier: 4.6.7
-        version: 4.6.7
+        version: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     devDependencies:
       '@aws-sdk/client-s3':
         specifier: 3.1191.0
@@ -1813,6 +1827,12 @@ packages:
     peerDependenciesMeta:
       graphql:
         optional: true
+
+  '@1password/sdk-core@0.6.0':
+    resolution: {integrity: sha512-2I+0iM+J3vbYeFMWnErO6nNImDt5lf+4vzpSIzmvYNb6zMgW+PcKUoUgqy5aDkM905aHgDKEp0DWG3kSBnGJ6g==}
+
+  '@1password/sdk@0.6.0':
+    resolution: {integrity: sha512-DepkV5h/qW0WtZIDrLJkBvbHnu+Fow80k0Ap3OJil+8C72EF7nRtHDmTgv8+HtQgohUf81k7D6MTw7mx9bR8qA==}
 
   '@adraffy/ens-normalize@1.11.1':
     resolution: {integrity: sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ==}
@@ -7172,6 +7192,10 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@typescript/typescript6@6.0.2':
+    resolution: {integrity: sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w==}
+    hasBin: true
+
   '@typespec/ts-http-runtime@0.3.10':
     resolution: {integrity: sha512-vddvvtZ7sejSlCv+OIkn2ztjB1O31Fc2JsxI/YK725r3elXXlF/J3o3lbXJFRhoeWRWK1tjdZ+GTi6Fdtrp+EA==}
     engines: {node: '>=22.0.0'}
@@ -8852,12 +8876,24 @@ packages:
   dom-serializer@2.0.0:
     resolution: {integrity: sha512-wIkAryiqt/nV5EQKqQpo3SToSOV9J0DnbJqwK7Wv/Trc92zIAYZ4FlMu+JPFW1DfGFt81ZTCGgDEabffXeLyJg==}
 
+  dom-serializer@3.2.0:
+    resolution: {integrity: sha512-qSwy2wBIDAEcElArdIvo2TIarfWJuyKrtmNFPQ43l3ADeEdvXxTcmjFKb+Xw+1ryolATMQLCsecVnypTnFeHKg==}
+    engines: {node: '>=20.19.0'}
+
   domelementtype@2.3.0:
     resolution: {integrity: sha512-OLETBj6w0OsagBwdXnPdN0cnMfF9opN69co+7ZrbfPGrdpPVNBUj02spi6B1N7wChLQiPn4CSH/zJvXw56gmHw==}
+
+  domelementtype@3.0.0:
+    resolution: {integrity: sha512-umCQid3jKbDmVjx8jGaW7uUykm4DEUeyV21hPxNMo2nV955DhUThwqyOIDtreepP31hl84X7G5U9ZfsWvIB3Pg==}
+    engines: {node: '>=20.19.0'}
 
   domhandler@5.0.3:
     resolution: {integrity: sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==}
     engines: {node: '>= 4'}
+
+  domhandler@6.0.1:
+    resolution: {integrity: sha512-gYzvtM72ZtxQO0T048kd6HWSbbGCNOUwcnfQ01cqIJ4X2IYKFFHZ5mKvrQETcFXxsRObZulDaKmy//R7TPtsBg==}
+    engines: {node: '>=20.19.0'}
 
   domino@2.1.9:
     resolution: {integrity: sha512-i+SURbkJHKD/tGM87skRRVSf9vR9oXZSBqrDKVMvxIJDF7QJcimc/oHLWqcO0rhdk1Go6DZ//Wnfi7QhdeR2HA==}
@@ -8865,8 +8901,9 @@ packages:
   dompurify@3.5.0:
     resolution: {integrity: sha512-LYC0ZkE8P1V42JsRYTwMdme/2ET8SpOc5AA2eOFjP/IadvRd2fwiT4TVz5vkfy0XUx12aS2UaRkTnfVPNOv9vw==}
 
-  domutils@3.2.2:
-    resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
+  domutils@4.1.2:
+    resolution: {integrity: sha512-oSgrKh9KaGyxAsJSThQksmgAExC1H+pns6jiR63KYshmOIO96L5mt77RwcjsVT9SyRH/AyjLOVqORK49HQ+XAg==}
+    engines: {node: '>=20.19.0'}
 
   dot-prop@10.2.0:
     resolution: {integrity: sha512-BTJ9aZYL3vCfZlZOBLy9v8TUqWGQ0pzFnygKwFZt5udj6viBoFIBviKPUoZLDCPn1FoXffv6McQFDenrm5Krfw==}
@@ -9010,17 +9047,9 @@ packages:
     resolution: {integrity: sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw==}
     engines: {node: '>=0.12'}
 
-  entities@6.0.1:
-    resolution: {integrity: sha512-aN97NXWF6AWBTahfVOIrB/NShkzi5H7F9r1s9mD3cDj4Ko5f2qhhVoYMibXF7GlLveb/D2ioWay8lxI97Ven3g==}
-    engines: {node: '>=0.12'}
-
   entities@7.0.1:
     resolution: {integrity: sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA==}
     engines: {node: '>=0.12'}
-
-  entities@8.0.0:
-    resolution: {integrity: sha512-zwfzJecQ/Uej6tusMqwAqU/6KL2XaB2VZ2Jg54Je6ahNBGNH6Ek6g3jjNCF0fG9EWQKGZNddNjU5F1ZQn/sBnA==}
-    engines: {node: '>=20.19.0'}
 
   entities@9.0.0:
     resolution: {integrity: sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==}
@@ -9077,8 +9106,8 @@ packages:
     resolution: {integrity: sha512-j6vWzfrGVfyXxge+O0x5sh6cvxAog0a/4Rdd2K36zCMV5eJ+/+tOAngRO8cODMNWbVRdVlmGZQL2YS3yR8bIUA==}
     engines: {node: '>= 0.4'}
 
-  es-toolkit@1.52.0:
-    resolution: {integrity: sha512-XTNEJQh1tY1ZJVcf6ayP/2n4ZPyaHlW2FWs7xvw5ddPuhUVjLD3olQVQS7kf58JbAB48iL0uL/jerTrjtV3lDA==}
+  es-toolkit@1.54.0:
+    resolution: {integrity: sha512-FJGi3boRWj37yPXkjLxSJnz0NZoDrBZbmWFz1EBu4bi57oeiOubUrucPwm4TEF4z5G4RIfD28utqMrXa/evTNQ==}
 
   es6-error@4.1.1:
     resolution: {integrity: sha512-Um/+FxMr9CISWh0bi5Zv0iOD+4cFh5qLeks1qhAopKVAJw3drgKbKySikp7wGhDL0HPeaja0P5ULZrxLkniUVg==}
@@ -11789,11 +11818,8 @@ packages:
   parse5-parser-stream@7.1.2:
     resolution: {integrity: sha512-JyeQc9iwFLn5TbvvqACIF/VXG6abODeB3Fwmv/TGdLk2LfbWkaySGY72at4+Ty7EkPZj854u4CrICqNk2qIbow==}
 
-  parse5@7.3.0:
-    resolution: {integrity: sha512-IInvU7fabl34qmi9gY8XOVxhYyMyuH2xUNpb2q8/Y+7552KlejkRvqvD19nMoUW/uQGGbqNpA6Tufu5FL5BZgw==}
-
-  parse5@8.0.1:
-    resolution: {integrity: sha512-z1e/HMG90obSGeidlli3hj7cbocou0/wa5HacvI3ASx34PecNjNQeaHNo5WIZpWofN9kgkqV1q5YvXe3F0FoPw==}
+  parse5@8.1.1:
+    resolution: {integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==}
 
   parseley@0.13.1:
     resolution: {integrity: sha512-uNBJZzmb60l6p6VWLTmevizNAGnE0xoSf1n0B4q3ntegDNzcS68NRCcBDZTcyXHxt2XhBChsCuqj4M+nChvE/A==}
@@ -13238,6 +13264,10 @@ packages:
   tinyps@0.5.2:
     resolution: {integrity: sha512-sYhvdbpuo2rGE7u/jPUMiZz4H2LCaOodUtRD9ot4DLNFQbr884g9zozoJnxLI+1r4hXqWkmdHUl8Yig2Rllxxw==}
 
+  tla-ts@0.0.24:
+    resolution: {integrity: sha512-+HKusuyk1ginOnB+dOIcslUBzGiH8uRiVSsf3KBGLLhtVQDFr0ckNOKxIpAp7Z8dgt8DU2KhRy1yc43rH8gAOQ==}
+    hasBin: true
+
   tldts-core@7.6.9:
     resolution: {integrity: sha512-Zg/E+Ea4gdr/IyTKRb6oZIR5e5DmtHZxwaYZTd1reO0zF68TgmFBbBlVmmewzmT+qpFZ9U9jKKR/eLlThcBhjQ==}
 
@@ -14180,6 +14210,12 @@ snapshots:
     optionalDependencies:
       graphql: 16.8.1
 
+  '@1password/sdk-core@0.6.0': {}
+
+  '@1password/sdk@0.6.0':
+    dependencies:
+      '@1password/sdk-core': 0.6.0
+
   '@adraffy/ens-normalize@1.11.1': {}
 
   '@alicloud/appstream-center20210218@1.2.1(supports-color@8.1.1)':
@@ -14349,12 +14385,12 @@ snapshots:
       package-manager-detector: 1.9.0
       tinyexec: 1.3.1
 
-  '@anthropic-ai/sdk@0.129.0(zod@4.6.7)':
+  '@anthropic-ai/sdk@0.129.0(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
       json-schema-to-ts: 3.1.1
       standardwebhooks: 1.1.1
     optionalDependencies:
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   '@archildata/api-types@0.0.127(@bufbuild/protobuf@2.17.0)':
     optionalDependencies:
@@ -14537,7 +14573,7 @@ snapshots:
   '@astrojs/sitemap@3.7.8':
     dependencies:
       sitemap: 10.0.0
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   '@astrojs/telemetry@3.4.2':
     dependencies:
@@ -14557,7 +14593,7 @@ snapshots:
       rolldown: 1.4.0
       smol-toml: 1.9.1
       vite: 8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     transitivePeerDependencies:
       - '@typescript-eslint/types'
 
@@ -15525,117 +15561,117 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.4
 
-  '@better-auth/api-key@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(better-auth@1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1))))(better-call@1.4.6(zod@4.6.7))':
+  '@better-auth/api-key@1.7.30(fc1804df1a01707201380118e6a0edff)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/utils': 0.5.2
       better-auth: 1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))
-      better-call: 1.4.6(zod@4.6.7)
-      zod: 4.6.7
+      better-call: 1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
-  '@better-auth/cimd@1.7.30(5c8f8cecd5e6090a956d3df95247ce25)':
+  '@better-auth/cimd@1.7.30(07e6cca989a6190be917826d229a79d9)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
-      '@better-auth/oauth-provider': 1.7.30(3a5dcc38904f1990e6cbb7dd9d302be9)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/oauth-provider': 1.7.30(76cf9671ddb32a18c75d5c9d1d1d84aa)
       better-auth: 1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))
-      better-call: 1.4.6(zod@4.6.7)
+      better-call: 1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
 
-  '@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)':
+  '@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)':
     dependencies:
       '@better-auth/utils': 0.5.2
       '@better-fetch/fetch': 1.3.3
       '@standard-schema/spec': 1.1.0
-      better-call: 1.4.6(zod@4.6.7)
+      better-call: 1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       jose: 6.2.8
       kysely: 0.29.5
       nanostores: 1.4.2
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
 
-  '@better-auth/drizzle-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)':
+  '@better-auth/drizzle-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/utils': 0.5.2
 
-  '@better-auth/expo@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(better-auth@1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1))))(better-call@1.4.6(zod@4.6.7))':
+  '@better-auth/expo@1.7.30(ca844ec81542f6416d47766693cbba7b)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-fetch/fetch': 1.3.3
       better-auth: 1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))
-      better-call: 1.4.6(zod@4.6.7)
-      zod: 4.6.7
+      better-call: 1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
-  '@better-auth/kysely-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(kysely@0.29.5)':
+  '@better-auth/kysely-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(kysely@0.29.5)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/utils': 0.5.2
     optionalDependencies:
       kysely: 0.29.5
 
-  '@better-auth/mcp@1.7.30(3a5dcc38904f1990e6cbb7dd9d302be9)':
+  '@better-auth/mcp@1.7.30(76cf9671ddb32a18c75d5c9d1d1d84aa)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
-      '@better-auth/oauth-provider': 1.7.30(3a5dcc38904f1990e6cbb7dd9d302be9)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/oauth-provider': 1.7.30(76cf9671ddb32a18c75d5c9d1d1d84aa)
       better-auth: 1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))
-      better-call: 1.4.6(zod@4.6.7)
+      better-call: 1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       jose: 6.2.8
     transitivePeerDependencies:
       - '@better-auth/utils'
       - '@better-fetch/fetch'
 
-  '@better-auth/memory-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)':
+  '@better-auth/memory-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/utils': 0.5.2
 
-  '@better-auth/mongo-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)':
+  '@better-auth/mongo-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/utils': 0.5.2
 
-  '@better-auth/oauth-provider@1.7.30(3a5dcc38904f1990e6cbb7dd9d302be9)':
+  '@better-auth/oauth-provider@1.7.30(76cf9671ddb32a18c75d5c9d1d1d84aa)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/utils': 0.5.2
       '@better-fetch/fetch': 1.3.3
       better-auth: 1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))
-      better-call: 1.4.6(zod@4.6.7)
+      better-call: 1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       jose: 6.2.8
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
-  '@better-auth/passkey@1.7.30(a6095c72ec426b513cf819748ff55bcb)':
+  '@better-auth/passkey@1.7.30(b7a4b6b55bc9abd8e9c79112c3346187)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/utils': 0.5.2
       '@better-fetch/fetch': 1.3.3
       '@simplewebauthn/browser': 13.3.0
       '@simplewebauthn/server': 13.3.3
       better-auth: 1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))
-      better-call: 1.4.6(zod@4.6.7)
+      better-call: 1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       nanostores: 1.4.2
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
-  '@better-auth/prisma-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))':
+  '@better-auth/prisma-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/utils': 0.5.2
     optionalDependencies:
       '@prisma/client': 7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2)
       prisma: 7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
 
-  '@better-auth/scim@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(better-auth@1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1))))(better-call@1.4.6(zod@4.6.7))':
+  '@better-auth/scim@1.7.30(fc1804df1a01707201380118e6a0edff)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/utils': 0.5.2
       '@noble/hashes': 2.4.0
       better-auth: 1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))
-      better-call: 1.4.6(zod@4.6.7)
-      zod: 4.6.7
+      better-call: 1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
-  '@better-auth/telemetry@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)':
+  '@better-auth/telemetry@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)':
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/utils': 0.5.2
       '@better-fetch/fetch': 1.3.3
 
@@ -15750,9 +15786,9 @@ snapshots:
 
   '@chat-adapter/catalog@4.49.0': {}
 
-  '@chat-adapter/shared@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)':
+  '@chat-adapter/shared@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
-      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
     transitivePeerDependencies:
       - '@opentelemetry/api'
       - ai
@@ -15760,12 +15796,12 @@ snapshots:
       - workflow
       - zod
 
-  '@chat-adapter/slack@4.49.0(@opentelemetry/api@1.10.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7)':
+  '@chat-adapter/slack@4.49.0(@opentelemetry/api@1.10.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
-      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@slack/socket-mode': 2.0.7(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@slack/web-api': 7.19.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
-      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
     transitivePeerDependencies:
       - '@opentelemetry/api'
       - ai
@@ -15776,9 +15812,9 @@ snapshots:
       - workflow
       - zod
 
-  '@chat-adapter/state-memory@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)':
+  '@chat-adapter/state-memory@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
-      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
     transitivePeerDependencies:
       - '@opentelemetry/api'
       - ai
@@ -15786,15 +15822,15 @@ snapshots:
       - workflow
       - zod
 
-  '@chat-adapter/teams@4.49.0(@opentelemetry/api@1.10.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7)':
+  '@chat-adapter/teams@4.49.0(@opentelemetry/api@1.10.0)(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
-      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@microsoft/teams.api': 2.2.2(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@microsoft/teams.apps': 2.2.2(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@microsoft/teams.cards': 2.2.2
       '@microsoft/teams.graph': 2.2.2(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@microsoft/teams.graph-endpoints': 2.2.2
-      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
     transitivePeerDependencies:
       - '@opentelemetry/api'
       - ai
@@ -15806,10 +15842,10 @@ snapshots:
       - workflow
       - zod
 
-  '@chat-adapter/telegram@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)':
+  '@chat-adapter/telegram@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
-      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
-      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
+      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
     transitivePeerDependencies:
       - '@opentelemetry/api'
       - ai
@@ -15817,15 +15853,15 @@ snapshots:
       - workflow
       - zod
 
-  '@chat-adapter/tests@4.49.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7))(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))':
+  '@chat-adapter/tests@4.49.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)))':
     dependencies:
-      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1))
 
-  '@chat-adapter/whatsapp@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)':
+  '@chat-adapter/whatsapp@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
-      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
-      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
+      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
     transitivePeerDependencies:
       - '@opentelemetry/api'
       - ai
@@ -15855,19 +15891,19 @@ snapshots:
     optionalDependencies:
       effect: 3.22.4
 
-  '@composio/core@0.35.0(@aws-sdk/credential-provider-node@3.973.0)(@smithy/signature-v4@5.7.6)(effect@3.22.4)(google-auth-library@10.9.1(supports-color@8.1.1))(ws@8.23.2)(zod@4.6.7)':
+  '@composio/core@0.35.0(@aws-sdk/credential-provider-node@3.973.0)(@smithy/signature-v4@5.7.6)(effect@3.22.4)(google-auth-library@10.9.1(supports-color@8.1.1))(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
       '@composio/client': 2.6.1(effect@3.22.4)
-      '@composio/json-schema-to-zod': 0.5.0(zod@4.6.7)
+      '@composio/json-schema-to-zod': 0.5.0(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@types/json-schema': 7.0.15
       is-fs-case-sensitive: 2.0.0
       knotkit: 0.1.0
-      openai: 7.76.0(@aws-sdk/credential-provider-node@3.973.0)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@7.30.5)(ws@8.23.2)(zod@4.6.7)
+      openai: 7.76.0(@aws-sdk/credential-provider-node@3.973.0)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@7.30.5)(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       picocolors: 1.1.1
       pusher-js: 8.6.0
       semver: 7.8.6
       undici: 7.30.5
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
       - '@smithy/hash-node'
@@ -15876,12 +15912,12 @@ snapshots:
       - google-auth-library
       - ws
 
-  '@composio/json-schema-to-zod@0.5.0(zod@4.6.7)':
+  '@composio/json-schema-to-zod@0.5.0(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
       '@cfworker/json-schema': 4.1.8
       dequal: 2.0.3
       re2js: 2.11.0
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   '@connectrpc/connect-web@2.0.0-rc.3(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.0.0-rc.3(@bufbuild/protobuf@2.17.0))':
     dependencies:
@@ -16006,9 +16042,9 @@ snapshots:
 
   '@e2b/dockerfile-utils@0.1.3': {}
 
-  '@earendil-works/pi-agent-core@1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@8.14.1)(ws@8.23.2)(zod@4.6.7)':
+  '@earendil-works/pi-agent-core@1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@8.14.1)(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
-      '@earendil-works/pi-ai': 1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@8.14.1)(ws@8.23.2)(zod@4.6.7)
+      '@earendil-works/pi-ai': 1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@8.14.1)(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@earendil-works/pi-schema': 1.7.0
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
@@ -16023,18 +16059,18 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-ai@1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@8.14.1)(ws@8.23.2)(zod@4.6.7)':
+  '@earendil-works/pi-ai@1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@8.14.1)(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
-      '@anthropic-ai/sdk': 0.129.0(zod@4.6.7)
+      '@anthropic-ai/sdk': 0.129.0(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@aws-sdk/client-bedrock-runtime': 3.1127.0
       '@aws-sdk/credential-provider-node': 3.972.82
       '@earendil-works/pi-schema': 1.7.0
       '@earendil-works/pi-telemetry': 1.7.0
-      '@google/genai': 3.6.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(supports-color@8.1.1)
+      '@google/genai': 3.6.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(supports-color@8.1.1)
       '@smithy/node-http-handler': 4.12.1
       http-proxy-agent: 9.1.0(supports-color@8.1.1)
       https-proxy-agent: 9.1.0(supports-color@8.1.1)
-      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@8.14.1)(ws@8.23.2)(zod@4.6.7)
+      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@8.14.1)(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       partial-json: 0.1.7
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
@@ -16569,7 +16605,7 @@ snapshots:
       '@expo/turtle-spawn': 27.5.0
       joi: 17.13.9
       semver: 7.8.5
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   '@expo/eas-json@27.5.0':
     dependencies:
@@ -16993,7 +17029,7 @@ snapshots:
       lodash.clonedeep: 4.5.0
       uuid: 11.1.1
       yaml: 2.9.1
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   '@expo/sudo-prompt@9.3.2': {}
 
@@ -17042,14 +17078,14 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@google/genai@3.6.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(supports-color@8.1.1)':
+  '@google/genai@3.6.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(supports-color@8.1.1)':
     dependencies:
       google-auth-library: 10.9.1(supports-color@8.1.1)
       p-retry: 4.6.2
       protobufjs: 7.6.6
       ws: 8.23.2
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7)
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -17535,10 +17571,10 @@ snapshots:
       - esbuild
       - supports-color
 
-  '@linqapp/chat-sdk-adapter@0.6.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7))':
+  '@linqapp/chat-sdk-adapter@0.6.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))':
     dependencies:
       '@linqapp/sdk': 0.47.1
-      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       standardwebhooks: 1.1.1
 
   '@linqapp/sdk@0.47.1':
@@ -17631,7 +17667,7 @@ snapshots:
       - debug
       - supports-color
 
-  '@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7)':
+  '@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
       '@hono/node-server': 2.1.13(hono@4.13.27)
       ajv: 8.20.0
@@ -17648,8 +17684,8 @@ snapshots:
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
       raw-body: 3.0.2
-      zod: 4.6.7
-      zod-to-json-schema: 3.25.2(zod@4.6.7)
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
+      zod-to-json-schema: 3.25.2(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
     optionalDependencies:
       '@cfworker/json-schema': 4.1.8
     transitivePeerDependencies:
@@ -18605,12 +18641,12 @@ snapshots:
       nice-grpc: 2.1.18
       nice-grpc-common: 2.0.4
 
-  '@photon-ai/chat-adapter-imessage@3.2.1(@opentelemetry/api@1.10.0)(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7))(supports-color@8.1.1)(typescript@7.0.2)(zod@4.6.7)':
+  '@photon-ai/chat-adapter-imessage@3.2.1(@opentelemetry/api@1.10.0)(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(supports-color@8.1.1)(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))':
     dependencies:
-      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      '@chat-adapter/shared': 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       '@spectrum-ts/core': 10.0.0(supports-color@8.1.1)(typescript@7.0.2)
       '@spectrum-ts/imessage': 10.0.0(@spectrum-ts/core@10.0.0(supports-color@8.1.1)(typescript@7.0.2))(supports-color@8.1.1)(typescript@7.0.2)
-      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       mime-types: 3.0.2
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -19972,7 +20008,7 @@ snapshots:
       open-graph-scraper: 6.13.0
       typescript: 7.0.2
       vcf: 2.1.2
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     transitivePeerDependencies:
       - supports-color
 
@@ -19984,7 +20020,7 @@ snapshots:
       lru-cache: 11.5.3
       marked: 18.1.2
       typescript: 7.0.2
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     transitivePeerDependencies:
       - supports-color
 
@@ -19994,7 +20030,7 @@ snapshots:
 
   '@stripe/link-sdk@0.15.0':
     dependencies:
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   '@swc/counter@0.1.3': {}
 
@@ -20377,7 +20413,7 @@ snapshots:
     dependencies:
       '@types/node': 24.19.2
       '@types/tough-cookie': 4.0.5
-      parse5: 8.0.1
+      parse5: 8.1.1
       undici-types: 8.10.0
 
   '@types/json-schema@7.0.15': {}
@@ -20569,6 +20605,10 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
+  '@typescript/typescript6@6.0.2':
+    dependencies:
+      '@typescript/old': typescript@6.0.3
+
   '@typespec/ts-http-runtime@0.3.10(supports-color@8.1.1)':
     dependencies:
       http-proxy-agent: 9.1.0(supports-color@8.1.1)
@@ -20612,7 +20652,7 @@ snapshots:
   '@vercel/cli-config@0.3.7':
     dependencies:
       xdg-app-paths: 5.5.1
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   '@vercel/cli-exec@1.0.1':
     dependencies:
@@ -20791,15 +20831,15 @@ snapshots:
 
   abbrev@4.0.0: {}
 
-  abitype@1.2.3(typescript@7.0.2)(zod@4.6.7):
+  abitype@1.2.3(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     optionalDependencies:
       typescript: 7.0.2
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
-  abitype@1.3.0(typescript@7.0.2)(zod@4.6.7):
+  abitype@1.3.0(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     optionalDependencies:
       typescript: 7.0.2
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   abort-controller-x@0.5.0: {}
 
@@ -21055,7 +21095,7 @@ snapshots:
       vite: 8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1)
       vitefu: 1.1.4(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1))
       xxhash-wasm: 1.1.0
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     optionalDependencies:
       sharp: 0.35.6(@types/node@24.19.2)
     transitivePeerDependencies:
@@ -21276,23 +21316,23 @@ snapshots:
 
   better-auth@1.7.30(@opentelemetry/api@1.10.0)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.26.7(@types/node@24.19.2))(pg@8.23.1)(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.16)(yaml@2.9.1))):
     dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
-      '@better-auth/drizzle-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)
-      '@better-auth/kysely-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(kysely@0.29.5)
-      '@better-auth/memory-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)
-      '@better-auth/mongo-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)
-      '@better-auth/prisma-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))
-      '@better-auth/telemetry': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
+      '@better-auth/drizzle-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)
+      '@better-auth/kysely-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(kysely@0.29.5)
+      '@better-auth/memory-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)
+      '@better-auth/mongo-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)
+      '@better-auth/prisma-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(@prisma/client@7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2))(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))
+      '@better-auth/telemetry': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)
       '@better-auth/utils': 0.5.2
       '@better-fetch/fetch': 1.3.3
       '@noble/ciphers': 2.3.0
       '@noble/hashes': 2.4.0
-      better-call: 1.4.6(zod@4.6.7)
+      better-call: 1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       defu: 6.1.7
       jose: 6.2.8
       kysely: 0.29.5
       nanostores: 1.4.2
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     optionalDependencies:
       '@prisma/client': 7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(typescript@7.0.2)
       mysql2: 3.26.7(@types/node@24.19.2)
@@ -21304,14 +21344,14 @@ snapshots:
     transitivePeerDependencies:
       - '@opentelemetry/api'
 
-  better-call@1.4.6(zod@4.6.7):
+  better-call@1.4.6(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     dependencies:
       '@better-auth/utils': 0.5.2
       '@better-fetch/fetch': 1.3.3
       rou3: 0.9.2
       set-cookie-parser: 3.2.3
     optionalDependencies:
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   better-opn@3.0.2:
     dependencies:
@@ -21556,12 +21596,12 @@ snapshots:
 
   charenc@0.0.2: {}
 
-  chat-adapter-sendblue@0.2.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)):
+  chat-adapter-sendblue@0.2.0(chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))):
     dependencies:
-      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7)
+      chat: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       sendblue: 3.24.8
 
-  chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7):
+  chat@4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     dependencies:
       '@chat-adapter/catalog': 4.49.0
       '@workflow/serde': 4.1.0-beta.2
@@ -21573,7 +21613,7 @@ snapshots:
       unified: 11.0.5
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     transitivePeerDependencies:
       - supports-color
 
@@ -21584,17 +21624,17 @@ snapshots:
       css-what: 8.1.0
       domelementtype: 2.3.0
       domhandler: 5.0.3
-      domutils: 3.2.2
+      domutils: 4.1.2(patch_hash=3178c25524213821e69e27dff5e5a7dae098e1bcf8df20e0afdc3c5b55dc4f8b)
 
   cheerio@1.2.0:
     dependencies:
       cheerio-select: 2.1.0
       dom-serializer: 2.0.0
       domhandler: 5.0.3
-      domutils: 3.2.2
+      domutils: 4.1.2(patch_hash=3178c25524213821e69e27dff5e5a7dae098e1bcf8df20e0afdc3c5b55dc4f8b)
       encoding-sniffer: 0.2.1
       htmlparser2: 10.1.0
-      parse5: 7.3.0
+      parse5: 8.1.1
       parse5-htmlparser2-tree-adapter: 7.1.0
       parse5-parser-stream: 7.1.2
       undici: 7.30.2
@@ -21886,7 +21926,7 @@ snapshots:
       boolbase: 1.0.0
       css-what: 8.1.0
       domhandler: 5.0.3
-      domutils: 3.2.2
+      domutils: 4.1.2(patch_hash=3178c25524213821e69e27dff5e5a7dae098e1bcf8df20e0afdc3c5b55dc4f8b)
       nth-check: 2.1.1
 
   css-select@6.0.0:
@@ -21894,7 +21934,7 @@ snapshots:
       boolbase: 1.0.0
       css-what: 8.1.0
       domhandler: 5.0.3
-      domutils: 3.2.2
+      domutils: 4.1.2(patch_hash=3178c25524213821e69e27dff5e5a7dae098e1bcf8df20e0afdc3c5b55dc4f8b)
       nth-check: 2.1.1
 
   css-to-react-native@3.2.0:
@@ -22383,7 +22423,7 @@ snapshots:
     dependencies:
       path-type: 4.0.0
 
-  disk@1.21.1(zod@4.6.7):
+  disk@1.21.1(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     dependencies:
       '@archildata/api-types': 0.0.127(@bufbuild/protobuf@2.17.0)
       '@archildata/core': 0.1.0
@@ -22391,7 +22431,7 @@ snapshots:
       '@bufbuild/protobuf': 2.17.0
       undici: 8.14.1
     optionalDependencies:
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   dmg-builder@26.18.1(electron-builder-squirrel-windows@26.18.1)(supports-color@8.1.1):
     dependencies:
@@ -22444,11 +22484,23 @@ snapshots:
       domhandler: 5.0.3
       entities: 4.5.0
 
+  dom-serializer@3.2.0:
+    dependencies:
+      domelementtype: 3.0.0
+      domhandler: 6.0.1
+      entities: 9.0.0
+
   domelementtype@2.3.0: {}
+
+  domelementtype@3.0.0: {}
 
   domhandler@5.0.3:
     dependencies:
       domelementtype: 2.3.0
+
+  domhandler@6.0.1:
+    dependencies:
+      domelementtype: 3.0.0
 
   domino@2.1.9: {}
 
@@ -22456,11 +22508,11 @@ snapshots:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
-  domutils@3.2.2:
+  domutils@4.1.2(patch_hash=3178c25524213821e69e27dff5e5a7dae098e1bcf8df20e0afdc3c5b55dc4f8b):
     dependencies:
-      dom-serializer: 2.0.0
-      domelementtype: 2.3.0
-      domhandler: 5.0.3
+      dom-serializer: 3.2.0
+      domelementtype: 3.0.0
+      domhandler: 6.0.1
 
   dot-prop@10.2.0:
     dependencies:
@@ -22600,7 +22652,7 @@ snapshots:
       wrap-ansi: 7.0.0
       ws: 8.23.2
       yaml: 2.9.1
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     transitivePeerDependencies:
       - '@swc/core'
       - '@swc/wasm'
@@ -22769,11 +22821,7 @@ snapshots:
 
   entities@4.5.0: {}
 
-  entities@6.0.1: {}
-
   entities@7.0.1: {}
-
-  entities@8.0.0: {}
 
   entities@9.0.0: {}
 
@@ -22816,7 +22864,7 @@ snapshots:
       has-tostringtag: 1.0.2
       hasown: 2.0.4
 
-  es-toolkit@1.52.0: {}
+  es-toolkit@1.54.0: {}
 
   es6-error@4.1.1:
     optional: true
@@ -23164,7 +23212,7 @@ snapshots:
       react: 19.3.1
       react-native: 0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1)
 
-  expo-speech@58.0.4(patch_hash=946559d8cae1d53c35a01e9f348e8bbb5664ae68002aa251b43d34f55f997117)(expo@58.1.2):
+  expo-speech@58.0.4(patch_hash=1c90d8b2a72b359662c3d0aa65b1ac8bc0e8a2408b703c7ebc89fc34974e1611)(expo@58.1.2):
     dependencies:
       expo: 58.1.2(b1a98e2f79eafc0cb9b91628f0300b02)
 
@@ -23923,7 +23971,7 @@ snapshots:
     dependencies:
       domelementtype: 2.3.0
       domhandler: 5.0.3
-      domutils: 3.2.2
+      domutils: 4.1.2(patch_hash=3178c25524213821e69e27dff5e5a7dae098e1bcf8df20e0afdc3c5b55dc4f8b)
       entities: 7.0.1
 
   http-cache-semantics@4.3.0: {}
@@ -24307,7 +24355,7 @@ snapshots:
       html-encoding-sniffer: 7.0.0(@noble/hashes@2.4.0)
       is-potential-custom-element-name: 1.0.1
       lru-cache: 11.5.3
-      parse5: 8.0.1
+      parse5: 8.1.1
       saxes: 6.0.0
       tough-cookie: 6.0.2
       undici: 8.14.1
@@ -24905,7 +24953,7 @@ snapshots:
       dagre-d3-es: 7.0.14
       dayjs: 1.11.23
       dompurify: 3.5.0
-      es-toolkit: 1.52.0
+      es-toolkit: 1.54.0
       fastdom: 1.0.12
       katex: 0.19.1
       khroma: 2.1.0
@@ -25530,14 +25578,14 @@ snapshots:
 
   moo@0.5.3: {}
 
-  mppx@0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(express@5.3.0(supports-color@8.1.1))(hono@4.13.27)(typescript@7.0.2)(viem@2.58.13):
+  mppx@0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(express@5.3.0(supports-color@8.1.1))(hono@4.13.27)(typescript@7.0.2)(viem@2.58.13):
     dependencies:
-      ox: 0.14.65(typescript@7.0.2)(zod@4.6.7)
+      ox: 0.14.65(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       structured-headers: 2.1.1
-      viem: 2.58.13(mppx@0.23.5)(typescript@7.0.2)(zod@4.6.7)
-      zod: 4.6.7
+      viem: 2.58.13(mppx@0.23.5)(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7)
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       express: 5.3.0(supports-color@8.1.1)
       hono: 4.13.27
     transitivePeerDependencies:
@@ -25830,23 +25878,23 @@ snapshots:
       is-docker: 2.2.1
       is-wsl: 2.2.0
 
-  openai@7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@8.14.1)(ws@8.23.2)(zod@4.6.7):
+  openai@7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@8.14.1)(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.82
       '@smithy/signature-v4': 5.7.6
       google-auth-library: 10.9.1(supports-color@8.1.1)
       undici: 8.14.1
       ws: 8.23.2
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
-  openai@7.76.0(@aws-sdk/credential-provider-node@3.973.0)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@7.30.5)(ws@8.23.2)(zod@4.6.7):
+  openai@7.76.0(@aws-sdk/credential-provider-node@3.973.0)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@7.30.5)(ws@8.23.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.973.0
       '@smithy/signature-v4': 5.7.6
       google-auth-library: 10.9.1(supports-color@8.1.1)
       undici: 7.30.5
       ws: 8.23.2
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
   openapi-fetch@0.14.1:
     dependencies:
@@ -25894,7 +25942,7 @@ snapshots:
 
   os-paths@4.4.0: {}
 
-  ox@0.14.65(typescript@7.0.2)(zod@4.6.7):
+  ox@0.14.65(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
@@ -25902,14 +25950,14 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.3.0(typescript@7.0.2)(zod@4.6.7)
+      abitype: 1.3.0(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 7.0.2
     transitivePeerDependencies:
       - zod
 
-  ox@0.16.4(typescript@7.0.2)(zod@4.6.7):
+  ox@0.16.4(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
@@ -25918,7 +25966,7 @@ snapshots:
       '@noble/post-quantum': 0.4.1
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@7.0.2)(zod@4.6.7)
+      abitype: 1.2.3(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 7.0.2
@@ -26048,19 +26096,15 @@ snapshots:
   parse5-htmlparser2-tree-adapter@7.1.0:
     dependencies:
       domhandler: 5.0.3
-      parse5: 7.3.0
+      parse5: 8.1.1
 
   parse5-parser-stream@7.1.2:
     dependencies:
-      parse5: 7.3.0
+      parse5: 8.1.1
 
-  parse5@7.3.0:
+  parse5@8.1.1:
     dependencies:
-      entities: 6.0.1
-
-  parse5@8.0.1:
-    dependencies:
-      entities: 8.0.0
+      entities: 9.0.0
 
   parseley@0.13.1:
     dependencies:
@@ -27749,6 +27793,10 @@ snapshots:
 
   tinyps@0.5.2: {}
 
+  tla-ts@0.0.24:
+    dependencies:
+      '@typescript/typescript6': 6.0.2
+
   tldts-core@7.6.9: {}
 
   tldts@7.6.6:
@@ -28135,18 +28183,18 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  viem@2.58.13(mppx@0.23.5)(typescript@7.0.2)(zod@4.6.7):
+  viem@2.58.13(mppx@0.23.5)(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@7.0.2)(zod@4.6.7)
+      abitype: 1.2.3(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       isows: 1.0.7(ws@8.23.2)
-      ox: 0.16.4(typescript@7.0.2)(zod@4.6.7)
+      ox: 0.16.4(typescript@7.0.2)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
       ws: 8.23.2
     optionalDependencies:
-      mppx: 0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7))(express@5.3.0(supports-color@8.1.1))(hono@4.13.27)(typescript@7.0.2)(viem@2.58.13)
+      mppx: 0.23.5(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)))(express@5.3.0(supports-color@8.1.1))(hono@4.13.27)(typescript@7.0.2)(viem@2.58.13)
       typescript: 7.0.2
     transitivePeerDependencies:
       - bufferutil
@@ -28531,10 +28579,10 @@ snapshots:
       grammex: 3.1.13
       graphmatch: 1.1.1
 
-  zod-to-json-schema@3.25.2(zod@4.6.7):
+  zod-to-json-schema@3.25.2(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)):
     dependencies:
-      zod: 4.6.7
+      zod: 4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd)
 
-  zod@4.6.7: {}
+  zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd): {}
 
   zwitch@2.0.4: {}

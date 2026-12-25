@@ -1,3 +1,5 @@
+import { audioMs } from "../voice/pcm-duration.js";
+
 /** A pause between the caller's words can be this long while they still have the floor. */
 const CALLER_PAUSE_MS = 1_000;
 /** Both sides are quiet this long before news nobody is waiting for is brought up. */
@@ -6,7 +8,6 @@ const LULL_MS = 1_000;
 const SPEAK_DELAY_MS = 2_000;
 /** A provider that marks where speech starts may never transcribe it, as with a cough. */
 const UNENDED_SPEECH_MS = 15_000;
-const PCM16_24K_BYTES_PER_MS = 48;
 
 interface Waiting {
   say: () => void;
@@ -53,8 +54,7 @@ export class LiveVoiceFloor {
   /** Audio of the model, which can arrive faster than it plays. */
   modelSpoke(payload: string): void {
     if (this.held) return;
-    const ms = Buffer.byteLength(payload, "base64") / PCM16_24K_BYTES_PER_MS;
-    this.modelUntil = Math.max(this.modelUntil, Date.now()) + ms;
+    this.modelUntil = Math.max(this.modelUntil, Date.now()) + audioMs(payload);
   }
 
   /** The caller is out of reach: what there is to say waits for `release`. */

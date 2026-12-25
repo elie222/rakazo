@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { z } from "zod";
-import { turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
+import type { Upstream } from "../pi/usage/pi-cache-observation.js";
+import { UpstreamSchema } from "../pi/usage/pi-cache-observation.js";
+import { observedCacheWindowMs, turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
 import { withoutSignedThinking, withoutThinkingFrom } from "../thinking-signatures.js";
 import {
   normalizedImageLimit,
@@ -35,6 +37,7 @@ export const TurnCacheSchema = z.object({
           prefix: z.string().length(64).optional(),
         })
         .optional(),
+      upstream: UpstreamSchema.optional().catch(undefined),
       inputTokens: z.number().nonnegative().optional(),
     })
     .optional()
@@ -123,6 +126,7 @@ export interface TurnDiagnostic {
   hintMiss?: TurnCacheMiss;
   ageMs?: number;
   previousInputTokens?: number;
+  previousUpstream?: Upstream;
   routeChanged?: boolean;
   systemChanged?: boolean;
   changedSections?: string[];
@@ -185,9 +189,16 @@ export function containsImage(message: Message) {
   return Array.isArray(message.content) && message.content.some((part) => part.type === "image");
 }
 
+export interface LastCacheRequest {
+  model: Model<Api>;
+  startedAt: number;
+  inputTokens?: number;
+  upstream?: Upstream;
+}
+
 export function makeTurnCache(
   request: AgentRunRequest,
-  lastRequest: { model: Model<Api>; startedAt: number; inputTokens?: number },
+  lastRequest: LastCacheRequest,
   sent: Context & { head: string },
   hash: (message: Message) => string,
   shortenedResults: Iterable<Message>,
@@ -222,6 +233,7 @@ export function makeTurnCache(
       sections: request.turnCheckpoint ? undefined : request.instructionDigests,
       latest: latest.length ? { count: latest.length, digest: digest(latest), prefix } : undefined,
       inputTokens: lastRequest.inputTokens,
+      upstream: lastRequest.upstream,
     },
     ...(stripped.length ? { stripped } : {}),
     shortened: messages.flatMap((message, i) =>
@@ -289,7 +301,9 @@ export function warmHistory(
   const { strategy } = built.decision;
   if (strategy !== "retrieval" && strategy !== "cache-aware") return { reason: "strategy" };
   const config = request.model;
-  const last = ctx.messages.findLastIndex((message) => message.role === "assistant");
+  const last = ctx.messages.findLastIndex(
+    (message) => message.role === "assistant" || Boolean((message as CachedReply)[turnCache]),
+  );
   if (last < 0) return { reason: "no-assistant" };
   // Delivery receipts have no hint and a peer can use different instructions.
   // Choose one candidate, then verify the whole prefix against authorized history.
@@ -297,7 +311,8 @@ export function warmHistory(
   const current = turnComponents(config, model, { ...ctx, messages: system }, system.map(hash));
   const now = built.cacheRequest.startedAt;
   // Unknown protocols only create hints after measured reuse or writes.
-  const retention = turnRetentionMs(model, config.cacheCapabilities) ?? 300_000;
+  const declared = turnRetentionMs(model, config.cacheCapabilities);
+  const retention = declared ?? observedCacheWindowMs(model);
   let latestHint: TurnDiagnostic["latestHint"];
   let candidate: number | undefined;
   let fallback: number | undefined;
@@ -354,6 +369,7 @@ export function warmHistory(
       : changedInstructions(ctx.messages[latest] as CachedReply, request, current.system),
     ageMs: age,
     previousInputTokens: prior.diagnostics?.inputTokens,
+    previousUpstream: prior.diagnostics?.upstream,
   };
   if (age < 0) return { ...stats, reason: "clock-skew" };
   if (!retention) return { ...stats, reason: "disabled" };
@@ -459,6 +475,10 @@ export function warmHistory(
     appendedTokens -
     measure(ctx, fresh.slice(0, change)).tokens;
   const stale = size.tokens - built.decision.estimatedInputTokens;
+  // A previous hit does not guarantee the provider still has the prefix.
+  // Beyond five minutes risk at most one extra token per four saved on a hit.
+  if (declared === undefined && age >= 300_000 && stale > 0 && stale * 4 > rewritten)
+    return { ...stats, reason: "stale" };
   const caps = config.cacheCapabilities;
   const read = caps?.readCostPerMillion ?? model.cost?.cacheRead;
   const write =

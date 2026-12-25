@@ -36,11 +36,8 @@ import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
-import {
-  messageToAgentHistorySegments,
-  messageToAgentHistoryText,
-  messageTranscript,
-} from "./reply-context.js";
+import type { AssemblyTiming } from "./assembly-timing.js";
+import { messageReplay, messageToAgentHistoryText } from "./reply-context.js";
 import type { ConnectedRun, RunRecords } from "./run-assembly-records.js";
 import { threadContextForRun } from "./run-instructions.prompt.js";
 import { DELEGATED_EMPTY_NOTICE, runAllowsSilentEmpty } from "./run-replies.prompt.js";
@@ -56,7 +53,7 @@ function clipRoutineReplay(text: string): string {
 
 /** Only standalone messages from the run can accompany its saved reply. */
 function historyTurn(
-  message: RunRecords["messages"][number],
+  message: Awaited<RunRecords["messages"]>[number],
   content: string,
   transcript?: string,
 ) {
@@ -93,13 +90,27 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
   const { deps, run } = hold;
   const {
     bot,
+    contextStrategy,
     conversationRun,
+    conversationThread,
     historyReach,
-    messages,
     nonOwnerChatRun,
     replaysToolHistory,
     thread,
   } = parts.records;
+  const messages = await parts.records.messages;
+  const searchThread = conversationThread ?? thread;
+  const historySearchBeforeSeq =
+    contextStrategy !== "current" && conversationRun?.sourceMessageId
+      ? (messages.find((message) => message.id === conversationRun.sourceMessageId)?.seq ??
+        (
+          await deps.prisma.message.findUnique({
+            where: { id: conversationRun.sourceMessageId, threadId: searchThread.id },
+            select: { seq: true },
+          })
+        )?.seq ??
+        searchThread.nextMessageSeq)
+      : searchThread.nextMessageSeq;
   // Compaction can advance while the routine's history and thread records are loading.
   const cursor =
     run.trigger === "routine" && messages.length > 0
@@ -173,36 +184,36 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
         const speaker = historySpeaker(speakers, m);
         // In a group, turns from several speakers are joined, so no line may pose as a label.
         const neutral = (value: string) => (speakers ? neutralizeSpeakerLabels(value) : value);
-        const text = neutral(messageToAgentHistoryText(m));
+        const replay =
+          m.role !== "user" && m.role !== "system" && !speaker && replaysToolHistory
+            ? messageReplay(m)
+            : undefined;
+        const text = neutral(replay?.text ?? messageToAgentHistoryText(m));
         const partial = isPartialReplyClientNonce(m.clientNonce);
         const content = partial ? `${text}\n\n${PARTIAL_REPLY_NOTE}` : text;
         // Runs for someone other than the owner replay replies as everyone saw them.
-        const segments =
-          m.role === "user" || m.role === "system" || speaker || !replaysToolHistory
-            ? undefined
-            : messageToAgentHistorySegments(m)?.map((segment) =>
-                "text" in segment
-                  ? { text: neutral(segment.text) }
-                  : {
-                      steps: segment.steps.map((step) => ({
-                        ...step,
-                        ...(step.note ? { note: neutral(step.note) } : {}),
-                        ...(step.calls
-                          ? {
-                              calls: step.calls.map((call) =>
-                                call.result ? { ...call, result: neutral(call.result) } : call,
-                              ),
-                            }
-                          : {}),
-                      })),
-                    },
-              );
+        const segments = !speakers
+          ? replay?.segments
+          : replay?.segments?.map((segment) =>
+              "text" in segment
+                ? { text: neutral(segment.text) }
+                : {
+                    steps: segment.steps.map((step) => ({
+                      ...step,
+                      ...(step.note ? { note: neutral(step.note) } : {}),
+                      ...(step.calls
+                        ? {
+                            calls: step.calls.map((call) =>
+                              call.result ? { ...call, result: neutral(call.result) } : call,
+                            ),
+                          }
+                        : {}),
+                    })),
+                  },
+            );
         // The turn exactly as this bot's model was sent it, so the next request extends it. In a
         // group, what tools returned and the bot wrote may not pose as a speaker either.
-        const stored =
-          m.role === "bot" && !speaker && replaysToolHistory && !partial
-            ? messageTranscript(m)
-            : undefined;
+        const stored = m.role === "bot" && !partial ? replay?.transcript : undefined;
         const transcript =
           stored && speakers
             ? mapTurnTranscript(stored, (value, kind) =>
@@ -266,7 +277,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
       })
       .sort((left, right) => left.seq - right.seq);
   }
-  return { people, speakers, threadContext, compactedHistory };
+  return { people, speakers, threadContext, compactedHistory, messages, historySearchBeforeSeq };
 }
 
 export type ThreadHistory = Awaited<ReturnType<typeof readThreadHistory>>;
@@ -308,24 +319,25 @@ async function teamChatRequest(
 
 export async function loadTurnContext(
   hold: RunHold,
-  parts: { records: RunRecords; connected: ConnectedRun; thread: ThreadHistory },
+  parts: {
+    records: RunRecords;
+    connected: ConnectedRun;
+    thread: ThreadHistory;
+    timing: AssemblyTiming;
+  },
 ) {
   const { deps, run, runId } = hold;
   const {
     bot,
-    messages,
     messagingChannelRun,
     nonOwnerChatRun,
-    ownerComputerRoutine,
     peerMessage,
     routineInstructions,
     task,
     thread,
     ticketBoardEnabled,
   } = parts.records;
-  // Memory, the scratchpad and tickets hold text other runs and members wrote, which a routine
-  // with its owner's computer never reads.
-  const savedContextHidden = nonOwnerChatRun || ownerComputerRoutine;
+  const savedContextHidden = nonOwnerChatRun;
   // Expand only the saved instructions. A watch's event data cannot select skills.
   const routinePrompt = task.routinePromptSnapshot
     ? task.prompt
@@ -334,7 +346,7 @@ export async function loadTurnContext(
         task.prompt.slice(routineInstructions.length)
       : undefined;
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
-  const { compactedHistory, threadContext } = parts.thread;
+  const { compactedHistory, messages, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
     ({ id, role, content, createdAt, speaker, segments, transcript, turn }) => ({
       ...(turn ? { turn } : {}),
@@ -363,23 +375,6 @@ export async function loadTurnContext(
     run.sourceMessageId,
   );
   const turnBlocks = currentTurnMessage?.blocks;
-  // A run owns its source message and steering bound to it, including waiting-input
-  // replies. message.runId alone is display linkage: a send during background work
-  // points at that run but waits for its continuation. Read independently of history.
-  const currentRunImageMessages = await loadCurrentRunImageMessages(deps.prisma, {
-    id: runId,
-    threadId: thread.id,
-    botId: run.botId,
-    trigger: run.trigger,
-    sourceMessageId: run.sourceMessageId,
-  });
-  // The content extension decrypts imageHandling after filtering on plain kind.
-  const confirmedRunImages = currentRunImageMessages.flatMap((message) =>
-    storedMessageBlocks(message).filter(
-      (block) => isModelImageBlock(block) && block.imageHandling === "confirm",
-    ),
-  );
-  const currentRunRequiresImageInput = confirmedRunImages.length > 0;
   // The send decided whether the message named this member; one it named nobody for
   // reached every member, and each may end its turn without a reply.
   const groupReplyOptional =
@@ -408,40 +403,51 @@ export async function loadTurnContext(
   const compacted = thread.historyCompactedUpToSeq != null;
   const recallPromise =
     threadContext.includeSemanticRecall &&
-    !ownerComputerRoutine &&
     semanticMemory &&
     memoryScope &&
     capabilities?.recallOnRequestOnly !== true &&
     (compacted || recallsEachRun)
-      ? semanticMemory.recall(
-          {
-            query: runRecallQuery({
-              trigger: run.trigger,
-              taskPrompt: task.prompt,
-              peerMessageText: peerMessage?.text,
-            }),
-            includeExternal: false,
-            scope: memoryScope,
-            botId: bot.id,
-            ...(compacted ? { historyGeneration: thread.historyCompactionGeneration } : {}),
-            limit: MAX_RECALLED_MEMORIES,
-          },
-          context,
+      ? parts.timing.measure("recall", () =>
+          semanticMemory.recall(
+            {
+              query: runRecallQuery({
+                trigger: run.trigger,
+                taskPrompt: task.prompt,
+                peerMessageText: peerMessage?.text,
+              }),
+              includeExternal: false,
+              scope: memoryScope,
+              botId: bot.id,
+              ...(compacted ? { historyGeneration: thread.historyCompactionGeneration } : {}),
+              limit: MAX_RECALLED_MEMORIES,
+            },
+            context,
+          ),
         )
       : Promise.resolve(null);
-  const [discovered, currentTurnImages, memoryResult, scratchpadContext, ticketContext, recalled] =
-    await Promise.all([
-      discoveredPromise,
-      loadCurrentTurnImages(deps, turnBlocks, context),
-      savedContextHidden
-        ? Promise.resolve({ documents: [] })
-        : loadAgentMemory(deps.memory, bot.id, context, {
+  const [
+    discovered,
+    currentTurnImages,
+    memoryResult,
+    scratchpadContext,
+    ticketContext,
+    recalled,
+    currentRunImageMessages,
+  ] = await Promise.all([
+    discoveredPromise,
+    parts.timing.measure("images", () => loadCurrentTurnImages(deps, turnBlocks, context)),
+    savedContextHidden
+      ? Promise.resolve({ documents: [] })
+      : parts.timing.measure("memory", () =>
+          loadAgentMemory(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
             memberUserId: parts.records.privateMemberUserId,
           }),
-      savedContextHidden
-        ? Promise.resolve("")
-        : loadAgentScratchpadContext(deps, {
+        ),
+    savedContextHidden
+      ? Promise.resolve("")
+      : parts.timing.measure("scratchpad", () =>
+          loadAgentScratchpadContext(deps, {
             userTurnAt:
               run.trigger === "user" ||
               (run.trigger === "follow_up" && parts.records.sourceMessage?.role === "user")
@@ -451,14 +457,44 @@ export async function loadTurnContext(
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,
           }),
-      savedContextHidden || !ticketBoardEnabled
-        ? Promise.resolve(undefined)
-        : loadAgentTicketContext(deps, {
+        ),
+    savedContextHidden || !ticketBoardEnabled
+      ? Promise.resolve(undefined)
+      : parts.timing.measure("tickets", () =>
+          loadAgentTicketContext(deps, {
             spaceId: run.spaceId,
             text: routinePrompt ?? task.prompt,
           }),
-      recallPromise,
-    ]);
+        ),
+    recallPromise,
+    // A run owns its source message and steering bound to it, including waiting-input
+    // replies. message.runId alone is display linkage: a send during background work
+    // points at that run but waits for its continuation. Read independently of history.
+    parts.timing.measure("image_messages", () =>
+      loadCurrentRunImageMessages(deps.prisma, {
+        id: runId,
+        threadId: thread.id,
+        botId: run.botId,
+        trigger: run.trigger,
+        // Steering still needs a fresh read, but the immutable source blocks are already open.
+        sourceMessageId:
+          parts.records.sourceMessage &&
+          parts.records.sourceMessage.id === run.sourceMessageId &&
+          !storedMessageBlocks(parts.records.sourceMessage).some((block) => block.kind === "image")
+            ? null
+            : run.sourceMessageId,
+      }),
+    ),
+  ]);
+  parts.timing.contextJoined();
+  // The content extension decrypts imageHandling after filtering on plain kind.
+  const confirmedRunImages = currentRunImageMessages.flatMap((message) =>
+    storedMessageBlocks(message).filter(
+      (block) => isModelImageBlock(block) && block.imageHandling === "confirm",
+    ),
+  );
+  const currentRunRequiresImageInput = confirmedRunImages.length > 0;
+
   const semanticMemoryEnabled = Boolean(semanticMemory) && !savedContextHidden;
   let recalledMemories: SemanticMemoryResult[] = [];
   let recallSucceeded = false;

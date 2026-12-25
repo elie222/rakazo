@@ -87,7 +87,15 @@ function QuestionField({
                 : String(value)
           }
           {...(field.type === "number"
-            ? { min: field.minimum, max: field.maximum, step: field.integer ? 1 : "any" }
+            ? {
+                // The browser counts steps from min, so whole numbers need a whole step base.
+                min:
+                  field.integer && field.minimum !== undefined
+                    ? Math.ceil(field.minimum)
+                    : field.minimum,
+                max: field.maximum,
+                step: field.integer ? 1 : "any",
+              }
             : { minLength: field.minLength, maxLength: field.maxLength })}
           onChange={(event) => onChange(event.target.value)}
         />

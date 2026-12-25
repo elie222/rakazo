@@ -15,6 +15,7 @@ import {
   ModelSignInError,
   mediaModelsView,
   oauthCredentialEmail,
+  oauthSignInExpiresAt,
   prepareStoredModelAuth,
   probeCatalogProviderModels,
   probeOpenAiCompatibleModels,
@@ -138,6 +139,7 @@ export function modelsRoutes(ctx: RouterContext) {
         const choice = target
           ? { modelId: login.modelId, thinkingLevel: login.thinkingLevel }
           : subscriptionSignInChoice(login.provider, login.modelId, login.thinkingLevel);
+        const signInExpiresAt = oauthSignInExpiresAt(login.credential);
         const saved = await persistModelCredential(
           deps,
           actor,
@@ -147,6 +149,7 @@ export function modelsRoutes(ctx: RouterContext) {
             plaintext: serializeModelSecret({
               kind: "oauth",
               credential: login.credential,
+              ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
               ...retained.settings,
             }),
             expectedSecret: retained.expectedSecret,

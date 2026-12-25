@@ -51,6 +51,7 @@ import {
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
+  notifyExpiringModelSignIns,
   PiAgentRuntime,
   PiOAuthLogins,
   PostgresRealtimeFanout,
@@ -166,7 +167,7 @@ import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { desktopSsoRoutes } from "./telemetry/desktop-sso.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
-import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
+import { createAppTriggerService, mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
@@ -251,7 +252,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const runtimeEnv: RunRuntimeEnv = { ...env, inboundEmailDomain: env.inboundEmail?.domain };
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
-  const { store, billingProvider } = billingProviders(env, billingOverride);
+  const { stores, billingProvider } = billingProviders(env, billingOverride);
   // Graphile holds one LISTEN connection for the lifetime of the billing worker.
   const seatUrl = env.realtimeDatabaseUrl === env.databaseUrl ? undefined : env.realtimeDatabaseUrl;
   const seatListener = billingProvider && !seatUrl ? 1 : 0;
@@ -362,8 +363,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? createBillingService({
         prisma,
         provider: billingProvider,
-        experiments,
-        ...(store && { store }),
+        stores,
         seatBackups: Boolean(seatPool),
         sandbox,
         mediaGeneration,
@@ -371,6 +371,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         webOrigin: env.webOrigin,
         managedModelsAvailable: resolveDeploymentModel().configured,
         analytics,
+        experiments,
         partnerProgram,
         scheduleLifecycleEmail:
           lifecycleEmailKinds.length > 0
@@ -424,8 +425,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     calendar: meetingCalendar,
   } = await createMeetingServices({ prisma, jobs, events, env });
-  // Every Space deletion, from account deletion, the organization sweep or an import rollback,
-  // tears down the same bots, computers, meetings and secrets.
+  const appTriggers = createAppTriggerService(prisma, env);
   const spaceDeletionDeps: SpaceDeletionDeps = {
     prisma,
     sandbox,
@@ -438,6 +438,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     secrets,
     meetings,
     meetingCalendar,
+    appTriggers,
   };
   const { userDeviceSecret, userDeviceHub, userDevices, deviceUpgrade } = await appUserDevices(
     prisma,
@@ -539,6 +540,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       billingEnabled: modelCreditsEnabled,
       phoneCalls: phoneCalls.service,
       analytics,
+      appTriggers,
       experiments,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
@@ -646,6 +648,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     }),
     (error) => getLogger().error("stalled organization deletion failed", error),
   );
+  const stopExpiringSignInNotices = startPeriodicSweep(
+    notifyExpiringModelSignIns({ prisma, secretStore: secrets, events, notifications }),
+    (error) => getLogger().error("expiring model sign-in notice sweep failed", error),
+  );
   const meetingRuntime = new PiAgentRuntime();
   const meetingMedia =
     meetingMediaConfig &&
@@ -661,7 +667,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       providerId: meetingProvider.describe().id,
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
-  const pluginMarketplace = createPluginMarketplace(pluginMarketplaceRead);
+  const pluginMarketplace = createPluginMarketplace(
+    pluginMarketplaceRead,
+    env.pluginRegistriesEnabled === false ? [] : undefined,
+  );
   const routerDeps: RouterDeps = {
     realtime,
     phoneCalls: phoneCalls.service,
@@ -673,6 +682,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pageRevisions,
     meetings,
     meetingCalendar,
+    appTriggers,
     meetingAnswers: createMeetingAnswers({
       prisma,
       runtime: meetingRuntime,
@@ -805,7 +815,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     devices: deviceSessions,
     meetingCalendar,
     afterDeparture: (actor, departure) =>
-      afterSpaceDeparture({ ...departureDeps, meetingCalendar }, actor, departure),
+      afterSpaceDeparture({ ...departureDeps, meetingCalendar, appTriggers }, actor, departure),
   });
   mountAuthCapabilities(app, { env, auth, email, billing, prisma });
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
@@ -859,7 +869,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   if (meetingProvider) mountMeetingWebhook(app, meetings);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
-  mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
+  mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs, appTriggers }, sessionActor);
   if (env.inboundEmail) {
     mountEmailInboundRoute(app, {
       prisma,
@@ -878,7 +888,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     mountBillingRoutes(app, {
       billing,
       provider: billingProvider,
-      ...(store && { store: { provider: store, sync: billing.syncStorePurchase } }),
+      stores,
       webOrigin: env.webOrigin,
       authenticate: sessionActor,
     });
@@ -964,7 +974,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;
-        await stopOrganizationDeletions();
+        await Promise.all([stopOrganizationDeletions(), stopExpiringSignInNotices()]);
         await reconciler?.stop();
         await oauthTokenUpgrade;
         await mcpArgsMove;

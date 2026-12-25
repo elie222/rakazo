@@ -171,7 +171,7 @@ export class UserDeviceHub {
     // Until ws takes over the socket, a client reset (say during the token lookup) would
     // otherwise crash the process.
     const onError = (error: Error) =>
-      getLogger().warn("user device upgrade socket error", { error });
+      getLogger().warn("user device upgrade socket error", { reason: "socket_error", error });
     socket.on("error", onError);
     const reject = (status: number, text: string, reason?: UserDeviceRevokeReason) => {
       const why = reason ? `${USER_DEVICE_REVOKED_HEADER}: ${reason}\r\n` : "";
@@ -187,13 +187,16 @@ export class UserDeviceHub {
         socket.off("error", onError);
         this.wss.handleUpgrade(request, socket, head, (ws) => {
           void this.attach(device, ws).catch((error) => {
-            getLogger().error("user device attach failed", error);
+            getLogger().error("user device attach failed", error, {
+              "device.id": device.id,
+              platform: device.platform,
+            });
             ws.close(1011, "Unavailable");
           });
         });
       })
       .catch((error) => {
-        getLogger().error("user device upgrade failed", error);
+        getLogger().error("user device upgrade failed", error, { reason: "upgrade_error" });
         reject(500, "Internal Server Error");
       });
   };
@@ -211,7 +214,13 @@ export class UserDeviceHub {
     socket.on("message", (data) => this.receive(entry, data));
     // An oversized or malformed frame must close this device, never crash the process.
     socket.on("error", (error) => {
-      getLogger().warn("user device socket error", { error });
+      getLogger().warn("user device socket error", {
+        "device.id": device.id,
+        "connection.id": connectionId,
+        platform: device.platform,
+        reason: "socket_error",
+        error,
+      });
       socket.terminate();
     });
     socket.on("close", () => {
@@ -346,7 +355,14 @@ export class UserDeviceHub {
     };
     const cleanup: Promise<void> = (entry.recorded ?? Promise.resolve())
       .then(forget, forget)
-      .catch((error) => getLogger().warn("user device connection cleanup failed", { error }))
+      .catch((error) =>
+        getLogger().warn("user device connection cleanup failed", {
+          "device.id": entry.device.id,
+          "connection.id": entry.connectionId,
+          reason: "cleanup_failed",
+          error,
+        }),
+      )
       .finally(() => {
         this.connectionCleanups.delete(cleanup);
       });
@@ -406,7 +422,11 @@ export class UserDeviceHub {
       );
       for (const id of signedOut) this.disconnect(id, "session-ended");
     } catch (error) {
-      getLogger().warn("user device heartbeat failed", { error });
+      getLogger().warn("user device heartbeat failed", {
+        liveCount: live.length,
+        reason: "heartbeat_failed",
+        error,
+      });
     }
   }
 }

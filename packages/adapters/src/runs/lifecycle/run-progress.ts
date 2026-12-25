@@ -45,6 +45,7 @@ export async function createReplyState(
   deps: ExecutorDeps,
   run: Run,
   secrets: string[],
+  freshChat = false,
 ): Promise<ReplyState> {
   const reply: ReplyState = {
     assembled: "",
@@ -79,6 +80,7 @@ export async function createReplyState(
     assistantTurnBreakPending: false,
     redactor: createStreamingRedactor(secrets),
   };
+  if (freshChat) return reply;
   const priorProgress = await deps.prisma.message.findMany({
     where: { runId: run.id, role: "bot" },
     orderBy: { seq: "asc" },
@@ -114,8 +116,8 @@ export function canPublishDurableProgress(reply: ReplyState) {
 export function canPostUnwatchedUpdate(ctx: RunContext) {
   const { trigger } = ctx.run;
   return (
-    runAllowsSilentEmpty(trigger) &&
-    !isConversationalRun(trigger) &&
+    (trigger === "bot_message" ||
+      (runAllowsSilentEmpty(trigger) && !isConversationalRun(trigger))) &&
     midTurnProgressBudgetAllows(progressSinceBudgetStart(ctx.state.reply), Infinity)
   );
 }
@@ -162,7 +164,7 @@ function nextProgressNonce(ctx: RunContext) {
 export async function publishInterimMessage(ctx: RunContext, text: string, markUnread?: boolean) {
   const { deps, run } = ctx;
   const { reply } = ctx.state;
-  await publishMessage(
+  const message = await publishMessage(
     deps,
     run,
     "bot",
@@ -181,6 +183,7 @@ export async function publishInterimMessage(ctx: RunContext, text: string, markU
       delivery.reportFailure("messaging progress delivery error", error);
     });
   }
+  return message;
 }
 
 /** Whether text written before a step may be posted as an interim message at all. */
@@ -303,8 +306,8 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
   const { run } = ctx;
   const { reply } = ctx.state;
   // A live voice call speaks only the reply's text, never a step's note, so text written
-  // before a step stays in the reply, ahead of the step. The call-end wrap-up is not spoken.
-  if (ctx.source.voiceCall && !ctx.source.callEndRun) {
+  // before a step stays in the reply, ahead of the step.
+  if (ctx.source.voiceCall) {
     const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment).text;
     const text = redactSecretsAfter(reply.narrationSoFar, before, ctx.secrets).trim();
     if (text && !isSilentEnding(ctx, text)) {

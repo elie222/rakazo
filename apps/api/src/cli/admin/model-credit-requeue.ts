@@ -45,7 +45,7 @@ export const modelCreditRequeueCommand: AdminCommand = {
   },
 };
 
-export async function requeueModelCredit(
+async function requeueModelCredit(
   prisma: PrismaClient,
   { since, until }: { since: Date; until?: Date },
   schedule: ScheduleLifecycleEmail | "dry-run",

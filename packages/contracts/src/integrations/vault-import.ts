@@ -82,8 +82,19 @@ export async function sendVaultImport(
 
 // Common column names, compared without case, spaces or punctuation.
 const COLUMNS = {
-  title: ["name", "title", "account", "accountname", "itemname"],
-  url: ["url", "uri", "loginuri", "loginurl", "website", "websiteurl", "site", "web", "hostname"],
+  title: ["name", "title", "account", "accountname", "itemname", "label"],
+  url: [
+    "url",
+    "uri",
+    "loginuri",
+    "loginurl",
+    "website",
+    "websiteurl",
+    "site",
+    "web",
+    "hostname",
+    "domain",
+  ],
   // Several may be present: each row uses the first that isn't empty.
   username: [
     "username",
@@ -95,7 +106,7 @@ const COLUMNS = {
     "email",
     "emailaddress",
   ],
-  password: ["password", "loginpassword", "pass"],
+  password: ["password", "loginpassword", "pass", "pwd"],
 } as const;
 type Column = keyof typeof COLUMNS;
 

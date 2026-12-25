@@ -80,6 +80,8 @@ export async function requestImagesApiImage(
     prompt: string;
     /** Extra request fields the provider's own API takes, such as its routing preferences. */
     extraBody?: Record<string, unknown>;
+    /** A connection's authenticated transport must never fetch a provider-supplied output URL. */
+    gatewayFetch?: typeof fetch;
     fetch?: typeof fetch;
     resolveHostname?: ResolveHostname;
     /** What the response's usage says the image cost, in micro-dollars, if it says. */
@@ -93,10 +95,10 @@ export async function requestImagesApiImage(
   const signal = deadlineSignal(IMAGE_DEADLINE_MS, context.signal);
   let body: unknown;
   try {
-    const response = await (options.fetch ?? fetch)(options.endpoint, {
+    const response = await (options.gatewayFetch ?? options.fetch ?? fetch)(options.endpoint, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${options.apiKey}`,
+        ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -119,12 +121,14 @@ export async function requestImagesApiImage(
   } catch (error) {
     context.signal.throwIfAborted();
     if (error instanceof MediaGenerationError) throw error;
+    if (error instanceof ResponseTooLargeError) throw new MediaGenerationError("output_limit");
     throw new MediaGenerationError(
-      error instanceof ResponseTooLargeError ? "output_limit" : "provider_failure",
+      "provider_failure",
+      signal.aborted ? "timeout" : error instanceof SyntaxError ? "invalid_json" : "network",
     );
   }
   const result = imagesResponse.safeParse(body);
-  if (!result.success) throw new MediaGenerationError("provider_failure");
+  if (!result.success) throw new MediaGenerationError("provider_failure", "invalid_response");
   const item = result.data.data[0]!;
   const bytes =
     "b64_json" in item
@@ -133,7 +137,7 @@ export async function requestImagesApiImage(
   // The format is read from the bytes: servers differ in what they return and how they label it.
   const mimeType = detectImageMimeType(bytes);
   if (!mimeType || !GENERATED_IMAGE_MIME_TYPES.has(mimeType))
-    throw new MediaGenerationError("provider_failure");
+    throw new MediaGenerationError("provider_failure", "invalid_image");
   const usage = result.data.usage;
   const costMicros = usage && options.costMicros?.(usage);
   const output = {
@@ -167,6 +171,7 @@ async function download(
     context.signal.throwIfAborted();
     throw new MediaGenerationError(
       error instanceof ResponseTooLargeError ? "output_limit" : "provider_failure",
+      "download",
     );
   }
 }
@@ -177,7 +182,7 @@ export function decodeGeneratedImage(raw: string, costMicros?: number): Generate
   // The format is read from the bytes: servers differ in what they return and how they label it.
   const mimeType = detectImageMimeType(bytes);
   if (!mimeType || !GENERATED_IMAGE_MIME_TYPES.has(mimeType))
-    throw new MediaGenerationError("provider_failure");
+    throw new MediaGenerationError("provider_failure", "invalid_image");
   const output = {
     bytes,
     mimeType,
@@ -193,6 +198,6 @@ function decodeImage(raw: string): Uint8Array {
   if (encoded.length > ATTACHMENT_MAX_BASE64_LENGTH) throw new MediaGenerationError("output_limit");
   // Buffer.from skips characters that are not base64, so damaged data would decode short.
   if (!encoded || encoded.length % 4 || !BASE64_PATTERN.test(encoded))
-    throw new MediaGenerationError("provider_failure");
+    throw new MediaGenerationError("provider_failure", "invalid_base64");
   return new Uint8Array(Buffer.from(encoded, "base64"));
 }

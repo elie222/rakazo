@@ -5,8 +5,9 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useTemplateSave } from "../bot-templates/use-template-save";
 import type { SaveSend } from "./query";
-import { queryClient, rpcQuery, useSave } from "./query";
+import { formRead, queryClient, rpcQuery, useSave } from "./query";
 import type { SettingsTarget } from "./settings-target";
 
 const scope = vi.hoisted(() => ({
@@ -35,6 +36,7 @@ const onFailed = vi.fn();
 let sensitive = false;
 let closesScreen = false;
 let target: SettingsTarget | undefined;
+let writeCache: Parameters<typeof useSave<string, string>>[0]["write"];
 let screen: ReturnType<typeof useSave<string, string>> & { name: unknown };
 function Screen() {
   const read = rpcQuery("voice/status");
@@ -42,6 +44,7 @@ function Screen() {
   screen = {
     ...useSave({
       save,
+      write: writeCache,
       sensitive,
       stale: [read.queryKey],
       onSaved,
@@ -63,6 +66,7 @@ beforeEach(async () => {
   scope.generation = 1;
   scope.pinned = undefined;
   target = undefined;
+  writeCache = undefined;
   scope.rpc.mockReset().mockResolvedValue("Before");
   save.mockReset();
   onSaved.mockReset();
@@ -403,4 +407,95 @@ it("keeps sensitive submissions out of the screen during and after a failed save
   await settle();
   expect(screen.pending).toBe(false);
   expect(screen.input).toBeUndefined();
+});
+
+it("commits write before stale refresh fails and even after unmount", async () => {
+  const key = rpcQuery("voice/status").queryKey;
+  const saving = deferred<string>();
+  save.mockReturnValue(saving.promise);
+  scope.rpc.mockRejectedValueOnce(new Error("offline"));
+  writeCache = (saved, _input, set) => set(key, () => saved as never);
+  await act(async () => root.render(<Screen />));
+
+  await act(async () => screen.run("After"));
+  await act(async () => root.render(null));
+  await act(async () => saving.resolve("Saved"));
+  await settle();
+  expect(queryClient.getQueryData(key)).toBe("Saved");
+});
+
+describe("template actions", () => {
+  let actions: ReturnType<typeof useTemplateSave>;
+  function Template() {
+    actions = useTemplateSave("bot", "revision", onSaved);
+    return null;
+  }
+
+  beforeEach(async () => {
+    await act(async () => root.render(<Template />));
+    scope.rpc.mockClear();
+  });
+
+  it("shows a stop failure after a failed submission", async () => {
+    const failure = new Error("stop failed");
+    scope.rpc.mockRejectedValueOnce(new Error("submission failed")).mockRejectedValueOnce(failure);
+    await act(async () => actions.submit("draft"));
+    await act(async () => actions.stop());
+    expect(actions.error).toBe(failure);
+  });
+
+  it("ignores a stop tapped before the submission renders pending", async () => {
+    const request = deferred();
+    scope.rpc.mockReturnValue(request.promise);
+    await act(async () => {
+      actions.submit("draft");
+      actions.stop();
+    });
+    expect(scope.rpc).toHaveBeenCalledTimes(1);
+    expect(scope.rpc.mock.calls[0]?.[0]).toBe("bots/shareTemplate");
+    await act(async () => request.resolve());
+  });
+});
+
+describe("mounted template", () => {
+  let actions: ReturnType<typeof useTemplateSave>;
+  function Sharing() {
+    const read = formRead(rpcQuery("bots/templateSharing", { botId: "bot" }));
+    const { data } = useQuery(read, queryClient);
+    return data ? <Form fingerprint={data.fingerprint} /> : null;
+  }
+  function Form({ fingerprint }: { fingerprint: string }) {
+    actions = useTemplateSave("bot", fingerprint, onSaved);
+    return null;
+  }
+
+  beforeEach(async () => {
+    scope.rpc.mockResolvedValueOnce({ fingerprint: "old", latest: null, listed: false });
+    await act(async () => root.render(<Sharing />));
+    await settle();
+    scope.rpc.mockClear();
+  });
+
+  it("holds retry until the replacement fingerprint arrives after a conflict", async () => {
+    const refresh = deferred<{ fingerprint: string; latest: null; listed: boolean }>();
+    const conflict = new Error("changed");
+    scope.rpc.mockRejectedValueOnce(conflict).mockReturnValueOnce(refresh.promise);
+    await act(async () => actions.submit("draft"));
+    expect(scope.rpc.mock.calls.map(([proc]) => proc)).toEqual([
+      "bots/shareTemplate",
+      "bots/templateSharing",
+    ]);
+    expect(actions.error).toBe(conflict);
+    expect(actions.pending).toBe(true);
+    await act(async () => refresh.resolve({ fingerprint: "new", latest: null, listed: false }));
+    await settle();
+    expect(actions.pending).toBe(false);
+    await act(async () => actions.submit("retry"));
+    expect(scope.rpc.mock.calls[2]?.[1]).toEqual({
+      botId: "bot",
+      fingerprint: "new",
+      summary: "retry",
+    });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
 });

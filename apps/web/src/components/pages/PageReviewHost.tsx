@@ -325,8 +325,8 @@ function SharedPages({ onClose }: { onClose: () => void }) {
         {!pages.isError && pages.hasNextPage ? (
           <Button
             variant="outline"
-            disabled={pages.isFetchingNextPage}
-            onClick={() => void pages.fetchNextPage()}
+            disabled={pages.isFetching}
+            onClick={() => void pages.fetchNextPage({ cancelRefetch: false })}
           >
             <Trans>Show more</Trans>
           </Button>

@@ -382,6 +382,7 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   expect(await rpc(page, "bots/emailAddress", { botId })).toEqual({
     domain: "bots.rakazo.test",
     address: `triage-${stamp}@bots.rakazo.test`,
+    allowedRecipients: [],
   });
 
   if (!saved) throw new Error("The email routine was not saved");
@@ -615,7 +616,7 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await expect(card.getByRole("textbox", { name: "Files or folders, one per line" })).toBeEmpty();
   await captureScreenshot(page, testInfo, "routine-watch-04-empty-card");
   await kind.click();
-  await expect(page.getByRole("option")).toHaveCount(4);
+  await expect(page.getByRole("option")).toHaveCount(6);
   await captureScreenshot(page, testInfo, "routine-watch-05-kind-menu");
   await page.keyboard.press("Escape");
   await card

@@ -327,15 +327,70 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
   };
 }
 
+function catalogCall(executionId?: string) {
+  return {
+    type: "tool" as const,
+    name: "installed_execute_tool",
+    args: executionId
+      ? { id: "mcp-stateful:get_resume", arguments: { executionId } }
+      : { id: "mcp-stateful:get_pause", arguments: {} },
+    executionId: executionId ? "call-2" : "call-1",
+  };
+}
+
 describe("run-scoped MCP sessions across attempts", () => {
+  it("restores both installed call formats without embedding source labels in catalog instructions", async () => {
+    const server = statefulMcpServer();
+    const { connector, run } = await executorHarness(server);
+    const context = {
+      spaceId: run.spaceId,
+      userId: run.userId,
+      botId: run.botId,
+      runId: run.id,
+      operationId: run.id,
+      traceId: "trace",
+      signal: new AbortController().signal,
+    };
+    try {
+      const deferred = await connector.discoverTools({ ...context, mcpDiscovery: "deferred" });
+      expect(JSON.stringify(deferred)).not.toContain(server.install.name);
+      const resumed = await connector.discoverTools({ ...context, mcpDiscovery: "resume" });
+      expect(resumed.map((tool) => tool.name)).toEqual(
+        expect.arrayContaining(["get_resume", "installed_execute_tool"]),
+      );
+    } finally {
+      connector.endRun(run.id);
+    }
+  });
+
+  it.each(["user", "created", "follow_up", "messaging"])(
+    "does not open a remote MCP session for a %s turn without tools",
+    async (trigger) => {
+      const server = statefulMcpServer();
+      const { executor, run, attempts, finalizeRun } = await executorHarness(server);
+      run.trigger = trigger;
+      let offered: string[] = [];
+      attempts.push(async function* chat(request) {
+        offered = request.tools.map((tool) => tool.name);
+        yield { type: "done", text: "Hello!" };
+      });
+      await executor.continueRun(run.id, "worker-1");
+      expect(offered.includes("installed_search_tools")).toBe(trigger !== "created");
+      expect(offered).not.toContain("get_pause");
+      expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "completed" }));
+      expect(server.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps the session when the attempt ends on an ask, so the resumed attempt resumes the paused execution", async () => {
     const server = statefulMcpServer();
     const { executor, run, attempts, toolResults, pauseRunForInput } =
       await executorHarness(server);
 
     attempts.push(async function* pauseAttempt(request: AgentRunRequest) {
-      yield { type: "tool", name: "get_pause", args: {}, executionId: "call-1" };
-      const result = await request.executeTool?.("get_pause", {}, "call-1");
+      const call = catalogCall();
+      yield call;
+      const result = await request.executeTool?.(call.name, call.args, call.executionId);
       toolResults.push(result);
       // The real cleanup path: consumeRunEvents returns on the ask and
       // withRuntimeCleanup aborts this attempt's signal on the way out.
@@ -354,8 +409,9 @@ describe("run-scoped MCP sessions across attempts", () => {
     expect(server.initializations()).toBe(1);
 
     attempts.push(async function* resumeAttempt(request: AgentRunRequest) {
-      yield { type: "tool", name: "get_resume", args: { executionId }, executionId: "call-2" };
-      const result = await request.executeTool?.("get_resume", { executionId }, "call-2");
+      const call = catalogCall(executionId);
+      yield call;
+      const result = await request.executeTool?.(call.name, call.args, call.executionId);
       toolResults.push(result);
       yield { type: "done", text: "Resumed and finished." };
     });
@@ -373,8 +429,9 @@ describe("run-scoped MCP sessions across attempts", () => {
     const { executor, run, attempts } = await executorHarness(server);
 
     attempts.push(async function* workingAttempt(request: AgentRunRequest) {
-      yield { type: "tool", name: "get_pause", args: {}, executionId: "call-1" };
-      await request.executeTool?.("get_pause", {}, "call-1");
+      const call = catalogCall();
+      yield call;
+      await request.executeTool?.(call.name, call.args, call.executionId);
       // Keep events flowing so the consumer's lease check sees the cancellation.
       for (let index = 0; index < 80; index += 1) {
         yield { type: "progress", text: "working" };
@@ -396,8 +453,9 @@ describe("run-scoped MCP sessions across attempts", () => {
     const endRun = vi.spyOn(connector, "endRun");
 
     attempts.push(async function* pauseAttempt(request: AgentRunRequest) {
-      yield { type: "tool", name: "get_pause", args: {}, executionId: "call-1" };
-      await request.executeTool?.("get_pause", {}, "call-1");
+      const call = catalogCall();
+      yield call;
+      await request.executeTool?.(call.name, call.args, call.executionId);
       yield { type: "ask", text: "Continue with the recorded change?" };
     });
     await executor.continueRun(run.id, "worker-1");
@@ -419,8 +477,9 @@ describe("run-scoped MCP sessions across attempts", () => {
 
     const stalled = deferred();
     attempts.push(async function* staleAttempt(request: AgentRunRequest) {
-      yield { type: "tool", name: "get_pause", args: {}, executionId: "call-1" };
-      toolResults.push(await request.executeTool?.("get_pause", {}, "call-1"));
+      const call = catalogCall();
+      yield call;
+      toolResults.push(await request.executeTool?.(call.name, call.args, call.executionId));
       // The lease expires under this attempt; it learns that only after unwinding.
       await stalled.promise;
       throw new Error("stale attempt unwinds");
@@ -435,9 +494,10 @@ describe("run-scoped MCP sessions across attempts", () => {
     run.leaseFence += 1;
     const resumeGate = deferred();
     attempts.push(async function* recoveredAttempt(request: AgentRunRequest) {
-      yield { type: "tool", name: "get_resume", args: { executionId }, executionId: "call-2" };
+      const call = catalogCall(executionId);
+      yield call;
       await resumeGate.promise;
-      toolResults.push(await request.executeTool?.("get_resume", { executionId }, "call-2"));
+      toolResults.push(await request.executeTool?.(call.name, call.args, call.executionId));
       yield { type: "done", text: "Recovered." };
     });
     const recovered = executor.continueRun(run.id, "worker-1");
@@ -466,8 +526,9 @@ describe("run-scoped MCP sessions across attempts", () => {
 
     const stalled = deferred();
     attempts.push(async function* staleAttempt(request: AgentRunRequest) {
-      yield { type: "tool", name: "get_pause", args: {}, executionId: "call-1" };
-      toolResults.push(await request.executeTool?.("get_pause", {}, "call-1"));
+      const call = catalogCall();
+      yield call;
+      toolResults.push(await request.executeTool?.(call.name, call.args, call.executionId));
       await stalled.promise;
       // Wait out the consumer's once-a-second lease check, so the next event
       // observes the recovered attempt's pause instead of skipping the check.
@@ -496,8 +557,9 @@ describe("run-scoped MCP sessions across attempts", () => {
     expect(server.deletes).toEqual([]);
 
     attempts.push(async function* resumeAttempt(request: AgentRunRequest) {
-      yield { type: "tool", name: "get_resume", args: { executionId }, executionId: "call-2" };
-      toolResults.push(await request.executeTool?.("get_resume", { executionId }, "call-2"));
+      const call = catalogCall(executionId);
+      yield call;
+      toolResults.push(await request.executeTool?.(call.name, call.args, call.executionId));
       yield { type: "done", text: "Resumed after recovery." };
     });
     await executor.continueRun(run.id, "worker-1");
@@ -517,8 +579,9 @@ describe("run-scoped MCP sessions across attempts", () => {
       const opened = deferred();
       const gated = deferred();
       attempts.push(async function* workingAttempt(request: AgentRunRequest) {
-        yield { type: "tool", name: "get_pause", args: {}, executionId: "call-1" };
-        await request.executeTool?.("get_pause", {}, "call-1");
+        const call = catalogCall();
+        yield call;
+        await request.executeTool?.(call.name, call.args, call.executionId);
         opened.resolve();
         // No further events flow, so the consumer cannot observe the
         // cancellation itself; only the heartbeat can.

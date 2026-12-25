@@ -1,7 +1,6 @@
 import { byteLength, escapePromptData, truncateUtf8 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import type { ScratchpadToolDeps } from "../../tasks/scratchpad-tools.js";
-import { listScratchpadItems } from "../../tasks/scratchpad-tools.js";
 import {
   SCRATCHPAD_CLOSING,
   SCRATCHPAD_CUT_HINT,
@@ -18,18 +17,21 @@ const CUT = "…";
 
 type ScratchpadScope = { spaceId: string; botId: string; memberUserId?: string | null };
 
-async function completedForTurn(prisma: PrismaClient, scope: ScratchpadScope, at: Date) {
-  const done = await prisma.scratchpadItem.findMany({
-    where: {
-      ...scope,
-      memberUserId: scope.memberUserId ?? null,
-      status: "done",
-      userCompletedAt: { lte: at },
-    },
-    orderBy: { userCompletedAt: "desc" },
-    select: { title: true, userCompletedAt: true },
-    take: 5,
-  });
+type PromptRow = {
+  status: "open" | "parked" | "done";
+  id: string;
+  title: string;
+  notes: string;
+  total: number;
+  userCompletedAt: Date | null;
+};
+
+async function completedForTurn(
+  prisma: PrismaClient,
+  scope: ScratchpadScope,
+  at: Date,
+  done: PromptRow[],
+) {
   if (!done.length) return "";
   // Use the previous successful turn as the boundary so failed attempts don't consume check-offs.
   const previous = await prisma.run.findFirst({
@@ -57,29 +59,40 @@ export async function loadAgentScratchpadContext(
   { userTurnAt, ...input }: ScratchpadScope & { userTurnAt?: Date },
   maxBytes = MAX_SCRATCHPAD_CONTEXT_BYTES,
 ): Promise<string | undefined> {
-  // Parked work is set aside: it is counted here and read on demand, so it never crowds out open work.
-  const [completed, items, parked] = await Promise.all([
-    userTurnAt ? completedForTurn(deps.prisma, input, userTurnAt) : "",
-    listScratchpadItems(deps, { ...input, status: "open" }),
-    deps.prisma.scratchpadItem.count({
-      where: {
-        spaceId: input.spaceId,
-        botId: input.botId,
-        memberUserId: input.memberUserId ?? null,
-        status: "parked",
-      },
-    }),
-  ]);
+  // One tenant-scoped snapshot. Never transfer parked notes or unbounded completed history.
+  const rows = await deps.prisma.$queryRaw<PromptRow[]>`
+    WITH scoped AS NOT MATERIALIZED (
+      SELECT * FROM scratchpad_items
+      WHERE "spaceId" = ${input.spaceId} AND "botId" = ${input.botId}
+        AND "memberUserId" IS NOT DISTINCT FROM ${input.memberUserId ?? null}::text
+    )
+    (SELECT status, id, title, notes, "userCompletedAt", count(*) OVER ()::int AS total, "updatedAt", "createdAt"
+      FROM scoped WHERE status = 'open'
+      ORDER BY "updatedAt" DESC, "createdAt" DESC, id LIMIT ${MAX_OPEN_ITEMS})
+    UNION ALL
+    (SELECT status, id, title, '', "userCompletedAt", 0, NULL, NULL
+      FROM scoped WHERE status = 'done' AND "userCompletedAt" <= ${userTurnAt ?? null}::timestamp
+      ORDER BY "userCompletedAt" DESC, id LIMIT 5)
+    UNION ALL
+    SELECT 'parked', '', '', '', NULL, count(*)::int, NULL, NULL FROM scoped WHERE status = 'parked'
+    ORDER BY "updatedAt" DESC, "createdAt" DESC, "userCompletedAt" DESC, id
+  `;
+  const items = rows.filter((row) => row.status === "open");
+  const parked = rows.find((row) => row.status === "parked")?.total ?? 0;
+  const completed = userTurnAt
+    ? await completedForTurn(
+        deps.prisma,
+        input,
+        userTurnAt,
+        rows.filter((row) => row.status === "done"),
+      )
+    : "";
   const notice = truncateUtf8(completed, Math.floor(maxBytes / 3));
   if (items.length === 0 && parked === 0) return notice || undefined;
   return notice + formatOpenItems(items, parked, maxBytes - byteLength(notice));
 }
 
-function formatOpenItems(
-  items: Awaited<ReturnType<typeof listScratchpadItems>>,
-  parked: number,
-  maxBytes: number,
-) {
+function formatOpenItems(items: PromptRow[], parked: number, maxBytes: number) {
   const fixedBytes = byteLength(SCRATCHPAD_PREAMBLE) + byteLength(SCRATCHPAD_CLOSING);
   if (maxBytes <= fixedBytes)
     return truncateUtf8(`${SCRATCHPAD_PREAMBLE}${SCRATCHPAD_CLOSING}`, maxBytes);
@@ -89,8 +102,9 @@ function formatOpenItems(
     notes: escapePromptData(item.notes.trim()),
     tail: ` (id: ${escapePromptData(item.id)})`,
   }));
+  const total = items[0]?.total ?? 0;
   const more =
-    (items.length > MAX_OPEN_ITEMS ? scratchpadMoreItemsNote(items.length - MAX_OPEN_ITEMS) : "") +
+    (total > MAX_OPEN_ITEMS ? scratchpadMoreItemsNote(total - MAX_OPEN_ITEMS) : "") +
     (parked > 0 ? scratchpadParkedNote(parked) : "");
   const bodyBytes = maxBytes - fixedBytes;
   const titles = entries.map((entry) => entry.head + entry.tail).join("");

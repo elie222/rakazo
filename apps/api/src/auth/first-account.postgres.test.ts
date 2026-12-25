@@ -1,9 +1,11 @@
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import { FakeSandboxProvider } from "@rakazo/adapters";
 import { deferred } from "@rakazo/core/test-async";
-import { runAsSystem } from "@rakazo/db";
+import { bootstrapUserSpace, runAsSystem } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { issueFirstAccountLink } from "./first-account-link.js";
@@ -14,10 +16,38 @@ const password = "fake-owner-password-123";
 const account = { email: "first@example.test", password };
 const otherEmail = "second@example.test";
 const messagingEmail = "msg-fixture@messaging.invalid";
+const hostedEmail = "first.fixture@gmail.com";
+const otherHostedEmail = "second.fixture@gmail.com";
+const signingKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+function idToken(claims: object) {
+  const now = Math.floor(Date.now() / 1000);
+  const body = [
+    { alg: "RS256", kid: "fixture" },
+    {
+      iss: "https://accounts.google.com",
+      aud: "fixture-client",
+      iat: now,
+      exp: now + 300,
+      ...claims,
+    },
+  ]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+    .join(".");
+  return `${body}.${sign("RSA-SHA256", Buffer.from(body), signingKey.privateKey).toString("base64url")}`;
+}
+
+function cookiesFrom(response: Response) {
+  return response.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";")[0])
+    .join("; ");
+}
 
 describe.skipIf(!databaseUrl)("first-account setup", () => {
   let dataDir: string | undefined;
   let handles: Awaited<ReturnType<typeof createApp>>;
+  const sent: TransactionalEmail[] = [];
 
   beforeAll(async () => {
     dataDir = await mkdtemp(join(tmpdir(), "rakazo-first-account-"));
@@ -26,6 +56,27 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
       dataDir,
       firstAccountSetup: true,
       breachedPasswordCheck: true,
+      email: {
+        describe: () => ({
+          id: "offline-email",
+          contractVersion: "1",
+          adapterVersion: "1",
+          capabilities: { transactional: true },
+        }),
+        send: async (message) => {
+          sent.push(message);
+        },
+      },
+      social: {
+        providers: [
+          {
+            id: "google",
+            name: "Google",
+            clientId: "fixture-client",
+            clientSecret: "fixture-secret",
+          },
+        ],
+      },
       signupsEnabled: "false",
       authSecret: "first-account-test-secret-at-least-32-characters",
       authUrl: webOrigin,
@@ -44,9 +95,14 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
+    sent.length = 0;
     await runAsSystem("reset first-account fixtures", async () => {
       await handles.prisma.user.deleteMany({
-        where: { email: { in: [account.email, otherEmail, messagingEmail] } },
+        where: {
+          email: {
+            in: [account.email, otherEmail, messagingEmail, hostedEmail, otherHostedEmail],
+          },
+        },
       });
       await handles.prisma.deploymentSettings.update({
         where: { id: "default" },
@@ -63,10 +119,10 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     }
   });
 
-  function post(path: string, body: object) {
+  function post(path: string, body: object, cookie = "") {
     return handles.app.request(`/api/auth/${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: webOrigin },
+      headers: { "content-type": "application/json", origin: webOrigin, cookie },
       body: JSON.stringify(body),
     });
   }
@@ -79,6 +135,53 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
 
   function claim(token: string, credentials = account) {
     return post("first-account", { ...credentials, token });
+  }
+
+  function createVerifiedAccount(email: string) {
+    return runAsSystem("create an ordinary verified account", async () => {
+      const user = await handles.prisma.user.create({
+        data: { id: randomUUID(), name: "Fixture", email, emailVerified: true },
+      });
+      await bootstrapUserSpace(handles.prisma, user);
+    });
+  }
+
+  function sentCode() {
+    return sent.map(({ text }) => text.match(/\b\d{6}\b/)?.[0]).find(Boolean)!;
+  }
+
+  /** Completes a provider round trip and returns where it lands. */
+  async function useProvider(path: "sign-in/social" | "link-social", email: string, cookie = "") {
+    const started = await post(path, { provider: "google", callbackURL: "/app" }, cookie);
+    const { searchParams } = new URL(((await started.json()) as { url: string }).url);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const { hostname } = new URL(input instanceof Request ? input.url : String(input));
+        if (hostname === "oauth2.googleapis.com")
+          return Response.json({
+            access_token: "fixture-access",
+            token_type: "Bearer",
+            expires_in: 300,
+            id_token: idToken({
+              sub: `subject-${email}`,
+              email,
+              email_verified: true,
+              nonce: searchParams.get("nonce"),
+            }),
+          });
+        return Response.json({
+          keys: [
+            { ...signingKey.publicKey.export({ format: "jwk" }), kid: "fixture", alg: "RS256" },
+          ],
+        });
+      }),
+    );
+    const finished = await handles.app.request(
+      `/api/auth/callback/google?code=fixture&state=${searchParams.get("state")}`,
+      { headers: { cookie: [cookie, cookiesFrom(started)].filter(Boolean).join("; ") } },
+    );
+    return finished.headers.get("location");
   }
 
   it("offers first-account setup with registration closed", async () => {
@@ -198,6 +301,90 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
   it("creates credentials the first account can sign in with", async () => {
     expect((await claim(await issueToken())).status).toBe(204);
     expect((await post("sign-in/email", account)).status).toBe(200);
+  });
+
+  it("adds a provider to the first account only when its owner links it", async () => {
+    const credentials = { email: hostedEmail, password };
+    expect((await claim(await issueToken(), credentials)).status).toBe(204);
+    await createVerifiedAccount(otherHostedEmail);
+
+    expect(await useProvider("sign-in/social", otherHostedEmail)).toBe("/app");
+    expect(await useProvider("sign-in/social", hostedEmail)).toContain("error=account_not_linked");
+
+    const session = cookiesFrom(await post("sign-in/email", credentials));
+    expect(await useProvider("link-social", hostedEmail, session)).toBe("/app");
+    expect(await useProvider("sign-in/social", hostedEmail)).toBe("/app");
+  });
+
+  it("keeps an unconfirmed first account closed to provider sign-in after its admin grant is revoked", async () => {
+    expect((await claim(await issueToken(), { email: hostedEmail, password })).status).toBe(204);
+    await runAsSystem("revoke the first account's admin grant", () =>
+      handles.prisma.user.update({
+        where: { email: hostedEmail },
+        data: { serverAdmin: false },
+      }),
+    );
+    expect(await useProvider("sign-in/social", hostedEmail)).toContain("error=account_not_linked");
+  });
+
+  it("sends the first account no sign-in email until its owner confirms the address", async () => {
+    expect((await claim(await issueToken())).status).toBe(204);
+    await createVerifiedAccount(otherEmail);
+    const requestEmails = (email: string, cookie = "") =>
+      Promise.all(
+        [
+          post("request-password-reset", { email }, cookie),
+          post("email-otp/send-verification-otp", { email, type: "sign-in" }, cookie),
+        ].map(async (pending) => {
+          const response = await pending;
+          return { status: response.status, body: await response.json() };
+        }),
+      );
+    const signInWithCode = (email: string, otp: string, cookie = "") =>
+      post("sign-in/email-otp", { email, otp }, cookie);
+    const { id } = await runAsSystem("read the first account", () =>
+      handles.prisma.user.findUniqueOrThrow({ where: { email: account.email } }),
+    );
+    const usableSecrets = () =>
+      handles.prisma.verification.count({
+        where: { OR: [{ value: id }, { identifier: `sign-in-otp-${account.email}` }] },
+      });
+
+    // An ordinary account still gets both, and its session does not count as the first account's.
+    await requestEmails(otherEmail);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    const otherSession = cookiesFrom(await signInWithCode(otherEmail, sentCode()));
+    const unknown = await requestEmails("nobody@example.test");
+    expect(await requestEmails(account.email)).toEqual(unknown);
+    expect(await requestEmails(account.email, otherSession)).toEqual(unknown);
+    expect(await usableSecrets()).toBe(0);
+    expect(sent.map(({ to }) => to)).toEqual([otherEmail, otherEmail]);
+
+    // The owner asks for a code while signed in, and only that session can use it.
+    sent.length = 0;
+    const session = cookiesFrom(await post("sign-in/email", account));
+    await requestEmails(account.email, session);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    const code = sentCode();
+    const refused = await signInWithCode(account.email, code);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: "INVALID_OTP" });
+    expect((await signInWithCode(account.email, code, otherSession)).status).toBe(400);
+    const malformed = async (email: string) => (await post("sign-in/email-otp", { email })).json();
+    expect(await malformed(account.email)).toEqual(await malformed(otherEmail));
+    await post("sign-out", {}, otherSession);
+    const signedOut = await post(
+      "email-otp/send-verification-otp",
+      { email: account.email, type: "sign-in" },
+      otherSession,
+    );
+    expect(signedOut.headers.getSetCookie()).toEqual([]);
+    expect((await signInWithCode(account.email, code, session)).status).toBe(200);
+
+    sent.length = 0;
+    await requestEmails(account.email);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect((await signInWithCode(account.email, sentCode())).status).toBe(200);
   });
 
   it("records the new account's signup in the audit log", async () => {

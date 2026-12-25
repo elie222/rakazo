@@ -42,6 +42,7 @@ const onSetup = queuedSignal("desktop.pointAskSettings.open");
 contextBridge.exposeInMainWorld("rakazoDesktop", {
   platform: process.platform,
   nativeWindowFrame: process.platform === "win32",
+  openCheckout: (url) => ipcRenderer.invoke("desktop.checkout.open", url),
   clipboard: {
     writeText: (text) => ipcRenderer.invoke("desktop.clipboard.write", text),
   },

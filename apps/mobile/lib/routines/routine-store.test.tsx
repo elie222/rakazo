@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { Routine } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -138,4 +138,24 @@ it("restores a delayed schedule when pausing fails", async () => {
   await update(() => setRoutineActive("bot-1", row, false, onError));
   expect(onError).toHaveBeenCalledOnce();
   expect(queryClient.getQueryData(key)).toEqual([row]);
+});
+
+it("replays a refresh interrupted by a failed toggle so other routines still appear", async () => {
+  const row = { ...routine, active: true } as Routine;
+  const other = { ...row, id: "routine-2" };
+  queryClient.setQueryData(key, [row]);
+  const read = deferred<Routine[]>();
+  vi.mocked(rpc)
+    .mockReturnValueOnce(read.promise)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce([row, other]);
+
+  const refresh = loadBotRoutines("bot-1", { fresh: true });
+  await act(async () => {
+    await flush();
+  });
+  await update(() => setRoutineActive("bot-1", row, false, vi.fn()));
+  read.resolve([row, other]);
+  await refresh;
+  expect(queryClient.getQueryData(key)).toEqual([row, other]);
 });

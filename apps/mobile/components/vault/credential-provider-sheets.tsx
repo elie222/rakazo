@@ -1,5 +1,9 @@
 import { ph } from "@lingui/core/macro";
-import { useProviderLoginDraft } from "@rakazo/chat-ui/settings";
+import {
+  useProviderConnectDraft,
+  useProviderGrant,
+  useProviderLoginDraft,
+} from "@rakazo/chat-ui/settings";
 /**
  * The sheets of Settings → Vault's credential providers. They load only once one opens, so a
  * deployment without a provider never loads them.
@@ -7,7 +11,14 @@ import { useProviderLoginDraft } from "@rakazo/chat-ui/settings";
 
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
-import type { CredentialProviderConnection, ProviderLogin } from "@rakazo/contracts";
+import type {
+  CredentialProviderConnection,
+  CredentialProvidersStatus,
+  ProviderConnectInput,
+  ProviderGrant,
+  ProviderLogin,
+  ProviderSharing,
+} from "@rakazo/contracts";
 import { isIdentityConfirmationRequired, neverAnswered } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -18,6 +29,7 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { accountRpcQuery, targetRpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { syncedText } from "../../lib/vault/credential-providers";
@@ -27,6 +39,9 @@ import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
 import { useIdentityConfirmation } from "./confirm-identity";
+
+// A large vault can take 25 seconds to read before the server mirrors its logins.
+const catalogRequest = { timeoutMs: 60_000 };
 
 /** The reads a provider change makes out of date. */
 const statusKey = () => accountRpcQuery("credentialProviders/status").queryKey;
@@ -79,8 +94,13 @@ export function ConnectionSheet({
 
   const action = useSave({
     target: ACCOUNT_SETTINGS,
-    save: async (kind: "pair" | "refresh" | "disconnect", send) => {
-      if (kind === "refresh") await send("credentialProviders/sync", { connectionId });
+    save: async (kind: "pair" | "refresh" | "disconnect" | ProviderGrant, send) => {
+      if (typeof kind === "object")
+        await withIdentityConfirmation(() =>
+          send("credentialProviders/sync", { connectionId, grant: kind }, catalogRequest),
+        );
+      if (kind === "refresh")
+        await send("credentialProviders/sync", { connectionId }, catalogRequest);
       if (kind === "disconnect") await send("credentialProviders/disconnect", { connectionId });
       if (kind !== "pair") return null;
       const { pairing } = await withIdentityConfirmation(() =>
@@ -109,7 +129,9 @@ export function ConnectionSheet({
   const disconnect = () =>
     Alert.alert(
       t`Disconnect ${ph({ name: connection.label })}?`,
-      t`Its logins stop filling. Also run your provider's unpair command.`,
+      connection.tokenAuth
+        ? t`Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager.`
+        : t`Its logins stop filling. Also run your provider's unpair command.`,
       [
         { text: t`Cancel`, style: "cancel" },
         {
@@ -128,7 +150,10 @@ export function ConnectionSheet({
       contentContainerStyle={styles.content}
       leading={<NativeActionButton label={t`Done`} onPress={onClose} prominence="plain" />}
       trailing={
-        connection.allowed && connection.paired ? (
+        connection.allowed &&
+        connection.paired &&
+        !connection.tokenAuth &&
+        !(connection.sharing && "selected" in connection.sharing) ? (
           // Pairing again is rare, so it waits in a menu once the provider is paired.
           <MenuView
             colorScheme={colorScheme}
@@ -176,6 +201,13 @@ export function ConnectionSheet({
           )}
         </SettingsGroup>
       ) : null}
+      {connection.allowed && connection.paired && connection.sharing ? (
+        <SharedCollection
+          sharing={connection.sharing}
+          busy={busy}
+          onShare={(grant) => action.run(grant)}
+        />
+      ) : null}
       <SettingsGroup>
         <SettingsRow
           key="disconnect"
@@ -191,32 +223,143 @@ export function ConnectionSheet({
   );
 }
 
+function SharedCollection({
+  sharing,
+  busy,
+  onShare,
+}: {
+  sharing: ProviderSharing;
+  busy: boolean;
+  onShare: (grant: ProviderGrant) => void;
+}) {
+  const { t } = useLingui();
+  const roster = useScreenQuery(accountRpcQuery("vault/bots"));
+  const { collectionId, setPicked, access, setAccess, bots, grant, names } = useProviderGrant(
+    sharing,
+    roster.data,
+  );
+  if ("selected" in sharing)
+    return (
+      <SettingsGroup>
+        <SettingsRow
+          title={sharing.selected.name}
+          detail={sharing.bots === "any" ? t`All bots` : names || t`Chosen bots`}
+        />
+      </SettingsGroup>
+    );
+  if (!sharing.choices.length)
+    return (
+      <SettingsGroup>
+        <SettingsRow title={t`No collections available`} />
+      </SettingsGroup>
+    );
+  return (
+    <SettingsGroup>
+      <MenuPicker
+        label={t`Collection`}
+        placeholder={t`Choose a collection`}
+        value={collectionId ?? ""}
+        choices={sharing.choices.map(({ id, name }) => ({ key: id, label: name }))}
+        disabled={busy}
+        onChange={setPicked}
+      />
+      {bots.length ? (
+        <SettingsRow
+          title={t`All bots`}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: access.allBots }}
+          disabled={busy}
+          onPress={() => setAccess({ ...access, allBots: !access.allBots })}
+          trailing={
+            access.allBots ? <NativeSymbol ios="checkmark" android="checkmark" size={16} /> : null
+          }
+        />
+      ) : (
+        <SettingsRow
+          title={
+            roster.isPending
+              ? t`Loading…`
+              : roster.error
+                ? errorText(roster.error)
+                : t`No bots available`
+          }
+        />
+      )}
+      {!access.allBots
+        ? bots.map((bot) => {
+            const checked = access.botIds.includes(bot.id);
+            return (
+              <SettingsRow
+                key={bot.id}
+                title={bot.name}
+                detail={bot.spaceName}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked }}
+                disabled={busy}
+                onPress={() =>
+                  setAccess({
+                    allBots: false,
+                    botIds: checked
+                      ? access.botIds.filter((id) => id !== bot.id)
+                      : [...access.botIds, bot.id],
+                  })
+                }
+                trailing={
+                  checked ? <NativeSymbol ios="checkmark" android="checkmark" size={16} /> : null
+                }
+              />
+            );
+          })
+        : null}
+      <SettingsRow
+        accessibilityRole="button"
+        title={t`Share logins`}
+        tinted
+        disabled={busy || !grant}
+        dimmed={busy || !grant}
+        onPress={() => grant && onShare(grant)}
+      />
+    </SettingsGroup>
+  );
+}
+
 export function ConnectSheet({
   origins,
+  tokenProviders,
   onClose,
   onConnected,
 }: {
   origins: string[];
+  tokenProviders?: CredentialProvidersStatus["tokenProviders"];
   onClose: () => void;
   onConnected: () => void;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const [name, setName] = useState("");
-  const [origin, setOrigin] = useState(origins[0] ?? "");
-  const ready = name.trim().length > 0 && origin.length > 0;
+  const { options, choice, pick, tokenAuth, text, setText, input } = useProviderConnectDraft({
+    origins,
+    tokenProviders,
+  });
+  const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
+  const ready = Boolean(input);
+  const label = tokenAuth ? t`Service account token` : t`Name`;
+  const providerLabel = tokenProviders?.length ? t`Provider` : t`Address`;
   const connecting = useSave({
     target: ACCOUNT_SETTINGS,
-    save: (input: { label: string; origin: string }, send) =>
-      send("credentialProviders/connect", input),
-    stale: [statusKey()],
+    sensitive: true,
+    save: (input: ProviderConnectInput, send) =>
+      withIdentityConfirmation(() => send("credentialProviders/connect", input, catalogRequest)),
+    stale: [statusKey(), loginsKey(ACCOUNT_SETTINGS)],
     onSaved: onConnected,
     closesScreen: true,
   });
   const busy = connecting.pending;
-  const error = connecting.error ? errorText(connecting.error) : null;
+  const error =
+    connecting.error && !isIdentityConfirmationRequired(connecting.error)
+      ? errorText(connecting.error)
+      : null;
   const connect = () => {
-    if (ready) connecting.run({ label: name.trim(), origin });
+    if (input) connecting.run(input);
   };
 
   return (
@@ -244,30 +387,42 @@ export function ConnectSheet({
         />
       }
     >
-      <SettingsGroup>
-        <SettingsInputRow
-          key="name"
-          accessibilityLabel={t`Name`}
-          placeholder={t`Name`}
-          autoFocus
-          maxLength={64}
-          editable={!busy}
-          value={name}
-          onChangeText={setName}
-          onSubmitEditing={() => connect()}
-        />
-        {origins.length > 1 ? (
+      <SettingsGroup
+        footer={
+          tokenAuth
+            ? t`Paste a read-only token scoped to a single vault. Bots can sign in with any login in that vault.`
+            : undefined
+        }
+      >
+        {options.length > 1 ? (
           <MenuPicker
             key="origin"
-            label={t`Address`}
-            choices={origins.map((entry) => ({ key: entry, label: entry }))}
-            value={origin}
-            onChange={setOrigin}
+            label={providerLabel}
+            choices={options.map(({ value, label }) => ({ key: value, label }))}
+            value={choice?.value ?? ""}
+            onChange={pick}
+            disabled={busy}
           />
         ) : (
-          <SettingsRow key="origin" title={t`Address`} value={origin} />
+          <SettingsRow key="origin" title={providerLabel} value={choice?.label} />
         )}
+        <SettingsInputRow
+          key={tokenAuth ? "token" : "name"}
+          accessibilityLabel={label}
+          placeholder={label}
+          secureTextEntry={tokenAuth}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          autoFocus
+          maxLength={tokenAuth ? 8192 : 64}
+          editable={!busy}
+          value={text}
+          onChangeText={setText}
+          onSubmitEditing={() => connect()}
+        />
       </SettingsGroup>
+      {identityDialog}
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
@@ -448,7 +603,8 @@ export function NewProviderLoginSheet({
   });
   const refreshing = useSave({
     target,
-    save: (connectionId: string, send) => send("credentialProviders/sync", { connectionId }),
+    save: (connectionId: string, send) =>
+      send("credentialProviders/sync", { connectionId }, catalogRequest),
     stale: [statusKey()],
   });
   const busy = creating.pending || refreshing.pending;

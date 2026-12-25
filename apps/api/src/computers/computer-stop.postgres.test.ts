@@ -3,9 +3,20 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import type { AdapterContext, ComputerRef, JobPublisher, PortableFile } from "@rakazo/adapter-kit";
-import { SandboxDamagedError, SandboxRateLimitError } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerRef,
+  JobPublisher,
+  PortableFile,
+  SandboxStopOptions,
+} from "@rakazo/adapter-kit";
 import {
+  SandboxDamagedError,
+  SandboxRateLimitError,
+  WorkspaceTooLargeError,
+} from "@rakazo/adapter-kit";
+import {
+  ComputerRecoveryRequiredError,
   createIdleComputerSweeper,
   FakeSandboxProvider,
   LocalAgentHomeStore,
@@ -51,7 +62,7 @@ class FailingSandbox extends FakeSandboxProvider {
   override async stop(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxStopOptions,
   ): Promise<void> {
     this.stopped(options);
     if (this.stopError) throw this.stopError;
@@ -256,6 +267,13 @@ describePostgres("computer stop (PostgreSQL)", () => {
             context: { actor },
           })
         ).response?.status,
+      screenUrl: async () =>
+        (
+          await restartHandler.handle(computerRequest("screenUrl", { botId: bot.id }), {
+            prefix: "/rpc",
+            context: { actor },
+          })
+        ).response?.status,
       boot,
       staleRead,
       afterStopped,
@@ -348,7 +366,7 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await stop()).toBe(outcome.status);
 
     expect(sandbox.exported).not.toHaveBeenCalled();
-    expect(sandbox.stopped).toHaveBeenCalledOnce();
+    expect(sandbox.stopped).toHaveBeenCalledExactlyOnceWith({ keepUnsaved: true });
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: outcome.state,
     });
@@ -387,6 +405,67 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: "running",
     });
+  });
+
+  it.each([
+    { backup: "no backup", saved: false, start: "needs recovery" },
+    { backup: "a backup", saved: true, start: "succeeds" },
+    { backup: "an outdated backup", saved: true, unsaved: true, start: "needs recovery" },
+  ])("stops a lost computer with $backup, and the next start $start", async (row) => {
+    const { computer, sandbox, stop, boot, staleRead } = await runningComputer();
+    const stored = () => system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    if (row.saved) {
+      expect(await stop()).toBe(200);
+      await boot();
+    }
+    const { providerRef } = await stored();
+    sandbox.boxes.delete(providerRef!);
+    sandbox.saveError = Object.assign(new Error("gone"), { name: "SandboxNotFoundError" });
+    if (row.unsaved) {
+      // A later save fails once Stop has read the computer.
+      staleRead(() =>
+        system.computer.update({
+          where: { id: computer.id },
+          data: { homeBackupPendingAt: new Date() },
+        }),
+      );
+    }
+
+    expect(await stop()).toBe(200);
+
+    const recovers = row.start === "needs recovery";
+    expect(await stored()).toMatchObject({
+      state: "stopped",
+      providerRef: recovers ? providerRef : null,
+    });
+    if (recovers) await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
+    else await boot();
+  });
+
+  it("needs recovery when a backup is refused while a screen waits on a lost computer", async () => {
+    const { computer, sandbox, stop, boot, screenUrl } = await runningComputer();
+    const stored = () => system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(await stop()).toBe(200);
+    await boot();
+    const { providerRef } = await stored();
+    const connecting = deferred();
+    const answer = deferred();
+    vi.spyOn(sandbox, "connectScreen").mockImplementation(async () => {
+      connecting.resolve();
+      await answer.promise;
+      throw Object.assign(new Error("gone"), { name: "SandboxNotFoundError" });
+    });
+    const opened = screenUrl();
+    await connecting.promise;
+    sandbox.saveError = new WorkspaceTooLargeError("files");
+    expect(await stop()).toBe(500);
+    expect(await stored()).toMatchObject({ state: "running", homeSaveLimit: { limit: "files" } });
+    sandbox.boxes.delete(providerRef!);
+    answer.resolve();
+    expect(await opened).toBe(200);
+
+    expect(await stored()).toMatchObject({ state: "stopped", providerRef });
+    await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
   });
 
   it.each([
@@ -672,6 +751,86 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(sandbox.stopped).toHaveBeenCalledOnce();
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: "error",
+    });
+  });
+
+  it("does not cancel an in-flight start when screenUrl hits a gone machine during boot", async () => {
+    const { computer, sandbox, boot, screenUrl } = await runningComputer();
+    const initial = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    // Simulate a saved workspace whose provider machine disappeared before a replacement start.
+    await system.computer.update({
+      where: { id: computer.id },
+      data: { homeRevision: "rev-1", homeRevisionAt: new Date() },
+    });
+    const provisionStarted = deferred();
+    const releaseProvision = deferred();
+    const realProvision = sandbox.provision.bind(sandbox);
+    vi.spyOn(sandbox, "isRunning").mockResolvedValue(false);
+    vi.spyOn(sandbox, "provision").mockImplementation(async (...args) => {
+      provisionStarted.resolve();
+      await releaseProvision.promise;
+      return realProvision(...args);
+    });
+    vi.spyOn(sandbox, "connectScreen").mockRejectedValueOnce(
+      Object.assign(new Error("Sandbox gone"), { name: "SandboxNotFoundError" }),
+    );
+
+    const starting = boot();
+    await provisionStarted.promise;
+
+    expect(await screenUrl()).toBe(200);
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "booting",
+      providerRef: initial.providerRef,
+    });
+
+    releaseProvision.resolve();
+    const provisioned = await starting;
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "running",
+      providerRef: provisioned.providerRef,
+    });
+  });
+
+  it("does not stop a running replacement when an earlier screenUrl answers gone for the same ref", async () => {
+    const { bot, computer, sandbox, boot, screenUrl } = await runningComputer();
+    await system.computer.update({
+      where: { id: computer.id },
+      data: { homeRevision: "rev-1", homeRevisionAt: new Date() },
+    });
+    const initial = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    const screenEntered = deferred();
+    const finishScreen = deferred();
+    vi.spyOn(sandbox, "connectScreen").mockImplementationOnce(async () => {
+      screenEntered.resolve();
+      await finishScreen.promise;
+      throw Object.assign(new Error("Sandbox gone"), { name: "SandboxNotFoundError" });
+    });
+
+    const staleScreen = screenUrl();
+    await screenEntered.promise;
+
+    // A start replaces the lost machine while keeping the same provider reference.
+    vi.spyOn(sandbox, "isRunning").mockResolvedValueOnce(false);
+    vi.spyOn(sandbox, "provision").mockResolvedValueOnce({
+      id: initial.providerRef!,
+      botId: bot.id,
+      kind: initial.kind,
+      providerRef: initial.providerRef!,
+      fresh: true,
+    });
+    await boot();
+    const replaced = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(replaced).toMatchObject({ state: "running", providerRef: initial.providerRef });
+    expect(replaced.screenGeneration).toBeGreaterThan(initial.screenGeneration);
+
+    finishScreen.resolve();
+    expect(await staleScreen).toBe(200);
+
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "running",
+      providerRef: initial.providerRef,
+      screenGeneration: replaced.screenGeneration,
     });
   });
 });

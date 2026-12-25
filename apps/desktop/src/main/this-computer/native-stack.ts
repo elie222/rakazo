@@ -9,6 +9,7 @@ import type {
   DesktopLocalStackState,
   DesktopUpdateState,
 } from "@rakazo/contracts";
+import { STOP_WITH_COMPUTERS_SIGNAL } from "@rakazo/core/node/shutdown-signals";
 import { bestEffort } from "@rakazo/logging";
 import { t } from "../i18n.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
@@ -80,6 +81,8 @@ const MIGRATE_TIMEOUT_MS = 10 * 60_000;
 const CLI_TIMEOUT_MS = 60_000;
 const IMAGE_PULL_TIMEOUT_MS = 60 * 60_000;
 const STOP_GRACE_MS = 10_000;
+/** Longer than the worker's own limits: a minute for its jobs, then three for its computers. */
+const WORKER_SHUTDOWN_GRACE_MS = 5 * 60_000;
 
 /** Resolves once Postgres itself answers on the loopback port; a forwarder that only accepts is not enough. */
 export function postgresAnswers(port: number, signal: AbortSignal): Promise<void> {
@@ -322,7 +325,7 @@ export class NativeStackController extends StackLifecycle {
 
   /** Stops every process; the database, data and downloads stay for the next start. */
   protected async shutdown() {
-    await this.stopServices();
+    await this.stopServices({ withComputers: true });
     if (this.reclaimed) {
       await this.stopOrphans(new AbortController().signal);
       this.reclaimed = false;
@@ -333,7 +336,8 @@ export class NativeStackController extends StackLifecycle {
   }
 
   protected async attemptFailed(error: unknown, signal: AbortSignal) {
-    await this.stopServices();
+    // Only a stop or a quit aborts a start.
+    await this.stopServices({ withComputers: signal.aborted });
     if (signal.aborted) {
       this.push({ type: "failed", message: startInterrupted() });
     } else if (error instanceof StartFailure) {
@@ -835,15 +839,20 @@ export class NativeStackController extends StackLifecycle {
     return service;
   }
 
-  private async stopServices() {
+  private async stopServices({ withComputers = false } = {}) {
     this.background?.abort();
     this.background = null;
     const services = this.services;
-    const database = services.filter((service) => service.spec.name === "postgres");
-    await Promise.all(
-      services.filter((service) => !database.includes(service)).map((service) => service.stop()),
-    );
-    await Promise.all(database.map((service) => service.stop(30_000)));
+    const stop = (names: string[], ...how: Parameters<Service["stop"]>) =>
+      Promise.all(
+        services.filter(({ spec }) => names.includes(spec.name)).map((each) => each.stop(...how)),
+      );
+    if (withComputers) {
+      // The API runs chat turns too, and one still going could start a stopped computer again.
+      await stop(["api", "web"]);
+      await stop(["worker"], WORKER_SHUTDOWN_GRACE_MS, STOP_WITH_COMPUTERS_SIGNAL);
+    } else await stop(["api", "worker", "web"]);
+    await stop(["postgres"], 30_000);
     // A quit during shutdown must still see the database until it stops.
     this.services = [];
   }

@@ -219,6 +219,7 @@ async function runWithModel(
         nextMessageSeq: 3,
       })),
     },
+    threadRead: { findMany: vi.fn(async () => []) },
     steeringMessage: {
       findMany: vi.fn(async () => []),
     },

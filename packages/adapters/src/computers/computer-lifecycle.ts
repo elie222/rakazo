@@ -417,9 +417,15 @@ export async function provisionComputer(
     bootClaim = { ...bootClaim, updatedAt };
     return true;
   };
+  const resumeOnly = needsOriginalDisk(existing);
+  // A start that died may have left an empty machine or an older disk under the stored reference.
+  const mayBeReplacement =
+    reclaimStamp !== null &&
+    !resumeOnly &&
+    !sandboxKindCapabilities(existing.kind).refNamesLatestDisk;
   let provisioned: ComputerRef | undefined;
   let recoverySpent = false;
-  let incomplete = false;
+  let incomplete = mayBeReplacement;
   let browserSetupPending = false;
   let restoring = false;
   try {
@@ -457,7 +463,6 @@ export async function provisionComputer(
       });
       if (claim.count !== 1) throw busy("restore_claim_lost");
     };
-    const resumeOnly = needsOriginalDisk(existing);
     const provisionAt = (startSize: ComputerSize | undefined, useTrial = trial) =>
       getLogger().withContext(
         { "computer.id": computerId, "run.id": context.runId, previousState: existing.state },
@@ -513,9 +518,9 @@ export async function provisionComputer(
         throw busy("boot_claim_lost");
       return machine;
     };
-    // A new machine under the stored name, or any machine of a reclaimed boot, is incomplete until
-    // restored. Mark it as soon as the provider returns it, so a start that fails or dies after that
-    // point leaves the row marked; a failed start records the mark even if this write did not land.
+    // A new machine under the stored name, or one that may be, is incomplete until restored. Mark
+    // it as soon as the provider returns it, so a start that fails or dies after that point leaves
+    // the row marked; a failed start records the mark even if this write did not land.
     const markReplacement = async (next: ComputerRef) => {
       const same = next.kind === existing.kind && next.providerRef === existing.providerRef;
       if (resumeOnly) {
@@ -523,7 +528,7 @@ export async function provisionComputer(
           throw new ComputerRecoveryRequiredError();
         return;
       }
-      if (reclaimStamp !== null || (same && next.fresh)) await markIncomplete();
+      if (mayBeReplacement || (same && next.fresh)) await markIncomplete();
     };
     // Damage can surface in any setup command, not only in prepare, so all of setup is retried.
     const setUp = async (current: ComputerRef) => {
@@ -537,9 +542,7 @@ export async function provisionComputer(
         sandboxKindCapabilities(current.kind).serverHomeMount === "always"
       )
         throw new Error("Computer host changed while it was starting");
-      const restores =
-        !resumeOnly &&
-        (incomplete || needsWorkspaceRestore(existing, current, reclaimStamp !== null));
+      const restores = !resumeOnly && (incomplete || needsWorkspaceRestore(existing, current));
       if (restores) {
         await onProgress?.("restoring");
         // A multi-gigabyte restore can outlive the initial boot claim.
@@ -788,7 +791,6 @@ export async function provisionComputer(
       unsafeStop: isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError),
       rollbackFailed: Boolean(rollbackError),
       retainForRetry,
-      reclaimed: reclaimStamp !== null,
     });
     // A failed import gets one more start. Activation or explicit replacement clears the mark.
     const restoreRetryAt = restoreFailed && !restoreExhausted ? new Date() : undefined;
@@ -951,7 +953,7 @@ async function rollbackProvisionedComputer(
       }
     } else if (cause instanceof ComputerBusyError) {
       try {
-        await sandbox.stop(computer, cleanupContext);
+        await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
       } catch {
         signal.throwIfAborted();
         await sandbox.destroy(computer, cleanupContext);
@@ -961,7 +963,7 @@ async function rollbackProvisionedComputer(
       if (isSandboxDamagedError(cause)) {
         await sandbox.stop(computer, cleanupContext, { discardUnsaved: true });
       } else {
-        await sandbox.stop(computer, cleanupContext);
+        await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
       }
     }
     return undefined;

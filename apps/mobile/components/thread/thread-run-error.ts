@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { MobileSnapshot } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
-import { allowsWebCheckout } from "../../lib/billing/store-billing";
+import { useWebCheckout } from "../../lib/billing/store-billing";
 import { computerHoursOutCopy, runErrorActionLabel } from "../../lib/cards/run-error-presentation";
 import { openModelSettings } from "../../lib/models/model-settings";
 import { useModelSignIn } from "../../lib/models/model-sign-in";
@@ -26,7 +26,7 @@ export function useThreadRunError(
 ) {
   const { botId } = thread;
   const router = useRouter();
-  const webCheckout = allowsWebCheckout();
+  const webCheckout = useWebCheckout();
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Hide the old failure while the live retry signal refreshes the thread.
   const [retriedRunId, setRetriedRunId] = useState<string | null>(null);
@@ -110,5 +110,14 @@ export function useThreadRunError(
           onPress: () => retrySave.run({ botId, groupId, runId: run.id }),
         }
       : null;
-  return { runError, normalizedRunError, runErrorAction, retry, detailsOpen, setDetailsOpen };
+  const expiringSignIn = !normalizedRunError ? signIn.expiring : null;
+  return {
+    runError,
+    normalizedRunError,
+    runErrorAction,
+    expiringSignIn,
+    retry,
+    detailsOpen,
+    setDetailsOpen,
+  };
 }

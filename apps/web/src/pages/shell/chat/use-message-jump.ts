@@ -6,6 +6,7 @@ import {
   searchHitThreadTarget,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
@@ -178,7 +179,7 @@ export function useMessageJump({
   const urlGeneration = useRef(0);
   function jumpFromUrl(target: JumpTarget) {
     const generation = ++urlGeneration.current;
-    void jumpToMessage(target, true).finally(() => {
+    void bestEffort("Open linked chat message", jumpToMessage(target, true)).then(() => {
       if (generation === urlGeneration.current) clearJumpParam(target);
     });
   }

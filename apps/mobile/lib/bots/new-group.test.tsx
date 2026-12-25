@@ -423,6 +423,23 @@ it("reads members, creates and opens a group in the filtered Space", async () =>
   });
 });
 
+it("returns to member selection when a picked bot leaves the roster", async () => {
+  await start();
+  await pickPair();
+  await type("Project");
+  rpc.mockResolvedValueOnce(bots.slice(1));
+  await act(async () => queryClient.refetchQueries({ type: "active" }));
+  expect(button("Next")?.disabled).toBe(true);
+  await click("Support");
+  await click("Next");
+  await click("Create");
+  expect(rpc).toHaveBeenCalledWith(
+    "groups/create",
+    { name: "Project", botIds: ["bot-2", "bot-3"] },
+    sentFor("space-1"),
+  );
+});
+
 it("Skip posts the default name in pick order and routes to the group", async () => {
   await start();
   await pickPair();
