@@ -101,6 +101,20 @@ describe("manual Anthropic OAuth", () => {
     expect(requested).toBe(false);
   });
 
+  it("cancels the response body when token exchange returns a non-OK status", async () => {
+    const response = new Response("error", { status: 500 });
+    const cancel = vi.spyOn(response.body!, "cancel");
+    const login = createManualAnthropicOAuthLogin({
+      fetch: vi.fn().mockResolvedValue(response),
+      createVerifier: () => "expected-state",
+    });
+
+    await expect(login(interactionFor("code#expected-state"))).rejects.toThrow(
+      "Anthropic token exchange failed (500). Start sign-in again.",
+    );
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("rejects and cancels a declared oversized token response", async () => {
     const response = new Response("oversized", {
       headers: { "content-length": String(MAX_ANTHROPIC_TOKEN_RESPONSE_BYTES + 1) },

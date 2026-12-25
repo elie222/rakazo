@@ -76,6 +76,7 @@ export function createManualAnthropicOAuthLogin(options: ManualAnthropicOAuthOpt
       signal: requestSignal,
     });
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       throw new Error(`Anthropic token exchange failed (${response.status}). Start sign-in again.`);
     }
 
