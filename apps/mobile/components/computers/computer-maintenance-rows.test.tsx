@@ -46,6 +46,9 @@ vi.mock("../settings/settings-group", () => ({
     disabled?: boolean;
   }) => createElement("button", { type: "button", onClick: onPress, disabled }, title),
 }));
+vi.mock("@expo/ui/community/menu", () => ({
+  MenuView: ({ children }: { children?: unknown }) => children ?? null,
+}));
 
 // Cache updates reach the screen inside act instead of on a later timer.
 notifyManager.setScheduler((callback) => callback());
@@ -206,7 +209,9 @@ describe("computer maintenance rows", () => {
     await act(async () => root.render(createElement(Rows)));
     expect(container.querySelectorAll("button")).toHaveLength(0);
     await act(async () => reread.resolve(status({ state: "running" })));
-    expect(container.querySelectorAll("button")).toHaveLength(0);
+    expect([...container.querySelectorAll("button")].map((item) => item.textContent)).toEqual([
+      "Update computer",
+    ]);
   });
 
   it("disables the repair while its status is read again", async () => {
@@ -221,8 +226,41 @@ describe("computer maintenance rows", () => {
     expect(button("Restore last save")!.disabled).toBe(false);
   });
 
+  it("offers Update computer beside keep-awake when a running computer can stay awake", async () => {
+    rpc.mockResolvedValue(status({ state: "running", computerId: "computer-1", awakeUntil: null }));
+    await act(async () => root.render(createElement(Rows)));
+    expect([...container.querySelectorAll("button")].map((item) => item.textContent)).toEqual([
+      "Keep computer awake",
+      "Update computer",
+    ]);
+  });
+
+  it("offers Update computer while a healthy computer can update in place", async () => {
+    rpc.mockImplementation(async (procedure: string) =>
+      procedure === "computer/status" ? status({ state: "running" }) : undefined,
+    );
+    await act(async () => root.render(createElement(Rows)));
+    expect([...container.querySelectorAll("button")].map((item) => item.textContent)).toEqual([
+      "Update computer",
+    ]);
+    await act(async () => button("Update computer")!.click());
+    expect(start).not.toHaveBeenCalled();
+    const update = alert.mock.lastCall![2].find(
+      (action: { text: string }) => action.text === "Update",
+    );
+    await act(async () => update.onPress());
+    expect(start).toHaveBeenCalledWith("bot-fixture", "update", expect.any(Function));
+    const begin = start.mock.lastCall![2] as (botId: string, action: string) => Promise<unknown>;
+    await begin("bot-fixture", "update");
+    expect(rpc).toHaveBeenLastCalledWith(
+      "computer/update",
+      { botId: "bot-fixture" },
+      { requestContext: expect.objectContaining({ apiBase: "http://api.test" }) },
+    );
+  });
+
   it("shows nothing while the computer is not broken", async () => {
-    rpc.mockResolvedValue(status({ state: "running" }));
+    rpc.mockResolvedValue(status({ state: "running", canUpdate: false }));
     await act(async () => root.render(createElement(Rows)));
     expect(container.querySelectorAll("button")).toHaveLength(0);
   });
