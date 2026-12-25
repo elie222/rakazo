@@ -54,9 +54,11 @@ function deps(...found: Array<{ id: string } | null>) {
 describe("starting the next run waiting for a bot's computer", () => {
   const due = (now: Date) => ({
     botId: "bot",
-    status: "queued",
     id: { not: "finished" },
-    OR: [{ wakeAt: null }, { wakeAt: { lte: now } }],
+    OR: [
+      { status: "queued", OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+      { status: "waiting_takeover", wakeAt: { lte: now } },
+    ],
   });
   const oldestFirst = [{ createdAt: "asc" }, { id: "asc" }];
 
@@ -113,7 +115,7 @@ describe("parking a run until its bot's computer is released", () => {
     };
   }
 
-  it("leaves the run due for the release, and a takeover wait for its person", async () => {
+  it("leaves both queued runs and due takeover steering runs wakeable on release", async () => {
     const now = new Date("2026-11-01T12:00:00Z");
     vi.useFakeTimers({ now });
     try {
@@ -130,7 +132,7 @@ describe("parking a run until its bot's computer is released", () => {
       await requeueComputerRun(held.deps, "run", "worker", 3, null, true, true);
       expect(held.updateMany).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ status: "waiting_takeover", wakeAt: null }),
+          data: expect.objectContaining({ status: "waiting_takeover", wakeAt: now }),
         }),
       );
       expect(held.enqueue).not.toHaveBeenCalled();

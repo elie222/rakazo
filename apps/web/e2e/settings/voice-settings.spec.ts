@@ -46,6 +46,10 @@ test("a self-hosted voice connection offers a separate transcription server", as
   await vocabulary.fill("Acme, Xyla");
   await voice.getByLabel("Transcription API key").scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "voice-self-hosted-transcription-server");
+  await voice.getByRole("checkbox", { name: "Transcribe audio" }).click();
+  await expect(voice.getByLabel("Transcription server URL")).toHaveCount(0);
+  await expect(voice.getByLabel("Speech model", { exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "voice-self-hosted-speech-only");
 });
 
 test("automatic call language is opt-in and persists on this device", async ({

@@ -14,14 +14,14 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
     model: "fake-model",
     unit: "characters",
     microsPerUnit: 1,
-    maxRequestMicros: 1_500_000,
+    maxRequestMicros: 2_000_000,
     source: "https://pricing.example/speech",
     version: "test-v1",
   };
   const suffix = `${process.pid}-${Date.now()}`;
   const organizations: string[] = [];
   let settings: { modelCreditsEnabled: boolean } | null;
-  /** A Space whose organization pays $15 a month, so its speech allowance is $3. */
+  /** A Space whose organization pays $20 a month, so its speech allowance is $4. */
   async function plannedSpace(spaceId: string) {
     const system = asSystem(db.prisma);
     const organizationId = `fake-speech-organization-${spaceId}-${suffix}`;
@@ -41,7 +41,7 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
         customerId: `fake-customer-${organizationId}`,
         status: "active",
         byokTier: "standard",
-        byokPriceCents: 1_500,
+        byokPriceCents: 2_000,
         byokInterval: "month",
         currentPeriodStartsAt: new Date(Date.now() - 86_400_000),
         currentPeriodEndsAt: new Date(Date.now() + 29 * 86_400_000),
@@ -173,7 +173,7 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
         state: "estimated",
         accountedMicros: BigInt("Synthetic sample".length),
       },
-      { ...owner, operation: "transcribe", state: "unresolved", accountedMicros: 1_500_000n },
+      { ...owner, operation: "transcribe", state: "unresolved", accountedMicros: 2_000_000n },
     ]);
     expect(await system.modelCreditEntry.count()).toBe(0);
   });

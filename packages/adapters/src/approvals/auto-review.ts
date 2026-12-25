@@ -522,6 +522,7 @@ export async function runAutoReviewJudge(
           model: {
             provider: input.checker.provider,
             id: input.checker.model,
+            connectionId: input.connectionId,
             apiKey: input.oauth ? undefined : input.apiKey,
             accountId: input.accountId,
             gatewayId: input.gatewayId,
@@ -614,6 +615,7 @@ export type LlmAutoReviewOptions = {
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => Promise<unknown>;
   runtime: AgentRuntime;
   checker: AutoReviewChecker;
+  connectionId?: string;
   apiKey?: string;
   accountId?: string;
   gatewayId?: string;

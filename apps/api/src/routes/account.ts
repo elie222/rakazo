@@ -3,7 +3,6 @@ import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   changeUserTimezone,
   createReleaseFreshness,
-  credentialProviderOriginsFor,
   deviceWorkScope,
   effectiveModelRole,
   hasHostedModelCredits,
@@ -562,10 +561,8 @@ export function accountRoutes(ctx: RouterContext) {
             "deviceWork",
             context.nativeSessionId && !context.desktopDevice ? deviceWorkScope(userId) : undefined,
           );
-          separate(
-            "vault",
-            credentialProviderOriginsFor(userId).length ? vaultChangesScope(userId) : undefined,
-          );
+          // A person can still disconnect a vault after a deployment disables its provider.
+          separate("vault", vaultChangesScope(userId));
           separate("preferences", accountPreferencesChangesScope(userId));
           scopes.get(accountPreferencesChangesScope(userId))?.add("memory");
           local.delete("deploymentModel");
@@ -750,6 +747,7 @@ export function accountRoutes(ctx: RouterContext) {
           sttBaseUrl: input.sttBaseUrl,
           sttApiKey: input.sttApiKey,
           ttsModel: input.ttsModel,
+          transcriptionEnabled: input.transcriptionEnabled,
           sttModel: input.sttModel,
           transcriptionVocabulary: input.transcriptionVocabulary,
           scope: input.scope,

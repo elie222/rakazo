@@ -646,8 +646,11 @@ describe("Pi connector tool dispatch", () => {
 
   it("preserves an explicit computer id through shell argument preparation", async () => {
     fakeAgentState.invoke = {
-      name: "user_computer_shell",
-      args: { command: "pwd", computerId: "device-2" },
+      name: "use_tool",
+      args: {
+        name: "user_computer_shell",
+        arguments: { command: "pwd", computerId: "device-2" },
+      },
     };
     const executeTool = vi.fn(async () => ({ code: 0 }));
     for await (const _event of new PiAgentRuntime().run(

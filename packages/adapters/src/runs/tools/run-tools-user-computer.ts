@@ -3,6 +3,7 @@ import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit
 import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
+import { organizationPolicyForSpace } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { internalAgentToolResult } from "../../approvals/approval-effect.js";
 import type { HostComputerEnvironment } from "../../computers/host/host-computer-protocol.js";
@@ -75,10 +76,11 @@ export function userComputerOwner(input: {
 
 /**
  * The user's own computer asks a person first in Ask and Auto, whatever the rules allow, until they
- * choose "Allow in this space"; Never ask runs it, since pairing was consent, and a block refuses
- * it. Routine runs are unattended and never reuse an earlier space-level chat approval: in Auto
- * mode with a reviewer configured they go through the AI approval model ("judge") against the
- * owner's prompt, and in Ask mode or when no reviewer is configured they ask the owner.
+ * choose "Allow in this space", which counts only while the organization allows permanent
+ * approvals; Never ask runs it, since pairing was consent, and a block refuses it. Routine runs
+ * are unattended and never reuse an earlier space-level chat approval: in Auto mode with a
+ * reviewer configured they go through the AI approval model ("judge") against the owner's prompt,
+ * and in Ask mode or when no reviewer is configured they ask the owner.
  */
 export async function userComputerGate(
   ctx: RunContext,
@@ -97,6 +99,8 @@ export async function userComputerGate(
   const { deps, run } = ctx;
   const pairedSince = await deps.userDevices?.pairedSince(run.userId);
   if (!pairedSince) return "ask";
+  if (!(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals)
+    return "ask";
   if (!USER_COMPUTER_SCREEN_TOOLS.has(name)) {
     const where = computerApprovalWhere(run, pairedSince);
     const allowed = await deps.prisma.externalEffect.findFirst({

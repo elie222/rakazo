@@ -80,6 +80,8 @@ export async function requestImagesApiImage(
     prompt: string;
     /** Extra request fields the provider's own API takes, such as its routing preferences. */
     extraBody?: Record<string, unknown>;
+    /** A connection's authenticated transport must never fetch a provider-supplied output URL. */
+    gatewayFetch?: typeof fetch;
     fetch?: typeof fetch;
     resolveHostname?: ResolveHostname;
     /** What the response's usage says the image cost, in micro-dollars, if it says. */
@@ -93,10 +95,10 @@ export async function requestImagesApiImage(
   const signal = deadlineSignal(IMAGE_DEADLINE_MS, context.signal);
   let body: unknown;
   try {
-    const response = await (options.fetch ?? fetch)(options.endpoint, {
+    const response = await (options.gatewayFetch ?? options.fetch ?? fetch)(options.endpoint, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${options.apiKey}`,
+        ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
