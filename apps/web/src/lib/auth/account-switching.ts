@@ -23,7 +23,10 @@ export async function fetchSwitchableAccounts(): Promise<SwitchableAccount[] | n
     "list switchable accounts",
     fetch("/api/auth/account-switching/accounts", { signal: AbortSignal.timeout(8_000) }),
   );
-  if (!response?.ok) return null;
+  if (!response?.ok) {
+    await response?.body?.cancel().catch(() => undefined);
+    return null;
+  }
   const parsed = switchableAccountsSchema.safeParse(
     await bestEffort(
       "read switchable accounts",
@@ -51,6 +54,7 @@ export async function switchAccount(account: SwitchableAccount, currentUserId: s
       body: JSON.stringify({ userId: account.id }),
     }),
   );
+  await response?.body?.cancel().catch(() => undefined);
   if (response?.ok) {
     // Other tabs reload now rather than act as the account left until this page loads.
     forgetSignedInUser();
@@ -77,6 +81,7 @@ async function openSignIn(currentUserId: string) {
     "remember the current account",
     fetch("/api/auth/account-switching/remember", { method: "POST" }),
   );
+  await kept?.body?.cancel().catch(() => undefined);
   if (!kept?.ok) {
     window.location.reload();
     return;
