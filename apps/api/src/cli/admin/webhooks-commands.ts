@@ -1,7 +1,7 @@
 import type { IngressProvider } from "@rakazo/adapter-kit";
 import { createIngressProvider } from "@rakazo/adapters";
 import { botInboundUrl } from "@rakazo/contracts";
-import { deadlineSignal } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
 import type { AdminCommand, AdminResult } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
 
@@ -65,6 +65,7 @@ export async function webhooksCheck(
         redirect: "manual",
         signal: deadlineSignal(PROBE_TIMEOUT_MS, signal),
       });
+      cancelResponseBody(response);
       return response.status;
     } catch (error) {
       return error instanceof Error ? error.message : String(error);

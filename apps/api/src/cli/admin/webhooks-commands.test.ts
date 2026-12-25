@@ -42,4 +42,23 @@ describe("webhooksCheck", () => {
       "not published (down)",
     );
   });
+
+  it("cancels unread response bodies on both probe requests", async () => {
+    const cancelled: string[] = [];
+    const fetcher: typeof fetch = async (input) => {
+      const url = String(input);
+      const body = new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled.push(url);
+        },
+      });
+      return new Response(body, { status: url.includes("/webhook") ? 401 : 404 });
+    };
+
+    await webhooksCheck(provider(true), signal, fetcher);
+
+    expect(cancelled).toHaveLength(2);
+    expect(cancelled.some((url) => url.endsWith("/webhook"))).toBe(true);
+    expect(cancelled.some((url) => url.endsWith("/api/auth/capabilities"))).toBe(true);
+  });
 });
