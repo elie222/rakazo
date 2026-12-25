@@ -14,8 +14,8 @@ import {
   conversationRunsWhere,
   createPendingSteeringRun,
   createThreadMessageInTransaction,
+  discardAnsweredSteering,
   expireComputerExecutionLeases,
-  settleFailedRunSteering,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   transientRunEventsWhere,
 } from "@rakazo/db";
@@ -26,7 +26,8 @@ import { cancelComputerRunWork } from "../../computers/computer-idle.js";
 import { toComputerRef } from "../../computers/screens/computer-support.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import { wakeRun } from "../wakeups/wake-run.js";
-import type { DelegationSource } from "./delegated-work.js";
+import { startNextRunWaitingOnChat } from "./chat-wait.js";
+import type { DelegationSource, LinkedRun } from "./delegated-work.js";
 import { findDelegatedWork } from "./delegated-work.js";
 
 type StopTarget =
@@ -149,8 +150,16 @@ export function cancelThreadRuns(
     // answered, even if it was read, gets the next turn.
     const continuationRunIds: string[] = [];
     if (delegated) {
+      await tx.run.updateMany({
+        where: { id: { in: namedRuns.delegatedRunIds }, trigger: "bot_message" },
+        data: { botOutcomeReturnedAt: stoppedAt },
+      });
       for (const runId of ids)
-        await settleFailedRunSteering(tx, { runId, threadId: target.threadId }, undefined);
+        await discardAnsweredSteering(tx, { runId, threadId: target.threadId });
+      await tx.steeringMessage.updateMany({
+        where: { runId: { in: ids }, message: { threadId: target.threadId } },
+        data: { runId: null, claimedAt: null },
+      });
       for (const botId of new Set(cancelled.map((run) => run.botId))) {
         const next = await createPendingSteeringRun(tx, {
           spaceId: actor.spaceId,
@@ -280,7 +289,7 @@ async function stopDelegatedWork(
   actor: Pick<Actor, "spaceId" | "userId">,
   source: DelegationSource,
 ) {
-  const stopped: Array<{ threadId: string; stop: Stopped }> = [];
+  const stopped: Array<{ delegated: LinkedRun[]; stop: Stopped }> = [];
   for (let pass = 0; pass < BOT_MESSAGE_MAX_HOPS; pass++) {
     const { runs, agents } = await findDelegatedWork(deps.prisma, source);
     if (!runs.length && !agents.length) break;
@@ -300,19 +309,23 @@ async function stopDelegatedWork(
     for (const threadId of new Set(runs.map((run) => run.threadId))) {
       const delegated = runs.filter((run) => run.threadId === threadId);
       const target = { kind: "bot" as const, botId: delegated[0]!.botId, threadId };
-      const stop = await deps.prisma.$transaction(
-        cancelThreadRuns(actor, target, undefined, {
-          delegatedRunIds: delegated.map((run) => run.id),
-        }),
-        THREAD_LOCK_TRANSACTION_OPTIONS,
-      );
-      stopped.push({ threadId, stop });
+      // The next pass tries a chat that failed again; it must not keep the others running.
+      const stop = await deps.prisma
+        .$transaction(
+          cancelThreadRuns(actor, target, undefined, {
+            delegatedRunIds: delegated.map((run) => run.id),
+          }),
+          THREAD_LOCK_TRANSACTION_OPTIONS,
+        )
+        .catch((error) => getLogger().error("stop handed-on work", error));
+      if (stop) stopped.push({ delegated, stop });
     }
   }
   await Promise.all(
-    stopped.map(async ({ threadId, stop }) => {
-      await settleStoppedRuns(deps, actor, { threadId }, stop);
+    stopped.map(async ({ delegated, stop }) => {
+      await settleStoppedRuns(deps, actor, delegated[0]!, stop);
       for (const runId of stop.continuationRunIds) await wakeRun(deps.jobs, runId);
+      for (const run of delegated) await startNextRunWaitingOnChat(deps, run);
     }),
   );
 }

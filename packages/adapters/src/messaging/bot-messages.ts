@@ -345,6 +345,8 @@ export async function messageBot(
                 : returnFrom === "waiting"
                   ? "waiting_input"
                   : "running",
+            // Stop settles the outcome of work that ended before it could be cancelled.
+            ...(returnFrom === "ended" ? { botOutcomeReturnedAt: null } : {}),
           },
           select: { id: true },
         });

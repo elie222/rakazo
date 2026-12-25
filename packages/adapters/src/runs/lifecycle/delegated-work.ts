@@ -3,6 +3,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   botMessageContext,
   HELPER_RESULT_TRIGGER,
+  isQuietPeerUpdate,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
@@ -31,7 +32,12 @@ const runSelect = {
     },
   },
 } satisfies Prisma.RunSelect;
-type LinkedRun = Prisma.RunGetPayload<{ select: typeof runSelect }>;
+export type LinkedRun = Prisma.RunGetPayload<{ select: typeof runSelect }>;
+
+/** The run that last put a coding agent to work: a follow-up's, or the one its key starts with. */
+const askedBy = (agent: { operationKey: string; launchRequest: Prisma.JsonValue }) =>
+  (agent.launchRequest as { followUpRunId?: string } | null)?.followUpRunId ??
+  agent.operationKey.split(":")[0];
 
 /** This person's unfinished runs and coding agents that the chat's runs handed on, at any depth. */
 export async function findDelegatedWork(db: Db, source: DelegationSource) {
@@ -43,23 +49,33 @@ export async function findDelegatedWork(db: Db, source: DelegationSource) {
     // A new bot's task is keyed `spawn:<the run that created the bot>:...`.
     if (run.trigger === "spawn") return run.clientNonce?.split(":")[1];
     if (run.trigger === "cloud_agent") {
-      // The wake is keyed `cloud-agent-wake-run:<agent>:...`, the agent `<the run that launched it>:...`.
+      // The wake is keyed `cloud-agent-wake-run:<agent>:...`.
       const agent = await db.cloudAgent.findFirst({
         where: { ...mine, id: run.clientNonce?.split(":")[1] ?? "" },
-        select: { operationKey: true },
+        select: { operationKey: true, launchRequest: true },
       });
-      return agent?.operationKey.split(":")[0];
+      return agent && askedBy(agent);
     }
     const message = run.sourceMessage;
     if (message?.role === "bot" && message.clientNonce?.startsWith(GROUP_HANDOFF_KEY_PREFIX))
       return message.clientNonce.slice(GROUP_HANDOFF_KEY_PREFIX.length).split(":")[0];
     const received = message && botMessageContext(storedMessageBlocks(message));
     if (!received) return null;
-    // An answer continues the work of the bot that asked, not of the bot that answered.
-    if (received.intent && received.intent !== "request" && received.intent !== "question")
-      return message.replyTo?.runId;
+    const update = isQuietPeerUpdate(received.intent);
+    if (update && message.replyTo) return message.replyTo.runId;
     const id = received.returnToMessageId;
-    return id && (await db.message.findUnique({ where: { id }, select: { runId: true } }))?.runId;
+    const sent = id
+      ? (await db.message.findUnique({ where: { id }, select: { runId: true } }))?.runId
+      : null;
+    if (!sent || !update) return sent;
+    // An answer continues the work of the bot that asked, not of the bot that answered.
+    const sender = await db.run.findFirst({
+      where: { ...mine, id: sent },
+      select: runSelect,
+    });
+    const asked =
+      sender?.sourceMessage && botMessageContext(storedMessageBlocks(sender.sourceMessage));
+    return sender && asked?.fromBotId === run.botId ? handedOnBy(sender) : sent;
   };
 
   const comesFromSource = async (runId: string | null | undefined): Promise<boolean> => {
@@ -74,7 +90,17 @@ export async function findDelegatedWork(db: Db, source: DelegationSource) {
   for (const run of await db.run.findMany({
     where: {
       ...mine,
-      status: { in: [...ACTIVE_RUN_STATUSES] },
+      AND: {
+        OR: [
+          { status: { in: [...ACTIVE_RUN_STATUSES] } },
+          // Its answer is still on its way and would wake the bot that asked.
+          {
+            trigger: "bot_message",
+            status: { in: ["completed", "failed"] },
+            botOutcomeReturnedAt: null,
+          },
+        ],
+      },
       OR: [
         {
           trigger: {
@@ -98,11 +124,19 @@ export async function findDelegatedWork(db: Db, source: DelegationSource) {
     if (await comesFromSource(await handedOnBy(run))) runs.push(run);
 
   const agents: Array<{ id: string; generation: number }> = [];
-  for (const { operationKey, ...agent } of await db.cloudAgent.findMany({
-    where: { ...mine, status: "running", cancelRequested: false },
-    select: { id: true, generation: true, operationKey: true },
+  // One that Stop already reached has given up its wake.
+  for (const agent of await db.cloudAgent.findMany({
+    where: { ...mine, status: "running" },
+    select: {
+      id: true,
+      generation: true,
+      wakeGeneration: true,
+      operationKey: true,
+      launchRequest: true,
+    },
   }))
-    if (await comesFromSource(operationKey.split(":")[0])) agents.push(agent);
+    if (agent.wakeGeneration < agent.generation && (await comesFromSource(askedBy(agent))))
+      agents.push(agent);
 
   return { runs, agents };
 }

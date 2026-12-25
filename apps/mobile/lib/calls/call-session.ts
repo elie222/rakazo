@@ -641,6 +641,8 @@ async function handleTranscript(raw: string): Promise<void> {
         callRunId = runId ?? null;
         // A fast failure can reach the subscription before the send receipt.
         speakFailedTurn();
+        // "Stop" that ended only handed-on work starts no reply to wait for.
+        if (next.kind === "send" && !runId && state.phase === "thinking") void listen();
       }
       ending.farewellSent();
     }

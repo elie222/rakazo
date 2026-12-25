@@ -4,6 +4,7 @@ import { cloudAgentBlockFromPayload } from "@rakazo/core";
 import type { CloudAgent, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertRunCanWriteHistory,
   createThreadMessageInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -187,17 +188,22 @@ export async function executeCloudAgentTool(
         return { error: "Wait for the current cloud agent operation to finish." };
       }
       const { id: _id, ...followup } = cloudAgentReplySchema.parse(args);
-      const updated = await deps.prisma.cloudAgent.updateMany({
-        where: { id: agent.id, version: agent.version },
-        data: {
-          followup,
-          followupDispatchedAt: null,
-          status: "running",
-          generation: { increment: 1 },
-          version: { increment: 1 },
-          nextPollAt: new Date(),
-          errorCount: 0,
-        },
+      const updated = await deps.prisma.$transaction(async (tx) => {
+        await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
+        return tx.cloudAgent.updateMany({
+          where: { id: agent.id, version: agent.version },
+          data: {
+            // The launch request was used up; Stop reads here whose follow-up this is.
+            launchRequest: { followUpRunId: run.id },
+            followup,
+            followupDispatchedAt: null,
+            status: "running",
+            generation: { increment: 1 },
+            version: { increment: 1 },
+            nextPollAt: new Date(),
+            errorCount: 0,
+          },
+        });
       });
       if (!updated.count) return { error: "Cloud agent changed; check its status and try again." };
     } else if (name === "cloud_agent_cancel") {

@@ -130,7 +130,6 @@ export {
   createPendingSteeringRun,
   discardAnsweredSteering,
   handQueuedRunToWorkingRun,
-  settleFailedRunSteering,
 } from "./threads/thread-steering.js";
 export * from "./threads/thread-takeover.js";
 export * from "./threads/tool-questions.js";

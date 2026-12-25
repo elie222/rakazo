@@ -194,7 +194,7 @@ export async function passCancelledChatTurn(deps: ExecutorDeps, run: ChatWaiting
  * one at a time, so the rest stay asleep until that one ends or their own wait is over.
  */
 export async function startNextRunWaitingOnChat(
-  deps: ExecutorDeps,
+  deps: { prisma: ExecutorDeps["prisma"]; jobs: Pick<ExecutorDeps["jobs"], "enqueue"> },
   run: { id: string; botId: string; threadId: string },
 ): Promise<void> {
   const next = await deps.prisma.run.findFirst({

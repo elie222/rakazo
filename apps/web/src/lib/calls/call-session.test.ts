@@ -1337,6 +1337,13 @@ describe("call session", () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: "stop" }));
   });
 
+  it("listens again when stop ended only handed-on work, which starts no run", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    send.mockResolvedValueOnce({ seq: 1, runIds: [] } as never);
+    await heard("stop");
+    expect(getSnapshot()?.phase).toBe("listening");
+  });
+
   it("keeps playing through a one-word backchannel", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
     await speakingReply("Booked for Friday");

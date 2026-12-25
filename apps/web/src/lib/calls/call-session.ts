@@ -847,6 +847,12 @@ async function handleTranscript(text: string) {
     const receipt = await sendRequest;
     if (!state || state.botId !== botId || callId !== turnCallId) return;
     if ("runId" in receipt) awaitedRunId = receipt.runId ?? null;
+    // "Stop" that ended only handed-on work starts no reply to wait for.
+    if (turn.kind === "send" && !awaitedRunId) {
+      awaitingReply = false;
+      finishTurnWithoutReply();
+      return;
+    }
   } catch (error) {
     // The call guard already ended a call whose chat moved.
     if (!state || state.botId !== botId || callId !== turnCallId || isChatMovedError(error)) return;

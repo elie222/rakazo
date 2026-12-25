@@ -2426,6 +2426,17 @@ describe("mobile call session on a timer", () => {
       expect(getSnapshot()?.phase).toBe("listening");
     });
 
+    it("listens again when stop ended only handed-on work, which starts no run", async () => {
+      const fake = fakes({ onDevice: true });
+      fake.send.mockResolvedValueOnce(undefined);
+      startCall({ botId: "bot-1", botName: "Ada", transcribe: false }, fake.deps);
+      await tick();
+      fake.hear("stop");
+      await tick();
+      expect(getSnapshot()?.phase).toBe("listening");
+      expect(fake.signals).toHaveLength(2);
+    });
+
     it.each([false, true])(
       "keeps the mic closed after a late send failure (guard: %s)",
       async (duringGuard) => {

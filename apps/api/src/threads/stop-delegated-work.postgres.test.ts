@@ -9,6 +9,7 @@ import {
   handoffToGroupBot,
   messageBot,
   pollCloudAgent,
+  returnBotMessageOutcome,
   spawnBot,
   stopThreadRuns,
 } from "@rakazo/adapters";
@@ -19,6 +20,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
   createDb,
+  Prisma,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
@@ -98,7 +100,12 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     (await system.run.findUniqueOrThrow({ where: { id: run.id } })).status;
 
   /** The run one bot's message starts in another bot's chat, already at work. */
-  async function message(from: Chat, run: Run, to: Chat, intent: "request" | "result" = "request") {
+  async function message(
+    from: Chat,
+    run: Run,
+    to: Chat,
+    intent: "request" | "result" | "fyi" = "request",
+  ) {
     const sent = await runAsSystem("bot at work", () =>
       messageBot(
         deps(),
@@ -173,7 +180,7 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await status(fromEarlier)).toBe("cancelled");
   });
 
-  it("cancels every chat while a computer is slow", async () => {
+  it("cancels every chat while a computer and the messaging service are slow", async () => {
     const run = await asked(first);
     const handed = await message(first, run, second);
     const handedAgain = await message(second, handed, third);
@@ -198,7 +205,7 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
         {
           ...deps(),
           sandbox: { cancelRunWork },
-          delivery: { recordIn, send: async () => undefined },
+          delivery: { recordIn, send: () => slow.promise },
         } as never,
         identity,
         { handle: key } as never,
@@ -262,9 +269,8 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
       expect((await system.run.findUniqueOrThrow({ where: { id } })).status).toBe("cancelled");
   });
 
-  it("cancels a coding agent without waking its bot", async () => {
-    const run = await asked(first);
-    const handed = await message(first, run, second);
+  /** A coding agent the run launched, with the tool any run can use on it. */
+  async function codingAgent(run: Run) {
     const wire = new CursorCloudAgentEmulator();
     const cloud = {
       ...deps(),
@@ -274,36 +280,71 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
         provider: new CursorCloudAgentProvider({ apiKey: "fake-key", fetch: wire.fetch }),
       },
     };
-    const launched = await runAsSystem("bot at work", () =>
-      executeCloudAgentTool(
-        cloud,
-        {
-          ...actor,
-          botId: second.botId,
-          operationId: `${handed.id}:cloud_agent_launch:1`,
-          traceId: "test",
-          signal: new AbortController().signal,
-        },
-        handed,
-        "cloud_agent_launch",
-        { prompt: "Add README", repository: "https://github.com/example/demo" },
-      ),
-    );
+    const tool = (by: Run, name: string, args: Record<string, unknown>) =>
+      runAsSystem("bot at work", () =>
+        executeCloudAgentTool(
+          cloud,
+          {
+            ...actor,
+            botId: second.botId,
+            operationId: `${by.id}:cloud_agent_${name}:1`,
+            traceId: "test",
+            signal: new AbortController().signal,
+          },
+          by,
+          `cloud_agent_${name}`,
+          args,
+        ),
+      );
+    const launched = await tool(run, "launch", {
+      prompt: "Add README",
+      repository: "https://github.com/example/demo",
+    });
     if (!("id" in launched)) throw new Error("Launch refused");
+    const { id } = launched;
     const poll = () =>
-      runAsSystem("cloud agent poll job", () => pollCloudAgent(cloud, { agentId: launched.id }));
+      runAsSystem("cloud agent poll job", () => pollCloudAgent(cloud, { agentId: id }));
     await poll();
-    await Promise.all([end(run), end(handed)]);
+    return { id, tool, poll, row: () => system.cloudAgent.findUniqueOrThrow({ where: { id } }) };
+  }
 
+  it.each([false, true])(
+    "cancels a coding agent without waking its bot, already being cancelled: %s",
+    async (cancelling) => {
+      const run = await asked(first);
+      const handed = await message(first, run, second);
+      const agent = await codingAgent(handed);
+      if (cancelling) await agent.tool(handed, "cancel", { id: agent.id });
+      await Promise.all([end(run), end(handed)]);
+
+      await stop(first);
+      await agent.poll();
+
+      expect(await agent.row()).toMatchObject({ status: "cancelled" });
+      expect(await system.run.count({ where: { ...actor, trigger: "cloud_agent" } })).toBe(0);
+    },
+  );
+
+  it("follows a coding agent's follow-up to who asked for it, and refuses one after Stop", async () => {
+    const handed = await message(first, await asked(first), second);
+    const agent = await codingAgent(handed);
+    const finish = () =>
+      system.cloudAgent.update({
+        where: { id: agent.id },
+        data: { status: "completed", followup: Prisma.DbNull },
+      });
+    const followUp = (by: Run) => agent.tool(by, "reply", { id: agent.id, prompt: "And tests" });
+
+    await finish();
+    await followUp(await asked(second));
     await stop(first);
-    await poll();
+    expect(await agent.row()).toMatchObject({ status: "running", cancelRequested: false });
 
-    expect(await system.cloudAgent.findUniqueOrThrow({ where: { id: launched.id } })).toMatchObject(
-      {
-        status: "cancelled",
-      },
-    );
-    expect(await system.run.count({ where: { ...actor, trigger: "cloud_agent" } })).toBe(0);
+    await finish();
+    await expect(followUp(handed)).rejects.toThrow();
+    await followUp(await message(first, await asked(first), second));
+    await stop(first);
+    expect(await agent.row()).toMatchObject({ cancelRequested: true });
   });
 
   it("gives a person waiting in the other chat their turn", async () => {
@@ -331,6 +372,95 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await system.run.count({ where: { threadId: second.threadId, status: "queued" } })).toBe(
       1,
     );
+  });
+
+  it("releases a read message even when another run holds the chat or it came before the handoff", async () => {
+    const run = await asked(first);
+    await asked(second);
+    await send(second, "What about my question?");
+    const handed = await message(first, run, second);
+    const claimed = await system.steeringMessage.updateMany({
+      where: { botId: second.botId },
+      data: { runId: handed.id, claimedAt: new Date() },
+    });
+    expect(claimed.count).toBe(1);
+    await stop(first);
+    expect(
+      await system.steeringMessage.findFirst({ where: { botId: second.botId } }),
+    ).toMatchObject({ runId: null, claimedAt: null });
+  });
+
+  it("starts a request that waited behind the stopped run", async () => {
+    const handed = await message(first, await asked(first), second);
+    const waiting = await message(third, await asked(third), second);
+    await system.run.update({ where: { id: handed.id }, data: { status: "waiting_takeover" } });
+    await system.run.update({
+      where: { id: waiting.id },
+      data: { status: "queued", wakeAt: new Date(Date.now() + 300_000) },
+    });
+    enqueue.mockClear();
+    await stop(first);
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { runId: waiting.id } }),
+    );
+  });
+
+  it("follows an update nobody asked for", async () => {
+    const told = await message(first, await asked(first), second, "fyi");
+    const handed = await message(second, told, third);
+    await stop(first);
+    expect(await status(told)).toBe("cancelled");
+    expect(await status(handed)).toBe("cancelled");
+  });
+
+  it("counts an answer to a group member for the group, not for the bot that answered", async () => {
+    const group = await system.chatGroup.create({
+      data: {
+        ...actor,
+        name: "Group",
+        members: { create: [{ botId: first.botId }, { botId: third.botId }] },
+        thread: { create: { ...actor } },
+      },
+      include: { thread: true },
+    });
+    const inGroup = { ...first, threadId: group.thread!.id };
+    const answering = await message(inGroup, await asked(inGroup), second);
+    const answer = await message(second, answering, first, "result");
+    await stop(second);
+    expect(await status(answer)).toBe("running");
+    await runAsTenant(actor, async () =>
+      stopThreadRuns(
+        deps(),
+        actor,
+        await resolveThreadTarget(prisma, actor, { groupId: group.id }),
+      ),
+    );
+    expect(await status(answer)).toBe("cancelled");
+  });
+
+  it("keeps an answer still on its way from waking the first bot", async () => {
+    const run = await asked(first);
+    const handed = await end(await message(first, run, second));
+    await stop(first);
+    await runAsSystem("bot at work", () =>
+      returnBotMessageOutcome(deps(), handed, { id: second.botId, name: second.name }, "Done"),
+    );
+    expect(await system.run.count({ where: { threadId: first.threadId, status: "queued" } })).toBe(
+      0,
+    );
+  });
+
+  it("stops the other chats and tries again when one of them fails", async () => {
+    const run = await asked(first);
+    const handed = [await message(first, run, second), await message(first, run, third)];
+    await runAsTenant(actor, async () => {
+      const chat = await target(first);
+      const stopped = await prisma.$transaction(cancelThreadRuns(actor, chat));
+      const failing = vi.spyOn(prisma, "$transaction").mockRejectedValueOnce(new Error("Timeout"));
+      await finishThreadStop(deps(), actor, chat, stopped);
+      failing.mockRestore();
+    });
+    for (const one of handed) expect(await status(one)).toBe("cancelled");
   });
 
   it("cancels an answer's turn that slips in, and keeps a request made after Stop", async () => {
