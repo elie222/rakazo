@@ -59,9 +59,10 @@ export async function findSiteLogins(prisma: PrismaClient, scope: BotSecretScope
   if (!origin.startsWith("https://")) return [];
   const rows = await prisma.vaultCredential.findMany({
     where: {
-      ...(await usableVaultFields(prisma, scope)),
-      // Its own OR, so the bot access filter's OR still applies.
-      AND: [{ OR: [{ origin }, { alsoOn: { has: origin } }] }],
+      AND: [
+        await usableVaultFields(prisma, scope),
+        { OR: [{ origin }, { alsoOn: { has: origin } }] },
+      ],
     },
     select: metadata,
   });
@@ -239,7 +240,7 @@ export async function listVaultItems(
 ) {
   const rows = await prisma.vaultCredential.findMany({
     where: { ...(await usableVaultFields(prisma, scope)), ...(name !== undefined ? { name } : {}) },
-    select: { ...ownerMetadata, ...vaultRow, policy: true, alsoOn: true },
+    select: { ...ownerMetadata, ...vaultRow, policy: true, alsoOn: true, providerBotIds: true },
     orderBy: { name: "asc" },
   });
   const ids = rows.map((row) => row.id);
@@ -253,7 +254,7 @@ export async function listVaultItems(
   return mapConcurrent(
     rows,
     VAULT_UNLOCK_CONCURRENCY,
-    async ({ id, userId, spaceId, ciphertext, ...row }) => {
+    async ({ id, userId, spaceId, ciphertext, providerBotIds, ...row }) => {
       const preview = withPreview
         ? await itemPreview(prisma, secretStore, {
             id,
@@ -264,7 +265,14 @@ export async function listVaultItems(
           })
         : undefined;
       const { allBots, botIds } = choices.get(id) ?? { allBots: true, botIds: [] };
-      return { ...row, allBots, botIds, title: vaultItemTitle(row, preview), preview };
+      const access =
+        providerBotIds?.length && !providerBotIds.includes("*")
+          ? {
+              allBots: false,
+              botIds: allBots ? providerBotIds : botIds.filter((id) => providerBotIds.includes(id)),
+            }
+          : { allBots, botIds };
+      return { ...row, ...access, title: vaultItemTitle(row, preview), preview };
     },
   );
 }
