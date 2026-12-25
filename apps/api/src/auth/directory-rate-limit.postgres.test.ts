@@ -71,4 +71,35 @@ describePostgres("rate limits with directory provisioning on (PostgreSQL)", () =
     expect(await counters()).toEqual(before);
     expect((await signIn()).status).toBe(429);
   });
+
+  it("caps sign-in attempts per target email across rotating client IPs in Postgres", async () => {
+    const signIn = (ip: string, email: string) =>
+      handles.app.request(
+        "/api/auth/sign-in/email",
+        {
+          method: "POST",
+          headers: {
+            origin: webOrigin,
+            "content-type": "application/json",
+            "x-forwarded-for": ip,
+          },
+          body: JSON.stringify({ email, password: "wrong-password-123" }),
+        },
+        { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
+      );
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (let i = 0; i < 10; i++) {
+      expect((await signIn(`198.51.100.${i + 1}`, "distributed@example.test")).status).toBe(401);
+    }
+
+    const blocked = await signIn("203.0.113.42", "DISTRIBUTED@example.test");
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+
+    expect((await signIn("203.0.113.43", "someone-else@example.test")).status).toBe(401);
+
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    expect((await signIn("203.0.113.44", "distributed@example.test")).status).toBe(401);
+  });
 });
