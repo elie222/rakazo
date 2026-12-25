@@ -1,9 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BillingStatus, PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
-import { modelCreditsUsd, planUsagePercent, planWindowRemainingPercent } from "@rakazo/contracts";
+import {
+  modelCreditsUsd,
+  planUsagePercent,
+  planWindowRemainingPercent,
+  usdToCredits,
+} from "@rakazo/contracts";
 import { modelMark } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { formatResetWait } from "@rakazo/i18n/billing";
+import { formatCredits, formatResetWait } from "@rakazo/i18n/billing";
 import { Button, Progress } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
@@ -34,20 +39,13 @@ export function usePlanUsage() {
   };
 }
 
-function useFormatUsd() {
-  const { i18n } = useLingui();
-  return (value: number) =>
-    new Intl.NumberFormat(i18n.locale, { style: "currency", currency: "USD" }).format(value);
-}
-
 /** What the account menu shows beside Usage, or null when there is nothing to watch. */
 export function useUsageHint() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { plans, planUsage, creditsUsd } = usePlanUsage();
-  const usd = useFormatUsd();
   if (planUsage) return t`${Math.round(planUsage.usedPercent)}% used`;
   if (plans.some((plan) => plan.windows.length)) return <ProviderAllowances plans={plans} />;
-  if (creditsUsd !== null) return t`${usd(creditsUsd)} left`;
+  if (creditsUsd !== null) return t`${formatCredits(usdToCredits(creditsUsd), i18n.locale)} left`;
   return null;
 }
 
@@ -178,13 +176,13 @@ export function IncludedUsageMeter({
   usage: NonNullable<BillingStatus["planUsage"]>;
   ending: boolean;
 }) {
-  const { t } = useLingui();
-  const usd = useFormatUsd();
+  const { t, i18n } = useLingui();
   const used = Math.round(usage.usedPercent);
   const high = used >= 90;
   const reset = formatResetWait(usage.resetsAt);
   const resetText = reset ? (ending ? t`Ends in ${reset}` : t`Resets in ${reset}`) : null;
-  const extraText = usage.extraUsd ? t`${usd(usage.extraUsd)} extra usage left` : null;
+  const extraCredits = usage.extraCredits ?? (usage.extraUsd ? usdToCredits(usage.extraUsd) : 0);
+  const extraText = extraCredits > 0 ? t`${formatCredits(extraCredits, i18n.locale)} extra` : null;
   return (
     <div data-testid="included-usage">
       <p className="text-body text-foreground">{t`${used}% of this month's usage used`}</p>
@@ -209,9 +207,11 @@ export function IncludedUsageMeter({
 
 /** Each subscription's allowances and the credit balance; the caller frames them. */
 export function PlanUsageRows() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { plans, planUsage, planEnding, creditsUsd, media } = usePlanUsage();
-  const usd = useFormatUsd();
+  const mediaLeftPercent = media
+    ? Math.max(0, Math.min(100, Math.round((media.leftCents / media.limitCents) * 100)))
+    : null;
   return (
     <div className="divide-y divide-border">
       {planUsage ? (
@@ -228,17 +228,19 @@ export function PlanUsageRows() {
           className="flex items-baseline justify-between gap-3 px-4 py-3"
         >
           <span className="text-body font-medium text-foreground">{t`Credits`}</span>
-          <span className="text-body tabular-nums text-foreground">{t`${usd(creditsUsd)} left`}</span>
+          <span className="text-body tabular-nums text-foreground">
+            {t`${formatCredits(usdToCredits(creditsUsd), i18n.locale)} left`}
+          </span>
         </div>
       ) : null}
-      {media ? (
+      {mediaLeftPercent !== null ? (
         <div
           data-testid="media-balance"
           className="flex items-baseline justify-between gap-3 px-4 py-3"
         >
           <span className="text-body font-medium text-foreground">{t`Images and video`}</span>
           <span className="text-body tabular-nums text-foreground">
-            {t`${usd(media.leftCents / 100)} of ${usd(media.limitCents / 100)} left`}
+            {t`${mediaLeftPercent}% left`}
           </span>
         </div>
       ) : null}

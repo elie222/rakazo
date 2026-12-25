@@ -11,16 +11,15 @@ import {
   isFirstModelConnection,
   MAIN_MODEL_PROVIDER_OPTIONS,
   modelMark,
-  moreModelsSectionState,
   popularModelProvidersFirst,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError, useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MediaModelSettings } from "../../components/models/media-model-settings";
@@ -38,6 +37,7 @@ import type { MobileBot, MobileModel, MobileModelCredential } from "../../lib/ap
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
+import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import type { ModelConnectionRequest } from "../../lib/models/model-connection-request";
 import {
@@ -65,6 +65,7 @@ export default function Models() {
   // A Space's override is read from that Space even when another one is selected.
   const spaceId = target.scope === "space" ? target.spaceId : undefined;
   const sideInsets = useSideInsets();
+  const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const styles = useThemedStyles(createModelsStyles);
   const router = useRouter();
   const { t } = useLingui();
@@ -365,21 +366,7 @@ export default function Models() {
     me?.needsModel || me?.starterCredits,
     credentials.length,
   );
-  const {
-    mainSeesImages,
-    roles: moreModelRoles,
-    hasMoreModels,
-  } = moreModelsSectionState({
-    mainRole,
-    hasImageModels: Boolean(media?.image.options.length),
-    hasVideoModels: Boolean(media?.video.options.length),
-  });
-  const moreModelRoleLabels = {
-    computer: t`Computer-use`,
-    image: t`Image`,
-    video: t`Video`,
-  } as const;
-  const moreModelSummary = moreModelRoles.map((role) => moreModelRoleLabels[role]).join(", ");
+  const { mainSeesImages, hasMoreModels, moreModelSummary } = moreModelsSection(mainRole, media);
   const hasOrganizationModels = (organizationModels?.connections.length ?? 0) > 0;
   const shared = {
     credentials,
@@ -409,6 +396,9 @@ export default function Models() {
         style={sideInsets}
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       >
         {failure && !me ? (
           <LoadFailure
@@ -426,10 +416,7 @@ export default function Models() {
         ) : null}
         {me ? (
           <>
-            {firstConnection &&
-            !me.classicModelPicker &&
-            !hasOrganizationModels &&
-            popularFirstOptions.length > 0 ? (
+            {firstConnection && !hasOrganizationModels && popularFirstOptions.length > 0 ? (
               <>
                 <SettingsGroup label={t`Connect a model`}>
                   {popularFirstOptions.map((option) => (
@@ -522,23 +509,24 @@ export default function Models() {
                   <SettingsRow
                     accessibilityRole="button"
                     accessibilityState={{ expanded: moreModelsOpen }}
+                    chevron={moreModelsOpen ? "down" : "right"}
                     title={t`More models`}
                     detail={moreModelSummary}
                     onPress={() => setMoreModelsOpen((open) => !open)}
                   />
                 </SettingsGroup>
                 {moreModelsOpen && mainSeesImages ? computerModelSection : null}
-                {media ? (
-                  <MediaModelSettings
-                    view={media}
-                    target={target}
-                    scope={target.scope}
-                    readKey={mediaRead.queryKey}
-                    openPicker={pushModelPicker}
-                    visible={moreModelsOpen}
-                  />
-                ) : null}
               </>
+            ) : null}
+            {media ? (
+              <MediaModelSettings
+                view={media}
+                target={target}
+                scope={target.scope}
+                readKey={mediaRead.queryKey}
+                openPicker={pushModelPicker}
+                visible={!firstConnection && moreModelsOpen}
+              />
             ) : null}
           </>
         ) : null}

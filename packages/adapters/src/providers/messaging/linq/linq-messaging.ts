@@ -1,7 +1,10 @@
+import type { MessagingCapabilities } from "@rakazo/adapter-kit";
 import type { Message, PostableMarkdown } from "chat";
 import { z } from "zod";
 import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
 import type { DeploymentMessagingProviderCodec } from "../../../messaging/deployment-messaging-settings.js";
+import { isPermanentHttpSendError } from "../../../messaging/http-send-error.js";
+import { IMESSAGE_BASE_CAPABILITIES } from "../../../messaging/imessage-platform.js";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
 import {
@@ -11,16 +14,22 @@ import {
 } from "../../../messaging/messaging-platform-descriptor.js";
 import {
   clampLinqIdempotencyKey,
-  extractRetryAfterSeconds,
-  isPermanentLinqSendError,
   linqEventOwnerPhone,
   linqEventSenderPhone,
+  linqGroupName,
   linqOutbound,
+  linqParticipants,
   linqSentAt,
   linqTransport,
   normalizeE164,
   parseLinqStatuses,
 } from "./linq-helpers.js";
+
+/** Shared capability descriptor for both deployment-wide and personal Linq connections. */
+export const LINQ_CAPABILITIES = {
+  ...IMESSAGE_BASE_CAPABILITIES,
+  files: true,
+} as const satisfies MessagingCapabilities;
 
 interface LinqConnectionConfig {
   provider: "linq";
@@ -123,6 +132,11 @@ type LinqConcreteAdapter = {
     pendingHandle?: string;
   }): string;
   decodeThreadId(threadId: string): { chatId: string; isGroup?: boolean; pendingHandle?: string };
+  fetchThread(threadId: string): Promise<{
+    channelName?: string;
+    isDM: boolean;
+    metadata?: { chat?: unknown };
+  }>;
   isDM(threadId: string): boolean;
 };
 
@@ -173,14 +187,12 @@ export function createLinqPlatform(
         linq.apiClient = bounded;
       }
 
-      // Override parseMessage so Rakazo enforces configured-line filtering, DM-only pilot scope,
-      // and strict E.164 sender identity (the upstream adapter puts Linq's UUID in author.userId).
+      // Override parseMessage so Rakazo enforces configured-line filtering and strict E.164 sender
+      // identity (the upstream adapter puts Linq's UUID in author.userId).
       const originalParse = linq.parseMessage.bind(linq);
       linq.parseMessage = (raw: unknown) => {
         const parsed = originalParse(raw);
         const record = asRecord(raw);
-        const chat = asRecord(record?.chat);
-        const isGroup = chat?.is_group === true || record?.is_group === true;
         const isOutbound =
           record?.direction === "outbound" ||
           record?.is_from_me === true ||
@@ -188,9 +200,9 @@ export function createLinqPlatform(
         const owner = linqEventOwnerPhone(raw);
         const sender = linqEventSenderPhone(raw);
 
-        // Fail closed: drop groups, outbound echoes, non-E.164 senders, or events whose
-        // owner phone is missing or belongs to another Linq line.
-        if (isGroup || isOutbound || !sender || owner !== lineNumber) {
+        // Fail closed: drop outbound echoes, non-E.164 senders, or events whose owner phone
+        // is missing or belongs to another Linq line.
+        if (isOutbound || !sender || owner !== lineNumber) {
           parsed.author = {
             ...parsed.author,
             isSystem: true,
@@ -198,8 +210,6 @@ export function createLinqPlatform(
           return parsed;
         }
 
-        // Pilot scope is direct text only: strip unvalidated inbound media downloads and normalize
-        // the sender identity to strict E.164.
         parsed.author = {
           ...parsed.author,
           userId: sender,
@@ -209,7 +219,9 @@ export function createLinqPlatform(
           isMe: false,
           isSystem: false,
         };
-        parsed.attachments = [];
+        parsed.attachments = parsed.attachments.filter(
+          (attachment) => !attachment.url || attachment.url.startsWith("https://"),
+        );
         return parsed;
       };
 
@@ -238,36 +250,37 @@ export function createLinqPlatform(
     provider: "linq",
     address: lineNumber,
     outbound: linqOutbound,
-    capabilities: { direct: true, groups: false, receipt: "typing", replyOnly: true },
+    capabilities: LINQ_CAPABILITIES,
     adapter,
     postOnce: async (threadId, message, idempotencyKey) => {
       if (!loadedAdapter) {
         throw new Error("Linq adapter is not initialized");
       }
-      try {
-        const sent = await loadedAdapter.postMessage(threadId, message, {
-          idempotencyKey: clampLinqIdempotencyKey(idempotencyKey),
-        });
-        const transport = linqTransport(sent.raw);
-        return { id: sent.id, ...(transport ? { transport } : {}) };
-      } catch (error) {
-        attachRetryAfter(error);
-        throw error;
-      }
+      const sent = await loadedAdapter.postMessage(threadId, message, {
+        idempotencyKey: clampLinqIdempotencyKey(idempotencyKey),
+      });
+      const transport = linqTransport(sent.raw);
+      return { id: sent.id, ...(transport ? { transport } : {}) };
     },
     peekStatuses: (payload) => parseLinqStatuses(payload, lineNumber),
-    isPermanentSendError: isPermanentLinqSendError,
+    isPermanentSendError: isPermanentHttpSendError,
+    participants: (raw) => linqParticipants(raw, lineNumber),
+    rosterAt: linqSentAt,
+    channelName: linqGroupName,
+    fetchGroupInfo: async (threadId) => {
+      if (!loadedAdapter) return null;
+      const info = await loadedAdapter.fetchThread(threadId);
+      if (info.isDM) return null;
+      const participants = linqParticipants({ chat: info.metadata?.chat }, lineNumber);
+      return {
+        channelName: info.channelName ?? null,
+        participants,
+        rosterAt: new Date(),
+      };
+    },
     transport: linqTransport,
     sentAt: linqSentAt,
   };
-}
-
-function attachRetryAfter(error: unknown): void {
-  if (!error || typeof error !== "object") return;
-  const seconds = extractRetryAfterSeconds(error);
-  if (seconds !== undefined && !("retryAfter" in error)) {
-    (error as { retryAfter?: number }).retryAfter = seconds;
-  }
 }
 
 function encodeLinqThreadId(platformData: {

@@ -21,6 +21,7 @@ import {
   appendEventInTransaction,
   assertToolAllowed,
   createThreadMessageInTransaction,
+  mcpServerIn,
   organizationPolicyForSpace,
   personalOrOrganizationItemIn,
   storedMessageBlocks,
@@ -234,7 +235,7 @@ export async function connectApp(
     ? (
         await deps.prisma.mcpServer.findMany({
           where: {
-            ...personalOrOrganizationItemIn(context),
+            ...mcpServerIn(context),
             userId: context.userId,
             organizationId: null,
             enabled: true,

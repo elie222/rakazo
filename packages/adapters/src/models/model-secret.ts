@@ -16,7 +16,7 @@ import {
   parseThinkingLevels,
 } from "@rakazo/contracts";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
-import { listedDetails } from "./endpoints/listed-model-details.js";
+import { ListedModelDetailsSchema, listedDetails } from "./endpoints/listed-model-details.js";
 
 const CORRUPT_MODEL_SECRET_MESSAGE =
   "Stored model credential is corrupt. Connect the provider again.";
@@ -38,12 +38,13 @@ function parsedModelSettings(value: unknown): StoredModelSettings {
 }
 
 function parsedListedModels(value: unknown): Record<string, ListedModelDetails> | undefined {
-  const models = parsedModelSettings(value).models;
-  if (!models) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const listed: Record<string, ListedModelDetails> = Object.create(null);
-  for (const [modelId, settings] of Object.entries(models))
-    listed[modelId] = listedDetails(settings);
-  return listed;
+  for (const [modelId, settings] of Object.entries(value)) {
+    const parsed = ListedModelDetailsSchema.safeParse(settings);
+    if (modelId.trim() && parsed.success) listed[modelId] = listedDetails(parsed.data);
+  }
+  return Object.keys(listed).length ? listed : undefined;
 }
 
 function serializedModelSettings(secret: StoredModelSettings): StoredModelSettings {
@@ -90,6 +91,8 @@ export type StoredModelSecret =
       kind: "oauth";
       reconnectRequired?: false;
       credential: OAuthCredential;
+      /** Provider-reported refresh-token expiry in epoch ms, when sent at sign-in. */
+      signInExpiresAt?: number;
       maxTokens?: number;
     } & StoredModelSettings)
   | ({
@@ -116,6 +119,15 @@ export type StoredModelSecret =
       modelThinkingLevels?: Record<string, ThinkingLevel[]>;
     } & StoredModelLimits &
       StoredModelSettings);
+
+function parsedSignInExpiresAt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/** Provider-reported sign-in end time in epoch ms, when the token exchange returned one. */
+export function oauthSignInExpiresAt(credential: OAuthCredential): number | undefined {
+  return parsedSignInExpiresAt((credential as Record<string, unknown>).refreshExpires);
+}
 
 function readOAuthCredential(value: unknown): OAuthCredential | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -268,9 +280,12 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     }
     const credential = readOAuthCredential(parsed.credential);
     if (!credential) throw new Error(CORRUPT_MODEL_SECRET_MESSAGE);
+    const signInExpiresAt =
+      parsedSignInExpiresAt(parsed.signInExpiresAt) ?? oauthSignInExpiresAt(credential);
     return {
       kind: "oauth",
       credential,
+      ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...models,
     };
@@ -279,7 +294,12 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
   if (parsed.type === "oauth") {
     const credential = readOAuthCredential(parsed);
     if (!credential) throw new Error(CORRUPT_MODEL_SECRET_MESSAGE);
-    return { kind: "oauth", credential };
+    const signInExpiresAt = oauthSignInExpiresAt(credential);
+    return {
+      kind: "oauth",
+      credential,
+      ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
+    };
   }
   return { kind: "api_key", key: plaintext };
 }
@@ -294,10 +314,14 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
         ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
         ...models,
       });
-    if (secret.maxTokens === undefined && !models.models) return JSON.stringify(secret.credential);
+    const signInExpiresAt = parsedSignInExpiresAt(secret.signInExpiresAt);
+    if (secret.maxTokens === undefined && !models.models && signInExpiresAt === undefined) {
+      return JSON.stringify(secret.credential);
+    }
     return JSON.stringify({
       kind: "oauth",
       credential: secret.credential,
+      ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...models,
     });

@@ -3,7 +3,7 @@ import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
+import type { AgentSkillCatalogEntry, ReplyQuoteInput } from "@rakazo/contracts";
 import type {
   buildComposerMentionOptions,
   ComposerMention,
@@ -48,7 +48,7 @@ import { readComposerDraft, writeComposerDraft } from "../../lib/composer/compos
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
-import type { ComposerSnapshot, ReplyQuoteInput } from "../../lib/thread/send/thread-feedback";
+import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
 import { ComposerKeyboard } from "./composer-keyboard";
@@ -66,7 +66,9 @@ type NativeEdit = {
 };
 
 export type ThreadComposerHandle = {
-  snapshot: () => ComposerSnapshot;
+  dictationPending: boolean;
+  focus: () => void;
+  snapshot: (appendReply?: string) => ComposerSnapshot;
   reset: () => void;
   insert: (text: string) => void;
   /** A page's reply, added on the same line as the web composer does. */
@@ -100,6 +102,7 @@ type ThreadComposerProps = {
   attachFrom: (source: string) => void;
   send: () => Promise<void>;
   startVoiceCall: () => Promise<void>;
+  allowSideChat?: boolean;
   onSlashAction: (action: SlashActionId) => void;
   /** The composer holds no text: the last of it was deleted or sent. */
   onEmptied?: () => void;
@@ -126,6 +129,7 @@ export function ThreadComposer({
   send,
   startVoiceCall,
   onSlashAction,
+  allowSideChat,
   onEmptied,
   model,
 }: ThreadComposerProps) {
@@ -241,15 +245,24 @@ export function ThreadComposer({
       flushDraftSave();
     };
   }, []);
+  function withReply(text: string) {
+    const current = draftRef.current.trimEnd();
+    return current ? `${current} ${text}` : text;
+  }
   useImperativeHandle(ref, () => ({
-    snapshot: () => ({
-      promptText: serializeComposerPrompt(draft, selectedSkills),
-      mentions: composerMentionsForPrompt(draft, selectedSkills, mentionBindings),
-      skills: selectedSkills,
-      replyTargetId,
-      replyQuotes,
-      attachmentIds,
-    }),
+    dictationPending: recording || sendAfterDictation,
+    focus: () => inputRef.current?.focus(),
+    snapshot: (appendReply) => {
+      const text = appendReply === undefined ? draftRef.current : withReply(appendReply);
+      return {
+        promptText: serializeComposerPrompt(text, selectedSkills),
+        mentions: composerMentionsForPrompt(text, selectedSkills, bindingsRef.current),
+        skills: selectedSkills,
+        replyTargetId,
+        replyQuotes,
+        attachmentIds,
+      };
+    },
     reset: () => {
       dictation.cancel();
       // Empty the native field as well. It measures its height from the text it last reported,
@@ -281,8 +294,7 @@ export function ThreadComposer({
     addReply: (text) => {
       setSlashQuery(null);
       setMentionQuery(null);
-      const current = draftRef.current;
-      draftRef.current = current.trim() ? `${current.trimEnd()} ${text}` : text;
+      draftRef.current = withReply(text);
       setDraft(draftRef.current);
       // Typing continues after the reply, not where the caret was left earlier.
       const end = draftRef.current.length;
@@ -305,6 +317,10 @@ export function ThreadComposer({
         return t`Settings: General`;
       case "settings-usage":
         return t`Settings: Usage`;
+      case "diagnose":
+        return t`Diagnose reply`;
+      case "side-chat":
+        return t`Side chat`;
     }
   }
   const { skills: slashSkillOptions, actions: slashActionOptions } =
@@ -314,6 +330,7 @@ export function ThreadComposer({
           agentSkills,
           (action) => slashActionLabel(action.id),
           selectedSkills,
+          allowSideChat ? [] : ["side-chat"],
         )
       : { skills: [], actions: [] };
   const pickerScroll = useRef<ScrollViewInstance>(null);
@@ -637,8 +654,8 @@ export function ThreadComposer({
               }}
             >
               <NativeSymbol
-                ios="gearshape"
-                android="settings-outline"
+                ios={action.id === "diagnose" ? "waveform.path.ecg" : "gearshape"}
+                android={action.id === "diagnose" ? "pulse-outline" : "settings-outline"}
                 size={16}
                 color={tokens.mutedForeground}
               />

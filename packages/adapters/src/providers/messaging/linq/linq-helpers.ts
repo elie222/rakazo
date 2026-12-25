@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { MessagingOutbound, MessagingOutboundStatus } from "@rakazo/adapter-kit";
-import { parseRetryAfter } from "@rakazo/core";
+import { imessageTransport } from "../../../messaging/imessage-platform.js";
 import { asRecord, stringField } from "../../../messaging/messaging-platform-descriptor.js";
 import { splitPlainText } from "../../../messaging/plain-text-split.js";
 
@@ -61,9 +61,13 @@ function splitLinqReply(body: string): string[] {
   return splitPlainText(body, LINQ_UCS2_LIMIT);
 }
 
+/** Linq's pre-upload attachment endpoint (`POST /v3/attachments`) accepts files up to 100 MB. */
+const LINQ_UPLOAD_MAX_BYTES = 100_000_000;
+
 export const linqOutbound: MessagingOutbound = {
   markdown: false,
   split: splitLinqReply,
+  attachmentLimitBytes: LINQ_UPLOAD_MAX_BYTES,
 };
 
 /** Maps Linq's service value to Rakazo's user-facing transport label when recognized. */
@@ -74,7 +78,30 @@ export function linqTransport(raw: unknown): string | null {
     stringField(record, "service") ??
     stringField(asRecord(record.message) ?? {}, "service") ??
     stringField(asRecord(record.sender_handle) ?? {}, "service");
-  return service === "iMessage" || service === "SMS" || service === "RCS" ? service : null;
+  return imessageTransport(service);
+}
+
+/** Extracts group display name from a Linq inbound payload when present. */
+export function linqGroupName(raw: unknown): string | null {
+  const chat = asRecord(asRecord(raw)?.chat);
+  return chat ? (stringField(chat, "display_name") ?? null) : null;
+}
+
+/** Extracts normalized E.164 group participants from a Linq payload when a roster is present. */
+export function linqParticipants(raw: unknown, lineNumber: string): string[] {
+  const chat = asRecord(asRecord(raw)?.chat);
+  const handles = chat?.handles;
+  if (!Array.isArray(handles)) return [];
+  const participants: string[] = [];
+  for (const entry of handles) {
+    const handle = asRecord(entry);
+    if (!handle || handle.is_me === true) continue;
+    const phone = normalizeE164(stringField(handle, "handle"));
+    if (phone && phone !== lineNumber && !participants.includes(phone)) {
+      participants.push(phone);
+    }
+  }
+  return participants;
 }
 
 /** Provider-reported send time for an inbound Linq message (null when absent or invalid). */
@@ -164,29 +191,4 @@ export function parseLinqStatuses(
       ...(errorCode ? { errorCode } : {}),
     },
   ];
-}
-
-/** HTTP 400/401/403/404/422 from Linq cannot succeed on retry; 429 and 5xx remain retryable. */
-export function isPermanentLinqSendError(error: unknown): boolean {
-  const status = (error as { status?: unknown } | null)?.status;
-  return status === 400 || status === 401 || status === 403 || status === 404 || status === 422;
-}
-
-/** Extracts `Retry-After` seconds from a Stainless SDK APIError when present on 429/503 responses. */
-export function extractRetryAfterSeconds(error: unknown): number | undefined {
-  const record = asRecord(error);
-  if (!record) return undefined;
-  if (typeof record.retryAfter === "number" && Number.isFinite(record.retryAfter)) {
-    return record.retryAfter;
-  }
-  const headers = record.headers;
-  const headerValue =
-    headers instanceof Headers
-      ? headers.get("retry-after")
-      : asRecord(headers)
-        ? (stringField(asRecord(headers)!, "retry-after") ??
-          stringField(asRecord(headers)!, "Retry-After"))
-        : undefined;
-  const ms = parseRetryAfter(headerValue);
-  return ms !== undefined && ms > 0 ? Math.ceil(ms / 1000) : undefined;
 }

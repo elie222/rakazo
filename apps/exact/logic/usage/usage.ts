@@ -1,5 +1,7 @@
 import type { UsageBreakdownInput, UsageDateRange } from "@rakazo/contracts";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts/model-connections";
 import {
+  customUsageNames,
   usageBotLabel,
   usageFormatters,
   usageHistoryBars,
@@ -49,18 +51,25 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport" | "usageAl
     });
   },
   usageNames: async ([request, options, models], store) => {
-    if (!request) return { request, options: [], models: [] };
-    const [chat, media] = await Promise.all([
+    if (!request) return { request, options: [], models: [], customNamed: false };
+    const [chat, media, credentials] = await Promise.all([
       readCatalog("read usage chat model names", rpc(store, "models/list", undefined)),
       readCatalog("read usage media model names", rpc(store, "models/media", {})),
+      options.some((row) => row.provider === OPENAI_COMPATIBLE_PROVIDER_ID)
+        ? readCatalog("read usage custom model names", rpc(store, "models/credentials", undefined))
+        : undefined,
     ]);
+    const customNames = customUsageNames(credentials);
     const names = usageModelLabels(
       options,
       usageModelCatalog(chat, media),
       chat && media ? "Unlisted model" : "Model name unavailable",
+      customNames,
+      "All models",
     );
     return {
       request,
+      customNamed: models.some(({ key, model }) => (customNames.get(key) ?? model) !== model),
       options: names.options.map(({ key, label }) => ({ key, label })),
       models: models.map(({ key, provider, model, count, cost }) => {
         const display = names.byKey.get(key);

@@ -1,8 +1,10 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import type { OrganizationMember } from "@rakazo/contracts";
+import type { OrganizationMember, OrganizationMembers } from "@rakazo/contracts";
+import type { MemberFilter } from "@rakazo/core";
+import { accountDisplay, filterOrganizationMembers } from "@rakazo/core";
 
-export function memberUsageSummary(usage: NonNullable<OrganizationMember["monthlyUsage"]>) {
+function memberUsageSummary(usage: NonNullable<OrganizationMember["monthlyUsage"]>) {
   const money = new Intl.NumberFormat(i18n.locale || "en", {
     style: "currency",
     currency: "USD",
@@ -25,4 +27,44 @@ export function memberUsageSummary(usage: NonNullable<OrganizationMember["monthl
   return [activity, costs, unpriced ? t`Unpriced calls: ${unpriced}` : null, credits]
     .filter(Boolean)
     .join("\n");
+}
+
+export function organizationMemberView(
+  members: OrganizationMembers | null | undefined,
+  search: string,
+  filter: MemberFilter,
+) {
+  const canManage = members?.canManage === true;
+  const visible = filterOrganizationMembers(members, search, filter);
+  const usageRows = canManage
+    ? visible.members.flatMap((member) => {
+        const usage = member.monthlyUsage;
+        if (!usage) return [];
+        return [
+          {
+            userId: member.userId,
+            name: accountDisplay(member, member.email).label,
+            usage,
+            summary: memberUsageSummary(usage),
+          },
+        ];
+      })
+    : [];
+
+  const filters: { id: MemberFilter; title: string }[] = [
+    { id: "all", title: t`Everyone` },
+    { id: "owner", title: t`Owner` },
+    { id: "admin", title: t`Admin` },
+    { id: "member", title: t`Member` },
+  ];
+  if (canManage) {
+    filters.push({ id: "guest", title: t`Guest` }, { id: "invited", title: t`Invited` });
+  }
+  return {
+    canManage,
+    visible,
+    filters,
+    selected: filters.find((option) => option.id === filter),
+    usageRows,
+  };
 }

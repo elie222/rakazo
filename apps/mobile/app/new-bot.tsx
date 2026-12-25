@@ -1,13 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
+import { useNewBotLook } from "@rakazo/chat-ui/settings";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH, memberLimits, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
   existingBotsForSpace,
-  newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
   ORGANIC_PREVIEW_IDENTITIES,
-  reseedBotLook,
 } from "@rakazo/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -54,19 +53,7 @@ export default function NewBot() {
     spaces,
     queryClient.getQueryData(rpcQuery("bots/list", undefined, spaceId).queryKey),
   );
-  const [look, setLook] = useState(() => newBotLook(targetBots));
-  const userPickedLook = useRef(false);
-  const lookSpace = useRef(spaceId);
-  const hadBots = useRef(targetBots.length > 0);
-  useEffect(() => {
-    if (userPickedLook.current) return;
-    const spaceChanged = spaceId !== lookSpace.current;
-    const botsArrived = !hadBots.current && targetBots.length > 0;
-    if (!spaceChanged && !botsArrived) return;
-    lookSpace.current = spaceId;
-    hadBots.current = targetBots.length > 0;
-    setLook((current) => reseedBotLook(current, targetBots));
-  }, [spaceId, targetBots]);
+  const { look, pickLook } = useNewBotLook(spaceId, targetBots);
   // Once the screen is gone, a creation still in flight must not open the chat.
   const gone = useRef(false);
   // Set with the Create tap: the header's Cancel can still be the one rendered before it.
@@ -184,10 +171,11 @@ export default function NewBot() {
         <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
           <BotAvatar color={appearance.color} identity={identity} avatarSet={avatarSet} size={96} />
         </View>
-        {spaces.length > 1 ? (
+        {spaces.length > 1 || (targetMissing && spaces.length === 1) ? (
           <View style={{ marginBottom: 20 }}>
             <MenuPicker
               label={t`Space`}
+              placeholder={t`Select`}
               choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
               value={spaceId ?? ""}
               onChange={setSpaceId}
@@ -226,10 +214,7 @@ export default function NewBot() {
             organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
             avatarSet={avatarSet}
             disabled={pending}
-            onChange={(color, picked) => {
-              userPickedLook.current = true;
-              setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
-            }}
+            onChange={pickLook}
           />
         </View>
         {error ? (

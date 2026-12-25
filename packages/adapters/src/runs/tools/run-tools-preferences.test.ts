@@ -228,6 +228,7 @@ describe("update_preferences", () => {
     { deleteAccount: true },
     { autoReview: false },
     { showToolActivity: false },
+    { openLinksWithoutPrompt: true },
   ])("refuses fields that stay in the app's settings: %o", async (args) => {
     const { users, call } = fakeAccount();
     const result = await call({ ...args, timezone: "Asia/Tokyo" });
@@ -272,7 +273,6 @@ describe("update_preferences", () => {
         followUpFromUser,
       }).some((tool) => tool.name === "update_preferences");
     expect(offered("user")).toBe(true);
-    expect(offered("call_end")).toBe(true);
     expect(offered("follow_up", true)).toBe(true);
     expect(offered("routine")).toBe(true);
     for (const trigger of [

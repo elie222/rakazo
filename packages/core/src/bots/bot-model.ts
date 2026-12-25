@@ -1,11 +1,11 @@
 import type { ModelCatalogEntry, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { modelMark } from "../models/model-marks.js";
 import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
 import {
   chatModelChoices,
   connectedModelChoices,
   connectionForModelChoice,
-  credentialForModel,
   modelOptionKey,
   parseModelOptionKey,
   resolveSelectableModelId,
@@ -66,13 +66,15 @@ export function botModelState({
   catalog,
   me,
   modelKey,
+  byConnection = true,
 }: {
   credentials: readonly ModelCredential[];
   catalog: readonly ModelCatalogEntry[];
   me: SpaceDefault | null;
   modelKey: string;
+  /** Routines save only a provider and model ID, so they cannot pin a connection. */
+  byConnection?: boolean;
 }) {
-  const connected = connectedModelChoices(credentials, catalog, { byConnection: true });
   const stored = modelKey ? parseModelOptionKey(modelKey) : null;
   const selectedModel = stored
     ? {
@@ -81,6 +83,53 @@ export function botModelState({
         credentialId: stored.credentialId ?? null,
       }
     : null;
+  // Legacy compatible servers have no enabled list. Their saved pins are still valid choices.
+  const legacyModels = new Map<string, string[]>();
+  for (const credential of credentials) {
+    if (
+      credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
+      credential.enabledModelIds !== undefined
+    )
+      continue;
+    const ids = new Set<string>();
+    if (
+      selectedModel?.provider === credential.provider &&
+      selectedModel.credentialId === credential.id
+    )
+      ids.add(selectedModel.modelId);
+    if (
+      me?.defaultProvider === credential.provider &&
+      me.defaultCredentialId === credential.id &&
+      me.defaultModel
+    )
+      ids.add(me.defaultModel);
+    if (!ids.size) continue;
+    if (credential.modelId) ids.add(credential.modelId);
+    legacyModels.set(credential.id, [...ids]);
+  }
+  // A null connection identifies a non-personal default. Older servers omit the field.
+  const sharedDefault =
+    me?.defaultProvider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+    me.defaultCredentialId === null &&
+    me.defaultModel
+      ? modelOptionKey(me.defaultProvider, me.defaultModel)
+      : undefined;
+  const connected = connectedModelChoices(credentials, catalog, {
+    byConnection,
+    legacyModels,
+    connectedOnly: !byConnection,
+  });
+  // Keep the plain key for following the Space, even with just one personal server.
+  if (sharedDefault && byConnection) {
+    const row = connected.find((choice) => choice.key === sharedDefault);
+    if (row) {
+      const personal = connectionForModelChoice(credentials, row);
+      if (personal) {
+        row.credentialId = personal.id;
+        row.key = modelOptionKey(row.provider, row.modelId, personal.id);
+      }
+    }
+  }
   // What the bot saved, which a pick is compared with, so choosing the row it shows on saves.
   const selectedModelKey = selectedModel
     ? modelOptionKey(selectedModel.provider, selectedModel.modelId, selectedModel.credentialId)
@@ -98,15 +147,16 @@ export function botModelState({
     ? catalogEntry(catalog, me.defaultProvider, me.defaultModel)
     : undefined;
   const defaultModelKey =
-    me?.defaultProvider && me.defaultModel
+    sharedDefault ??
+    (me?.defaultProvider && me.defaultModel
       ? connectionRowKey(
           connected,
           credentials,
           me.defaultProvider,
           resolveSelectableModelId(catalog, me.defaultProvider, me.defaultModel),
-          me.defaultCredentialId ?? undefined,
+          byConnection ? (me.defaultCredentialId ?? undefined) : undefined,
         )
-      : "";
+      : "");
   // The model in effect: the bot's, or the Space default's while it follows it.
   const shownKey = selectedRowKey || defaultModelKey;
   // The Space default's model is always listed, so a pinned bot can go back to following it.
@@ -132,9 +182,11 @@ export function botModelState({
     undefined;
   const family = selectedMark?.family ? `${selectedMark.family} ` : undefined;
   const selectedName =
-    family && fullName?.startsWith(family) && fullName.length > family.length
-      ? fullName.slice(family.length)
-      : fullName;
+    shown?.provider === OPENAI_COMPATIBLE_PROVIDER_ID && shown.modelLabel
+      ? shown.modelLabel
+      : family && fullName?.startsWith(family) && fullName.length > family.length
+        ? fullName.slice(family.length)
+        : fullName;
 
   const provider = selectedModel?.provider ?? me?.defaultProvider ?? null;
   const modelId = selectedModel?.modelId ?? me?.defaultModel ?? null;
@@ -146,10 +198,15 @@ export function botModelState({
             resolveSelectableModelId(catalog, item.provider, item.id) === modelId,
         )
       : undefined;
-  const pinned = parseModelOptionKey(shownKey)?.credentialId;
-  const credential = pinned
-    ? credentials.find((entry) => entry.id === pinned)
-    : credentialForModel(credentials, provider, modelId);
+  const pinned = shown?.credentialId ?? parseModelOptionKey(shownKey)?.credentialId;
+  const credential =
+    sharedDefault && !selectedModel
+      ? undefined
+      : pinned
+        ? credentials.find((entry) => entry.id === pinned)
+        : provider && modelId
+          ? connectionForModelChoice(credentials, { provider, modelId })
+          : undefined;
   const onLevels = modelThinkingLevels(credential, entry, modelId).filter(
     (level) => level !== "off",
   );
@@ -195,6 +252,15 @@ export function botModelState({
     /** Re-selecting an explicit pin is a no-op, even if its row is also the Space default. */
     pickedModelKey: (key: string) => {
       if (key === pinnedRowKey) return;
+      // Keep automatic routing only when it already uses the picked connection.
+      if (
+        key === selectedRowKey &&
+        key !== defaultModelKey &&
+        selectedModel &&
+        !selectedModel.credentialId &&
+        selectedRow?.credentialId === connectionForModelChoice(credentials, selectedModel)?.id
+      )
+        return;
       const saved = savedModelKey(key);
       if (saved !== selectedModelKey) return saved;
     },
@@ -207,6 +273,21 @@ export function botModelState({
     /** The level to save for a pick: none for the model's default, so the bot keeps following it. */
     savedThinkingLevel: (level: ThinkingLevel) => (level === defaultThinkingLevel ? null : level),
   };
+}
+
+/** A selection is unchanged only when the picker row would keep the saved route. */
+export function botModelSelection(
+  connected: readonly ConnectedModelChoice[],
+  credentials: readonly ModelCredential[],
+  model: { provider: string; modelId: string; credentialId?: string } | null,
+) {
+  if (model?.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) return model;
+  const { provider, modelId, credentialId } = model;
+  const key = connectionRowKey(connected, credentials, provider, modelId, credentialId);
+  const row = parseModelOptionKey(key);
+  const savedConnection = credentialId ?? connectionForModelChoice(credentials, model)?.id;
+  if (row && connectionForModelChoice(credentials, row)?.id !== savedConnection) return model;
+  return row;
 }
 
 /**
@@ -223,6 +304,12 @@ function connectionRowKey(
 ) {
   const pinned = modelOptionKey(provider, modelId, credentialId);
   if (connected.some((choice) => choice.key === pinned)) return pinned;
+  // A display-only Space pin must stay distinct from another server offering the same ID.
+  if (
+    credentialId &&
+    credentials.some((c) => c.id === credentialId && c.displayOnlyModelId === modelId)
+  )
+    return pinned;
   const plain = modelOptionKey(provider, modelId);
   if (connected.some((choice) => choice.key === plain)) return plain;
   const serving = connectionForModelChoice(credentials, { provider, modelId });

@@ -112,6 +112,11 @@ export type ProviderOptions = {
   defaultClients?: McpOAuthDefaultClients;
   /** The MCP server's endpoint, which decides whether a default client may be used. */
   mcpEndpoint?: string | null;
+  /**
+   * Keep OAuth writes in memory: `"pre-grant"` holds everything except newly issued tokens from
+   * `saveTokens`; `"all"` also holds `saveTokens` until `prepareForCompletion` runs.
+   */
+  deferPersist?: "pre-grant" | "all";
 };
 
 /** The OpenID Connect scope that asks the authorization server for a refresh token. */
@@ -207,6 +212,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   private served?: OAuthTokens;
   /** The grant storage held when this provider last read or wrote it. */
   private storedGrantKey: string | null;
+  private deferPersist: "none" | "pre-grant" | "all";
 
   constructor(
     readonly serverId: string,
@@ -215,6 +221,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     private readonly options: ProviderOptions = {},
   ) {
     this.storedGrantKey = grantKey(material.oauth?.tokens);
+    this.deferPersist = options.deferPersist ?? "none";
     if (options.redirectUri) {
       this.material.oauth = { ...(this.material.oauth ?? {}), redirectUri: options.redirectUri };
     }
@@ -306,6 +313,14 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     if (!client.authorization_server && server)
       this.material.oauthClient = { ...client, authorization_server: new URL(server).href };
     return information;
+  }
+  /** Dynamically registered client held in this flow's OAuth state, without applying fallbacks. */
+  get sessionClientInformation(): OAuthClientInformationMixed | undefined {
+    return this.material.oauth?.clientInformation;
+  }
+  /** Allow `saveTokens` to commit newly issued tokens; keep pre-grant writes deferred when requested. */
+  prepareForCompletion(deferPreGrant: boolean): void {
+    this.deferPersist = deferPreGrant ? "pre-grant" : "none";
   }
   /**
    * Take the binding another flow saved for this same client, so the code exchange checks
@@ -528,6 +543,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
 
   /** `issued` marks a write carrying tokens the server just issued, which replace any stored grant. */
   private async persist(issued = false): Promise<void> {
+    if (this.deferPersist === "all" || (this.deferPersist === "pre-grant" && !issued)) return;
     const snapshot = structuredClone(this.material);
     const held = this.material.oauth?.tokens;
     const storedGrantKey = issued ? undefined : this.storedGrantKey;

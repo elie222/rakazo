@@ -12,23 +12,37 @@ it("runs discovery again when a reload resets an unchanged endpoint", async () =
   const baseUrl = "https://models.example.test/v1";
   const request = vi
     .fn()
-    .mockResolvedValueOnce({ models: ["first-model"] })
-    .mockResolvedValueOnce({ models: ["reloaded-model"] });
+    .mockResolvedValueOnce({
+      models: ["first-model", "saved"],
+      modelLabels: { "first-model": "Public" },
+    })
+    .mockResolvedValueOnce({
+      models: ["reloaded-model"],
+      modelLabels: { "reloaded-model": "Draft" },
+    });
 
-  function Connection() {
-    const { probeModels, resetOpenAiCompatibleProbe } = useCompatibleModelDiscovery(
+  function Connection({ apiKey = "", enabled = [] }: { apiKey?: string; enabled?: string[] }) {
+    const { probeModels, probeLabels, resetOpenAiCompatibleProbe } = useCompatibleModelDiscovery(
       {
         baseUrl,
-        apiKey: "",
+        apiKey,
+        credential: {
+          id: "local",
+          baseUrl,
+          hasKey: true,
+          enabledModelIds: ["saved", "first-model"],
+          modelLabels: { saved: "First (saved)", "first-model": "First (first-model)" },
+          originalModelNames: { saved: "First", "first-model": "First" },
+        },
         apiProtocol: "chat-completions",
         headerRows: null,
         preset: { name: "Fixture", baseUrl, publicModels: true },
       },
-      { request, onModels: () => {}, errorMessage: String },
+      { request, enabledModelIds: enabled, onModels: () => {}, errorMessage: String },
     );
     return (
       <button type="button" onClick={resetOpenAiCompatibleProbe}>
-        {probeModels.join(", ")}
+        {probeModels.map((id) => probeLabels?.[id] ?? id).join(", ")} / {probeLabels?.saved}
       </button>
     );
   }
@@ -36,10 +50,16 @@ it("runs discovery again when a reload resets an unchanged endpoint", async () =
   try {
     await act(async () => root.render(<Connection />));
     await act(async () => vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1)));
-    expect(container.textContent).toBe("first-model");
+    expect(container.textContent).toBe("First (first-model), First (saved) / First (saved)");
     await act(async () => container.querySelector("button")?.click());
     await act(async () => vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2)));
-    expect(container.textContent).toBe("reloaded-model");
+    expect(container.textContent).toBe("Draft / First (saved)");
+    await act(async () => root.render(<Connection enabled={["Draft"]} />));
+    expect(container.textContent).toBe("Draft (reloaded-model) / First (saved)");
+    await act(async () => root.render(<Connection apiKey="changed" />));
+    expect(container.textContent).toContain("Draft");
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain("First (saved)");
   } finally {
     await act(async () => root.unmount());
     container.remove();

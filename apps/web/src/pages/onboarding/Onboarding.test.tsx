@@ -20,6 +20,7 @@ vi.mock("../../components/billing/SubscriptionGate", () => ({ useBilling: () => 
 
 vi.mock("../../lib/query/rpc", () => {
   const rpc = {
+    analytics: { starterCreditRecovery: vi.fn(async () => ({ attempt: 2 })) },
     onboarding: { firstBot: vi.fn() },
     billing: {
       selectFunding: vi.fn(async () => ({ ok: true })),
@@ -208,7 +209,12 @@ it("connects a model once when Continue is clicked again while the first connect
     ),
   );
   await act(async () =>
-    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+    account.resolve({
+      needsModel: false,
+      starterCredits: true,
+      needsSignupSurvey: false,
+      billingEnabled: true,
+    }),
   );
   const button = (text: string) =>
     [...document.querySelectorAll("button")].find((each) => each.textContent === text)!;
@@ -221,6 +227,17 @@ it("connects a model once when Continue is clicked again while the first connect
   await act(async () => button("Continue").click());
   await act(async () => button("Continue").click());
   expect(rpc.models.connect).toHaveBeenCalledOnce();
+  expect(button("Try with Rakazo credits")).toBeUndefined();
+  await act(async () => connect.reject(new Error("Key refused")));
+  vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
+  await act(async () => button("Try with Rakazo credits").click());
+  expect(vi.mocked(rpc.analytics.starterCreditRecovery).mock.calls).toEqual([
+    [{ step: "shown", surface: "web" }],
+    [{ step: "clicked", attempt: 2 }],
+  ]);
+  expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+  expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
+  expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
 });
 
 it("offers a retry when the model list fails to load", async () => {
@@ -249,51 +266,37 @@ it("offers a retry when the model list fails to load", async () => {
   expect(button("Try again")).toBeUndefined();
 });
 
-it.each([false, true])(
-  "uses starter credits without checkout (classic picker %s)",
-  async (classicModelPicker) => {
-    vi.clearAllMocks();
-    vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
-    const root = mountRoot();
+it("uses starter credits without switching plans or opening checkout", async () => {
+  vi.clearAllMocks();
+  vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({
+      needsModel: false,
+      starterCredits: true,
+      needsSignupSurvey: false,
+      billingEnabled: true,
+    }),
+  );
+  for (const label of ["Rakazo credits", "Continue"])
     await act(async () =>
-      root.render(
-        <MemoryRouter initialEntries={["/onboarding"]}>
-          <Routes>
-            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-          </Routes>
-        </MemoryRouter>,
-      ),
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === label)!
+        .click(),
     );
-    await act(async () =>
-      account.resolve({
-        needsModel: false,
-        starterCredits: true,
-        classicModelPicker,
-        needsSignupSurvey: false,
-        billingEnabled: true,
-      }),
-    );
-    if (classicModelPicker) {
-      await act(async () =>
-        document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click(),
-      );
-      await act(async () =>
-        [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-          .find((option) => option.textContent === "Rakazo credits")!
-          .click(),
-      );
-    }
-    for (const label of classicModelPicker ? ["Continue"] : ["Rakazo credits", "Continue"])
-      await act(async () =>
-        [...document.querySelectorAll("button")]
-          .find((button) => button.textContent === label)!
-          .click(),
-      );
-    expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
-    expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
-    expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
-  },
-);
+  expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+  expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
+  expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
+});
 
 it.each([
   [0, 0],

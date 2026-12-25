@@ -15,6 +15,7 @@ import {
   SECRET_PAGE_READ_ON_NOTE,
 } from "../../secrets/bot-secret-request.prompt.js";
 import { USE_TOOL } from "../../tools/bridge-tool-names.js";
+import { snapHistoryAnchor } from "./context-anchor.js";
 import { providerContextPrefix } from "./context-cache-tracker.js";
 import {
   OMITTED_AFTER_USE,
@@ -44,9 +45,13 @@ export interface ContextBudget {
   extraContext?: string | ContextMessage;
   /** Adapter-specific image planning estimate. Images without one count their serialized bytes. */
   imageTokens?: number | ((image: object) => number | undefined);
+  /** The estimate of everything above but the images, when the caller already has it. */
+  fixedTokens?: number;
 }
 export interface ContextSelectionOptions {
   budget: ContextBudget;
+  /** One message's estimate, for a caller that keeps them between selections. */
+  messageTokens?: (message: ContextMessage) => number;
   strategy: ContextStrategy;
   /** Never drop current request, steering, approvals or authoritative constraints. */
   protectedIndexes?: readonly number[];
@@ -206,10 +211,30 @@ function fixedTokens(budget: ContextBudget): number {
   if (typeof budget.imageTokens === "number" && budget.imageTokens < 1)
     throw new Error("Invalid image token bound");
   return (
+    budget.fixedTokens ??
     estimateContextTokens(budget.systemPrompt) +
-    estimateContextTokens(budget.tools) +
-    (budget.extraContext ? estimateContextTokens(budget.extraContext) : 0)
+      estimateContextTokens(budget.tools) +
+      (budget.extraContext ? estimateContextTokens(budget.extraContext) : 0)
   );
+}
+/** Computes `value` once per message; a message is never changed after a policy has seen it. */
+export function oncePerMessage<M extends object, V>(value: (message: M) => V): (message: M) => V {
+  const known = new WeakMap<M, { value: V }>();
+  return (message) => {
+    let entry = known.get(message);
+    if (!entry) {
+      entry = { value: value(message) };
+      known.set(message, entry);
+    }
+    return entry.value;
+  };
+}
+/** What one message adds to the model's input. */
+export function estimateMessageTokens(
+  message: ContextMessage,
+  imageTokens?: ContextBudget["imageTokens"],
+): number {
+  return estimateContextTokens(providerContextPrefix("", [], [message]).messages[0], imageTokens);
 }
 interface HistoryTextReference {
   text: string;
@@ -412,7 +437,7 @@ function cutMiddle(text: string, keep: number, marker: string): string | undefin
  * control-preserving rules, shrink sibling parts and outer metadata the same way, and re-wrap.
  * Non-JSON envelopes fall through to the generic path.
  */
-function isJsonTextPart(part: { type?: string; text?: unknown } | undefined): part is {
+export function isJsonTextPart(part: { type?: string; text?: unknown } | undefined): part is {
   type: "text";
   text: string;
 } {
@@ -654,7 +679,7 @@ interface Group {
 /** A tool request and all results form an indivisible group. User exchanges may contain several groups. */
 function messageGroups(
   messages: readonly ContextMessage[],
-  imageTokens?: ContextBudget["imageTokens"],
+  messageTokens: (message: ContextMessage) => number,
 ): Group[] {
   const groups: Group[] = [];
   for (let index = 0; index < messages.length; index++) {
@@ -683,17 +708,11 @@ function messageGroups(
       )
         throw new Error("Duplicate tool result in context");
       group.indexes.push(index);
-      group.tokens += estimateContextTokens(
-        providerContextPrefix("", [], [message]).messages[0],
-        imageTokens,
-      );
+      group.tokens += messageTokens(message);
     } else {
       groups.push({
         indexes: [index],
-        tokens: estimateContextTokens(
-          providerContextPrefix("", [], [message]).messages[0],
-          imageTokens,
-        ),
+        tokens: messageTokens(message),
       });
     }
   }
@@ -729,7 +748,11 @@ export function selectContext<T extends ContextMessage>(
 } {
   const fixed = fixedTokens(options.budget);
   const available = Math.floor(options.budget.contextWindow - options.budget.outputReserve - fixed);
-  const groups = messageGroups(messages, options.budget.imageTokens);
+  const groups = messageGroups(
+    messages,
+    options.messageTokens ??
+      ((message) => estimateMessageTokens(message, options.budget.imageTokens)),
+  );
   // Pi can carry mandatory instructions and tool schemas in system messages.
   // A new conversation cannot make either representation fit a smaller model.
   const requiredFixed =
@@ -885,6 +908,7 @@ export function selectContext<T extends ContextMessage>(
   let earlierTokens = 0;
   // Retain a contiguous recent suffix. Skip no holes inside a retained tool group.
   let windowEnd = -1;
+  let recentFloorIndex = groups.length;
   for (let index = groups.length - 1; index >= 0; index--) {
     const group = groups[index]!;
     if (
@@ -905,29 +929,25 @@ export function selectContext<T extends ContextMessage>(
     if (used + group.tokens > available) break;
     selected.add(group);
     used += group.tokens;
+    if (exchanges <= exchangeLimit) recentFloorIndex = index;
     if (earlier) earlierTokens += group.tokens;
   }
   // Moving the start with every exchange would rewrite the provider's cached prefix each time.
   const anchor = options.earlier?.anchor;
-  const firstKept = groups.find(
-    (group, index) =>
-      index > windowEnd && selected.has(group) && messages[group.indexes[0]!]!.role !== "system",
-  );
-  if (anchor && windowEnd >= 0 && firstKept && !anchor(messages[firstKept.indexes[0]!]!)) {
-    const extension: Group[] = [];
-    let extra = 0;
-    for (let index = windowEnd; index >= 0; index--) {
-      const group = groups[index]!;
-      if (selected.has(group)) continue;
-      extra += group.tokens;
-      if (extra > (options.earlier?.tokens ?? 0) || used + extra > available) break;
-      extension.push(group);
-      if (anchor(messages[group.indexes[0]!]!)) {
-        for (const kept of extension) selected.add(kept);
-        used += extra;
-        break;
-      }
-    }
+  if (anchor) {
+    used = snapHistoryAnchor({
+      groups,
+      messages,
+      selected,
+      protectedGroupIndexes,
+      windowEnd,
+      recentFloorIndex,
+      currentStart,
+      earlierTokens: options.earlier?.tokens ?? 0,
+      available,
+      used,
+      anchor,
+    });
   }
   const opening = options.leadingUserTokens ?? 0;
   // Drop optional leading replies before asking the caller to reserve space for a synthetic

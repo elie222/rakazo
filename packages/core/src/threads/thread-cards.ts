@@ -67,11 +67,11 @@ export {
 export { copyableMessageText } from "../messages/message-text.js";
 export { canPinMessage, foldPeerReplies, jumpTargetId } from "../messages/message-visibility.js";
 export {
-  flatProductText,
   productLinkHref,
   productPhotos,
   productStoreName,
-} from "../messages/product-text.js";
+} from "../messages/product-card.js";
+export { flatProductText } from "../messages/product-text.js";
 export { peerExchangeLines } from "../peers/peer-exchanges.js";
 export { loadPeerHistory } from "../peers/peer-history.js";
 export { peerConversations } from "../peers/peer-messages.js";

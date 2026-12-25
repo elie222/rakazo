@@ -58,9 +58,9 @@ it.skipIf(!databaseUrl)(
       return ((await response.json()) as WatchCallCredential).credential;
     };
     /** 101 when the server takes the caller; the call itself then ends, with no voice set up. */
-    const connect = (credential: string, resume = "offer") =>
+    const connect = (credential: string, query = "resume=offer") =>
       new Promise<number>((resolve, reject) => {
-        const path = `${VOICE_LIVE_WS_PATH}?botId=none&callId=watch&resume=${resume}`;
+        const path = `${VOICE_LIVE_WS_PATH}?botId=none&callId=watch&${query}`;
         get(`http://127.0.0.1:${port}${path}`, {
           headers: {
             authorization: `Bearer ${credential}`,
@@ -83,8 +83,8 @@ it.skipIf(!databaseUrl)(
       const owner = await signUp("owner");
       const credential = await issue(owner.cookie);
       expect(await connect(credential)).toBe(101);
-      expect(await connect(credential, "return")).toBe(101);
-      expect(await connect(credential, "offer&screen=1")).toBe(401);
+      expect(await connect(credential, "resume=return")).toBe(101);
+      expect(await connect(credential, "screen=1")).toBe(401);
 
       const authorization = `Bearer ${credential}`;
       for (const path of ["/rpc/bots/list", "/api/voice/speak", VOICE_LIVE_WATCH_PATH]) {

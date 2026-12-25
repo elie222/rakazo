@@ -25,16 +25,19 @@ import type { AdmissionCandidates, Booking } from "./calendar-bookings.js";
 import {
   displaceAutomaticBooking,
   reconcileBookingOwner,
+  reconcileStartedBooking,
   removeCalendarBooking,
-  shouldCancelPastBooking,
   syncScheduledTranscriptSharing,
 } from "./calendar-bookings.js";
 import { scheduleBooking } from "./calendar-release.js";
+import type { CalendarReservation } from "./calendar-rules.js";
 import {
   activeCalendarRules,
   eligibleCalendarLink,
+  isInternalMeeting,
   matchCalendarRule,
   meetingBookingKey,
+  meetingOrganizationMembers,
   pendingRemovalDigest,
   privateSeriesEvents,
   pruneOccurrenceRules,
@@ -427,6 +430,10 @@ export class MeetingCalendarService {
             events.push(event);
 
           const rules = await activeCalendarRules(prisma, connection, connection.rules);
+          const members =
+            rules.length || connection.bookings.length
+              ? await meetingOrganizationMembers(prisma, connection.spaceId)
+              : new Set<string>();
           const automatic = (event: MeetingCalendarEvent) =>
             matchCalendarRule(rules, event)?.scope === "calendar";
           events.sort((a, b) => Number(automatic(a)) - Number(automatic(b)));
@@ -440,6 +447,7 @@ export class MeetingCalendarService {
           }
           for (const event of events) {
             if (retries.has(event.id)) continue;
+            if (event.startsAt <= this.now() && bookings.has(event.id)) continue;
             const previous = bookings.get(event.id);
             bookings.delete(event.id);
             const rule =
@@ -459,10 +467,11 @@ export class MeetingCalendarService {
               if (event.startsAt <= this.now()) continue;
               const key = meetingBookingKey(connection.spaceId, bot.id, link.key, event.startsAt);
               const expiresAt = new Date(event.startsAt.getTime() + MEETING_SESSION_DURATION);
+              const internalMeeting = isInternalMeeting(event.participantEmails, members);
               const configDigest = createHmac("sha256", this.options.oauthStateKey)
                 .update(JSON.stringify([link.url, bot.name, event.startsAt.toISOString()]))
                 .digest("base64url");
-              const reservation = { configDigest, expiresAt, key };
+              const reservation = { internalMeeting, configDigest, expiresAt, key };
               if (previous) {
                 const prior = await prisma.meetingSession.findFirst({
                   where: { id: previous.sessionId },
@@ -486,6 +495,7 @@ export class MeetingCalendarService {
                   previous.configDigest === configDigest
                 ) {
                   if (
+                    previous.internalMeeting !== internalMeeting ||
                     previous.shareTranscript !== rule.shareTranscript ||
                     previous.seriesId !== event.seriesId ||
                     previous.withdrawn
@@ -644,13 +654,14 @@ export class MeetingCalendarService {
             if (booking.startsAt > this.now()) {
               if (!incomplete.some((affected) => affected(booking.eventId))) await remove(booking);
             } else {
-              const cancel = await shouldCancelPastBooking(
+              const cancel = await reconcileStartedBooking(
                 prisma,
                 provider,
                 connection,
                 calendarId,
                 booking,
-                lease.signal,
+                members,
+                lease,
               ).catch((error: unknown) => {
                 lease.signal.throwIfAborted();
                 retries.set(booking.eventId, error);
@@ -780,17 +791,7 @@ export class MeetingCalendarService {
     event: MeetingCalendarEvent,
     botId: string,
     platform: MeetingJoinRequest["platform"],
-    {
-      configDigest,
-      expiresAt,
-      key,
-      linkedSessionId,
-    }: {
-      expiresAt: Date;
-      configDigest: string;
-      key: string;
-      linkedSessionId?: string;
-    },
+    { internalMeeting, configDigest, expiresAt, key, linkedSessionId }: CalendarReservation,
     lease: HeldLease,
     candidates?: AdmissionCandidates,
   ) {
@@ -859,6 +860,7 @@ export class MeetingCalendarService {
             });
           }
           const booking = {
+            internalMeeting,
             sessionId: id,
             seriesId: event.seriesId,
             withdrawn: false,

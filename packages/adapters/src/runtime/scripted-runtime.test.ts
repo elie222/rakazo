@@ -624,3 +624,27 @@ describe("ScriptedAgentRuntime steering", () => {
     expect(events.at(-1)).toEqual({ type: "done", text: "done." });
   });
 });
+
+it("stops a scripted batch when cancelled between tool calls", async () => {
+  const runtime = new ScriptedAgentRuntime();
+  const call = { name: "list_files", args: {} };
+  const events: AgentRuntimeEvent[] = [];
+  for await (const event of runtime.run({
+    botId: "bot",
+    threadId: "thread",
+    runId: "batch",
+    prompt: "list twice",
+    instructions: "",
+    history: [],
+    tools: [],
+    model: { provider: "scripted", id: "scripted" },
+    script: [{ toolCalls: [call, call], complete: true }],
+  })) {
+    events.push(event);
+    if (events.length === 1) await runtime.abort("batch");
+  }
+  expect(events).toEqual([
+    expect.objectContaining({ type: "tool" }),
+    { type: "done", text: "stopped" },
+  ]);
+});

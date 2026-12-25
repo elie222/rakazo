@@ -29,19 +29,22 @@ export function fitTextPage<T>(
   const paged = (end: number) =>
     build(text.slice(offset, end), { length: total, nextOffset: end < total ? end : null });
   const fits = (end: number) => JSON.stringify(paged(end)).length <= SERIALIZED_PAGE_LIMIT;
-  // Serialized length only grows as the page grows, so the largest fitting end is a search.
+  // The final page replaces the numeric offset with null, which can change its size.
+  if (offset >= total) return undefined;
+  if (total - offset <= TEXT_PAGE_SIZE && fits(total)) return paged(total);
+  // Search whole characters only. JSON escapes a lone surrogate, making it larger than the pair.
   let low = offset + 1;
-  let high = Math.min(offset + TEXT_PAGE_SIZE, total);
-  let end = low;
+  let high = Math.min(offset + TEXT_PAGE_SIZE, total - 1);
+  let end = offset;
   while (low <= high) {
     const mid = Math.floor((low + high) / 2);
-    if (fits(mid)) {
-      end = mid;
+    const candidate = endsWholeCharacter(text, mid) ? mid : mid - 1;
+    if (fits(candidate)) {
+      end = candidate;
       low = mid + 1;
     } else {
       high = mid - 1;
     }
   }
-  if (end < total && !endsWholeCharacter(text, end)) end -= 1;
-  return end > offset && fits(end) ? paged(end) : undefined;
+  return end > offset ? paged(end) : undefined;
 }

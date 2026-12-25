@@ -148,17 +148,30 @@ function secretAskToolSurface() {
   return secretAskSurface;
 }
 
+/** On work a teammate handed over, where the reply goes back to that teammate. */
+export const messageUserFromDelegatedTurn: ConnectorTool = {
+  name: "message_user",
+  description: "Send a message to the user in this chat now; your turn continues.",
+  inputSchema: {
+    type: "object",
+    properties: { message: { type: "string" } },
+    required: ["message"],
+  },
+};
+
 /** Questions, messages, secrets, plots, pages and connectors. */
 export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask the user one short multiple-choice question with tappable options; they can still type their own. Put context in `detail`. Never use this to preview or confirm an email, message, or other tool call — call that tool directly so its review card handles approval.",
+      "Ask one short question. Set multiple=true for multi-select. Omit Other. Users can type. Use detail_markdown only for formatted detail. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
     inputSchema: {
       type: "object",
       properties: {
         question: { type: "string", maxLength: 240 },
         detail: { type: "string", maxLength: 4_000 },
+        detail_markdown: { type: "boolean" },
+        multiple: { type: "boolean" },
         options: {
           type: "array",
           items: { type: "string", minLength: 1, maxLength: 80 },
@@ -229,13 +242,13 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "render_plot",
     description:
-      'Render a chart from tabular data as a PNG and attach it to the chat. Backed by Observable Plot: bar, line, area, scatter, histogram, heatmap, box plot, facets, and more via a declarative JSON spec. Call with {"charts": true} FIRST to list every chart type with a complete runnable example spec ({"charts": "<keyword>"} searches), then copy the closest example and substitute your rows and columns. {"help": true} returns the full guide. Pass rows inline as data, or data_path for a .csv/.tsv/.json file in your home.',
+      'Render an Observable Plot chart and attach the PNG to chat. Pass spec with data or data_path. For example, {"spec":{"marks":[{"type":"barY","options":{"x":"quarter","y":"sales"}}]},"data_path":"sales.csv"}.',
     inputSchema: {
       type: "object",
       properties: {
         charts: {
           description:
-            'true lists all chart types with runnable example specs; a keyword string (e.g. "distribution", "share", "trend") searches them.',
+            'Optional example lookup instead of rendering. Use a keyword such as "trend" to search or true for all examples.',
         },
         help: {
           type: "boolean",
@@ -269,13 +282,13 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "show_products",
     description:
-      "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found. Each product needs at least one photo. Never invent prices. Set inStock: false for sold-out items. The cards show only these details, so say why you picked each one in your reply.",
+      "Show product or hotel cards. Only show listings you found. Copy exact links (href), prices and photos (images, best first) from the source. Use [] for missing photos and omit unknown prices. For hotels set isHotel: true, price to the nightly rate and variant to known dates and guests. Set inStock: false for sold-out items. For an item already ordered, add the order's page as orderHref. The cards show only these details, so say why you picked each one in your reply.",
     inputSchema: z.toJSONSchema(ProductsInputSchema, { io: "input" }),
   },
   {
     name: "save_page",
     description:
-      'Save a page the user opens from the chat: a Home Screen widget, dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all) or full source; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
+      'Save a page the user opens from the chat: a Home Screen widget, dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all), full source, or data to refresh only its page-sources values; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
     inputSchema: {
       type: "object",
       properties: {
@@ -305,6 +318,12 @@ export const conversationTools: ConnectorTool[] = [
             properties: { find: { type: "string" }, replace: { type: "string" } },
             required: ["find", "replace"],
           },
+        },
+        data: {
+          type: "object",
+          description:
+            "New snapshots for sources the page declares, by page-sources id. Updates figures and rows without touching the layout, such as from a routine.",
+          additionalProperties: true,
         },
         icon: {
           type: "string",

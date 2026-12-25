@@ -14,6 +14,7 @@ import { Agent } from "undici";
 import { combineSignals } from "../integrations/connector-safety.js";
 import { dispatcherFetch, isNodeFetch } from "../network/undici-fetch.js";
 import { closeMcpResource } from "./mcp-close.js";
+import type { ToolCacheState } from "./mcp-discovery-timing.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
 import {
   callMcpToolAsking,
@@ -444,6 +445,7 @@ export class McpSession {
   private toolList?: { result: ListToolsResult; freshUntil: number };
   /** Bumped by `tools/list_changed`, so a listing already in flight is not cached. */
   private toolListVersion = 0;
+  private emptyReason: ToolCacheState = "empty";
   /** Sends the server's questions to the run whose call is in flight. */
   private readonly elicitation = new McpElicitationRouter();
 
@@ -476,7 +478,7 @@ export class McpSession {
     const client = createMcpClient(this.clientInfo, this.sdkOptions);
     if (this.clientOptions.elicitation) this.elicitation.install(client);
     client.setNotificationHandler(ToolListChangedNotificationSchema, () =>
-      this.invalidateToolList(),
+      this.invalidateToolList("list_changed"),
     );
     return client;
   }
@@ -598,7 +600,8 @@ export class McpSession {
     }
   }
 
-  invalidateToolList(): void {
+  invalidateToolList(reason: "list_changed" | "probe_failed" | "refresh" = "probe_failed"): void {
+    this.emptyReason = reason;
     this.toolList = undefined;
     this.toolListVersion += 1;
   }
@@ -607,12 +610,16 @@ export class McpSession {
   async listTools(options?: {
     signal?: AbortSignal;
     refresh?: boolean;
+    onCache?: (state: ToolCacheState) => void;
   }): Promise<ListToolsResult & { cached?: true }> {
     this.assertConnected();
-    if (options?.refresh) this.invalidateToolList();
+    if (options?.refresh) this.invalidateToolList("refresh");
     const cached = this.toolList;
-    if (cached && this.open && Date.now() < cached.freshUntil)
+    if (cached && this.open && Date.now() < cached.freshUntil) {
+      options?.onCache?.("hit");
       return { ...cached.result, cached: true };
+    }
+    options?.onCache?.(cached ? "expired" : this.emptyReason);
     const version = this.toolListVersion;
     const { tools, ttlMs } = await listMcpTools(
       this.client,

@@ -1,8 +1,4 @@
-import {
-  DEFAULT_CONTEXT_STRATEGY,
-  historyCompactJob,
-  memoryRetainTurnJob,
-} from "@rakazo/adapter-kit";
+import { DEFAULT_CONTEXT_STRATEGY, historyCompactJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
@@ -15,12 +11,9 @@ import {
   redactSecrets,
   withoutLastToolStepNotes,
 } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
-import {
-  answeredSteeringMessageIds,
-  retainsConversationTurn,
-} from "../../memory/conversation-memory.js";
+import { prepareConversationRetention } from "../../memory/conversation-submission.js";
 import {
   peerUpdateEndsQuietly,
   returnBotMessageOutcome,
@@ -36,6 +29,7 @@ import {
   shouldEnqueueCompaction,
 } from "../../runtime/context/history-compaction.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import { handbackSaveTarget, replySaveTimeout } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { redactBlocks } from "../assembly/run-messages.js";
 import {
@@ -93,38 +87,11 @@ async function groupSilenceStillAllowed(ctx: RunContext) {
   return !(await hasEarlierBotMessage(ctx));
 }
 
-/** Finalization deletes steering claims, so collect them before either completion path. */
-export async function conversationRetentionMessages(
-  ctx: RunContext,
-): Promise<string[] | undefined> {
-  const { run, thread } = ctx;
-  if (
-    !retainsConversationTurn({
-      trigger: run.trigger,
-      sourceMessageId: run.sourceMessageId,
-      runBotId: run.botId,
-      threadBotId: thread.botId,
-      threadGroupId: thread.groupId,
-      nonOwnerChatRun: ctx.source.messagingChannelRun,
-      provider: ctx.memory.semantic,
-    })
-  )
-    return undefined;
-  return answeredSteeringMessageIds(ctx.deps, ctx.runId);
-}
-
-export async function enqueueConversationRetention(
-  ctx: RunContext,
-  messageIds: string[] | undefined,
-) {
-  if (!messageIds) return;
-  await ctx.deps.jobs
-    .enqueue(memoryRetainTurnJob(ctx.runId, messageIds))
-    .catch((error) => getLogger().error("memory.retain-turn enqueue failed", error));
-}
-
 /** The turn ended: apply a scripted runtime's files and memory, then finalize the reply. */
-export async function completeRun(ctx: RunContext) {
+export async function completeRun(
+  ctx: RunContext,
+  mark?: (stage: "checkpoint_start" | "checkpoint_done") => void,
+) {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
   recordExplicitNoResponse(reply, reply.assistantTurnText);
@@ -136,10 +103,29 @@ export async function completeRun(ctx: RunContext) {
 
   await applyScriptedTurns(ctx);
 
-  await ctx.computer.checkpoint.flush();
-  ctx.state.terminalCheckpointComplete = true;
+  const checkpoint = ctx.computer.checkpoint;
+  const target =
+    ctx.computer.lazy.ready &&
+    checkpoint.hasLocalChanges() &&
+    deps.home.describe?.().id === "object-storage"
+      ? await handbackSaveTarget(ctx)
+      : undefined;
+  const backup = target
+    ? {
+        name: "computer.checkpoint" as const,
+        payload: { computerId: ctx.computer.stored.id, target },
+        replaceKey: `computer.checkpoint:${runId}`,
+        availableAt: new Date(Date.now() + replySaveTimeout(deps.home) + 60_000),
+      }
+    : undefined;
+  if (!backup) {
+    mark?.("checkpoint_start");
+    await checkpoint.flush();
+    mark?.("checkpoint_done");
+    ctx.state.terminalCheckpointComplete = true;
+  }
 
-  const { blocks: replyBlocks, text, silentEnd } = await finalReply(ctx);
+  const { blocks: replyBlocks, text, silentEnd, explicitSilence } = await finalReply(ctx);
   if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) return;
   const botMessageOutcome =
     run.trigger === "bot_message"
@@ -148,9 +134,7 @@ export async function completeRun(ctx: RunContext) {
   // A request's answer goes to the bot that asked, and the user reads it through that bot. Once
   // it is delivered, the chat keeps only the work; an answer that cannot be delivered stays.
   const quietBlocks =
-    botMessageOutcome?.intent === "result" &&
-    !reply.publishedMidTurnUserMessage &&
-    thread.botId === bot.id
+    botMessageOutcome?.intent === "result" && thread.botId === bot.id
       ? quietDelegatedReplyBlocks(replyBlocks)
       : undefined;
   const quietReturn = quietBlocks
@@ -184,7 +168,11 @@ export async function completeRun(ctx: RunContext) {
       ctx.source.peerMessage?.repliesToRequest === true || quietReturn === "undelivered",
     );
   await ctx.settleRunningHelpers();
-  const answeredMessageIds = await conversationRetentionMessages(ctx);
+  const retention = await prepareConversationRetention(ctx);
+  const routineScript =
+    ctx.state.routineScript && !containsSecret(ctx.state.routineScript, ctx.secrets)
+      ? ctx.state.routineScript
+      : undefined;
   const completed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
     threadId: thread.id,
@@ -196,21 +184,37 @@ export async function completeRun(ctx: RunContext) {
     leaseFence: ctx.fence,
     outcome: "completed",
     blocks: visibleBlocks,
-    ...(ctx.state.routineScript && !containsSecret(ctx.state.routineScript, ctx.secrets)
-      ? { routineScript: ctx.state.routineScript }
-      : {}),
+    explicitSilence,
+    enqueueReplyBackups: async (tx) => {
+      if (backup) await deps.jobs.enqueueIn(tx, backup);
+      await retention?.enqueue(tx);
+    },
+    ...(routineScript ? { routineScript } : {}),
     routineItemNotes: ctx.state.routineItemNotes?.filter(
       ({ key }) => !containsSecret(key, ctx.secrets),
     ),
     markUnread: marksUnread,
-    // Only a reply that holds the whole turn stands for it; earlier messages of this run would
-    // sit between the turn's prompt and the reply.
-    ...(reply.transcript && blocks.length > 0 && !reply.publishedMidTurnUserMessage
+    // Replay checks ownership against the visible history before using the transcript.
+    ...(reply.transcript && blocks.length > 0
       ? { transcript: keptTurnTranscript(reply.transcript, ctx.secrets) }
       : {}),
+    ...(reply.visibleTurnCache ? { visibleTurnCache: reply.visibleTurnCache } : {}),
   });
   if (!completed) return;
+  retention?.start();
   ctx.stopHeartbeatAfterCompletion();
+  ctx.state.terminalCheckpointComplete = true;
+  if (routineScript) getLogger().info("routine.script_saved", { runId });
+  async function saveWorkspace() {
+    if (!backup) return;
+    mark?.("checkpoint_start");
+    const saved = await bestEffort("run.save_after_reply", checkpoint.flush());
+    mark?.("checkpoint_done");
+    if (saved) await deps.jobs.cancel(backup.replaceKey);
+    else await deps.jobs.enqueue({ ...backup, availableAt: new Date() });
+  }
+  // The fenced reply transaction owns the retry if this process stops mid-export.
+  if (backup) void bestEffort("run.retire_workspace_save", saveWorkspace());
   if (run.trigger === "routine" && run.routineId) {
     await clearRoutineBackoff(deps, { routineId: run.routineId, userId: run.userId });
     await deleteSpentRoutine(deps, {
@@ -258,7 +262,6 @@ export async function completeRun(ctx: RunContext) {
       runId: run.id,
     });
   }
-  await enqueueConversationRetention(ctx, answeredMessageIds);
   await enqueueHistoryCompaction(ctx);
 }
 
@@ -295,7 +298,7 @@ async function quietPeerUpdateBlocks(
 async function applyScriptedTurns(ctx: RunContext) {
   const { deps, run, runId, bot, thread, context } = ctx;
   for (const turn of isStrategicInitiativeRun(run) ? [] : (ctx.script ?? [])) {
-    for (const file of turn.files ?? []) {
+    for (const file of ctx.computer.available ? (turn.files ?? []) : []) {
       ctx.computer.checkpoint.markDirty();
       await deps.sandbox.writeFile(
         await ctx.computer.get("script"),
@@ -387,11 +390,6 @@ async function finalReply(ctx: RunContext) {
   // A member a group message named nobody for may end silently with the sentinel, a placeholder
   // such as a lone dot, or nothing at all, as long as it did no work: tool steps or a posted
   // message are still shown.
-  // A bot whose owner opted it into messages mode (`bot.replyMode === "messages"`, distinct from
-  // the per-run `ctx.replyMode`) may end a confirmed peer result, status, or FYI that answers its
-  // own request silently on an exact NO_RESPONSE when the run did no tool work and has not
-  // interacted with the user. Default chat-mode bots never suppress confirmed request replies, so
-  // peer content cannot steer a normal bot into hiding an answer the owner asked for.
   const groupSilentEnd =
     ctx.groupReplyOptional &&
     !ctx.allowSilentEmptyRun &&
@@ -402,10 +400,15 @@ async function finalReply(ctx: RunContext) {
     !reply.publishedTerminalSubagent &&
     reply.messageSegments.every((block) => block.kind === "text") &&
     (await groupSilenceStillAllowed(ctx));
+  // A bot may end a confirmed peer result, status, or FYI that answers its own request silently
+  // on an exact NO_RESPONSE (with no tool work or user interaction) when the sender already
+  // messaged the user in its own chat, or when the bot opted into messages mode. Default chat-mode
+  // bots never suppress unseen request replies, so peer content cannot steer them into hiding an
+  // answer the user has not seen.
   const peer = ctx.source.peerMessage;
   const peerSilentEnd =
     run.trigger === "bot_message" &&
-    ctx.bot.replyMode === "messages" &&
+    (ctx.bot.replyMode === "messages" || peer?.senderMessagedUser === true) &&
     !ctx.allowSilentEmptyRun &&
     !ctx.groupReplyOptional &&
     peer?.confirmedRequestReply === true &&
@@ -473,7 +476,9 @@ async function finalReply(ctx: RunContext) {
   ) {
     throw new Error(TOOL_STEPS_WITHOUT_RESPONSE);
   }
-  return { blocks, text, silentEnd };
+  // The sentinel itself is stripped before delivery can read the saved messages.
+  const explicitSilence = reply.explicitNoResponse && !silentReply.assembled.trim();
+  return { blocks, text, silentEnd, explicitSilence };
 }
 
 // Last, and never fatal: the run is already finalized, so a failure here must not reach

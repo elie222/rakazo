@@ -15,6 +15,8 @@ import {
   AnalyticsOnboardingChecklistInput,
   AnalyticsScreenInput,
   AnalyticsVoiceTimingInput,
+  DesktopCheckoutInput,
+  StarterCreditRecoveryInput,
 } from "./analytics.js";
 import { AuditEventListInputSchema, AuditEventPageSchema } from "./audit-events.js";
 import { AppBootstrapSchema, MeSchema, SignupSurveySchema } from "./me.js";
@@ -48,6 +50,10 @@ export const accountRpc = {
     revoke: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
   },
   analytics: {
+    starterCreditRecovery: oc
+      .input(StarterCreditRecoveryInput)
+      .output(z.object({ attempt: z.number().int().positive().nullable() })),
+    desktopCheckout: oc.input(DesktopCheckoutInput).output(z.object({ ok: z.literal(true) })),
     voiceTiming: oc.input(AnalyticsVoiceTimingInput).output(z.object({ ok: z.literal(true) })),
     screen: oc.input(AnalyticsScreenInput).output(z.object({ ok: z.literal(true) })),
     changelog: oc.input(AnalyticsChangelogInput).output(z.object({ ok: z.literal(true) })),

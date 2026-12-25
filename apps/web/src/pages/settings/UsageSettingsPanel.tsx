@@ -1,6 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { UsageBreakdownBot, UsageDateRange } from "@rakazo/contracts";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
+  customUsageNames,
   usageBotLabel,
   usageFormatters,
   usageHistoryBars,
@@ -8,6 +10,7 @@ import {
   usageModelKey,
   usageModelLabels,
 } from "@rakazo/core/usage-model-labels";
+import { customUsageNote } from "@rakazo/i18n/billing";
 import {
   Field,
   FieldLabel,
@@ -31,6 +34,7 @@ import {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useEffect, useMemo, useState } from "react";
+import { useBilling } from "../../components/billing/SubscriptionGate";
 import { useOwnSpaces } from "../../components/integrations/space-availability";
 import { Notice } from "../../components/Notice";
 import { SettingsCard } from "../../components/settings/SettingsRows";
@@ -38,6 +42,10 @@ import { useSpaceQueries } from "../../lib/query/query";
 
 export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivElement | null> }) {
   const { t, i18n } = useLingui();
+  const { status: billingStatus } = useBilling();
+  // Cloud unified / monthly-allowance plans hide raw provider dollar spend; self-hosted and
+  // legacy BYOK API-key accounts keep full dollar tracking.
+  const hideCost = Boolean(billingStatus?.unifiedPlan || billingStatus?.planUsage);
   const queries = useSpaceQueries();
   const [range, setRange] = useState<UsageDateRange>("30d");
   // Usage is the account's; a Space is picked only to break it down.
@@ -66,6 +74,12 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
     staleTime: 30_000,
   });
 
+  const { data: credentials } = useQuery({
+    ...queries.models.credentials.queryOptions(),
+    enabled:
+      data?.modelOptions.some((row) => row.provider === OPENAI_COMPATIBLE_PROVIDER_ID) ?? false,
+  });
+  const customNames = useMemo(() => customUsageNames(credentials), [credentials]);
   const catalogQuery = useQuery(queries.models.list.queryOptions());
   const { data: media } = useQuery(queries.models.media.queryOptions({ input: {} }));
   const catalog = useMemo(
@@ -99,7 +113,15 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   const routines = fresh?.routines?.some((row) => row.id) ? fresh.routines : [];
   const overTime = fresh?.overTime ?? [];
   const totals = fresh?.totals;
-  const modelLabels = usageModelLabels(data?.modelOptions ?? [], catalog, fallbackLabel);
+  const usageNote = customUsageNote(models, customNames);
+  const allModelsLabel = t`All models`;
+  const modelLabels = usageModelLabels(
+    data?.modelOptions ?? [],
+    catalog,
+    fallbackLabel,
+    customNames,
+    allModelsLabel,
+  );
   const modelOptions = data ? modelLabels.options : selectedModel ? [selectedModel] : [];
 
   // A new date range can drop the selected bot or model from the lists: go back to all.
@@ -170,7 +192,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
             aria-label={t`Model`}
             className="w-fit"
             options={[
-              { value: "all", label: t`All models` },
+              { value: "all", label: allModelsLabel },
               ...modelOptions.map((m) => ({ value: m.key, label: m.label })),
             ]}
           />
@@ -198,11 +220,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
         </Field>
       </div>
 
-      <dl className="grid grid-cols-3 gap-3">
+      <dl className={`grid gap-3 ${hideCost ? "grid-cols-2" : "grid-cols-3"}`}>
         {[
           { label: t`Runs`, value: number(totals?.runs) },
           { label: t`Tokens`, value: figure(totals, "totalTokens") },
-          { label: t`Cost`, value: figure(totals, "costUsd") },
+          ...(hideCost ? [] : [{ label: t`Cost`, value: figure(totals, "costUsd") }]),
         ].map((stat) => (
           <SettingsCard key={stat.label} className="py-3">
             <dt className="text-body-sm text-muted-foreground">{stat.label}</dt>
@@ -226,7 +248,9 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
           </SectionHeading>
           <div data-testid="usage-bars" className="flex h-24 items-end gap-1">
             {usageHistoryBars(overTime).map((point) => {
-              const label = t`${dayLabel(point.date)}: ${figure(point, "totalTokens")} tokens, ${figure(point, "costUsd")}`;
+              const label = hideCost
+                ? t`${dayLabel(point.date)}: ${figure(point, "totalTokens")} tokens`
+                : t`${dayLabel(point.date)}: ${figure(point, "totalTokens")} tokens, ${figure(point, "costUsd")}`;
               return (
                 <Tooltip key={point.date}>
                   <TooltipTrigger
@@ -266,6 +290,9 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
 
       {models.length > 0 ? (
         <SettingsCard className="px-2 py-0">
+          {usageNote ? (
+            <p className="px-2 pt-3 text-body-sm text-muted-foreground">{usageNote}</p>
+          ) : null}
           <Table className="text-body">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -284,9 +311,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                 <TableHead className="text-right text-muted-foreground">
                   <Trans>Output</Trans>
                 </TableHead>
-                <TableHead className="text-right text-muted-foreground">
-                  <Trans>Cost</Trans>
-                </TableHead>
+                {hideCost ? null : (
+                  <TableHead className="text-right text-muted-foreground">
+                    <Trans>Cost</Trans>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -315,9 +344,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                     <TableCell className="text-right tabular-nums">
                       {figure(row, "outputTokens")}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {figure(row, "costUsd")}
-                    </TableCell>
+                    {hideCost ? null : (
+                      <TableCell className="text-right tabular-nums">
+                        {figure(row, "costUsd")}
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}
@@ -350,9 +381,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                 <TableHead className="text-right text-muted-foreground">
                   <Trans>Tokens</Trans>
                 </TableHead>
-                <TableHead className="text-right text-muted-foreground">
-                  <Trans>Cost</Trans>
-                </TableHead>
+                {hideCost ? null : (
+                  <TableHead className="text-right text-muted-foreground">
+                    <Trans>Cost</Trans>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -370,9 +403,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                   <TableCell className="text-right tabular-nums">
                     {figure(row, "totalTokens")}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {figure(row, "costUsd")}
-                  </TableCell>
+                  {hideCost ? null : (
+                    <TableCell className="text-right tabular-nums">
+                      {figure(row, "costUsd")}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

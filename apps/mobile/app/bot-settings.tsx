@@ -5,7 +5,6 @@ import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
-  hasLab,
   memberLimits,
   parseWardrobe,
   resolveBotAvatarSet,
@@ -32,7 +31,9 @@ import { AvatarPackPicker } from "../components/bots/avatar-pack-picker";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
+import { BotPermissionsGroup } from "../components/bots/bot-permissions-group";
 import { BotSharing } from "../components/bots/bot-sharing";
+import { useMeetingSpeechSettings } from "../components/bots/meeting-speech-settings";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
@@ -110,8 +111,6 @@ function BotSettings() {
     readAloud: boolean;
     dailyCheckIns: boolean;
     crossSpaceCommunication: boolean;
-    fleetManagement: boolean;
-    replyMode: boolean;
   } | null>(null);
   const meQuery = useScreenQuery(rpcQuery("me"));
   const catalogQuery = useScreenQuery(rpcQuery("models/list"));
@@ -131,7 +130,8 @@ function BotSettings() {
   const [error, setError] = useState<string | null>(null);
   const shownError =
     error ?? (botQuery.error && !bot ? errorText(botQuery.error, t`Could not load bot`) : null);
-  const computerMaintenanceRows = useComputerMaintenanceRows(botId);
+  const canEdit = bot?.canEdit ?? true;
+  const computerMaintenanceRows = useComputerMaintenanceRows(botId, canEdit);
   const computerHomeVersionRows = useComputerHomeVersionRows(botId);
   const [deviceVoiceEnabled, setDeviceVoiceEnabled] = useState(false);
   const [voices, setVoices] = useState<Voice[]>([]);
@@ -147,6 +147,7 @@ function BotSettings() {
   const notify = useNotifyOnFinish(botId, bot?.notifyOnFinish ?? true, (failure) =>
     setError(errorText(failure)),
   );
+  const speech = useMeetingSpeechSettings(botId, bot, saveFailed);
   const dailyCheckIns = useBotSetting(botId, "dailyCheckIns", bot?.dailyCheckIns ?? true, {
     onFailed: saveFailed,
   });
@@ -159,6 +160,12 @@ function BotSettings() {
   const fleet = useBotSetting(botId, "fleetManagement", bot?.fleetManagement ?? true, {
     onFailed: saveFailed,
   });
+  const disabledTools = useBotSetting(
+    botId,
+    "disabledBuiltinTools",
+    bot?.disabledBuiltinTools ?? [],
+    { onFailed: saveFailed },
+  );
   const replyMode = useBotSetting(botId, "replyMode", bot?.replyMode ?? "chat", {
     onFailed: saveFailed,
   });
@@ -172,9 +179,11 @@ function BotSettings() {
   const settingsSaving =
     nameSetting.pending ||
     notify.pending ||
+    speech.pending ||
     dailyCheckIns.pending ||
     crossSpace.pending ||
     fleet.pending ||
+    disabledTools.pending ||
     replyMode.pending ||
     conversationMode.pending;
 
@@ -188,7 +197,13 @@ function BotSettings() {
     function follow<T>(set: Dispatch<SetStateAction<T>>, read: (from: Bot) => T) {
       set((current) => (!previous || current === read(previous) ? read(next!) : current));
     }
-    follow(setDescription, (from) => from.description ?? "");
+    const priorDescription = previous?.description ?? "";
+    const nextDescription = next.description ?? "";
+    if (!previous || priorDescription !== nextDescription) {
+      setDescription((current) =>
+        !previous || current.trim() === priorDescription.trim() ? nextDescription : current,
+      );
+    }
     follow(setInstructions, (from) => from.instructions ?? "");
     follow(setColor, (from) => from.color);
     follow(setAvatarSet, (from) => resolveBotAvatarSet(from.avatarSet));
@@ -203,8 +218,6 @@ function BotSettings() {
           readAloud: next.autoSpeak,
           dailyCheckIns: next.dailyCheckIns === false,
           crossSpaceCommunication: next.crossSpaceCommunication === false,
-          fleetManagement: !next.fleetManagement,
-          replyMode: next.replyMode === "messages",
         },
     );
   }, [botQuery.data]);
@@ -371,6 +384,7 @@ function BotSettings() {
     },
     onFailed: (failure) => setError(errorText(failure)),
   });
+  const descriptionChanged = description.trim() !== (bot?.description ?? "").trim();
   const saving = useSave({
     save: async (_, send) => {
       const reads = botReadsIn(botId);
@@ -389,7 +403,7 @@ function BotSettings() {
         thinkingLevel?: ThinkingLevel | null;
         autoSpeak?: boolean;
       } = { botId };
-      if (description.trim() !== (bot.description ?? "")) update.description = description.trim();
+      if (descriptionChanged) update.description = description.trim();
       if (instructions !== bot.instructions) {
         update.instructions = instructions;
         update.expectedInstructions = bot.instructions;
@@ -464,7 +478,7 @@ function BotSettings() {
 
   const dirty =
     bot &&
-    (description.trim() !== (bot.description ?? "") ||
+    (descriptionChanged ||
       instructions !== (bot.instructions ?? "") ||
       color !== bot.color ||
       avatarSet !== resolveBotAvatarSet(bot.avatarSet) ||
@@ -487,7 +501,7 @@ function BotSettings() {
       : null,
   });
 
-  const hasVoiceMenu = !voiceError && voices.length > 1;
+  const hasVoiceMenu = !voiceError && voices.some((voice) => voice.identifier !== voiceId);
   const voiceRowContent = (
     <SettingsRow
       accessible
@@ -529,7 +543,6 @@ function BotSettings() {
     voiceRowContent
   );
 
-  const canEdit = bot?.canEdit ?? true;
   const visibleModelChoices =
     canEdit && connectChoices.length ? [...modelChoices, ...connectChoices] : modelChoices;
   return (
@@ -600,7 +613,8 @@ function BotSettings() {
             <SettingsSwitch
               label={t`When it finishes or needs input`}
               value={notify.value}
-              disabled={saving.pending || !canEdit}
+              // Each member's own mute, so a member who cannot edit the bot still sets it.
+              disabled={saving.pending}
               onChange={notify.set}
             />
           </SettingsGroup>
@@ -758,61 +772,49 @@ function BotSettings() {
                 {deviceVoiceEnabled ? voiceRow : null}
               </SettingsGroup>
             ) : null}
-            {changed?.replyMode || hasLab(me?.labs, "brief_updates") ? (
-              <SettingsGroup>
-                <SettingsSwitch
-                  label={t`Reply in short texts`}
-                  value={replyMode.value === "messages"}
-                  disabled={saving.pending || !canEdit}
-                  onChange={(value) => {
-                    if (!botId) return;
-                    setError(null);
-                    replyMode.set(value ? "messages" : "chat");
-                  }}
-                />
-              </SettingsGroup>
-            ) : null}
-            {changed?.dailyCheckIns ||
-            changed?.crossSpaceCommunication ||
-            changed?.fleetManagement ? (
-              <SettingsGroup label={t`Permissions`}>
-                {changed.dailyCheckIns ? (
-                  <SettingsSwitch
-                    label={t`Daily check-ins on unfinished work`}
-                    value={dailyCheckIns.value}
-                    disabled={saving.pending || !canEdit}
-                    onChange={(value) => {
-                      if (!botId) return;
-                      setError(null);
-                      dailyCheckIns.set(value);
-                    }}
-                  />
-                ) : null}
-                {changed.crossSpaceCommunication ? (
-                  <SettingsSwitch
-                    label={t`Allow cross-space bot communication`}
-                    value={crossSpace.value}
-                    disabled={saving.pending || !canEdit}
-                    onChange={(value) => {
-                      if (!botId) return;
-                      setError(null);
-                      crossSpace.set(value);
-                    }}
-                  />
-                ) : null}
-                {changed.fleetManagement ? (
-                  <SettingsSwitch
-                    label={t`Manage other bots`}
-                    onChange={(value) => {
-                      if (!botId) return;
-                      setError(null);
-                      fleet.set(value);
-                    }}
-                    value={fleet.value}
-                    disabled={saving.pending || !canEdit}
-                  />
-                ) : null}
-              </SettingsGroup>
+            <SettingsGroup>
+              <SettingsSwitch
+                label={t`Reply in short texts`}
+                value={replyMode.value === "messages"}
+                disabled={saving.pending || !canEdit}
+                onChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  replyMode.set(value ? "messages" : "chat");
+                }}
+              />
+            </SettingsGroup>
+            {speech.rows}
+            {bot ? (
+              <BotPermissionsGroup
+                disabledBuiltinTools={disabledTools.value}
+                onDisabledBuiltinToolsChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  disabledTools.set(value);
+                }}
+                dailyCheckIns={dailyCheckIns.value}
+                showDailyCheckIns={Boolean(changed?.dailyCheckIns)}
+                onDailyCheckInsChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  dailyCheckIns.set(value);
+                }}
+                crossSpaceCommunication={crossSpace.value}
+                showCrossSpaceCommunication={Boolean(changed?.crossSpaceCommunication)}
+                onCrossSpaceCommunicationChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  crossSpace.set(value);
+                }}
+                fleetManagement={fleet.value}
+                onFleetManagementChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  fleet.set(value);
+                }}
+                disabled={saving.pending || !canEdit}
+              />
             ) : null}
             <View style={{ gap: 7 }}>
               <View

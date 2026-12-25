@@ -5,8 +5,14 @@ import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
+import { upsertReadStateIn } from "../threads/thread-reads.js";
 import { writeBotInstructions } from "./bot-instructions.js";
-import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
+import { botSettingsLock } from "./bot-locks.js";
+import {
+  assertBotIdleForModeSwitch,
+  assertCanChangeLockedBot,
+  ensureMemberThread,
+} from "./member-threads.js";
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -51,13 +57,23 @@ export async function commitBotUpdate(
     expectedUserAvatarSet?: { userId: string; botAvatarSet: string };
     instructionRestore?: { versionId: string; undo?: boolean };
     reason?: string;
+    /** The caller's own mute, written in the same transaction so both land or neither does. */
+    ownNotify?: { userId: string; notify: boolean };
     /**
      * Runs in a mode switch's transaction; what it returns runs once the switch has committed.
      */
     onModeSwitch?: (tx: Prisma.TransactionClient) => Promise<(() => Promise<void>) | undefined>;
   },
   appendEvent: AppendEvent = appendEventInTransaction,
-): Promise<{ id: string; name: string; description: string } | null> {
+): Promise<{
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  notifyOnFinish: boolean;
+  dailyCheckIns: boolean;
+  conversationMode: string;
+} | null> {
   const setsModel = options.data.modelProvider != null || options.data.modelId != null;
   const refuseLockedModel = (tx: Prisma.TransactionClient) =>
     setsModel
@@ -95,13 +111,22 @@ export async function commitBotUpdate(
     !options.emitBotUpdated &&
     options.data.conversationMode === undefined &&
     options.data.instructions === undefined &&
-    !options.instructionRestore
+    !options.instructionRestore &&
+    !options.ownNotify
   ) {
     const write = (db: Pick<PrismaClient, "bot">) =>
       db.bot.update({
         where,
         data: options.data,
-        select: { id: true, name: true, description: true },
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          color: true,
+          notifyOnFinish: true,
+          dailyCheckIns: true,
+          conversationMode: true,
+        },
       });
     const { actor } = options;
     if (!actor && !setsModel) return write(options.prisma);
@@ -114,6 +139,10 @@ export async function commitBotUpdate(
 
   const { instructions, ...data } = options.data;
   const committed = await options.prisma.$transaction(async (tx) => {
+    // A member's mute write takes the same lock, so neither can move a choice onto a chat the
+    // other is about to hide.
+    await tx.$queryRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${botSettingsLock(options.botId)}, 0))::text AS "lock"`;
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -131,8 +160,8 @@ export async function commitBotUpdate(
         : fn();
     const lockedThreads = await forAllBotThreads(
       () =>
-        tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM threads
+        tx.$queryRaw<Array<{ id: string; nextMessageSeq: number }>>`
+        SELECT id, "nextMessageSeq" FROM threads
         WHERE "spaceId" = ${options.spaceId}
           AND (id = ${options.threadId} OR "botId" = ${options.botId} OR "memberBotId" = ${options.botId})
         ORDER BY id ASC
@@ -164,11 +193,87 @@ export async function commitBotUpdate(
         ...options.instructionRestore,
       });
     }
+    const previousMode =
+      data.conversationMode !== undefined && options.actor
+        ? (
+            await tx.bot.findUnique({
+              where: { id: options.botId },
+              select: { conversationMode: true },
+            })
+          )?.conversationMode
+        : undefined;
     const { userId: ownerId, ...updated } = await tx.bot.update({
       where,
       data,
-      select: { id: true, name: true, description: true, userId: true },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        userId: true,
+        color: true,
+        notifyOnFinish: true,
+        dailyCheckIns: true,
+        conversationMode: true,
+      },
     });
+    // The bot's shared chat, which options.threadId may not be: a private bot's own chat is the
+    // caller's member thread, so a switch to shared must write and migrate onto this one.
+    const sharedChatId = async () =>
+      (await tx.thread.findUnique({ where: { botId: options.botId }, select: { id: true } }))?.id ??
+      options.threadId;
+    const chatFor = async (mode: string, userId: string) =>
+      mode === "private"
+        ? ensureMemberThread(tx, { spaceId: options.spaceId, userId, botId: options.botId })
+        : sharedChatId();
+    const writeMute = async (threadId: string, userId: string, muted: boolean) => {
+      // The chat's own sequence: a just-created private chat starts at zero, not the shared
+      // chat's position.
+      const thread = await tx.thread.findUnique({
+        where: { id: threadId },
+        select: { nextMessageSeq: true },
+      });
+      await upsertReadStateIn(
+        tx,
+        { threadId, spaceId: options.spaceId, userId },
+        { muted },
+        { nextMessageSeq: thread?.nextMessageSeq ?? 0 },
+      );
+    };
+    // A mode change moves every member's explicit choice to the chat the new mode uses. The
+    // editor's identity cannot see teammates' read rows, so the copy runs across the bot's chats.
+    if (options.actor && previousMode !== undefined && previousMode !== updated.conversationMode) {
+      await forAllBotThreads(async () => {
+        const choices =
+          previousMode === "private"
+            ? await tx.threadRead.findMany({
+                where: {
+                  thread: { memberBotId: options.botId },
+                  muted: { not: null },
+                  ...(options.ownNotify ? { userId: { not: options.ownNotify.userId } } : {}),
+                },
+                select: { userId: true, muted: true },
+              })
+            : await tx.threadRead.findMany({
+                where: {
+                  threadId: await sharedChatId(),
+                  muted: { not: null },
+                  ...(options.ownNotify ? { userId: { not: options.ownNotify.userId } } : {}),
+                },
+                select: { userId: true, muted: true },
+              });
+        for (const choice of choices) {
+          if (choice.muted === null) continue;
+          const target = await chatFor(updated.conversationMode, choice.userId);
+          await writeMute(target, choice.userId, choice.muted);
+        }
+      });
+    }
+    if (options.ownNotify) {
+      // A private bot keeps each member's mute on their own chat, whatever thread the profile
+      // edit came from; switching to private creates that chat if it is not there yet.
+      const muteThreadId = await chatFor(updated.conversationMode, options.ownNotify.userId);
+      await writeMute(muteThreadId, options.ownNotify.userId, !options.ownNotify.notify);
+    }
     // A shared bot's chat reaches only its owner's chat app, so members' links end with their
     // private chats.
     if (data.conversationMode === "shared") {

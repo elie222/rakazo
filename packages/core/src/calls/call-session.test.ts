@@ -104,18 +104,17 @@ describe("call turn", () => {
     ],
   });
 
-  it("answers the waiting run's open question, as a decision when it is one", () => {
-    expect(callTurn(waiting([question]), "Yeah, go ahead")).toEqual({
-      kind: "answer",
-      messageId: "ask",
-      runId: "run-1",
-      answer: "yes",
-    });
-    expect(callTurn(waiting([question]), "Only the first one")).toMatchObject({
-      kind: "answer",
-      answer: "Only the first one",
-    });
-  });
+  it.each(["Yes, but only tomorrow", "No, solo el viernes", "כן, רק מחר", "yess, the first one"])(
+    "passes the full spoken answer to the waiting run: %s",
+    (answer) => {
+      expect(callTurn(waiting([question]), answer)).toEqual({
+        kind: "answer",
+        messageId: "ask",
+        runId: "run-1",
+        answer,
+      });
+    },
+  );
 
   it("sends approvals and codes to the screen instead of answering them by voice", () => {
     expect(callTurn(waiting([approval]), "yes")).toEqual({

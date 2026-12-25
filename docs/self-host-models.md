@@ -15,6 +15,7 @@ picks the provider and `PI_DEFAULT_MODEL` the model:
 | `openrouter` (default) | `OPENROUTER_API_KEY` | `anthropic/claude-haiku-5.5` |
 | `anthropic`            | `ANTHROPIC_API_KEY`  | `claude-sonnet-5`            |
 | `deepseek`             | `DEEPSEEK_API_KEY`   | `deepseek-flash`             |
+| `digitalocean`         | `DIGITALOCEAN_TOKEN` | `kimi-k2.6`                  |
 
 Pick a vision-capable model so screenshot computer tools stay available.
 
@@ -37,7 +38,12 @@ the API and worker, for models that have no stored credential.
 
 ### Default for everyone
 
-[Server admins](./self-host-accounts.md#server-admin-setup) can set the deployment model in **Settings → General → Open admin → Server defaults**. Choose a provider that connects with an API key, paste the key and pick the model. It replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
+[Server admins](./self-host-accounts.md#server-admin-setup) can set the deployment model in **Settings → General → Open admin → Server defaults**. Choose a provider, paste the key and pick the model.
+For **OpenAI-compatible**, enter the server URL, the exact model ID and an optional API key.
+The [same endpoint restrictions](#openai-compatible-connections) apply as for personal connections.
+Changing the server URL discards the saved key. Enter a new one if the new server needs it.
+
+The saved choice replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
 their own, from their next run and without a restart; **Default** goes back to the environment's.
 The key is stored encrypted, is never shown again, and is redacted from run output like the
 environment's. Each change is recorded in the security audit log.
@@ -50,6 +56,14 @@ deployment's approval checker, keep using the environment's keys. Messaging apps
 are turned on at startup only when the environment configures a model.
 
 `RAKAZO_LIVE_MODEL_CATALOG=off` (or `false`, `0`, `no`) disables provider and Codex live catalog probing; the default is on, and an unrecognized value stops the API at startup.
+
+### DigitalOcean models
+
+DigitalOcean serverless inference runs models from several makers through one DigitalOcean API
+token. With `PI_DEFAULT_PROVIDER=digitalocean`, the deployment model uses `DIGITALOCEAN_TOKEN`, the
+same token as [DigitalOcean computers](./self-host-sandbox-providers.md#digitalocean-computers)
+and Action Gateway. People can also connect DigitalOcean in **Settings → Models** with their own
+token, and the model list comes from their account.
 
 ## Approvals
 
@@ -478,6 +492,14 @@ support. Existing token limits still apply; effort is not a separate reasoning-t
 
 ## Prompt cache capabilities
 
+For an OpenAI-compatible gateway that routes by session, enable **Advanced → Send a stable
+session ID per chat** on the connection, or pass `cacheCapabilities: { scope: "connection",
+sessionAffinity: true }` to `models/connect`. This is off by default. Rakazo sends an opaque
+`X-Session-ID` with model requests and gives Pi the same ID for its cache keys. It stays
+stable across turns and history compaction, and varies by user, space, bot, chat, connection
+and server URL. A custom header of the same name takes precedence. The gateway decides
+whether to reuse an upstream account or cached tokens.
+
 The model connection API accepts `cacheCapabilities`, including `scope`,
 `retentionMs`, `minimumTokens`, and `retentionMode`. Declare a positive
 `retentionMs` only when the endpoint supports prefix reuse for that window.
@@ -490,6 +512,15 @@ retrieval policy, whose kept history starts at the same message for several exch
 instead of moving with each one, so the cached prefix holds. An explicit executor context strategy still takes precedence.
 Callers without usable history-retrieval tools keep fitting original history
 under the model's context budget instead of replacing it with snapshots.
+
+When a connection omits `retentionMs`, the runtime can still try to reuse a
+verified prefix after the endpoint reports cache activity. It estimates 60 minutes
+for direct DeepSeek and 10 minutes for standard OpenAI. On OpenRouter and
+Concentrate, recognized DeepSeek routes get 30 minutes and GPT routes get 10.
+Other automatic routes fall back to five minutes. After five minutes the runtime
+limits extra history in case the provider has evicted the prefix. Protocols with
+explicit cache controls use their own timing. These estimates do not request
+longer cache writes or change the provider's prices.
 
 Cache warmth is advisory. Changing instructions or tools, context pressure,
 worker eviction, or a process restart can require fresh prompt processing.
@@ -522,6 +553,17 @@ free. A call that may have run without an answer keeps its hold for the credit
 reconciler to flag. Every call appears in Usage under the `services` provider.
 
 ## Image and video generation
+
+To use your own OpenAI-compatible server, open **Settings → Models → More models →
+Image model**. Choose **Enter image model ID…** under the connection, enter the exact
+image alias and save. This can be a model the server omits from its chat catalog.
+Adding a chat connection alone never routes pictures to it.
+
+The server must support `POST /images/generations` and, for editing, JSON requests to
+`POST /images/edits` with image data URLs. These requests use the connection's current
+server URL, key and custom headers. Linked output images are downloaded separately
+without those credentials. Choosing a model that can read images in chat does not
+give it image generation support.
 
 Bot media tools are disabled by default. Configure the worker (and API for inline
 execution) with a provider and its generic HTTP connection:

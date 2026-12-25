@@ -25,9 +25,12 @@ export const OPENAI_VOICES: VoiceInfo[] = [
 /** Voices of GPT Realtime, all of which the speech endpoint has too. */
 export const OPENAI_REALTIME_VOICES = OPENAI_VOICES.filter(({ id }) => !SPEECH_ONLY.has(id));
 
-/** Voices only GPT Live speaks. */
+/**
+ * Voices only GPT Live speaks.
+ * https://developers.openai.com/api/docs/guides/live-conversations#voice-options
+ */
 const LIVE_ONLY_VOICES: VoiceInfo[] = [
-  { id: "pearl", label: "Pearl" },
+  { id: "pearl", label: "Pearl", description: "Australian" },
   { id: "quartz", label: "Quartz", description: "Australian" },
   { id: "ripple", label: "Ripple", description: "Australian" },
   { id: "halo", label: "Halo", description: "British" },
@@ -39,6 +42,7 @@ const LIVE_ONLY_VOICES: VoiceInfo[] = [
   { id: "delta", label: "Delta", description: "Southern US" },
   { id: "cinder", label: "Cinder", description: "Southern US" },
   { id: "beacon", label: "Beacon", description: "Filipino" },
+  { id: "aabha", label: "Aabha", description: "Indian English" },
   { id: "bossa", label: "Bossa", description: "Brazilian Portuguese" },
   { id: "tempo", label: "Tempo", description: "Brazilian Portuguese" },
   { id: "calandria", label: "Calandria", description: "Argentine Spanish" },
@@ -46,6 +50,8 @@ const LIVE_ONLY_VOICES: VoiceInfo[] = [
   { id: "hornero", label: "Hornero", description: "Argentine Spanish" },
   { id: "luciernaga", label: "Luciérnaga", description: "Mexican Spanish" },
   { id: "destello", label: "Destello", description: "Mexican Spanish" },
+  { id: "senda", label: "Senda", description: "European Spanish" },
+  { id: "lino", label: "Lino", description: "European Spanish" },
   { id: "nuri", label: "Nuri", description: "German" },
   { id: "juni", label: "Juni", description: "German" },
   { id: "flitz", label: "Flitz", description: "German" },
@@ -55,9 +61,33 @@ const LIVE_ONLY_VOICES: VoiceInfo[] = [
   { id: "harema", label: "Harema", description: "Japanese" },
   { id: "shida", label: "Shida", description: "Japanese" },
   { id: "noeul", label: "Noeul", description: "Korean" },
+  { id: "sandeul", label: "Sandeul", description: "Korean" },
+  { id: "bailin", label: "Bailin", description: "Mandarin Chinese" },
+  { id: "tanyang", label: "Tanyang", description: "Mandarin Chinese" },
+  { id: "yaz", label: "Yaz", description: "Turkish" },
+  { id: "orkun", label: "Orkun", description: "Turkish" },
+  { id: "yomna", label: "Yomna", description: "Egyptian Arabic" },
+  { id: "nader", label: "Nader", description: "Egyptian Arabic" },
 ];
 
+/** Announced with GPT Live 1.2; OpenAI does not say whether 1.1 speaks them. */
+const SINCE_LIVE_1_2 = new Set([
+  "aabha",
+  "senda",
+  "lino",
+  "sandeul",
+  "bailin",
+  "tanyang",
+  "yaz",
+  "orkun",
+  "yomna",
+  "nader",
+]);
+
 export const OPENAI_LIVE_VOICES = [...OPENAI_REALTIME_VOICES, ...LIVE_ONLY_VOICES];
+export const OPENAI_LIVE_1_1_VOICES = OPENAI_LIVE_VOICES.filter(
+  ({ id }) => !SINCE_LIVE_1_2.has(id),
+);
 
 /** Voices of GPT Live on a ChatGPT sign-in, the default one first. */
 export const CHATGPT_LIVE_VOICES: VoiceInfo[] = [

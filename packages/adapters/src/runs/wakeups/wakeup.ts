@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import type {
   BackgroundJob,
   BackgroundJobExecution,
@@ -7,13 +8,14 @@ import type {
   JobQueueOrder,
   JobTransaction,
   JobWorkerHost,
+  OnJobScheduled,
   QueuedAhead,
 } from "@rakazo/adapter-kit";
 import { jobDeferral, RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
 import { databaseCapacityBackoffMs, databaseOutage } from "@rakazo/db";
 import { getLogger, runCorrelatedJob, unwrapJobPayload, wrapJobPayload } from "@rakazo/logging";
-import type { JobHelpers, Runner, WorkerUtils } from "graphile-worker";
+import type { JobHelpers, Runner, WorkerEvents, WorkerUtils } from "graphile-worker";
 import { Logger, makeWorkerUtils, run } from "graphile-worker";
 import type { Pool } from "pg";
 import { recordConnectionCleanupAttemptsExhausted } from "../../integrations/connection-cleanup.js";
@@ -21,6 +23,7 @@ import { recordHistoryCompactAttemptsExhausted } from "../../runtime/context/his
 import { RunExecutionHost } from "../lifecycle/run-execution.js";
 import { dispatchJob } from "./in-memory-job-queue.js";
 import { INTERACTIVE_RUN_TASK, recordJobGaveUp } from "./job-give-up.js";
+import { startJobWorkerLease } from "./job-worker-leases.js";
 import { LOCK_QUEUE_SQL, PENDING_UNTIL_SQL, RELEASE_FOLLOWERS_SQL } from "./named-queue-order.js";
 
 export { InMemoryJobQueue } from "./in-memory-job-queue.js";
@@ -30,6 +33,7 @@ export {
   createDeadJobPruner,
   DEAD_JOB_RETENTION_DAYS,
 } from "./job-give-up.js";
+export { createAbandonedWorkerSweeper } from "./job-worker-leases.js";
 
 type RunLookup = Pick<PrismaClient, "run">;
 type Workload = "interactive" | "background" | "maintenance";
@@ -38,16 +42,9 @@ async function isInteractiveRun(prisma: RunLookup, runId: string): Promise<boole
   const run = await prisma.run.findUnique({ where: { id: runId }, select: { trigger: true } });
   return Boolean(
     run &&
-      [
-        "user",
-        "follow_up",
-        "reaction",
-        "call_end",
-        "messaging",
-        "created",
-        "skill",
-        "resume",
-      ].includes(run.trigger),
+      ["user", "follow_up", "reaction", "messaging", "created", "skill", "resume"].includes(
+        run.trigger,
+      ),
   );
 }
 
@@ -64,7 +61,7 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
     private readonly prisma?: RunLookup,
   ) {}
 
-  async enqueue(job: BackgroundJob): Promise<void> {
+  async enqueue(job: BackgroundJob, onScheduled?: OnJobScheduled): Promise<void> {
     const utils = await this.getUtils();
     // replace resets attempts and run_at. unsafe_dedupe leaves both, so an
     // exhausted row would stay queued forever. Dedupe only while attempts remain,
@@ -77,13 +74,31 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
       (await isInteractiveRun(this.prisma, job.payload.runId))
         ? INTERACTIVE_RUN_TASK
         : job.name;
-    await utils.addJob(task, wrapJobPayload(job.payload), {
+    const scheduled = await utils.addJob(task, wrapJobPayload(job.payload), {
       runAt: job.availableAt,
       jobKey: job.replaceKey,
       maxAttempts: job.maxAttempts,
       ...(job.queueName ? { queueName: job.queueName } : {}),
       ...(jobKeyMode ? { jobKeyMode } : {}),
     });
+    if (onScheduled && job.replaceKey && !job.keepExisting) {
+      // Graphile can reuse an id on replacement. Match the revision as well.
+      onScheduled(async (at) => {
+        const result = await utils.withPgClient((client) =>
+          client.query(
+            `update graphile_worker._private_jobs set run_at = $1
+             where id = $2 and revision = $3 and key = $4 and run_at > $1
+               and locked_at is null and attempts = 0`,
+            [at, scheduled.id, scheduled.revision, job.replaceKey],
+          ),
+        );
+        getLogger().info("job.advance", {
+          job: job.name,
+          advanced: result.rowCount === 1,
+          requestedMs: job.availableAt && job.availableAt.getTime() - at.getTime(),
+        });
+      });
+    }
     if (
       task === INTERACTIVE_RUN_TASK &&
       jobKeyMode === "unsafe_dedupe" &&
@@ -570,6 +585,13 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     );
     if (!this.options.workload && taskList["run.continue"])
       taskList[INTERACTIVE_RUN_TASK] = taskList["run.continue"];
+    // Graphile names the worker pool that holds its jobs and named queues only after starting
+    // it; the lease row records that name while the pool runs so a dead worker can be found.
+    const events = new EventEmitter();
+    let workerPoolId: string | undefined;
+    events.on("pool:create", ({ workerPool }: { workerPool: { id: string } }) => {
+      workerPoolId = workerPool.id;
+    });
     const runner = await run({
       pgPool: this.options.listenerPool
         ? graphilePool(this.pgPool, this.options.listenerPool)
@@ -581,6 +603,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       // host's shutdown has handed back the runs it executes outside Graphile.
       noHandleSignals: true,
       logger: jobQueueLogger(this.outage),
+      events: events as WorkerEvents,
       taskList,
       preset: {
         worker: {
@@ -594,6 +617,15 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
         },
       },
     });
+    const lease = workerPoolId
+      ? startJobWorkerLease(this.pgPool, workerPoolId, { outage: this.outage })
+      : undefined;
+    if (lease) {
+      // Graphile itself unlocks the pool's jobs and named queues once its runner settles. The
+      // lease row is only for the case it never settles, where the reconciler frees them.
+      const release = () => void lease.release();
+      runner.promise.then(release, release);
+    }
     runner.events.on("job:failed", ({ job, error }) => {
       recordJobGaveUp(job, error);
       recordHistoryCompactAttemptsExhausted(job, error);

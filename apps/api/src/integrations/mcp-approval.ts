@@ -9,9 +9,9 @@ import {
   lockApprovalMessages,
   lockApprovalThreads,
   lockOwner,
+  mcpServerIn,
   otherMembersRuns,
   otherMembersRunsInThreads,
-  personalOrOrganizationItemIn,
   readMessageBlocks,
   storedMessageBlocks,
   withMcpApprovalTransaction,
@@ -20,12 +20,12 @@ import { requireBotThread } from "../bots/bot-thread.js";
 import { mcpConnectedPrompt } from "../bots/hidden-turns.prompt.js";
 import { queueConnectionFollowUp } from "./connection-follow-up.js";
 
-export type McpApprovalDeps = {
+type McpApprovalDeps = {
   prisma: PrismaClient;
   events: ThreadEvents;
 };
 
-export type McpApprovalResolution = {
+type McpApprovalResolution = {
   botId: string;
   serverId: string;
   status: "connected" | "dismissed";
@@ -35,7 +35,7 @@ export type McpApprovalResolution = {
   messageId?: string;
 };
 
-export type McpApprovalDecision = {
+type McpApprovalDecision = {
   /** Whether this decision may create the bot's assignment. */
   assign: boolean;
   /** Whether it closed an open card, rather than repeating a decision. */
@@ -48,7 +48,7 @@ type ThreadSeq = {
 };
 
 /** A card a member's run posted is answered by that member, even for an organization's server. */
-export class McpCardOfAnotherMemberError extends ClientError {
+class McpCardOfAnotherMemberError extends ClientError {
   constructor() {
     super("FORBIDDEN", "Only the person who asked can answer this card.");
   }
@@ -72,7 +72,7 @@ async function threadsForDecision(
   // Threads are shared by the space, but a card is about a server the member can use:
   // their own or their organization's.
   const server = await deps.prisma.mcpServer.findFirst({
-    where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
+    where: { id: input.serverId, ...mcpServerIn(actor) },
     select: { id: true },
   });
   if (!server) return [];
@@ -510,7 +510,7 @@ export async function queueMcpConnectedRun(
       select: { id: true },
     }),
     tx.mcpServer.findFirst({
-      where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
+      where: { id: input.serverId, ...mcpServerIn(actor) },
       select: { name: true },
     }),
   ]);

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
+import { useVoiceIdLookup } from "@rakazo/chat-ui/voice-settings";
 import type { VoiceInfo } from "@rakazo/contracts";
-import { useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { NativeActionButton } from "../../components/native/native-action-button";
@@ -25,45 +25,31 @@ export function VoiceIdLookupSection({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createVoiceStyles);
-  const [open, setOpen] = useState(false);
-  const [voiceIdInput, setVoiceIdInput] = useState("");
-  const [checking, setChecking] = useState(false);
-  const [found, setFound] = useState<VoiceInfo | null>(null);
-  const requestRef = useRef(0);
-  const busy = disabled || checking;
-
-  async function lookupVoice() {
-    const id = voiceIdInput.trim();
-    if (!id || busy) return;
-    const request = ++requestRef.current;
-    onError(null);
-    setFound(null);
-    setChecking(true);
-    try {
-      const spaceId = target.scope === "space" ? target.spaceId : undefined;
-      const voice = await queryClient.fetchQuery({
-        ...rpcQuery("voice/lookupVoice", { provider, voiceId: id, scope: target.scope }, spaceId),
+  const {
+    open,
+    setOpen,
+    voiceIdInput,
+    changeVoiceId,
+    checking,
+    found,
+    busy,
+    lookupVoice,
+    confirmVoice,
+  } = useVoiceIdLookup({
+    disabled,
+    onConfirm,
+    onError,
+    errorMessage: (err) => errorText(err, t`Could not find a voice with that ID`),
+    lookup: (id) =>
+      queryClient.fetchQuery({
+        ...rpcQuery(
+          "voice/lookupVoice",
+          { provider, voiceId: id, scope: target.scope },
+          target.scope === "space" ? target.spaceId : undefined,
+        ),
         staleTime: 0,
-      });
-      if (request === requestRef.current) setFound(voice);
-    } catch (err) {
-      if (request === requestRef.current) {
-        onError(errorText(err, t`Could not find a voice with that ID`));
-      }
-    } finally {
-      if (request === requestRef.current) setChecking(false);
-    }
-  }
-
-  async function confirmVoice() {
-    if (!found || busy) return;
-    if (await onConfirm(found)) {
-      setFound(null);
-      setVoiceIdInput("");
-      setOpen(false);
-    }
-  }
-
+      }),
+  });
   return (
     <>
       <DisclosureRow
@@ -79,10 +65,7 @@ export function VoiceIdLookupSection({
             autoCorrect={false}
             editable={!busy}
             value={voiceIdInput}
-            onChangeText={(next) => {
-              setVoiceIdInput(next);
-              setFound(null);
-            }}
+            onChangeText={changeVoiceId}
             onSubmitEditing={() => void lookupVoice()}
             placeholder={t`Paste a voice ID`}
             placeholderTextColor={native.tertiaryLabel}

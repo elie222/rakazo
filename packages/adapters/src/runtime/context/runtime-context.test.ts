@@ -481,11 +481,11 @@ describe("runtime context policy", () => {
     expect(text("mail")).toBe(mail);
     expect(text("shell-1")).toContain("[Earlier result shortened after you read it");
   });
-  it.each([65_536, 10_000])(
+  it.each([65_536, 5_000])(
     "retains individual parallel results within a %i budget",
     (contextWindow) => {
       const { request, context } = fixture(0);
-      const bodies = Array.from({ length: 4 }, (_, i) => `${i}: ${"evidence ".repeat(1333)}`);
+      const bodies = Array.from({ length: 4 }, (_, i) => `${i}: ${"evidence ".repeat(600)}`);
       context.messages.push({
         role: "assistant",
         content: bodies.slice(0, 3).map((_, i) => ({
@@ -1116,6 +1116,24 @@ describe("runtime context policy", () => {
     }).prepareContext(context, model);
     expect(prepared.messages).not.toContainEqual(context.messages[0]);
   });
+  it("keeps a hint after a measured cold write without assuming every cold call was cached", () => {
+    const { request, context } = fixture(1);
+    const policy = createRuntimeContextPolicy(request);
+    const usage = { inputTokens: 0, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 4096 };
+    policy.prepareContext(context, model);
+    policy.onUsage(usage);
+    expect(policy.turnCache()?.diagnostics?.inputTokens).toBe(4096);
+    policy.prepareContext(context, model);
+    policy.onUsage({ ...usage, inputTokens: 4096, cacheWriteTokens: 0 });
+    expect(policy.turnCache()).toBeUndefined();
+
+    request.model.cacheCapabilities = { scope: "account", retentionMode: "none" };
+    const disabled = createRuntimeContextPolicy(request);
+    disabled.prepareContext(context, model);
+    disabled.onUsage(usage);
+    expect(disabled.turnCache()).toBeUndefined();
+  });
+
   it("keeps unknown provider retention unknown", () => {
     const { request, context } = fixture();
     const policy = createRuntimeContextPolicy({ ...request, contextStrategy: "cache-aware" });

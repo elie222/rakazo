@@ -7,7 +7,7 @@ name: Settings
       RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
 - openLink: "rakazo:///account"
 - extendedWaitUntil:
-    visible: "General"
+    visible: ".*General.*"
     timeout: 15000
 - assertNotVisible: "(?s).*__[A-Za-z0-9]+__.*"
 - assertNotVisible: "(?is).*[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}.*"
@@ -24,9 +24,9 @@ name: Settings
 - takeScreenshot: 01-computers-empty
 - openLink: "rakazo:///account"
 - extendedWaitUntil:
-    visible: "General"
+    visible: ".*General.*"
     timeout: 15000
-- tapOn: "General"
+- tapOn: ".*General.*"
 - extendedWaitUntil:
     visible: "Stream replies"
     timeout: 10000
@@ -58,7 +58,6 @@ name: Settings
 - inputText: "replacement-1"
 - tapOn: "Confirm password"
 - inputText: "replacement-2"
-- hideKeyboard
 - tapOn:
     text: "Change password"
     index: 1

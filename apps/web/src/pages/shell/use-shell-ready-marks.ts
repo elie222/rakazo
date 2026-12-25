@@ -15,19 +15,21 @@ export function useShellReadyMarks({
   snapshotBotId: string | undefined;
   ready: boolean;
 }) {
+  const threadReady = Boolean(active && snapshotBotId === active.id);
   useLayoutEffect(() => {
-    if (botsLoaded) {
-      markOnce("rk:renderer:bots-committed");
-      markAfterPaint("rk:renderer:bots-painted");
-    }
-    if (active && snapshotBotId === active.id) {
-      markOnce("rk:renderer:thread-committed");
-      markAfterPaint("rk:renderer:thread-painted");
-    }
-    if (ready) {
-      markShellReady();
-      markOnce("rk:renderer:shell-ready");
-      markAfterPaint("rk:renderer:shell-painted");
-    }
-  }, [active, botsLoaded, ready, snapshotBotId]);
+    if (!botsLoaded) return;
+    markOnce("rk:renderer:bots-committed");
+    return markAfterPaint("rk:renderer:bots-painted");
+  }, [botsLoaded]);
+  useLayoutEffect(() => {
+    if (!threadReady) return;
+    markOnce("rk:renderer:thread-committed");
+    return markAfterPaint("rk:renderer:thread-painted");
+  }, [threadReady]);
+  useLayoutEffect(() => {
+    if (!ready) return;
+    markShellReady();
+    markOnce("rk:renderer:shell-ready");
+    return markAfterPaint("rk:renderer:shell-painted");
+  }, [ready]);
 }

@@ -7,7 +7,7 @@ const DEV_SANDBOX_SIZE_OPTIONS = [...DevSandboxSizeSchema.options];
 export const devSandboxToolDefinition: ConnectorTool = {
   name: DEV_SANDBOX_TOOL,
   description:
-    "Manage isolated, disposable Linux sandboxes and reusable project templates for dev work (clean checkouts, parallel branches/PRs, builds, tests) instead of juggling git worktrees or cluttering this bot's persistent computer. Unlike `shell` (which runs on this bot's own persistent computer with its home files and browser), dev sandboxes are ephemeral, run without saved bot credentials, default to `small` size, and auto-sleep when idle. Use `save_template` to freeze a clean configured sandbox (never leave secrets on disk) into a named template so future sandboxes start warm. Actions: `create`, `exec`, `list`, `delete`, `save_template`, `delete_template`.",
+    "Use disposable Linux sandboxes for temporary checkouts, PR reviews, builds, tests and runtime exports. Keep scratch files here, copy out only needed results and delete the sandbox when finished. Unlike `shell` (which runs on this bot's own persistent computer with its home files and browser), dev sandboxes are ephemeral, run without saved bot credentials, default to `small` size, and auto-sleep when idle. Use `save_template` to freeze a clean configured sandbox (never leave secrets on disk) into a named template so future sandboxes start warm. Actions: `create`, `exec`, `list`, `delete`, `save_template`, `delete_template`.",
   inputSchema: {
     type: "object",
     properties: {

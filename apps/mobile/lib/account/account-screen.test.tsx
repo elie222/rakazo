@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Account from "../../app/(settings)/account";
 import General from "../../app/(settings)/general";
@@ -40,6 +40,11 @@ import {
   readComposerDraft,
   writeComposerDraft,
 } from "../composer/composer-draft";
+import {
+  canPostPromotedNotifications,
+  openPromotedNotificationSettings,
+  setLiveNotificationSettings,
+} from "../notifications/live-notifications";
 import { setResponseStreamingPreference } from "../preferences/response-streaming";
 import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { registerSettingsSheet } from "../settings/settings-sheet";
@@ -72,6 +77,7 @@ const { element, account } = vi.hoisted(() => ({
     push: vi.fn(),
     dismissTo: vi.fn(),
     focused: true,
+    params: {},
     saveApiBase: vi.fn(),
     switchAccount: vi.fn(async (..._args: unknown[]) => ({ ok: true }) as const),
     approvals: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: true },
@@ -184,7 +190,7 @@ vi.mock("expo-router", () => {
   return {
     useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
     useIsFocused: () => account.focused,
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => account.params,
     useNavigation: () => ({ isFocused: () => account.focused }),
     useRouter: () => router,
   };
@@ -242,6 +248,7 @@ vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: element("div"),
   SettingsLabel: element("span"),
   SettingsRow: ({
+    detail,
     title,
     value,
     accessibilityRole,
@@ -249,6 +256,7 @@ vi.mock("../../components/settings/settings-group", () => ({
     disabled,
     onPress,
   }: {
+    detail?: string;
     title: string;
     value?: string;
     accessibilityRole?: string;
@@ -264,6 +272,7 @@ vi.mock("../../components/settings/settings-group", () => ({
         "data-chevron": chevron,
         "data-value": value,
         "data-row": "",
+        "data-detail": detail,
         disabled,
         onClick: onPress,
       },
@@ -426,7 +435,6 @@ vi.mock("../spaces/organizations", () => ({
 }));
 vi.mock("../notifications/push", () => ({ registerPushToken: vi.fn() }));
 vi.mock("../auth/returning-user", () => ({ forgetSignedIn: vi.fn() }));
-vi.mock("../query/queued-save", () => ({ createQueuedSave: () => ({ save: vi.fn() }) }));
 vi.mock("../preferences/remote-images-preference", () => ({
   getCachedRemoteImagesEnabled: () => true,
   setRemoteImagesPreference: vi.fn(),
@@ -1245,6 +1253,54 @@ it("hides Messaging when no chat app is connected to the server", async () => {
   expect(titles).not.toContain("Messaging");
 });
 
+it.each([true, false])("labels mobile Usage with catalog available: %s", async (available) => {
+  const fallback = vi.mocked(rpc).getMockImplementation()!;
+  account.params = { focus: "usage" };
+  vi.mocked(rpc).mockImplementation(async (...args) => {
+    const provider = "openai-compatible";
+    switch (args[0]) {
+      case "usage/summary":
+        return {
+          runs: 1,
+          models: [
+            { provider: "vendor", model: "slug" },
+            { provider, model: "custom", partial: ["totalTokens", "costUsd"] },
+            { provider, model: "retired" },
+          ].map((row) => ({ ...row, modelCalls: 1, totalTokens: 3, costUsd: 0 })),
+        } as never;
+      case "models/list":
+        if (!available) throw new Error("offline");
+        return [
+          { provider: "vendor", providerName: "Vendor AI", id: "slug", label: "Fast" },
+        ] as never;
+      case "models/media":
+        return { image: { options: [] }, video: { options: [] } } as never;
+      case "models/credentials":
+        return [{ provider, modelId: "custom", modelLabels: { custom: "Local Chat" } }] as never;
+      default:
+        return fallback(...args);
+    }
+  });
+  try {
+    const view = await renderAccount();
+    await act(flush);
+    expect(view.screen.textContent).toContain("Local Chat");
+    if (available) {
+      const custom = view.button("Local Chat")!;
+      expect(custom.dataset.detail).not.toContain("openai-compatible");
+      expect(custom.dataset.detail).toContain("3+ tokens");
+      expect(custom.dataset.value).toBe("$0.00+");
+      expect(view.button("Fast")?.dataset.detail).toContain("Vendor AI");
+      expect(view.button("Unlisted model")).toBeDefined();
+    } else {
+      expect(view.screen.textContent).toContain("Model name unavailable");
+    }
+  } finally {
+    account.params = {};
+    vi.mocked(rpc).mockImplementation(fallback);
+  }
+});
+
 it("shows the spending limit only once its read says so, and leaves it out when the read fails", async () => {
   const rows = (view: Awaited<ReturnType<typeof renderAccount>>) =>
     Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
@@ -1280,7 +1336,7 @@ it("shows the Board shortcut only to accounts that turned it on in Labs", async 
 
   account.me = { ...account.me, labs: ["mail", "calendar", "board", "collections"] };
   const on = titles(await renderAccount());
-  expect(on).toEqual(expect.arrayContaining(["Mail", "Calendar", "Tasks", "CRM"]));
+  expect(on).toEqual(expect.arrayContaining(["Mail", "Calendar", "Tasks", "Lists"]));
   expect(on).not.toContain("mail");
   expect(on).not.toContain("calendar");
   expect(on).not.toContain("collections");
@@ -1331,8 +1387,8 @@ it("holds a Labs switch while it saves, then reads the account again", async () 
   expect(board().disabled).toBe(false);
 });
 
-it("turns a Labs switch back and releases it when the save fails", async () => {
-  account.me = { ...account.me, labs: ["board"] };
+it("keeps refreshed Labs choices when another switch is saving and then fails", async () => {
+  account.me = { ...account.me, labs: ["board"], labsAvailable: ["board", "mail"] };
   const view = await renderAccount(Labs);
   const board = () =>
     view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Tasks"]')!;
@@ -1344,10 +1400,20 @@ it("turns a Labs switch back and releases it when the save fails", async () => {
     expect.anything(),
   );
   expect(board().getAttribute("aria-checked")).toBe("false");
+  await act(async () => {
+    queryClient.setQueryData(accountRpcQuery("me").queryKey, (me) =>
+      me ? { ...me, labs: [...me.labs, "mail" as const] } : me,
+    );
+  });
+  await act(flush);
+  const mail = view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Mail"]')!;
+  expect(mail.getAttribute("aria-checked")).toBe("true");
+  expect(board().getAttribute("aria-checked")).toBe("false");
   await act(async () => saving.reject(new Error("offline")));
   await act(flush);
   expect(board().getAttribute("aria-checked")).toBe("true");
   expect(board().disabled).toBe(false);
+  expect(mail.getAttribute("aria-checked")).toBe("true");
   expect(Alert.alert).toHaveBeenCalledWith("Labs", "offline");
 });
 
@@ -1513,3 +1579,28 @@ it("blocks sign-out during a pending server switch and skips dismissing if Accou
     await removeSavedServer(custom);
   }
 });
+
+it.each(["denied", "failed"])(
+  "finishes turning live status off after a %s Android check",
+  async (outcome) => {
+    const previous = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    try {
+      const permission = deferred<boolean>();
+      vi.mocked(canPostPromotedNotifications).mockReturnValueOnce(permission.promise);
+      const view = await renderAccount(General);
+      await view.press("Live working status");
+      expect(canPostPromotedNotifications).toHaveBeenCalledOnce();
+      await view.press("Live working status");
+      await act(async () => {
+        if (outcome === "failed") permission.reject(new Error("Check failed"));
+        else permission.resolve(false);
+      });
+      expect(view.screen.textContent).not.toContain("Check failed");
+      expect(openPromotedNotificationSettings).not.toHaveBeenCalled();
+      expect(setLiveNotificationSettings).toHaveBeenCalledTimes(2);
+    } finally {
+      Object.assign(Platform, { OS: previous });
+    }
+  },
+);

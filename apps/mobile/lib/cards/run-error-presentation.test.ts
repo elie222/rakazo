@@ -1,6 +1,6 @@
 import type { BillingStatus } from "@rakazo/contracts";
 import { computerHoursOut } from "@rakazo/contracts";
-import { normalizeRunError } from "@rakazo/core";
+import { MODEL_SIGN_IN_EXPIRED_ERROR, normalizeRunError } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import {
   computerHoursOutCopy,
@@ -55,6 +55,7 @@ describe("the one recovery action", () => {
       '403: {"message":"Key limit exceeded (weekly limit)","metadata":{"limit_source":"openrouter_key_limit"}}',
       "Add model",
     ],
+    [MODEL_SIGN_IN_EXPIRED_ERROR, "Sign in again"],
     ["Request timed out.", null],
     ['429: {"message":"Too many requests"}', null],
   ])("labels %s", (details, label) => {

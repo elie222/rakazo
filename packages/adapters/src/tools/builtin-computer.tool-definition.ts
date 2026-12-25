@@ -2,6 +2,22 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { PURCHASE_CARD_FIELDS } from "@rakazo/contracts";
 import { BROWSER_ACT_KINDS } from "../browser/browser-tools.js";
 
+export const connectRemoteApp: ConnectorTool = {
+  name: "connect_app",
+  description:
+    "Show a connection card, then wait. Use an app name or ID for sign-in, retry or another account, or a remote MCP URL supplied by the user or find_tool. A saved connection does not prove access.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      app: { type: "string", minLength: 1, maxLength: 2048 },
+      name: { type: "string", description: "Optional server label." },
+      transport: { type: "string", enum: ["streamable_http", "sse"] },
+    },
+    required: ["app"],
+    additionalProperties: false,
+  },
+};
+
 const attachFileTool = {
   name: "attach_file",
   description:
@@ -24,7 +40,7 @@ export const attachFileWithScreenshot: ConnectorTool = {
     ...attachFileTool.inputSchema,
     properties: {
       ...attachFileTool.inputSchema.properties,
-      screenshot: { type: "boolean", const: true },
+      screenshot: { type: "boolean", const: true, description: "Only without path." },
     },
     required: [],
     oneOf: [{ required: ["path"] }, { required: ["screenshot"] }],
@@ -72,11 +88,12 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "generate_video",
     description:
-      "Submit a short video from a prompt (may incur charges). It is attached to the chat when ready, without polling; pass jobId only to check progress. Do not resubmit failed or uncertain jobs automatically.",
+      "Submit a video from a prompt (may incur charges). Set durationSeconds for a requested length. Do not claim an exact runtime without verifying the output. It is attached to the chat when ready, without polling; pass jobId only to check progress. Do not resubmit failed or uncertain jobs automatically.",
     inputSchema: {
       type: "object",
       properties: {
         prompt: { type: "string", minLength: 1, maxLength: 4000 },
+        durationSeconds: { type: "integer", minimum: 1 },
         jobId: { type: "string", minLength: 1, maxLength: 200 },
       },
     },
@@ -298,7 +315,7 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "user_computer_observe",
     description:
-      "Look at one app on the user's own computer without disturbing them: opens it in the background if needed and returns its window as numbered accessibility rows ([N]) and a screenshot. query narrows the rows. Use only when the task needs an app on their computer.",
+      "Prefer an authorized MCP tool, API or CLI. Otherwise look at one app on the user's own computer without disturbing them: opens it in the background if needed and returns its window as numbered accessibility rows ([N]) and a screenshot. query narrows the rows. Use only when the task needs an app on their computer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -317,7 +334,7 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "user_computer_act",
     description:
-      'Act in one app on the user\'s own computer, in the background, and return its window afterwards. Observe it first. Up to 24 ordered actions: click (element, or x,y in screenshot pixels; button, double), type (text, into element or the focused field), set (value of element: a pop-up\'s choice, a field\'s whole text), key (key such as return, tab, escape, up, a; modifiers cmd, shift, option, ctrl), scroll (direction, amount, at element or x,y), menu (path from the menu bar, like ["File","New"]; use it instead of shortcuts), wait (ms). Element numbers come from the latest observation of that app.',
+      'Act in one app on the user\'s own computer, in the background, and return its window afterwards. Observe it first. On Mac send one action per observation, preferably a numbered control. Foreground actions need one-time consent. Stop on takeover or denial. Verify uncertain results without replaying. Other platforms accept up to 24 ordered actions. Actions: click (element, or x,y in screenshot pixels; button, double), type (text, into element or the focused field), set (value of element: a pop-up\'s choice, a field\'s whole text), key (key such as return, tab, escape, up, a; modifiers cmd, shift, option, ctrl), scroll (direction, amount, at element or x,y), menu (path from the menu bar, like ["File","New"]; use it instead of shortcuts), wait (ms). Element numbers come from the latest observation of that app.',
     inputSchema: {
       type: "object",
       properties: {

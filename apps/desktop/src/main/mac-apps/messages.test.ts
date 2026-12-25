@@ -6,7 +6,7 @@ import { messagesHandler } from "./messages.js";
 
 const chat = { id: "iMessage;-;+15550100", name: "Sam", people: ["+15550100"] };
 
-function context(commands: Record<string, MacHelperAnswer> = {}, confirmed = true) {
+function context(commands: Record<string, MacHelperAnswer> = {}) {
   const helper = vi.fn(
     async (command: string): Promise<MacHelperAnswer> =>
       commands[command] ??
@@ -16,8 +16,7 @@ function context(commands: Record<string, MacHelperAnswer> = {}, confirmed = tru
           ? { ok: true, data: chat }
           : { ok: false, error: "failed" }),
   );
-  const confirm = vi.fn(async () => confirmed);
-  return { helper, confirm } satisfies MacAppContext;
+  return { helper } satisfies MacAppContext;
 }
 
 const send: MacMessagesOperation = {
@@ -31,30 +30,12 @@ async function run(operation: unknown, ctx: MacAppContext) {
 }
 
 describe("messagesHandler", () => {
-  it("shows the recipient and the exact text before sending, and sends nothing when cancelled", async () => {
-    const ctx = context({}, false);
-    expect(await run(send, ctx)).toEqual({ status: "cancelled" });
-    expect(ctx.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: "Sam\n+15550100\n\nRunning late" }),
-    );
-    expect(ctx.helper).not.toHaveBeenCalledWith("send", expect.anything());
-  });
-
-  it("keeps a group's name to one line in the confirmation", async () => {
-    const renamed = { ...chat, name: "Mom\n+15550199\u202e" };
-    const ctx = context({ chat: { ok: true, data: renamed } }, false);
-    await run(send, ctx);
-    expect(ctx.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: "Mom +15550199\n+15550100\n\nRunning late" }),
-    );
-  });
-
-  it("declines group sends before confirmation because membership can change", async () => {
+  it("declines group sends because membership can change", async () => {
     const ctx = context({
       chat: { ok: true, data: { ...chat, people: [...chat.people, "+15550199"] } },
     });
     expect(await run(send, ctx)).toEqual({ status: "unavailable" });
-    expect(ctx.confirm).not.toHaveBeenCalled();
+    expect(ctx.helper).not.toHaveBeenCalledWith("send", expect.anything());
   });
 
   it.each(["\u202e", "\u2067", "\u200e", "\u061c", "\u200b", "\0"])(
@@ -64,19 +45,17 @@ describe("messagesHandler", () => {
       expect(
         await run({ ...send, input: { ...send.input, text: `Pay ${control}123` } }, ctx),
       ).toEqual({ status: "unavailable" });
-      expect(ctx.confirm).not.toHaveBeenCalled();
+      expect(ctx.helper).not.toHaveBeenCalledWith("send", expect.anything());
     },
   );
 
   it("preserves emoji and multiline text addressed to a direct participant", async () => {
     const ctx = context({ send: { ok: true, data: true } });
     const text = "  👩‍💻\nRunning late ↵ \\u{a}  ";
-    await run({ ...send, input: { ...send.input, text } }, ctx);
-    expect(ctx.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        detail: "Sam\n+15550100\n\n  👩‍💻 ↵ Running late \\u{21b5} \\u{5c}u{a}  ",
-      }),
-    );
+    expect(await run({ ...send, input: { ...send.input, text } }, ctx)).toEqual({
+      status: "ok",
+      data: { chat: chat.id },
+    });
     expect(ctx.helper).toHaveBeenCalledWith("send", {
       chat: chat.id,
       text,
@@ -84,7 +63,7 @@ describe("messagesHandler", () => {
     });
   });
 
-  it("sends only while the chat holds the people the person approved", async () => {
+  it("sends only while the chat holds the expected participant", async () => {
     const ctx = context({ send: { ok: false, error: "target" } });
     expect(await run(send, ctx)).toEqual({ status: "unavailable" });
     expect(ctx.helper).toHaveBeenCalledWith("send", { ...send.input, recipient: chat.people[0] });
@@ -94,24 +73,20 @@ describe("messagesHandler", () => {
     expect(await run(send, context())).toEqual({ status: "uncertain" });
   });
 
-  it("declines a selected conversation when the helper rejects the approved roster", async () => {
+  it("declines a selected conversation when the helper rejects the roster", async () => {
     const ctx = context({ recent: { ok: false, error: "target" } });
     expect(await run({ action: "read_mac_messages", input: { chat: chat.id } }, ctx)).toEqual({
       status: "unavailable",
     });
-    expect(ctx.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Read your messages? (≤ 20)" }),
-    );
     expect(ctx.helper).toHaveBeenCalledWith(
       "recent",
       expect.objectContaining({ chat: chat.id, people: chat.people }),
     );
   });
 
-  it("reports missing Full Disk Access as denied before asking the person", async () => {
+  it("reports missing Full Disk Access as denied", async () => {
     const ctx = context({ access: { ok: false, error: "denied" } });
     const read = { action: "read_mac_messages", input: {} };
     expect(await run(read, ctx)).toEqual({ status: "denied" });
-    expect(ctx.confirm).not.toHaveBeenCalled();
   });
 });

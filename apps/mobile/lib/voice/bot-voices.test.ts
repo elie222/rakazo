@@ -9,6 +9,7 @@ const voices = vi.hoisted(() => ({
     quality?: string;
     localService?: boolean;
     requiresNetwork?: boolean;
+    installed?: boolean;
   }>,
 }));
 
@@ -96,16 +97,25 @@ describe("deviceVoices", () => {
       { identifier: "english", language: "en-US" },
       { identifier: "german", language: "de-DE" },
     ];
-    expect((await deviceVoices()).map((voice) => voice.identifier)).toEqual(["german"]);
+    expect((await deviceVoices()).map((voice) => voice.identifier)).toEqual(["german", "english"]);
     expect(await voiceForBot("bot-a")).toBe("german");
   });
 
-  it("offers neither a network voice nor a voice for another language", async () => {
+  it("offers another language on Android only when its voice is known to be installed", async () => {
+    device.platform = "android";
     voices.list = [
-      { identifier: "en-us-x-iob-network", language: "en-US" },
-      { identifier: "de-de-x-deb-local", language: "de-DE" },
+      { identifier: "de-de-x-deb-local", language: "de-DE", installed: false },
+      { identifier: "fr-fr-x-fra-local", language: "fr-FR" },
+      { identifier: "ar-xa-x-arc-local", language: "ar-XA", installed: true },
+      { identifier: "th-th-x-tha-network", language: "th-TH", installed: true },
+      { identifier: "th-th-x-tha-local", language: "th-TH", installed: true },
+      { identifier: "en-us-x-iob-local", language: "en-US", installed: true },
     ];
-    expect(await deviceVoices()).toEqual([]);
+    expect((await deviceVoices()).map((voice) => voice.identifier)).toEqual([
+      "en-us-x-iob-local",
+      "ar-xa-x-arc-local",
+      "th-th-x-tha-local",
+    ]);
   });
 
   it("drops a voice that requires a network connection even when its id does not say so", async () => {
@@ -258,6 +268,29 @@ describe("voiceForBot", () => {
     ];
     await setVoiceForBot("bot-a", "gb");
     expect(await voiceForBot("bot-a")).toBe("gb");
+  });
+
+  it("speaks with a chosen voice in another language but never assigns one", async () => {
+    device.platform = "android";
+    const thai = { identifier: "th-th-x-tha-local", language: "th-TH", installed: true };
+    voices.list = [thai];
+    expect(await voiceForBot("bot-a")).toBeUndefined();
+    voices.list = [thai, { identifier: "en-us-x-iob-local", language: "en-US", installed: true }];
+    await setVoiceForBot("bot-a", thai.identifier);
+    expect(await voiceForBot("bot-a")).toBe(thai.identifier);
+    expect(await voiceForBot("bot-b")).toBe("en-us-x-iob-local");
+  });
+
+  it("replaces an assigned voice, but not a chosen one, when the phone language changes", async () => {
+    voices.list = [
+      { identifier: "english", language: "en-US" },
+      { identifier: "thai", language: "th-TH" },
+    ];
+    expect(await voiceForBot("bot-a")).toBe("english");
+    await setVoiceForBot("bot-b", "english");
+    device.locale = "th-TH";
+    expect(await voiceForBot("bot-a")).toBe("thai");
+    expect(await voiceForBot("bot-b")).toBe("english");
   });
 
   it("gives bots asking at the same time different voices and keeps both", async () => {

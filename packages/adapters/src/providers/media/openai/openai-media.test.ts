@@ -255,6 +255,27 @@ describe("images API media generation", () => {
       vi.restoreAllMocks();
     }
   });
+  it("keeps a custom connection's transport and headers off output downloads", async () => {
+    const requestFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(json({ data: [{ url: "https://cdn.example.test/image.png" }] }));
+    const download = vi.fn<typeof fetch>().mockResolvedValue(new Response(new Uint8Array(PNG)));
+    const provider = new OpenAIMediaGenerationProvider({
+      apiKey: "",
+      imageModel: "gpt-image-2",
+      baseUrl: "https://gateway.example.test/prefix/v1",
+      gatewayFetch: requestFetch,
+      fetch: download,
+      resolveHostname: async () => [{ address: "93.184.216.34", family: 4 }],
+    });
+    await provider.generateImage({ prompt: "draw" }, context);
+    expect(provider.pricesListed.image).toBe(false);
+    expect(requestFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = requestFetch.mock.calls[0]!;
+    expect(url).toBe("https://gateway.example.test/prefix/v1/images/generations");
+    expect(new Headers(init?.headers).has("authorization")).toBe(false);
+    expect(String(download.mock.calls[0]![0])).toBe("https://cdn.example.test/image.png");
+  });
   it("downloads a linked image without sending the API key", async () => {
     const { provider, fetch } = setup(
       json({ data: [{ url: "https://cdn.example.test/image.png" }] }),
@@ -317,13 +338,15 @@ describe("images API media generation", () => {
   it("sanitizes network errors and malformed responses", async () => {
     const { provider, fetch } = setup();
     fetch.mockRejectedValueOnce(new Error("fake-key private endpoint"));
-    await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toThrow(
-      "Media generation: provider_failure",
-    );
+    await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toMatchObject({
+      message: "Media generation: provider_failure",
+      diagnostic: "network",
+    });
     fetch.mockResolvedValueOnce(new Response("bad JSON"));
-    await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toThrow(
-      "Media generation: provider_failure",
-    );
+    await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toMatchObject({
+      message: "Media generation: provider_failure",
+      diagnostic: "invalid_json",
+    });
   });
   it("rejects an image over the attachment limit", async () => {
     const { provider } = setup(

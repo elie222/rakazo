@@ -43,18 +43,16 @@ export function selectMemoryTools(
 }
 
 export function appendMemoryFact(existing: string, fact: string): string {
-  const current = existing.trimEnd().replace(/\r\n/g, "\n");
   const next = fact.trim();
-  const comparableFact = next.replace(/\r\n/g, "\n");
-  // The same fact saved on another day is still a duplicate.
-  const unstamped = withoutSavedDate(next);
-  if (
-    !next ||
-    `\n${current}\n`.includes(`\n${comparableFact}\n`) ||
-    (!next.includes("\n") &&
-      current.split("\n").some((line) => withoutSavedDate(line.trim()) === unstamped))
-  )
-    return existing;
+  if (!next) return existing;
+  const multiline = next.includes("\n");
+  const comparable = (text: string) =>
+    text
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((line) => withoutSavedDate(multiline ? line : line.trim()))
+      .join("\n");
+  if (`\n${comparable(existing.trimEnd())}\n`.includes(`\n${comparable(next)}\n`)) return existing;
   return existing ? `${existing}${existing.endsWith("\n") ? "" : "\n"}${next}\n` : `${next}\n`;
 }
 
@@ -174,13 +172,24 @@ function findEntries(
     () => lines.flatMap((line, i) => (line.trim() === target ? [{ start: i, end: i }] : [])),
     () => quoted(lines, target),
     () => {
-      const loose = normalized(target);
       const span = target.split("\n").length;
-      return lines.flatMap((line, i) =>
-        line.trim() && normalized(lines.slice(i, i + span).join("\n")).includes(loose)
-          ? [{ start: i, end: Math.min(i + span, lines.length) - 1 }]
-          : [],
-      );
+      const loose = normalized(target);
+      if (span === 1) return quoted(lines.map(normalized), loose);
+      const nonEmptyLines: string[] = [];
+      const originalLineNumbers: number[] = [];
+      for (const [index, line] of lines.entries()) {
+        const value = normalized(line);
+        if (!value) continue;
+        nonEmptyLines.push(value);
+        originalLineNumbers.push(index);
+      }
+      return quoted(nonEmptyLines, loose, true).flatMap((match) => {
+        const start = originalLineNumbers[match.start];
+        const end = originalLineNumbers[match.end];
+        return start !== undefined && end !== undefined && end - start < span
+          ? [{ start, end }]
+          : [];
+      });
     },
   ];
   for (const tier of tiers) {
@@ -205,13 +214,26 @@ function findEntries(
   };
 }
 
-function quoted(lines: string[], target: string): EntryRange[] {
-  const text = lines.join("\n");
-  const lineAt = (offset: number) => text.slice(0, offset).split("\n").length - 1;
+function quoted(lines: string[], target: string, allowWrapping = false): EntryRange[] {
+  const searchable = lines.join(allowWrapping ? " " : "\n");
+  // Matches can overlap, but their starts and ends each move only forward.
+  function lineCursor() {
+    let index = 0;
+    let end = lines[0]?.length ?? 0;
+    return (offset: number) => {
+      while (end < offset) {
+        index++;
+        end += 1 + lines[index]!.length;
+      }
+      return index;
+    };
+  }
+  const startLine = lineCursor();
+  const endLine = lineCursor();
   const ranges = new Map<number, EntryRange>();
-  for (let at = text.indexOf(target); at !== -1; at = text.indexOf(target, at + 1)) {
-    const start = lineAt(at);
-    if (!ranges.has(start)) ranges.set(start, { start, end: lineAt(at + target.length - 1) });
+  for (let at = searchable.indexOf(target); at !== -1; at = searchable.indexOf(target, at + 1)) {
+    const start = startLine(at);
+    if (!ranges.has(start)) ranges.set(start, { start, end: endLine(at + target.length - 1) });
   }
   return [...ranges.values()];
 }
@@ -259,7 +281,7 @@ type MemoryArchiveDocument = {
 };
 
 /**
- * Formats archived memory entries for read_memory_archive, optionally filtered by keywords.
+ * Formats archived memory entries for recall_memory, optionally filtered by keywords.
  * Archived entries are kept out of the prompt so they are never mistaken for active rules.
  */
 export function readMemoryArchiveEntries(

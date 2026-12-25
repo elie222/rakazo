@@ -1,10 +1,21 @@
 import type { AgentRunModel } from "@rakazo/adapter-kit";
-import { MODEL_REQUEST_LIMIT_ERROR, normalizeRunError } from "@rakazo/core";
+import type { RunErrorKind } from "@rakazo/contracts";
+import { ClientError, MODEL_REQUEST_LIMIT_ERROR, normalizeRunError } from "@rakazo/core";
 import { withChatCompletionsCompatibility } from "../runtime/chat-completions-compat.js";
 import { resolveRuntimeModel } from "../runtime/pi/pi-runtime-models.js";
 import { reliableModelStream } from "../runtime/pi/stream/pi-runtime-stream.js";
 import { withCloudflareAuth } from "./endpoints/cloudflare-ai-gateway.js";
 import { MODEL_CONNECT_CHECK_CONTEXT } from "./model-connect-check.prompt.js";
+
+/** Keep the provider classification alongside the safe summary, without the provider response. */
+export class ModelCheckError extends ClientError {
+  constructor(
+    readonly probeKind: RunErrorKind,
+    message: string,
+  ) {
+    super("BAD_REQUEST", message);
+  }
+}
 
 /** Long enough for a cold provider to answer headers, short enough to keep Connect snappy. */
 export const MODEL_CONNECT_CHECK_TIMEOUT_MS = 15_000;
@@ -69,6 +80,8 @@ export async function verifyModelServesAgents(
   const result = await stream.result();
   if (result.stopReason !== "error" || !result.errorMessage) return;
   const failure = normalizeRunError(result.errorMessage);
-  if (failure.kind === "context") throw new Error(MODEL_REQUEST_LIMIT_ERROR);
-  if (failure.kind && BLOCKING_KINDS.has(failure.kind)) throw new Error(failure.summary);
+  if (failure.kind === "context")
+    throw new ModelCheckError(failure.kind, MODEL_REQUEST_LIMIT_ERROR);
+  if (failure.kind && BLOCKING_KINDS.has(failure.kind))
+    throw new ModelCheckError(failure.kind, failure.summary);
 }

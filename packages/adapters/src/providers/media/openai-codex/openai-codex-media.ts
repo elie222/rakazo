@@ -15,9 +15,8 @@ import {
   decodeGeneratedImage,
   imageDataUrl,
   mediaBaseUrl,
-  mediaHttpError,
 } from "../../../media/images-api.js";
-import { mediaPromptSchema } from "../../../media/media-generation-provider.js";
+import { mediaHttpError, mediaPromptSchema } from "../../../media/media-generation-provider.js";
 import {
   CODEX_RESIDENCY_HEADER,
   codexComputeResidency,

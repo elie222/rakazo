@@ -4,6 +4,7 @@ import { getLogger } from "@rakazo/logging";
 import type { Pool, PoolClient } from "pg";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { Prisma } from "../generated/prisma/client.js";
+import { checkoutTimer } from "./query-timing.js";
 import { withTransactionRetry } from "./transaction-retry.js";
 
 /**
@@ -111,6 +112,8 @@ function within<T>(context: DbContext, fn: () => T | PromiseLike<T>): Promise<T>
 }
 
 export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
+  "BrowserSyncConnection",
+  "BrowserSyncSite",
   "BillingAuditEvent",
   "ComputerAllowanceGrant",
   "MediaCharge",
@@ -134,6 +137,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "MeetingCalendarBooking",
   "MeetingCalendarConnection",
   "MeetingCalendarRule",
+  "ExternalTriggerAccount",
+  "ExternalTrigger",
   "NativeCalendarRequest",
   "DeviceInvocation",
   "MemoryRevision",
@@ -174,6 +179,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "Connection",
   "McpServer",
   "McpServerSpace",
+  "OrganizationMcpServerSpace",
   "McpOAuthSession",
   "ModelOAuthSession",
   "BotMcpServer",
@@ -268,7 +274,7 @@ function settingsFor(context: DbContext | undefined, bypassKey: string): Setting
 }
 
 const SET_SESSION =
-  "SELECT set_config('app.space_id', $1, false), set_config('app.user_id', $2, false), set_config('app.rls_bypass', $3, false), set_config('app.rls_bypass_key', $4, false), set_config('app.vault_access_version', '1', false)";
+  "SELECT set_config('app.space_id', $1, false), set_config('app.user_id', $2, false), set_config('app.rls_bypass', $3, false), set_config('app.rls_bypass_key', $4, false), set_config('app.vault_access_version', '2', false)";
 const applied = new WeakMap<PoolClient, string>();
 
 async function applySettings(client: PoolClient, settings: Settings): Promise<void> {
@@ -314,14 +320,23 @@ export function installDbContext(
   function connect(callback: ConnectCallback): void;
   function connect(callback?: ConnectCallback): Promise<PoolClient> | undefined {
     const settings = settingsFor(storage.getStore(), bypassKey);
-    const startedAt = onCheckout ? performance.now() : 0;
+    const timer = onCheckout ? undefined : checkoutTimer();
+    const report: typeof onCheckout =
+      onCheckout ??
+      (timer
+        ? (start, result) => {
+            if ("acquireError" in result) timer(start, undefined, true);
+            else timer(start, result.acquiredAt, result.sessionFailed);
+          }
+        : undefined);
+    const startedAt = report ? performance.now() : 0;
     const applyContext = (client: PoolClient) => {
-      if (!onCheckout) return applySettings(client, settings);
+      if (!report) return applySettings(client, settings);
       const acquiredAt = performance.now();
       return applySettings(client, settings).then(
-        () => onCheckout(startedAt, { acquiredAt, client, sessionFailed: false }),
+        () => report(startedAt, { acquiredAt, client, sessionFailed: false }),
         (error: unknown) => {
-          onCheckout(startedAt, { acquiredAt, client, sessionFailed: true });
+          report(startedAt, { acquiredAt, client, sessionFailed: true });
           throw error;
         },
       );
@@ -338,14 +353,14 @@ export function installDbContext(
           }
         },
         (error: unknown) => {
-          onCheckout?.(startedAt, { acquireError: error });
+          report?.(startedAt, { acquireError: error });
           throw error;
         },
       );
     }
     originalConnect((err, client, done) => {
       if (err || !client) {
-        onCheckout?.(startedAt, { acquireError: err });
+        report?.(startedAt, { acquireError: err });
         return callback(err, client, done);
       }
       applyContext(client).then(
@@ -362,7 +377,7 @@ export function installDbContext(
 }
 
 const LOCAL_SETTINGS = (settings: Settings) =>
-  Prisma.sql`SELECT set_config('app.space_id', ${settings[0]}, true), set_config('app.user_id', ${settings[1]}, true), set_config('app.rls_bypass', ${settings[2]}, true), set_config('app.rls_bypass_key', ${settings[3]}, true), set_config('app.vault_access_version', '1', true)`;
+  Prisma.sql`SELECT set_config('app.space_id', ${settings[0]}, true), set_config('app.user_id', ${settings[1]}, true), set_config('app.rls_bypass', ${settings[2]}, true), set_config('app.rls_bypass_key', ${settings[3]}, true), set_config('app.vault_access_version', '2', true)`;
 
 // A wrapped read keeps the pool's checkout timeout and no run limit it did not
 // have before, instead of Prisma's 2s/5s transaction defaults.

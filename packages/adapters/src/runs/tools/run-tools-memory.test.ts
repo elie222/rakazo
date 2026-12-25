@@ -8,6 +8,57 @@ import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
 import { ARCHIVE_EDIT_REFUSAL, PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
 
 describe("history tool arguments", () => {
+  it("restricts script inspection to the same trusted chat and pages source on demand", async () => {
+    const entry = {
+      source: `${"a".repeat(3000)}tail`,
+      runId: "r",
+      calls: [],
+      outcome: "returned",
+      inputBytes: 0,
+      outputBytes: 0,
+      durationMs: 5,
+      replay: false,
+    };
+    const read = vi.fn(async () => ({ runId: "r" }));
+    const ctx = {
+      deps: {
+        prisma: {
+          message: { findFirst: read },
+          run: { findFirst: async () => ({ task: { codeModeActivity: JSON.stringify([entry]) } }) },
+        },
+      },
+      secrets: [],
+      state: { tainted: false },
+      run: { threadId: "here", spaceId: "space", userId: "owner" },
+      source: { myChatsAllowed: true },
+      trust: { receivedOutsideMessage: vi.fn(async () => false) },
+    };
+    const inspect = (args: object) =>
+      memoryTools.read_history!(
+        ctx as never,
+        {
+          name: "read_history",
+          args: { messageId: "row", scriptIndex: 0, ...args },
+          finish: (v: unknown) => v,
+        } as never,
+      );
+    expect(await inspect({ threadId: "other" })).toEqual({ available: false });
+    ctx.trust.receivedOutsideMessage.mockResolvedValueOnce(true);
+    expect(await inspect({})).toEqual({ available: false });
+    expect(read).not.toHaveBeenCalled();
+    for (const threadId of ["", "  ", null]) {
+      expect(await inspect({ threadId, sourceOffset: 3000 })).toMatchObject({
+        codeModeInspection: true,
+        source: "tail",
+      });
+    }
+    expect(await inspect({ sourceOffset: 3000 })).toMatchObject({
+      source: "tail",
+      nextOffset: null,
+      untrusted: true,
+    });
+    expect(ctx.state.tainted).toBe(true);
+  });
   it("treats blank and null optional fields as not given", () => {
     expect(
       HistorySearchInputSchema.parse(
@@ -199,17 +250,17 @@ describe("reading the memory archive", () => {
       deps: { memory },
       secrets: [secret],
     };
-    const truncated = (await memoryTools.read_memory_archive!(
-      ctx as never,
-      { args: {}, finish: (value: unknown) => value } as never,
+    const truncated = (await memoryTools.recall_memory!(
+      { ...ctx, memory: { native: true }, tools: { disabled: new Set() } } as never,
+      { args: { past: true }, finish: (value: unknown) => value } as never,
     )) as { content: string; truncated?: boolean };
     expect(truncated.truncated).toBe(true);
     expect(truncated.content).not.toContain("SECRET-BOUNDARY");
 
     memory.read.mockClear();
-    const rejected = await memoryTools.read_memory_archive!(
-      ctx as never,
-      { args: { query: "x".repeat(501) }, finish: (value: unknown) => value } as never,
+    const rejected = await memoryTools.recall_memory!(
+      { ...ctx, memory: { native: true }, tools: { disabled: new Set() } } as never,
+      { args: { past: true, query: "x".repeat(501) }, finish: (value: unknown) => value } as never,
     );
     expect(rejected).toMatchObject({ error: expect.stringContaining("500") });
     expect(memory.read).not.toHaveBeenCalled();
@@ -221,12 +272,15 @@ describe("remembering in another private memory document", () => {
     args: Record<string, unknown>,
     documents: unknown[],
     secrets: string[] = [],
+    extra: Record<string, unknown> = {},
   ) => {
     const memory = {
       read: vi.fn(async () => ({ documents })),
       commit: vi.fn(async () => ({})),
     };
     const ctx = {
+      trust: { loadApprovalRules: async () => [] },
+      ...extra,
       secrets,
       runId: "run-1",
       run: { userId: "user-1" },
@@ -245,6 +299,124 @@ describe("remembering in another private memory document", () => {
     );
     return { memory, result };
   };
+
+  it("ranks only current visible notes from this bot's index alongside ordinary memories", async () => {
+    const copies = new Map<string, string[]>();
+    const semantic = {
+      indexNotes: true,
+      save: async ({ botId, content }: { botId: string; content: string }) => {
+        copies.set(botId, [...(copies.get(botId) ?? []), content]);
+        return { ok: true };
+      },
+      recall: async ({ botId }: { botId: string }) => ({
+        ok: true,
+        value: (botId === "bot-1" ? ["Ordinary"] : (copies.get(botId) ?? [])).map((memory) => ({
+          memory,
+          score: 1,
+        })),
+      }),
+    };
+    const options = {
+      memory: { native: true, scope: "shared", semantic },
+      tools: { disabled: new Set(), offered: [{ name: "save_memory" }] },
+    };
+    const operations = ["Paris", "Berlin", "Hidden detail"].map((content) => ({
+      action: "add",
+      content,
+    }));
+    await expect(remember({ operations }, [], [], options).result).resolves.toMatchObject({
+      ok: true,
+    });
+    const home = "Berlin (saved 2026-03-06)";
+    const read = async ({ scope }: { scope: string }) => ({
+      documents: scope === "bot" ? [{ path: "MEMORY.md", content: `${home}\nHidden detail` }] : [],
+    });
+    const recall = (id: string) =>
+      memoryTools.recall_memory!(
+        {
+          ...options,
+          bot: { id },
+          context: {},
+          thread: {},
+          state: {},
+          secrets: ["Hidden detail"],
+          deps: { memory: { read } },
+        } as never,
+        { args: { query: "residence" } } as never,
+      );
+    expect(await recall("bot-1")).toMatchObject({
+      value: [{ scope: "bot", memory: home }, { memory: "Ordinary" }],
+    });
+    expect(await recall("bot-2")).toMatchObject({ value: [] });
+  });
+
+  it.each(["deny", "require_approval", "unavailable"])(
+    "keeps notes local when external save permission is %s",
+    async (effect) => {
+      const save = vi.fn();
+      const { memory, result } = remember(
+        { operations: [{ action: "add", content: "Lunch at noon" }] },
+        [],
+        [],
+        {
+          memory: { native: true, scope: "isolated", semantic: { indexNotes: true, save } },
+          tools: { disabled: new Set(), offered: [{ name: "save_memory" }] },
+          trust: {
+            loadApprovalRules: async () => {
+              if (effect === "unavailable") throw new Error("offline");
+              return [{ matchKind: "tool", matchValue: "save_memory", effect }];
+            },
+          },
+        },
+      );
+      await expect(result).resolves.toMatchObject({ ok: true });
+      expect(memory.commit).toHaveBeenCalledOnce();
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
+  it("indexes only committed durable changes and keeps the save when indexing fails", async () => {
+    const save = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const options = {
+      memory: { native: true, scope: "shared", semantic: { indexNotes: true, save } },
+      tools: { disabled: new Set(), offered: [{ name: "save_memory" }] },
+    };
+    const args = {
+      operations: [
+        { action: "replace", old_text: "Paris", content: "Berlin" },
+        { action: "add", content: "Temporary", until: "2026-04-02" },
+        { action: "add", content: "Draft" },
+        { action: "remove", old_text: "Draft" },
+        { action: "add", content: "Stable" },
+      ],
+    };
+    const docs = [{ path: "MEMORY.md", content: "Paris\nStable\n", revision: 1 }];
+    const { memory, result } = remember(args, docs, [], options);
+    await expect(result).resolves.toMatchObject({ ok: true });
+    expect(memory.commit).toHaveBeenCalledBefore(save);
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        content: "Berlin",
+        scope: "isolated",
+        botId: expect.stringMatching(/^notes-/),
+      }),
+      expect.anything(),
+    );
+    save.mockClear();
+    for (const overrides of [
+      { privateMemberUserId: "member" },
+      { tools: { ...options.tools, disabled: new Set(["save_memory"]) } },
+      { tools: { ...options.tools, offered: [] } },
+      { memory: { ...options.memory, semantic: { save } } },
+    ]) {
+      await expect(
+        remember(args, docs, [], { ...options, ...overrides }).result,
+      ).resolves.toMatchObject({ ok: true });
+    }
+    expect(save).not.toHaveBeenCalled();
+  });
 
   it("rejects recognizable credentials even if the value was never added to the secret store", async () => {
     const content = `-----BEGIN PRIVATE KEY-----\n${"sample".repeat(8)}`;

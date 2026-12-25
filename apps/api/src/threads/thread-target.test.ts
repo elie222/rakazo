@@ -6,11 +6,8 @@ import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import {
-  cancelSupersededQueuedRuns,
-  latestWaitingRun,
-  sendThreadMessage,
-} from "./thread-dispatch.js";
+import { cancelSupersededQueuedRuns, replayExistingSend } from "./send-receipt.js";
+import { latestWaitingRun, sendThreadMessage } from "./thread-dispatch.js";
 import { reactToThreadMessage } from "./thread-reactions.js";
 import { threadSnapshot } from "./thread-snapshot.js";
 import type { ThreadTarget } from "./thread-target.js";
@@ -797,6 +794,7 @@ describe("threadSnapshot", () => {
               in: [
                 "thread.progress",
                 "thread.subagent",
+                "run.started",
                 "run.waiting_input",
                 "computer.takeover.requested",
                 "agent.tool.called",
@@ -1004,6 +1002,64 @@ describe("threadSnapshot", () => {
       }
     },
   );
+
+  it.each([
+    ["shows a failure over an older unanswered question", "waiting_input", 1, "run-failed"],
+    ["shows a question an older run asked after the failure", "waiting_input", 3, "run-active"],
+    ["keeps older running work over a failure", "running", 1, "run-active"],
+    ["keeps an older takeover over a failure", "waiting_takeover", 1, "run-active"],
+  ])("%s", async (_, status, second, shown) => {
+    const run = (id: string, status: string, second: number) => ({
+      id,
+      botId: "bot-1",
+      threadId: "thread-1",
+      taskId: `task-${id}`,
+      status,
+      trigger: "user",
+      modelProvider: null,
+      modelId: null,
+      error: status === "failed" ? "sign-in expired" : null,
+      startedAt: null,
+      completedAt: null,
+      createdAt: new Date(Date.UTC(2026, 7, 23, 0, 0, 0)),
+      updatedAt: new Date(Date.UTC(2026, 7, 23, 0, 0, second)),
+    });
+    const active = run("run-active", status, second);
+    const tx = {
+      spaceMember: { count: vi.fn().mockResolvedValue(1) },
+      $executeRaw: vi.fn(async () => 0),
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      message: { findMany: vi.fn().mockResolvedValue([]) },
+      event: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      run: {
+        findFirst: vi.fn().mockResolvedValue({
+          ...run("run-failed", "failed", 2),
+          completedAt: new Date(Date.UTC(2026, 7, 23, 0, 0, 2)),
+        }),
+        findMany: groupRunFindMany({ active: [active] }),
+      },
+    };
+    const snapshot = await threadSnapshot(
+      {
+        prisma: {
+          $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+        } as unknown as PrismaClient,
+      },
+      {
+        kind: "bot",
+        botId: "bot-1",
+        threadId: "thread-1",
+        bot: { computer: null },
+      } as ThreadTarget,
+    );
+
+    expect(snapshot.run?.id).toBe(shown);
+    // The question stays answerable either way.
+    expect(snapshot.activeRuns?.map(({ id }) => id)).toEqual(["run-active"]);
+  });
 
   it("drops a failed run once a newer run has finished", async () => {
     const failed = {
@@ -1895,6 +1951,23 @@ describe("sendThreadMessage", () => {
     "handles multiple private questions (explicit older reply: %s)",
     verifyMultiplePrivateQuestionReplies,
   );
+
+  it("replays a human-only send without starting work or saving a second message", async () => {
+    const prisma = {
+      message: { findUnique: async () => ({ id: "msg-1", seq: 4, runId: null }) },
+      run: { findMany: async () => [] },
+      event: { findFirst: async () => ({ seq: 9, payload: { runIds: [] } }) },
+    } as unknown as PrismaClient;
+    const notify = vi.fn();
+    const receipt = await replayExistingSend(
+      { prisma, events: { notify } as never, jobs: {} as never },
+      "thread-1",
+      "nonce",
+      { preserveTakeover: false },
+    );
+    expect(receipt).toEqual({ seq: 4, runIds: [] });
+    expect(notify).toHaveBeenCalledWith("thread-1", 9);
+  });
 
   it("replays every answered waiting run from a free-text send receipt", async () => {
     const enqueue = vi.fn().mockResolvedValue(undefined);
@@ -3012,7 +3085,7 @@ describe("sendThreadMessage", () => {
   describe("a group message", () => {
     async function sendToGroup(
       text: string,
-      mentions?: string[],
+      mentions?: Array<string | { kind: "person"; id: string }>,
       activeRuns: Array<{
         id: string;
         botId: string;
@@ -3020,11 +3093,20 @@ describe("sendThreadMessage", () => {
         trigger: string;
       }> = [],
       replyTo?: { role: string; botId: string | null },
+      botTarget?: ThreadTarget,
     ) {
       let messageSeq = 0;
       let eventSeq = 0;
       let nextRun = 0;
       const tx = {
+        spaceMember: {
+          count: async () => 1,
+          findMany: async () =>
+            ["Bea", "Alex", "Sam"].map((name) => ({
+              userId: `user-${name}`,
+              member: { user: { name } },
+            })),
+        },
         space: { findUnique: vi.fn(async () => null) },
         thread: {
           update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
@@ -3094,7 +3176,7 @@ describe("sendThreadMessage", () => {
         message: { findUnique: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
       } as unknown as PrismaClient;
-      await sendThreadMessage(
+      const receipt = await sendThreadMessage(
         {
           prisma,
           events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
@@ -3102,14 +3184,15 @@ describe("sendThreadMessage", () => {
           sandbox: {} as never,
         },
         { spaceId: "workspace-1", userId: "user-1" } as Actor,
-        {
-          kind: "group",
-          groupId: "group-1",
-          groupName: "Group",
-          threadId: "thread-1",
-          members: [],
-          memberBotIds: ["bot-a", "bot-b"],
-        } satisfies ThreadTarget,
+        botTarget ??
+          ({
+            kind: "group",
+            groupId: "group-1",
+            groupName: "Group",
+            threadId: "thread-1",
+            members: [],
+            memberBotIds: ["bot-a", "bot-b"],
+          } satisfies ThreadTarget),
         {
           text,
           mentions,
@@ -3117,8 +3200,44 @@ describe("sendThreadMessage", () => {
           ...(replyTo ? { replyToMessageId: "reply-parent" } : {}),
         },
       );
-      return { tx, created: tx.run.create.mock.calls.map(([args]) => args.data) };
+      return { tx, receipt, created: tx.run.create.mock.calls.map(([args]) => args.data) };
     }
+
+    it("targets a teammate in a shared bot chat without starting a run", async () => {
+      const target = {
+        kind: "bot",
+        botId: "bot-a",
+        threadId: "thread-1",
+        bot: { thread: { memberUserId: null } },
+      } as ThreadTarget;
+      const mentions = [{ kind: "person" as const, id: "user-Bea" }];
+      const { tx, receipt } = await sendToGroup("@Bea hello", mentions, [], undefined, target);
+      expect(receipt).toEqual({ seq: 1, runIds: [] });
+      expect(tx.event.create.mock.calls[0]![0].data.payload.alertUserIds).toEqual(["user-Bea"]);
+      expect(sendTargetBotIds(target, { mentions })).toEqual([]);
+      expect(sendTargetBotIds(target, { mentions: [...mentions, "bot-a"] })).toEqual(["bot-a"]);
+    });
+
+    it("saves a message for people without waking a bot, even in reply to one", async () => {
+      const { created, tx, receipt } = await sendToGroup("Hey @Bea and @Sam", undefined, [], {
+        role: "bot",
+        botId: "bot-a",
+      });
+      expect(created).toEqual([]);
+      expect(receipt).toEqual({ seq: 1, runIds: [] });
+      expect(tx.event.create.mock.calls[0]![0].data.payload.alertUserIds).toEqual([
+        "user-Bea",
+        "user-Sam",
+      ]);
+    });
+
+    it("alerts a selected person and wakes only the named bot", async () => {
+      const { created, tx } = await sendToGroup("@Alex @Beta", [
+        { kind: "person", id: "user-Alex" },
+      ]);
+      expect(created.map((run) => run.botId)).toEqual(["bot-b"]);
+      expect(tx.event.create.mock.calls[0]![0].data.payload.alertUserIds).toEqual(["user-Alex"]);
+    });
 
     it("that names nobody wakes every member, each free to stay silent", async () => {
       const { created } = await sendToGroup("what is the plan?");

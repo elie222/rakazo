@@ -115,6 +115,7 @@ export function serializeOpenAiCompatibleVoiceSecret(
     apiKey?: string;
     sttApiKey?: string;
     ttsModel?: string;
+    transcriptionEnabled?: boolean;
     sttModel?: string;
     transcriptionVocabulary?: string;
   },
@@ -129,7 +130,10 @@ export function serializeOpenAiCompatibleVoiceSecret(
   const sttInput = input.sttBaseUrl === undefined ? previous?.sttBaseUrl : input.sttBaseUrl.trim();
   let sttUrl: URL | undefined;
   try {
-    sttUrl = sttInput ? assertAllowedOpenAiCompatibleUrl(sttInput, policy) : undefined;
+    // An old server the operator now blocks must not prevent turning transcription off.
+    const inactive =
+      input.transcriptionEnabled === false && input.sttBaseUrl === undefined && !input.sttApiKey;
+    if (sttInput && !inactive) sttUrl = assertAllowedOpenAiCompatibleUrl(sttInput, policy);
   } catch (error) {
     throw transcriptionUrlError(error);
   }
@@ -703,6 +707,7 @@ export const openAiCompatibleVoice: VoiceProviderDefinition = {
     description: "Any OpenAI-compatible speech server, like Kokoro or Whisper.",
     serverEndpoint: true,
     transcribe: true,
+    optionalTranscription: true,
     transcriptionVocabulary: true,
     freeformVoice: true,
   },

@@ -18,6 +18,7 @@ describe("logger", () => {
       },
     });
     expect(() => logger.warn("run.setup_failed", { broken })).not.toThrow();
+    expect(() => logger.error("run.setup_failed", broken)).not.toThrow();
     logger.warn("run.failed");
     expect(sink.events.map((event) => event.message)).toEqual(["run.failed"]);
     error.mockRestore();
@@ -41,6 +42,13 @@ describe("logger", () => {
       droppedLines: before.droppedLines + 1,
     });
     error.mockRestore();
+  });
+
+  it("keeps explicit bindings when the error is undefined", () => {
+    const sink = createTestSink();
+    const logger = createLogger({ service: "test", sinks: [sink] });
+    logger.error("job.completed", undefined, { "job.outcome": "error", "error.report": false });
+    expect(sink.events[0]).toMatchObject({ "job.outcome": "error", "error.report": false });
   });
 
   it("filters levels including off", () => {

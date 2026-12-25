@@ -10,5 +10,7 @@ export function connectedModelOptions(
   credentials: ModelCredential[],
   catalog: ModelCatalogEntry[],
 ): ConnectedModelChoice[] {
-  return connectedModelChoices(credentials, catalog.map(localizeModelEntry));
+  return connectedModelChoices(credentials, catalog.map(localizeModelEntry), {
+    connectedOnly: true,
+  });
 }

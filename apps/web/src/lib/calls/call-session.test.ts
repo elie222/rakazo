@@ -15,7 +15,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
-import { endCall, getSnapshot, startCall, toggleMute } from "./call-session";
+import {
+  answerCallApproval,
+  endCall,
+  forgetSignedInUser,
+  getSnapshot,
+  startCall,
+  syncCallIdentity,
+  toggleMute,
+} from "./call-session";
 import {
   dictation as composerDictation,
   callDictation as dictation,
@@ -66,13 +74,9 @@ vi.mock("./tts.js", () => ({
   },
 }));
 
-vi.mock("../query/rpc.js", () => ({
-  recheckSessionOnUnauthorized: vi.fn(),
-  selectedSpaceId: () => null,
-  createSpaceRpc: () => ({
+vi.mock("../query/rpc.js", () => {
+  const client = {
     aiConsent: { status: vi.fn().mockRejectedValue(new Error("offline")) },
-  }),
-  rpc: {
     threads: {
       answer: vi.fn(),
       endCall: vi.fn(async () => ({ ok: true })),
@@ -82,8 +86,14 @@ vi.mock("../query/rpc.js", () => ({
       send: vi.fn(),
       subscribe: vi.fn(),
     },
-  },
-}));
+  };
+  return {
+    recheckSessionOnUnauthorized: vi.fn(),
+    rpc: client,
+    createSpaceRpc: () => client,
+    selectedSpaceId: () => null,
+  };
+});
 
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({ toast: { error: toastError } }));
@@ -138,6 +148,27 @@ describe("call session", () => {
       caption: "No access to this model.",
     });
     expect(listen).toHaveBeenCalledOnce();
+  });
+
+  it("releases a live-only answer when the browser has no WebSocket", async () => {
+    vi.stubGlobal("WebSocket", undefined);
+    try {
+      const settle = vi.fn();
+      startCall({
+        botId: "call-bot",
+        botName: "Test",
+        realtime: true,
+        realtimeOnly: true,
+        answered: { callId: "incoming", opening: "Hello", settle },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settle.mock.calls).toEqual([[false]]);
+      expect(getSnapshot()).toBeNull();
+      expect(pickUp).not.toHaveBeenCalled();
+      expect(speak).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("ends a refused live call that must not be billed to the voice provider", async () => {
@@ -531,6 +562,7 @@ describe("call session", () => {
         botId: "call-bot",
         messageId: "current-reply",
         callId: expect.any(String),
+        spaceId: null,
       });
       expect(getSnapshot()?.exchanges).toEqual([
         { role: "user", text: "continue the current task" },
@@ -630,6 +662,7 @@ describe("call session", () => {
       botId: "call-bot",
       messageId: "current",
       callId: expect.any(String),
+      spaceId: null,
     });
   });
 
@@ -714,13 +747,14 @@ describe("call session", () => {
         seq: 10,
         type: `run.${status}`,
         runId: "run-1",
-        payload: status === "failed" ? { error: "Something went wrong. Try again." } : {},
+        payload: status === "failed" ? { error: "402 private diagnostic" } : {},
       } as ProductEvent);
-      expect(getSnapshot()).toMatchObject({
-        phase: "listening",
-        caption: "Something went wrong. Try again.",
-      });
-      expect(speak).not.toHaveBeenCalled();
+      if (status === "failed") {
+        expect(speak).toHaveBeenCalledWith(expect.stringContaining("credits"), expect.anything());
+        expect(speak.mock.calls[0]?.[0]).not.toContain("private");
+        await finishSpeaking();
+      } else expect(speak).not.toHaveBeenCalled();
+      expect(getSnapshot()?.phase).toBe("listening");
 
       send.mockResolvedValue({ runId: "run-2", taskId: "task-2" } as never);
       getThread.mockResolvedValue({
@@ -762,13 +796,13 @@ describe("call session", () => {
       phase: "listening",
       caption: "Something went wrong. Try again.",
     });
-    expect(speak).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledTimes(status === "failed" ? 2 : 1);
     // A late unrelated message cannot become the failed approval's answer.
     getThread.mockResolvedValue(
       snapshot([turn, answered(approval), botMessage("late", "Late reply")]) as never,
     );
     await feed?.refresh();
-    expect(speak).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledTimes(status === "failed" ? 2 : 1);
   });
 
   it("ignores an unrelated run's reply while awaiting the caller's run", async () => {
@@ -805,6 +839,53 @@ describe("call session", () => {
       "Finished.",
       expect.objectContaining({ messageId: "message-1" }),
     );
+  });
+
+  it("speaks the reply to a pending approval tapped before the caller speaks", async () => {
+    vi.stubGlobal("window", { addEventListener: () => undefined });
+    try {
+      syncCallIdentity("me");
+      await answeredCall({ botId: "call-bot", botName: "Ada" });
+      const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+      const card = approvalMessage();
+      const waiting = { ...waitingRun!, userId: "me" };
+      getThread.mockResolvedValue(snapshot([card], { ...waiting, userId: "other" }));
+      await feed.refresh();
+      expect(getSnapshot()?.approval).toBeUndefined();
+
+      getThread.mockResolvedValue(snapshot([card], waiting));
+      await feed.refresh();
+      const approval = getSnapshot()?.approval;
+      expect(approval?.block.approvalEffectId).toBe("effect-1");
+      const submitted = deferred<{ ok: true }>();
+      answer.mockReturnValueOnce(submitted.promise);
+      const tap = answerCallApproval(approval!, "allow");
+      expect(answer).toHaveBeenCalledExactlyOnceWith({
+        botId: "call-bot",
+        expectedThreadId: "thread-1",
+        messageId: card.id,
+        runId: card.runId,
+        approvalEffectId: "effect-1",
+        answer: "allow",
+      });
+
+      getThread.mockResolvedValue(snapshot([answered(card)], waiting));
+      await feed.refresh();
+      expect(getSnapshot()?.approval).toBeUndefined();
+      await expect(answerCallApproval(approval!, "deny")).rejects.toThrow();
+      expect(answer).toHaveBeenCalledOnce();
+      getThread.mockResolvedValue(snapshot([answered(card), botMessage("after", "Fetched it.")]));
+      await feed.refresh();
+      submitted.resolve({ ok: true });
+      await tap;
+      expect(speak).toHaveBeenCalledExactlyOnceWith(
+        "Fetched it.",
+        expect.objectContaining({ messageId: "after" }),
+      );
+    } finally {
+      forgetSignedInUser();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("speaks only an approval's own reply to the tap, and keeps spoken answers off it", async () => {
@@ -1316,6 +1397,23 @@ describe("call session", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("reports a failed follow-up even though its receipt has no run id", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+    getThread.mockResolvedValue(snapshot([], runningRun) as never);
+    await feed.refresh();
+    followUp.mockResolvedValueOnce({ ok: true });
+    await heard("also check tomorrow");
+    feed.applyEvent({
+      ...userMessageEvent("call-1"),
+      seq: 10,
+      type: "run.failed",
+      runId: "run-1",
+      payload: { error: "402" },
+    } as ProductEvent);
+    expect(speak).toHaveBeenCalledWith(expect.stringContaining("credits"), expect.anything());
+  });
+
   it("keeps a turn taken mid-run in the call's card", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
     getThread.mockResolvedValue(snapshot([], runningRun) as never);
@@ -1770,6 +1868,7 @@ describe("call session", () => {
         botId: "call-bot",
         messageId: "progress:run-1",
         callId: expect.any(String),
+        spaceId: null,
       });
       expect(speak).not.toHaveBeenCalled();
       expect(getSnapshot()?.exchanges.at(-1)).toEqual({ role: "bot", text: "Booked for Friday." });
@@ -1800,6 +1899,7 @@ describe("call session", () => {
         botId: "call-bot",
         messageId: "progress:run-1",
         callId: expect.any(String),
+        spaceId: null,
       });
       expect(getSnapshot()?.exchanges.at(-1)).toEqual({
         role: "bot",
@@ -2431,6 +2531,7 @@ describe("answered incoming call", () => {
     expect(speak).toHaveBeenCalledWith("You missed my reminders, so I'm calling.", {
       botId: "call-bot",
       callId: "bot-call-1",
+      spaceId: null,
     });
     expect(listen).not.toHaveBeenCalled();
     expect(getSnapshot()?.exchanges).toEqual([

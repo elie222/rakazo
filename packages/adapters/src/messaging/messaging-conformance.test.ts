@@ -46,6 +46,7 @@ const fixtures = {
       TELEGRAM_BOT_TOKEN: "tg-token",
       TELEGRAM_WEBHOOK_SECRET_TOKEN: "tg-secret",
       TELEGRAM_GROUPS: "on",
+      TELEGRAM_BUSINESS_MODE: "on",
     },
     named: {
       env: { TELEGRAM_BOT_TOKEN_WORK: "tg-work", TELEGRAM_WEBHOOK_SECRET_TOKEN_WORK: "tg-work-s" },

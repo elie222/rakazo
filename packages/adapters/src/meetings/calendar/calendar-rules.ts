@@ -506,3 +506,34 @@ export async function pruneOccurrenceRules(
     });
   }
 }
+
+export function isInternalMeeting(
+  emails: readonly string[] | undefined,
+  members: ReadonlySet<string>,
+) {
+  return Boolean(
+    emails &&
+      emails.length > 1 &&
+      emails.every((email) => email.trim() && members.has(email.trim().toLowerCase())),
+  );
+}
+
+export type CalendarReservation = {
+  expiresAt: Date;
+  internalMeeting: boolean;
+  configDigest: string;
+  key: string;
+  linkedSessionId?: string;
+};
+
+/** Keep the database query independent of the number of untrusted calendar invitees. */
+export async function meetingOrganizationMembers(prisma: PrismaClient, spaceId: string) {
+  const members = await prisma.member.findMany({
+    where: {
+      organization: { spaces: { some: { id: spaceId } } },
+      user: { deactivatedAt: null },
+    },
+    select: { user: { select: { email: true } } },
+  });
+  return new Set(members.map(({ user }) => user.email.toLowerCase()));
+}

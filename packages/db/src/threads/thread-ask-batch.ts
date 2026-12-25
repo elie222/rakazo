@@ -1,8 +1,8 @@
 import { isPendingTakeoverComputer, isRunWaitingOnUser } from "@rakazo/core";
 import type { Prisma } from "../database/client.js";
-import { storedMessageBlocks } from "./message-blocks.js";
+import { pendingAskIn, storedMessageBlocks } from "./message-blocks.js";
 import type { TextAnswerableAsk } from "./thread-ask.js";
-import { isTextAnswerableAsk, PENDING_ASK_SCAN, pendingAskIn } from "./thread-ask.js";
+import { isTextAnswerableAsk, PENDING_ASK_SCAN } from "./thread-ask.js";
 
 /**
  * The text-answerable card of each waiting run that has one, read for many runs at once with the

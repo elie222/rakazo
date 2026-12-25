@@ -90,10 +90,16 @@ export interface ExecutorDeps {
   /** Labs features this deployment turns on for every account. */
   deploymentLabs?: readonly LabFeature[];
   phoneCallsEnabled?: boolean;
+  browserSyncEnabled?: boolean;
   /** Calls a bot places to phone numbers; absent where telephony is not configured. */
   phoneCalls?: PhoneCallService;
   /** The domain bot email addresses are on; absent when this server receives no email. */
   inboundEmailDomain?: string;
+  /** External app push triggers (direct Gmail, Composio, etc.) for schedule tools. */
+  appTriggers?: {
+    getProvider(id: string): unknown;
+    reconcileForOwner(spaceId: string, userId: string): Promise<void>;
+  };
   /** Sends a bot's email from its own address; absent when this server sends no email. */
   email?: TransactionalEmailProvider;
   phoneCallCooldownMinutes?: number;
@@ -146,6 +152,8 @@ export interface ExecutorDeps {
   browserEgress?: BrowserEgressRouteIssuer;
   /** Aborts when this process's runs must stop: each hands itself back to start elsewhere. */
   shutdownSignal?: AbortSignal;
+  /** Optional later worker deadline for a final workspace save and reply. */
+  checkpointShutdownSignal?: AbortSignal;
   /**
    * Aborts when this process begins to stop, for one that lets running turns end before
    * `shutdownSignal` (see `drainRuns`): from then on it claims no run.
