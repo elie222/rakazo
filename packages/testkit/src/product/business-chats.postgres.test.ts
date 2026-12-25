@@ -422,7 +422,10 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
     });
     expect(await businessComputerSharedWithOthers(db(), sharedBot, accountOwner.id)).toBe(true);
 
-    const soloBot = await spaceOwner.call<{ id: string }>("bots/create", { name: "Solo" });
+    const soloBot = await spaceOwner.call<{ id: string }>("bots/create", {
+      name: "Solo",
+      computerMode: "dedicated",
+    });
     await db().bot.update({ where: { id: soloBot.id }, data: { access: "selected" } });
     const restricted = await db().bot.findUniqueOrThrow({
       where: { id: soloBot.id },
