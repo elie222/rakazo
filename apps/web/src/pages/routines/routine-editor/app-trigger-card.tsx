@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { POPULAR_TRIGGER_APPS } from "@rakazo/core";
+import { POPULAR_TRIGGER_APPS, TRIGGER_APP_SITES } from "@rakazo/core";
 import {
   Button,
   Field,
@@ -15,8 +15,9 @@ import {
   SelectValue,
   Switch,
 } from "@rakazo/ui-web";
-import { Plug, X } from "lucide-react";
+import { Plug, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppLogo } from "../../../components/integrations/AppLogo";
 import { Notice } from "../../../components/Notice";
 import { withSpaceHeaders } from "../../../lib/query/rpc";
 import type { AppTriggerDraft } from "../../../lib/routines/routine-draft";
@@ -324,6 +325,8 @@ export function AppTriggerCard({
   const connectableApps: Array<{
     value: string;
     label: string;
+    site?: string;
+    isMore?: boolean;
     disabled?: boolean;
     onSelect: () => void;
   }> = [];
@@ -331,9 +334,11 @@ export function AppTriggerCard({
   for (const provider of oauthProviders) {
     const providerApps = provider.capabilities.apps.map((a) => a.toLowerCase());
     if (providerApps.length > 0 && providerApps.every((a) => connectedApps.has(a))) continue;
+    const primaryApp = providerApps[0] ?? provider.id.toLowerCase();
     connectableApps.push({
       value: `connect:${provider.id}`,
       label: provider.name,
+      site: TRIGGER_APP_SITES[primaryApp],
       disabled: catalog.connecting === provider.id,
       onSelect: () => void catalog.connect(provider.id),
     });
@@ -345,12 +350,14 @@ export function AppTriggerCard({
       connectableApps.push({
         value: `connect-app:${popular.app}`,
         label: popular.label,
+        site: popular.site,
         onSelect: onConnectApps,
       });
     }
     connectableApps.push({
       value: "connect-more",
       label: t`More apps…`,
+      isMore: true,
       onSelect: onConnectApps,
     });
   }
@@ -431,6 +438,13 @@ export function AppTriggerCard({
               }}
             >
               <SelectTrigger id={`${idPrefix}-account`}>
+                {selectedAccount ? (
+                  <AppLogo
+                    name={selectedAccount.label}
+                    site={TRIGGER_APP_SITES[selectedAccount.app.toLowerCase()]}
+                    size="xs"
+                  />
+                ) : null}
                 <SelectValue placeholder={t`Choose an app`} />
               </SelectTrigger>
               <SelectContent>
@@ -443,7 +457,14 @@ export function AppTriggerCard({
                     ) : null}
                     {catalog.accounts.map((account) => (
                       <SelectItem key={account.id} value={account.id}>
-                        {account.label}
+                        <span className="flex items-center gap-2">
+                          <AppLogo
+                            name={account.label}
+                            site={TRIGGER_APP_SITES[account.app.toLowerCase()]}
+                            size="xs"
+                          />
+                          <span>{account.label}</span>
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -458,7 +479,18 @@ export function AppTriggerCard({
                     </SelectLabel>
                     {connectableApps.map((item) => (
                       <SelectItem key={item.value} value={item.value} disabled={item.disabled}>
-                        {item.label}
+                        <span className="flex items-center gap-2">
+                          {item.isMore ? (
+                            <Plus
+                              size={14}
+                              className="shrink-0 text-muted-foreground"
+                              aria-hidden
+                            />
+                          ) : (
+                            <AppLogo name={item.label} site={item.site} size="xs" />
+                          )}
+                          <span>{item.label}</span>
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectGroup>

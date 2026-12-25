@@ -99,20 +99,19 @@ it("shows human labels in closed selects and surfaces unconnected apps in the Ap
 
   // Opening the App picker reveals unconnected apps (hiding already-connected GitHub).
   act(() => accountTrigger!.click());
-  const optionTexts = [...document.body.querySelectorAll('[role="option"]')].map((el) =>
-    el.textContent?.trim(),
-  );
-  expect(optionTexts).toContain("GitHub (acme)");
-  expect(optionTexts).toContain("Gmail");
-  expect(optionTexts).toContain("Slack");
-  expect(optionTexts).toContain("Notion");
-  expect(optionTexts).toContain("Sentry");
-  expect(optionTexts).toContain("More apps…");
-  expect(optionTexts).not.toContain("GitHub");
+  const options = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')];
+  const optionLabels = options.map((el) => el.querySelector("span > span")?.textContent?.trim());
+  expect(optionLabels).toContain("GitHub (acme)");
+  expect(optionLabels).toContain("Gmail");
+  expect(optionLabels).toContain("Slack");
+  expect(optionLabels).toContain("Notion");
+  expect(optionLabels).toContain("Sentry");
+  expect(optionLabels).toContain("More apps…");
+  expect(optionLabels).not.toContain("GitHub");
 
-  const slackOption = [...document.body.querySelectorAll('[role="option"]')].find(
-    (el) => el.textContent?.trim() === "Slack",
-  ) as HTMLElement | undefined;
+  const slackOption = options.find(
+    (el) => el.querySelector("span > span")?.textContent?.trim() === "Slack",
+  );
   act(() => slackOption!.click());
   expect(onConnectApps).toHaveBeenCalledOnce();
 });
