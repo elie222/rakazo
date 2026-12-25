@@ -263,6 +263,7 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
       })),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
+    botActionApprovalRule: { findMany: async () => [] },
     userActionApprovalRule: { findMany: vi.fn(async () => []) },
     userActionAutoReviewPreference: { findUnique: vi.fn(async () => null) },
     computerExecutionLease: {

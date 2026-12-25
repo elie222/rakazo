@@ -13,7 +13,13 @@ import {
   PushSessionEndedError,
   validateCreditOfferingChoice,
 } from "@rakazo/adapters";
-import type { ActionApprovalRule, Actor, Me, SettingsScope } from "@rakazo/contracts";
+import type {
+  ActionApprovalRule,
+  Actor,
+  ApprovalRuleScope,
+  Me,
+  SettingsScope,
+} from "@rakazo/contracts";
 import { SpaceChangeKind, toggleStoredLab } from "@rakazo/contracts";
 import {
   abortableDelay,
@@ -114,13 +120,17 @@ function catalogKey(
 }
 
 export function accountRoutes(ctx: RouterContext) {
-  const { deps, os, authed } = ctx;
+  const { deps, os, authed, repos } = ctx;
   const releaseFreshness = createReleaseFreshness({
     revision: deps.env?.releaseCheckEnabled ? deps.env.gitSha : undefined,
   });
   const voiceCatalogCache = createVoiceCatalogCache();
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
+  // Any member who can use the bot may keep their own rules for it.
+  const requireRuleBot = async (actor: Actor, scope?: ApprovalRuleScope) => {
+    if (typeof scope === "object") await repos.getBot(actor, scope.botId);
+  };
 
   return {
     releaseFreshness: authed.releaseFreshness.handler(async ({ context }) => {
@@ -458,11 +468,13 @@ export function accountRoutes(ctx: RouterContext) {
         };
       }),
       list: authed.approvalRules.list.handler(async ({ context, input }) => {
+        await requireRuleBot(context.actor, input?.scope);
         const rows = await listApprovalRules(deps.prisma, context.actor, input?.scope);
         return rows.map(approvalRuleDto);
       }),
       set: authed.approvalRules.set.handler(async ({ context, input }) => {
         const { scope, expectedTarget, ...rule } = input;
+        await requireRuleBot(context.actor, scope);
         const saved = await deps.prisma.$transaction((tx) =>
           saveApprovalRule(tx, context.actor, rule, scope, expectedTarget),
         );
@@ -470,6 +482,7 @@ export function accountRoutes(ctx: RouterContext) {
         return approvalRuleDto(saved);
       }),
       remove: authed.approvalRules.remove.handler(async ({ context, input }) => {
+        await requireRuleBot(context.actor, input.scope);
         await deps.prisma.$transaction((tx) =>
           removeApprovalRule(tx, context.actor, input.id, input.scope, input.expectedTarget),
         );

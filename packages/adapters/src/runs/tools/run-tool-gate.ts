@@ -736,7 +736,12 @@ export async function gateToolCall(
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions.
-    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
+    // Nor would one change an Ask rule the member has for this bot alone.
+    onceOnly:
+      asksEveryTime ||
+      explicitApproval ||
+      attachesScreenshot ||
+      decisiveActionApprovalRules(approvalResolved).some((rule) => "botId" in rule),
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ApprovalRuleChoice } from "@rakazo/core";
-import { approvalRuleChoices, listSearch } from "@rakazo/core";
+import { listSearch } from "@rakazo/core";
+import { approvalRulePickerChoices } from "@rakazo/i18n/approval-action";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { StyleSheet, Text } from "react-native";
@@ -17,12 +18,12 @@ import { settingsTarget } from "../../lib/query/settings-target";
 
 /**
  * Picks the built-in tool a new rule names, searchable from the header, so nobody types a tool's
- * name. The rule starts as Always ask; the rules screen moves it.
+ * name, or every site for one bot. The rule starts as Always ask; the rules screen moves it.
  */
 export default function AddApprovalRule() {
-  const { spaceId } = useLocalSearchParams<{ spaceId?: string }>();
+  const { spaceId, botId } = useLocalSearchParams<{ spaceId?: string; botId?: string }>();
   const target = useMemo(() => settingsTarget(spaceId), [spaceId]);
-  const scope = target.scope;
+  const scope = botId ? { botId } : target.scope;
   const { t } = useLingui();
   const router = useRouter();
   const navigation = useNavigation();
@@ -31,8 +32,8 @@ export default function AddApprovalRule() {
   // Shows the list the rules screen holds, and reads it again as the picker opens.
   const rulesQuery = useScreenQuery(rulesRead);
   const choices = useMemo(
-    () => (rulesQuery.data ? approvalRuleChoices(rulesQuery.data) : null),
-    [rulesQuery.data],
+    () => (rulesQuery.data ? approvalRulePickerChoices(rulesQuery.data, Boolean(botId)) : null),
+    [rulesQuery.data, botId],
   );
   const [query, setQuery] = useState("");
   const add = useSave({
@@ -49,7 +50,11 @@ export default function AddApprovalRule() {
     onSaved: () => {
       // Opened by a link as the first screen, there is nothing to go back to.
       if (router.canGoBack()) router.back();
-      else router.replace({ pathname: "/approvals", params: spaceId ? { spaceId } : {} });
+      else
+        router.replace({
+          pathname: "/approvals",
+          params: { ...(spaceId && { spaceId }), ...(botId && { botId }) },
+        });
     },
     closesScreen: true,
   });

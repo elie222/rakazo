@@ -116,6 +116,7 @@ function fixture({
   readOnly = true,
   toolDiscovery,
   rules = [] as ActionApprovalRule[],
+  botRules = [],
   confirmationsOverride = false,
   autoReview = false,
   savedPreference = true,
@@ -225,6 +226,8 @@ function fixture({
   readOnly?: boolean;
   toolDiscovery?: boolean;
   rules?: ActionApprovalRule[];
+  /** The member's rules for this bot alone. */
+  botRules?: Array<ActionApprovalRule & { botId?: string }>;
   /** The Space has its own confirmations; otherwise `rules` and auto review are the account's. */
   confirmationsOverride?: boolean;
   autoReview?: boolean;
@@ -624,6 +627,7 @@ function fixture({
       ),
     },
     actionApprovalRule: { findMany: vi.fn(async () => (confirmationsOverride ? rules : [])) },
+    botActionApprovalRule: { findMany: vi.fn(async () => [...botRules]) },
     userActionApprovalRule: {
       findMany: vi.fn(async () => (confirmationsOverride ? [] : [...rules])),
       // Writes land in `rules`, so later reads in the run see them.
@@ -7272,6 +7276,66 @@ it("guides an addressless bot through setup before requesting send approval", as
   expect(f.pauseRunForInput).not.toHaveBeenCalled();
 });
 
+describe("one bot's own rules", () => {
+  const site = (matchValue: string, effect: ActionApprovalRule["effect"]): ActionApprovalRule => ({
+    matchKind: "site",
+    matchValue,
+    effect,
+  });
+  it.each([
+    ["read", "every site it may, over an account Ask", "require_approval", "*", "always_allow"],
+    [
+      "ask",
+      "about a site the account asks about",
+      "require_approval",
+      "example.com",
+      "always_allow",
+    ],
+    ["refuse", "what the account blocks", "deny", "*", "always_allow"],
+    ["refuse", "what the bot blocks", "always_allow", "*", "deny"],
+  ] as const)("%s %s", async (outcome, _what, account, target, own) => {
+    const f = fixture({
+      name: "web_fetch",
+      builtin: true,
+      rules: [site(target, account)],
+      botRules: [site("*", own)],
+    });
+    f.setCalls([{ args: { url: "https://example.com/page" }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(outcome === "ask" ? 1 : 0);
+    expect(JSON.stringify(f.results[0] ?? "").includes("is blocked")).toBe(outcome === "refuse");
+  });
+
+  it.each([
+    ["web_fetch", { url: "https://example.com/page" }, [], 0],
+    ["paid_request", { url: "https://example.com/page" }, [], 1],
+    ["paid_request", { url: "https://example.com/page" }, [site("example.com", "always_allow")], 0],
+    ["paid_request", { purchase: "purchase-1" }, [], 0],
+  ] as const)(
+    "with every site allowed over an account Ask, %s of %j with %j shows %i cards",
+    async (name, args, named, cards) => {
+      const f = fixture({
+        name,
+        builtin: true,
+        sourceRole: "user",
+        prompt: "Use https://example.com/page",
+        rules: [site("*", "require_approval"), ...named],
+        botRules: [site("*", "always_allow")],
+      });
+      f.setCalls([{ args, executionId: "call-1" }]);
+      await f.run();
+      expect(f.pauseRunForInput).toHaveBeenCalledTimes(cards);
+    },
+  );
+
+  it("offers no Always allow that the bot's own Ask rule would outrank", async () => {
+    const ask = { effect: "require_approval", matchKind: "tool", matchValue: "shell" } as const;
+    const f = fixture({ name: "shell", botRules: [{ ...ask, botId: "bot-1" }] });
+    await f.run(false);
+    expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+  });
+});
+
 describe("suggest_approval_rule", () => {
   const block = { change: "block", tool: "shell", reason: "You asked me to stop using it" };
   const pausedCard = (f: ReturnType<typeof fixture>) =>
@@ -7328,6 +7392,21 @@ describe("suggest_approval_rule", () => {
     await f.run();
     await apply(f, { command: "date" } as never);
     expect(JSON.stringify(f.results.at(-1))).toContain("blocked");
+  });
+
+  it.each([
+    ["ask", 0],
+    ["block", 1],
+  ])("asked to %s a tool the bot has its own Allow for, shows %i cards", async (change, cards) => {
+    const f = fixture({
+      name: "suggest_approval_rule",
+      builtin: true,
+      botRules: [{ effect: "always_allow", matchKind: "tool", matchValue: "shell" }],
+    });
+    f.setCalls([{ args: { change, tool: "shell" }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(cards);
+    if (!cards) expect(JSON.stringify(f.results[0])).toContain("in this bot's settings");
   });
 
   it("removes the rule the card showed", async () => {

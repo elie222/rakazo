@@ -96,6 +96,7 @@ function executorFixture(
     vaultCredential: { findMany: async () => [] },
     agentSkill: { findMany: async () => [] },
     scratchpadItem: { findMany: async () => [], count: async () => 0 },
+    botActionApprovalRule: { findMany: async () => [] },
     userActionApprovalRule: { findMany: async () => [] },
     userActionAutoReviewPreference: { findUnique: async () => ({ enabled: false }) },
     externalEffect: { findMany: async () => [] },

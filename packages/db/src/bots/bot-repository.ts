@@ -47,6 +47,7 @@ import {
 } from "../threads/thread-listing.js";
 import type { ThreadReadState } from "../threads/thread-reads.js";
 import { mutedFor, readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
+import { copyBotRules } from "./approval-settings.js";
 import {
   botAccessOf,
   canEditBotRecord,
@@ -783,6 +784,10 @@ export function createRepos(
               content: initialBotMemory(input.name),
             },
           });
+          if (input.parentBotId) {
+            // Only the rules that ask or block, so a bot cannot avoid them through one it creates.
+            await copyBotRules(tx, actor, input.parentBotId, created.id, { not: "always_allow" });
+          }
           await input.seed?.(tx, created.id);
           return tx.bot.findFirstOrThrow({
             where: { id: created.id },

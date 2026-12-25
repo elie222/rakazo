@@ -35,6 +35,7 @@ import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
+import { ApprovalRulesSettings } from "../../../components/settings/ApprovalRulesSettings";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
@@ -908,6 +909,7 @@ export function BotSettings({
               }}
               disabled={saving || !canEdit}
             />
+            {settingsOpen ? <ApprovalRulesSettings key={bot.id} scope={{ botId: bot.id }} /> : null}
             {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
             {canManageAccess && settingsOpen ? (
               <BotAccessSection

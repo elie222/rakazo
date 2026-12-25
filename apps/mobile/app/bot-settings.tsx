@@ -813,6 +813,7 @@ function BotSettings() {
                   setError(null);
                   fleet.set(value);
                 }}
+                bot={bot}
                 disabled={saving.pending || !canEdit}
               />
             ) : null}

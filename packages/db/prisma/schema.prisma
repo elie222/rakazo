@@ -984,6 +984,25 @@ model ActionApprovalRule {
   @@map("action_approval_rules")
 }
 
+/// One member's rules for one bot. Each replaces the account or Space rule for the same target,
+/// unless that one blocks.
+model BotActionApprovalRule {
+  id         String      @id @default(cuid())
+  spaceId    String
+  botId      String
+  bot        Bot         @relation(fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  userId     String
+  member     SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+  effect     String
+  matchKind  String
+  matchValue String
+  createdAt  DateTime    @default(now())
+
+  @@unique([botId, userId, effect, matchKind, matchValue])
+  @@index([spaceId, userId])
+  @@map("bot_action_approval_rules")
+}
+
 model ActionAutoReviewPreference {
   id            String   @id @default(cuid())
   spaceId       String
@@ -1170,6 +1189,7 @@ model SpaceMember {
   settingOverrides SpaceSettingOverride[]
   threadReads      ThreadRead[]
   botMembers       BotMember[]
+  botApprovalRules BotActionApprovalRule[]
 
   @@unique([spaceId, userId])
   @@index([organizationId, userId])
@@ -1464,6 +1484,7 @@ model Bot {
   /// Role for Space members when `access = "space"` (and not private): "editor" (default) or "user".
   spaceRole              String  @default("editor")
   members           BotMember[]
+  approvalRules     BotActionApprovalRule[]
   memberThreads     Thread[]          @relation("BotMemberThreads")
   memberComputers   Computer[]        @relation("BotMemberComputers")
   devSandboxes      DevSandbox[]

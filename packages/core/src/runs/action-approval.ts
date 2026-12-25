@@ -134,7 +134,10 @@ const PURCHASE_CONNECTOR_SLUGS = new Set(["stripe", "shopify", "paypal", "square
 export type ActionApprovalRule = Pick<
   StoredActionApprovalRule,
   "effect" | "matchKind" | "matchValue"
->;
+> & {
+  /** An every-site rule narrowed to one tool, when a bot's own rule replaces the rest of it. */
+  onlyTool?: string;
+};
 
 export function connectorKindFromToolName(toolName: string, connectorKinds: string[] = []): string {
   const normalizedTool = toolName.toLowerCase();
@@ -570,6 +573,7 @@ function siteRuleCovers(
 ): boolean {
   const value = rule.matchValue.toLowerCase();
   if (value !== ANY_SITE_RULE_VALUE) return value === site;
+  if (rule.onlyTool) return rule.onlyTool === toolName;
   return rule.effect !== "always_allow" || toolName === "web_fetch";
 }
 

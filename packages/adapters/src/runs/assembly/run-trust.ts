@@ -15,7 +15,7 @@ import { sitesInText, urlSite } from "@rakazo/core/egress";
 import {
   findAutoReviewPreference,
   JsonColumnMismatchError,
-  listApprovalRules,
+  listRunApprovalRules,
   readMessageBlocks,
   reportJsonColumnOnce,
   storedBatchActions,
@@ -108,9 +108,10 @@ export function createRunTrustLoaders(
   } = input;
   let approvalRulesPromise: Promise<ActionApprovalRule[]> | undefined;
   const loadApprovalRules = () => {
-    approvalRulesPromise ??= listApprovalRules(deps.prisma, {
+    approvalRulesPromise ??= listRunApprovalRules(deps.prisma, {
       userId: run.userId,
       spaceId: run.spaceId,
+      botId,
     }).then((rules) => {
       if (rules.some((rule) => rule.effect === "always_allow")) approvalRulesPromise = undefined;
       return rules as ActionApprovalRule[];

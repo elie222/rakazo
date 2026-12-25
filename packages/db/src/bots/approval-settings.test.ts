@@ -4,6 +4,7 @@ import type { PrismaClient } from "../database/client.js";
 import {
   findAutoReviewPreference,
   listApprovalRules,
+  listRunApprovalRules,
   removeApprovalRule,
   saveApprovalRule,
   saveAutoReviewPreference,
@@ -23,6 +24,7 @@ function confirmationsClient({ overridden = false, restricted = false } = {}) {
   const tables = {
     actionApprovalRule: table(),
     userActionApprovalRule: table(),
+    botActionApprovalRule: table(),
     actionAutoReviewPreference: table(),
     userActionAutoReviewPreference: table(),
   };
@@ -68,6 +70,41 @@ describe("approval rules", () => {
       expect(preferences.upsert).not.toHaveBeenCalled();
     },
   );
+
+  it("let a bot's rule replace the one for the same target, except a block", async () => {
+    const row = (id: string, effect: string, matchValue: string) => ({
+      ...rule,
+      id,
+      effect,
+      matchValue,
+    });
+    const account = [
+      row("blocked", "deny", "shell"),
+      row("asked", "require_approval", "send_email"),
+      row("allowed", "always_allow", "DELETE"),
+      row("other", "require_approval", "write_file"),
+    ];
+    const own = [
+      row("own-shell", "always_allow", "shell"),
+      row("own-email", "always_allow", "send_email"),
+      row("own-delete", "require_approval", "delete"),
+    ];
+    for (const [restricted, ids] of [
+      [false, ["blocked", "other", "own-shell", "own-email", "own-delete"]],
+      // Without permanent approvals no Allow counts, so the account's Ask stays.
+      [true, ["blocked", "asked", "other", "own-delete"]],
+    ] as const) {
+      const client = confirmationsClient({ restricted });
+      client.userActionApprovalRule.findMany.mockResolvedValue(account);
+      client.botActionApprovalRule.findMany.mockResolvedValue(own);
+      const rules = await listRunApprovalRules(client.prisma, { ...scope, botId: "bot" });
+      expect(rules.map(({ id }) => id)).toEqual(ids);
+    }
+    const client = confirmationsClient({ restricted: true });
+    await expect(
+      saveApprovalRule(client.prisma, scope, rule, { botId: "bot" }),
+    ).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  });
 
   it("follow the account when the Space has no override", async () => {
     const client = confirmationsClient();

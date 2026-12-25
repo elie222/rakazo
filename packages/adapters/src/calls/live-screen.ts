@@ -14,7 +14,7 @@ import { looksLikeCredential } from "@rakazo/core/credentials";
 import type { PrismaClient } from "@rakazo/db";
 import {
   accountPreferencesChangesScope,
-  listApprovalRules,
+  listRunApprovalRules,
   runAsTenant,
   spaceChangesTopic,
 } from "@rakazo/db";
@@ -129,7 +129,7 @@ export async function liveScreenApprovalId(
         }),
     devices.connected(actor.userId, deviceId),
     devices.pairedSince(actor.userId, deviceId),
-    listApprovalRules(prisma, actor),
+    listRunApprovalRules(prisma, { userId: actor.userId, spaceId: actor.spaceId, botId }),
   ]);
   if (
     (botId !== undefined && !bot) ||

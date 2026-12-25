@@ -36,7 +36,7 @@ import {
   createThreadMessageInTransaction,
   isPrivateBot,
   JsonColumnMismatchError,
-  listApprovalRules,
+  listRunApprovalRules,
   PRIVATE_CHAT_COMPUTER_OFF,
   parseComputerMode,
   reportJsonColumnOnce,
@@ -651,9 +651,10 @@ async function readTool(
     ),
     readOnly: declaredRead(resolved.tool),
     vettedRead: !resolved.tool.batch && resolved.tool.readOnlyVetted === true,
-    rules: (await listApprovalRules(deps.prisma, {
+    rules: (await listRunApprovalRules(deps.prisma, {
       userId: routine.userId,
       spaceId: routine.spaceId,
+      botId: routine.botId,
     })) as ActionApprovalRule[],
   });
   if (refusal) throw new RoutineWatchError(refusal);

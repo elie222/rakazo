@@ -311,6 +311,7 @@ async function teamChatRun(input: {
       ]),
     },
     spaceSettingOverride: { findUnique: async () => null },
+    botActionApprovalRule: { findMany: async () => [] },
     userActionApprovalRule: { findMany: vi.fn(async () => []) },
     userActionAutoReviewPreference: { findUnique: vi.fn(async () => ({ enabled: false })) },
     externalEffect: {

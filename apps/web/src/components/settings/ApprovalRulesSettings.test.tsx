@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { ApprovalRuleScope } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -124,7 +125,7 @@ beforeEach(() => {
   rpcMock.spendingLimit.get.mockResolvedValue({ limit: null, spent: 0, shown: false });
 });
 
-async function render(scope: "account" | "space" = "account") {
+async function render(scope: ApprovalRuleScope = "account") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement("div");
   document.body.append(container);
@@ -172,6 +173,34 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
     );
     // No rules yet, so no rule groups.
     expect(container.querySelector('[data-testid^="approval-rules-"]')).toBeNull();
+    await act(async () => root.unmount());
+  } finally {
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("adds every site to one bot's own rules, without a mode", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const scope = { botId: "bot-1" };
+  const everySite = { effect: "require_approval", matchKind: "site", matchValue: "*" };
+  rpcMock.approvalRules.list.mockResolvedValue([]);
+  rpcMock.approvalRules.set.mockResolvedValue({ id: "rule-1", createdAt: "", ...everySite });
+  rpcMock.autoReview.get.mockResolvedValue(settings);
+  const { container, root } = await render(scope);
+  try {
+    await vi.waitFor(() => expect(button(container, "Add rule")?.disabled).toBe(false));
+    expect(container.querySelector('[data-testid="approval-mode"]')).toBeNull();
+    // Rules do not decide when the person's own computer asks.
+    expect(pickerItems(container)).not.toContain("User computer shell");
+    await act(async () => button(container, "Every site")?.click());
+    expect(rpcMock.approvalRules.set).toHaveBeenCalledExactlyOnceWith({ scope, ...everySite });
+    await vi.waitFor(() =>
+      expect(container.querySelector(group("require_approval"))?.textContent).toContain(
+        "Every site",
+      ),
+    );
+    expect(pickerItems(container)).not.toContain("Every site");
     await act(async () => root.unmount());
   } finally {
     container.remove();

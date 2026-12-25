@@ -4,6 +4,9 @@ import { SettingsScopeSchema } from "../settings-scope.js";
 
 export const EffectiveApprovalTargetSchema = z.object({ scope: SettingsScopeSchema, spaceId: Id });
 export type EffectiveApprovalTarget = z.infer<typeof EffectiveApprovalTargetSchema>;
+/** The account's or Space's rules, or the member's own rules for one bot. */
+export const ApprovalRuleScopeSchema = z.union([SettingsScopeSchema, z.object({ botId: Id })]);
+export type ApprovalRuleScope = z.infer<typeof ApprovalRuleScopeSchema>;
 export const APPROVAL_RULES_CHANGED = "APPROVAL_RULES_CHANGED";
 
 export const ActionApprovalRuleSchema = z.object({

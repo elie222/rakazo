@@ -203,8 +203,8 @@ export function withSavedApprovalRule(
   ];
 }
 
-/** A built-in tool a person can add a rule for. */
-export type ApprovalRuleChoice = { matchKind: "tool"; matchValue: string; label: string };
+/** A built-in tool, or every site for one bot, that a person can add a rule for. */
+export type ApprovalRuleChoice = { matchKind: "tool" | "site"; matchValue: string; label: string };
 
 /**
  * What the rule picker lists: every built-in tool that has no rule yet, by name. Apps are left out:
