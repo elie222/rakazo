@@ -435,6 +435,12 @@ export class PiAgentRuntime implements AgentRuntime {
                 headers: { "x-session-id": sessionId, ...options?.headers },
               };
             }
+            const requestedCacheRetention = target.config.cacheCapabilities?.retentionMode;
+            const cacheRetention = effectivePiCacheRetention(
+              target.model,
+              requestedCacheRetention,
+              request.preferLongAnthropicCache,
+            );
             return withPiThinkingActivity(
               reliableModelStream(
                 target.models,
@@ -470,6 +476,8 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                     {
                       ...usageHooks,
+                      shortTrailingCache:
+                        requestedCacheRetention === undefined && cacheRetention === "long",
                       onProviderError: (message) => providerFailures.set(message.content, accepted),
                       onRejectedRequest: (rejection, model) => {
                         accepted = !rejection;
@@ -488,11 +496,7 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                   );
                 },
-                effectivePiCacheRetention(
-                  target.model,
-                  target.config.cacheCapabilities?.retentionMode,
-                  request.preferLongAnthropicCache,
-                ),
+                cacheRetention,
                 () => request.onResponseStage?.("model_fetch"),
               ),
               setThinking,
