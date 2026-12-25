@@ -632,7 +632,8 @@ export function ThreadComposer({
         shape="roundedRectangle"
         style={{
           marginTop: 8,
-          minHeight: 44,
+          // While open, keeps the expand button clear of Send however little room is left.
+          minHeight: expanded ? 110 : 44,
           borderRadius: 22,
           flexDirection: "row",
           alignItems: "flex-end",
