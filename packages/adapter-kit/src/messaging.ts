@@ -17,10 +17,7 @@ export interface MessagingCapabilities {
   messageLinks?: boolean;
   /** Deletes a message this bot posted. */
   deleteOwnMessage?: boolean;
-  /**
-   * Its rooms belong to the server's channel bot alone, never to personal group linking, and
-   * people outside Rakazo read them, so approval requests and app links stay out.
-   */
+  /** Its rooms belong to the server's channel bot alone, never to personal group linking. */
   teamRooms?: boolean;
 }
 

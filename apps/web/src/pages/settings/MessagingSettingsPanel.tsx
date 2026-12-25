@@ -11,7 +11,6 @@ import type {
   PersonalLinqConnection,
   PersonalLinqProvider,
 } from "@rakazo/contracts";
-import { externalConversationAsksPath } from "@rakazo/contracts";
 import {
   abortableDelay,
   isRetryableError,
@@ -42,7 +41,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { cloneElement, useEffect, useId, useState } from "react";
-import { Link } from "react-router-dom";
 
 import { Notice } from "../../components/Notice";
 import { QrCode } from "../../components/QrCode";
@@ -886,16 +884,10 @@ export function MessagingSettingsPanel({
               return (
                 <li key={conversation.id} className="text-body text-foreground/75">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="min-w-0 flex-1 truncate">
+                    <span className="min-w-0 truncate">
                       {conversation.displayName || t`External conversation`}
                       <Meta>{providerLabel(conversation.provider)}</Meta>
                     </span>
-                    <Link
-                      className={buttonVariants({ size: "sm", variant: "ghost" })}
-                      to={externalConversationAsksPath(conversation.id, conversation.spaceId)}
-                    >
-                      <Trans>Requests</Trans>
-                    </Link>
                     <Button
                       size="sm"
                       variant="ghost"

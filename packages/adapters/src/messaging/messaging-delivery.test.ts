@@ -643,10 +643,6 @@ const PLATFORMS: MessagingPlatformDescriptor[] = [
     outbound: slackOutbound,
     capabilities: { direct: true, groups: true, receipt: "reaction", files: true },
   },
-  {
-    provider: "teams",
-    capabilities: { direct: true, groups: true, receipt: "typing", teamRooms: true },
-  },
 ];
 
 function createSurface() {
@@ -2287,63 +2283,6 @@ describe("deliverRun for team chat", () => {
     ]);
     expect(t.world.externalMessages[0]!.status).toBe("running");
   });
-
-  it.each([
-    ["mention", "connected"],
-    ["mention", "not connected"],
-    ["ambient", "connected"],
-  ])(
-    "keeps requests and app links out of a Teams room for a %s message while Teams is %s",
-    async (kind, connection) => {
-      const t = setup({ webOrigin: "https://app.example.test" });
-      if (connection === "not connected") t.messaging.platforms = () => [];
-      const ask = (id: string) => ({
-        id,
-        blocks: [
-          {
-            kind: "ask",
-            text: "Email dana@example.test?",
-            detail: "Private draft",
-            approvalEffectId: `effect-${id}`,
-            status: "pending",
-          },
-        ],
-      });
-      teamChatRun(t.world, {
-        kind,
-        status: "waiting_input",
-        replies: [ask("ask-1"), ask("ask-2")],
-      });
-      const external = t.world.externalMessages[0]!;
-      external.replyThreadId = "teams:room-and-thread:service";
-      external.externalConversation = {
-        id: "conv-1",
-        provider: "teams",
-        conversationId: "teams:room-and-newer-thread:service",
-      };
-      await t.delivery.deliverRun("run-1");
-      await t.delivery.deliverRun("run-1");
-      const waiting = bodies(t);
-      expect(waiting).toHaveLength(kind === "mention" ? 1 : 0);
-
-      t.world.runs[0]!.status = "completed";
-      t.world.messages.push({
-        ...t.world.messages.at(-1)!,
-        id: "m-1",
-        seq: 100,
-        blocks: [
-          { kind: "text", text: "Done: [Plan](page:cm1)" },
-          { kind: "page", pageId: "cm1", version: 1, title: "Plan" },
-        ],
-      });
-      await t.delivery.deliverRun("run-1");
-      expect(bodies(t).slice(waiting.length)).toEqual(["Done: Plan"]);
-      for (const { threadId, body } of requests(t)) {
-        expect(threadId).toBe("teams:room-and-thread:service");
-        expect(body).not.toMatch(/dana|draft|https?:/i);
-      }
-    },
-  );
 
   it("answers once, in the thread the message came from, and never in the bot's 1:1 chat", async () => {
     const t = setup();

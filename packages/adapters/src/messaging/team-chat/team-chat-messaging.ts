@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type {
   AdapterContext,
   MessagingInboundMessage,
-  MessagingPlatformDescriptor,
   MessagingSurface,
   TeamChatInboundMessage,
   TeamChatMessageKind,
@@ -67,14 +66,6 @@ export function resolveMessagingThreadId(
     return `${parts[0]}:${parts[1]}:${replyThreadId}`;
   }
   return `${conversationId}:${replyThreadId}`;
-}
-
-/** Whether a provider's rooms are `teamRooms`; Teams' are, also while it is not connected here. */
-export function hasTeamRooms(
-  provider: string,
-  platform: MessagingPlatformDescriptor | undefined,
-): boolean {
-  return platform?.capabilities.teamRooms ?? provider === "teams";
 }
 
 export const TEAM_CHAT_THREAD_HISTORY_LIMIT = 50;

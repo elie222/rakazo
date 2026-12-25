@@ -11,7 +11,6 @@ import TeamConversationSettings from "../../app/(settings)/team-conversation";
 import { rpc } from "../api/api";
 import { queryClient, rpcQuery } from "../query/query";
 
-const webUrl = "https://app.example.test/app/c/room-1?space=space-1";
 const back = vi.fn();
 const alert = vi.hoisted(() => vi.fn());
 const navigation = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
@@ -26,8 +25,6 @@ vi.mock("../api/api", () => ({
     headers: spaceId ? { "x-rakazo-space-id": spaceId } : {},
   }),
 }));
-const openExternalUrl = vi.hoisted(() => vi.fn());
-vi.mock("../platform/open-url", () => ({ openExternalUrl }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
@@ -74,23 +71,13 @@ vi.mock("../../components/settings/settings-group", () => ({
     title,
     value,
     trailing,
-    onPress,
   }: {
     title: string;
     value?: string;
     trailing?: ReactNode;
-    onPress?: () => void;
   }) => (
     <div data-row>
-      {onPress ? (
-        <button type="button" onClick={onPress}>
-          {title}
-        </button>
-      ) : value === undefined ? (
-        title
-      ) : (
-        `${title}: ${value}`
-      )}
+      {value === undefined ? title : `${title}: ${value}`}
       {trailing}
     </div>
   ),
@@ -165,7 +152,6 @@ beforeEach(() => {
       ];
     }
     if (path === "externalConversations/botChoices") return [];
-    if (path === "externalConversations/asks") return { title: "#launch", messages: [], webUrl };
     if (path === "spaces/list") {
       return {
         current: {
@@ -229,15 +215,6 @@ async function save(times = 1) {
   await act(async () => headerRoot.unmount());
   return enabled;
 }
-it("opens the page that answers the room's requests, also before one is waiting", async () => {
-  await render();
-  const requests = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Requests",
-  );
-  await act(async () => requests?.click());
-  expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(webUrl);
-});
-
 const pinned = {
   requestContext: {
     apiBase: "https://app.example.test",

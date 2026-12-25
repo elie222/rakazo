@@ -53,9 +53,8 @@ silent there. Mention it again to follow up. Teams only sends other messages whe
 owner has allowed the app to read them, so **Every message** has no effect until then.
 
 The bot uses its memory and notes only when its owner writes from their linked Teams account, and
-everyone in the room sees that answer. When it needs its owner's approval, the room is only told
-that it is waiting. The owner answers under **Settings → Messaging**: on web or desktop choose
-**Requests** next to the room; on a phone open the room and tap **Requests**, which opens the web app.
+everyone in the room sees that answer. When it needs approval, it posts a link in the thread where
+its owner can approve or decline.
 
 If installation says **Permissions needed**, ask your administrator to check that the app is
 allowed for your account. Developer Portal previews also need **Upload custom apps** enabled in

@@ -274,13 +274,8 @@ export async function startMessagingRuntime({
     if (
       !event.isDirect &&
       (await messaging.describePlatform?.(event.provider))?.capabilities.teamRooms
-    ) {
-      getLogger().warn("messaging inbound dropped", {
-        reason: "TEAM_CHAT_BOT_ID is not set",
-        provider: event.provider,
-      });
+    )
       return;
-    }
     await inbound(event);
   };
   messaging.onInbound((event) => runAsSystem("messaging inbound", () => handleInbound(event)));
