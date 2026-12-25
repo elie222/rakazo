@@ -84,7 +84,7 @@ function privateDeviceRun(userId: string): Prisma.RunWhereInput {
         sourceMessage: {
           role: "user",
           authorUserId: userId,
-          nativeCalendarDeviceDigest: { startsWith: MAC_DEVICE_PREFIX },
+          nativeCalendarDeviceDigest: { not: null },
         },
       },
     ],

@@ -57,7 +57,7 @@ const errors = {
   alarms: {
     denied: "The owner has not allowed Rakazo to set alarms. They can allow it in iPhone Settings.",
     cancelled: "The owner cancelled this on their phone.",
-    unavailable: "That alarm or timer is no longer set, or alarms are unavailable in this run.",
+    unavailable: "That alarm or timer is not set on this phone, or alarms are unavailable.",
     unsupported:
       "This phone cannot do that. Alarms and timers need iOS 26.1 or later, or an Android Clock app. Only an iPhone can list or cancel them.",
     expired:

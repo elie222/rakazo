@@ -403,6 +403,8 @@ describe.skipIf(!url)("native device execution", () => {
       expect(await phoneAlarmsAvailable(db.prisma, mac, macDigest)).toBe(false);
       expect(await phoneAlarmsAvailable(db.prisma, phone, null)).toBe(false);
       expect(await phoneAlarmsAvailable(db.prisma, phone, deviceDigest)).toBe(true);
+      const followUp = await run("follow_up");
+      expect(await phoneAlarmsAvailable(db.prisma, followUp, deviceDigest)).toBe(true);
       expect(
         await requestNativeCalendar(deps, mac, lease, cancel, new AbortController().signal),
       ).toEqual({ status: "unsupported" });
