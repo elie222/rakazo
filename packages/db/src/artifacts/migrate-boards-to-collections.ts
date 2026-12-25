@@ -92,7 +92,12 @@ export async function migrateBoardsToCollections(
   prisma: PrismaClient,
 ): Promise<{ boardsMigrated: number; ticketsMigrated: number }> {
   const [tableCheck] = await prisma.$queryRaw<Array<{ exists: boolean }>>`
-    SELECT to_regclass('public.tickets') IS NOT NULL AS "exists"
+    SELECT (
+      to_regclass('public.boards') IS NOT NULL
+      AND to_regclass('public.tickets') IS NOT NULL
+      AND to_regclass('public.collections') IS NOT NULL
+      AND to_regclass('public.collection_records') IS NOT NULL
+    ) AS "exists"
   `;
   if (!tableCheck?.exists) return { boardsMigrated: 0, ticketsMigrated: 0 };
 

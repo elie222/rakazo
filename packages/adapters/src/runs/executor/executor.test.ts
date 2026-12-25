@@ -878,7 +878,7 @@ describe("run tool selection", () => {
     ];
     expect(names(false)).toEqual(expect.arrayContaining(shared));
     for (const name of shared) expect(names(true)).not.toContain(name);
-    expect(names(true)).toEqual(expect.arrayContaining(["board_tickets", "remember"]));
+    expect(names(true)).toEqual(expect.arrayContaining(["remember"]));
   });
 
   it("keeps schedule tools in group chats and offers creation to routines", () => {

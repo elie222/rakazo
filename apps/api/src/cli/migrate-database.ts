@@ -25,6 +25,30 @@ import {
 loadRootEnv();
 await unwrapEnvFromKeyManager();
 const urls = databaseUrls(process.env);
+async function runBoardMigration() {
+  const { prisma, pool } = createDb(urls.migrationUrl, {
+    applicationName: "rakazo-board-migration",
+    keyProvider: contentKeyProviderFromEnv(),
+  });
+  try {
+    const result = await runAsSystem("migrate boards to collections", () =>
+      migrateBoardsToCollections(prisma),
+    );
+    if (result.boardsMigrated > 0 || result.ticketsMigrated > 0) {
+      process.stdout.write(
+        `Migrated ${result.boardsMigrated} board(s) and ${result.ticketsMigrated} ticket(s) into Collections.\n`,
+      );
+    }
+  } finally {
+    await prisma.$disconnect();
+    await pool.end();
+  }
+}
+
+// Migrate legacy Kanban boards before schema migrations so a deferred drop can never
+// remove `boards`/`tickets` before their rows are safely copied into Collections.
+await runBoardMigration();
+
 // In a checkout, this file (source or built) sits four folders below the root, next to packages/db.
 // Finding the folder directly also works on Windows, where pnpm has no `pwd` to run.
 const sourceDbPackageDir = fileURLToPath(new URL("../../../../packages/db/", import.meta.url));
@@ -50,23 +74,6 @@ if (!urls.separate) {
   else process.stdout.write(`Runtime login is ready (member of ${RUNTIME_ROLE}).\n`);
 }
 
-// Automatically migrate legacy Kanban boards into Collections for both Cloud and self-hosters.
-{
-  const { prisma, pool } = createDb(urls.migrationUrl, {
-    applicationName: "rakazo-board-migration",
-    keyProvider: contentKeyProviderFromEnv(),
-  });
-  try {
-    const result = await runAsSystem("migrate boards to collections", () =>
-      migrateBoardsToCollections(prisma),
-    );
-    if (result.boardsMigrated > 0 || result.ticketsMigrated > 0) {
-      process.stdout.write(
-        `Migrated ${result.boardsMigrated} board(s) and ${result.ticketsMigrated} ticket(s) into Collections.\n`,
-      );
-    }
-  } finally {
-    await prisma.$disconnect();
-    await pool.end();
-  }
-}
+// Run once more after migrations for upgrades from pre-Collections schemas where
+// `collections` was just created above (no-op if already migrated or dropped).
+await runBoardMigration();
