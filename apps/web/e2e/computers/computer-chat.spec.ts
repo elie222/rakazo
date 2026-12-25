@@ -35,7 +35,7 @@ test("the chat stays usable beside the fullscreen computer", async ({ page }, te
   await chrome.getByRole("button", { name: "Show chat", exact: true }).click();
   const viewport = (await page.getByTestId("computer-viewport").boundingBox())!;
   const chat = (await page.locator("main").boundingBox())!;
-  expect(viewport.x + viewport.width).toBe(chat.x);
+  expect(chat.x + chat.width).toBe(viewport.x);
 
   await chrome.getByRole("button", { name: "Take control", exact: true }).click();
   await expect(chrome.getByRole("button", { name: "Take control", exact: true })).toHaveCount(0);

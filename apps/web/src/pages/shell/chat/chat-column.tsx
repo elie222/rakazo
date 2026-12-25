@@ -68,7 +68,7 @@ export function ChatColumn({
       inert={drawerOpen || covered}
       className={`isolate flex min-w-0 flex-col bg-background ${
         besideComputer
-          ? "absolute inset-y-0 end-0 z-40 w-80 border-s border-sidebar-border lg:w-96"
+          ? "absolute inset-y-0 start-0 z-40 w-80 border-e border-sidebar-border lg:w-96"
           : "relative flex-1"
       }`}
     >
