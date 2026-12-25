@@ -35,7 +35,10 @@ type LoadedCards = ShareCards & { fontFile: string; backgrounds: Buffer[] };
 
 async function download(url: string): Promise<Buffer> {
   const response = await fetch(url, { signal: deadlineSignal(15_000) });
-  if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new Error(`${url} answered HTTP ${response.status}`);
+  }
   return Buffer.from(await response.arrayBuffer());
 }
 
