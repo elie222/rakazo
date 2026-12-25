@@ -4976,6 +4976,55 @@ describeJourneys("required product journeys", () => {
       expect((await childState(scout.id)).instructions).toBe("Plan the offsite");
     });
 
+    it("creates a bot for someone else in a linked group chat only once the owner allows it", async () => {
+      const { cookie, me, chief } = await fleetOwner("channel-spawn");
+      const thread = await prisma.thread.findFirstOrThrow({ where: { botId: chief.id } });
+      const text = "spawn a bot named Scout";
+      const source = await createThreadMessage(prisma, {
+        threadId: thread.id,
+        role: "user",
+        blocks: [
+          {
+            kind: "channel_message",
+            provider: "sendblue",
+            channelId: "group-channel",
+            fromAddress: "+15550000000",
+            fromLabel: "Guest",
+            text,
+          },
+        ],
+      });
+      const owned = { spaceId: chief.spaceId, botId: chief.id, userId: me.userId };
+      const task = await prisma.task.create({
+        data: { ...owned, threadId: thread.id, prompt: text, status: "queued" },
+      });
+      const run = await prisma.run.create({
+        data: {
+          ...owned,
+          threadId: thread.id,
+          taskId: task.id,
+          status: "queued",
+          trigger: "messaging",
+          sourceMessageId: source.id,
+        },
+      });
+      await runAsSystem("background job run.continue", () =>
+        executor.continueRun(run.id, "channel-worker"),
+      );
+      const names = async () =>
+        (await rpc<Bot[]>(app, cookie, "bots/list")).map((bot) => bot.name).sort();
+      expect(await names()).toEqual(["Chief"]);
+
+      const waiting = await waitFor(
+        app,
+        cookie,
+        chief.id,
+        (snap) => snap.run?.id === run.id && snap.run.status === "waiting_input",
+      );
+      await answerAndSettle(cookie, chief.id, { runId: run.id, waiting }, "allow");
+      expect(await names()).toEqual(["Chief", "Scout"]);
+    });
+
     it("set_child_bot_model applies the approved model and re-checks it at execution", async () => {
       const { cookie, chief } = await fleetOwner("child-model");
       const scout = await createManagedBot(cookie, "Scout");

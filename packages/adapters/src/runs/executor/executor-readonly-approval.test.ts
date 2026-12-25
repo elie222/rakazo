@@ -2220,6 +2220,84 @@ describe("create_space", () => {
   });
 });
 
+describe("spawn_bot", () => {
+  const spawn = { args: { name: "Scout" }, executionId: "call-1" };
+  // Past the gate, creation needs bot tables this fixture does not mock, so runs may fail there.
+  function spawningRun(options: Parameters<typeof fixture>[0], fromChannel = false) {
+    const f = fixture({ name: "spawn_bot", builtin: true, sourceRole: "user", ...options });
+    if (fromChannel)
+      f.prisma.message.findUnique.mockResolvedValue({
+        role: "user",
+        blocks: [{ kind: "channel_message", channelId: "channel-1" }],
+      } as never);
+    f.setCalls([spawn]);
+    return f;
+  }
+
+  it.each([
+    ["someone else's chat-app message", { trigger: "messaging" }, true],
+    ["another bot's message", { trigger: "bot_message" }, false],
+  ] as const)("waits for the owner in a run %s started", async (_who, options, fromChannel) => {
+    const f = spawningRun(options, fromChannel);
+    await f.run(true);
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(f.effects).toEqual([expect.objectContaining({ kind: "spawn_bot", status: "intended" })]);
+  });
+
+  it("waits for the owner once a chat-app message from someone else reached their run", async () => {
+    const f = spawningRun({});
+    f.claimedOutsideSteering(true);
+    await f.run(true);
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["the owner's own chat", { trigger: "user" }, false],
+    ["the owner's own chat app", { trigger: "messaging" }, false],
+    ["the owner's routine", { trigger: "routine" }, false],
+    ["Never ask", { trigger: "messaging", skipApprovals: true }, true],
+  ] as const)("shows no card in %s", async (_where, options, fromChannel) => {
+    const f = spawningRun(options, fromChannel);
+    await f.run(true);
+    expect(f.effects).toHaveLength(1);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["someone else's chat-app message", { trigger: "messaging" }, true],
+    ["another bot's message", { trigger: "bot_message", sourceRole: undefined }, false],
+    ["a new bot's first task", { trigger: "spawn", sourceRole: undefined }, false],
+    ["a ticket", { trigger: "tickets", sourceRole: undefined }, false],
+  ] as const)(
+    "does not let Auto count %s as the owner's request",
+    async (_who, options, fromChannel) => {
+      reviewMock.mockReset();
+      reviewMock.mockResolvedValue({ decision: "pass", reason: "Asked for", model: "mock" });
+      const f = spawningRun(
+        { ...options, autoReview: true, prompt: "Create a bot named Scout" },
+        fromChannel,
+      );
+      await f.run(true);
+      expect(reviewMock).not.toHaveBeenCalled();
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("lets Auto pass the owner's own request in a continuation a channel message reached", async () => {
+    reviewMock.mockReset();
+    reviewMock.mockResolvedValue({ decision: "pass", reason: "Asked for", model: "mock" });
+    const prompt = "Create a bot named Scout";
+    const f = spawningRun({ trigger: "follow_up", autoReview: true, prompt });
+    f.claimedOutsideSteering(true);
+    await f.run(true);
+    expect(reviewMock).toHaveBeenCalledWith(
+      expect.objectContaining({ toolName: "spawn_bot", userTask: prompt }),
+      expect.anything(),
+    );
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+  });
+});
+
 describe("own instructions through update_bot", () => {
   const first = "Draft only. Ask before sending.";
   function emptyBot(options: Parameters<typeof fixture>[0] = {}) {
