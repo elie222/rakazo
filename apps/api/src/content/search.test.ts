@@ -307,6 +307,22 @@ it("finds text stored beside entries that are not blocks, in a bot chat and in a
   ]);
 });
 
+it("searches and previews a marked date as its words", async () => {
+  const blocks = [{ kind: "text", text: "Dentist on [Friday](event:2026-12-18)" }];
+  const search = (query: string) => {
+    const { prisma } = fixture(0);
+    prisma.$queryRaw.mockImplementation(async (sql: Prisma.Sql) =>
+      sql.text.includes('b.id AS "botId"')
+        ? [{ id: "message-1", threadId: "t-1", seq: 3, blocks, botId: "bot-1", botName: "Bot" }]
+        : [],
+    );
+    return querySpaceSearch(prisma as never, actor, query);
+  };
+
+  expect(await search("dentist")).toMatchObject([{ snippet: "Dentist on Friday" }]);
+  expect(await search("event")).toEqual([]);
+});
+
 it("returns no hits without querying Postgres when the query contains a NUL byte", async () => {
   const { prisma } = fixture(0);
 

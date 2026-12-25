@@ -15,12 +15,12 @@ describe("publicTaskView", () => {
       ],
       [
         { id: "m1", blocks: [{ kind: "text", text: "First" }, { kind: "progress" }] },
-        { id: "m2", blocks: [{ kind: "text", text: " Second " }] },
+        { id: "m2", blocks: [{ kind: "text", text: " Second [+1 415](phone:+1415) " }] },
       ],
     );
     expect(view).toMatchObject({
       status: "completed",
-      output: "First\n\nSecond",
+      output: "First\n\nSecond +1 415",
       question: null,
       error: null,
       updated_at: later.toISOString(),

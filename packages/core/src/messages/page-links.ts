@@ -1,6 +1,8 @@
 import type { MessageBlock } from "@rakazo/contracts";
 
 const PAGE_ID = /^\(page:([A-Za-z0-9_-]{1,64})\)/;
+// A phone number or date the bot marked for the mobile app; everywhere else it is only its words.
+const MARK = /^\((?:phone|event):[^()\n]{0,64}\)/;
 // Markdown escapes only ASCII punctuation; any other backslash is part of the title.
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 
@@ -92,12 +94,12 @@ function codeSkips(text: string): Int32Array {
 
 /**
  * `[title](page:<id>)` links as their titles, in one linear pass so no input can make it slow.
- * With `link`, each is written as it returns instead. Code spans and fenced blocks are left as
- * written.
+ * With `link`, each is written as it returns instead, and with null they stay links. The bot's
+ * phone and date marks always become their words. Code spans and fenced blocks are left as written.
  */
 export function pageLinksAsTitles(
   text: string,
-  link?: (page: { id: string; title: string }) => string,
+  link?: ((page: { id: string; title: string }) => string) | null,
 ): string {
   const skips = text.includes("`") || text.includes("~~~") ? codeSkips(text) : null;
   let out = "";
@@ -136,10 +138,12 @@ export function pageLinksAsTitles(
         end += 1;
       }
     }
-    const page = closed ? PAGE_ID.exec(text.slice(end + 1, end + 2 + 6 + 64 + 1)) : null;
-    if (page) {
-      out += text.slice(copied, at) + (link ? link({ id: page[1]!, title }) : title);
-      at = end + 1 + page[0].length;
+    const target = closed ? text.slice(end + 1, end + 2 + 6 + 64 + 1) : "";
+    const page = link === null ? null : PAGE_ID.exec(target);
+    const found = page ?? MARK.exec(target);
+    if (found) {
+      out += text.slice(copied, at) + (page && link ? link({ id: page[1]!, title }) : title);
+      at = end + 1 + found[0].length;
       copied = at;
     } else {
       at = closed ? end + 1 : end;

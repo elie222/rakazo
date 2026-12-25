@@ -155,6 +155,7 @@ const loadedImages = vi.hoisted(() => new Set<string>());
 
 vi.mock("@rakazo/chat-ui/native", () => ({
   MarkdownLongPressContext: createContext(undefined),
+  ContactLinkContext: createContext(undefined),
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
   withBlockMentions: <T,>(blocks: T) => blocks,
   useNativeLinkConfirm: () => linkConfirm,

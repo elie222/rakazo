@@ -30,6 +30,19 @@ describe("pageLinksAsTitles", () => {
     expect(pageLinksAsTitles("```\n[open](page:p1)")).toBe("```\n[open](page:p1)");
   });
 
+  it("reads phone and date marks as their words, also where page links stay links", () => {
+    const text =
+      "Call [+1 415 555 0100](phone:+14155550100) by [Friday, 3 pm](event:2026-12-18T15:00), see [Plan](page:p1), [mail](mailto:a@example.test) and `[x](phone:1)`.";
+    expect(pageLinksAsTitles(text)).toBe(
+      "Call +1 415 555 0100 by Friday, 3 pm, see Plan, [mail](mailto:a@example.test) and `[x](phone:1)`.",
+    );
+    expect(pageLinksAsTitles(text, null)).toBe(
+      "Call +1 415 555 0100 by Friday, 3 pm, see [Plan](page:p1), [mail](mailto:a@example.test) and `[x](phone:1)`.",
+    );
+    // A space makes it no Markdown link, so its raw syntax would show.
+    expect(pageLinksAsTitles("[+1 415](phone:+1 415)")).toBe("+1 415");
+  });
+
   it("leaves tilde fences as written and keeps a backslash that escapes nothing", () => {
     expect(pageLinksAsTitles("~~~md\n[d](page:p4)\n~~~\nand [e](page:p5)")).toBe(
       "~~~md\n[d](page:p4)\n~~~\nand e",

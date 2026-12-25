@@ -104,7 +104,7 @@ import {
   workspaceSaveTarget,
 } from "./run-computer.js";
 import type { loadDeviceAccess } from "./run-device-access.js";
-import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
+import { BOT_DIRECTORY_LIMIT, CONTACT_LINK_INSTRUCTION } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
 
@@ -658,6 +658,7 @@ export async function resolveRunCapabilities(
   );
   const callClientNonceForRun = sourceClientNonce;
   const voiceCall = isCallClientNonce(sourceClientNonce);
+  const readInApp = conversationRun.trigger !== "messaging" && !nonOwnerChatRun && !voiceCall;
   const acceptsImages =
     deps.runtime.describe().capabilities.scripted ||
     modelSeesImages ||
@@ -684,7 +685,10 @@ export async function resolveRunCapabilities(
     groupContext,
     hasMessagingIdentity,
     paymentWalletEnabled,
-    messagingContext,
+    messagingContext:
+      [messagingContext, readInApp ? CONTACT_LINK_INSTRUCTION : null]
+        .filter(Boolean)
+        .join("\n\n") || undefined,
     mainRunModel,
     computerModel,
     sourceMessage,

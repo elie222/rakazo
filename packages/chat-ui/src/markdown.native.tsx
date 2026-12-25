@@ -68,4 +68,5 @@ export { CodeCopyButtonContext, MermaidDiagramContext } from "./native/code";
 export { LinkifiedText } from "./native/linkified-text";
 export { useNativeLinkConfirm } from "./native/links";
 export type { MentionLink } from "./native/native-markdown";
+export { ContactLinkContext } from "./native/native-markdown";
 export { MarkdownLongPressContext } from "./native/sideways-scroll";

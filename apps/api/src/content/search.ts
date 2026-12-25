@@ -6,6 +6,7 @@ import {
   escapeSearchWildcards,
   extractLinksFromText,
   matchesSearchQuery,
+  pageLinksAsTitles,
   snippetAroundMatch,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -430,7 +431,10 @@ export async function querySpaceSearch(
   for (const scope of scopes) {
     for await (const rows of messagePages(prisma, match, scope, signal)) {
       for (const row of rows) {
-        pushMessageHits(storedMessageBlocks(row), {
+        const blocks = storedMessageBlocks(row).map((block) =>
+          block.kind === "text" ? { ...block, text: pageLinksAsTitles(block.text, null) } : block,
+        );
+        pushMessageHits(blocks, {
           botId: row.botId,
           botName: row.botName,
           groupId: row.groupId,

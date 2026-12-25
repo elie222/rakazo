@@ -990,6 +990,23 @@ describe("deliverRun to a 1:1 chat", () => {
     expect(bodies(t)).toEqual(["I made a Test dashboard for you."]);
   });
 
+  it("sends marked phone numbers and dates as their words", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      replies: [
+        text(
+          "m-1",
+          "Call [+1 415](phone:+1415) by [Friday](event:2026-12-18), see [Plan](page:p).",
+        ),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "Call +1 415 by Friday, see Plan (https://app.example.test/page/p?space=ws-1).",
+    ]);
+  });
+
   it("links each page to where it opens in the app when the web origin is set", async () => {
     const t = setup({ webOrigin: "https://app.example.test" });
     addRun(t.world, {
