@@ -30,6 +30,7 @@ export async function probeServer(
       signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
     if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => undefined);
       return {
         ok: false,
         status: response.status,
@@ -38,6 +39,7 @@ export async function probeServer(
       };
     }
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       return {
         ok: false,
         status: response.status,
@@ -77,6 +79,7 @@ export async function probeDocument(
       credentials: "omit",
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
+    await response.body?.cancel().catch(() => undefined);
     // Allow 3xx (e.g. / → /login); on offline reconnect, 401/403 lets the window try its own cookies.
     if (
       response.status >= 400 &&
