@@ -250,7 +250,7 @@ function filterParts(filter: RoutineEventFilter | undefined): {
 
 /**
  * Convert legacy per-source routine columns + `eventFilters` into canonical subscriptions.
- * compat-shim(after v0.41.0)
+ * compat-shim(after v0.42.0)
  */
 export function subscriptionsFromLegacyRoutine(input: {
   webhookEnabled: boolean;
@@ -286,7 +286,7 @@ export function subscriptionsFromLegacyRoutine(input: {
 
 /**
  * Project canonical subscriptions back to legacy columns + `eventFilters` for rollout compatibility.
- * compat-shim(after v0.41.0)
+ * compat-shim(after v0.42.0)
  */
 export function legacyRoutineFromSubscriptions(
   subscriptions: readonly RoutineSubscription[],
@@ -353,7 +353,7 @@ export function hasNonLegacySubscriptions(
 /**
  * Merge persisted non-legacy subscriptions (Space events, app triggers) with legacy-column-derived
  * subscriptions so rolling deploys stay consistent with older writers.
- * compat-shim(after v0.41.0)
+ * compat-shim(after v0.42.0)
  */
 export function mergeSubscriptionsWithLegacy(
   storedSubscriptions: readonly RoutineSubscription[],

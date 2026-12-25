@@ -350,7 +350,6 @@ export interface RunSource {
   myChatsAllowed: boolean;
   conversationThreadId?: string;
   voiceCall: boolean;
-  callEndRun: boolean;
   callClientNonce: string | null;
   peerMessage: Awaited<ReturnType<typeof loadBotMessageContext>>;
   /** Whose own computer user_computer_shell may reach (see userComputerOwner). */
