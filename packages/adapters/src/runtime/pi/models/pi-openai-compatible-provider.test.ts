@@ -1534,6 +1534,19 @@ describe("built-in public compatible host", () => {
     ).rejects.toThrow("API key was rejected");
     expect(transport).not.toHaveBeenCalled();
   });
+  it("treats Object.prototype property hostnames as unknown hosts during key verification", async () => {
+    const transport = vi.fn();
+    await expect(
+      verifyOpenAiCompatibleApiKey({ baseUrl: "https://constructor/v1" }, transport),
+    ).resolves.toBeUndefined();
+    await expect(
+      verifyOpenAiCompatibleApiKey(
+        { baseUrl: "https://constructor/v1", apiKey: "fake-key" },
+        transport,
+      ),
+    ).resolves.toBeUndefined();
+    expect(transport).not.toHaveBeenCalled();
+  });
 });
 
 describe("per-connection wire protocol", () => {

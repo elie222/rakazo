@@ -658,7 +658,8 @@ export async function verifyOpenAiCompatibleApiKey(
   fetchImpl?: typeof fetch,
   signal?: AbortSignal,
 ): Promise<void> {
-  const checkUrl = KEY_CHECK_URLS[new URL(input.baseUrl).hostname];
+  const hostname = new URL(input.baseUrl).hostname;
+  const checkUrl = Object.hasOwn(KEY_CHECK_URLS, hostname) ? KEY_CHECK_URLS[hostname] : undefined;
   if (!checkUrl) return;
   if (!input.apiKey?.trim()) throw new ConnectionSetupError(MODEL_KEY_REJECTED_ERROR);
   const safeFetch = createOpenAiCompatibleFetch(fetchImpl);
