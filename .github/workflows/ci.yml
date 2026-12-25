@@ -266,17 +266,10 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: steps.ota.outputs.publish == 'true'
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: ./.github/actions/setup-workspace
         if: steps.ota.outputs.publish == 'true'
         with:
-          node-version: 24
-          check-latest: true
-          cache: pnpm
-      - name: Install dependencies
-        if: steps.ota.outputs.publish == 'true'
-        run: pnpm install --frozen-lockfile
+          filter: "@rakazo/mobile..."
       - name: Verify mobile project
         if: steps.ota.outputs.publish == 'true'
         run: pnpm --filter @rakazo/mobile check
