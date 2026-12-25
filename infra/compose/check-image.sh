@@ -64,11 +64,11 @@ found="$(grep -E \
   "${work}/files" | grep -Ev '\.example$' || true)"
 
 # A key header followed by a base64 body. Bundled code may mention the header in a string literal,
-# but never with a key body on the next line.
+# but never with a key body on the next line. Avoid `{40,}` so Debian's default `mawk` matches it too.
 if [[ -d "${app_dir}" ]]; then
   while IFS= read -r file; do
     if awk '/-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----/ {
-          if ((getline body) > 0 && body ~ /^[A-Za-z0-9+\/=]{40,}$/) { found = 1; exit }
+          if ((getline body) > 0 && length(body) >= 40 && body ~ /^[A-Za-z0-9+\/=]+$/) { found = 1; exit }
         } END { exit !found }' "${file}"; then
       found+="${found:+$'\n'}${file#"${prefix}"}"
     fi
