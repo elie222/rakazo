@@ -51,6 +51,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
+  localStorage.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -66,10 +67,13 @@ const render = (
   onAnswer: (answer: CardAnswer["answer"]) => Promise<void> = async () => undefined,
   shown: AskBlock = block,
   canAnswer = true,
+  messageId = "message-1",
 ) =>
   act(async () =>
     root.render(
       <AskCard
+        key={messageId}
+        messageId={messageId}
         block={shown}
         canAnswer={canAnswer}
         canDismiss={false}
@@ -78,6 +82,11 @@ const render = (
       />,
     ),
   );
+const reopen = async (...args: Parameters<typeof render>) => {
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await render(...args);
+};
 const control = (name: string) =>
   [...container.querySelectorAll<HTMLElement>("button, [role=checkbox]")].find(
     (item) =>
@@ -125,6 +134,8 @@ it("selects first, goes on with Next, and sends every answer with Send", async (
       { selectedIds: ["choice-6"] },
     ],
   });
+  await reopen();
+  expect(container.textContent).toContain("Which city?");
 });
 
 it("sends the card with Skip on the last question, whatever is ticked there", async () => {
@@ -194,6 +205,23 @@ it("shows the earlier answer after Back, and Next takes what is on screen", asyn
   });
 });
 
+it("restores the step and given answers after leaving the chat, for that card only", async () => {
+  await render();
+  await click("Seoul");
+  await click("Next");
+  await reopen();
+  expect(container.textContent).toContain("Which days?");
+  await click("Back");
+  expect(control("Seoul").getAttribute("aria-pressed")).toBe("true");
+  await reopen(undefined, block, true, "message-2");
+  expect(container.textContent).toContain("Which city?");
+  expect(control("Seoul").getAttribute("aria-pressed")).toBe("false");
+  // Answered elsewhere: the saved answers go with it.
+  await reopen(undefined, { ...block, status: "answered", answer: "Seoul" });
+  await reopen();
+  expect(control("Seoul").getAttribute("aria-pressed")).toBe("false");
+});
+
 it("keeps an input method's Enter in the field", async () => {
   await render();
   await click("Something else");
@@ -221,6 +249,7 @@ it("sends once and keeps every answer when sending fails", async () => {
   await render(again);
   await click("Back");
   await click("Skip");
+  await reopen(again);
   expect(control("Quiet").getAttribute("aria-pressed")).toBe("true");
   await click("Send");
   expect(again).toHaveBeenCalledExactlyOnceWith({

@@ -9,9 +9,11 @@ import { secretAnswerErrorText } from "@rakazo/i18n/vault";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
+import { currentApiBase } from "../../lib/api/api";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { plainAskTitle } from "../../lib/cards/ask-title";
+import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { secretDestinationLabel } from "../../lib/vault/secret-destination";
 import { secretFieldTraits } from "../../lib/vault/secret-field-traits";
@@ -27,6 +29,8 @@ import type { MessageActionProps } from "./message-bubble";
 
 type AskBlockProps = {
   ask: Extract<MobileMessage["blocks"][number], { kind: "ask" }>;
+  messageId: string;
+  userId: string;
   canAnswer: boolean;
   answerIsSeparate?: boolean;
   canDismiss: boolean;
@@ -50,10 +54,23 @@ export function AskBlock(props: AskBlockProps) {
 
 /** Several questions on one card: one at a time, then all their answers together. */
 function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: AskQuestion[] }) {
-  const { ask, canAnswer, onAnswer, actionProps } = props;
+  const { ask, messageId, userId, canAnswer, onAnswer, actionProps } = props;
   const tokens = useMobileTokens();
   const colorScheme = useResolvedAppearance();
-  const card = useQuestionCard(ask, questions, onAnswer);
+  const [scope] = useState(() => ({
+    apiBase: currentApiBase(),
+    userId,
+    threadKey: `ask:${messageId}`,
+  }));
+  const card = useQuestionCard(
+    ask,
+    questions,
+    {
+      read: () => readComposerDraft(scope).text,
+      write: (draft) => void writeComposerDraft(scope, draft, []),
+    },
+    onAnswer,
+  );
   const { question } = card;
   // Closed or answered, it is the plain card with every question in its text.
   if (ask.status === "answered" || !canAnswer) return <PlainAskBlock {...props} />;
@@ -70,7 +87,7 @@ function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: Ask
         <Text style={[typeScale.body, { color: tokens.foreground }]}>{ask.detail}</Text>
       ) : null}
       <AskActions
-        key={card.step}
+        key={card.turn}
         actions={question.actions}
         multiple={question.multiple}
         approval={false}

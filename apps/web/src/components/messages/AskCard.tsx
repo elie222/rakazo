@@ -54,6 +54,7 @@ import {
 } from "@rakazo/ui-web";
 import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
+import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
@@ -179,6 +180,8 @@ type OneAnswer = Exclude<CardAnswer["answer"], { answers: unknown }>;
 
 export type AskCardProps = {
   block: AskBlock;
+  /** Names a card's unsent answers on this device; without it they last as long as the card. */
+  messageId?: string;
   canAnswer: boolean;
   answerIsSeparate?: boolean;
   canDismiss: boolean;
@@ -215,14 +218,22 @@ export function AskCard(props: AskCardProps) {
 
 /** Several questions on one card: one at a time, then all their answers together. */
 function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQuestion[] }) {
-  const { block, canAnswer, onAnswer } = props;
-  const card = useQuestionCard(block, questions, onAnswer);
-  const { question, step } = card;
-  const moved = card.answers.length > 0;
+  const { block, messageId, canAnswer, onAnswer } = props;
+  const draftKey = messageId ? `ask:${messageId}` : "";
+  const card = useQuestionCard(
+    block,
+    questions,
+    {
+      read: () => readComposerDraft(draftKey),
+      write: (draft) => writeComposerDraft(draftKey, draft),
+    },
+    onAnswer,
+  );
+  const { question, turn } = card;
   const shown = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
-    if (moved) shown.current?.focus();
-  }, [step]);
+    if (turn) shown.current?.focus();
+  }, [turn]);
   // Closed or answered, it is the plain card with every question in its text.
   if (block.status === "answered" || !canAnswer) return <PromptAskCard {...props} />;
   return (
@@ -232,7 +243,7 @@ function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQ
       aria-label={question.text}
       className="min-w-0 max-w-full outline-none"
     >
-      <PromptAskCard {...props} key={step} block={question} onAnswer={card.answer} step={card} />
+      <PromptAskCard {...props} key={turn} block={question} onAnswer={card.answer} step={card} />
     </fieldset>
   );
 }

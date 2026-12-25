@@ -236,6 +236,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
 
 const MessageBubbleContent = memo(function MessageBubbleContent({
   botId,
+  userId,
   authorName,
   botName,
   hideSenderLabel,
@@ -263,6 +264,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
 }: {
   onHelperToggle?: MessageRowActions["helperToggle"];
   botId: string;
+  userId: string;
   /** Someone else in a shared space wrote this message: named and set apart. */
   authorName?: string;
   botName?: string;
@@ -347,6 +349,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       <View style={{ gap: 8, width: "100%" }}>
         <AskBlock
           ask={ask}
+          messageId={message.id}
+          userId={userId}
           answerIsSeparate={separateAnswers?.has(ask)}
           actionProps={actionProps}
           canAnswer={canAnswer}
