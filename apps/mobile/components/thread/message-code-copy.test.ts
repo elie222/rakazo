@@ -15,15 +15,44 @@ vi.mock("react-native", () => ({
   ActionSheetIOS: {},
   Alert: { alert: vi.fn() },
   Platform: { OS: "ios", select: (options: { ios?: unknown }) => options.ios },
+  Text: "span",
   View: "div",
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
+vi.mock("react-native-gesture-handler", () => {
+  const pan = () => {
+    const chain: Record<string, () => unknown> = {};
+    for (const method of [
+      "enabled",
+      "maxPointers",
+      "failOffsetY",
+      "activeOffsetX",
+      "failOffsetX",
+      "onBegin",
+      "onStart",
+      "onUpdate",
+      "onFinalize",
+    ]) {
+      chain[method] = () => chain;
+    }
+    return chain;
+  };
+  return {
+    Gesture: { Pan: pan },
+    GestureDetector: ({ children }: { children: unknown }) => children,
+  };
+});
 vi.mock("react-native-reanimated", () => ({
   default: { Text: "span", View: "div" },
+  cancelAnimation: vi.fn(),
   useSharedValue: (value: number) => ({ value }),
   useAnimatedStyle: (style: () => unknown) => style(),
   useReducedMotion: () => true,
+  withSpring: (value: number) => value,
+  withTiming: (value: number) => value,
   ZoomIn: {},
 }));
+vi.mock("react-native-worklets", () => ({ scheduleOnRN: vi.fn() }));
 vi.mock("../../lib/native/haptics", () => ({ hapticSelection: vi.fn() }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: mocks.setStringAsync }));
 vi.mock("@rakazo/chat-ui/native", () => ({ markdownCodeBlocks: mocks.markdownCodeBlocks }));

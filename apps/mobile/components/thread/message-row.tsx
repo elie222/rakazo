@@ -16,6 +16,7 @@ import {
   canMarkMessageUnread,
   canPinMessage,
   copyableMessageText,
+  formatMessageTime,
   isMidTurnCardMessage,
   isPeerReceiptBlocks,
   liveMessageComposing,
@@ -31,19 +32,24 @@ import * as Clipboard from "expo-clipboard";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GestureResponderEvent, LayoutChangeEvent } from "react-native";
 import { Platform, Pressable, Text, View } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useReducedMotion, ZoomIn } from "react-native-reanimated";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
 import type { ImageArtifactPreviewTarget } from "../../lib/artifacts/artifact-gallery";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { useUiLocale } from "../../lib/i18n/i18n";
+import { useDateLocale, useUiLocale } from "../../lib/i18n/i18n";
 import { canDoubleTapReact } from "../../lib/messages/double-tap";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import {
   buildMessageContextMenu,
   messageMenuReaction,
 } from "../../lib/messages/message-context-menu";
-import { hasQuotableText, messageHasInlineControls } from "../../lib/messages/message-presentation";
+import {
+  hasQuotableText,
+  isCenteredAgentEvent,
+  messageHasInlineControls,
+} from "../../lib/messages/message-presentation";
 import { messageRowLayout } from "../../lib/messages/message-row-layout";
 import { canSelectMessage } from "../../lib/messages/message-selection";
 import { selectableTextFromMarkdown } from "../../lib/messages/selectable-text";
@@ -60,7 +66,7 @@ import { MessageBubble } from "./message-bubble";
 import { QuoteLines, ReplyLine } from "./reply-line";
 import { TimeSeparator } from "./time-separator";
 import { UnreadDivider } from "./unread-divider";
-import { useReplySwipe } from "./use-reply-swipe";
+import { CHAT_BUBBLE_NATIVE_ID, useReplySwipe } from "./use-reply-swipe";
 
 export type MessageRowActions = {
   helperToggle: (
@@ -193,6 +199,7 @@ export const MessageRow = memo(function MessageRow({
   const colorScheme = useResolvedAppearance();
   const { t } = useLingui();
   const locale = useUiLocale();
+  const dateLocale = useDateLocale();
   const artifactTarget = useMemo<MobileArtifactTarget | undefined>(
     () => (groupId ? { groupId } : botId ? { botId } : undefined),
     [botId, groupId],
@@ -533,10 +540,27 @@ export const MessageRow = memo(function MessageRow({
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);
   const inlineControls = messageHasInlineControls(message.blocks);
-  const swipe = useReplySwipe(
-    !readOnly && !selecting && !inlineControls && canSwipeToReply(message),
-    () => actions.reply(message),
+  const centered = isCenteredAgentEvent(message.blocks);
+  const outgoing = message.role === "user" && !authorName;
+  const hasHorizontalContent = message.blocks.some(
+    (block) => block.kind === "products" || block.kind === "app",
   );
+  const timestampText = useMemo(
+    () => (message.createdAt ? formatMessageTime(message.createdAt, dateLocale) : ""),
+    [message.createdAt, dateLocale],
+  );
+  const canReply = !readOnly && !selecting && !inlineControls && canSwipeToReply(message);
+  const canPeekTime =
+    !selecting && !inlineControls && !centered && !hasHorizontalContent && Boolean(timestampText);
+  const guardBackGesture = !selecting && !centered;
+  const handleReply = useCallback(() => actions.reply(message), [actions, message]);
+  const swipe = useReplySwipe({
+    canReply,
+    canPeekTime,
+    timePeekDistance: outgoing || layout.width === "100%" || activityBotId ? 64 : 36,
+    reducedMotion,
+    onReply: handleReply,
+  });
   const selectionInset = choosable ? 30 : 0;
   return (
     <View
@@ -558,7 +582,7 @@ export const MessageRow = memo(function MessageRow({
           flexDirection: "row",
           alignItems: "flex-start",
           gap: 8,
-          justifyContent: message.role === "user" && !authorName ? "flex-end" : "flex-start",
+          justifyContent: outgoing ? "flex-end" : "flex-start",
         }}
       >
         {activityBotId ? (
@@ -575,151 +599,180 @@ export const MessageRow = memo(function MessageRow({
             />
           </View>
         ) : null}
-        <Animated.View
-          {...swipe.handlers}
-          // Taps belong to the selection while messages are being chosen, not to links and buttons in them.
-          pointerEvents={selecting ? "none" : undefined}
-          importantForAccessibility={choosable ? "no-hide-descendants" : undefined}
-          accessibilityElementsHidden={choosable}
-          style={[
-            swipe.style,
-            {
-              width: layout.width,
-              maxWidth: layout.maxWidth,
-              flex: activityBotId ? 1 : undefined,
-              flexShrink: 1,
-            },
-          ]}
-        >
-          {swipe.armed ? (
-            <View
-              pointerEvents="none"
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              style={{ position: "absolute", left: -32, top: 10 }}
-            >
-              <NativeSymbol
-                ios="arrowshape.turn.up.left"
-                android="arrow-undo-outline"
-                color={tokens.mutedForeground}
-              />
-            </View>
-          ) : null}
-          {message.replyQuotes?.length || isPeerReceiptBlocks(message.blocks) ? null : (
-            <ReplyLine
-              threadTarget={artifactTarget}
-              targetId={message.replyToMessageId}
-              quote={message.replyQuote}
-              preview={message.replyPreview}
-              author={replyAuthor}
-              fallbackText={replyFallbackText}
-              onJump={actions.jump}
-            />
-          )}
-          <MessageContextMenu
-            actions={menu}
-            fullWidth={layout.menuFullWidth}
-            maxWidth={layout.menuMaxWidth}
-            colorScheme={colorScheme}
-            onAction={onMenuAction}
-            onLongPress={actionProps.onLongPress}
-            onSwipeStart={swipe.onSwipeStart}
-            onSwipeCancel={swipe.handlers?.onTouchCancel}
-            onDoubleTap={inlineControls ? undefined : likeMessage}
+        <GestureDetector gesture={swipe.gesture}>
+          <Animated.View
+            nativeID={guardBackGesture ? CHAT_BUBBLE_NATIVE_ID : undefined}
+            // Taps belong to the selection while messages are being chosen, not to links and buttons in them.
+            pointerEvents={selecting ? "none" : undefined}
+            importantForAccessibility={choosable ? "no-hide-descendants" : undefined}
+            accessibilityElementsHidden={choosable}
+            style={[
+              swipe.style,
+              {
+                width: layout.width,
+                maxWidth: layout.maxWidth,
+                flex: activityBotId ? 1 : undefined,
+                flexShrink: 1,
+              },
+            ]}
           >
-            <ThreadReadOnlyContext.Provider value={readOnly}>
-              <UserMarkdownContext.Provider value={markdown}>
-                <MessageBubble
-                  quoteLines={
-                    message.replyQuotes?.length ? (
-                      <QuoteLines
-                        quotes={message.replyQuotes}
-                        color={
-                          authorName || message.role !== "user"
-                            ? tokens.foreground
-                            : (userBubble?.foreground ?? tokens.chatUserForeground)
-                        }
-                        onJump={actions.jump}
-                        actionProps={actionProps}
-                        hasBody={Boolean(blockText(ownMessage))}
-                      />
-                    ) : undefined
-                  }
-                  mentions={mentions}
-                  botId={bubbleBotId}
-                  groupId={groupId}
-                  message={ownMessage}
-                  authorName={authorName}
-                  botName={botName}
-                  hideSenderLabel={hideSenderLabel}
-                  showBotSenderName={showBotSenderName}
-                  bots={bots}
-                  members={members}
-                  canAnswer={canAnswer}
-                  separateAnswers={separateAnswers}
-                  canDismiss={canDismiss}
-                  onAnswer={actions.answer}
-                  onOpenBot={actions.openBot}
-                  onOpenComputer={actions.openComputer}
-                  onChoiceDismissed={onChoiceDismissed}
-                  onPreviewFile={actions.previewFile}
-                  onPreviewImage={onPreviewImage}
-                  imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
-                  peerExchange={peerExchange}
-                  onOpenPeerChat={actions.openPeerChat}
-                  actionProps={actionProps}
-                  attachmentSwipe={swipe.attachmentSwipe}
-                  surfaceGestures={Boolean(likeMessage || swipe.onSwipeStart)}
-                  onHelperToggle={actions.helperToggle}
-                  userBubble={userBubble}
-                />
-              </UserMarkdownContext.Provider>
-            </ThreadReadOnlyContext.Provider>
-          </MessageContextMenu>
-          {message.blocks.map((block) =>
-            block.kind === "image" && block.skipModel ? (
-              <Text
-                key={block.artifactId}
-                style={{ color: tokens.mutedForeground, ...typeScale.footnote, marginTop: 4 }}
+            {canReply ? (
+              <Animated.View
+                pointerEvents="none"
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[swipe.replyIconStyle, { position: "absolute", left: -32, top: 10 }]}
               >
-                {skippedImageLabel(block.name)}
-              </Text>
-            ) : null,
-          )}
-          {displayedReactions.size > 0 ? (
-            <View
+                <NativeSymbol
+                  ios="arrowshape.turn.up.left"
+                  android="arrow-undo-outline"
+                  color={tokens.mutedForeground}
+                />
+              </Animated.View>
+            ) : null}
+            {message.replyQuotes?.length || isPeerReceiptBlocks(message.blocks) ? null : (
+              <ReplyLine
+                threadTarget={artifactTarget}
+                targetId={message.replyToMessageId}
+                quote={message.replyQuote}
+                preview={message.replyPreview}
+                author={replyAuthor}
+                fallbackText={replyFallbackText}
+                onJump={actions.jump}
+              />
+            )}
+            <MessageContextMenu
+              actions={menu}
+              fullWidth={layout.menuFullWidth}
+              maxWidth={layout.menuMaxWidth}
+              colorScheme={colorScheme}
+              onAction={onMenuAction}
+              onLongPress={actionProps.onLongPress}
+              onDoubleTap={inlineControls ? undefined : likeMessage}
+            >
+              <ThreadReadOnlyContext.Provider value={readOnly}>
+                <UserMarkdownContext.Provider value={markdown}>
+                  <MessageBubble
+                    quoteLines={
+                      message.replyQuotes?.length ? (
+                        <QuoteLines
+                          quotes={message.replyQuotes}
+                          color={
+                            authorName || message.role !== "user"
+                              ? tokens.foreground
+                              : (userBubble?.foreground ?? tokens.chatUserForeground)
+                          }
+                          onJump={actions.jump}
+                          actionProps={actionProps}
+                          hasBody={Boolean(blockText(ownMessage))}
+                        />
+                      ) : undefined
+                    }
+                    mentions={mentions}
+                    botId={bubbleBotId}
+                    groupId={groupId}
+                    message={ownMessage}
+                    authorName={authorName}
+                    botName={botName}
+                    hideSenderLabel={hideSenderLabel}
+                    showBotSenderName={showBotSenderName}
+                    bots={bots}
+                    members={members}
+                    canAnswer={canAnswer}
+                    separateAnswers={separateAnswers}
+                    canDismiss={canDismiss}
+                    onAnswer={actions.answer}
+                    onOpenBot={actions.openBot}
+                    onOpenComputer={actions.openComputer}
+                    onChoiceDismissed={onChoiceDismissed}
+                    onPreviewFile={actions.previewFile}
+                    onPreviewImage={onPreviewImage}
+                    imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
+                    peerExchange={peerExchange}
+                    onOpenPeerChat={actions.openPeerChat}
+                    actionProps={actionProps}
+                    surfaceGestures={Boolean(likeMessage || swipe.enabled)}
+                    onHelperToggle={actions.helperToggle}
+                    userBubble={userBubble}
+                  />
+                </UserMarkdownContext.Provider>
+              </ThreadReadOnlyContext.Provider>
+            </MessageContextMenu>
+            {message.blocks.map((block) =>
+              block.kind === "image" && block.skipModel ? (
+                <Text
+                  key={block.artifactId}
+                  style={{ color: tokens.mutedForeground, ...typeScale.footnote, marginTop: 4 }}
+                >
+                  {skippedImageLabel(block.name)}
+                </Text>
+              ) : null,
+            )}
+            {displayedReactions.size > 0 ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  gap: 4,
+                  marginTop: 4,
+                  justifyContent: outgoing ? "flex-end" : "flex-start",
+                }}
+              >
+                {[...displayedReactions].map(([emoji, count]) => (
+                  <Animated.Text
+                    entering={
+                      emoji === "👍" && optimisticLike && !reducedMotion
+                        ? ZoomIn.duration(150).withInitialValues({ transform: [{ scale: 0.9 }] })
+                        : undefined
+                    }
+                    key={emoji}
+                    style={{
+                      color: tokens.foreground,
+                      backgroundColor: tokens.muted,
+                      borderRadius: 16,
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                      fontSize: 13,
+                    }}
+                  >
+                    {emoji}
+                    {count > 1 ? ` ${count}` : ""}
+                  </Animated.Text>
+                ))}
+              </View>
+            ) : null}
+          </Animated.View>
+        </GestureDetector>
+        {canPeekTime ? (
+          <Animated.View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[
+              swipe.timeStyle,
+              {
+                position: "absolute",
+                right: 0,
+                top: 0,
+                bottom: 0,
+                justifyContent: "flex-end",
+                paddingBottom: displayedReactions.size > 0 ? 34 : 12,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              selectable={false}
               style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: 4,
-                marginTop: 4,
-                justifyContent: message.role === "user" && !authorName ? "flex-end" : "flex-start",
+                color: tokens.mutedForeground,
+                ...typeScale.caption,
+                fontVariant: ["tabular-nums"],
               }}
             >
-              {[...displayedReactions].map(([emoji, count]) => (
-                <Animated.Text
-                  entering={
-                    emoji === "👍" && optimisticLike && !reducedMotion
-                      ? ZoomIn.duration(150).withInitialValues({ transform: [{ scale: 0.9 }] })
-                      : undefined
-                  }
-                  key={emoji}
-                  style={{
-                    color: tokens.foreground,
-                    backgroundColor: tokens.muted,
-                    borderRadius: 16,
-                    paddingHorizontal: 8,
-                    paddingVertical: 2,
-                    fontSize: 13,
-                  }}
-                >
-                  {emoji}
-                  {count > 1 ? ` ${count}` : ""}
-                </Animated.Text>
-              ))}
-            </View>
-          ) : null}
-        </Animated.View>
+              {timestampText}
+            </Text>
+          </Animated.View>
+        ) : null}
         {choosable ? (
           <Pressable
             accessibilityRole="checkbox"
