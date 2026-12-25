@@ -219,4 +219,9 @@ describe("space change procedures", () => {
   it("maps a created artifact to the artifacts signal", () => {
     expect(spaceChangesFor(["artifacts", "create"])).toEqual(["artifacts"]);
   });
+
+  it("ignores inherited Object.prototype keys", () => {
+    expect(spaceChangesFor(["toString"])).toEqual([]);
+    expect(spaceChangesFor(["constructor"])).toEqual([]);
+  });
 });

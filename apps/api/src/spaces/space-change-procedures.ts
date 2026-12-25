@@ -32,5 +32,6 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
 };
 
 export function spaceChangesFor(path: readonly string[]): readonly SpaceChangeKind[] {
-  return SPACE_CHANGE_PROCEDURES[path.join(".")] ?? [];
+  const key = path.join(".");
+  return Object.hasOwn(SPACE_CHANGE_PROCEDURES, key) ? (SPACE_CHANGE_PROCEDURES[key] ?? []) : [];
 }
