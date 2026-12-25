@@ -48,7 +48,7 @@ import {
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
 import { createTurnOutput } from "./pi-runtime-output.js";
-import { captureTurnTranscript } from "./pi-runtime-transcript.js";
+import { captureTurnTranscript, captureVisibleHistoryPrefix } from "./pi-runtime-transcript.js";
 import { preparePiTurn } from "./pi-runtime-turn.js";
 import type { PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
@@ -917,6 +917,19 @@ export class PiAgentRuntime implements AgentRuntime {
           getLogger().info("model.turn_transcript_skipped", {
             reason: budgetExceeded ? "budget" : "tool-terminated",
           });
+        }
+        if (
+          request.onVisibleTurnCache &&
+          request.sourceMessageId &&
+          !host.pausePending &&
+          !budgetExceeded
+        ) {
+          const hint = captureVisibleHistoryPrefix(
+            sentContext?.context.messages,
+            request.sourceMessageId,
+            contextPolicy.turnCache(),
+          );
+          if (hint) request.onVisibleTurnCache(hint);
         }
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {

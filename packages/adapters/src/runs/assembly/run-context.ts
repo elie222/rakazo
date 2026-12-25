@@ -185,6 +185,8 @@ export interface ReplyState {
   redactor: ReturnType<typeof createStreamingRedactor>;
   /** The runtime's record of the turn as sent, stored with the final reply. */
   transcript?: string;
+  /** Verified visible-history prefix hint (digests only) for non-tool-replaying runs. */
+  visibleTurnCache?: string;
 }
 
 export interface ApprovalState {
