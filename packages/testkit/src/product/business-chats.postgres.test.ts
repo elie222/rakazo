@@ -5,6 +5,7 @@ import { LocalArtifactStore } from "@rakazo/adapters";
 import type { createApp } from "@rakazo/api/app";
 import type { RunActivityRow, SpaceNavigation } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { businessComputerSharedWithOthers } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { messagingTools } from "../../../adapters/src/runs/tools/run-tools-messaging.js";
 import { pageImageSourceLabels } from "../../../adapters/src/runs/tools/run-tools-page-images.js";
@@ -412,5 +413,22 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
     expect(await seen(accountOwner)).toEqual(["running", "running", "running"]);
     expect(await seen(spaceOwner)).toEqual(["idle", "idle", "idle"]);
     expect(await seen(teammate)).toEqual(["idle", "idle", "idle"]);
+  });
+
+  it("keeps Business chats off a computer that another Space member can reach", async () => {
+    const sharedBot = await db().bot.findUniqueOrThrow({
+      where: { id: botId },
+      select: { id: true, spaceId: true, access: true, computer: { select: { scope: true } } },
+    });
+    expect(await businessComputerSharedWithOthers(db(), sharedBot, accountOwner.id)).toBe(true);
+
+    const soloBot = await spaceOwner.call<{ id: string }>("bots/create", { name: "Solo" });
+    await db().bot.update({ where: { id: soloBot.id }, data: { access: "selected" } });
+    const restricted = await db().bot.findUniqueOrThrow({
+      where: { id: soloBot.id },
+      select: { id: true, spaceId: true, access: true, computer: { select: { scope: true } } },
+    });
+    expect(await businessComputerSharedWithOthers(db(), restricted, spaceOwner.id)).toBe(false);
+    expect(await businessComputerSharedWithOthers(db(), restricted, accountOwner.id)).toBe(true);
   });
 });
