@@ -14,24 +14,15 @@ const actor = {
   isDeploymentOwner: false,
 };
 
-it("requires the caller's private bot with computer access, unified approval, and no deny rule", async () => {
+it("requires the caller's private bot with computer access and no deny rule", async () => {
   const { devices } = fixture();
   const device = { deviceId: "laptop", name: "Laptop", platform: "darwin" };
   devices.connected = async () => device;
   devices.pairedSince = async (_, id) => (id === device.deviceId ? new Date(0) : null);
   const target = { app: "Notes", deviceId: device.deviceId, liveGrant: "grant" };
-  const rules: { effect: string; matchKind: string; matchValue: string }[] = [
-    { effect: "always_allow", matchKind: "tool", matchValue: "user_computer_observe" },
-    { effect: "always_allow", matchKind: "tool", matchValue: "user_computer_act" },
-  ];
+  const rules: { effect: string; matchKind: string; matchValue: string }[] = [];
   let owner = "owner";
   let disabledBuiltinTools: string[] = [];
-  let skipApprovals = false;
-  const policies: Record<string, { allowPermanentApprovals: boolean; allowNeverAsk: boolean }> = {
-    space: { allowPermanentApprovals: true, allowNeverAsk: true },
-    "space-no-perm": { allowPermanentApprovals: false, allowNeverAsk: true },
-    "space-no-never": { allowPermanentApprovals: true, allowNeverAsk: false },
-  };
   const prisma = {
     bot: {
       findFirst: async ({ where }: { where: { userId: string; conversationMode: string } }) =>
@@ -40,18 +31,15 @@ it("requires the caller's private bot with computer access, unified approval, an
           : null,
     },
     space: {
-      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => ({
-        organization: policies[where.id] ?? policies.space,
+      findUniqueOrThrow: async () => ({
+        organization: { allowPermanentApprovals: true, allowNeverAsk: true },
       }),
     },
     spaceSettingOverride: { findUnique: async () => null },
     userActionApprovalRule: { findMany: async () => rules },
-    userActionAutoReviewPreference: {
-      findUnique: async () => ({ enabled: true, skipApprovals }),
-    },
   } as unknown as PrismaClient;
-  const check = (spaceId = actor.spaceId) =>
-    liveScreenApprovalId(prisma, devices, { ...actor, spaceId }, "bot", target);
+  const check = () => liveScreenApprovalId(prisma, devices, actor, "bot", target);
+  // Bot live sessions work with the desktop liveGrant without needing standing allow rules.
   expect(await check()).toBe("grant");
 
   // Bot with "Use my computer" or a screen tool disabled cannot gain live control.
@@ -60,18 +48,6 @@ it("requires the caller's private bot with computer access, unified approval, an
   disabledBuiltinTools = ["user_computer_act"];
   expect(await check()).toBeUndefined();
   disabledBuiltinTools = [];
-
-  // Org policy disabling permanent approvals strips always_allow rules.
-  expect(await check("space-no-perm")).toBeUndefined();
-
-  // Missing allow on either screen tool denies unless Never ask is enabled and permitted.
-  rules.pop();
-  expect(await check()).toBeUndefined();
-  skipApprovals = true;
-  expect(await check()).toBe("grant");
-  expect(await check("space-no-never")).toBeUndefined();
-  skipApprovals = false;
-  rules.push({ effect: "always_allow", matchKind: "tool", matchValue: "user_computer_act" });
 
   // Non-owner bot is denied.
   owner = "other";
