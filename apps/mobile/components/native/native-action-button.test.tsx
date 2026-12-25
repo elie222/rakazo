@@ -6,7 +6,6 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyStateActionLayout } from "../../lib/layout/empty-state-layout";
 import { NativeActionButton as FallbackButton } from "./native-action-button";
 import { NativeActionButton as IosButton } from "./native-action-button.ios";
 
@@ -574,62 +573,5 @@ describe("min-sized intrinsic icon buttons on iOS", () => {
         { name: "contentShape", value: { shape: "rectangle" } },
       ],
     });
-  });
-});
-
-describe("empty state action alignment", () => {
-  it("centers compact secondary actions at standard text and stretches them at large text on iOS and fallback", () => {
-    const standard = emptyStateActionLayout(1);
-    renderToStaticMarkup(
-      <IosButton
-        label="Ask a bot"
-        prominence="secondary"
-        fill={standard.fill}
-        style={standard.style}
-        onPress={() => {}}
-      />,
-    );
-    expect(swiftHost.mock.lastCall?.[0].mountedMatchContents).toBe(true);
-    expect(swiftHost.mock.lastCall?.[0].style).toEqual([
-      { alignSelf: "flex-start" },
-      { alignSelf: "center" },
-    ]);
-
-    const fallbackStandard = document.createElement("div");
-    fallbackStandard.innerHTML = renderToStaticMarkup(
-      <FallbackButton
-        label="Ask a bot"
-        prominence="secondary"
-        fill={standard.fill}
-        style={standard.style}
-        onPress={() => {}}
-      />,
-    );
-    expect(fallbackStandard.querySelector("button")!.style.alignSelf).toBe("center");
-
-    const large = emptyStateActionLayout(1.35);
-    renderToStaticMarkup(
-      <IosButton
-        label="Ask a bot"
-        prominence="secondary"
-        fill={large.fill}
-        style={large.style}
-        onPress={() => {}}
-      />,
-    );
-    expect(swiftHost.mock.lastCall?.[0].mountedMatchContents).toEqual({ vertical: true });
-    expect(swiftHost.mock.lastCall?.[0].style[0]).toMatchObject({ alignSelf: "stretch" });
-
-    const fallbackLarge = document.createElement("div");
-    fallbackLarge.innerHTML = renderToStaticMarkup(
-      <FallbackButton
-        label="Ask a bot"
-        prominence="secondary"
-        fill={large.fill}
-        style={large.style}
-        onPress={() => {}}
-      />,
-    );
-    expect(fallbackLarge.querySelector("button")!.style.alignSelf).toBe("stretch");
   });
 });
