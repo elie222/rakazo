@@ -131,8 +131,10 @@ function SpendingDetails({ card, currency }: { card: Spending; currency: string 
       <Button
         variant="ghost"
         size="icon"
+        className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
         aria-label={label}
         disabled={!enabled}
+        focusableWhenDisabled
         onClick={() => setBack(back + by)}
       >
         <Icon className="rtl:rotate-180" aria-hidden="true" />
