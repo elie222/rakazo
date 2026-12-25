@@ -661,6 +661,9 @@ function reviewOf(prepared: Prepared, readId: string, spaceId: string): Review {
         checked: ticked(entry.id),
         note: join([
           looksLikeCredential(entry.content) && KEY_NOTE,
+          entry.model && entry.model.status !== "ready"
+            ? `Model ${entry.model.title} is unavailable; this routine will use the bot model.`
+            : "",
           statusNote(entry.status, entry.warnings),
         ]),
       })),

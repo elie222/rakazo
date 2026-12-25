@@ -683,6 +683,14 @@ describe("compatibility", () => {
                   model: "example-model",
                   schedule: { kind: "cron", expr: "0 9 * * *" },
                 },
+                {
+                  id: "d",
+                  name: "supported-model",
+                  prompt: "Hi",
+                  model: "cheap-model",
+                  provider: "openrouter",
+                  schedule: { kind: "cron", expr: "0 9 * * *" },
+                },
               ],
             }),
           ],
@@ -694,7 +702,48 @@ describe("compatibility", () => {
       ["plain", []],
       ["skilled", ["dropped_settings"]],
       ["pinned", ["dropped_settings"]],
+      ["supported-model", []],
     ]);
+    expect(settings.routines[2]?.model).toBeNull();
+    expect(settings.routines[3]?.model).toMatchObject({
+      provider: "openrouter",
+      modelId: "cheap-model",
+      title: "openrouter/cheap-model",
+    });
+  });
+
+  it("carries an OpenClaw job model when it is provider-qualified", () => {
+    const settings = readAgentImportSettings(
+      {
+        source: "openclaw",
+        root: "workspace",
+        files: new Map([
+          [
+            "cron/jobs.json",
+            JSON.stringify({
+              jobs: [
+                {
+                  name: "model-job",
+                  schedule: { kind: "cron", expr: "0 9 * * *" },
+                  payload: {
+                    kind: "agentTurn",
+                    message: "Hi",
+                    model: "openrouter/cheap-model",
+                  },
+                },
+              ],
+            }),
+          ],
+        ]),
+      },
+      { includeSecrets: false },
+    );
+    expect(settings.routines).toHaveLength(1);
+    expect(settings.routines[0]?.warnings).toEqual([]);
+    expect(settings.routines[0]?.model).toMatchObject({
+      provider: "openrouter",
+      modelId: "cheap-model",
+    });
   });
 });
 

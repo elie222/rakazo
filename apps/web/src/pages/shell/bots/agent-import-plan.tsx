@@ -417,6 +417,11 @@ export function AgentImportPlanReview({
                     entry.content,
                     <>
                       {looksLikeCredential(entry.content) ? note(keyNote) : null}
+                      {entry.model && entry.model.status !== "ready"
+                        ? note(
+                            t`Model ${entry.model.title} is unavailable; this routine will use the bot model.`,
+                          )
+                        : null}
                       {statusNote(entry.status, entry.warnings)}
                     </>,
                   ),

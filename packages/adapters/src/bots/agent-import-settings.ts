@@ -79,6 +79,8 @@ export type ImportedRoutine = {
   trigger: ImportedRoutineTrigger;
   /** The job's own IANA timezone, when it has one. */
   timezone: string | null;
+  /** The model the source job names, before the API checks whether it is connected. */
+  model?: ImportedModel | null;
   warnings: AgentImportWarning[];
 };
 export type ImportedApiKey = { id: string; provider: string; title: string; source: string };
@@ -437,6 +439,13 @@ function catalogModel(title: string, provider: string, modelId: string): Importe
   return { title, provider: id, providerName, modelId, known };
 }
 
+function inlineModel(value: unknown): ImportedModel | null {
+  const name = isRecord(value) ? text(value.primary) : text(value);
+  const slash = name.indexOf("/");
+  if (slash <= 0 || slash === name.length - 1) return null;
+  return catalogModel(name, name.slice(0, slash), name.slice(slash + 1));
+}
+
 /** The chosen agent's model: its own entry overrides `agents.defaults.model`. */
 function openClawModel(config: Json, root: string): ImportedModel | null {
   const agents = isRecord(config.agents) ? config.agents : {};
@@ -591,10 +600,11 @@ function openClawJob(job: Json): JobResult {
   if (job.declarationKey || payload.kind !== "agentTurn" || message.startsWith("__openclaw")) {
     return { reason: "builtin" };
   }
-  // Tool limits and a per-job model have no routine equivalent: dropping them widens the job.
+  // Tool limits and a model without a usable provider/model pair have no routine equivalent.
   const tools = Array.isArray(payload.toolsAllow) ? payload.toolsAllow : [];
   const limited = tools.length > 0 && !tools.includes("*");
-  const dropped = limited || Boolean(text(payload.model));
+  const model = inlineModel(payload.model);
+  const dropped = limited || (Boolean(text(payload.model)) && model === null);
   const schedule = isRecord(job.schedule) ? job.schedule : {};
   const cron =
     schedule.kind === "cron"
@@ -602,7 +612,7 @@ function openClawJob(job: Json): JobResult {
       : schedule.kind === "every" && typeof schedule.everyMs === "number"
         ? intervalCron(schedule.everyMs / 60_000)
         : null;
-  return routine(job, message, cron, text(schedule.tz), dropped, schedule.kind === "every");
+  return routine(job, message, cron, text(schedule.tz), dropped, schedule.kind === "every", model);
 }
 
 // A job runs in its own time zone, else the profile's `timezone`.
@@ -616,10 +626,16 @@ function hermesJob(job: Json, profileTimezone: string): JobResult {
         ? intervalCron(schedule.minutes)
         : null;
   const list = (value: unknown) => Array.isArray(value) && value.length > 0;
+  const modelId = text(job.model);
+  const provider = text(job.provider);
+  const model =
+    modelId && provider ? catalogModel(`${provider}/${modelId}`, provider, modelId) : null;
+  const modelWithoutProvider = Boolean(modelId || provider) && model === null;
   const dropped =
     list(job.skills) ||
     Boolean(text(job.skill)) ||
-    Boolean(text(job.model) || text(job.provider) || text(job.base_url)) ||
+    modelWithoutProvider ||
+    Boolean(text(job.base_url)) ||
     list(job.enabled_toolsets) ||
     Boolean(text(job.workdir));
   return routine(
@@ -629,6 +645,7 @@ function hermesJob(job: Json, profileTimezone: string): JobResult {
     text(job.timezone) || profileTimezone,
     dropped,
     schedule.kind === "interval",
+    model,
   );
 }
 
@@ -639,6 +656,7 @@ function routine(
   tz: string,
   droppedSettings: boolean,
   interval: boolean,
+  model: ImportedModel | null = null,
 ): JobResult {
   const name = (text(job.name) || text(job.displayName) || "Routine").slice(0, 80);
   if (!prompt || !cron || !validCron(cron)) return { reason: "unsupported" };
@@ -652,6 +670,7 @@ function routine(
     prompt,
     trigger: { crons: [cron] },
     timezone,
+    model,
     warnings: [
       ...(droppedSettings ? (["dropped_settings"] as const) : []),
       ...(changed ? (["changed_schedule"] as const) : []),

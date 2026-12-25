@@ -340,6 +340,41 @@ describe("an item whose text looks like it contains a key", () => {
     expect(box("notes").getAttribute("aria-checked")).toBe("true");
   });
 
+  it("names a routine model that cannot be used", async () => {
+    importPreview.mockResolvedValue({
+      ...plan,
+      routines: [
+        {
+          id: "routine:a",
+          title: "Morning",
+          content: "0 9 * * *\n\nHi",
+          warnings: ["dropped_settings"],
+          status: { kind: "needs_setup", needs: [{ kind: "turn_on" }] },
+          model: {
+            id: "model",
+            title: "openrouter/cheap-model",
+            provider: "openrouter",
+            modelId: "cheap-model",
+            status: "needs_key",
+          },
+        },
+      ],
+    } satisfies AgentImportPlan);
+    await open("Another assistant");
+    const reply = field<HTMLTextAreaElement>('[data-testid="agent-import-another"] textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        reply,
+        "# Instructions\nBe brief.\n",
+      );
+      reply.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Continue");
+    expect(container!.textContent).toContain(
+      "Model openrouter/cheap-model is unavailable; this routine will use the bot model.",
+    );
+  });
+
   it("never shows a key as a title: a key-looking heading or skill name gets a plain label", async () => {
     // Synthetic, built from parts so no scanner mistakes it for a leak.
     const key = ["sk", "-proj-", "Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA12345678"].join("");

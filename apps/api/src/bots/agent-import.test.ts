@@ -153,6 +153,72 @@ describe("after the import commits", () => {
   });
 });
 
+describe("Hermes routine models", () => {
+  const files = [
+    { path: ".hermes/SOUL.md", content: "Direct.\n" },
+    {
+      path: ".hermes/cron/jobs.json",
+      content: JSON.stringify({
+        jobs: [
+          {
+            id: "a",
+            name: "morning",
+            prompt: "Summarise my day",
+            model: "cheap-model",
+            provider: "openrouter",
+            schedule: { kind: "cron", expr: "0 9 * * *" },
+          },
+        ],
+      }),
+    },
+  ];
+  const createInput = AgentImportCreateInput.parse({
+    files,
+    name: "Imported",
+    includeSecrets: false,
+    selection: {
+      instructions: [],
+      memory: [],
+      skills: [],
+      routines: ["routine:a"],
+      apiKeys: [],
+    },
+  });
+
+  it("uses the job model when the provider model is available", async () => {
+    const routineRowData = vi.fn((_actor, routine) => ({ ...routine }));
+    await createImportedBot(
+      services({
+        validateBotModel: async () => null,
+        routineRowData,
+      }),
+      actor,
+      createInput,
+    );
+    expect(routineRowData.mock.calls[0]?.[1]).toMatchObject({
+      modelProvider: "openrouter",
+      modelId: "cheap-model",
+    });
+  });
+
+  it("names an unavailable job model in the preview and keeps the bot default", async () => {
+    const plan = await previewAgentImport(
+      services({ validateBotModel: async () => "Connect that model provider first" }),
+      actor,
+      { files, includeSecrets: false, skillFiles: {} },
+    );
+    expect(plan.routines[0]).toMatchObject({
+      warnings: ["dropped_settings"],
+      model: {
+        title: "openrouter/cheap-model",
+        provider: "openrouter",
+        modelId: "cheap-model",
+      },
+    });
+    expect(["needs_key", "unknown"]).toContain(plan.routines[0]?.model?.status);
+  });
+});
+
 describe("a Grok Bot's event routines", () => {
   const event = (name: string, trigger: string) => ({ name, instruction: "Handle it.", trigger });
   const files = [

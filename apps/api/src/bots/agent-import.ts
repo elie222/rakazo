@@ -304,21 +304,44 @@ async function buildPlan(
     }),
   ]);
   const fallbackZone = await savedTimeZone(services.prisma, actor);
-  const routines = settings.routines.flatMap((routine) => {
+  const routines: AgentImportPlan["routines"] = [];
+  for (const routine of settings.routines) {
     const timezone = routine.timezone ?? fallbackZone;
+    let modelFields: Partial<Pick<CreateRoutineInputType, "modelProvider" | "modelId">> = {};
+    let routineModel: AgentImportPlan["routines"][number]["model"];
+    let warnings = routine.warnings;
+
+    if (routine.model) {
+      const { provider, modelId, title, known } = routine.model;
+      const usable = (await services.validateBotModel(actor, provider, modelId)) === null;
+      if (usable) {
+        modelFields = { modelProvider: provider, modelId };
+      } else {
+        if (!warnings.includes("dropped_settings")) warnings = [...warnings, "dropped_settings"];
+        routineModel = {
+          id: "model",
+          title,
+          provider,
+          modelId,
+          status: known ? "needs_key" : "unknown",
+        };
+      }
+    }
+
     const parsed = CreateRoutineInput.safeParse({
       // Replaced by the new bot's id when the routine is written.
       botId: "pending",
       name: routine.name,
       prompt: routine.prompt,
       ...routine.trigger,
+      ...modelFields,
       timezone,
       active: false,
     });
     if (!parsed.success) {
       const file = ["grok_bot", "rakazo"].includes(base.source) ? "routines" : "cron/jobs.json";
       skipped.push({ path: `${file}: ${routine.title}`, reason: "unsupported" });
-      return [];
+      continue;
     }
     routineInputs.set(routine.id, parsed.data);
     const { crons, webhookEnabled, githubEnabled, emailSenders, messageProvider } = parsed.data;
@@ -331,16 +354,15 @@ async function buildPlan(
         ? [{ kind: "chat_app" as const, provider: messagingProviderName(messageProvider) }]
         : []),
     ];
-    return [
-      {
-        id: routine.id,
-        title: routine.title,
-        content: `${schedule}${renameRoutineSkills(routine.prompt, previewSkillNames)}`,
-        warnings: routine.warnings,
-        status: { kind: "needs_setup" as const, needs },
-      },
-    ];
-  });
+    routines.push({
+      id: routine.id,
+      title: routine.title,
+      content: `${schedule}${renameRoutineSkills(routine.prompt, previewSkillNames)}`,
+      warnings,
+      status: { kind: "needs_setup" as const, needs },
+      ...(routineModel ? { model: routineModel } : {}),
+    });
+  }
 
   // Shown with the names its skills are saved under, as the chat will show it; the write
   // renames the text as read, under the creation lock.
