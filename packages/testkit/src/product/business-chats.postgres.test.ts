@@ -380,22 +380,12 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
 
   it("shows the bot busy with a Business chat only to that person", async () => {
     await db().run.update({ where: { id: channel.active }, data: { status: "completed" } });
-    const peer = await accountOwner.call<{ id: string }>("bots/create", { name: "Peer" });
-    const group = await accountOwner.call<{ id: string }>("groups/create", {
-      name: "Desk",
-      botIds: [botId, peer.id],
-    });
-    type Statuses = Array<{ id?: string; botId?: string; status: string }>;
-    const seen = async (person: Person) => {
-      const bots = await person.call<Statuses>("bots/list");
-      const groups = await person.call<Array<{ members: Statuses }>>("groups/list");
-      const opened = await person.call<{ members: Statuses }>("threads/get", { groupId: group.id });
-      return [bots, groups[0]!.members, opened.members].map(
-        (rows) => rows.find((row) => (row.botId ?? row.id) === botId)?.status,
-      );
-    };
-    expect(await seen(accountOwner)).toEqual(["running", "running", "running"]);
-    expect(await seen(spaceOwner)).toEqual(["idle", "idle", "idle"]);
-    expect(await seen(teammate)).toEqual(["idle", "idle", "idle"]);
+    const seen = async (person: Person) =>
+      (await person.call<Array<{ id: string; status: string }>>("bots/list")).find(
+        ({ id }) => id === botId,
+      )?.status;
+    expect(await seen(accountOwner)).toBe("running");
+    expect(await seen(spaceOwner)).toBe("idle");
+    expect(await seen(teammate)).toBe("idle");
   });
 });

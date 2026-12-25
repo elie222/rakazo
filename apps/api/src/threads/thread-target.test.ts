@@ -5,7 +5,6 @@ import { callClientNonce } from "@rakazo/core";
 import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { businessVisibleWhere } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { cancelSupersededQueuedRuns, replayExistingSend } from "./send-receipt.js";
 import { latestWaitingRun, sendThreadMessage } from "./thread-dispatch.js";
@@ -1394,7 +1393,6 @@ describe("threadSnapshot", () => {
         ],
         memberBotIds: ["bot-a", "bot-b"],
       },
-      "user-1",
     );
 
     expect(snapshot.cursor).toBe(12);
@@ -1407,7 +1405,6 @@ describe("threadSnapshot", () => {
         botId: { in: ["bot-a", "bot-b"] },
         status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
         trigger: { notIn: ["tickets", "helper"] },
-        thread: businessVisibleWhere("user-1"),
       },
       orderBy: { createdAt: "desc" },
       select: { botId: true, status: true },
