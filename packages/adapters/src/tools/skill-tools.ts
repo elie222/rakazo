@@ -128,9 +128,8 @@ const StoredSkillEdit = z.object({
   /** Null before a file was added, and after it was removed. */
   before: z.string().nullable(),
   after: z.string().nullable(),
-  /** Set when a bot made the edit, else `userId` is. */
+  /** Set when a bot made the edit. */
   botName: z.string().optional(),
-  userId: z.string().optional(),
   undone: z.boolean(),
   createdAt: z.string(),
 });
@@ -153,7 +152,7 @@ export async function lockSkillEdits(
 
 export function addSkillEdit(
   edits: StoredSkillEdit[],
-  edit: Pick<StoredSkillEdit, "path" | "before" | "after" | "botName" | "userId">,
+  edit: Pick<StoredSkillEdit, "path" | "before" | "after" | "botName">,
 ): StoredSkillEdit[] {
   if (edit.before === edit.after) return edits;
   const added = { ...edit, id: randomUUID(), undone: false, createdAt: new Date().toISOString() };
@@ -712,10 +711,11 @@ async function saveSupportingFiles(
   owner: SkillEditor,
   row: { id: string; files: unknown },
   path: string,
-  nextFiles: Record<string, string>,
-  writtenContent?: string,
+  text: string | null,
 ): Promise<{ error: string } | undefined> {
-  const invalid = validateSupportingFiles(nextFiles, writtenContent);
+  const { [path]: _replaced, ...others } = skillFiles(row.files);
+  const files = text === null ? others : { ...others, [path]: text };
+  const invalid = validateSupportingFiles(files, text ?? undefined);
   if (invalid) return { error: invalid };
   const updated = await prisma.$transaction(async (tx) => {
     const edits = await lockSkillEdits(tx, row.id);
@@ -727,11 +727,11 @@ async function saveSupportingFiles(
         files: { equals: (row.files ?? Prisma.AnyNull) as Prisma.InputJsonValue },
       },
       data: {
-        files: nextFiles,
+        files,
         edits: addSkillEdit(edits, {
           path,
           before: skillFileAt(row.files, path),
-          after: writtenContent ?? null,
+          after: text,
           botName: owner.botName,
         }),
       },
@@ -873,15 +873,7 @@ export async function skillManageFromTool(
           Boolean(input.replace_all),
         );
         if ("error" in patched) return patched;
-        const nextFiles = { ...files, [checked.path]: patched.text };
-        const failed = await saveSupportingFiles(
-          prisma,
-          owner,
-          row,
-          checked.path,
-          nextFiles,
-          patched.text,
-        );
+        const failed = await saveSupportingFiles(prisma, owner, row, checked.path, patched.text);
         if (failed) return failed;
         return {
           ok: true,
@@ -916,14 +908,11 @@ export async function skillManageFromTool(
       const checked = normalizeSupportingFilePath(input.file);
       if ("error" in checked) return checked;
       if (input.file_content === undefined) return { error: "write_file requires file_content." };
-      const files = skillFiles(row.files);
-      const nextFiles = { ...files, [checked.path]: input.file_content };
       const failed = await saveSupportingFiles(
         prisma,
         owner,
         row,
         checked.path,
-        nextFiles,
         input.file_content,
       );
       if (failed) return failed;
@@ -945,9 +934,7 @@ export async function skillManageFromTool(
           files: Object.keys(files).sort(),
         };
       }
-      const nextFiles = { ...files };
-      delete nextFiles[checked.path];
-      const failed = await saveSupportingFiles(prisma, owner, row, checked.path, nextFiles);
+      const failed = await saveSupportingFiles(prisma, owner, row, checked.path, null);
       if (failed) return failed;
       return { ok: true, id: row.id, name: row.name, removed: checked.path };
     }

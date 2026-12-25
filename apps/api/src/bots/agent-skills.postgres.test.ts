@@ -173,12 +173,12 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
   const asActor = (run: () => Promise<void>) => () => runAsTenant(actor, run);
 
   it(
-    "rolls back and redoes the bot's text change, and a retry changes nothing more",
+    "rolls back and redoes the bot's text change, and refuses a repeated roll back",
     asActor(async () => {
       const skill = await setup("text");
       await skill.bot({ action: "patch", old_string: "One", new_string: "Two" });
       const [edit] = await skill.history();
-      expect(edit).toMatchObject({ editorName: "Review bot", canToggle: true });
+      expect(edit).toMatchObject({ botName: "Review bot", canToggle: true });
       expect(
         await db.prisma.agentSkill.findUniqueOrThrow({
           where: { id: skill.skillId },
@@ -187,7 +187,7 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
       ).not.toHaveProperty("edits");
       expect(edit!.diff).toContain("\n- One\n+ Two");
       await skill.undo();
-      await skill.undo();
+      await expect(skill.undo()).rejects.toMatchObject({ kind: "CONFLICT" });
       expect(await skill.content()).toBe(document("text", "One"));
       await skill.undo(false);
       expect(await skill.content()).toBe(document("text", "Two"));
@@ -232,8 +232,8 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
 
       await service.update(actor, { skillId: skill.skillId, body: "Mine" });
       expect(await skill.history()).toMatchObject([
-        { editorName: "Person", canToggle: false },
-        { editorName: "Review bot", canToggle: false },
+        { botName: undefined, canToggle: false },
+        { botName: "Review bot", canToggle: false },
       ]);
       await refused();
       expect(await skill.content()).toBe(document("newer", "Mine"));

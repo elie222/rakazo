@@ -595,7 +595,7 @@ export function AgentSkills({
             className={fieldClass}
             dir="auto"
           />
-          {open && !open.readOnly ? (
+          {open && !open.readOnly && !open.organization ? (
             <Button
               variant="text"
               size="sm"

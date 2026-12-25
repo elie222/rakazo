@@ -135,8 +135,8 @@ export const AgentSkillEditSchema = z.object({
   id: Id,
   /** The changed file, or null for the skill's own document. */
   path: z.string().nullable(),
-  /** Absent when the member's account is gone. */
-  editorName: z.string().optional(),
+  /** Absent when the member made the edit. */
+  botName: z.string().optional(),
   createdAt: z.string(),
   undone: z.boolean(),
   /** The bot's latest change, while nothing has replaced its text since. */

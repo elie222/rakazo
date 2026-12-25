@@ -27,7 +27,7 @@ function SkillChanges({ id }: { id: string }) {
   const styles = useThemedStyles(createStyles);
   const read = formRead(rpcQuery("agentSkills/history", { skillId: id }));
   const history = useQuery(read, queryClient);
-  const failure = (error: Error) => errorText(error, t`Could not change this skill`);
+  const failure = (error: Error) => errorText(error, t`Could not save skill`);
   const toggle = useSave({
     save: (edit: AgentSkillEdit, send) =>
       send("agentSkills/setEditUndone", { skillId: id, editId: edit.id, undone: !edit.undone }),
@@ -46,7 +46,7 @@ function SkillChanges({ id }: { id: string }) {
       <SettingsScreen contentContainerStyle={styles.content}>
         {history.error ? (
           <LoadFailure
-            message={errorText(history.error, t`Could not load changes`)}
+            message={errorText(history.error, t`Could not load skill`)}
             onRetry={() => void history.refetch()}
           />
         ) : (
@@ -64,7 +64,7 @@ function SkillChanges({ id }: { id: string }) {
       ) : null}
       {history.data.length === 0 ? <Text style={styles.empty}>{t`No changes yet`}</Text> : null}
       {history.data.map((edit) => (
-        <SettingsGroup key={edit.id} label={edit.editorName ?? t`Member`}>
+        <SettingsGroup key={edit.id} label={edit.botName ?? t`You`}>
           <View style={styles.facts}>
             <Text style={styles.path}>{edit.path ?? "SKILL.md"}</Text>
             <Text style={styles.fact}>{formatActivityRelativeTime(edit.createdAt)}</Text>

@@ -18,10 +18,9 @@ import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 
-const LINE_VARIANTS: Record<string, "added" | "removed" | "highlighted"> = {
+const LINE_VARIANTS: Record<string, "added" | "removed"> = {
   "+": "added",
   "-": "removed",
-  "…": "highlighted",
 };
 
 /** Each edit to a skill, with roll back or redo on the bot's latest one. */
@@ -36,7 +35,7 @@ export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () 
     save: (edit: AgentSkillEdit, rpc) =>
       rpc.agentSkills.setEditUndone({ skillId, editId: edit.id, undone: !edit.undone }),
     stale: [queries.agentSkills.key()],
-    failed: t`Could not change this skill`,
+    failed: t`Could not save skill`,
     onFailed: () => void history.refetch(),
   });
 
@@ -60,7 +59,7 @@ export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () 
       </div>
       {history.isPending ? <Skeleton className="h-10 w-full" /> : null}
       {history.isError ? (
-        <Notice tone="error">{errorText(history.error, t`Could not load changes`)}</Notice>
+        <Notice tone="error">{errorText(history.error, t`Could not load skill`)}</Notice>
       ) : null}
       {history.data?.length === 0 ? (
         <p className="text-body text-muted-foreground">
@@ -71,7 +70,7 @@ export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () 
         <div key={edit.id} className="space-y-1.5">
           <div className="flex min-h-7 flex-wrap items-center gap-x-2 text-body-sm text-muted-foreground">
             <span className="text-foreground" dir="auto">
-              {edit.editorName ?? t`Member`}
+              {edit.botName ?? t`You`}
             </span>
             <time dateTime={edit.createdAt}>{formatRelativeTime(edit.createdAt)}</time>
             {edit.undone ? (

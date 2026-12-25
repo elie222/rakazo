@@ -159,7 +159,7 @@ function SkillEditor({ id }: { id?: string }) {
           style={styles.editor}
         />
       )}
-      {skill && !readOnly ? (
+      {skill && !readOnly && !skill.organization ? (
         <SettingsGroup>
           <SettingsRow
             title={t`See edit history`}
