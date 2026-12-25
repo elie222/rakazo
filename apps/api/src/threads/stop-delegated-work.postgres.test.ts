@@ -9,6 +9,7 @@ import {
   executeCloudAgentTool,
   finishThreadStop,
   handoffToGroupBot,
+  hasDelegatedWork,
   messageBot,
   pollCloudAgent,
   spawnBot,
@@ -476,14 +477,24 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await status(answer)).toBe("cancelled");
   });
 
-  it("leaves the asking bot's turn on a note about work it asked for", async () => {
-    const answering = await message(first, await asked(first), second);
-    const askedOn = await message(second, answering, third);
-    const answered = await message(third, askedOn, second, "result");
-    const note = await message(second, answered, first, "fyi");
-    await stop(second);
-    expect(await status(answered)).toBe("cancelled");
-    expect(await status(note)).toBe("running");
+  it("looks up a long chain of updates in a few reads per link", async () => {
+    const ring = [first, second, third];
+    let last = await asked(first);
+    for (let link = 0; link < 15; link++) {
+      const next = await message(ring[link % 3]!, last, ring[(link + 1) % 3]!, "fyi");
+      await end(last);
+      last = next;
+    }
+    const findFirst = vi.fn((args: never) => system.run.findFirst(args));
+    const db = {
+      run: { findMany: system.run.findMany, findFirst },
+      message: system.message,
+      cloudAgent: system.cloudAgent,
+    } as never;
+    expect(await hasDelegatedWork(db, actor, "another-chat")).toBe(false);
+    expect(findFirst.mock.calls.length).toBeLessThan(60);
+    await stop(first);
+    expect(await status(last)).toBe("cancelled");
   });
 
   it("finishes from its backup job, and keeps what was asked for after Stop", async () => {

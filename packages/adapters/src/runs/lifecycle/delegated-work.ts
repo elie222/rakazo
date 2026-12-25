@@ -82,11 +82,9 @@ export async function findDelegatedWork(db: Db, source: DelegationSource) {
     const sent = (await db.message.findUnique({ where: { id }, select: { runId: true } }))?.runId;
     if (!sent || !update) return sent;
     // An answer continues the work of the bot that asked, not of the bot that answered.
-    for (let by = await linkedRun(sent); by; by = await linkedRun(await handedOnBy(by))) {
-      const asked = by.sourceMessage && botMessageContext(storedMessageBlocks(by.sourceMessage));
-      if (asked?.fromBotId === run.botId) return handedOnBy(by);
-    }
-    return sent;
+    const by = await linkedRun(sent);
+    const asked = by?.sourceMessage && botMessageContext(storedMessageBlocks(by.sourceMessage));
+    return by && asked?.fromBotId === run.botId ? handedOnBy(by) : sent;
   };
 
   const comesFromSource = async (runId: string | null | undefined): Promise<boolean> => {
