@@ -1324,7 +1324,19 @@ class PageBrowser:
                     completed += 1
                     continue
                 if kind == "press":
-                    self.step([["press", str(step["key"])]])
+                    key = str(step["key"])
+                    if any(re.fullmatch(r"(?:enter|return|kp_enter|numpadenter|space|\s+)", part.strip(), re.I)
+                           for part in key.split("+")):
+                        try:
+                            purchases = self.purchases()
+                            site = purchases.site()
+                            buying = purchases.signals(True)
+                        except Exception:  # noqa: BLE001
+                            site, buying = "", dict(UNREADABLE_PURCHASE)
+                        refused = purchase_refusal(step, site, buying, completed)
+                        if refused:
+                            return refused
+                    self.step([["press", key]])
                     completed += 1
                     continue
                 if kind == "scroll":
@@ -2877,25 +2889,57 @@ RUN_MAX_TIMEOUT_S = 60.0
 PLAYWRIGHT_RUNNER = r"""import base64, json, sys
 from playwright.sync_api import sync_playwright
 
+ALLOWED_PAGE_ATTRS = frozenset({
+    "url", "title", "content", "inner_text", "text_content", "goto", "go_back", "go_forward", "reload",
+    "locator", "get_by_role", "get_by_text", "get_by_label", "get_by_placeholder", "get_by_test_id",
+    "get_by_alt_text", "get_by_title", "frame_locator", "query_selector", "query_selector_all",
+    "click", "dblclick", "fill", "type", "press", "check", "uncheck", "select_option", "set_input_files",
+    "hover", "focus", "evaluate", "wait_for_selector", "wait_for_load_state", "wait_for_timeout",
+    "wait_for_url", "wait_for_function", "screenshot", "mouse", "keyboard", "viewport_size",
+})
+
+class _SafePage:
+    def __init__(self, page):
+        self._p = page
+    def __getattr__(self, name):
+        if name not in ALLOWED_PAGE_ATTRS:
+            raise AttributeError(f"page.{name} is not exposed in browser_run")
+        return getattr(self._p, name)
+
 CODE = base64.b64decode(sys.argv[1]).decode("utf-8")
 with sync_playwright() as p:
     browser = p.chromium.connect_over_cdp(sys.argv[2])
     context = browser.contexts[0]
-    page = context.pages[0] if context.pages else context.new_page()
-    page.set_default_timeout(5000)
-    page.set_default_navigation_timeout(15000)
-    ns = {"page": page, "browser": browser, "context": context, "json": json}
+    raw_page = context.pages[0] if context.pages else context.new_page()
+    raw_page.set_default_timeout(5000)
+    raw_page.set_default_navigation_timeout(15000)
+    ns = {"page": _SafePage(raw_page), "json": json}
     exec(compile(CODE, "<browser_run>", "exec"), ns)
 """
 
 
-def run_playwright_script(port: int, code: Any, timeout_ms: Any = None) -> dict[str, Any]:
+def run_playwright_script(port: int, code: Any, timeout_ms: Any = None, target: str | None = None) -> dict[str, Any]:
     """Execute a Python Playwright script against this computer's live Chrome over CDP."""
     if not isinstance(code, str) or not code.strip():
         return {"ok": False, "uncertain": False, "url": "", "title": "", "error": "code is required"}
     if len(code) > RUN_MAX_CODE_CHARS:
         return {"ok": False, "uncertain": False, "url": "", "title": "",
                 "error": f"code exceeds {RUN_MAX_CODE_CHARS} characters"}
+    if target:
+        purchases = None
+        try:
+            purchases = Purchases(port, target)
+            site = purchases.site()
+            buying = purchases.signals(True)
+        except Exception:  # noqa: BLE001
+            site, buying = "", None
+        finally:
+            if purchases:
+                purchases.close()
+        if buying:
+            return {"ok": False, "uncertain": False, "url": "", "title": "",
+                    "purchase": {**buying, "site": site},
+                    "error": "This page looks like a checkout or payment page. Use browser_act for checkout actions so purchase approval can run."}
     timeout_s = RUN_DEFAULT_TIMEOUT_S
     if isinstance(timeout_ms, (int, float)) and timeout_ms > 0:
         timeout_s = min(RUN_MAX_TIMEOUT_S, max(1.0, float(timeout_ms) / 1000.0))
@@ -2923,7 +2967,7 @@ def run_playwright_script(port: int, code: Any, timeout_ms: Any = None) -> dict[
     stdout = (proc.stdout or "")[:RUN_MAX_OUTPUT_CHARS]
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "Script failed").strip()[-2000:]
-        return {"ok": False, "uncertain": False, "url": url, "title": title, "error": err,
+        return {"ok": False, "uncertain": True, "url": url, "title": title, "error": err,
                 **({"output": stdout} if stdout else {})}
     return {"ok": True, "url": url, "title": title, "output": stdout}
 
@@ -3009,7 +3053,10 @@ def run(argv: list[str]) -> int:
             print(json.dumps(outcome))
             return 0
         if command == "run":
-            outcome = run_playwright_script(port, args.get("code"), args.get("timeoutMs"))
+            target_id = None
+            with contextlib.suppress(Exception):
+                target_id = front_tab(port)[0]
+            outcome = run_playwright_script(port, args.get("code"), args.get("timeoutMs"), target=target_id)
             print(json.dumps({**outcome, **diagnostics()}))
             return 0
         browser = AgentBrowser(port)

@@ -407,7 +407,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
         error instanceof SandboxRequestRejectedError
           ? { ok: false as const, uncertain: false, error: error.message }
           : {
-              uncertain: request.command === "act",
+              uncertain: request.command === "act" || request.command === "run",
               ok: false as const,
               error: error instanceof Error ? error.message : String(error),
               fallback: "computer_act" as const,

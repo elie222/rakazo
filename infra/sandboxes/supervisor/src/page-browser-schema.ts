@@ -3,6 +3,12 @@ import * as z from "zod";
 // The bot's folder in the computer's home that files its page downloads, and PDFs its tabs show, are saved to.
 const downloadFolder = z.string().min(1).max(1024).optional();
 
+export function pageBrowserTimeoutMs(body: z.infer<typeof pageBrowserRequestSchema>): number {
+  return body.command === "run"
+    ? Math.min(65_000, Math.max(25_000, (body.timeoutMs ?? 25_000) + 5_000))
+    : 25_000;
+}
+
 export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
   z.object({
     command: z.literal("navigate"),
