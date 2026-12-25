@@ -16,7 +16,7 @@ describePostgres("chat send to fetch DB query budget (PostgreSQL)", () => {
     });
 
     expect(result.totalCommands).toBeGreaterThan(0);
-    expect(result.totalCommands).toBeLessThanOrEqual(100);
+    expect(result.totalCommands).toBeLessThanOrEqual(99);
     expect(result.duplicateExtraCommands).toBeLessThanOrEqual(3);
     expect(result.emptyRelationCommands).toBe(0);
   });
