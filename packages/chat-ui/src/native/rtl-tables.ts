@@ -2,6 +2,7 @@ import { containsRtlLetter, tableTextDirection } from "../text-direction";
 
 const DELIMITER_CELL = /^:?-{1,}:?$/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+const LIST_MARKER_PREFIX = /^(?: {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+)+/;
 // Each nested marker allows three spaces of indentation after the optional quote space.
 const BLOCKQUOTE_PREFIX = /^( {0,3}>(?: {0,4}>)* ?)/;
 const BLOCK_INTERRUPT = /^ {0,3}(?:#{1,6}(?:\s|$)|[-*+]\s|\d+[.)]\s)/;
@@ -22,7 +23,17 @@ function isThematicBreak(content: string): boolean {
   return count >= 3;
 }
 
-type FenceState = { char: "`" | "~"; length: number; depth: number };
+type FenceState = { char: "`" | "~"; length: number; depth: number; indent: number };
+
+function leadingSpaces(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === " ") count += 1;
+    else if (text[i] === "\t") count += 4;
+    else break;
+  }
+  return count;
+}
 
 function splitPrefix(line: string): { prefix: string; content: string } {
   const match = BLOCKQUOTE_PREFIX.exec(line);
@@ -36,7 +47,19 @@ function quoteDepth(prefix: string): number {
 }
 
 function isClosingFence(content: string, fence: FenceState): boolean {
-  const trimmed = content.trimEnd();
+  let body = content;
+  if (fence.indent > 0) {
+    let i = 0;
+    let cols = 0;
+    while (i < body.length && cols < fence.indent) {
+      if (body[i] === " ") cols += 1;
+      else if (body[i] === "\t") cols += 4;
+      else break;
+      i += 1;
+    }
+    body = body.slice(i);
+  }
+  const trimmed = body.trimEnd();
   const match = /^ {0,3}(`{3,}|~{3,})$/.exec(trimmed);
   if (!match) return false;
   const run = match[1] ?? "";
@@ -44,13 +67,22 @@ function isClosingFence(content: string, fence: FenceState): boolean {
 }
 
 function openFence(prefix: string, content: string): FenceState | null {
-  const match = FENCE_OPEN.exec(content);
-  if (!match) return null;
+  let indent = 0;
+  let candidate = content;
+  let match = FENCE_OPEN.exec(candidate);
+  if (!match) {
+    const listPrefix = LIST_MARKER_PREFIX.exec(content);
+    if (!listPrefix) return null;
+    indent = listPrefix[0].length;
+    candidate = content.slice(indent);
+    match = FENCE_OPEN.exec(candidate);
+    if (!match) return null;
+  }
   const run = match[1] ?? "";
   const char = run[0] as "`" | "~";
   // Backtick info strings cannot contain backticks in CommonMark.
-  if (char === "`" && content.slice(match[0].length).includes("`")) return null;
-  return { char, length: run.length, depth: quoteDepth(prefix) };
+  if (char === "`" && candidate.slice(match[0].length).includes("`")) return null;
+  return { char, length: run.length, depth: quoteDepth(prefix), indent };
 }
 
 /**
@@ -241,7 +273,13 @@ export function separateTablesFromParagraphs(markdown: string): string {
     const line = lines[i]!;
     const { prefix, content } = splitPrefix(line);
 
-    if (fence && quoteDepth(prefix) < fence.depth) fence = null;
+    if (
+      fence &&
+      (quoteDepth(prefix) < fence.depth ||
+        (fence.indent > 0 && content.trim() !== "" && leadingSpaces(content) < fence.indent))
+    ) {
+      fence = null;
+    }
     if (fence) {
       output.push(line);
       if (quoteDepth(prefix) === fence.depth && isClosingFence(content, fence)) {
@@ -315,7 +353,13 @@ export function reorderRtlTables(markdown: string, nativeLayoutRtl: boolean): st
     const { prefix, content } = splitPrefix(line);
 
     // A quoted fence ends with its container. Spaces after quote markers are optional.
-    if (fence && quoteDepth(prefix) < fence.depth) fence = null;
+    if (
+      fence &&
+      (quoteDepth(prefix) < fence.depth ||
+        (fence.indent > 0 && content.trim() !== "" && leadingSpaces(content) < fence.indent))
+    ) {
+      fence = null;
+    }
     if (fence) {
       output.push(line);
       if (quoteDepth(prefix) === fence.depth && isClosingFence(content, fence)) {

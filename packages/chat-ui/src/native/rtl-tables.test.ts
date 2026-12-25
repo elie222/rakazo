@@ -199,4 +199,17 @@ describe("separateTablesFromParagraphs", () => {
       ].join("\n"),
     );
   });
+
+  it("leaves fenced code blocks inside list items untouched", () => {
+    const markdown = [
+      "- ```markdown",
+      "  Summary",
+      "  | A | B |",
+      "  | --- | --- |",
+      "  | 1 | 2 |",
+      "  ```",
+    ].join("\n");
+
+    expect(separateTablesFromParagraphs(markdown)).toBe(markdown);
+  });
 });
