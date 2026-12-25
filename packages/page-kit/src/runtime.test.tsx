@@ -223,3 +223,23 @@ it("reports repeated headings separately and finds a pending anchor after a reve
     "*",
   );
 });
+
+it("does not expose Object.prototype properties through require", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  await import("./runtime.js");
+  runInlineScripts();
+  document.body.replaceChildren();
+  await act(async () => {
+    window.RakazoPage!.mount({
+      code: `
+        const ctor = require("constructor");
+        const toStr = require("toString");
+        exports.default = () => React.createElement("p", null, String(ctor) + ":" + String(toStr));
+      `,
+      theme: "light",
+      errorTitle: "Page error",
+    });
+    await flush();
+  });
+  expect(document.body.textContent).toBe("undefined:undefined");
+});

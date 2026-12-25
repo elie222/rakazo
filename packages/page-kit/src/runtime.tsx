@@ -62,7 +62,7 @@ function loadPage(code: string): ComponentType {
   };
   factory(
     exports,
-    (name: string) => modules[name],
+    (name: string) => (Object.hasOwn(modules, name) ? modules[name] : undefined),
     React,
     React.Fragment,
     ...PAGE_HOOKS.map((name) => HOOKS[name]),
