@@ -363,6 +363,7 @@ describe("memory provider descriptors", () => {
         recallBanks: "notes,journal",
         retainConversations: "true",
         useSessions: "false",
+        liveThoughts: "false",
         autoRecall: "true",
         recallBudget: "mid",
         recallFacts: "false",

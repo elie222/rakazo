@@ -48,6 +48,8 @@ function useFieldText() {
     "Instance API key": t`Instance API key`,
     "Learn from conversations": t`Learn from conversations`,
     "Use Sessions": t`Use Sessions`,
+    "Live thoughts": t`Live thoughts`,
+    "Send your request and the first tool names and outcomes to a temporary session while the bot works.": t`Send your request and the first tool names and outcomes to a temporary session while the bot works.`,
     "Store chat messages for batched memory extraction.": t`Store chat messages for batched memory extraction.`,
     Low: t`Low`,
     "MCP endpoint": t`MCP endpoint`,

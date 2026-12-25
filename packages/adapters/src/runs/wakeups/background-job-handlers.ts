@@ -72,6 +72,7 @@ import {
   RETAIN_TURN_FIRST_CHECK_MS,
   submitConversation,
 } from "../../memory/conversation-submission.js";
+import { clearWorkCheck } from "../../memory/live-memory.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import { settleInboundMessage } from "../../messaging/intake/settle-inbound.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
@@ -590,6 +591,10 @@ export function createBackgroundJobHandlers(deps: {
         payload.userId,
       );
     }),
+    "memory.clear-check": asOwner(
+      async (payload: BackgroundJobPayloads["memory.clear-check"]) => payload,
+      async (payload) => clearWorkCheck(deps.memoryProviders, payload),
+    ),
     "memory.purge-history": asOwner(
       async (payload: BackgroundJobPayloads["memory.purge-history"]) => payload,
       async (payload) => retryConversationMemoryPurge(deps, payload),

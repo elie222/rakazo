@@ -334,6 +334,12 @@ export interface AgentRunRequest {
    * exact names. Results include unavailable sources. Only shown hits mark outside content as read.
    */
   searchTools?: (request: ToolSearchRequest) => Promise<ToolSearchResult>;
+  /** A nonblocking, optional memory check. Only metadata leaves the runtime. */
+  liveMemory?: {
+    afterTools(tools: { name: string; failed: boolean }[], signal: AbortSignal): void;
+    take(): string | undefined;
+    close(): void;
+  };
   /** Called after a tool returns; implementations must not persist raw result contents. */
   onToolCompleted?: (completion: AgentToolCompletion) => Promise<void> | void;
   /**

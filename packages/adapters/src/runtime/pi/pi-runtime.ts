@@ -13,12 +13,16 @@ import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakaz
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
+import {
+  deliverFinishedShells,
+  isRunningShellCommand,
+} from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
 import { turnMedia } from "../../models/endpoints/turn-media.js";
 import { CUT_REPLY_CONTINUATION_PROMPT } from "../../runs/assembly/continuation.prompt.js";
 import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
+import { toolCompletionOutcome } from "../../runs/turn/tool-completion-audit.js";
 import type { ComputerModeCheckpoint, TurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { ContextBudgetError } from "../context/context-selection.js";
@@ -701,6 +705,20 @@ export class PiAgentRuntime implements AgentRuntime {
             if (turn.toolResults.length > 0 && !signal.aborted) {
               const next = budget.afterTools();
               if (next?.action === "end") return next;
+              request.liveMemory?.afterTools(
+                turn.toolResults
+                  .filter((result) => !isRunningShellCommand(result.details))
+                  .map((result) => ({
+                    name: result.toolName,
+                    failed: result.isError || toolCompletionOutcome({ result }) === "failed",
+                  })),
+                signal,
+              );
+              // Keep the note with untrusted tool output in the append-only model context.
+              // It must never become user steering or start a new turn.
+              const note = request.liveMemory?.take();
+              const last = turn.toolResults.at(-1);
+              if (last && note) last.content = [...last.content, { type: "text", text: note }];
               const content = next?.content ?? host.checklist?.reminder(host.toolCallBudget.count);
               if (content) agent.steer({ role: "user", content, timestamp: Date.now() });
             }
@@ -818,6 +836,7 @@ export class PiAgentRuntime implements AgentRuntime {
             await agent.waitForIdle();
           } finally {
             signal.removeEventListener("abort", onAbort);
+            request.liveMemory?.close();
           }
         }
         // A continuation that failed or stopped early still hands over what it wrote.

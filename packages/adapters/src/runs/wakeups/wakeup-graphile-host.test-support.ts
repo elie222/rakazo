@@ -24,6 +24,7 @@ export function handlers(): BackgroundJobHandlers {
     "history.compact": vi.fn(async () => undefined),
     "memory.submit-turn": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
+    "memory.clear-check": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
     "messaging.send": vi.fn(async () => undefined),
     "messaging.inbound_settle": vi.fn(async () => undefined),

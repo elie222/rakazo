@@ -59,6 +59,12 @@ export const hindsightMemory: MemoryProviderDefinition = {
       },
       toggle("autoRecall", "Recall automatically", true),
       {
+        ...toggle("liveThoughts", "Live thoughts", false),
+        description:
+          "Send your request and the first tool names and outcomes to a temporary session while the bot works.",
+        visibleWhen: { key: "autoRecall", equals: "true" },
+      },
+      {
         key: "recallBudget",
         label: "Recall depth",
         kind: "select",

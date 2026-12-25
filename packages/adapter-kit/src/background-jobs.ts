@@ -1,6 +1,7 @@
 import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
 import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
+import { memoryCheck, memoryPurge, memorySubmission } from "./memory/jobs.js";
 import type { TransactionalEmail } from "./notifications.js";
 
 // Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
@@ -41,6 +42,7 @@ export interface BackgroundJobPayloads {
   /** Wake the thread once the media holder finishes writing the final transcript. */
   "phone_call.wake": { callId: string; threadId: string };
   "history.compact": { threadId: string; userId?: string };
+  "memory.clear-check": z.infer<typeof memoryCheck>;
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": z.infer<typeof memoryPurge>;
   /**
@@ -281,27 +283,6 @@ const lifecycleEmailPayload = z.object({
   }),
 });
 
-const memorySubmission = z.object({
-  runId: z.string().min(1),
-  messageIds: z.array(z.string().min(1)).optional(),
-  target: z.object({
-    connectionIdentity: z.string().min(1),
-    generation: z.number().int().min(0),
-    scope: z.enum(["isolated", "shared"]),
-    storage: z.enum(["turn", "session"]).optional(),
-  }),
-});
-
-const memoryPurge = z.object({
-  spaceId: z.string().min(1),
-  userId: z.string().min(1),
-  botId: z.string().min(1),
-  threadId: z.string().min(1),
-  generations: z.array(z.number().int().min(0)).min(1),
-  connectionIdentity: z.string().min(1),
-  recheck: z.literal(true).optional(),
-});
-
 const payloadSchemas = {
   [SEAT_SYNC_TASK]: z.object({ organizationId: z.string().min(1) }),
   "page.revise": z.object({ requestId: z.string().min(1) }),
@@ -340,6 +321,7 @@ const payloadSchemas = {
     threadId: z.string().min(1),
     userId: z.string().min(1).optional(),
   }),
+  "memory.clear-check": memoryCheck,
   "memory.purge-history": memoryPurge,
   "memory.submit-turn": memorySubmission,
   "memory.retain-turn": z.object({

@@ -205,6 +205,31 @@ beforeEach(() => {
 });
 
 describe("Pi runtime transcript sent to a provider that binds thinking to its conversation", () => {
+  it("adds a ready memory once to tool output without changing signed history or steering a turn", async () => {
+    const { contexts, rejected } = bindingProvider(4);
+    const input = request();
+    input.executeTool = async () => ({ code: 1 });
+    let batches = 0;
+    const close = vi.fn();
+    input.liveMemory = {
+      afterTools: (tools) => {
+        expect(tools).toEqual([{ name: "fetch_logs", failed: true }]);
+        batches++;
+      },
+      take: () => (batches === 2 ? "fixture-memory" : undefined),
+      close,
+    };
+    await run(input);
+    expect(rejected).toEqual([]);
+    expect(contexts).toHaveLength(5);
+    expect(JSON.stringify(contexts[1])).not.toContain("fixture-memory");
+    const notes = contexts
+      .at(-1)!
+      .messages.filter((m) => JSON.stringify(m).includes("fixture-memory"));
+    expect(notes).toMatchObject([{ role: "toolResult" }]);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["without saved history", []],
     [
