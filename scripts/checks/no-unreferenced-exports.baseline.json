@@ -173,7 +173,6 @@
   "packages/adapters/src/computers/screens/computer-tools.ts:ObservationToolOptions",
   "packages/adapters/src/computers/screens/extra-displays.ts:ExtraDisplayLayout",
   "packages/adapters/src/computers/screens/linux-desktop.ts:LinuxDesktopHost",
-  "packages/adapters/src/computers/screens/page-browser-logging.ts:pageBrowserFailureKind",
   "packages/adapters/src/credential-providers/credential-provider-store.ts:ConnectionLimitError",
   "packages/adapters/src/credential-providers/credential-provider-store.ts:ProviderNotFoundError",
   "packages/adapters/src/credential-providers/external-credentials.ts:PayloadScope",

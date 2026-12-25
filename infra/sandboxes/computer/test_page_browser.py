@@ -2866,6 +2866,13 @@ class EnhancedBrowserTest(unittest.TestCase):
         self.assertNotIn("fallback", result)
         self.assertIn("code is required", result["error"])
 
+    def test_run_playwright_script_rejects_syntax_error_before_running(self):
+        with patch.object(helper.subprocess, "run") as run_proc:
+            result = helper.run_playwright_script(9222, "def broken(:\n  pass")
+        run_proc.assert_not_called()
+        self.assertEqual((result["ok"], result["uncertain"]), (False, False))
+        self.assertTrue(result["error"].startswith("SyntaxError:"))
+
 
 if __name__ == "__main__":
     unittest.main()

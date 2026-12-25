@@ -2955,6 +2955,11 @@ def run_playwright_script(port: int, code: Any, timeout_ms: Any = None, target: 
     if len(code) > RUN_MAX_CODE_CHARS:
         return {"ok": False, "uncertain": False, "url": "", "title": "",
                 "error": f"code exceeds {RUN_MAX_CODE_CHARS} characters"}
+    try:
+        compile(code, "<browser_run>", "exec")
+    except SyntaxError as exc:
+        return {"ok": False, "uncertain": False, "url": "", "title": "",
+                "error": f"{type(exc).__name__}: {exc}"}
     if target:
         purchases = None
         try:
@@ -2973,8 +2978,10 @@ def run_playwright_script(port: int, code: Any, timeout_ms: Any = None, target: 
     timeout_s = RUN_DEFAULT_TIMEOUT_S
     if isinstance(timeout_ms, (int, float)) and timeout_ms > 0:
         timeout_s = min(RUN_MAX_TIMEOUT_S, max(1.0, float(timeout_ms) / 1000.0))
+    preinstalled = os.path.isfile(PLAYWRIGHT_PYTHON) and os.access(PLAYWRIGHT_PYTHON, os.X_OK)
+    runner_kind = "preinstalled" if preinstalled else "uv"
     runner = ([PLAYWRIGHT_PYTHON, "-c", PLAYWRIGHT_RUNNER]
-              if os.path.isfile(PLAYWRIGHT_PYTHON) and os.access(PLAYWRIGHT_PYTHON, os.X_OK)
+              if preinstalled
               else ["uv", "run", "--quiet", "--with", "playwright", "python3", "-c", PLAYWRIGHT_RUNNER])
     encoded = base64.b64encode(code.encode("utf-8")).decode("ascii")
     cdp_url = f"http://127.0.0.1:{port}"
@@ -2987,18 +2994,18 @@ def run_playwright_script(port: int, code: Any, timeout_ms: Any = None, target: 
     except subprocess.TimeoutExpired as exc:
         url, title = _front_url_title(port)
         out = (exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or ""))
-        return {"ok": False, "uncertain": True, "url": url, "title": title,
+        return {"ok": False, "uncertain": True, "url": url, "title": title, "runner": runner_kind,
                 "error": f"browser_run timed out after {int(timeout_s)}s",
                 **({"output": out[:RUN_MAX_OUTPUT_CHARS]} if out else {})}
     except FileNotFoundError as exc:
-        return {"ok": False, "uncertain": False, "url": "", "title": "",
+        return {"ok": False, "uncertain": False, "url": "", "title": "", "runner": runner_kind,
                 "error": f"Playwright runner is unavailable: {exc}"}
     url, title = _front_url_title(port)
     stdout = (proc.stdout or "")[:RUN_MAX_OUTPUT_CHARS]
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "Script failed").strip()[-2000:]
-        return {"ok": False, "uncertain": True, "url": url, "title": title, "error": err,
-                **({"output": stdout} if stdout else {})}
+        return {"ok": False, "uncertain": True, "url": url, "title": title, "runner": runner_kind,
+                "error": err, **({"output": stdout} if stdout else {})}
     return {"ok": True, "url": url, "title": title, "output": stdout}
 
 
