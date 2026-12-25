@@ -58,7 +58,7 @@ export const ATTACHMENT_ARCHIVE_MIME_TYPES = [
   "application/x-7z-compressed",
 ] as const;
 
-const ATTACHMENT_MODEL_MIME_TYPES = ["model/stl", "model/gltf-binary", "model/obj"] as const;
+const ATTACHMENT_MODEL_MIME_TYPES = ["model/stl", "model/gltf-binary"] as const;
 
 export const ATTACHMENT_FILE_MIME_TYPES = [
   ...ATTACHMENT_AUDIO_MIME_TYPES,

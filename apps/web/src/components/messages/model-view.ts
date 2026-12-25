@@ -150,7 +150,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
         1 - (y / canvas.clientHeight) * 2,
       );
       caster.setFromCamera(place, camera);
-      return hitModel(triangles, caster.ray, cut && cutPlane(cut));
+      return hitModel(model, caster, cut && cutPlane(cut));
     },
     /** Tells `moved` where `point` is on the canvas, now and whenever the view changes. */
     follow(point: Vector3, moved: (x: number, y: number) => void) {

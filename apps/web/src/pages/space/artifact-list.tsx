@@ -1,10 +1,9 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Artifact, Bot } from "@rakazo/contracts";
-import { isAttachmentModelMimeType } from "@rakazo/contracts";
 import { artifactTypeLabel } from "@rakazo/core";
 import { BotAvatar, Button, Checkbox, cn, Label, Spinner } from "@rakazo/ui-web";
-import { Box, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -376,7 +375,6 @@ function ArtifactRow({
 
 function ArtifactMimeIcon({ mimeType, small }: { mimeType: string; small?: boolean }) {
   const size = small ? 12 : 16;
-  if (isAttachmentModelMimeType(mimeType)) return <Box size={size} strokeWidth={1.75} />;
   return (
     <svg
       width={size}

@@ -261,29 +261,18 @@ function ModelPin({
     closesScreen: true,
   });
 
-  const place = (x: number, y: number) => {
-    if (send.pending) return;
-    const next = view.hit(x, y);
-    // A press beside the model puts an unused pin away, but never a written note.
-    if (!next && note.trim()) return;
-    markup.undo();
-    if (next) {
-      markup.add({ kind: "pin", at: [0, 0] });
-      markup.setNote(0, note);
-    }
-    setPoint(next);
-  };
   useEventListener(view.canvas, "pointerdown", (event) => {
     pressed.current = { x: event.clientX, y: event.clientY };
   });
   useEventListener(view.canvas, "click", (event) => {
     const { x, y } = pressed.current;
-    if (Math.hypot(event.clientX - x, event.clientY - y) > CLICK_SLOP) return;
-    place(event.offsetX, event.offsetY);
-  });
-  useEventListener(view.canvas, "keydown", (event) => {
-    if (event.key === "Enter" && !note.trim())
-      place(view.canvas.clientWidth / 2, view.canvas.clientHeight / 2);
+    if (Math.hypot(event.clientX - x, event.clientY - y) > CLICK_SLOP || send.pending) return;
+    const next = view.hit(event.offsetX, event.offsetY);
+    if (!next) return;
+    if (!point) markup.add({ kind: "pin", at: [0, 0] });
+    // Setting the note again makes a moved pin a new message, even after a failed send.
+    markup.setNote(0, note);
+    setPoint(next);
   });
   useLayoutEffect(() => {
     if (!point) return;

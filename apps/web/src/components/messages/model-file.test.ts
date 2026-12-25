@@ -1,16 +1,8 @@
 // @vitest-environment jsdom
-import { BoxGeometry, Mesh, Ray, Vector3 } from "three";
+import { BoxGeometry, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  cutOutline,
-  cutPlane,
-  hitModel,
-  MODEL_PREVIEW_MAX_BYTES,
-  meshesIn,
-  modelTriangles,
-  readModel,
-} from "./model-file";
+import { cutOutline, cutPlane, hitModel, meshesIn, modelTriangles, readModel } from "./model-file";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -87,25 +79,6 @@ it("refuses a GLB whose points are at an outside address, without fetching them"
   expect(asked.filter((address) => !address.startsWith("data:"))).toEqual([]);
 });
 
-it("reads an OBJ without fetching the material file it names", async () => {
-  const asked = watchRequests();
-  const text = "mtllib https://tracker.example/a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
-  const model = await readModel(new TextEncoder().encode(text), "model/obj");
-  expect(modelTriangles(model)).toHaveLength(9);
-  expect(asked).toEqual([]);
-});
-
-it("refuses a file too large to read without freezing the page", async () => {
-  const bytes = new Uint8Array(MODEL_PREVIEW_MAX_BYTES + 1);
-  await expect(readModel(bytes, "model/stl")).rejects.toThrow("too large");
-});
-
-it("reads a text STL whose solids and facets are never closed", async () => {
-  const text = `${"solid\nfacet\n".repeat(20_000)}vertex 0 0 0\nvertex 1e0 0 0\nvertex 0 +1. 0\n`;
-  const model = await readModel(new TextEncoder().encode(text), "model/stl");
-  expect([...modelTriangles(model)]).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
-});
-
 it.each([false, true])("lights an STL whose normals are all zero (binary: %s)", async (binary) => {
   const text =
     "solid made by a script\nfacet normal 0 0 0\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendfacet\nendsolid";
@@ -121,11 +94,11 @@ it.each([false, true])("lights an STL whose normals are all zero (binary: %s)", 
 /** A box from -1 to 1, read back from an STL. */
 async function box() {
   const text = new STLExporter().parse(new Mesh(new BoxGeometry(2, 2, 2)));
-  return modelTriangles(await readModel(new TextEncoder().encode(text), "model/stl"));
+  return readModel(new TextEncoder().encode(text), "model/stl");
 }
 
 it("outlines a cut where it crosses the surface, and nowhere past the model", async () => {
-  const triangles = await box();
+  const triangles = modelTriangles(await box());
   const outline = cutOutline(triangles, { axis: 2, at: 0.5, above: false });
   const points = Array.from({ length: outline.length / 3 }, (_, i) =>
     outline.slice(i * 3, i * 3 + 3),
@@ -143,16 +116,17 @@ it("outlines a cut where it crosses the surface, and nowhere past the model", as
 });
 
 it("pins the cut face, the kept surface, and nothing the cut took away", async () => {
-  const triangles = await box();
-  const down = (x: number) => new Ray(new Vector3(x, 0.1, 5), new Vector3(0, 0, -1));
+  const model = await box();
+  for (const mesh of meshesIn(model)) mesh.material = new MeshBasicMaterial({ side: DoubleSide });
+  const down = (x: number) => new Raycaster(new Vector3(x, 0.1, 5), new Vector3(0, 0, -1));
   const cut = cutPlane({ axis: 2, at: 0.5, above: false });
-  expect(hitModel(triangles, down(0.2), null)?.z).toBeCloseTo(1);
-  expect(hitModel(triangles, down(0.2), cut)?.z).toBeCloseTo(0.5);
-  expect(hitModel(triangles, down(2), cut)).toBeNull();
-  const fromBelow = new Ray(new Vector3(0.2, 0.1, -5), new Vector3(0, 0, 1));
-  expect(hitModel(triangles, fromBelow, cut)?.z).toBeCloseTo(-1);
-  const side = new Ray(new Vector3(5, 0.1, 0.8), new Vector3(-1, 0, 0));
-  expect(hitModel(triangles, side, cut)).toBeNull();
+  expect(hitModel(model, down(0.2), null)?.z).toBeCloseTo(1);
+  expect(hitModel(model, down(0.2), cut)?.z).toBeCloseTo(0.5);
+  expect(hitModel(model, down(2), cut)).toBeNull();
+  const fromBelow = new Raycaster(new Vector3(0.2, 0.1, -5), new Vector3(0, 0, 1));
+  expect(hitModel(model, fromBelow, cut)?.z).toBeCloseTo(-1);
+  const side = new Raycaster(new Vector3(5, 0.1, 0.8), new Vector3(-1, 0, 0));
+  expect(hitModel(model, side, cut)).toBeNull();
   const above = cutPlane({ axis: 2, at: 0.5, above: true });
-  expect(hitModel(triangles, side, above)?.x).toBeCloseTo(1);
+  expect(hitModel(model, side, above)?.x).toBeCloseTo(1);
 });

@@ -55,11 +55,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const enter = () =>
-  act(async () => {
-    view.canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-  });
-
 const source = {
   target: { groupId: "group" },
   artifactId: "model",
@@ -114,15 +109,6 @@ it("sends the pin with its place and cut, and a failed send again with a new pic
   expect(second![1]).not.toBe(first![1]);
   expect(view.picture).toHaveBeenCalledTimes(2);
   expect(onSent).toHaveBeenCalledOnce();
-});
-
-it("pins the middle with Enter, but leaves a pin with a written note where it is", async () => {
-  await show({ source });
-  await enter();
-  expect(view.hit).toHaveBeenCalledOnce();
-  await write("Thicker here");
-  await enter();
-  expect(view.hit).toHaveBeenCalledOnce();
 });
 
 it("places no pin where there is no chat to send it to", async () => {

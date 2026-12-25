@@ -390,7 +390,6 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".7z": "application/x-7z-compressed",
   ".stl": "model/stl",
   ".glb": "model/gltf-binary",
-  ".obj": "model/obj",
 };
 
 const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
@@ -423,7 +422,6 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "application/x-7z-compressed": ".7z",
   "model/stl": ".stl",
   "model/gltf-binary": ".glb",
-  "model/obj": ".obj",
 };
 
 /** Short file-type badge, as a file's extension reads ("TXT", "MD", "PDF"). */

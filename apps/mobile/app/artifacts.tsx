@@ -1,6 +1,5 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { isAttachmentModelMimeType } from "@rakazo/contracts";
 import { artifactTypeLabel, matchesArtifactQuery } from "@rakazo/core";
 import {
   useFocusEffect,
@@ -486,7 +485,6 @@ function artifactRowSymbol(mimeType: string): {
     | "doc.richtext"
     | "doc.zipper"
     | "chevron.left.forwardslash.chevron.right"
-    | "cube"
     | "doc.text";
   android:
     | "image-outline"
@@ -494,12 +492,10 @@ function artifactRowSymbol(mimeType: string): {
     | "document-outline"
     | "archive-outline"
     | "code-slash-outline"
-    | "cube-outline"
     | "document-text-outline";
 } {
   if (mimeType.startsWith("image/")) return { ios: "photo", android: "image-outline" };
   if (mimeType.startsWith("video/")) return { ios: "film", android: "videocam-outline" };
-  if (isAttachmentModelMimeType(mimeType)) return { ios: "cube", android: "cube-outline" };
   if (mimeType === "application/pdf") return { ios: "doc.richtext", android: "document-outline" };
   if (mimeType === "application/zip" || mimeType.includes("compressed"))
     return { ios: "doc.zipper", android: "archive-outline" };
