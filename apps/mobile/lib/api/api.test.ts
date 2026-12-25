@@ -25,6 +25,7 @@ import {
   fetchAuthenticatedAccountJson,
   fetchMobileJson,
   isServerReachable,
+  readSessionInbox,
   rpc,
   selectedSpaceId,
   setCachedApiBase,
@@ -1286,5 +1287,21 @@ describe("mobile API requests", () => {
     } finally {
       configureClientBuild({ headers: () => ({}), onUpdateRequired: vi.fn() });
     }
+  });
+
+  it("cancels the response body when readSessionInbox receives a non-OK response", async () => {
+    const cancel = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new ReadableStream({ cancel }), { status: 500 })),
+    );
+
+    await expect(
+      readSessionInbox(
+        { apiBase: "https://server.example.test", token: "session-token", headers: {} },
+        "space-1",
+      ),
+    ).resolves.toBeNull();
+    expect(cancel).toHaveBeenCalledOnce();
   });
 });

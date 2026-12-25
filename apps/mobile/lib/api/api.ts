@@ -552,7 +552,10 @@ export function readSessionInbox(record: SessionRequest, spaceId: string) {
     "/rpc/spaces/list",
     JSON.stringify({ json: { inbox: true } }),
     async (response, signal) => {
-      if (!response.ok) return null;
+      if (!response.ok) {
+        cancelResponseBody(response);
+        return null;
+      }
       const result = await readBoundedJsonResponse<{ json: unknown }>(
         response,
         MAX_RPC_RESPONSE_BYTES,
