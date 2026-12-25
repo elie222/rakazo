@@ -7298,7 +7298,7 @@ describe("one bot's own rules", () => {
     effect,
   });
   it.each([
-    ["read", "every site it may, over an account Ask", "require_approval", "*", "always_allow"],
+    ["ask", "about every site the account asks about", "require_approval", "*", "always_allow"],
     [
       "ask",
       "about a site the account asks about",
@@ -7322,7 +7322,6 @@ describe("one bot's own rules", () => {
   });
 
   it.each([
-    ["web_fetch", { url: "https://example.com/page" }, [], 0],
     ["paid_request", { url: "https://example.com/page" }, [], 1],
     ["paid_request", { url: "https://example.com/page" }, [site("example.com", "always_allow")], 0],
     ["paid_request", { purchase: "purchase-1" }, [], 0],

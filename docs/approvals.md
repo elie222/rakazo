@@ -60,7 +60,7 @@ routine, a webhook or another bot's message; otherwise change it in **Settings â
 To trust one bot more or less than the others, open its settings and add **Approval rules** there, for
 a tool or for **Every site** it fetches pages from. These rules are yours alone, even on a bot you
 share. Each replaces your rule for the same target in **Settings â†’ Approvals**, unless that one
-blocks. A site you chose to be asked about still asks.
+blocks or asks about sites. A site you chose to be asked about still asks.
 
 To stop one bot from ever using a tool, open the bot's settings, expand **Advanced**, and use
 **Disable a tool** under **Tools**.

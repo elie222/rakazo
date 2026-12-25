@@ -158,7 +158,7 @@ function botRules(scope: Scope, { botId }: { botId: string }) {
 
 /**
  * The rules a bot's run follows. The member's own rule for the bot replaces the account's or
- * Space's for the same target, unless that one blocks.
+ * Space's for the same target, unless that one blocks or asks about sites.
  */
 export async function listRunApprovalRules(
   prisma: ConfirmationsClient,
@@ -171,13 +171,12 @@ export async function listRunApprovalRules(
   const key = (rule: { matchKind: string; matchValue: string }) =>
     `${rule.matchKind}:${approvalRuleTargetKey(rule.matchKind, rule.matchValue)}`;
   const replaced = new Set(own.map(key));
-  const kept = rules.flatMap((rule) => {
-    if (rule.effect === "deny" || !replaced.has(key(rule))) return [rule];
-    // An every-site Allow covers only fetches, so the Ask it replaces still covers paid requests.
-    return rule.effect === "require_approval" && key(rule) === `site:${ANY_SITE_RULE_VALUE}`
-      ? [{ ...rule, onlyTool: "paid_request" }]
-      : [];
-  });
+  const kept = rules.filter(
+    (rule) =>
+      rule.effect === "deny" ||
+      !replaced.has(key(rule)) ||
+      (rule.effect === "require_approval" && rule.matchKind === "site"),
+  );
   return [...kept, ...own];
 }
 

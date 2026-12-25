@@ -985,7 +985,7 @@ model ActionApprovalRule {
 }
 
 /// One member's rules for one bot. Each replaces the account or Space rule for the same target,
-/// unless that one blocks.
+/// unless that one blocks or asks about sites.
 model BotActionApprovalRule {
   id         String      @id @default(cuid())
   spaceId    String
