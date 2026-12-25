@@ -408,6 +408,13 @@ const SIGN_IN_PRESETS: PresetRow[] = [
     "Query backlinks, keywords, and site audits",
   ],
   [
+    "shoplist",
+    "Shoplist",
+    "https://app.shoplist.co/api/mcp",
+    "https://shoplist.co",
+    "Research Shopify stores, their apps, and app trends",
+  ],
+  [
     "gong",
     "Gong",
     "https://mcp.gong.io/mcp",
