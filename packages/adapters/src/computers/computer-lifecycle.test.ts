@@ -2560,7 +2560,7 @@ describe("Team Computer wake", () => {
     expect(destroy).not.toHaveBeenCalled();
   });
 
-  it.each(["rollback", "restore"])(
+  it.each(["provision", "rollback", "restore"])(
     "renews a long Team %s and stops if another start takes over",
     async (stage) => {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -2575,7 +2575,12 @@ describe("Team Computer wake", () => {
           await released.promise;
         };
         Object.assign(harness.sandbox, { stop, destroy });
-        if (stage === "restore") {
+        if (stage === "provision") {
+          vi.mocked(harness.sandbox.provision).mockImplementationOnce(async (_req, ctx) => {
+            await pause(ctx);
+            return harness.ref;
+          });
+        } else if (stage === "restore") {
           vi.mocked(harness.sandbox.importWorkspace).mockImplementation((_ref, _source, ctx) =>
             pause(ctx),
           );
@@ -2605,6 +2610,115 @@ describe("Team Computer wake", () => {
       }
     },
   );
+
+  it("serializes boot claim renewals with the provider restore-pending callback", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-claim-"));
+    const home = new LocalAgentHomeStore(dataDir);
+    const renewalEntered = deferred();
+    const releaseRenewal = deferred();
+    const markEntered = deferred();
+    const releaseMark = deferred();
+    const provisionStarted = deferred<() => Promise<void>>();
+    const finishProvision = deferred();
+    try {
+      const harness = wakeHarness(
+        "stopped",
+        undefined,
+        { fresh: false },
+        { homeRevisionAt: new Date("2024-01-01T00:00:00.000Z") },
+      );
+      let storedStamp: Date | undefined;
+      let activeWrites = 0;
+      let maxConcurrentWrites = 0;
+      let renewalPaused = false;
+      let markPaused = false;
+      vi.mocked(harness.prisma.computer.updateMany).mockImplementation((async ({ where, data }) => {
+        activeWrites += 1;
+        maxConcurrentWrites = Math.max(maxConcurrentWrites, activeWrites);
+        try {
+          if (data.state === "booting") {
+            storedStamp = data.updatedAt as Date;
+            return { count: 1 };
+          }
+          const matched =
+            where?.updatedAt instanceof Date &&
+            storedStamp !== undefined &&
+            where.updatedAt.getTime() === storedStamp.getTime();
+          if (!matched) return { count: 0 };
+          if (data.restorePending === true) {
+            if (!markPaused) {
+              markPaused = true;
+              markEntered.resolve();
+              await releaseMark.promise;
+            }
+            return { count: 1 };
+          }
+          if (data.state === undefined && data.updatedAt instanceof Date) {
+            storedStamp = data.updatedAt;
+            if (!renewalPaused) {
+              renewalPaused = true;
+              renewalEntered.resolve();
+              await releaseRenewal.promise;
+            }
+            return { count: 1 };
+          }
+          return { count: 1 };
+        } finally {
+          activeWrites -= 1;
+        }
+      }) as typeof harness.prisma.computer.updateMany);
+      vi.mocked(harness.sandbox.provision).mockImplementationOnce(async (request) => {
+        provisionStarted.resolve(request.beginWorkspaceRestore!);
+        await finishProvision.promise;
+        return harness.ref;
+      });
+
+      const booting = provisionComputer(
+        {
+          prisma: harness.prisma,
+          sandbox: harness.sandbox,
+          home,
+          jobs: jobQueue(),
+          events: { draftRecordingsOfLease: vi.fn() } as unknown as ThreadEvents,
+          dataDir,
+        },
+        "computer-1",
+        context,
+      );
+
+      const beginWorkspaceRestore = await provisionStarted.promise;
+      expect(beginWorkspaceRestore).toBeTypeOf("function");
+
+      // Trigger a claim renewal, pause it in flight after DB stamp update, then call the callback.
+      const firstTick = vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS / 5);
+      await renewalEntered.promise;
+      const markingWhileRenewing = beginWorkspaceRestore();
+      await Promise.resolve();
+      expect(maxConcurrentWrites).toBe(1);
+      releaseRenewal.resolve();
+      await firstTick;
+      await markEntered.promise;
+
+      // While the callback write is in flight, the next renewal tick must wait rather than overlap.
+      const secondTick = vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS / 5);
+      await Promise.resolve();
+      expect(maxConcurrentWrites).toBe(1);
+      releaseMark.resolve();
+      await markingWhileRenewing;
+      await secondTick;
+
+      finishProvision.resolve();
+      await expect(booting).resolves.toEqual({ ...harness.ref, startSize: "standard" });
+      expect(maxConcurrentWrites).toBe(1);
+    } finally {
+      releaseRenewal.resolve();
+      releaseMark.resolve();
+      finishProvision.resolve();
+      vi.useRealTimers();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
 
   function activation(harness: ReturnType<typeof wakeHarness>) {
     const calls = vi.mocked(harness.prisma.computer.updateMany).mock.calls;

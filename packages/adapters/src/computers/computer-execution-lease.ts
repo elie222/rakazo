@@ -569,6 +569,55 @@ export async function releaseComputerExecutionLease(
   });
 }
 
+const SUSPEND_WAIT_MS = 500;
+
+/**
+ * The row once a live suspend has finished or turned back, or null when its claim is abandoned
+ * first. Writes that leave the claim in place, such as recording a save's revision or renewing
+ * control, also move updatedAt, so only a state change ends the wait.
+ */
+export async function waitForSuspendToSettle(
+  prisma: PrismaClient,
+  suspending: { id: string; updatedAt: Date },
+  context: AdapterContext,
+) {
+  return pollUntil(
+    async () => {
+      const current = await prisma.computer.findUniqueOrThrow({ where: { id: suspending.id } });
+      return current.state === "suspending" ? undefined : current;
+    },
+    {
+      intervalMs: SUSPEND_WAIT_MS,
+      timeoutMs: suspending.updatedAt.getTime() + BOOT_CLAIM_STALE_MS - Date.now(),
+      signal: context.signal,
+      onTimeout: () => null,
+    },
+  );
+}
+
+export async function withBootClaimRenewal<T>(
+  renew: () => Promise<boolean>,
+  claimUpdatedAt: () => Date,
+  signal: AbortSignal,
+  onLost: () => Error,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  if (Date.now() - claimUpdatedAt().getTime() > BOOT_CLAIM_STALE_MS / 2 && !(await renew()))
+    throw onLost();
+  const finished = new AbortController();
+  const lost = new AbortController();
+  const renewing = keepBootClaim(renew, finished.signal, lost);
+  let result: T;
+  try {
+    result = await work(anySignal([signal, lost.signal]));
+  } finally {
+    finished.abort();
+    await renewing;
+  }
+  lost.signal.throwIfAborted();
+  return result;
+}
+
 export async function keepBootClaim(
   renew: () => Promise<boolean>,
   finished: AbortSignal,
