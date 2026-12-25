@@ -26,16 +26,7 @@ import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
-import type {
-  Bot,
-  Computer,
-  effectiveMemoryScope,
-  RoutineItemNote,
-  RoutineItemScope,
-  Run,
-  Task,
-  Thread,
-} from "@rakazo/db";
+import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
 import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
@@ -52,9 +43,6 @@ import type { UnchangedVisualStreak } from "../../computers/screens/computer-too
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
-import { routineItemNotes } from "../../routines/items/routine-items.tool-definition.js";
-import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
-import { checklistTool } from "../../runtime/pi/tools/checklist.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
@@ -219,7 +207,6 @@ export interface ScreenState {
 /** What one attempt changes while it runs. Every piece shares these objects by reference. */
 export interface RunState {
   routineScript?: string;
-  routineItemNotes?: RoutineItemNote[];
   lease: RunLeaseState;
   computerUse: RunComputerUseState;
   /**
@@ -346,7 +333,6 @@ export interface RunSource {
 }
 
 export interface RunTools {
-  routineItems?: RoutineItemScope;
   offered: ConnectorTool[];
   builtins: ConnectorTool[];
   connector: Map<string, ConnectorTool>;
@@ -595,8 +581,6 @@ export async function saveTurnCheckpoint(
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (reply) saved.reply = reply;
-  if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
-  if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
   if (ctx.source?.deferredDiscovery) saved.deferredDiscovery = true;
   const blob = ctx.state.locationSecrets
     ? serializeTurnCheckpoint(saved, ctx.state.locationSecrets)
@@ -664,8 +648,6 @@ export function restoreTurnCheckpointEffects(
   const effects = ctx.state.effects;
   try {
     const saved = restoreTurnCheckpoint(turnCheckpoint, model);
-    // An opted-out run starts fresh so a saved turn cannot bring its item context back.
-    if (saved.routineItemsEnabled && !ctx.tools.routineItems) return undefined;
     for (const message of saved.messages) {
       if (message.role !== "toolResult") continue;
       // The saved turn's tool results are outside content this run already read.
@@ -675,15 +657,6 @@ export function restoreTurnCheckpointEffects(
     const { listed, deferred } = partitionTools(ctx.tools.offered);
     const namedTools = namedAgentTools(listed, deferred, ctx.run.botId);
     const available = new Set(namedTools.map((tool) => tool.name));
-    if (saved.checklist) {
-      // A local call waiting behind an approval must never resume as a connector call.
-      if (
-        available.has(checklistTool.name) ||
-        deferred.some((tool) => tool.name === checklistTool.name)
-      )
-        return undefined;
-      if (offersChecklist(ctx.run.trigger, ctx.tools.offered)) available.add(checklistTool.name);
-    }
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not
       // add it to the executor's tool table or mask a connector wire-name collision.
@@ -696,7 +669,10 @@ export function restoreTurnCheckpointEffects(
         return undefined;
       available.add(computerMode === "main" ? "enter_computer_mode" : "leave_computer_mode");
     }
-    const missing = resumingTurnCheckpointCalls(saved).filter(
+    const resumingCalls = resumingTurnCheckpointCalls(saved);
+    // compat-shim(after v0.43.0): reject legacy checkpoints with retired local checklist calls so they never route to a connector.
+    if (resumingCalls.some((call) => call.name === "update_checklist")) return undefined;
+    const missing = resumingCalls.filter(
       (call) => !available.has(call.name) || offlineCalls?.has(call.id),
     );
     if (missing.length) {
@@ -755,9 +731,6 @@ export function restoreTurnCheckpointEffects(
       ctx.computer.checkpoint.resume(saved.pendingWorkspaceSave);
     // The first progress event replaces the wait status. The runtime only streams the suffix.
     if (saved.quotaContinuation) reply.pendingProgress = reply.redactor.push(reply.assembled);
-    if (ctx.tools.routineItems) {
-      ctx.state.routineItemNotes = routineItemNotes.safeParse(saved.routineItemNotes).data;
-    }
     return turnCheckpoint;
   } catch (error) {
     if (error instanceof PausedTurnToolsUnavailableError) throw error;

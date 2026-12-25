@@ -30,7 +30,6 @@ import {
   GET_TEAM_CHAT_MESSAGE_LINK,
 } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
-import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import {
   agentConnectionTools,
   builtinAgentTools,
@@ -68,7 +67,6 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   READ_MEETING_TRANSCRIPT,
   GET_TEAM_CHAT_MESSAGE_LINK,
   READ_USAGE,
-  ROUTINE_ITEMS_TOOL,
   "read_email",
   "list_calendars",
   "list_calendar_events",
@@ -235,7 +233,6 @@ export function selectBuiltinToolsForRun(options: {
     deleteOwnMessage?: boolean;
   };
   nativeMemoryEnabled?: boolean;
-  routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
   /** True when the active computer provider supports ephemeral dev sandboxes. */
@@ -401,7 +398,6 @@ export function selectBuiltinToolsForRun(options: {
         !options.voiceCall) ||
         !MAC_APP_NAMES.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
-      (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||
         tool.name !== "call_user") &&
       (options.placeCallsEnabled || tool.name !== "place_call") &&
@@ -519,6 +515,7 @@ export const PAGE_BROWSER_TOOL_NAMES = new Set([
   "browser_navigate",
   "browser_snapshot",
   "browser_act",
+  "browser_run",
 ]);
 
 /** Built-in tools that run on, read from, or write to the bot's own computer. */

@@ -70,6 +70,7 @@ export function describeToolActivity(
   if (toolName === "browser_navigate") return pageActivity("Opening page", record.url);
   if (toolName === "browser_snapshot") return "Reading the page";
   if (toolName === "browser_act") return "Using the page";
+  if (toolName === "browser_run") return "Running a browser script";
   if (toolName === "computer_act") return "Operating the computer";
   if (toolName === "run_subagent") return `Delegating to helper: ${detail(record.name)}`;
   if (toolName === "create_space") return `Creating space: ${detail(record.name)}`;
