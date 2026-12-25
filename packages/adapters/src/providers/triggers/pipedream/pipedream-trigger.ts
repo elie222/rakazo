@@ -81,6 +81,12 @@ export interface PipedreamTriggersClient {
   deleteTrigger(input: { deployedTriggerId: string; externalUserId: string }): Promise<void>;
 }
 
+function sanitizeCatalogText(value: string | undefined, max = 160): string | undefined {
+  const cleaned = value?.replace(/\s+/g, " ").trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned;
+}
+
 function configurablePropsToSchema(
   props: PipedreamTriggerComponent["configurable_props"],
 ): Record<string, unknown> | undefined {
@@ -96,9 +102,10 @@ function configurablePropsToSchema(
         : prop.type?.endsWith("[]")
           ? "array"
           : "string";
+    const description = sanitizeCatalogText(prop.description);
     properties[prop.name] = {
       type,
-      ...(prop.description ? { description: prop.description } : {}),
+      ...(description ? { description } : {}),
     };
     if (!prop.optional) required.push(prop.name);
   }
@@ -117,11 +124,13 @@ function toDescriptor(comp: PipedreamTriggerComponent, fallbackApp?: string): Ap
     comp.key.split("-")[0]?.toLowerCase() ||
     "pipedream";
   const configSchema = configurablePropsToSchema(comp.configurable_props);
+  const label = sanitizeCatalogText(comp.name, 80) || comp.key;
+  const description = sanitizeCatalogText(comp.description);
   return {
     app,
     event: comp.key,
-    label: comp.name?.trim() || comp.key,
-    ...(comp.description?.trim() ? { description: comp.description.trim() } : {}),
+    label,
+    ...(description ? { description } : {}),
     ...(configSchema ? { configSchema } : {}),
   };
 }

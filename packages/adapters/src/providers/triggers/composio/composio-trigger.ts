@@ -296,13 +296,21 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
   }
 }
 
+function sanitizeCatalogText(value: string | undefined, max = 160): string | undefined {
+  const cleaned = value?.replace(/\s+/g, " ").trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned;
+}
+
 function toDescriptor(item: ComposioTriggerTypeSummary): AppTriggerDescriptor {
   const app = item.toolkit?.slug?.trim().toLowerCase() || appFromTriggerSlug(item.slug);
+  const label = sanitizeCatalogText(item.name, 80) || item.slug;
+  const description = sanitizeCatalogText(item.description);
   return {
     app,
     event: item.slug,
-    label: item.name?.trim() || item.slug,
-    ...(item.description?.trim() ? { description: item.description.trim() } : {}),
+    label,
+    ...(description ? { description } : {}),
     ...(item.config && Object.keys(item.config).length > 0 ? { configSchema: item.config } : {}),
   };
 }
