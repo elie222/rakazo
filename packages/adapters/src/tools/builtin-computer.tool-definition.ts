@@ -183,7 +183,7 @@ export const computerTools: ConnectorTool[] = [
   },
   {
     name: "browser_act",
-    description: `Click or fill page elements by ref from browser_snapshot and return the page after. click is a real mouse click; fill on a dropdown takes an option's label or value. upload attaches your files to a file input; use it instead of clicking upload buttons. fill_secret types one field of a login saved with request_secret, by label, only on its sites. A frame must match the selected origin, normally the primary site unless the page uses an allowed secondary site. You never see the value. fill_card types an approved purchase's card or a saved card on its approved site; leave out ref to find the field, even in a payment frame. fill_code types a oneTimeCode once on its site, or with secret a login's authenticatorCode. fill_pay_token hands an approved purchase's pay token to its checkout; no ref. type presses keys and replaces the field's text: use it for code boxes and fields that ignore fill, and for one box per digit, type the whole code into the first box. Downloads and PDFs are listed in downloads. If state is downloading, the file appears at its path once done. If the result includes fallback:"computer_act", use computer_act instead.`,
+    description: `Interact with the current page by ref from browser_snapshot and return the updated page. Actions: click (real mouse click), fill (text or dropdown option label/value), type (keystrokes; omit ref to type into the focused field), scroll (direction up/down/left/right and pixel amount, or ref to scroll an element into view), press (keyboard key such as Enter, Escape, Tab, ArrowDown), wait (ms up to 5000), upload (attach files to a file input), fill_secret (type one field of a saved login by label, only on its sites), fill_card (type an approved purchase's or saved card; leave out ref to find payment-frame fields), fill_code (oneTimeCode or authenticatorCode), fill_pay_token (approved pay token; no ref). Downloads and PDFs are listed in downloads. If the result includes fallback:"computer_act", use computer_act instead.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -198,11 +198,29 @@ export const computerTools: ConnectorTool[] = [
               },
               ref: {
                 type: "string",
-                description: "Element ref from browser_snapshot. Optional for fill_card.",
+                description:
+                  "Element ref from browser_snapshot. Required for click, fill, upload, fill_secret, fill_code; optional for type, scroll, fill_card.",
               },
               text: {
                 type: "string",
-                description: "Text for fill or type (type replaces the field's text).",
+                description: "Text for fill or type.",
+              },
+              direction: {
+                type: "string",
+                enum: ["up", "down", "left", "right"],
+                description: "Scroll direction for scroll (default down).",
+              },
+              amount: {
+                type: "number",
+                description: "Scroll distance in pixels for scroll (default 600, max 5000).",
+              },
+              key: {
+                type: "string",
+                description: "Key name for press (e.g. Enter, Escape, Tab, ArrowDown).",
+              },
+              ms: {
+                type: "number",
+                description: "Milliseconds to wait for wait (default 500, max 5000).",
               },
               paths: {
                 type: "array",
@@ -236,6 +254,28 @@ export const computerTools: ConnectorTool[] = [
         },
       },
       required: ["actions"],
+    },
+  },
+  {
+    name: "browser_run",
+    description:
+      "Run a Python Playwright script against this bot's live logged-in Chrome over CDP (`page`, `context`, `browser`, and `json` are pre-bound; default action timeout is 5s, navigation timeout 15s). Use this for multi-page, infinite-scroll, expanding collapsed posts, or structured data extraction in one call instead of many browser_act turns. Print results to stdout. Do not use for saved logins, payment cards, or bypassing CAPTCHAs (use browser_act fill_secret/fill_card or request_takeover).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        code: {
+          type: "string",
+          description:
+            "Python Playwright sync script using `page`, `context`, `browser`, and `json`.",
+        },
+        timeoutMs: {
+          type: "integer",
+          minimum: 1000,
+          maximum: 60000,
+          description: "Optional script timeout in ms (default 25000, max 60000).",
+        },
+      },
+      required: ["code"],
     },
   },
   {

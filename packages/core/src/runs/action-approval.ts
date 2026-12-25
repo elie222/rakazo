@@ -20,6 +20,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "browser_navigate",
   "browser_snapshot",
   "browser_act",
+  "browser_run",
   "list_files",
   "user_computer_list",
   "read_file",
@@ -494,6 +495,8 @@ function whatCouldSend(
       return actionsOf(args).some((action) => PAGE_TYPING_KINDS.has(String(action.kind)))
         ? "page"
         : undefined;
+    case "browser_run":
+      return "other";
     case "computer_act":
       // Keys can paste or spell out text as well as typing can; only the pointer sends nothing.
       return actionsOf(args).some(

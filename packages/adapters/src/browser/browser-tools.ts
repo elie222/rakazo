@@ -22,6 +22,9 @@ export const BROWSER_ACT_KINDS = [
   "click",
   "fill",
   "type",
+  "scroll",
+  "press",
+  "wait",
   "upload",
   "fill_secret",
   "fill_card",
@@ -29,6 +32,7 @@ export const BROWSER_ACT_KINDS = [
   "fill_code",
 ] as const;
 const MAX_QUERY = 200;
+const MAX_RUN_CODE = 64_000;
 const NAVIGATE_URL_REQUIRED = "An HTTP(S) URL without embedded credentials is required";
 
 /** Fills a saved website login's field by its label; the model never supplies or sees the value. */
@@ -163,6 +167,38 @@ export async function browserSnapshotFromTool(
       { error: error instanceof Error ? error.message : String(error), fallback: "computer_act" },
       options,
     );
+  }
+}
+
+export async function browserRunFromTool(
+  browser: BrowserProvider,
+  computer: ComputerRef,
+  context: AdapterContext,
+  args: Record<string, unknown>,
+  options: PageToolOptions = {},
+) {
+  const code = typeof args.code === "string" ? args.code : "";
+  if (!code.trim()) return refusedInput("browser_run requires non-empty Python Playwright code");
+  if (code.length > MAX_RUN_CODE) {
+    return refusedInput(`browser_run code exceeds ${MAX_RUN_CODE} characters`);
+  }
+  const timeoutMs =
+    typeof args.timeoutMs === "number" && Number.isFinite(args.timeoutMs)
+      ? Math.min(60_000, Math.max(1_000, Math.round(args.timeoutMs)))
+      : undefined;
+  if (!browser.run) {
+    return refusedInput("browser_run is unavailable on this computer.");
+  }
+  try {
+    const result = await browser.run(
+      computer,
+      { code, ...(timeoutMs !== undefined ? { timeoutMs } : {}), signal: context.signal },
+      context,
+    );
+    return formatBrowserResult(result, options);
+  } catch (error) {
+    context.signal.throwIfAborted();
+    return refusedInput(error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -422,6 +458,34 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
       );
     }
     const ref = String(action.ref ?? "").trim();
+    if (kind === "wait") {
+      const ms =
+        typeof action.ms === "number" && Number.isFinite(action.ms)
+          ? Math.min(5_000, Math.max(0, Math.round(action.ms)))
+          : undefined;
+      return { kind, ...(ms !== undefined ? { ms } : {}) };
+    }
+    if (kind === "press") {
+      const key = typeof action.key === "string" ? action.key.trim() : "";
+      if (!key)
+        throw new BrowserToolInputError("browser_act press requires key (e.g. Enter, Escape)");
+      return { kind, key };
+    }
+    if (kind === "scroll") {
+      const dir = action.direction;
+      const direction =
+        dir === "up" || dir === "down" || dir === "left" || dir === "right" ? dir : undefined;
+      const amount =
+        typeof action.amount === "number" && Number.isFinite(action.amount)
+          ? Math.min(5_000, Math.max(50, Math.round(action.amount)))
+          : undefined;
+      return {
+        kind,
+        ...(ref ? { ref } : {}),
+        ...(direction ? { direction } : {}),
+        ...(amount !== undefined ? { amount } : {}),
+      };
+    }
     if (kind === "fill_pay_token") {
       const purchase = String(action.purchase ?? "").trim();
       if (!purchase)
@@ -445,6 +509,16 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
       }
       const step = { kind, ...(ref ? { ref } : {}), field: field as PurchaseCardField };
       return purchase ? { ...step, purchase } : { ...step, card, site: cardFillSite(action.site) };
+    }
+    if (kind === "type") {
+      if (typeof action.text !== "string") {
+        throw new BrowserToolInputError(
+          action.secret === undefined && action.field === undefined
+            ? "browser_act type requires text"
+            : 'browser_act type requires text; for a saved login use kind "fill_secret"',
+        );
+      }
+      return { kind, ...(ref ? { ref } : {}), text: String(action.text) };
     }
     if (!ref) throw new BrowserToolInputError(`browser_act action ${index} requires ref`);
     if (kind === "fill_code") {
@@ -481,12 +555,12 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
       }
       return { kind, ref, secret, field };
     }
-    if (kind === "fill" || kind === "type") {
+    if (kind === "fill") {
       if (typeof action.text !== "string") {
         throw new BrowserToolInputError(
           action.secret === undefined && action.field === undefined
-            ? `browser_act ${kind} requires text`
-            : `browser_act ${kind} requires text; for a saved login use kind "fill_secret"`,
+            ? "browser_act fill requires text"
+            : 'browser_act fill requires text; for a saved login use kind "fill_secret"',
         );
       }
       return { kind, ref, text: String(action.text) };

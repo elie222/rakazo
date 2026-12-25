@@ -8,6 +8,8 @@ import type {
   BrowserPurchaseCheckRequest,
   BrowserPurchaseCheckResult,
   BrowserPurchaseItem,
+  BrowserRunRequest,
+  BrowserRunResult,
   BrowserSnapshotNode,
   BrowserSnapshotRequest,
   BrowserSnapshotResult,
@@ -238,6 +240,49 @@ export class ComputerBrowserProvider implements BrowserProvider {
       ...(live.loading === true ? { loading: true } : {}),
       ...downloadsOf(live),
       ...pageNotice(live),
+    };
+  }
+
+  async run(
+    computer: ComputerRef,
+    request: BrowserRunRequest,
+    context: AdapterContext,
+  ): Promise<BrowserRunResult> {
+    if (this.canUseInProcess(computer)) {
+      return {
+        ok: false,
+        uncertain: false,
+        url: "",
+        title: "",
+        error: "browser_run requires a live Chrome browser.",
+      };
+    }
+    const live = await this.runLive(
+      computer,
+      {
+        command: "run",
+        code: request.code,
+        ...(request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {}),
+      },
+      context,
+    );
+    const output = typeof live?.output === "string" ? live.output : undefined;
+    if (live?.ok !== true) {
+      return {
+        ok: false,
+        uncertain: live?.uncertain ?? false,
+        url: typeof live?.url === "string" ? live.url : "",
+        title: typeof live?.title === "string" ? live.title : "",
+        ...(output !== undefined ? { output } : {}),
+        ...(live?.fallback === "computer_act" ? { fallback: "computer_act" } : {}),
+        error: live?.error || DETACHED_MESSAGE,
+      };
+    }
+    return {
+      ok: true,
+      url: typeof live.url === "string" ? live.url : "",
+      title: typeof live.title === "string" ? live.title : "",
+      ...(output !== undefined ? { output } : {}),
     };
   }
 

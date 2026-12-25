@@ -23,6 +23,11 @@ export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
     downloads: downloadFolder,
   }),
   z.object({
+    command: z.literal("run"),
+    code: z.string().min(1).max(64_000),
+    timeoutMs: z.number().int().min(1_000).max(60_000).optional(),
+  }),
+  z.object({
     command: z.literal("purchase_check"),
     // Only clicks are looked at; `desktop` asks about a click or key on the screen instead.
     actions: z
@@ -86,6 +91,20 @@ export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
             origin: z.string().url().max(2048),
             merchantAccountId: z.string().min(1).max(128),
           }),
+          z.object({
+            kind: z.literal("scroll"),
+            ref: z.string().min(1).max(200).optional(),
+            direction: z.enum(["up", "down", "left", "right"]).optional(),
+            amount: z.number().finite().min(1).max(5_000).optional(),
+          }),
+          z.object({
+            kind: z.literal("press"),
+            key: z.string().min(1).max(64),
+          }),
+          z.object({
+            kind: z.literal("wait"),
+            ms: z.number().finite().min(0).max(5_000).optional(),
+          }),
           z
             .object({
               kind: z.enum(["fill", "type"]),
@@ -108,7 +127,7 @@ export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
               (step) =>
                 step.cardField
                   ? step.kind === "fill" && step.field === "card" && !step.ref
-                  : Boolean(step.ref),
+                  : step.kind === "type" || Boolean(step.ref),
               "A fill needs either its ref or, for a card, its card field",
             ),
         ]),
