@@ -71,8 +71,6 @@ export interface TurnCheckpoint {
   reply?: unknown;
   pendingWorkspaceSave?: string;
   quotaContinuation?: { text: string };
-  routineItemsEnabled?: true;
-  routineItemNotes?: unknown;
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */
   executionMode?: "parallel" | "sequential";
   /** True when the turn ran with deferred connector discovery (no direct connector tools). */

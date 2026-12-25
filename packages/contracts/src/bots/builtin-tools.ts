@@ -118,7 +118,6 @@ export const BUILTIN_TOOL_NAMES = [
   "schedule_events",
   "schedule_update",
   "schedule_cancel",
-  "routine_items",
   "end_call",
   "call_user",
   "place_call",

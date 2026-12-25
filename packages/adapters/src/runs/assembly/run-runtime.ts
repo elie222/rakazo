@@ -29,7 +29,6 @@ import {
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
-  pruneRoutineItems,
   securityEventRetentionDays,
 } from "@rakazo/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
@@ -557,11 +556,6 @@ export function createRunReconciler(
     reconcileNativeCalendarRetention: createRetentionPruner(
       "native_calendar_requests",
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),
-      { intervalMs: 60_000 },
-    ),
-    reconcileRoutineItemRetention: createRetentionPruner(
-      "routine_items",
-      (now) => pruneRoutineItems(prisma, now),
       { intervalMs: 60_000 },
     ),
     reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),

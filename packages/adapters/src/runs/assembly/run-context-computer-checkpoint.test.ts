@@ -217,33 +217,6 @@ it("reports a pinned turn whose pending tool is offline as unavailable, not inco
   expect(restoreTurnCheckpointEffects(fixture(), checkpoint("desktop_run"), model)).toBeUndefined();
 });
 
-it("keeps this routine's staged decisions when the run resumes", async () => {
-  const routineItems = { routineId: "routine", spaceId: "space", botId: "bot", userId: "user" };
-  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
-  paused.tools.routineItems = routineItems;
-  paused.state.routineItemNotes = [{ key: "feed/123", decision: "skipped" }];
-  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
-
-  const resumed = fixture([tool("browser_act")]);
-  resumed.tools.routineItems = routineItems;
-  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
-  expect(resumed.state.routineItemNotes).toEqual(paused.state.routineItemNotes);
-});
-
-it("drops a checkpoint that used item tracking once item tracking is turned off", async () => {
-  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
-  paused.tools.routineItems = {
-    routineId: "routine",
-    spaceId: "space",
-    botId: "bot",
-    userId: "user",
-  };
-  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
-
-  const resumed = fixture([tool("browser_act")]);
-  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBeUndefined();
-});
-
 it("keeps a location call paired without persisting the fix or echoes in a paused turn", async () => {
   const ctx = Object.assign(fixture(), { deps: {}, run: {} });
   ctx.state.locationSecrets = locationSecrets("45.500", "-73.000");

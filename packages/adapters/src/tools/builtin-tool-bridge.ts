@@ -63,7 +63,6 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "task_catalog",
   "search_history",
   "read_history",
-  "routine_items",
   READ_MEETING_TRANSCRIPT,
   "read_email",
   "send_email",
