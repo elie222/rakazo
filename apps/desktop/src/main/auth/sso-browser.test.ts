@@ -563,4 +563,13 @@ describe("desktop SSO through the browser", () => {
     expect(page.set).not.toHaveBeenCalled();
     expect(page.send).not.toHaveBeenCalled();
   });
+
+  it("cancels the response body when the exchange endpoint returns a non-OK status", async () => {
+    const cancel = vi.fn(async () => undefined);
+    const response = { ok: false, body: { cancel } } as unknown as Response;
+    const exchange = sessionExchange(async () => response);
+
+    await expect(exchange(ORIGIN, "code_1", "verifier_1")).resolves.toBeNull();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
 });

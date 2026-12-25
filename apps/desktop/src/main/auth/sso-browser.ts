@@ -140,7 +140,10 @@ export function sessionExchange(fetcher: FetchLike): SessionExchange {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code, verifier }),
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return null;
+    }
     const body = (await response.json()) as { setCookies?: unknown };
     return Array.isArray(body.setCookies) && body.setCookies.every(isString)
       ? body.setCookies
