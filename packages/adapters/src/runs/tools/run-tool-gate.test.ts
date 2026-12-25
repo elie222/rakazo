@@ -288,12 +288,7 @@ it.each([
       ...(attached && { rakazo_file_arguments: attached }),
     };
     const executionId = JSON.stringify(["pi-tool", "main", "call-search"]);
-    const route = {
-      connectorId: "mcp",
-      resourceId: "server-1",
-      toolName: "search",
-      fileArguments: ["query"],
-    };
+    const route = { connectorId: "mcp", resourceId: "server-1", toolName: "search" };
     const request = {
       name,
       args,

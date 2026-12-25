@@ -26,6 +26,8 @@ import {
   userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
+import { FILE_ARGUMENTS } from "../mcp/mcp-connector.tool-definition.js";
+import { attachedArguments } from "../mcp/mcp-file-arguments.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -738,6 +740,7 @@ function previewOutgoingDraft(
   if (
     Object.entries(args).some(([key, value]) => {
       if (editable.has(key)) return false;
+      if (key === FILE_ARGUMENTS && !attachedArguments(args).length) return false;
       if (Object.hasOwn(defaults, key) && matchesDefault(defaults[key]!, value)) return false;
       if (preserved.has(key)) {
         if (typeof value === "boolean") return false;

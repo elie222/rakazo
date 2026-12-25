@@ -84,8 +84,6 @@ export interface ConnectorRoute {
   inlineCatalogSchemas?: boolean;
   /** The `ui://` resource that shows this tool's result; see ConnectorApp. */
   appResourceUri?: string;
-  /** The arguments the tool was offered to fill with a file from the bot's computer. */
-  fileArguments?: string[];
 }
 
 export interface ConnectorCall {

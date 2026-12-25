@@ -1,7 +1,6 @@
 import path from "node:path";
 import type { ComputerFile, MediaSourceImage } from "@rakazo/adapter-kit";
 import {
-  COMPUTER_FILE_MAX_BYTES,
   isSandboxProviderOutage,
   SandboxFileTooLargeError,
   SandboxProviderAccountError,
@@ -738,6 +737,8 @@ export async function readWorkspaceFile(
   return { bytes };
 }
 
+const CONNECTOR_FILE_MAX_BYTES = 50 * 1024 * 1024;
+
 /** Reads a file from this bot's computer that a connector tool takes as a file input. */
 export function connectorFileReader(ctx: RunContext, call: ToolCall) {
   return async (filePath: string): Promise<ComputerFile> => {
@@ -752,7 +753,7 @@ export function connectorFileReader(ctx: RunContext, call: ToolCall) {
         computer,
         resolveBotWorkspacePath(ctx.computer.mode, bot.id, filePath),
         context,
-        { maxBytes: COMPUTER_FILE_MAX_BYTES },
+        { maxBytes: CONNECTOR_FILE_MAX_BYTES },
       );
     } catch (error) {
       if (error instanceof SandboxFileTooLargeError) throw error;

@@ -5906,24 +5906,22 @@ it("refuses dispatch when an organization connection changes during session sele
       ...assignment,
       server: { ...assignment.server, endpoint: "https://changed.example.test/mcp", revision: 2 },
     });
-    const readComputerFile = vi.fn();
     const events = [];
     for await (const event of connector.execute(
       {
         tool: wrapper.name,
-        route: { ...wrapper.route!, fileArguments: ["note"] },
-        args: { calls: { path, input: {} }, note: "note.txt", rakazo_file_arguments: ["note"] },
+        route: wrapper.route,
+        args: { calls: { path, input: {} } },
         executionId: "dispatch",
         approvalBinding,
       },
-      { ...context, readComputerFile },
+      context,
     ))
       events.push(event);
     expect(events).toEqual([
       { type: "error", message: "MCP connection changed before the call could run" },
     ]);
     expect(toolResult).not.toHaveBeenCalled();
-    expect(readComputerFile).not.toHaveBeenCalled();
   } finally {
     await connector.close();
   }

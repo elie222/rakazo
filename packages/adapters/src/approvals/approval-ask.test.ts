@@ -201,6 +201,7 @@ describe("buildApprovalAskBlock", () => {
           attachments: [],
           replyThreadId: "thread-42",
           includeSignature: true,
+          rakazo_file_arguments: [],
         },
         [],
         options,
