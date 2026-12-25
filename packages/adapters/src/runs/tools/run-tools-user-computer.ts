@@ -99,6 +99,8 @@ export async function screenApprovalId(
         bot: { conversationMode: "private" },
       },
       status: "completed" as const,
+      // Auto Review passing a screen read is not explicit live consent from the owner.
+      OR: [{ reviewDecision: null }, { reviewDecision: { not: "pass" } }],
       result: { path: ["deviceId"], equals: live.deviceId },
       ...(live.approvalId && { id: live.approvalId }),
     }),

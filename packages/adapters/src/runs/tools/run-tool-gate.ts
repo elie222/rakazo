@@ -497,7 +497,9 @@ export async function gateToolCall(
       args,
       routinePrompt: routineBaseline?.prompt,
       connectorKind,
-      ownComputerAction: USER_COMPUTER_TOOLS.has(name),
+      // Owner-computer tools run on the user's machine, not the bot's disposable sandbox,
+      // so they use the general Auto Review rubric rather than OWN_COMPUTER_PASS.
+      ownComputerAction: false,
       matchingRules: approvalResolved.matchingRules,
       gated,
       applied,
