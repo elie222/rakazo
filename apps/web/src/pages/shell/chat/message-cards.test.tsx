@@ -34,6 +34,7 @@ const calls = vi.hoisted(() => ({
   ),
   mcpList: vi.fn(async () => [] as Array<Record<string, unknown>>),
   mcpUpdate: vi.fn(async () => ({ id: "server-1" })),
+  capabilitiesInstall: vi.fn(async () => ({ id: "cap-postiz" })),
   approve: vi.fn(async () => ({ ok: true })),
   choose: vi.fn(),
   dismissFocus: vi.fn(),
@@ -50,6 +51,9 @@ vi.mock("../../../lib/query/rpc", () => {
       appConnected: calls.mark,
       choose: calls.choose,
       dismissFocus: calls.dismissFocus,
+    },
+    capabilities: {
+      install: calls.capabilitiesInstall,
     },
     mcp: {
       oauth: { begin: calls.oauthBegin },
@@ -962,4 +966,106 @@ describe("the onboarding choice card", () => {
       await card.cleanup();
     }
   });
+});
+
+it("collects a Postiz API key in chat for postiz-api and preserves OAuth for hosted postiz", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  calls.capabilitiesInstall.mockClear();
+  calls.mark.mockClear();
+  calls.mcpConnect.mockClear();
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <AppConnectCard
+            key="postiz-api"
+            botId="bot"
+            threadId="thread-1"
+            messageId="msg-1"
+            block={{
+              kind: "app_connect",
+              connectorId: "mcp_preset",
+              provider: "postiz-api",
+              name: "Postiz",
+              description: "Schedule and publish social media posts",
+              logo: null,
+              status: "pending",
+            }}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="API key"]')!;
+    expect(input).not.toBeNull();
+    expect(input.type).toBe("password");
+    expect(host.querySelector('a[href="https://platform.postiz.com/settings"]')).not.toBeNull();
+    const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.disabled).toBe(true);
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(input, "synthetic-chat-postiz-key");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(submit.disabled).toBe(false);
+    await act(async () => submit.click());
+
+    expect(calls.capabilitiesInstall).toHaveBeenCalledWith({
+      kind: "api",
+      name: "Postiz",
+      source: "https://api.postiz.com/public/v1",
+      credential: "synthetic-chat-postiz-key",
+      config: { preset: "postiz-api" },
+    });
+    expect(calls.mark).toHaveBeenCalledWith({
+      botId: "bot",
+      threadId: "thread-1",
+      messageId: "msg-1",
+      connectorId: "mcp_preset",
+      provider: "postiz-api",
+    });
+    expect(calls.mcpConnect).not.toHaveBeenCalled();
+
+    // Hosted Postiz card uses OAuth sign-in with no API key input.
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <AppConnectCard
+            key="postiz-hosted"
+            botId="bot"
+            threadId="thread-2"
+            messageId="msg-2"
+            block={{
+              kind: "app_connect",
+              connectorId: "mcp_preset",
+              provider: "postiz",
+              name: "Postiz",
+              description: "Schedule and publish social media posts",
+              logo: null,
+              status: "pending",
+              requestedByUserId: "user-1",
+            }}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    expect(host.querySelector('input[aria-label="API key"]')).toBeNull();
+    const connectBtn = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "Connect",
+    )!;
+    await act(async () => connectBtn.click());
+    expect(calls.mcpConnect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Postiz",
+        endpoint: "https://api.postiz.com/mcp-oauth-dynamic",
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });

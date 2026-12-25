@@ -1902,3 +1902,57 @@ it("does not say nothing matched when the screen lists a match but the catalog f
   expect(container.textContent).toContain("Example app");
   expect(container.textContent).not.toContain("No apps match your search.");
 });
+
+it("installs a self-hosted Postiz API preset with an API key instead of MCP OAuth", async () => {
+  const fallback = state.rpc.getMockImplementation();
+  state.rpc.mockImplementation((proc: string, args: unknown) => {
+    if (proc === "capabilities/sourcePresets") {
+      return Promise.resolve([
+        {
+          id: "postiz-api",
+          name: "Postiz",
+          kind: "api",
+          description: "Schedule and publish social media posts",
+          site: "https://postiz.com",
+          url: "https://api.postiz.com/public/v1",
+          credentialHelpUrl: "https://platform.postiz.com/settings",
+        },
+      ]);
+    }
+    if (proc === "capabilities/install") return Promise.resolve({ id: "cap-postiz" });
+    return fallback?.(proc, args);
+  });
+  await render();
+  await act(async () => catalog.resolve([]));
+  await settle();
+
+  await press("Connect");
+  expect(container.querySelector('input[placeholder="API key"]')).not.toBeNull();
+  expect(container.querySelector('input[aria-label="API key header name"]')).toBeNull();
+  expect(container.textContent).toContain("Get your API key");
+
+  const keyInput = container.querySelector<HTMLInputElement>('input[placeholder="API key"]')!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(keyInput, "synthetic-mobile-postiz-key");
+    keyInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Verify and add");
+
+  expect(state.rpc).toHaveBeenCalledWith(
+    "capabilities/install",
+    {
+      kind: "api",
+      name: "Postiz",
+      source: "https://api.postiz.com/public/v1",
+      credential: "synthetic-mobile-postiz-key",
+      config: { preset: "postiz-api" },
+    },
+    expect.anything(),
+  );
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "mcp/servers/create",
+    expect.anything(),
+    expect.anything(),
+  );
+});

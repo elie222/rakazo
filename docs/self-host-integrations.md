@@ -202,6 +202,10 @@ loopback addresses desktop apps use, and refuse `<your web origin>/mcp/oauth/cal
 instead and reads the result from its own sign-in window. A browser and the mobile app cannot,
 and show the provider's refusal.
 
+For **Postiz**, hosted Rakazo connects through Postiz's OAuth MCP server, while self-hosted
+deployments on their own domain offer Postiz's Public API with an API key instead and suppress
+default Postiz MCP catalog entries. You can still add a custom Postiz MCP server manually.
+
 Stdio MCP servers can use OAuth too. They do not authorize themselves (the MCP spec has them
 read credentials from the environment), so Rakazo runs the flow for them. They are off unless
 the API and worker have `MCP_STDIO_ENABLED=true` and the command is listed in
