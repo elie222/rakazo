@@ -4383,6 +4383,17 @@ describe("outbound destinations", () => {
     },
   );
 
+  it.each([
+    ["meeting", false],
+    ["user", true],
+  ])("gives saved memory to a %s run: %s", async (trigger, given) => {
+    const f = fixture({ trigger, existingSharedMemory: "The dog is named Pixel." });
+    f.setCalls([]);
+    await f.run();
+    const { prompt } = f.runtimeRun.mock.calls[0]![0];
+    expect(prompt.includes("The dog is named Pixel.")).toBe(given);
+  });
+
   it("reviews the permitted routine skill without treating its target as the owner's words", async () => {
     reviewMock.mockResolvedValue({ decision: "ask", model: "mock" });
     const recall = vi.fn(async () => ({ ok: true as const, value: [] }));
