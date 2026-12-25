@@ -139,6 +139,7 @@ describe("TwilioTelephonyProvider", () => {
     };
     expect(read(`CallSid=${CALL}&CallStatus=in-progress`)).toBe("answered");
     expect(read(`CallSid=${CALL}&Digits=1`)).toBe("accepted");
+    expect(read(`CallSid=${CALL}&Digits=2`)).toBe("answered");
     // Twilio reports a screened voicemail as completed too.
     expect(read(`CallSid=${CALL}&DialCallStatus=completed`)).toBe("finished");
     expect(read("Digits=1", stepUrl.replace("call-1", "call-2"))).toBe("invalid");

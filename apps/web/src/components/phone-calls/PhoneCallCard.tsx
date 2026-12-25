@@ -175,20 +175,27 @@ function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () =>
       onCancel={onClose}
       onConfirm={() => takeOver.run()}
     >
-      <Field>
-        <FieldLabel htmlFor={id}>
-          <Trans>Your phone number</Trans>
-        </FieldLabel>
-        <Input
-          id={id}
-          type="tel"
-          autoComplete="tel"
-          value={phone}
-          onChange={(event) => setPhone(event.target.value)}
-          maxLength={PHONE_NUMBER_MAX_CHARS}
-          readOnly={takeOver.pending}
-        />
-      </Field>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) takeOver.run();
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor={id}>
+            <Trans>Your phone number</Trans>
+          </FieldLabel>
+          <Input
+            id={id}
+            type="tel"
+            autoComplete="tel"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            maxLength={PHONE_NUMBER_MAX_CHARS}
+            readOnly={takeOver.pending}
+          />
+        </Field>
+      </form>
     </ConfirmDialog>
   );
 }
