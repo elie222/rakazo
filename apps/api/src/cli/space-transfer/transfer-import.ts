@@ -92,7 +92,9 @@ export async function importBundle(input: {
     let end: BundleEnd | undefined;
     for await (const record of records) {
       if (record.kind === "rows") {
-        const plan = TABLE_PLANS[record.table];
+        const plan = Object.hasOwn(TABLE_PLANS, record.table)
+          ? TABLE_PLANS[record.table]
+          : undefined;
         if (!plan || isSkipped(plan))
           throw new TransferError(`The bundle has rows for ${record.table}, which does not move`);
         for (const row of record.rows as Row[])
