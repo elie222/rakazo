@@ -478,6 +478,40 @@ describePostgres("computer stop (PostgreSQL)", () => {
     await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
   });
 
+  it("needs recovery when a backup is refused while Restart stops a lost computer", async () => {
+    const { computer, sandbox, stop, boot, restart } = await runningComputer();
+    const stored = () => system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(await stop()).toBe(200);
+    await boot();
+    const { providerRef } = await stored();
+    const gone = Object.assign(new Error("gone"), { name: "SandboxNotFoundError" });
+    const refusal = {
+      limit: "files",
+      maxBytes: 100,
+      maxFiles: 1,
+      generation: (await stored()).screenGeneration,
+      revision: (await stored()).homeRevision,
+      savedAt: (await stored()).homeRevisionAt?.getTime() ?? null,
+      diskUsedBytes: null,
+      attemptedAt: Date.now(),
+      retryAt: Date.now() + 60_000,
+    };
+    sandbox.onStop = async () => {
+      // A concurrent backup is refused after Restart read the computer and claimed suspending.
+      await system.$executeRaw`
+        UPDATE "computers"
+        SET "homeSaveLimit" = ${JSON.stringify(refusal)}::jsonb
+        WHERE id = ${computer.id}
+      `;
+      sandbox.boxes.delete(providerRef!);
+      throw gone;
+    };
+
+    expect(await restart(computer.id)).not.toBe(200);
+    expect(await stored()).toMatchObject({ providerRef });
+    await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
+  });
+
   it.each([
     { when: "without the computer it saw", target: null, status: 400 },
     { when: "for a computer that replaced it", target: randomUUID(), status: 409 },
