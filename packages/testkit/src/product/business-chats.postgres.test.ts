@@ -302,14 +302,15 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
       { threadId, active }: { threadId: string; active: string },
       tool: "message_bot" | "message_group",
       args: { message: string; files?: string[]; bot_id?: string; group_id?: string },
+      sharesComputer = false,
     ) =>
       messagingTools[tool]!(
         {
           run: await db().run.findUniqueOrThrow({ where: { id: active } }),
-          // On a computer of its own, so files are copied rather than named by path.
+          // On a computer of its own, files are copied; on the peer's, they are named by path.
           bot: {
             ...(await db().bot.findUniqueOrThrow({ where: { id: botId } })),
-            computerId: null,
+            ...(sharesComputer ? {} : { computerId: null }),
           },
           thread: await db().thread.findUniqueOrThrow({ where: { id: threadId } }),
           privateMemberUserId: null,
@@ -321,7 +322,10 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
           deps: {
             prisma: db(),
             artifacts: new LocalArtifactStore(dataDir),
-            sandbox: { readFile: async () => new TextEncoder().encode("contents") },
+            sandbox: {
+              readFile: async () => new TextEncoder().encode("contents"),
+              listFiles: async (_: unknown, folder: string) => [{ path: `${folder}/path.txt` }],
+            },
             events: { notify: async () => {}, publishSpaceChange: async () => {} },
             jobs: { enqueueRun: async () => {} },
           },
@@ -347,6 +351,7 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
           message: "c",
           files: ["handoff.txt"],
         }),
+        await send(chat, "message_bot", { ...toBot, message: "d", files: ["path.txt"] }, true),
       );
     for (const other of [spaceOwner, teammate])
       expect((await seenBy(other)).files).toEqual(["launch helper.txt", "launch.txt"]);

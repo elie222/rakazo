@@ -96,7 +96,7 @@ async function prepareSentFiles(
   call: ToolCall,
   recipient: { botId?: string; name?: string; groupId?: string },
 ): Promise<{ error: string } | SentFiles> {
-  const paths = filePaths(call);
+  const paths = await filePaths(ctx, call);
   if ("error" in paths) return paths;
   if (!paths.length) return { files: [], sharedPaths: [] };
   const target = await findRecipient(ctx, recipient);
@@ -130,8 +130,11 @@ async function prepareSentFiles(
   return { files: copies, sharedPaths: [], recipientId: target.id };
 }
 
-/** The `files` argument as distinct paths, or why it can't be used. */
-function filePaths(call: ToolCall): { error: string } | string[] {
+/**
+ * The `files` argument as distinct paths, or why it can't be used. Others can open what it hands
+ * on, so a Business chat hands on none.
+ */
+async function filePaths(ctx: RunContext, call: ToolCall): Promise<{ error: string } | string[]> {
   const raw = call.args.files;
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw) || raw.some((path) => typeof path !== "string" || !path.trim())) {
@@ -141,20 +144,17 @@ function filePaths(call: ToolCall): { error: string } | string[] {
   if (paths.length > ATTACHMENT_MAX_COUNT) {
     return { error: `send at most ${ATTACHMENT_MAX_COUNT} files; zip the rest into one file` };
   }
+  if (paths.length && (await conversationBusinessChat(ctx))) return { error: BUSINESS_FILES_STAY };
   return paths;
 }
 
-/**
- * Saved copies of the files for a group or another bot, all read before any is saved so a bad path
- * leaves nothing behind. Others can open them there, so a Business chat hands on none.
- */
+/** Saved copies of the files, all read before any is saved so a bad path leaves nothing behind. */
 async function savedCopies(
   ctx: RunContext,
   call: ToolCall,
   paths: string[],
   owner: { botId: string; groupId?: string },
 ): Promise<{ error: string } | AttachmentBlock[]> {
-  if (await conversationBusinessChat(ctx)) return { error: BUSINESS_FILES_STAY };
   if (ctx.computer.available === false) {
     return { error: "no computer is configured for this bot. Nothing was sent." };
   }
@@ -598,7 +598,7 @@ export const messagingTools: ToolHandlers = {
       groupName: groupNameArg,
     });
     if ("error" in group) return call.finish({ error: `${group.error}. Nothing was posted.` });
-    const paths = filePaths(call);
+    const paths = await filePaths(ctx, call);
     if ("error" in paths) return call.finish({ error: paths.error });
     // A copy keeps its file name, which every member sees, so one holding a secret is refused.
     if (paths.some((path) => redactSecrets(path, ctx.secrets) !== path)) {
