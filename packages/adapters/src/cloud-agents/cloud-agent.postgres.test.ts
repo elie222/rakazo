@@ -527,7 +527,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
         ((await message()).blocks as Array<{ kind: string; name?: string }>).map(
           (block) => block.name ?? block.kind,
         );
-      return { h, id, remoteId, end, message, names };
+      return { h, id, end, message, names };
     }
 
     it("shows them with the card, pictures then videos, in the update that wakes the bot", async () => {
@@ -552,71 +552,65 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await asSystem(prisma).artifact.count({ where: { spaceId: h.id } })).toBe(3);
     });
 
-    it("ends the run without a file that cannot be read, or any when none can be listed", async () => {
-      const one = await launched();
-      const failing = (part: string) =>
-        new CursorCloudAgentProvider({
-          apiKey: "fake-key",
-          fetch: async (input, init) =>
-            String(input).includes(part)
-              ? new Response(null, { status: 500 })
-              : one.h.wire.fetch(input, init),
-        });
-      one.h.connection.provider = failing("broken.png");
-      await one.end(["broken.png", "shot.png"]);
-      expect(await one.names()).toEqual(["cloud_agent", "shot.png"]);
-      await one.h.tool("reply", { id: one.id, prompt: "Again" });
-      await one.h.poll(one.id);
-      one.h.connection.provider = failing("/artifacts");
-      await one.end(["later.png"]);
-      expect(await one.h.state(one.id)).toMatchObject({ status: "finished", nextPollAt: null });
-      expect(await one.h.wakes()).toHaveLength(2);
+    const failing = (h: Awaited<ReturnType<typeof setup>>, part: string, status: number) =>
+      new CursorCloudAgentProvider({
+        apiKey: "fake-key",
+        fetch: async (input, init) =>
+          String(input).includes(part) ? new Response(null, { status }) : h.wire.fetch(input, init),
+      });
+
+    it("ends the run without a file that cannot be read", async () => {
+      const { h, id, end, names } = await launched();
+      h.connection.provider = failing(h, "broken.png", 500);
+      await end(["broken.png", "shot.png"]);
+      expect(await names()).toEqual(["cloud_agent", "shot.png"]);
+      expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
     });
 
-    it("ends the run when copying runs out of time", async () => {
+    it("lists the files again after a passing error", async () => {
       const { h, id, end, names } = await launched();
-      const timeout = AbortSignal.timeout.bind(AbortSignal);
-      const spy = vi
-        .spyOn(AbortSignal, "timeout")
-        .mockImplementation((ms) => (ms === 2 * 60_000 ? AbortSignal.abort() : timeout(ms)));
-      try {
-        await end(["shot.png"]);
-      } finally {
-        spy.mockRestore();
-      }
-      expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
-      expect(await names()).toEqual(["cloud_agent"]);
+      const { provider } = h.connection;
+      h.connection.provider = failing(h, "/artifacts", 429);
+      await end(["shot.png"]);
+      expect(await h.state(id)).toMatchObject({ status: "running", errorCount: 1 });
+      h.connection.provider = provider;
+      await h.poll(id);
+      expect(await names()).toEqual(["cloud_agent", "shot.png"]);
       expect(await h.wakes()).toHaveLength(1);
     });
 
-    it("replaces only its own files when a follow-up cites new ones", async () => {
-      const { h, id, end, message, names } = await launched();
-      await end(["first.png", "first.txt"]);
-      const saved = await message();
-      const own = { kind: "image", artifactId: "own", name: "own.png", mimeType: "image/png" };
-      await asSystem(prisma).message.update({
-        where: { id: saved.id },
-        data: {
-          blocks: [own, ...(saved.blocks as object[]), { kind: "text", text: "Kept" }],
-        },
-      });
-      await h.tool("reply", { id, prompt: "Again" });
-      await h.poll(id);
-      await end([]);
-      expect(await names()).toEqual(["own.png", "cloud_agent", "first.png", "first.txt", "text"]);
-      await h.tool("reply", { id, prompt: "Again" });
-      await h.poll(id);
-      await end(["second.png"]);
-      expect(await names()).toEqual(["own.png", "cloud_agent", "second.png", "text"]);
+    it.each([
+      [500, 4],
+      [404, 1],
+    ])("finishes without files when listing keeps answering %i", async (status, polls) => {
+      const { h, id, end, names } = await launched();
+      h.connection.provider = failing(h, "/artifacts", status);
+      await end(["shot.png"]);
+      for (let poll = 1; poll < polls; poll += 1) {
+        expect((await h.state(id)).status).toBe("running");
+        await h.poll(id);
+      }
+      expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
+      expect(await names()).toEqual(["cloud_agent"]);
     });
 
-    it("posts nothing when the chat is cleared during the copy", async () => {
+    it("keeps earlier files when a follow-up cites new ones", async () => {
+      const { h, id, end, names } = await launched();
+      await end(["demo.mp4"]);
+      await h.tool("reply", { id, prompt: "Again" });
+      await h.poll(id);
+      await end(["mobile.png"]);
+      expect(await names()).toEqual(["cloud_agent", "demo.mp4", "mobile.png"]);
+    });
+
+    it("saves and posts nothing when the chat is cleared during the copy", async () => {
       const { h, id, end } = await launched();
       vi.mocked(h.deps.artifacts.put).mockImplementationOnce(async () => {
         await h.clear();
         return { id: randomUUID(), hash: "test" };
       });
-      await end(["shot.png"]);
+      await end(["first.png", "second.png"]);
+      expect(await asSystem(prisma).artifact.count({ where: { spaceId: h.id } })).toBe(0);
       expect(await h.wakes()).toHaveLength(0);
       expect(await asSystem(prisma).message.count({ where: { threadId: h.thread.id } })).toBe(0);
       expect((await h.state(id)).nextPollAt).toBeNull();

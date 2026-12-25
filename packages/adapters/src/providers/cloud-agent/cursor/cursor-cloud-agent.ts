@@ -34,11 +34,10 @@ const runSchema = z.object({
 });
 
 const artifactsSchema = z.object({
-  items: z.array(z.object({ path: z.string().min(1), sizeBytes: z.number() })),
+  items: z.array(z.object({ path: z.string().min(1) })),
 });
 const downloadSchema = z.object({ url: z.string() });
-/** The caller's signal ends a copy sooner. */
-const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
+const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 export interface CursorCloudAgentOptions {
   apiKey: string;
@@ -183,7 +182,6 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
       .filter((item) => report.includes(item.path))
       .map((item) => ({
         path: item.path,
-        size: item.sizeBytes,
         read: async (maxBytes) => {
           const { url } = downloadSchema.parse(
             await this.request(

@@ -85,22 +85,13 @@ export class CursorCloudAgentEmulator {
       return Response.json({ agent: this.agentJson(agent), run: this.runJson(agent, run) });
     }
     const listing = /^\/v1\/agents\/([^/]+)\/artifacts(\/download)?$/.exec(url.pathname);
-    if (listing && method === "GET") {
-      const files = this.agents.get(decodeURIComponent(listing[1]!))?.artifacts;
-      if (!files) return error(404, "agent_not_found");
-      if (!listing[2]) {
-        const updatedAt = new Date(0).toISOString();
-        const items = [...files].map(([path, file]) => ({
-          path,
-          sizeBytes: file.byteLength,
-          updatedAt,
-        }));
-        return Response.json({ items });
-      }
-      const path = url.searchParams.get("path") ?? "";
-      if (!files.has(path)) return error(404, "artifact_not_found");
-      return Response.json({ url: `${ARTIFACT_ORIGIN}/${listing[1]}/${path}` });
-    }
+    const files = listing && this.agents.get(decodeURIComponent(listing[1]!))?.artifacts;
+    if (files && method === "GET")
+      return Response.json(
+        listing[2]
+          ? { url: `${ARTIFACT_ORIGIN}/${listing[1]}/${url.searchParams.get("path")}` }
+          : { items: [...files.keys()].map((path) => ({ path })) },
+      );
     const match = /^\/v1\/agents\/([^/]+)(?:\/runs(?:\/([^/]+)(\/cancel)?)?)?$/.exec(url.pathname);
     const agent = match && this.agents.get(decodeURIComponent(match[1]!));
     if (!match || !agent) return error(404, "agent_not_found");
@@ -140,10 +131,11 @@ export class CursorCloudAgentEmulator {
 
   /** The signed link's host, which refuses a request that also carries the API key, as S3 does. */
   private artifact(url: URL, init?: RequestInit) {
-    if (new Headers(init?.headers).has("authorization")) return error(400, "invalid_request");
-    const [, id = "", ...path] = url.pathname.split("/").map(decodeURIComponent);
+    const [, id = "", ...path] = decodeURIComponent(url.pathname).split("/");
     const file = this.agents.get(id)?.artifacts.get(path.join("/"));
-    return file ? new Response(new Uint8Array(file)) : error(404, "not_found");
+    return file && !new Headers(init?.headers).has("authorization")
+      ? new Response(new Uint8Array(file))
+      : error(400, "invalid_request");
   }
 
   complete(

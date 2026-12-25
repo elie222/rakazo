@@ -221,9 +221,16 @@ it.each([
     needsOAuth: false,
     status: "pending",
   },
+  { kind: "cloud_agent", agentId: "agent", title: "Fix", status: "finished", url: "" },
 ] satisfies MessageBlock[])(
   "keeps a tool exchange across its own $kind but not another run's",
   async (block) => {
+    const picture: MessageBlock = {
+      kind: "image",
+      artifactId: "picture",
+      name: "plan.png",
+      mimeType: "image/png",
+    };
     const sent = [
       { role: "user", content: "Ask for an update." },
       {
@@ -249,7 +256,7 @@ it.each([
       const { history } = await conversationHistory(
         [
           chatMessage(1, "user"),
-          chatMessage(2, "bot", runId, [block]),
+          chatMessage(2, "bot", runId, block.kind === "cloud_agent" ? [block, picture] : [block]),
           {
             ...chatMessage(3, "bot", "run-1"),
             toolHistory: JSON.stringify({ steps: [], transcript }),
@@ -269,6 +276,7 @@ it.each([
         ask: "Settings updated",
         file: "notes.txt",
         image: "plan.png",
+        cloud_agent: "plan.png",
       }[block.kind];
       expect(JSON.stringify(own.at(-1)?.content)).toContain(marker);
       expect(JSON.stringify(other)).toContain(marker);
@@ -278,19 +286,6 @@ it.each([
     expect(other.some((m) => m.role === "toolResult")).toBe(false);
   },
 );
-
-it("keeps a coding agent's card in the turn that launched it once files join it", async () => {
-  const card = { kind: "cloud_agent", agentId: "agent", title: "Fix", status: "finished", url: "" };
-  const file = { kind: "image", artifactId: "shot", name: "shot.png", mimeType: "image/png" };
-  const { history } = await conversationHistory(
-    [chatMessage(1, "user"), chatMessage(2, "bot", "run-1", [card, file] as MessageBlock[])],
-    { externalConversationId: null },
-  );
-  expect(history[1]).toMatchObject({
-    content: "[image: shot.png]",
-    turn: { runId: "run-1", kind: "outbound" },
-  });
-});
 
 describe("team-chat conversation history", () => {
   // 1 earlier message, 2 this run's request, 3 a later message's transcript copy, 4 the request

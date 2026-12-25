@@ -22,7 +22,6 @@ export interface CloudAgentDeps {
   prisma: PrismaClient;
   jobs: JobPublisher;
   events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
-  /** Where a finished agent's files are kept. */
   artifacts?: ArtifactStore;
   maxUploadSizeBytes?: number;
   cloudAgent: CloudAgentConnection | null | undefined;

@@ -41,10 +41,8 @@ export interface CloudAgentSnapshot {
   report?: string;
 }
 
-/** A file the agent made, read from the provider only when asked. */
 export interface CloudAgentFile {
   path: string;
-  size: number;
   read(maxBytes: number): Promise<Uint8Array>;
 }
 

@@ -7,12 +7,7 @@ import type {
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import {
-  cloudAgentHttpsUrl,
-  deadlineSignal,
-  inferAttachmentMimeType,
-  withAbort,
-} from "@rakazo/core";
+import { cloudAgentHttpsUrl, deadlineSignal, inferAttachmentMimeType } from "@rakazo/core";
 import type { CloudAgent, HeldLease } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -76,7 +71,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
     const [card, member, bot] = await Promise.all([
       deps.prisma.message.findFirst({
         where: { id: agent.messageId ?? "", threadId: agent.threadId },
-        select: { id: true },
+        select: { id: true, runId: true, thread: { select: { groupId: true } } },
       }),
       deps.prisma.spaceMember.findUnique({
         where: { spaceId_userId: { spaceId: agent.spaceId, userId: agent.userId } },
@@ -245,7 +240,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
     }
     // A specific run cannot regress to stale agent-level metadata after a follow-up.
     const snapshot = await provider.get(agent.remoteId, context, agent.latestRunId ?? undefined);
-    const files = await saveFiles(deps, agent, provider, snapshot);
+    const files = await saveFiles(deps, agent, provider, snapshot, card);
     await finishPoll(deps, agent, snapshotData(snapshot), false, files);
   } catch (error) {
     if (agent.lease.signal.aborted) throw error;
@@ -308,78 +303,65 @@ function snapshotData(snapshot: CloudAgentSnapshot): Prisma.CloudAgentUpdateMany
   };
 }
 
-/**
- * Copy the files an ended run's report cites, pictures first, then videos. A file that cannot be
- * copied is left out: the run ends the same way with or without it.
- */
+/** Copy the files an ended run's report cites. One that cannot be copied is left out. */
 async function saveFiles(
   deps: CloudAgentDeps,
   agent: Polled,
   provider: CloudAgentProvider,
   snapshot: CloudAgentSnapshot,
+  card: { id: string; runId: string | null; thread: { groupId: string | null } },
 ): Promise<FileBlock[]> {
   const { artifacts } = deps;
-  if (!artifacts || !provider.files || !snapshot.report) return [];
+  const { runId } = card;
+  if (!artifacts || !runId || !provider.files || !snapshot.report) return [];
   if (snapshot.status === "running" || snapshot.status === "cancelled") return [];
-  const signal = deadlineSignal(FILES_MS, agent.lease.signal);
   const { spaceId, userId, botId } = agent;
-  const operationId = `cloud-agent-files:${agent.id}`;
-  const context = { operationId, traceId: agent.id, spaceId, userId, botId, signal };
-  const saved: FileBlock[] = [];
-  // Provider errors can hold a signed link, so only the fact of a failure is logged.
-  const skipped = () => getLogger().warn("cloud agent file not copied");
-  try {
-    const card = await deps.prisma.message.findFirst({
-      where: { id: agent.messageId ?? "", threadId: agent.threadId },
-      select: { runId: true, thread: { select: { groupId: true } } },
+  const owner = { operationId: agent.id, spaceId, userId, botId };
+  const signal = deadlineSignal(FILES_MS, agent.lease.signal);
+  const cited = await provider
+    .files(snapshot.id, snapshot.report, { ...owner, traceId: agent.id, signal })
+    .catch((error: unknown) => {
+      if (agent.errorCount < 3 && !(error instanceof CloudAgentRequestRejected)) throw error;
+      getLogger().warn("cloud agent files not listed");
+      return [];
     });
-    if (!card?.runId) return [];
-    const cited = await provider.files(snapshot.id, snapshot.report, context);
-    const uploadLimit = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
-    const files = cited
-      .flatMap((file) => {
-        const type = inferAttachmentMimeType(file.path);
-        const maxBytes = type === "video/mp4" ? GENERATED_VIDEO_MAX_BYTES : uploadLimit;
-        if (!type || file.size > maxBytes) return [];
-        const order = type.startsWith("image/") ? 0 : type.startsWith("video/") ? 1 : 2;
-        return [{ ...file, maxBytes, order }];
-      })
-      .sort((a, b) => a.order - b.order)
-      .slice(0, MAX_FILES);
-    for (const file of files) {
-      if (signal.aborted) break;
-      try {
-        const attached = attachWorkspaceFileToThread(
-          { ...deps, artifacts, maxUploadSizeBytes: file.maxBytes },
-          {
-            spaceId,
-            userId,
-            botId,
-            groupId: card.thread.groupId ?? undefined,
-            runId: card.runId,
-            filePath: file.path,
-            bytes: await file.read(file.maxBytes),
-            operationId,
+  const rank = (type: string) =>
+    type.startsWith("image/") ? 0 : type.startsWith("video/") ? 1 : 2;
+  const files = cited
+    .flatMap((file) => {
+      const type = inferAttachmentMimeType(file.path);
+      return type ? [{ ...file, type }] : [];
+    })
+    .sort((a, b) => rank(a.type) - rank(b.type))
+    .slice(0, MAX_FILES);
+  const saved: FileBlock[] = [];
+  for (const file of files) {
+    const maxUploadSizeBytes =
+      file.type === "video/mp4"
+        ? GENERATED_VIDEO_MAX_BYTES
+        : (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES);
+    try {
+      const { block } = await attachWorkspaceFileToThread(
+        { ...deps, artifacts, maxUploadSizeBytes },
+        {
+          ...owner,
+          groupId: card.thread.groupId ?? undefined,
+          runId,
+          filePath: file.path,
+          bytes: await file.read(maxUploadSizeBytes),
+          // Clearing a private chat deletes the run that marks its files private.
+          onAttached: async (tx) => {
+            await tx.message.findUniqueOrThrow({ where: { id: card.id }, select: { id: true } });
           },
-        );
-        saved.push((await withAbort(attached, signal)).block);
-      } catch {
-        skipped();
-      }
+        },
+      );
+      saved.push(block);
+    } catch {
+      // The error can hold a signed link, so only the failure is logged.
+      getLogger().warn("cloud agent file not copied");
     }
-  } catch {
-    skipped();
   }
   return saved;
-}
-
-/** The card's message with `files` right after the card, in place of an earlier run's. */
-function withCardFiles(stored: Prisma.InputJsonArray, files: FileBlock[]): Prisma.InputJsonArray {
-  const kinds = stored.map((entry) => (entry as { kind?: unknown } | null)?.kind);
-  const start = kinds.indexOf("cloud_agent") + 1;
-  let end = start;
-  while (kinds[end] === "image" || kinds[end] === "file") end += 1;
-  return [...stored.slice(0, start), ...files, ...stored.slice(end)];
 }
 
 function rejectedStatus(error: CloudAgentRequestRejected) {
@@ -479,7 +461,7 @@ async function finishPoll(
           : block,
       );
       if (next) {
-        const stored = files.length ? withCardFiles(next.stored, files) : next.stored;
+        const stored = [...next.stored, ...files];
         await tx.message.update({ where: { id: message.id }, data: { blocks: stored } });
         const event = await appendEventInTransaction(tx, {
           spaceId: agent.spaceId,
