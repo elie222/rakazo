@@ -316,4 +316,9 @@ export const RU_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Не удаётся подключиться к {host}",
   "Reconnecting…": "Повторное подключение…",
   "Switch server": "Сменить сервер",
+
+  // Local runtime
+  "Restart local runtime?": "Перезапустить локальную среду выполнения?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "Сначала остановите локальные компьютеры. Перезапуск прервёт выполняемые задачи и локальный сервер.",
 };

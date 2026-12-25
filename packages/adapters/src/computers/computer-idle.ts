@@ -50,7 +50,7 @@ import {
 import { rollbackSuspension, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
 import { announceUnsavedHome, postComputerNote, reportStuckComputer } from "./computer-notes.js";
 import { needsOriginalDisk } from "./computer-recovery.js";
-import { announceComputerStatus } from "./computer-status-events.js";
+import { announceComputerStatus, signalComputerStop } from "./computer-status-events.js";
 import { checkpointComputerWorkspace, sleepDeferReason } from "./computer-workspace.js";
 import { LINUX_BACKGROUND_HOLDERS } from "./linux-background-holders.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
@@ -519,10 +519,10 @@ export async function sleepComputerIfIdle(
         control: "release",
       }),
     });
-    if (cleared.count === 1) {
-      await recordComputerRunEnd(deps.prisma, computer, "gone");
-      await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
-    }
+    if (cleared.count !== 1) return;
+    await signalComputerStop(deps.events, computer);
+    await recordComputerRunEnd(deps.prisma, computer, "gone");
+    await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
   };
   // Measure alongside the save so disk warnings stay current even if the backup fails.
   const diskReading = measureComputerDisk(deps.sandbox, ref, ctx);

@@ -122,9 +122,11 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
   // Unpackaged builds carry no passkey association.
   expect(renderer.passkeyRpIds).toEqual([]);
   expect(renderer.computerKeys).toEqual([
+    "localResources",
     "managesHostChoice",
     "onConfigure",
     "requestAccess",
+    "restartLocalRuntime",
     "revokeAccess",
   ]);
   expect(renderer.deviceKeys).toEqual(["setAllowed", "setBrowserEgress", "state"]);

@@ -78,6 +78,7 @@ async function fixture() {
   });
   const sandbox = new HostAwareSandbox(docker, new FakeSandboxProvider(), async () => false);
   const append = vi.fn(async () => {});
+  const publishSpaceChange = vi.fn(async () => {});
   const prisma = {
     bot: { findMany: vi.fn(async () => [{ id: "bot", thread: { id: "thread" } }]) },
     computer: { findUniqueOrThrow: vi.fn(async () => ({ ...row })), updateMany },
@@ -88,13 +89,14 @@ async function fixture() {
     sandbox,
     home: new LocalAgentHomeStore(directory),
     jobs: new InMemoryJobQueue(),
-    events: { append } as unknown as ThreadEvents,
+    events: { append, publishSpaceChange } as unknown as ThreadEvents,
     dataDir: directory,
   };
   return {
     row,
     deps,
     append,
+    publishSpaceChange,
     provision,
     prepare,
     execute,
@@ -172,6 +174,7 @@ describe("running Docker computer reuse", () => {
         type: "computer.status",
         payload: { status: "running" },
       });
+      expect(f.publishSpaceChange).not.toHaveBeenCalled();
     } finally {
       await f.cleanup();
     }

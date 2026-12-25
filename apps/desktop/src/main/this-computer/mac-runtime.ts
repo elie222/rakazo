@@ -377,6 +377,7 @@ interface RunningSystem {
 async function runningSystem(
   deps: ResolveRuntimeDeps,
   ourCli: string,
+  strict = false,
 ): Promise<RunningSystem | null> {
   const launchd = await deps.run(
     "/bin/launchctl",
@@ -399,27 +400,53 @@ async function runningSystem(
       timeoutMs: CLI_TIMEOUT_MS,
       signal: deps.signal,
     });
-    let parsed: {
-      status?: string;
-      server?: { version?: string };
-      paths?: { installRoot?: string; appRoot?: string };
-    };
+    if (strict && status.code !== 0) {
+      throw new Error("The computer runtime could not report its state.");
+    }
+    let parsed: unknown;
     try {
       parsed = JSON.parse(status.stdout);
     } catch {
+      if (strict) throw new Error("The computer runtime reported an unreadable state.");
       continue;
     }
+    const record =
+      parsed !== null && typeof parsed === "object"
+        ? (parsed as {
+            status?: unknown;
+            server?: { version?: unknown };
+            paths?: { installRoot?: unknown; appRoot?: unknown };
+          })
+        : null;
+    if (strict && typeof record?.status !== "string") {
+      throw new Error("The computer runtime reported an unreadable state.");
+    }
     // Every client asks the same launchd service, so the first answer is the answer.
-    if (parsed.status !== "running") return null;
-    const installRoot = parsed.paths?.installRoot;
-    const ownCli = installRoot ? path.join(installRoot, "bin", "container") : "";
+    if (record?.status !== "running") return null;
+    const installRoot = record.paths?.installRoot;
+    const appRoot = record.paths?.appRoot;
+    const version = record.server?.version;
+    if (
+      strict &&
+      (typeof installRoot !== "string" ||
+        typeof appRoot !== "string" ||
+        !path.isAbsolute(installRoot) ||
+        !path.isAbsolute(appRoot) ||
+        typeof version !== "string")
+    ) {
+      throw new Error("The computer runtime reported an invalid state.");
+    }
+    const ownCli =
+      typeof installRoot === "string" ? path.join(installRoot, "bin", "container") : "";
     return {
-      cli: installRoot && deps.exists(ownCli) ? ownCli : cli,
-      installRoot: installRoot ?? "",
-      appRoot: parsed.paths?.appRoot ?? "",
-      version: parsed.server?.version,
+      cli: ownCli && deps.exists(ownCli) ? ownCli : cli,
+      installRoot: typeof installRoot === "string" ? installRoot : "",
+      appRoot: typeof appRoot === "string" ? appRoot : "",
+      version: typeof version === "string" ? version : undefined,
     };
   }
+  if (strict)
+    throw new Error("Rakazo's own computer runtime is not running, so it cannot be restarted.");
   return null;
 }
 
@@ -435,11 +462,47 @@ async function cliVersion(deps: ResolveRuntimeDeps, cli: string): Promise<string
 }
 
 /** The runtime reports its root resolved (`/private/var/…`), which a plain path may not be. */
-export async function isInside(dir: string, file: string): Promise<boolean> {
+async function isInside(dir: string, file: string): Promise<boolean> {
   const inside = (root: string, target: string) =>
     target === root || target.startsWith(`${root}${path.sep}`);
   const real = (value: string) => realpath(value).catch(() => path.resolve(value));
   return inside(path.resolve(dir), path.resolve(file)) || inside(await real(dir), await real(file));
+}
+
+/** Inspects one container in the runtime for whether it runs and its published host port. */
+export async function inspectRuntimeContainer(
+  deps: Pick<ResolveRuntimeDeps, "dir" | "run" | "env" | "signal">,
+  cli: string,
+  name: string,
+  containerPort: number,
+): Promise<{ running: boolean; port: number | undefined } | null> {
+  const result = await deps.run(cli, ["inspect", name], {
+    cwd: deps.dir,
+    env: deps.env,
+    timeoutMs: CLI_TIMEOUT_MS,
+    signal: deps.signal,
+  });
+  if (result.code !== 0) {
+    if (/not found/i.test(result.stderr)) return null;
+    throw new Error(`container inspect exited with code ${result.code}: ${result.stderr.trim()}`);
+  }
+  const [record] = JSON.parse(result.stdout || "[]") as {
+    configuration?: { publishedPorts?: { containerPort?: number; hostPort?: number }[] };
+    status?: { state?: string };
+  }[];
+  if (!record) return null;
+  return {
+    running: record.status?.state === "running",
+    port: record.configuration?.publishedPorts?.find(
+      (entry) => entry.containerPort === containerPort,
+    )?.hostPort,
+  };
+}
+
+/** Our own runtime copy may be an older pinned version still running; keep its directory. */
+export async function runtimeRootNames(dir: string, cli: string): Promise<string[]> {
+  const root = path.dirname(path.dirname(cli));
+  return (await isInside(dir, root)) ? [path.basename(root)] : [];
 }
 
 /**
@@ -529,6 +592,225 @@ export async function resolveContainerRuntime(
     RUNTIME_TIMEOUT_MS,
   );
   return { cli, ours: true };
+}
+
+async function canonicalPath(file: string): Promise<string> {
+  return realpath(file).catch(() => path.resolve(file));
+}
+
+interface OwnedRuntimeTarget {
+  cli: string;
+  installRoot: string;
+  appRoot: string;
+}
+
+/** Resolves the running system afresh and requires it to be our copy using our VM folder. */
+async function resolveOwnedRuntime(deps: ResolveRuntimeDeps): Promise<OwnedRuntimeTarget> {
+  const ourCli = path.join(deps.dir, `container-${CONTAINER_RUNTIME_VERSION}`, "bin", "container");
+  const running = await runningSystem(deps, ourCli, true);
+  if (running === null) {
+    throw new Error("Rakazo's own computer runtime is not running, so it cannot be restarted.");
+  }
+  const runtimeDir = await canonicalPath(deps.dir);
+  const installRoot = await canonicalPath(running.installRoot);
+  if (!installRoot.startsWith(`${runtimeDir}${path.sep}`)) {
+    throw new Error("The running computer runtime is not Rakazo's own, so Rakazo left it alone.");
+  }
+  const appRoot = await canonicalPath(running.appRoot);
+  if (appRoot !== (await canonicalPath(deps.appRoot))) {
+    throw new Error(
+      "The running computer runtime is not using Rakazo's own computer data, so Rakazo left it alone.",
+    );
+  }
+  const cli = path.join(installRoot, "bin", "container");
+  if (!deps.exists(cli)) {
+    throw new Error("Rakazo could not find the command of its own computer runtime.");
+  }
+  return { cli, installRoot, appRoot };
+}
+
+interface RuntimeContainerRecord {
+  id: string;
+  state: string;
+  labels: Record<string, string>;
+}
+
+const BOT_LABEL = "rakazo.bot-id";
+const unreadableContainers = () =>
+  new Error("Rakazo could not read the containers in its computer runtime.");
+
+async function listRuntimeContainers(
+  deps: ResolveRuntimeDeps,
+  cli: string,
+): Promise<RuntimeContainerRecord[]> {
+  const result = await deps.run(cli, ["ls", "--all", "--format", "json"], {
+    cwd: deps.dir,
+    env: deps.env,
+    timeoutMs: CLI_TIMEOUT_MS,
+    signal: deps.signal,
+  });
+  if (result.code !== 0) throw unreadableContainers();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.stdout);
+  } catch {
+    throw unreadableContainers();
+  }
+  if (!Array.isArray(parsed)) throw unreadableContainers();
+  const seen = new Set<string>();
+  return parsed.map((entry) => {
+    const record =
+      entry !== null && typeof entry === "object"
+        ? (entry as {
+            configuration?: { id?: unknown; labels?: unknown };
+            status?: { state?: unknown };
+          })
+        : null;
+    const id = record?.configuration?.id;
+    const state = record?.status?.state;
+    const labels = record?.configuration?.labels;
+    if (
+      typeof id !== "string" ||
+      id === "" ||
+      typeof state !== "string" ||
+      state === "" ||
+      (labels !== undefined &&
+        labels !== null &&
+        (typeof labels !== "object" ||
+          Array.isArray(labels) ||
+          Object.values(labels).some((value) => typeof value !== "string")))
+    ) {
+      throw unreadableContainers();
+    }
+    if (seen.has(id)) throw unreadableContainers();
+    seen.add(id);
+    return {
+      id,
+      state,
+      labels: labels === undefined || labels === null ? {} : (labels as Record<string, string>),
+    };
+  });
+}
+
+/** Only the app's own runtime may be stopped, and only with its own database VM left stopped. */
+async function assertRuntimeRestartable(
+  deps: ResolveRuntimeDeps,
+  databaseContainer: string,
+  readyToStop: boolean,
+): Promise<OwnedRuntimeTarget> {
+  const target = await resolveOwnedRuntime(deps);
+  const containers = await listRuntimeContainers(deps, target.cli);
+  let database: RuntimeContainerRecord | undefined;
+  for (const container of containers) {
+    if (container.id === databaseContainer) {
+      if (container.labels[BOT_LABEL] !== undefined) {
+        throw new Error("Rakazo's database container is not owned by this stack.");
+      }
+      if (container.state !== "running" && container.state !== "stopped") {
+        throw new Error("Rakazo could not confirm the state of its database container.");
+      }
+      database = container;
+      continue;
+    }
+    if (container.labels[BOT_LABEL] !== undefined) {
+      throw new Error(
+        container.state === "running"
+          ? "Stop your active computers before restarting the local runtime."
+          : "Remove the other computer containers from Rakazo's runtime before restarting the local runtime.",
+      );
+    }
+    throw new Error(
+      container.state === "running"
+        ? "Other containers are running in Rakazo's computer runtime. Stop them before restarting the local runtime."
+        : "Rakazo's computer runtime contains other containers. Remove them before restarting the local runtime.",
+    );
+  }
+  if (database === undefined) {
+    throw new Error("Rakazo could not find its database container before restarting the runtime.");
+  }
+  if (readyToStop && database.state !== "stopped") {
+    throw new Error(
+      "Rakazo's database container is still running, so Rakazo left its runtime running.",
+    );
+  }
+  return target;
+}
+
+async function stopOwnedRuntime(deps: ResolveRuntimeDeps, target: OwnedRuntimeTarget) {
+  const result = await deps.run(target.cli, ["system", "stop"], {
+    cwd: deps.dir,
+    env: deps.env,
+    timeoutMs: RUNTIME_TIMEOUT_MS,
+    signal: deps.signal,
+  });
+  if (result.code !== 0) {
+    const detail = `${result.stdout}\n${result.stderr}`.trim().split("\n").slice(-3).join(" ");
+    throw new Error(
+      `Rakazo could not stop its computer runtime${detail ? `: ${detail}` : ` (exit ${result.code})`}.`,
+    );
+  }
+  if ((await runningSystem(deps, target.cli, true)) !== null) {
+    throw new Error("Rakazo's computer runtime did not stop.");
+  }
+}
+
+/**
+ * Stops the app's services, stops the app-owned VM runtime, and starts both again through the
+ * stack's own lifecycle. Refusals before stopping anything leave the running stack untouched;
+ * any failure after shutdown always tries to bring the app's services back.
+ */
+export async function restartOwnedRuntime(input: {
+  deps: ResolveRuntimeDeps;
+  databaseContainer: string;
+  ownsDatabase: () => Promise<boolean>;
+  stopStack: () => Promise<unknown>;
+  startStack: () => Promise<{ phase: string; message?: string | null }>;
+}): Promise<void> {
+  const failedToStart = (state: { phase: string; message?: string | null }) =>
+    state.phase === "ready" ? null : (state.message ?? "Rakazo services did not start.");
+  const startAndReport = async () => {
+    try {
+      return failedToStart(await input.startStack());
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
+  const cancelled = () => input.deps.signal.aborted;
+  if (cancelled()) return;
+  try {
+    // Preflight before any downtime, so an external runtime or live guest is refused while up.
+    await assertRuntimeRestartable(input.deps, input.databaseContainer, false);
+    if (cancelled()) return;
+    if (!(await input.ownsDatabase())) {
+      throw new Error("Restart local runtime requires Rakazo's own computer runtime.");
+    }
+  } catch (error) {
+    if (cancelled()) return;
+    throw error;
+  }
+  if (cancelled()) return;
+  try {
+    await input.stopStack();
+    if (cancelled()) return;
+    // Revalidate immediately before stopping the runtime, now that our services are down.
+    const target = await assertRuntimeRestartable(input.deps, input.databaseContainer, true);
+    if (cancelled()) return;
+    await stopOwnedRuntime(input.deps, target);
+  } catch (error) {
+    if (cancelled()) return;
+    const reason = error instanceof Error ? error.message : String(error);
+    const restoreFailure = await startAndReport();
+    if (cancelled()) return;
+    throw new Error(
+      restoreFailure === null
+        ? `${reason} Rakazo restarted its local services.`
+        : `${reason} Rakazo could not restart its local services: ${restoreFailure}`,
+    );
+  }
+  if (cancelled()) return;
+  const failure = await startAndReport();
+  if (cancelled()) return;
+  if (failure !== null) throw new Error(failure);
 }
 
 /** Removes unpacked versions nothing uses any more, and leftovers of interrupted unpacks. */

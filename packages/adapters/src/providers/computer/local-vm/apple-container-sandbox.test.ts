@@ -1,10 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
-import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import {
+  SandboxDamagedError,
+  SandboxProvisionCleanupError,
+  SandboxUnavailableError,
+} from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExecComputer } from "../../../computers/sandbox/exec-computer.js";
@@ -16,6 +20,7 @@ import {
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import { AppleContainerSandboxProvider, localVmFirewall } from "./apple-container-sandbox.js";
+import type { FakeExecReply } from "./apple-container-sandbox.test-support.js";
 import { fakeCli, removeFakeClis } from "./apple-container-sandbox.test-support.js";
 
 const context: AdapterContext = {
@@ -26,7 +31,9 @@ const context: AdapterContext = {
   signal: new AbortController().signal,
 };
 
-afterEach(removeFakeClis);
+afterEach(() => {
+  removeFakeClis();
+});
 
 const ref = (name: string, botId = "bot-a"): ComputerRef => ({
   id: name,
@@ -43,6 +50,21 @@ async function collect(events: AsyncIterable<ProcessEvent>) {
   const out: ProcessEvent[] = [];
   for await (const event of events) out.push(event);
   return out;
+}
+
+/** A fake CLI whose setup exec and workspace probe answer deterministically. */
+function prepareCli(prepare: FakeExecReply, probe: FakeExecReply) {
+  return fakeCli(
+    {},
+    false,
+    {},
+    {
+      execReplies: [
+        { match: "mkdir -p --", reply: prepare },
+        { match: "test -w .", reply: probe },
+      ],
+    },
+  );
 }
 
 describe("AppleContainerSandboxProvider", () => {
@@ -311,6 +333,164 @@ describe("AppleContainerSandboxProvider", () => {
     },
   );
 
+  it("applies per-provision local sizing without changing the provider's environment values", async () => {
+    const fake = fakeCli();
+    const provider = new AppleContainerSandboxProvider({
+      cli: fake.cli,
+      computerImage: "computer:test",
+      cpus: "3",
+      memory: "3g",
+      readyTimeoutMs: 5_000,
+    });
+    await provider.provision(
+      {
+        botId: "bot-a",
+        homePath: "/unused",
+        localResources: { cpus: 8, memoryGb: 6 },
+      },
+      context,
+    );
+    await provider.provision({ botId: "bot-b", homePath: "/unused" }, context);
+    const runs = fake.calls().filter((call) => call.argv[0] === "run");
+    const option = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
+    expect(runs).toHaveLength(2);
+    expect(option(runs[0]!.argv, "--cpus")).toBe("8");
+    expect(option(runs[0]!.argv, "--memory")).toBe("6g");
+    expect(option(runs[1]!.argv, "--cpus")).toBe("3");
+    expect(option(runs[1]!.argv, "--memory")).toBe("3g");
+  });
+
+  it("keeps the superclass descriptor and exposes the environment's default sizing", () => {
+    const defaultProvider = new AppleContainerSandboxProvider();
+    expect(defaultProvider.describe().capabilities.localSizing).toEqual({ memoryGb: 2, cpus: 2 });
+
+    const configured = new AppleContainerSandboxProvider({ memory: "6g", cpus: "4" });
+    expect(configured.describe().capabilities.localSizing).toEqual({ memoryGb: 6, cpus: 4 });
+  });
+
+  it("reports a failed setup as damage only when the workspace probe says it is unwritable", async () => {
+    const fake = prepareCli(
+      {
+        code: 1,
+        stderr: "mkdir: cannot create directory '/home/rakazo': Permission denied\n",
+      },
+      { code: 0, stdout: "unwritable\n" },
+    );
+
+    const failure = await fake.provider
+      .prepare(ref("rakazo-1"), context)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SandboxDamagedError);
+    expect(failure).toMatchObject({
+      cause: { message: expect.stringContaining("Permission denied") },
+    });
+    const calls = fake.calls();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.argv).toEqual(
+      expect.arrayContaining(["--uid", "1000", "--workdir", "/home/rakazo"]),
+    );
+  });
+
+  it.each([
+    [
+      "the workspace is writable",
+      { code: 1, stderr: "computer image is missing required desktop tools: scrot\n" },
+      { code: 0, stdout: "" },
+    ],
+    [
+      "the probe cannot run",
+      { code: 1, stderr: "exec failed: container is not running\n" },
+      { code: 1, stderr: "container is not running" },
+    ],
+    [
+      "the probe times out after printing unwritable",
+      { code: 1, stderr: "setup interrupted\n" },
+      { code: 124, stdout: "unwritable\n", stderr: "command timed out\n" },
+    ],
+  ])("keeps a failed setup ordinary when %s", async (_name, prepareReply, probeReply) => {
+    const fake = prepareCli(prepareReply, probeReply);
+
+    const failure = await fake.provider
+      .prepare(ref("rakazo-1"), context)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(SandboxDamagedError);
+    expect(failure).toMatchObject({ message: prepareReply.stderr });
+    expect(fake.calls()).toHaveLength(2);
+  });
+
+  it("probes the workspace when setup succeeds and reports it as damage if unwritable", async () => {
+    const fake = prepareCli({ code: 0 }, { code: 0, stdout: "unwritable\n" });
+
+    const failure = await fake.provider
+      .prepare(ref("rakazo-1"), context)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SandboxDamagedError);
+    const calls = fake.calls();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.argv).toEqual(
+      expect.arrayContaining(["--uid", "1000", "--workdir", "/home/rakazo"]),
+    );
+  });
+
+  it.each([
+    ["the workspace is writable", { code: 0, stdout: "" }],
+    ["the probe cannot run", { code: 1, stderr: "container is not running" }],
+    [
+      "the probe times out after printing unwritable",
+      { code: 124, stdout: "unwritable\n", stderr: "command timed out\n" },
+    ],
+  ])("leaves a successful setup healthy when %s", async (_name, probeReply) => {
+    const fake = prepareCli({ code: 0 }, probeReply);
+
+    await expect(fake.provider.prepare(ref("rakazo-1"), context)).resolves.toBeUndefined();
+    expect(fake.calls()).toHaveLength(2);
+  });
+
+  it("preserves caller cancellation during setup without reporting damage", async () => {
+    const fake = prepareCli({ code: 0, hang: true }, { code: 0, stdout: "unwritable\n" });
+    const controller = new AbortController();
+    const stopped = new Error("stopped");
+    // Cancel only after the child has logged setup, even when spawning the CLI is slow.
+    const watcher = watch(path.dirname(fake.cli), () => {
+      if (fake.calls().length === 1) controller.abort(stopped);
+    });
+    try {
+      const preparing = fake.provider.prepare(ref("rakazo-1"), {
+        ...context,
+        signal: controller.signal,
+      });
+      await expect(preparing).rejects.toBe(stopped);
+      expect(fake.calls()).toHaveLength(1);
+    } finally {
+      watcher.close();
+    }
+  });
+
+  it("keeps a running VM unchanged when its local sizing changes", async () => {
+    const fake = fakeCli({ "rakazo-old": { botId: "bot-a" } });
+    const before = fake.vms()["rakazo-old"];
+    const beforeLocalVmCreate = vi.fn(async () => {});
+    const computer = await fake.provider.provision(
+      {
+        botId: "bot-a",
+        homePath: "/unused",
+        providerKind: "local-vm",
+        providerRef: "rakazo-old",
+        localResources: { cpus: 8, memoryGb: 8 },
+        beforeLocalVmCreate,
+      },
+      context,
+    );
+    expect(computer).toMatchObject({ providerRef: "rakazo-old", fresh: false });
+    expect(beforeLocalVmCreate).not.toHaveBeenCalled();
+    expect(fake.calls().some((call) => call.argv[0] === "run")).toBe(false);
+    expect(fake.vms()["rakazo-old"]).toMatchObject(before as object);
+  });
+
   it("re-applies the firewall when reusing a running VM of the same bot", async () => {
     const fake = fakeCli({ "rakazo-old": { botId: "bot-a" } });
     const computer = await fake.provider.provision(
@@ -345,17 +525,154 @@ describe("AppleContainerSandboxProvider", () => {
     expect(Object.keys(fake.vms())).toEqual(["rakazo-other"]);
   });
 
-  it("removes VMs an earlier start left for the same bot only", async () => {
+  it("removes VMs an earlier start left for the same bot before asking to create", async () => {
     const fake = fakeCli({
       "rakazo-orphan": { botId: "bot-a", state: "stopped" },
       "rakazo-other": { botId: "bot-b" },
     });
+    const beforeLocalVmCreate = vi.fn(async () => {
+      expect(Object.keys(fake.vms())).toEqual(["rakazo-other"]);
+    });
     const computer = await fake.provider.provision(
-      { botId: "bot-a", homePath: "/unused" },
+      { botId: "bot-a", homePath: "/unused", beforeLocalVmCreate },
       context,
     );
+    expect(beforeLocalVmCreate).toHaveBeenCalledTimes(1);
     expect(Object.keys(fake.vms()).sort()).toEqual([computer.providerRef, "rakazo-other"].sort());
     expect(fake.calls().map((call) => call.argv.join(" "))).toContain("network rm rakazo-orphan");
+  });
+
+  const rmFailure = { stderr: "Error: container busy" };
+
+  it("does not ask to create when listing prior VMs fails", async () => {
+    const fake = fakeCli({}, false, {}, { lsFailure: "Error: XPC connection interrupted" });
+    const beforeLocalVmCreate = vi.fn(async () => {});
+    await expect(
+      fake.provider.provision(
+        { botId: "bot-a", homePath: "/unused", beforeLocalVmCreate },
+        context,
+      ),
+    ).rejects.toThrow(/container ls failed: Error: XPC connection interrupted/);
+    expect(beforeLocalVmCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "blocks creation if an old VM cannot be removed (recorded: %s)",
+    async (recorded) => {
+      const fake = fakeCli(
+        {
+          "rakazo-old": { botId: "bot-a", state: "stopped" },
+          "rakazo-other": { botId: "bot-b" },
+        },
+        false,
+        {},
+        { rmFailure },
+      );
+      const beforeLocalVmCreate = vi.fn(async () => {});
+      await expect(
+        fake.provider.provision(
+          {
+            botId: "bot-a",
+            homePath: "/unused",
+            ...(recorded ? { providerKind: "local-vm", providerRef: "rakazo-old" } : {}),
+            beforeLocalVmCreate,
+          },
+          context,
+        ),
+      ).rejects.toThrow(/container rm failed: Error: container busy/);
+      expect(beforeLocalVmCreate).not.toHaveBeenCalled();
+      expect(fake.calls().some((call) => call.argv[0] === "run")).toBe(false);
+      expect(Object.keys(fake.vms()).sort()).toEqual(["rakazo-old", "rakazo-other"]);
+      expect(
+        fake
+          .calls()
+          .filter((call) => call.argv[0] === "rm")
+          .map((call) => call.argv[2]),
+      ).toEqual(["rakazo-old"]);
+    },
+  );
+
+  it.each([true, false])(
+    "reports the surviving VM when lockdown and cleanup fail (fresh: %s)",
+    async (fresh) => {
+      const fake = fakeCli(
+        fresh ? {} : { "rakazo-old": { botId: "bot-a" } },
+        true,
+        {},
+        fresh ? { rmFailure } : { stopError: "Error: container busy" },
+      );
+      const failure = await fake.provider
+        .provision(
+          {
+            botId: "bot-a",
+            homePath: "/unused",
+            ...(fresh ? {} : { providerKind: "local-vm", providerRef: "rakazo-old" }),
+          },
+          context,
+        )
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(SandboxProvisionCleanupError);
+      const names = Object.keys(fake.vms());
+      expect(names).toHaveLength(1);
+      expect(failure).toMatchObject({
+        ref: { ...ref(names[0]!), fresh },
+        errors: [
+          expect.objectContaining({
+            message: expect.stringMatching(/needs a computer image with nft/),
+          }),
+          expect.objectContaining({
+            message: `container ${fresh ? "rm" : "stop"} failed: Error: container busy`,
+          }),
+        ],
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "keeps the original's disk and creates nothing when only it may resume (exists: %s)",
+    async (exists) => {
+      const original = { "rakazo-old": { botId: "bot-a", state: "stopped" } };
+      const fake = fakeCli({
+        ...(exists ? original : {}),
+        "rakazo-orphan": { botId: "bot-a", state: "stopped" },
+      });
+      await expect(
+        fake.provider.provision(
+          {
+            botId: "bot-a",
+            homePath: "/unused",
+            providerKind: "local-vm",
+            providerRef: "rakazo-old",
+            resumeOnly: true,
+          },
+          context,
+        ),
+      ).rejects.toMatchObject({ name: "SandboxNotFoundError" });
+      expect(Object.keys(fake.vms())).toEqual(exists ? ["rakazo-old"] : []);
+      expect(fake.calls().some((call) => call.argv[0] === "run")).toBe(false);
+    },
+  );
+
+  it("refuses to replace a missing VM when the capacity check fails", async () => {
+    const fake = fakeCli();
+    const beforeLocalVmCreate = vi.fn(async () => {
+      throw new Error("not enough memory");
+    });
+    await expect(
+      fake.provider.provision(
+        {
+          botId: "bot-a",
+          homePath: "/unused",
+          providerKind: "local-vm",
+          providerRef: "rakazo-missing",
+          beforeLocalVmCreate,
+        },
+        context,
+      ),
+    ).rejects.toThrow(/not enough memory/);
+    expect(beforeLocalVmCreate).toHaveBeenCalledTimes(1);
+    expect(fake.vms()).toEqual({});
+    expect(fake.calls().map((call) => call.argv[0])).toEqual(["inspect", "ls"]);
   });
 
   it("fails closed and removes the VM and network when the image has no nft", async () => {
@@ -392,11 +709,13 @@ describe("AppleContainerSandboxProvider", () => {
     it.each([true, false])(
       "starts it again when stopped, behind its firewall (resumeOnly: %s)",
       async (resumeOnly) => {
-        const fake = fakeCli({ "rakazo-old": { botId: "bot-a", state: "stopped", command } });
+        const vms = { "rakazo-old": { botId: "bot-a", state: "stopped", command, memoryGb: 8 } };
+        const fake = fakeCli(vms);
         await expect(reconnect(fake, { resumeOnly })).resolves.toMatchObject({
           providerRef: "rakazo-old",
           fresh: false,
           started: true,
+          memoryGb: 8,
         });
         const taken = steps(fake);
         const loaded = taken.indexOf("list table inet rakazo");
@@ -419,6 +738,27 @@ describe("AppleContainerSandboxProvider", () => {
       );
       expect(state(fake)).toBe("stopped");
       expect(steps(fake)).not.toContain("rakazo-old mkdir -p /dev/shm/rakazo-firewall-ready");
+    });
+
+    it("leaves it stopped when its own memory does not fit", async () => {
+      const vms = { "rakazo-old": { botId: "bot-a", state: "stopped", command, memoryGb: 8 } };
+      const fake = fakeCli(vms);
+      const beforeLocalVmRestart = vi.fn().mockRejectedValue(new Error("not enough memory"));
+      await expect(
+        fake.provider.provision(
+          {
+            botId: "bot-a",
+            homePath: "/unused",
+            providerKind: "local-vm",
+            providerRef: "rakazo-old",
+            beforeLocalVmRestart,
+          },
+          context,
+        ),
+      ).rejects.toThrow("not enough memory");
+      expect(beforeLocalVmRestart).toHaveBeenCalledExactlyOnceWith(8);
+      expect(steps(fake)).toEqual(["inspect"]);
+      expect(state(fake)).toBe("stopped");
     });
 
     it("is not usable until a start has loaded its firewall", async () => {
@@ -639,23 +979,6 @@ write();
     });
   });
 
-  it.each(["stop", "destroy"] as const)(
-    "rejects when rm fails and the VM is still there (%s)",
-    async (action) => {
-      const fake = fakeCli(
-        { "rakazo-1": { botId: "bot-a" } },
-        false,
-        {},
-        { rmError: "Error: failed to remove VM" },
-      );
-      await expect(fake.provider[action](ref("rakazo-1"))).rejects.toThrow(
-        "container rm failed: Error: failed to remove VM",
-      );
-      expect(Object.keys(fake.vms())).toEqual(["rakazo-1"]);
-      expect(fake.calls().map((call) => call.argv.join(" "))).toContain("network rm rakazo-1");
-    },
-  );
-
   it("stops a VM that is already gone", async () => {
     const fake = fakeCli();
     await expect(fake.provider.stop(ref("rakazo-1"))).resolves.toBeUndefined();
@@ -666,10 +989,109 @@ write();
     const fake = fakeCli({ "rakazo-1": { botId: "bot-a" } });
     await fake.provider.stop(ref("rakazo-1"));
     expect(fake.vms()).toEqual({});
-    expect(fake.calls().map((call) => call.argv.join(" "))).toEqual(
-      expect.arrayContaining(["rm --force rakazo-1", "network rm rakazo-1"]),
-    );
+    expect(fake.calls().map((call) => call.argv.join(" "))).toEqual([
+      "inspect rakazo-1",
+      "rm --force rakazo-1",
+      "network rm rakazo-1",
+      "ls --all --format json",
+    ]);
     expect(await fake.provider.isRunning(ref("rakazo-1"), context)).toBe(false);
+  });
+
+  it.each([true, false])(
+    "fails stop without removing another VM for the same bot (keepUnsaved: %s)",
+    async (keepUnsaved) => {
+      const fake = fakeCli({
+        "rakazo-old": { botId: "bot-a" },
+        "rakazo-guest": { botId: "bot-a" },
+      });
+      await expect(fake.provider.stop(ref("rakazo-old"), context, { keepUnsaved })).rejects.toThrow(
+        /VM still exists/,
+      );
+      expect(Object.keys(fake.vms())).toEqual([
+        ...(keepUnsaved ? ["rakazo-old"] : []),
+        "rakazo-guest",
+      ]);
+    },
+  );
+
+  it("fails stop when listing remaining VMs fails", async () => {
+    const fake = fakeCli(
+      { "rakazo-1": { botId: "bot-a" } },
+      false,
+      {},
+      { lsFailure: "Error: XPC connection interrupted" },
+    );
+    await expect(fake.provider.stop(ref("rakazo-1"))).rejects.toThrow(
+      /container ls failed: Error: XPC connection interrupted/,
+    );
+    expect(fake.vms()).toEqual({});
+  });
+
+  it("stops a VM when only another bot's VM remains", async () => {
+    const fake = fakeCli({
+      "rakazo-1": { botId: "bot-a" },
+      "rakazo-other": { botId: "bot-b" },
+    });
+    await expect(fake.provider.stop(ref("rakazo-1"))).resolves.toBeUndefined();
+    expect(Object.keys(fake.vms())).toEqual(["rakazo-other"]);
+  });
+
+  it.each(["stop", "destroy"] as const)(
+    "reports a failed %s when rm exits non-zero and the VM remains",
+    async (operation) => {
+      const fake = fakeCli({ "rakazo-1": { botId: "bot-a" } }, false, {}, { rmFailure });
+      await expect(fake.provider[operation](ref("rakazo-1"))).rejects.toThrow(
+        /container rm failed: Error: container busy/,
+      );
+      expect(Object.keys(fake.vms())).toEqual(["rakazo-1"]);
+      expect(fake.calls().map((call) => call.argv.join(" "))).toEqual([
+        "inspect rakazo-1",
+        "rm --force rakazo-1",
+        "inspect rakazo-1",
+        "network rm rakazo-1",
+      ]);
+    },
+  );
+
+  it("treats a failed rm as cleanup when the VM is already gone", async () => {
+    const fake = fakeCli(
+      {},
+      false,
+      {},
+      {
+        rmFailure: { stderr: "Error: container not found: rakazo-missing" },
+      },
+    );
+    await expect(fake.provider.stop(ref("rakazo-missing"))).resolves.toBeUndefined();
+    expect(fake.calls().map((call) => call.argv.join(" "))).toEqual([
+      "inspect rakazo-missing",
+      "rm --force rakazo-missing",
+      "inspect rakazo-missing",
+      "network rm rakazo-missing",
+      "ls --all --format json",
+    ]);
+  });
+
+  it("reports failed cleanup when the VM cannot be verified after a failed rm", async () => {
+    const fake = fakeCli(
+      { "rakazo-1": { botId: "bot-a" } },
+      false,
+      {},
+      {
+        rmFailure: { ...rmFailure, inspectError: "Error: XPC connection interrupted" },
+      },
+    );
+    await expect(fake.provider.stop(ref("rakazo-1"))).rejects.toThrow(
+      /container inspect failed: Error: XPC connection interrupted/,
+    );
+    expect(Object.keys(fake.vms())).toEqual(["rakazo-1"]);
+    expect(fake.calls().map((call) => call.argv.join(" "))).toEqual([
+      "inspect rakazo-1",
+      "rm --force rakazo-1",
+      "inspect rakazo-1",
+      "network rm rakazo-1",
+    ]);
   });
 });
 

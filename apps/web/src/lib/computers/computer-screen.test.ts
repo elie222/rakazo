@@ -104,6 +104,24 @@ describe("computer screen requests", () => {
       error: null,
     });
   });
+
+  it("hands on a configured local screen's connect timeout", async () => {
+    const commit = vi.fn();
+    await loadComputerScreen({
+      load: async () => ({
+        url: "https://screen.example/session",
+        screenTimeoutSeconds: 60,
+      }),
+      isCurrent: () => true,
+      commit,
+      fallbackError: "Could not connect",
+    });
+    expect(commit).toHaveBeenCalledExactlyOnceWith({
+      url: "https://screen.example/session",
+      screenTimeoutSeconds: 60,
+      error: null,
+    });
+  });
 });
 
 describe("embedded frame isolation", () => {

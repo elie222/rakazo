@@ -10,6 +10,7 @@ import {
 
 const DEFAULT_SCREEN = { width: 1280, height: 800 };
 const LARGE_SCREEN = { width: 1920, height: 1080 };
+const LOCAL_RESOURCES: string[] = ["local-vm"];
 
 type Row = [
   terminal: boolean,
@@ -156,6 +157,7 @@ describe("sandbox kind capabilities", () => {
       ...(STREAMED_WORKSPACE_ARCHIVE.includes(kind) ? { streamedWorkspaceArchive: true } : {}),
       ...(SYSTEMD_ON_RESUME.includes(kind) ? { systemdOnResume: true } : {}),
       ...(DEV_SANDBOXES.includes(kind) ? { devSandboxes: true } : {}),
+      ...(LOCAL_RESOURCES.includes(kind) ? { localResources: true } : {}),
     });
   });
 
@@ -184,5 +186,6 @@ describe("sandbox kind capabilities", () => {
       IN_GUEST_REMOTE_DISK,
     );
     expect(sandboxKindsWhere((entry) => entry.unavailable === true)).toEqual(UNAVAILABLE);
+    expect(sandboxKindsWhere((entry) => entry.localResources === true)).toEqual(LOCAL_RESOURCES);
   });
 });

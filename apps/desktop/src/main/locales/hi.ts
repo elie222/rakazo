@@ -304,4 +304,9 @@ export const HI_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host} से कनेक्ट नहीं हो पा रहा",
   "Reconnecting…": "फिर से कनेक्ट हो रहा है…",
   "Switch server": "सर्वर बदलें",
+
+  // Local runtime
+  "Restart local runtime?": "लोकल रनटाइम रीस्टार्ट करें?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "पहले लोकल कंप्यूटर रोकें। रीस्टार्ट करने पर चल रहे कार्य और लोकल सर्वर बाधित होंगे।",
 };

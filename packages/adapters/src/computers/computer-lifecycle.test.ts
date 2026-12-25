@@ -8,19 +8,29 @@ import type {
   ComputerRef,
   JobPublisher,
   JobTransaction,
+  LocalVmProvisionOptions,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import {
   machineCleanupJobKey,
   SandboxAllowanceUsedError,
   SandboxDamagedError,
+  SandboxProvisionCleanupError,
   SandboxSizeUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
+import type { LocalComputerResources } from "@rakazo/contracts";
+import { COMPUTER_HOST_SWITCH_ERROR } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { clearThread, computerLeaseTopic, computerServesBot, planComputerStart } from "@rakazo/db";
+import {
+  clearThread,
+  computerLeaseTopic,
+  computerServesBot,
+  deploymentModelChangesScope,
+  planComputerStart,
+} from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -31,6 +41,7 @@ import {
   acquireComputerExecutionLease,
   acquireDedicatedScreenLeaseFence,
   ComputerBusyError,
+  ComputerRecoveryRequiredError,
   EXECUTION_LEASE_MS,
   holdComputerExecutionLeaseForTakeover,
   provisionComputer,
@@ -41,6 +52,8 @@ import {
   waitForRunComputerLease,
 } from "./computer-lifecycle.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
+import { ConfiguredSandbox } from "./sandbox/configured-sandbox.js";
+import { HostAwareSandbox } from "./sandbox/host-aware-sandbox.js";
 import {
   SandboxPausedError,
   SandboxUnsafeStopError,
@@ -72,6 +85,222 @@ function jobQueue() {
     cancel: vi.fn().mockResolvedValue(undefined),
     cancelIn,
   } as unknown as JobPublisher & { cancelIn: typeof cancelIn };
+}
+
+function localComputerHarness(
+  options: {
+    kind?: ComputerRef["kind"];
+    storedKind?: string;
+    deployment?: LocalComputerResources;
+    bot?: LocalComputerResources;
+    provision?: ReturnType<typeof vi.fn>;
+    prepare?: ReturnType<typeof vi.fn>;
+    localSizing?: { memoryGb: number; cpus: number };
+    activeComputers?: Array<{ localMemoryGb: number | null }>;
+    stateful?: boolean;
+    hostAware?: { hostEnabled: () => boolean | Promise<boolean> };
+    row?: Partial<{
+      state: string;
+      scope: string;
+      providerRef: string | null;
+      localMemoryGb: number | null;
+      controlHolder: string;
+      homeRevision: string;
+    }>;
+  } = {},
+) {
+  const kind = options.kind ?? "local-vm";
+  const row = {
+    id: "computer-1",
+    homeKey: "bot-1",
+    spaceId: "workspace-1",
+    userId: "user-1",
+    providerRef: "rakazo-new",
+    kind: options.storedKind ?? kind,
+    scope: "dedicated",
+    state: "stopped",
+    localMemoryGb: null,
+    updatedAt: new Date("2024-01-01T00:00:00.000Z"),
+    autoRecoveredAt: null,
+    homeRevisionAt: null,
+    restorePending: false,
+    maintenanceId: null,
+    controlHolder: "none",
+    controlLeaseId: null,
+    ...options.row,
+  };
+  const updateMany = options.stateful
+    ? vi.fn(
+        async (args: {
+          where?: { state?: string; updatedAt?: Date };
+          data?: Record<string, unknown>;
+        }) => {
+          if (typeof args.where?.state === "string" && args.where.state !== row.state)
+            return { count: 0 };
+          if (
+            args.where?.updatedAt instanceof Date &&
+            args.where.updatedAt.getTime() !== row.updatedAt.getTime()
+          )
+            return { count: 0 };
+          Object.assign(row, args.data ?? {});
+          return { count: 1 };
+        },
+      )
+    : vi.fn().mockResolvedValue({ count: 1 });
+  const prisma = transactional({
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(0),
+    space: { findUnique: vi.fn().mockResolvedValue(null) },
+    user: { findUnique: vi.fn().mockResolvedValue(null) },
+    computer: {
+      findUniqueOrThrow: vi.fn(async () => ({ ...row })),
+      findFirst: vi.fn(async () => ({
+        state: row.state,
+        restorePending: row.restorePending,
+        screenGeneration: 0,
+      })),
+      findMany: vi.fn().mockResolvedValue(options.activeComputers ?? []),
+      updateMany,
+    },
+    run: { findFirst: vi.fn().mockResolvedValue(null) },
+    computerRun: {
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    computerExecutionLease: { findFirst: vi.fn().mockResolvedValue(null) },
+    deploymentSettings: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue(options.deployment ? { localResources: options.deployment } : null),
+    },
+    bot: {
+      findFirst: vi
+        .fn()
+        .mockResolvedValue(options.bot ? { id: "bot-1", localResources: options.bot } : null),
+    },
+  });
+  const ref: ComputerRef = {
+    id: "computer-1",
+    botId: "bot-1",
+    kind,
+    providerRef: row.providerRef ?? "rakazo-new",
+  };
+  const provision = options.provision ?? vi.fn().mockResolvedValue(ref);
+  const prepare = options.prepare ?? vi.fn().mockResolvedValue(undefined);
+  const destroy = vi.fn().mockResolvedValue(undefined);
+  const stop = vi.fn().mockResolvedValue(undefined);
+  const releaseScreen = vi.fn().mockResolvedValue(undefined);
+  const exportWorkspace = vi.fn(async function* () {});
+  const provider = (id: ComputerRef["kind"], provide: ReturnType<typeof vi.fn>) =>
+    ({
+      describe: () => ({
+        id,
+        ...(options.localSizing ? { capabilities: { localSizing: options.localSizing } } : {}),
+      }),
+      provision: provide,
+      prepare,
+      async *execute() {
+        yield { type: "exit", code: 0 };
+      },
+      importWorkspace: vi.fn(),
+      exportWorkspace,
+      destroy,
+      stop,
+      releaseScreen,
+    }) as unknown as SandboxProvider;
+  const hostProvision = vi.fn().mockResolvedValue({
+    ...ref,
+    kind: "desktop",
+    providerRef: "rakazo-host",
+    fresh: true,
+  } satisfies ComputerRef);
+  const hostAware = options.hostAware;
+  const sandbox = hostAware
+    ? new HostAwareSandbox(
+        provider(kind, provision),
+        provider("desktop", hostProvision),
+        async () => hostAware.hostEnabled(),
+      )
+    : provider(kind, provision);
+  return {
+    prisma,
+    sandbox,
+    row,
+    provision,
+    hostProvision,
+    publishSpaceChange: vi.fn(async () => {}),
+    destroy,
+    stop,
+    releaseScreen,
+    exportWorkspace,
+    updateMany,
+  };
+}
+
+function expectMemoryUpdate(
+  harness: ReturnType<typeof localComputerHarness>,
+  at: "first" | "last",
+  state: string,
+  localMemoryGb: number | null,
+) {
+  const expected = expect.objectContaining({
+    data: expect.objectContaining({ state, localMemoryGb }),
+  });
+  if (at === "first") expect(harness.updateMany).toHaveBeenNthCalledWith(1, expected);
+  else expect(harness.updateMany).toHaveBeenLastCalledWith(expected);
+}
+
+async function expectLocalHostSwitchRefused(
+  harness: ReturnType<typeof localComputerHarness>,
+  options: { mode?: Parameters<typeof replaceComputer>[2] } = {},
+) {
+  const before = { ...harness.row };
+  await expect(runLocalProvision(harness, options)).rejects.toMatchObject({
+    name: "ClientError",
+    kind: "CONFLICT",
+    message: COMPUTER_HOST_SWITCH_ERROR,
+  });
+  expect(harness.updateMany).not.toHaveBeenCalled();
+  expect(harness.provision).not.toHaveBeenCalled();
+  expect(harness.stop).not.toHaveBeenCalled();
+  expect(harness.destroy).not.toHaveBeenCalled();
+  expect(harness.releaseScreen).not.toHaveBeenCalled();
+  expect(harness.exportWorkspace).not.toHaveBeenCalled();
+  expect(harness.publishSpaceChange).not.toHaveBeenCalled();
+  expect(harness.row).toEqual(before);
+}
+
+async function runLocalProvision(
+  harness: ReturnType<typeof localComputerHarness>,
+  options: { hostMemoryBytes?: number; mode?: Parameters<typeof replaceComputer>[2] } = {},
+) {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-local-computer-"));
+  try {
+    const deps = {
+      prisma: harness.prisma,
+      hostMemoryBytes: options.hostMemoryBytes ?? 12 * 1024 ** 3,
+      sandbox: harness.sandbox,
+      home: new LocalAgentHomeStore(dataDir),
+      jobs: jobQueue(),
+      events: { publishSpaceChange: harness.publishSpaceChange } as unknown as ThreadEvents,
+      dataDir,
+    };
+    return options.mode
+      ? await replaceComputer(deps, harness.row.id, options.mode, context)
+      : await provisionComputer(
+          deps,
+          harness.row.id,
+          harness.row.scope === "team"
+            ? {
+                ...context,
+                runId: "reclaim",
+                screenLeaseId: screenLeaseIdForRun(null, "reclaim", 1),
+              }
+            : context,
+        );
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
 }
 
 const context = {
@@ -139,6 +368,985 @@ describe("computer provisioning", () => {
       await rm(dataDir, { recursive: true, force: true });
     }
   });
+
+  it("passes configured local resources only when the provision kind declares them", async () => {
+    const resources = {
+      memoryGb: 6,
+      cpus: 4,
+      screenTimeoutSeconds: 30,
+      autoRecovery: true,
+    } as const;
+
+    const configured = localComputerHarness({ deployment: resources });
+    await runLocalProvision(configured);
+    expect(configured.provision.mock.calls[0]?.[0].localResources).toEqual({
+      memoryGb: 6,
+      cpus: 4,
+    });
+
+    const overridden = localComputerHarness({
+      deployment: { ...resources, memoryGb: 2, cpus: 2 },
+      bot: { ...resources, memoryGb: 8, cpus: 1 },
+    });
+    await runLocalProvision(overridden);
+    expect(overridden.provision.mock.calls[0]?.[0].localResources).toEqual({
+      memoryGb: 8,
+      cpus: 1,
+    });
+
+    const unconfigured = localComputerHarness();
+    await runLocalProvision(unconfigured);
+    expect(unconfigured.provision.mock.calls[0]?.[0]).not.toHaveProperty("localResources");
+
+    // When provisionKind is absent, the provisioned kind comes from describe(), not the row.
+    const describedLocal = localComputerHarness({
+      storedKind: "fake",
+      kind: "local-vm",
+      deployment: resources,
+    });
+    await runLocalProvision(describedLocal);
+    expect(describedLocal.provision.mock.calls[0]?.[0].localResources).toEqual({
+      memoryGb: 6,
+      cpus: 4,
+    });
+
+    const storedLocal = localComputerHarness({ storedKind: "local-vm", kind: "fake" });
+    await runLocalProvision(storedLocal);
+    expect(storedLocal.provision.mock.calls[0]?.[0]).not.toHaveProperty("localResources");
+    expect(storedLocal.prisma.deploymentSettings.findUnique).not.toHaveBeenCalled();
+    expect(storedLocal.prisma.bot.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("blocks an over-budget local override before provisioning and rolls back its allocation", async () => {
+    const harness = localComputerHarness({
+      deployment: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      bot: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      activeComputers: [{ localMemoryGb: 4 }],
+    });
+    await expect(runLocalProvision(harness)).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(harness.provision).not.toHaveBeenCalled();
+    expectMemoryUpdate(harness, "first", "booting", 8);
+    expectMemoryUpdate(harness, "last", "stopped", null);
+    expect(harness.destroy).not.toHaveBeenCalled();
+    expect(harness.publishSpaceChange.mock.calls).toEqual([
+      [deploymentModelChangesScope, "computerUpdates"],
+      [deploymentModelChangesScope, "computerUpdates"],
+    ]);
+  });
+
+  it("blocks a local computer at its deployment defaults when active VMs leave no headroom", async () => {
+    const harness = localComputerHarness({
+      deployment: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      activeComputers: [{ localMemoryGb: 8 }],
+    });
+    await expect(runLocalProvision(harness)).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(harness.provision).not.toHaveBeenCalled();
+    expectMemoryUpdate(harness, "last", "stopped", null);
+  });
+
+  it("reconnects to a live guest above the new memory setting and keeps its snapshot", async () => {
+    const harness = localComputerHarness({
+      deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      row: { state: "running", localMemoryGb: 4 },
+      activeComputers: [{ localMemoryGb: 4 }],
+    });
+    await expect(runLocalProvision(harness)).resolves.toMatchObject({ providerRef: "rakazo-new" });
+    expect(harness.provision).toHaveBeenCalledOnce();
+    expect(harness.prisma.computer.findMany).not.toHaveBeenCalled();
+    expectMemoryUpdate(harness, "first", "booting", 8);
+    expectMemoryUpdate(harness, "last", "running", 4);
+  });
+
+  it.each([
+    { state: "running", localMemoryGb: 8 },
+    { state: "error", localMemoryGb: null },
+  ])(
+    "reserves the memory a restarted guest was created with (from $state)",
+    async ({ state, localMemoryGb }) => {
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state, localMemoryGb },
+        provision: vi.fn(async () => ({
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm" as const,
+          providerRef: "rakazo-new",
+          fresh: false,
+          started: true,
+          memoryGb: 8,
+        })),
+      });
+      await runLocalProvision(harness);
+      expectMemoryUpdate(harness, "last", "running", 8);
+    },
+  );
+
+  it.each([
+    { hostGb: 16, outcome: "refuses", state: "stopped", localMemoryGb: null },
+    { hostGb: 32, outcome: "allows", state: "running", localMemoryGb: 8 },
+  ])(
+    "$outcome restarting a guest larger than the new setting on a $hostGb GB host",
+    async ({ hostGb, state, localMemoryGb }) => {
+      const start = vi.fn();
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        activeComputers: [{ localMemoryGb: 8 }],
+        provision: vi.fn(async (request: LocalVmProvisionOptions) => {
+          await request.beforeLocalVmRestart?.(8);
+          expect(harness.updateMany).toHaveBeenLastCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ localMemoryGb: 8 }) }),
+          );
+          start();
+          return {
+            id: "computer-1",
+            botId: "bot-1",
+            kind: "local-vm" as const,
+            providerRef: "rakazo-new",
+            fresh: false,
+            started: true,
+            memoryGb: 8,
+          };
+        }),
+      });
+      const provisioning = runLocalProvision(harness, { hostMemoryBytes: hostGb * 1024 ** 3 });
+      if (state === "stopped")
+        await expect(provisioning).rejects.toMatchObject({ kind: "CONFLICT" });
+      else await provisioning;
+      expect(start).toHaveBeenCalledTimes(state === "running" ? 1 : 0);
+      expectMemoryUpdate(harness, "first", "booting", 2);
+      expectMemoryUpdate(harness, "last", state, localMemoryGb);
+    },
+  );
+
+  it.each([
+    { restarts: true, outcome: "restarts it at its own size" },
+    { restarts: false, outcome: "refuses a replacement at the new size" },
+  ])(
+    "with a stopped guest smaller than a setting that does not fit, $outcome",
+    async ({ restarts }) => {
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state: "error", localMemoryGb: null },
+        activeComputers: [{ localMemoryGb: 8 }],
+        provision: vi.fn(async (request: LocalVmProvisionOptions) => {
+          if (restarts) await request.beforeLocalVmRestart?.(2);
+          else await request.beforeLocalVmCreate?.();
+          return {
+            id: "computer-1",
+            botId: "bot-1",
+            kind: "local-vm" as const,
+            providerRef: "rakazo-new",
+            fresh: false,
+            started: true,
+            memoryGb: 2,
+          };
+        }),
+      });
+      Object.assign(harness.sandbox, { isStopped: vi.fn().mockResolvedValue(true) });
+      const provisioning = runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 });
+      if (restarts) await provisioning;
+      else await expect(provisioning).rejects.toMatchObject({ kind: "CONFLICT" });
+      expect(harness.provision).toHaveBeenCalledOnce();
+      expectMemoryUpdate(harness, "last", restarts ? "running" : "error", restarts ? 2 : null);
+    },
+  );
+
+  describe("restarting a stopped guest that keeps its own size", () => {
+    const guest = (memoryGb: number, overrides: Partial<ComputerRef> = {}): ComputerRef => ({
+      id: "computer-1",
+      botId: "bot-1",
+      kind: "local-vm",
+      providerRef: "rakazo-new",
+      fresh: false,
+      started: true,
+      memoryGb,
+      ...overrides,
+    });
+    const settings = {
+      memoryGb: 8,
+      cpus: 2,
+      screenTimeoutSeconds: 30,
+      autoRecovery: true,
+    } as const;
+    const hostMemoryBytes = 16 * 1024 ** 3;
+
+    it("checks it even when an interrupted boot already reserved it", async () => {
+      const harness = localComputerHarness({
+        deployment: settings,
+        row: { state: "booting", scope: "team", localMemoryGb: 8 },
+        activeComputers: [{ localMemoryGb: 8 }],
+        provision: vi.fn(async (request: LocalVmProvisionOptions) => {
+          await request.beforeLocalVmRestart?.(8);
+          return guest(8);
+        }),
+      });
+      await expect(runLocalProvision(harness, { hostMemoryBytes })).rejects.toMatchObject({
+        kind: "CONFLICT",
+      });
+      expectMemoryUpdate(harness, "last", "error", null);
+    });
+
+    it("keeps the requested size reserved while recovery may replace it", async () => {
+      const harness = localComputerHarness({
+        deployment: settings,
+        row: { state: "error", localMemoryGb: null },
+        stateful: true,
+        prepare: vi.fn().mockRejectedValueOnce(new SandboxDamagedError()).mockResolvedValue(null),
+        provision: vi
+          .fn()
+          .mockImplementationOnce(async (request: LocalVmProvisionOptions) => {
+            await request.beforeLocalVmRestart?.(2);
+            return guest(2);
+          })
+          .mockImplementationOnce(async () => {
+            expect(harness.row.localMemoryGb).toBe(8);
+            return guest(8, { providerRef: "rakazo-next", fresh: true, started: false });
+          }),
+      });
+      await runLocalProvision(harness, { hostMemoryBytes });
+      expect(harness.provision).toHaveBeenCalledTimes(2);
+      expect(harness.row).toMatchObject({ state: "running", localMemoryGb: 8 });
+    });
+
+    it("records its size when setup fails and it stays up", async () => {
+      const harness = localComputerHarness({
+        localSizing: { memoryGb: 2, cpus: 2 },
+        row: { state: "running", localMemoryGb: null },
+        provision: vi.fn(async (request: LocalVmProvisionOptions) => {
+          await request.beforeLocalVmRestart?.(8);
+          return guest(8);
+        }),
+        prepare: vi.fn().mockRejectedValue(new Error("setup failed")),
+      });
+      await expect(runLocalProvision(harness, { hostMemoryBytes })).rejects.toThrow("setup failed");
+      expect(harness.stop).not.toHaveBeenCalled();
+      expectMemoryUpdate(harness, "last", "running", 8);
+    });
+
+    it.each(["running", "error"])("releases it when it fails to start (from %s)", async (state) => {
+      const harness = localComputerHarness({
+        deployment: settings,
+        row: { state, localMemoryGb: 8 },
+        provision: vi.fn(async (request: LocalVmProvisionOptions) => {
+          await request.beforeLocalVmRestart?.(8);
+          throw new Error("did not start");
+        }),
+      });
+      await expect(runLocalProvision(harness, { hostMemoryBytes })).rejects.toThrow(
+        "did not start",
+      );
+      expectMemoryUpdate(harness, "last", "error", null);
+    });
+  });
+
+  it("refuses a reconnect replacement when the new allocation does not fit", async () => {
+    const harness = localComputerHarness({
+      deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      row: { state: "running", localMemoryGb: 4 },
+      activeComputers: [{ localMemoryGb: 4 }],
+      provision: vi.fn(async (request: { beforeLocalVmCreate?: () => Promise<void> }) => {
+        await request.beforeLocalVmCreate?.();
+        return {
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm" as const,
+          providerRef: "rakazo-replacement",
+          fresh: true,
+        };
+      }),
+    });
+    await expect(runLocalProvision(harness)).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(harness.provision).toHaveBeenCalledOnce();
+    // The provider only requests capacity after confirming the previous guest is gone.
+    expectMemoryUpdate(harness, "last", "error", null);
+  });
+
+  it("refuses a charged running local guest before calling a successful remote provider, then switches after stopping", async () => {
+    const harness = localComputerHarness({
+      kind: "fake",
+      storedKind: "local-vm",
+      row: { state: "running", localMemoryGb: 4 },
+      stateful: true,
+    });
+    await expectLocalHostSwitchRefused(harness);
+    harness.row.state = "stopped";
+    await expect(runLocalProvision(harness)).resolves.toMatchObject({ kind: "fake" });
+    expect(harness.provision).toHaveBeenCalledOnce();
+    expectMemoryUpdate(harness, "last", "running", null);
+    expect(harness.row).toMatchObject({ state: "running", kind: "fake", localMemoryGb: null });
+  });
+
+  it("refuses a legacy live local VM with no memory snapshot from switching to a remote provider", async () => {
+    const harness = localComputerHarness({
+      kind: "fake",
+      storedKind: "local-vm",
+      row: { state: "running", localMemoryGb: null },
+      stateful: true,
+    });
+    await expectLocalHostSwitchRefused(harness);
+  });
+
+  it("refuses to switch a failed cleanup to a remote provider before claiming", async () => {
+    const harness = localComputerHarness({
+      kind: "fake",
+      storedKind: "local-vm",
+      row: { state: "error", localMemoryGb: 8 },
+      stateful: true,
+    });
+    await expectLocalHostSwitchRefused(harness);
+  });
+
+  it.each([
+    { storedKind: "docker", localMemoryGb: 8, charge: 8 },
+    { storedKind: "local-vm", localMemoryGb: null, charge: 4 },
+  ])(
+    "makes an abandoned $storedKind boot recoverable after a host change without freeing memory",
+    async ({ storedKind, localMemoryGb, charge }) => {
+      const harness = localComputerHarness({
+        storedKind,
+        localSizing: { memoryGb: 4, cpus: 2 },
+        row: { state: "booting", scope: "team", localMemoryGb },
+        stateful: true,
+      });
+      const settings = { provider: "fake", values: {} };
+      harness.sandbox = new ConfiguredSandbox(
+        harness.sandbox,
+        async () => ({ provider: settings.provider, settings }),
+        { createProvider: async () => new FakeSandboxProvider() },
+      );
+      const { providerRef, updatedAt } = harness.row;
+      await expect(runLocalProvision(harness)).rejects.toMatchObject({
+        kind: "CONFLICT",
+        message: COMPUTER_HOST_SWITCH_ERROR,
+      });
+      expect(harness.provision).not.toHaveBeenCalled();
+      expect(harness.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ state: "booting", updatedAt }),
+        }),
+      );
+      expect(harness.row).toMatchObject({
+        state: "error",
+        kind: storedKind,
+        providerRef,
+        localMemoryGb: charge,
+      });
+      expect(harness.publishSpaceChange).toHaveBeenCalledWith(
+        deploymentModelChangesScope,
+        "computerUpdates",
+      );
+      const retry = localComputerHarness({ storedKind, row: harness.row, stateful: true });
+      await expect(runLocalProvision(retry)).resolves.toMatchObject({ kind: "local-vm" });
+      expect(retry.row.state).toBe("running");
+    },
+  );
+
+  it.each(["stopped", "suspended"])(
+    "switches a %s local computer with a stale snapshot to a remote provider and clears the snapshot",
+    async (state) => {
+      const harness = localComputerHarness({
+        kind: "fake",
+        storedKind: "local-vm",
+        row: { state, localMemoryGb: 8 },
+        stateful: true,
+      });
+      await expect(runLocalProvision(harness)).resolves.toMatchObject({ kind: "fake" });
+      expect(harness.provision).toHaveBeenCalledOnce();
+      expectMemoryUpdate(harness, "first", "booting", null);
+      expectMemoryUpdate(harness, "last", "running", null);
+      expect(harness.row).toMatchObject({
+        state: "running",
+        kind: "fake",
+        localMemoryGb: null,
+      });
+      expect(harness.stop).not.toHaveBeenCalled();
+      expect(harness.destroy).not.toHaveBeenCalled();
+    },
+  );
+
+  it("leaves providers without local resources untouched", async () => {
+    const harness = localComputerHarness({ kind: "fake" });
+    await runLocalProvision(harness);
+    expect(harness.provision).toHaveBeenCalledOnce();
+    expect(harness.provision.mock.calls[0]?.[0]).not.toHaveProperty("localResources");
+    expect(harness.prisma.deploymentSettings.findUnique).not.toHaveBeenCalled();
+    expect(harness.prisma.bot.findFirst).not.toHaveBeenCalled();
+    expect(harness.prisma.computer.findMany).not.toHaveBeenCalled();
+    const writes = harness.updateMany.mock.calls.map(
+      ([args]) => (args as { data: Record<string, unknown> }).data,
+    );
+    expect(writes.some((data) => "localMemoryGb" in data)).toBe(false);
+  });
+
+  it.each([
+    { first: true, from: "desktop", to: "local-vm" },
+    { first: false, from: "local-vm", to: "desktop" },
+  ])(
+    "refuses to provision when host access switches from $from to $to after the kind check",
+    async ({ first }) => {
+      // provisionKind() sees the initial setting; provision() dispatch sees the changed one.
+      const hostEnabled = vi.fn<() => boolean>().mockReturnValueOnce(first).mockReturnValue(!first);
+      const harness = localComputerHarness({ hostAware: { hostEnabled }, stateful: true });
+
+      await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(ComputerBusyError);
+      expect(harness.provision).not.toHaveBeenCalled();
+      expect(harness.hostProvision).not.toHaveBeenCalled();
+      expect(harness.row).toMatchObject({ state: "stopped", localMemoryGb: null });
+    },
+  );
+
+  it("denies a preflight start on a 16 GB host when the provider uses 8 GB and an active row is unrecorded or 8 GB", async () => {
+    const hostMemoryBytes = 16 * 1024 ** 3;
+    for (const active of [{ localMemoryGb: null }, { localMemoryGb: 8 }]) {
+      const harness = localComputerHarness({
+        localSizing: { memoryGb: 8, cpus: 2 },
+        activeComputers: [active],
+      });
+      await expect(
+        runLocalProvision(harness, { mode: "reset", hostMemoryBytes }),
+      ).rejects.toMatchObject({
+        kind: "CONFLICT",
+      });
+      expect(harness.updateMany).not.toHaveBeenCalled();
+      expect(harness.destroy).not.toHaveBeenCalled();
+      expect(harness.provision).not.toHaveBeenCalled();
+    }
+    const roomy = localComputerHarness({ localSizing: { memoryGb: 8, cpus: 2 }, stateful: true });
+    await runLocalProvision(roomy, { mode: "reset", hostMemoryBytes });
+    expect(roomy.row).toMatchObject({ state: "running", localMemoryGb: 8 });
+  });
+
+  it("blocks an unconfigured env-sized 8 GB cold start against active legacy and recorded 8 GB rows on a 16 GB host", async () => {
+    for (const active of [{ localMemoryGb: null }, { localMemoryGb: 8 }]) {
+      const harness = localComputerHarness({
+        localSizing: { memoryGb: 8, cpus: 2 },
+        activeComputers: [active],
+      });
+      await expect(
+        runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 }),
+      ).rejects.toMatchObject({ kind: "CONFLICT" });
+      expect(harness.provision).not.toHaveBeenCalled();
+      expectMemoryUpdate(harness, "first", "booting", 8);
+      expectMemoryUpdate(harness, "last", "stopped", null);
+    }
+  });
+
+  it("reserves the provider's env-sized memory on a successful unconfigured start and keeps native fallback", async () => {
+    const harness = localComputerHarness({ localSizing: { memoryGb: 8, cpus: 2 } });
+    await expect(
+      runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 }),
+    ).resolves.toMatchObject({ providerRef: "rakazo-new" });
+    expect(harness.provision).toHaveBeenCalledOnce();
+    expect(harness.provision.mock.calls[0]?.[0]).not.toHaveProperty("localResources");
+    expectMemoryUpdate(harness, "first", "booting", 8);
+    expectMemoryUpdate(harness, "last", "running", 8);
+  });
+
+  it("rounds fractional local memory reservations up to whole GiB", async () => {
+    const harness = localComputerHarness({ localSizing: { memoryGb: 4.2, cpus: 2 } });
+    await runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 });
+    expectMemoryUpdate(harness, "first", "booting", 5);
+    expectMemoryUpdate(harness, "last", "running", 5);
+  });
+
+  it("records the provider memory snapshot when a live legacy local computer reconnects", async () => {
+    const harness = localComputerHarness({
+      localSizing: { memoryGb: 8, cpus: 2 },
+      row: { state: "running", localMemoryGb: null },
+    });
+    await expect(
+      runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 }),
+    ).resolves.toMatchObject({ providerRef: "rakazo-new" });
+    expectMemoryUpdate(harness, "first", "booting", 8);
+    expectMemoryUpdate(harness, "last", "running", 8);
+  });
+
+  it("keeps an existing running local guest connected when other active VMs leave no replacement capacity", async () => {
+    const harness = localComputerHarness({
+      localSizing: { memoryGb: 8, cpus: 2 },
+      row: { state: "running", localMemoryGb: 4 },
+      activeComputers: [{ localMemoryGb: 8 }],
+    });
+    await expect(
+      runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 }),
+    ).resolves.toMatchObject({ providerRef: "rakazo-new" });
+    expect(harness.provision).toHaveBeenCalledOnce();
+    expect(harness.prisma.computer.findMany).not.toHaveBeenCalled();
+    expect(harness.stop).not.toHaveBeenCalled();
+    expect(harness.destroy).not.toHaveBeenCalled();
+    expectMemoryUpdate(harness, "first", "booting", 8);
+    expectMemoryUpdate(harness, "last", "running", 4);
+  });
+
+  it.each([
+    { fresh: true, providerRef: "rakazo-replacement", destroy: true },
+    { fresh: true, providerRef: "rakazo-new", destroy: false },
+    { fresh: false, providerRef: "rakazo-new", destroy: false },
+  ])(
+    "after losing a boot claim only removes a distinct new local VM ($providerRef, fresh=$fresh)",
+    async ({ fresh, providerRef, destroy }) => {
+      const start = Date.UTC(2026, 0, 1);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+      const successorStamp = new Date(start + EXECUTION_LEASE_MS + 1_000);
+      const ref: ComputerRef = {
+        id: "computer-1",
+        botId: "bot-1",
+        kind: "local-vm",
+        providerRef,
+        fresh,
+      };
+      const harness = localComputerHarness({ stateful: true });
+      harness.provision.mockImplementation(async () => {
+        clock.mockReturnValue(successorStamp.getTime());
+        Object.assign(harness.row, { updatedAt: successorStamp, localMemoryGb: 8 });
+        return ref;
+      });
+      try {
+        await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(ComputerBusyError);
+        expect(harness.sandbox.prepare).not.toHaveBeenCalled();
+        expect(harness.stop).not.toHaveBeenCalled();
+        if (destroy) expect(harness.destroy).toHaveBeenCalledExactlyOnceWith(ref, rollbackContext);
+        else expect(harness.destroy).not.toHaveBeenCalled();
+        expect(harness.row).toMatchObject({
+          state: "booting",
+          updatedAt: successorStamp,
+          localMemoryGb: 8,
+        });
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
+
+  it("keeps its claim while a slow local VM is created and stops once another start has it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const created = deferred();
+    try {
+      const creating = deferred<AbortSignal>();
+      const harness = localComputerHarness({ stateful: true });
+      harness.provision.mockImplementation(async (_request, ctx: AdapterContext) => {
+        creating.resolve(ctx.signal);
+        await created.promise;
+        ctx.signal.throwIfAborted();
+        throw new Error("creation was not cancelled");
+      });
+      const booting = runLocalProvision(harness);
+      const refused = expect(booting).rejects.toBeInstanceOf(ComputerBusyError);
+      const signal = await creating.promise;
+      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS + 1);
+      expect(harness.row.updatedAt.getTime()).toBeGreaterThan(Date.now() - EXECUTION_LEASE_MS);
+      expect(signal.aborted).toBe(false);
+
+      const successorStamp = new Date(Date.now() + 1);
+      Object.assign(harness.row, { updatedAt: successorStamp });
+      await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS);
+      expect(signal.aborted).toBe(true);
+      created.resolve();
+      await refused;
+      expect(harness.row).toMatchObject({ state: "booting", updatedAt: successorStamp });
+    } finally {
+      created.resolve();
+      vi.useRealTimers();
+    }
+  });
+
+  it("never reaches the provider once a stalled start has lost its claim", async () => {
+    const start = Date.UTC(2026, 0, 1);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const successorStamp = new Date(start + EXECUTION_LEASE_MS + 1_000);
+    const harness = localComputerHarness({ stateful: true });
+    // The first signal follows the claim, before anything is provisioned.
+    harness.publishSpaceChange.mockImplementationOnce(async () => {
+      clock.mockReturnValue(successorStamp.getTime());
+      Object.assign(harness.row, { updatedAt: successorStamp });
+    });
+    try {
+      await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(ComputerBusyError);
+      expect(harness.provision).not.toHaveBeenCalled();
+      expect(harness.row).toMatchObject({ state: "booting", updatedAt: successorStamp });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("keeps the returned VM and its charge if renewing the claim and cleaning up both fail", async () => {
+    const start = Date.UTC(2026, 0, 1);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const ref: ComputerRef = {
+      id: "computer-1",
+      botId: "bot-1",
+      kind: "local-vm",
+      providerRef: "rakazo-replacement",
+      fresh: true,
+    };
+    const renewalError = new Error("database restarting");
+    const destroyError = new Error("cleanup failed");
+    const harness = localComputerHarness({
+      stateful: true,
+      localSizing: { memoryGb: 8, cpus: 2 },
+    });
+    harness.provision.mockImplementation(async () => {
+      clock.mockReturnValue(start + EXECUTION_LEASE_MS);
+      harness.updateMany.mockRejectedValueOnce(renewalError);
+      return ref;
+    });
+    harness.destroy.mockRejectedValue(destroyError);
+    try {
+      await expect(runLocalProvision(harness)).rejects.toMatchObject({
+        errors: [renewalError, destroyError],
+      });
+      expect(harness.sandbox.prepare).not.toHaveBeenCalled();
+      expect(harness.destroy).toHaveBeenCalledExactlyOnceWith(ref, rollbackContext);
+      expect(harness.row).toMatchObject({
+        state: "error",
+        providerRef: ref.providerRef,
+        restorePending: true,
+        localMemoryGb: 8,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each(["takeover", "renewal failure", "after activation"])(
+    "only removes an unpublished local VM if rollback loses ownership (%s)",
+    async (stage) => {
+      const failure = new Error("setup interrupted");
+      const ref: ComputerRef = {
+        id: "computer-1",
+        botId: "bot-1",
+        kind: "local-vm",
+        providerRef: "new-vm",
+        fresh: true,
+      };
+      const harness = localComputerHarness({ stateful: true });
+      harness.provision.mockResolvedValue(ref);
+      if (stage === "after activation") {
+        harness.publishSpaceChange.mockResolvedValueOnce(undefined).mockRejectedValueOnce(failure);
+      } else {
+        vi.mocked(harness.sandbox.prepare!).mockImplementationOnce(async () => {
+          if (stage === "takeover") {
+            Object.assign(harness.row, {
+              state: "running",
+              providerRef: "successor",
+              localMemoryGb: 8,
+            });
+          } else {
+            harness.updateMany.mockRejectedValueOnce(failure);
+          }
+          throw failure;
+        });
+      }
+      await expect(runLocalProvision(harness)).rejects.toBe(failure);
+      if (stage === "after activation") {
+        expect(harness.row).toMatchObject({ state: "running", providerRef: ref.providerRef });
+        expect(harness.destroy).not.toHaveBeenCalled();
+      } else {
+        expect(harness.destroy).toHaveBeenCalledExactlyOnceWith(ref, rollbackContext);
+        if (stage === "takeover")
+          expect(harness.row).toMatchObject({
+            state: "running",
+            providerRef: "successor",
+            localMemoryGb: 8,
+          });
+      }
+      expect(harness.stop).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a live local reconnect when auto recovery is off", async () => {
+    const harness = localComputerHarness({
+      deployment: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: false },
+      row: { state: "running", localMemoryGb: 4 },
+      prepare: vi.fn().mockRejectedValue(new SandboxDamagedError()),
+    });
+    await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(SandboxDamagedError);
+    expect(harness.provision).toHaveBeenCalledOnce();
+    expect(harness.stop).not.toHaveBeenCalled();
+    expect(harness.destroy).not.toHaveBeenCalled();
+    expectMemoryUpdate(harness, "last", "running", 4);
+    expect(
+      harness.updateMany.mock.calls.some(
+        ([args]) => (args as { data?: { autoRecoveredAt?: unknown } }).data?.autoRecoveredAt,
+      ),
+    ).toBe(false);
+  });
+
+  it.each(["running", "error"])(
+    "never removes a damaged local VM from %s while it holds the only copy",
+    async (state) => {
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state, localMemoryGb: 4, homeRevision: "empty" },
+        prepare: vi.fn().mockRejectedValue(new SandboxDamagedError()),
+      });
+      await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(SandboxDamagedError);
+      expect(harness.provision).toHaveBeenCalledOnce();
+      expect(harness.stop).not.toHaveBeenCalled();
+      expect(harness.destroy).not.toHaveBeenCalled();
+      expectMemoryUpdate(harness, "last", state, 4);
+    },
+  );
+
+  it.each([
+    { cause: new SandboxDamagedError(), stopFails: false },
+    { cause: new ComputerBusyError(), stopFails: true },
+  ])(
+    "stops a local VM it restarted, keeping the only copy (stop fails: $stopFails)",
+    async ({ cause, stopFails }) => {
+      const harness = localComputerHarness({
+        row: { state: "error", localMemoryGb: 4, homeRevision: "empty" },
+        provision: vi.fn(async () => ({
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm" as const,
+          providerRef: "rakazo-new",
+          fresh: false,
+          started: true,
+          memoryGb: 4,
+        })),
+        prepare: vi.fn().mockRejectedValue(cause),
+      });
+      if (stopFails) harness.stop.mockRejectedValue(new Error("still running"));
+      await expect(runLocalProvision(harness)).rejects.toThrow();
+      expect(harness.stop).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(), {
+        keepUnsaved: true,
+      });
+      expect(harness.destroy).not.toHaveBeenCalled();
+      expectMemoryUpdate(harness, "last", "error", stopFails ? 4 : null);
+    },
+  );
+
+  it("requires recovery and releases memory when the only local copy is gone", async () => {
+    const harness = localComputerHarness({
+      row: { state: "running", localMemoryGb: 4, homeRevision: "empty" },
+      provision: vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error("gone"), { name: "SandboxNotFoundError" })),
+    });
+    await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(ComputerRecoveryRequiredError);
+    expect(harness.provision).toHaveBeenCalledWith(
+      expect.objectContaining({ resumeOnly: true }),
+      expect.anything(),
+    );
+    expectMemoryUpdate(harness, "last", "error", null);
+  });
+
+  it("checks local memory before spending recovery on a damaged live guest", async () => {
+    const harness = localComputerHarness({
+      deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      row: { state: "running", localMemoryGb: 4 },
+      activeComputers: [{ localMemoryGb: 8 }],
+      prepare: vi.fn().mockRejectedValue(new SandboxDamagedError()),
+    });
+    await expect(runLocalProvision(harness)).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(harness.provision).toHaveBeenCalledOnce();
+    expect(harness.stop).not.toHaveBeenCalled();
+    expect(harness.destroy).not.toHaveBeenCalled();
+    expectMemoryUpdate(harness, "last", "running", 4);
+    expect(
+      harness.updateMany.mock.calls.some(
+        ([args]) => (args as { data?: { autoRecoveredAt?: unknown } }).data?.autoRecoveredAt,
+      ),
+    ).toBe(false);
+  });
+
+  it("stops and replaces a damaged live local computer after confirming its replacement fits", async () => {
+    const existing: ComputerRef = {
+      id: "computer-1",
+      botId: "bot-1",
+      kind: "local-vm",
+      providerRef: "rakazo-new",
+      fresh: false,
+    };
+    const replacement: ComputerRef = {
+      id: "computer-1",
+      botId: "bot-1",
+      kind: "local-vm",
+      providerRef: "rakazo-replacement",
+      fresh: true,
+    };
+    const harness = localComputerHarness({
+      localSizing: { memoryGb: 8, cpus: 2 },
+      row: { state: "running", localMemoryGb: 4 },
+      activeComputers: [{ localMemoryGb: 4 }],
+      provision: vi.fn().mockResolvedValueOnce(existing).mockResolvedValue(replacement),
+      prepare: vi
+        .fn()
+        .mockRejectedValueOnce(new SandboxDamagedError())
+        .mockResolvedValue(undefined),
+    });
+    await expect(
+      runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 }),
+    ).resolves.toMatchObject({ providerRef: "rakazo-replacement" });
+    expect(harness.provision).toHaveBeenCalledTimes(2);
+    expect(harness.stop).toHaveBeenCalledOnce();
+    expect(harness.destroy).not.toHaveBeenCalled();
+    expectMemoryUpdate(harness, "last", "running", 8);
+  });
+
+  it.each([false, true])(
+    "auto recovery is %s for a damaged local computer",
+    async (autoRecovery) => {
+      const ref: ComputerRef = {
+        id: "computer-1",
+        botId: "bot-1",
+        kind: "local-vm",
+        providerRef: "rakazo-new",
+        fresh: true,
+      };
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery },
+        provision: vi
+          .fn()
+          .mockResolvedValueOnce(ref)
+          .mockResolvedValue({ ...ref, fresh: false }),
+        prepare: vi
+          .fn()
+          .mockRejectedValueOnce(new SandboxDamagedError())
+          .mockResolvedValue(undefined),
+      });
+
+      if (autoRecovery) {
+        await expect(runLocalProvision(harness)).resolves.toMatchObject({
+          providerRef: "rakazo-new",
+        });
+        expect(harness.provision).toHaveBeenCalledTimes(2);
+        expect(harness.updateMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ state: "running" }),
+          }),
+        );
+      } else {
+        await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(SandboxDamagedError);
+        expect(harness.provision).toHaveBeenCalledOnce();
+        expect(harness.destroy).toHaveBeenCalledOnce();
+        expect(harness.updateMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ state: "quarantined", restorePending: true }),
+          }),
+        );
+        expect(
+          harness.updateMany.mock.calls.some(
+            ([args]) => (args as { data?: { autoRecoveredAt?: unknown } }).data?.autoRecoveredAt,
+          ),
+        ).toBe(false);
+      }
+    },
+  );
+
+  it.each([
+    { state: "booting", fresh: false, activeMemoryGb: 8 },
+    { state: "booting", fresh: true, activeMemoryGb: 2 },
+    { state: "error", fresh: false, activeMemoryGb: 8 },
+  ])(
+    "holds 8 GB while retrying $state and activates $activeMemoryGb GB (fresh=$fresh)",
+    async ({ state, fresh, activeMemoryGb }) => {
+      const providerRef = fresh ? "replacement" : "rakazo-new";
+      const harness = localComputerHarness({
+        row: { scope: "team", state, localMemoryGb: 8 },
+        provision: vi.fn().mockResolvedValue({
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm",
+          providerRef,
+          fresh,
+        }),
+      });
+      await expect(runLocalProvision(harness)).resolves.toMatchObject({ providerRef });
+      expectMemoryUpdate(harness, "first", "booting", 8);
+      expectMemoryUpdate(harness, "last", "running", activeMemoryGb);
+    },
+  );
+
+  it.each([true, false])(
+    "reclaims a boot without a saved VM reference (cleanup confirmed: %s)",
+    async (cleaned) => {
+      const harness = localComputerHarness({
+        row: { scope: "team", state: "booting", localMemoryGb: 8, providerRef: null },
+        provision: vi.fn(async (request: { beforeLocalVmCreate?: () => Promise<void> }) => {
+          if (cleaned) await request.beforeLocalVmCreate?.();
+          throw new Error("provider offline");
+        }),
+      });
+      await expect(runLocalProvision(harness)).rejects.toThrow("provider offline");
+      expectMemoryUpdate(harness, "first", "booting", 8);
+      expectMemoryUpdate(harness, "last", "error", cleaned ? null : 8);
+    },
+  );
+
+  it("records a VM when creation and removal both fail before provision returns", async () => {
+    const ref: ComputerRef = {
+      id: "new",
+      botId: "bot-1",
+      kind: "local-vm",
+      providerRef: "new",
+      fresh: true,
+    };
+    const error = new SandboxProvisionCleanupError(ref, new Error("not ready"), new Error("busy"));
+    const harness = localComputerHarness({
+      deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      row: { providerRef: null },
+      provision: vi.fn().mockRejectedValue(error),
+    });
+    await expect(runLocalProvision(harness)).rejects.toBe(error);
+    expectMemoryUpdate(harness, "last", "error", 8);
+    expect(harness.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ providerRef: "new", restorePending: true }),
+      }),
+    );
+    expect(harness.destroy).not.toHaveBeenCalled();
+  });
+
+  it("keeps a retained guest charged if the provider cannot answer on retry", async () => {
+    const harness = localComputerHarness({
+      row: { state: "error", localMemoryGb: 8 },
+      provision: vi.fn().mockRejectedValue(new Error("provider offline")),
+    });
+    await expect(runLocalProvision(harness)).rejects.toThrow("provider offline");
+    expectMemoryUpdate(harness, "last", "error", 8);
+  });
+
+  it.each([
+    { state: "stopped", cleanupFails: false, damaged: false },
+    { state: "stopped", cleanupFails: true, damaged: false },
+    { state: "stopped", cleanupFails: true, damaged: true },
+    { state: "running", cleanupFails: true, damaged: false },
+  ])(
+    "charges a fresh VM from $state until cleanup succeeds (failed=$cleanupFails, damaged=$damaged)",
+    async ({ state, cleanupFails, damaged }) => {
+      const setupError = damaged ? new SandboxDamagedError() : new Error("setup failed");
+      const destroyError = new Error("cleanup failed");
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: false },
+        row: { state, localMemoryGb: state === "running" ? 4 : null },
+        provision: vi.fn().mockResolvedValue({
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm",
+          providerRef: "replacement",
+          fresh: true,
+        }),
+        prepare: vi.fn().mockRejectedValue(setupError),
+        stateful: true,
+      });
+      if (cleanupFails) harness.destroy.mockRejectedValue(destroyError);
+      const result = runLocalProvision(harness);
+      if (cleanupFails) {
+        await expect(result).rejects.toMatchObject({ errors: [setupError, destroyError] });
+        expect(harness.row.providerRef).toBe("replacement");
+      } else {
+        await expect(result).rejects.toBe(setupError);
+      }
+      // The stateful write rejects a failure recorded against the pre-renewal stamp.
+      expect(harness.row).toMatchObject({
+        state: damaged ? "quarantined" : "error",
+        localMemoryGb: cleanupFails ? 8 : null,
+        restorePending: cleanupFails,
+      });
+    },
+  );
 
   it("starts a computer in its owner's time zone and language, or the provider's defaults", async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-owner-locale-"));
@@ -417,6 +1625,23 @@ describe("computer provisioning", () => {
         }),
       }),
     );
+  });
+
+  it("retains a charge during interrupted suspension without a saved VM reference", async () => {
+    const harness = localComputerHarness({
+      row: { scope: "team", state: "suspending", localMemoryGb: 8, providerRef: null },
+      provision: vi.fn().mockRejectedValue(new Error("provider offline")),
+    });
+    const setTimeoutReal = globalThis.setTimeout;
+    vi.stubGlobal("setTimeout", ((fn: (...args: never[]) => void, _ms?: number, ...args: never[]) =>
+      setTimeoutReal(fn, 0, ...args)) as unknown as typeof setTimeout);
+    try {
+      await expect(runLocalProvision(harness)).rejects.toThrow("provider offline");
+      expectMemoryUpdate(harness, "first", "booting", 8);
+      expectMemoryUpdate(harness, "last", "error", 8);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("reclaims a stale suspending computer after the wait times out", async () => {
@@ -5058,6 +6283,177 @@ describe("computer replacement", () => {
       }
     },
   );
+
+  it.each(["reset", "recover", "update"] as const)(
+    "refuses %s of a live local VM whose raised sizing exceeds host memory without claiming or tearing it down",
+    async (mode) => {
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state: "running", localMemoryGb: 4 },
+        activeComputers: [{ localMemoryGb: 8 }],
+        stateful: true,
+      });
+      await expect(
+        runLocalProvision(harness, { mode, hostMemoryBytes: 16 * 1024 ** 3 }),
+      ).rejects.toMatchObject({
+        kind: "CONFLICT",
+        message: expect.stringMatching(/memory/i),
+      });
+      expect(harness.row).toMatchObject({ state: "running", localMemoryGb: 4 });
+      expect(harness.updateMany).not.toHaveBeenCalled();
+      expect(harness.destroy).not.toHaveBeenCalled();
+      expect(harness.stop).not.toHaveBeenCalled();
+      expect(harness.releaseScreen).not.toHaveBeenCalled();
+      expect(harness.exportWorkspace).not.toHaveBeenCalled();
+      expect(harness.provision).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["reset", "recover", "update"] as const)(
+    "replaces a live local VM with raised sizing that fits the host (%s)",
+    async (mode) => {
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state: "running", localMemoryGb: 4 },
+        provision: vi.fn().mockResolvedValue({
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm",
+          providerRef: "rakazo-replacement",
+          fresh: true,
+        }),
+        stateful: true,
+      });
+      const ref = await runLocalProvision(harness, { mode, hostMemoryBytes: 16 * 1024 ** 3 });
+      expect(ref).toMatchObject({ providerRef: "rakazo-replacement" });
+      expect(harness.destroy).toHaveBeenCalledOnce();
+      expect(harness.provision).toHaveBeenCalledOnce();
+      expect(harness.provision.mock.calls[0]?.[0].localResources).toEqual({
+        memoryGb: 8,
+        cpus: 2,
+      });
+      expect(harness.exportWorkspace).toHaveBeenCalledTimes(mode === "reset" ? 0 : 1);
+      expect(harness.row).toMatchObject({
+        state: "running",
+        localMemoryGb: 8,
+        providerRef: "rakazo-replacement",
+      });
+    },
+  );
+
+  it.each([
+    { storedKind: "desktop", state: "booting", providerRef: "old", localMemoryGb: 8 },
+    {
+      storedKind: "desktop",
+      state: "error",
+      providerRef: "old",
+      localMemoryGb: 8,
+      controlHolder: "user",
+    },
+    { storedKind: "local-vm", state: "booting", providerRef: null, localMemoryGb: null },
+    { storedKind: "local-vm", state: "error", providerRef: null, localMemoryGb: 8 },
+  ])(
+    "refuses non-local Reset before changing control for $storedKind in state $state",
+    async ({ storedKind, ...row }) => {
+      const harness = localComputerHarness({ kind: "fake", storedKind, row, stateful: true });
+      await expectLocalHostSwitchRefused(harness, { mode: "reset" });
+    },
+  );
+
+  it.each([
+    { storedKind: "desktop", state: "error", providerRef: "previous-host", mode: "reset" },
+    { storedKind: "local-vm", state: "booting", providerRef: null, mode: "reset" },
+    { storedKind: "local-vm", state: "booting", providerRef: "older-vm", mode: "recover" },
+  ] as const)(
+    "preserves the $storedKind reservation if $mode cannot clean up an orphan",
+    async ({ storedKind, state, providerRef, mode }) => {
+      const cleanupError = new Error("orphan cleanup failed");
+      const harness = localComputerHarness({
+        storedKind,
+        deployment: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state, localMemoryGb: 8, providerRef },
+        provision: vi.fn().mockRejectedValue(cleanupError),
+        stateful: true,
+      });
+      await expect(runLocalProvision(harness, { mode })).rejects.toBe(cleanupError);
+      expect(harness.destroy).toHaveBeenCalledTimes(providerRef ? 1 : 0);
+      expect(harness.row).toMatchObject({
+        state: "error",
+        kind: storedKind,
+        providerRef: null,
+        localMemoryGb: 8,
+      });
+    },
+  );
+
+  it.each(["reset", undefined] as const)(
+    "keeps the provider's legacy allocation when an interrupted boot cannot be cleaned up (%s)",
+    async (mode) => {
+      const harness = localComputerHarness({
+        localSizing: { memoryGb: 8, cpus: 2 },
+        deployment: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state: "booting", providerRef: null, localMemoryGb: null },
+        provision: vi.fn().mockRejectedValue(new Error("provider offline")),
+        stateful: true,
+      });
+      await expect(runLocalProvision(harness, { mode })).rejects.toThrow("provider offline");
+      expect(harness.row).toMatchObject({ state: "error", localMemoryGb: 8 });
+    },
+  );
+
+  it("keeps a legacy running local VM's provider-sized charge after a failed destroy", async () => {
+    const harness = localComputerHarness({
+      localSizing: { memoryGb: 7.5, cpus: 2 },
+      row: { state: "running", localMemoryGb: null },
+      stateful: true,
+    });
+    harness.destroy.mockRejectedValue(new Error("provider unavailable"));
+
+    await expect(runLocalProvision(harness, { mode: "reset" })).rejects.toThrow(
+      "provider unavailable",
+    );
+
+    expect(harness.updateMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({ state: "suspending", localMemoryGb: 8 }),
+      }),
+    );
+    expect(harness.destroy).toHaveBeenCalledOnce();
+    expect(harness.provision).not.toHaveBeenCalled();
+    expect(harness.row).toMatchObject({ state: "error", localMemoryGb: 8 });
+  });
+
+  it("keeps the full charge until local Reset confirms cleanup, then charges the new sizing", async () => {
+    const harness = localComputerHarness({
+      storedKind: "desktop",
+      deployment: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      row: { state: "error", localMemoryGb: 8, providerRef: "previous-host" },
+      stateful: true,
+    });
+    harness.provision.mockImplementationOnce(
+      async (request: { beforeLocalVmCreate: () => Promise<void> }) => {
+        expect(harness.row).toMatchObject({ state: "booting", localMemoryGb: 8 });
+        await request.beforeLocalVmCreate();
+        return {
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm",
+          providerRef: "new",
+          fresh: true,
+        };
+      },
+    );
+    await runLocalProvision(harness, { mode: "reset" });
+    expect(harness.destroy).toHaveBeenCalledOnce();
+    expect(harness.provision.mock.calls[0]?.[0].localResources).toEqual({ memoryGb: 4, cpus: 2 });
+    expect(harness.row).toMatchObject({
+      state: "running",
+      kind: "local-vm",
+      providerRef: "new",
+      localMemoryGb: 4,
+    });
+  });
 });
 
 function idleTakeoverComputer(overrides: Record<string, unknown> = {}) {

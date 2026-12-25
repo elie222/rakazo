@@ -8,12 +8,16 @@ export interface ComputerScreenResult {
   url: string | null;
   /** The server's word that this URL signs in once; absent for a URL that can be loaded again. */
   singleUseSignIn?: { screen: string };
+  /** A configured local screen's connect budget; absent uses the default. */
+  screenTimeoutSeconds?: number;
   error: string | null;
 }
 
 /** Only the latest request for the visible computer may replace its screen or error. */
 export async function loadComputerScreen(options: {
-  load: () => Promise<Pick<ComputerScreenResult, "url" | "singleUseSignIn">>;
+  load: () => Promise<
+    Pick<ComputerScreenResult, "url" | "singleUseSignIn" | "screenTimeoutSeconds">
+  >;
   isCurrent: () => boolean;
   commit: (result: ComputerScreenResult) => void;
   fallbackError: string;
@@ -21,7 +25,12 @@ export async function loadComputerScreen(options: {
   let result: ComputerScreenResult;
   try {
     const screen = await options.load();
-    result = { url: screen.url, singleUseSignIn: screen.singleUseSignIn, error: null };
+    result = {
+      url: screen.url,
+      singleUseSignIn: screen.singleUseSignIn,
+      screenTimeoutSeconds: screen.screenTimeoutSeconds,
+      error: null,
+    };
   } catch (error) {
     result = {
       url: null,
@@ -130,6 +139,13 @@ export function isProxiedScreenUrl(url: string | null): url is string {
 
 /** How long a framed screen may stay silent before the app treats it as not loaded. */
 export const SCREEN_FRAME_LOAD_TIMEOUT_MS = 15_000;
+
+/** The silence budget for a screen's own configured timeout, or the default when it has none. */
+export function screenLoadTimeoutMs(screenTimeoutSeconds?: number): number {
+  return screenTimeoutSeconds === undefined
+    ? SCREEN_FRAME_LOAD_TIMEOUT_MS
+    : screenTimeoutSeconds * 1000;
+}
 
 export type ScreenFrameState = "loading" | "connecting" | "connected" | "failed" | "disconnected";
 

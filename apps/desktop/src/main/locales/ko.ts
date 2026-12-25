@@ -307,4 +307,9 @@ export const KO_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host}에 연결할 수 없습니다",
   "Reconnecting…": "다시 연결하는 중…",
   "Switch server": "서버 변경",
+
+  // Local runtime
+  "Restart local runtime?": "로컬 런타임을 재시동할까요?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "먼저 로컬 컴퓨터를 중지하세요. 재시동하면 실행 중인 작업과 로컬 서버가 중단됩니다.",
 };

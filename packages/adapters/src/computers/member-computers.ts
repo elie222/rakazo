@@ -5,7 +5,7 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { memberComputerCleanupJob, memberComputerCleanupJobKey } from "@rakazo/adapter-kit";
-import type { Computer, PrismaClient, RetiredMemberComputer } from "@rakazo/db";
+import type { Computer, PrismaClient, RetiredMemberComputer, ThreadEvents } from "@rakazo/db";
 import {
   ComputerLimitError,
   ensureComputerRecord,
@@ -19,6 +19,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
+import { signalComputerStop } from "./computer-status-events.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { toComputerRef } from "./screens/computer-support.js";
 
@@ -81,6 +82,7 @@ async function createMemberComputer(
 }
 
 type MemberComputerCleanupDeps = {
+  events?: Pick<ThreadEvents, "publishSpaceChange">;
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
@@ -106,6 +108,7 @@ export async function deleteRetiredMemberComputer(
   await recordComputerRunEnd(deps.prisma, computer, "deleted");
   await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
   await deps.prisma.computer.deleteMany({ where: { id: computer.id } });
+  await signalComputerStop(deps.events, computer);
 }
 
 /**

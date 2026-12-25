@@ -10,6 +10,7 @@ import { RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   computerServesBot,
+  holdsLocalComputerMemory,
   Prisma,
   recordComputerRunEnd,
   retryWhileDatabaseUnavailable,
@@ -29,7 +30,9 @@ import {
   needsOriginalDisk,
 } from "./computer-recovery.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
+import { blockedHostSwitch, resolveComputerStartCapacity } from "./local-computer-capacity.js";
 import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
+import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import {
   clearInactiveUserComputerControl,
   endTeachingWithLease,
@@ -48,6 +51,8 @@ export interface ComputerLifecycleDeps {
   jobs: JobPublisher;
   events: ThreadEvents;
   dataDir?: string;
+  /** Physical memory available to the local runtime. Defaults to the current host's RAM. */
+  hostMemoryBytes?: number;
 }
 
 export type ComputerUpdateProgress = (
@@ -91,6 +96,24 @@ export async function retireComputer(
     existing.controlBotId === botId &&
     holdsUserControl(existing, context.userId);
   const retained = mode !== "update" && revokeOnResume(existing) && existing.state !== "booting";
+  // Check before changing control or retiring the guest. Provision checks again at launch.
+  const { provisionKind, local } = await resolveComputerStartCapacity(
+    deps,
+    existing,
+    await deps.sandbox.provisionKind?.(existing.homeKey),
+  );
+  const blocked = blockedHostSwitch(deps, existing, provisionKind);
+  if (blocked) throw blocked.error;
+  await local?.assertMemory();
+  const { state: previousState, kind, providerRef, localMemoryGb } = existing;
+  const localKind = sandboxKindCapabilities(kind).localResources === true;
+  // Record the implicit charge too: error and quarantine count only explicit reservations.
+  const claimMemoryGb =
+    local && holdsLocalComputerMemory(existing, localKind)
+      ? (localMemoryGb ?? local.legacyMemoryGb)
+      : null;
+  // An interrupted start can leave an older VM's name. Only the provider can rule out an orphan.
+  const needsOrphanCleanup = claimMemoryGb !== null && previousState !== "running";
   if (
     !retained &&
     !handBackIdleTakeover &&
@@ -149,7 +172,7 @@ export async function retireComputer(
     if (activeBootRun) throw new ComputerBusyError();
   }
 
-  const previousState = existing.state;
+  if (existing.state !== previousState) throw new ComputerBusyError();
   const previousControl = handBackIdleTakeover
     ? {
         controlHolder: "user" as const,
@@ -172,6 +195,9 @@ export async function retireComputer(
       where: {
         id: computerId,
         state: previousState,
+        kind,
+        providerRef,
+        localMemoryGb,
         maintenanceId: existing.maintenanceId ?? null,
         ...(options?.requireAssignedBot
           ? { AND: [computerServesBot(botId, { computerSwitching: false })] }
@@ -199,6 +225,7 @@ export async function retireComputer(
       data: {
         state: "suspending",
         updatedAt: claimStamp,
+        ...(claimMemoryGb !== null ? { localMemoryGb: claimMemoryGb } : {}),
         ...(handBackIdleTakeover
           ? {
               ...RELEASED_CONTROL,
@@ -369,6 +396,7 @@ export async function retireComputer(
       },
       data: {
         ...stoppedComputer({ machine: "gone", control: "release" }),
+        ...(needsOrphanCleanup ? { state: "error" as const } : {}),
         // The replacement is a new machine; damage to the old one is no reason to hold it back.
         autoRecoveredAt: null,
         restoreRetryAt: null,

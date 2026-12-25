@@ -30,11 +30,13 @@ import type {
   ComputerActionResult,
   ComputerFileEntry,
   ComputerInput,
+  ComputerLocale,
   ComputerObservation,
   ComputerRef,
   ConfigureBrowserEgress,
   ControlLeaseRef,
   DevSandboxProviderMethods,
+  LocalVmProvisionOptions,
   PortableFile,
   ProcessEvent,
   RemoteDiskCapabilities,
@@ -128,7 +130,7 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   billsWhileRunning?(computer: Pick<ComputerRef, "kind">): boolean;
   /** Whether the provider running this computer keeps its disk when it stops. */
   keepsHome?(computer: ComputerRef): Promise<boolean>;
-  describe(): AdapterDescriptor<SandboxCapabilities>;
+  describe(source?: "primary"): AdapterDescriptor<SandboxCapabilities>;
   /** Workspace directory operations for hosts without the standard Unix command tools. */
   workspaceDirectories?(
     computer: ComputerRef,
@@ -153,6 +155,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
       homePath: string;
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
+      /** The provider checked for this start. Refuse a change before creating a guest. */
+      expectedProvisionKind?: string;
       /**
        * When the saved workspace a replacement would restore was read from the computer. A
        * provider that can only bring `providerRef` back from an older snapshot of its own
@@ -170,14 +174,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        */
       size?: ComputerSize;
       trial?: boolean;
-      /**
-       * The owner's IANA time zone (`Europe/Warsaw`) and app language (`pl`, `pt-BR`), for the
-       * computer's clock and browser. Absent when unknown: the provider keeps its defaults.
-       * Values are not validated here; a provider ignores one it cannot use.
-       */
-      timezone?: string;
-      language?: string;
-    },
+    } & ComputerLocale &
+      LocalVmProvisionOptions,
     context: AdapterContext,
   ): Promise<ComputerRef>;
   /**

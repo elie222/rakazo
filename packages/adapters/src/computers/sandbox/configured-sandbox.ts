@@ -26,6 +26,7 @@ import { SandboxProviderAccountError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../../secrets/credential-digest.js";
+import { ComputerBusyError } from "../computer-execution-lease.js";
 import { cancelComputerRunWork, probeBackgroundWork, providerKeepsHome } from "../computer-idle.js";
 import {
   computerProviderDescriptor,
@@ -436,7 +437,8 @@ export class ConfiguredSandbox implements SandboxProvider {
     });
     return this.selection.provider !== "default" && this.selected ? this.selected : this.primary;
   }
-  describe() {
+  describe(source?: "primary") {
+    if (source === "primary") return this.primary.describe();
     return (
       this.selection.provider !== "default" && this.selected ? this.selected : this.primary
     ).describe();
@@ -465,6 +467,11 @@ export class ConfiguredSandbox implements SandboxProvider {
     const kind = target.describe().id;
     // A reference from the other provider means nothing to this one.
     const expectedKind = (await target.provisionKind?.(request.botId)) ?? kind;
+    if (
+      request.expectedProvisionKind !== undefined &&
+      request.expectedProvisionKind !== expectedKind
+    )
+      throw new ComputerBusyError();
     // A provider that recognises its own sandboxes is trusted to; older rows predate the flag.
     const created =
       request.providerKind === expectedKind && request.providerRef && !target.ownsReference

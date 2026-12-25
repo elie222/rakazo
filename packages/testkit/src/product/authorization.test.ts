@@ -726,6 +726,14 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/files", { botId: "missing-bot", path: "/" }],
       ["computer/readFile", { botId: "missing-bot", path: "MEMORY.md" }],
       ["computer/screenUrl", { botId: "missing-bot" }],
+      ["computer/localResources", { botId: "missing-bot" }],
+      [
+        "computer/setLocalResources",
+        {
+          botId: "missing-bot",
+          resources: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        },
+      ],
       ["computer/preview", { botId: "missing-bot" }],
       ["computer/heartbeat", { botId: "missing-bot" }],
       ["computer/recover"],

@@ -30,6 +30,7 @@ import {
   DesktopSandboxProvider,
 } from "../../providers/computer/desktop/desktop-sandbox.js";
 import type { RemoteDiskAgentHomeStore } from "../../storage/home-remote-disk.js";
+import { ComputerBusyError } from "../computer-execution-lease.js";
 import { cancelComputerRunWork, providerKeepsHome } from "../computer-idle.js";
 import { computerProviderDescriptor } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
@@ -209,17 +210,14 @@ export class HostAwareSandbox implements SandboxProvider {
     return provider.describe().id;
   }
 
-  async provision(
-    request: {
-      botId: string;
-      homePath: string;
-      providerRef?: string;
-      providerKind?: ComputerRef["kind"];
-    },
-    context: AdapterContext,
-  ) {
+  async provision(request: Parameters<SandboxProvider["provision"]>[0], context: AdapterContext) {
     const provider = (await this.hostEnabled()) ? this.host : this.isolated;
     const providerKind = provider.describe().id;
+    if (
+      request.expectedProvisionKind !== undefined &&
+      request.expectedProvisionKind !== providerKind
+    )
+      throw new ComputerBusyError();
     return provider.provision(
       {
         ...request,

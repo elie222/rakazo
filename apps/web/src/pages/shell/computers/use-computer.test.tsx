@@ -25,7 +25,11 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let state: ComputerState;
 let codes = 0;
-type ScreenAnswer = { url: string; singleUseSignIn?: { screen: string } };
+type ScreenAnswer = {
+  url: string;
+  singleUseSignIn?: { screen: string };
+  screenTimeoutSeconds?: number;
+};
 /** What the server answers for a screen whose sign-in works once: it says so beside the URL. */
 const singleUseScreen = (signIn: string, view: "view" | "control" = "view"): ScreenAnswer => ({
   url: `embedded-screen://desktop?code=${signIn}&view_only=${view === "view"}`,
@@ -486,6 +490,89 @@ it("shows the error when a reconnect read never settles", async () => {
   expect(state.screenLoadError).toBe("Screen not connected");
 });
 
+it("gives a configured local screen its 60s connect deadline instead of the default 15s", async () => {
+  screenAnswer = () => ({ ...nextSingleUseScreen(), screenTimeoutSeconds: 60 });
+  await read();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(SCREEN_FRAME_LOAD_TIMEOUT_MS);
+  });
+  expect(state.screenLoadError).toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(44_000);
+  });
+  expect(state.screenLoadError).toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
+  expect(state.screenLoadError).toBe("Screen not connected");
+});
+
+it("gives a reconnect read a configured local screen's 60s deadline", async () => {
+  screenAnswer = () => ({ ...nextSingleUseScreen(), screenTimeoutSeconds: 60 });
+  await read();
+  await report("connected");
+  screenUrl.mockImplementationOnce(() => new Promise<ScreenAnswer>(() => undefined));
+  await report("disconnected");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(SCREEN_FRAME_LOAD_TIMEOUT_MS);
+  });
+  expect(state.screenLoadError).toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(44_000);
+  });
+  expect(state.screenLoadError).toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
+  expect(state.screenLoadError).toBe("Screen not connected");
+});
+
+const proxied = (policy: "view" | "control", token: string) =>
+  `/novnc/session/${policy}/9999999999999.${token}/embed.html`;
+
+it("keeps a configured screen timeout with its bot across switches and the cache", async () => {
+  screenAnswer = () => ({ url: proxied("view", "a1"), screenTimeoutSeconds: 60 });
+  await read();
+  expect(state.computerCacheRef.current.get("bot-1")?.screenTimeoutSeconds).toBe(60);
+
+  activeId = "bot-2";
+  activeBotId.current = activeId;
+  await act(async () => root.render(<Harness />));
+  await act(async () => state.showCachedComputer("bot-2"));
+  screenAnswer = () => ({ url: proxied("view", "b1") });
+  await act(async () => {
+    await state.refreshComputerScreen("bot-2");
+  });
+  expect(state.screenUrl).toBe(proxied("view", "b1"));
+  expect(state.computerCacheRef.current.get("bot-2")?.screenTimeoutSeconds).toBeUndefined();
+  // Bot-2 has no configured timeout, so the default deadline still applies to it.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(SCREEN_FRAME_LOAD_TIMEOUT_MS);
+  });
+  expect(state.screenLoadError).toBe("Screen not connected");
+
+  activeId = "bot-1";
+  activeBotId.current = activeId;
+  await act(async () => root.render(<Harness />));
+  await act(async () => {
+    state.showCachedComputer("bot-1");
+    state.setScreenLoadError(null);
+  });
+  expect(state.screenUrl).toBe(proxied("view", "a1"));
+  // Back on bot-1, its cached 60s timeout applies again.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(SCREEN_FRAME_LOAD_TIMEOUT_MS);
+  });
+  expect(state.screenLoadError).toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(45_000);
+  });
+  expect(state.screenLoadError).toBe("Screen not connected");
+});
+
 it("leaves a reconnected screen showing when its hung read runs out of time", async () => {
   await read();
   await report("connected");
@@ -547,9 +634,6 @@ it("keeps a newer read's answer when the hung reconnect read runs out of time", 
   expect(state.screenUrl).toBe(takeover.url);
   expect(state.screenLoadError).toBeNull();
 });
-
-const proxied = (policy: "view" | "control", token: string) =>
-  `/novnc/session/${policy}/9999999999999.${token}/embed.html`;
 
 async function reportFrom(frame: HTMLIFrameElement, rakazoScreen: string) {
   await act(async () => {

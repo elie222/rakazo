@@ -75,7 +75,9 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   computer: {
     managesHostChoice: true,
+    localResources: (input) => ipcRenderer.invoke("desktop.computer.localResources", input),
     requestAccess: () => ipcRenderer.invoke("desktop.computer.requestAccess"),
+    restartLocalRuntime: () => ipcRenderer.invoke("desktop.computer.restartLocalRuntime"),
     revokeAccess: () => ipcRenderer.invoke("desktop.computer.revokeAccess"),
     onConfigure: subscribe("desktop.computer.configure"),
   },

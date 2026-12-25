@@ -315,4 +315,9 @@ export const JA_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host}に接続できません",
   "Reconnecting…": "再接続しています…",
   "Switch server": "サーバーを切り替え",
+
+  // Local runtime
+  "Restart local runtime?": "ローカルランタイムを再起動しますか？",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "先にローカルコンピュータを停止してください。再起動すると、実行中のタスクとローカルサーバーが中断されます。",
 };

@@ -8,6 +8,7 @@ import {
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_START_FAILED_ERROR,
 } from "@rakazo/contracts";
+import type { ComputerRef } from "./computers.js";
 
 /** The sandbox provider refused the request because an account rate limit or quota was hit. */
 export class SandboxRateLimitError extends Error {
@@ -84,6 +85,23 @@ export class SandboxSnapshotPendingError extends SandboxUnavailableError {
   constructor() {
     super();
     this.name = "SandboxSnapshotPendingError";
+  }
+}
+
+/**
+ * Setting up a computer failed and removing it failed too, so it may still exist. The
+ * caller keeps the ref until cleanup succeeds.
+ */
+export class SandboxProvisionCleanupError extends AggregateError {
+  constructor(
+    readonly ref: ComputerRef,
+    cause: unknown,
+    cleanupError: unknown,
+  ) {
+    super([cause, cleanupError], "Computer setup failed and its sandbox could not be removed", {
+      cause,
+    });
+    this.name = "SandboxProvisionCleanupError";
   }
 }
 

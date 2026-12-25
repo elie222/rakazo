@@ -426,6 +426,8 @@ describe("handleIpc", () => {
     await expect(page.server!.change()).resolves.toBeUndefined();
     await expect(page.locale!.set("es")).resolves.toBeUndefined();
     await expect(page.computer!.revokeAccess()).resolves.toBeUndefined();
+    await expect(page.computer!.localResources!({})).resolves.toBeNull();
+    await expect(page.computer!.restartLocalRuntime!()).resolves.toBeUndefined();
     await expect(page.oauth.cancel!("https://sign-in.invalid")).resolves.toBeUndefined();
     await expect(page.speech!.start("en-US", 1)).resolves.toBe(false);
     await expect(page.badge!.set(3)).resolves.toBe(false);

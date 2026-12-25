@@ -8,7 +8,7 @@
   "infra/sandboxes/supervisor/src/routes.ts": 1,
   "infra/sandboxes/supervisor/src/screens.ts": 1,
   "packages/adapters/src/approvals/auto-review.ts": 1,
-  "packages/adapters/src/computers/computer-lifecycle.ts": 2,
+  "packages/adapters/src/computers/computer-readiness.ts": 2,
   "packages/adapters/src/mcp/oauth/mcp-oauth.ts": 1,
   "packages/adapters/src/media/media-generation-provider.ts": 1,
   "packages/adapters/src/messaging/messaging-outbound-queue.ts": 1,

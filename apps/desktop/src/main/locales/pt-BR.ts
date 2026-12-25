@@ -316,4 +316,9 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Não foi possível conectar a {host}",
   "Reconnecting…": "Reconectando…",
   "Switch server": "Trocar servidor",
+
+  // Local runtime
+  "Restart local runtime?": "Reiniciar o runtime local?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "Pare os computadores locais primeiro. Reiniciar interrompe tarefas em andamento e o servidor local.",
 };

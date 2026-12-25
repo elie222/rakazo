@@ -310,4 +310,9 @@ export const UK_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Не вдається підключитися до {host}",
   "Reconnecting…": "Повторне підключення…",
   "Switch server": "Змінити сервер",
+
+  // Local runtime
+  "Restart local runtime?": "Перезапустити локальне середовище виконання?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "Спершу зупиніть локальні комп’ютери. Перезапуск перерве поточні завдання та локальний сервер.",
 };

@@ -2,6 +2,10 @@ import type { OnboardingChecklist, SpaceChangeKind } from "@rakazo/contracts";
 import { affectsAvatarGeneration, CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
 import type { QueryFilters } from "@tanstack/react-query";
+import {
+  GLOBAL_LOCAL_RESOURCES_KEY,
+  isGlobalLocalResourcesKey,
+} from "../computers/local-resources";
 import { queryClient } from "./query";
 import type { RpcClient } from "./rpc";
 
@@ -36,6 +40,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["memory", "budget"],
     ["memory", "suggestions"],
   ],
+  localResources: [["computer", "localResources"]],
   preferences: [
     ["apiKeys", "list"],
     ["mcpClients", "list"],
@@ -161,10 +166,17 @@ export function refreshSpaceMembers() {
 }
 
 /** Reads again what the server says may have changed; only screens showing it refetch. */
-export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
+export async function spaceChanged(kind: SpaceChangeKind, client = queryClient): Promise<void> {
+  if (kind === "computerUpdates")
+    return refreshQueriesAfterSignal<QueryFilters>(client, {
+      queryKey: GLOBAL_LOCAL_RESOURCES_KEY,
+      exact: true,
+    });
   const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
-    predicate: ({ queryKey: [path, options, segment] }) => {
+    predicate: ({ queryKey }) => {
+      const [path, options, segment] = queryKey;
+      if (kind === "localResources" && isGlobalLocalResourcesKey(queryKey)) return true;
       if (!Array.isArray(path)) return false;
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;

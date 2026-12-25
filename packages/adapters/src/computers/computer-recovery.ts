@@ -1,8 +1,12 @@
-import type { ComputerRef } from "@rakazo/adapter-kit";
+import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
-import { RELEASED_CONTROL } from "@rakazo/core";
+import { anySignal, deadlineSignal, RELEASED_CONTROL } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { mayHaveRefusedSaveOnDisk } from "./computer-disk.js";
+import { ComputerBusyError, keepBootClaim } from "./computer-execution-lease.js";
+import { isSandboxDamagedError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
 export class ComputerRecoveryRequiredError extends Error {
@@ -35,6 +39,18 @@ export function needsOriginalDisk(computer: DiskState) {
       !computer.homeDiskId &&
       !computer.restorePending &&
       sandboxKindCapabilities(computer.kind).serverHomeMount !== "always",
+  );
+}
+
+/** Recovering a damaged local VM deletes its disk, so one with the only copy must be left alone. */
+export function holdsOnlyLocalCopy(existing: DiskState, ref: ComputerRef | undefined) {
+  return Boolean(
+    ref &&
+      !ref.fresh &&
+      ref.providerRef === existing.providerRef &&
+      ref.kind === existing.kind &&
+      sandboxKindCapabilities(ref.kind).localResources &&
+      needsOriginalDisk(existing),
   );
 }
 
@@ -148,4 +164,99 @@ export function failedReplacementState(
   if (previous === "quarantined") return previous;
   if (previous === "running" && phase === "saving") return previous;
   return "error";
+}
+
+const ROLLBACK_TIMEOUT_MS = 30_000;
+
+/** Only a fresh local VM with a unique, unpublished name is safe to remove after losing a claim. */
+export async function destroyLostClaimLocalVm(
+  sandbox: SandboxProvider,
+  computer: ComputerRef,
+  previousRef: string | null,
+  context: AdapterContext,
+) {
+  if (
+    !computer.fresh ||
+    computer.providerRef === previousRef ||
+    !sandboxKindCapabilities(computer.kind).localResources
+  )
+    return;
+  const cleanupContext = { ...context, signal: deadlineSignal(ROLLBACK_TIMEOUT_MS) };
+  await bestEffort(
+    "destroy a fresh local VM whose boot claim was lost",
+    sandbox.destroy(computer, cleanupContext),
+  );
+}
+
+export async function rollbackProvisionedComputer(
+  sandbox: SandboxProvider,
+  computer: ComputerRef,
+  context: AdapterContext,
+  cause: unknown,
+  retainForRetry: boolean,
+  renew: () => Promise<boolean>,
+  holdsOnlyCopy: boolean,
+): Promise<unknown | undefined> {
+  // Cancellation during provision must still allow cleanup.
+  const finished = new AbortController();
+  const lost = new AbortController();
+  const signal = context.signal.aborted
+    ? deadlineSignal(ROLLBACK_TIMEOUT_MS, lost.signal)
+    : anySignal([context.signal, lost.signal]);
+  const cleanupContext = { ...context, signal };
+  const renewing = keepBootClaim(renew, finished.signal, lost);
+  try {
+    await bestEffort(
+      "release screen during rollback",
+      sandbox.releaseScreen?.(computer, cleanupContext),
+    );
+    signal.throwIfAborted();
+    if (holdsOnlyCopy) {
+      await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
+    } else if (computer.fresh && !retainForRetry) {
+      if (isSandboxDamagedError(cause)) {
+        await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
+      } else {
+        await sandbox.destroy(computer, cleanupContext);
+      }
+    } else if (cause instanceof ComputerBusyError) {
+      try {
+        await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
+      } catch {
+        signal.throwIfAborted();
+        await sandbox.destroy(computer, cleanupContext);
+      }
+    } else {
+      // Nothing on a damaged computer can be read, so only the provider's last good copy is left.
+      if (isSandboxDamagedError(cause)) {
+        await sandbox.stop(computer, cleanupContext, { discardUnsaved: true });
+      } else {
+        await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
+      }
+    }
+    return undefined;
+  } catch (error) {
+    return error;
+  } finally {
+    // Join an in-flight renewal before recording failure against the final stamp.
+    finished.abort();
+    await renewing;
+  }
+}
+
+/**
+ * Takes the one automatic recovery a damaged computer gets until a later save shows it works
+ * again, so one that comes back damaged is not stopped and started on every use.
+ */
+export async function claimAutoRecovery(
+  prisma: PrismaClient,
+  computer: { id: string; autoRecoveredAt: Date | null },
+  claimStamp: Date,
+): Promise<boolean> {
+  const last = computer.autoRecoveredAt;
+  const claimed = await prisma.computer.updateMany({
+    where: { id: computer.id, state: "booting", updatedAt: claimStamp, autoRecoveredAt: last },
+    data: { autoRecoveredAt: new Date(), updatedAt: claimStamp },
+  });
+  return claimed.count === 1;
 }

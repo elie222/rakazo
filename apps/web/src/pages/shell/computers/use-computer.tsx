@@ -22,6 +22,7 @@ import {
   screenFrameError,
   screenFrameMessage,
   screenFrameStarted,
+  screenLoadTimeoutMs,
 } from "../../../lib/computers/computer-screen";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { screenReadLoaded } from "../../../lib/query/thread-events";
@@ -34,12 +35,18 @@ const COMPUTER_CACHE_LIMIT = 20;
 // How long this tab's own take or release waits for its matching live event.
 const OWN_CONTROL_EVENT_MS = 10_000;
 
-type CachedComputer = { computer: ComputerStatus | null; screenUrl: string | null };
+type CachedComputer = {
+  computer: ComputerStatus | null;
+  screenUrl: string | null;
+  screenTimeoutSeconds?: ComputerScreenResult["screenTimeoutSeconds"];
+};
 /**
- * A screen URL beside what the server said of its sign-in, so the two never drift apart, and the
- * bot it was read for.
+ * A screen URL beside what the server said of its sign-in and timeout, so they never drift apart,
+ * and the bot it was read for.
  */
-type Screen = Pick<ComputerScreenResult, "url" | "singleUseSignIn"> & { botId?: string };
+type Screen = Pick<ComputerScreenResult, "url" | "singleUseSignIn" | "screenTimeoutSeconds"> & {
+  botId?: string;
+};
 
 /** The computer shown beside the chat or full screen, and its screen. */
 export function useComputerState({
@@ -84,12 +91,24 @@ export function useComputerState({
   const [screen, setScreen] = useState<Screen>({ url: null });
   const screenRef = useRef(screen);
   // A caller holding only a URL shows a cached screen or none; the shown URL keeps its sign-in.
-  // No URL leaves the owner as it was.
+  // No URL leaves the owner as it was. Naming a bot takes that bot's cached timeout, never the
+  // previous bot's.
   const setScreenUrl = useCallback((url: string | null, botId?: string) => {
     setScreen((current) => {
       const owner = botId ?? current.botId;
-      if (current.url !== url) return { url, botId: owner };
-      return current.botId === owner ? current : { ...current, botId: owner };
+      const screenTimeoutSeconds =
+        botId === undefined && owner === current.botId
+          ? current.screenTimeoutSeconds
+          : owner !== undefined
+            ? computerCacheRef.current.get(owner)?.screenTimeoutSeconds
+            : undefined;
+      if (
+        current.url === url &&
+        current.botId === owner &&
+        current.screenTimeoutSeconds === screenTimeoutSeconds
+      )
+        return current;
+      return { url, botId: owner, screenTimeoutSeconds };
     });
   }, []);
   const [screenUrlLoadedBotId, setScreenUrlLoadedBotId] = useState<string | null>(null);
@@ -100,6 +119,9 @@ export function useComputerState({
   // stay on it, so the panel draws only the chat's own bot and the full view only the bot it opened.
   const frameBotId = computerOpen ? (computerBotId ?? activeId) : activeId;
   const screenUrl = screen.botId === frameBotId ? screen.url : null;
+  const screenFrameTimeoutMs = screenLoadTimeoutMs(
+    screen.botId === frameBotId ? screen.screenTimeoutSeconds : undefined,
+  );
   const computerOpenRef = useRef(false);
   const computerBotIdRef = useRef<string | undefined>(undefined);
   const [computerViewport, setComputerViewport] = useState<{
@@ -199,15 +221,16 @@ export function useComputerState({
       cancelled = true;
     };
   }, [screenFrame, screenUrl]);
-  // A new frame or screen URL starts the wait again.
-  const screenLoad = useMemo(() => ({}), [screenFrame, screenUrl]);
+  // A new frame, screen URL or screen timeout starts the wait again.
+  const screenLoad = useMemo(
+    () => ({}),
+    [screenFrame, screenUrl, screenFrameTimeoutMs, frameBotId],
+  );
   useTimeout(
     () => {
       if (!screenFrameReported.current) setScreenLoadError(t`Screen not connected`);
     },
-    screenFrame && isProxiedScreenUrl(embeddableScreenUrl(screenUrl))
-      ? SCREEN_FRAME_LOAD_TIMEOUT_MS
-      : null,
+    screenFrame && isProxiedScreenUrl(embeddableScreenUrl(screenUrl)) ? screenFrameTimeoutMs : null,
     screenLoad,
   );
   useEffect(() => {
@@ -304,7 +327,7 @@ export function useComputerState({
                 screenRefocus.current.forget();
                 setScreenLoadError(fallback);
               }
-            }, SCREEN_FRAME_LOAD_TIMEOUT_MS);
+            }, screenFrameTimeoutMs);
             void refreshComputerScreen(botId, readRequest).finally(() => {
               if (cycle !== reconnectCycle) return;
               clearTimeout(readDeadline);
@@ -345,7 +368,7 @@ export function useComputerState({
             if (outcome === "refused" && botId) {
               const fresh = await Promise.race([
                 refreshComputerScreen(botId),
-                abortableDelay(SCREEN_FRAME_LOAD_TIMEOUT_MS, stopped.signal).then(() => null),
+                abortableDelay(screenFrameTimeoutMs, stopped.signal).then(() => null),
               ]);
               if (stopped.signal.aborted) return;
               // setScreen may keep the current URL despite a different answer, which would
@@ -378,7 +401,7 @@ export function useComputerState({
       window.removeEventListener("message", onMessage);
       document.removeEventListener("focusin", onFocusIn);
     };
-  }, [screenFrame, screenUrl]);
+  }, [screenFrame, screenUrl, screenFrameTimeoutMs, frameBotId]);
   useEffect(() => {
     // Each single-use frame is keyed by its URL, so it loads exactly one sign-in.
     replacingScreen.current = false;
@@ -482,9 +505,21 @@ export function useComputerState({
               (current.url === liveSingleUseUrl.current &&
                 current.singleUseSignIn?.screen === answer.singleUseSignIn.screen))
           )
+            return current.screenTimeoutSeconds === answer.screenTimeoutSeconds
+              ? current
+              : { ...current, screenTimeoutSeconds: answer.screenTimeoutSeconds };
+          if (
+            current.url === answer.url &&
+            current.botId === id &&
+            current.screenTimeoutSeconds === answer.screenTimeoutSeconds
+          )
             return current;
-          if (current.url === answer.url && current.botId === id) return current;
-          return { url: answer.url, singleUseSignIn: answer.singleUseSignIn, botId: id };
+          return {
+            url: answer.url,
+            singleUseSignIn: answer.singleUseSignIn,
+            screenTimeoutSeconds: answer.screenTimeoutSeconds,
+            botId: id,
+          };
         });
         // A screen read replaces only its own error; a failed boot keeps its error and Retry.
         if (answer.error || computerErrorFromScreenRef.current) {
@@ -492,7 +527,10 @@ export function useComputerState({
           setComputerErrorFromScreen(Boolean(answer.error));
         }
         // A cached single-use URL could only sign in with a spent code.
-        cacheComputerFor(id, { screenUrl: answer.singleUseSignIn ? null : answer.url });
+        cacheComputerFor(id, {
+          screenUrl: answer.singleUseSignIn ? null : answer.url,
+          screenTimeoutSeconds: answer.screenTimeoutSeconds,
+        });
       },
       fallbackError: t`Screen not connected`,
     });

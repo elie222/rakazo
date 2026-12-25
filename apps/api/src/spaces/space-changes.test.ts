@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
 import {
   accountPreferencesChangesScope,
+  deploymentModelChangesScope,
   integrationInventoryScope,
   pageChangesScope,
   vaultChangesScope,
@@ -49,6 +50,79 @@ describe("notifications.subscribe space change signals", () => {
       controller.abort();
     }
   });
+
+  it.each([
+    { desktopDevice: true, isDeploymentOwner: true, expected: "computerUpdates" },
+    { desktopDevice: true, isDeploymentOwner: true, disabled: true, expected: "deploymentModel" },
+    { desktopDevice: false, isDeploymentOwner: true, expected: "deploymentModel" },
+    { desktopDevice: true, isDeploymentOwner: false, expected: "deploymentModel" },
+  ])(
+    "limits cross-Space computer signals to the local desktop owner ($desktopDevice, $isDeploymentOwner, $disabled)",
+    async ({ desktopDevice, isDeploymentOwner, disabled, expected }) => {
+      const controller = new AbortController();
+      async function* followSpaceChanges(scope: string) {
+        if (scope !== deploymentModelChangesScope) return;
+        yield "computerUpdates" as const;
+        yield "deploymentModel" as const;
+      }
+      const client = createRouterClient(
+        createRouter({
+          prisma: { space: unpausedSpace },
+          env: { desktopHostChoiceEnabled: !disabled },
+          events: { followChatAlerts, followSpaceChanges },
+        } as unknown as RouterDeps),
+        {
+          context: {
+            actor: { ...actor, isDeploymentOwner },
+            desktopDevice,
+            signal: controller.signal,
+          },
+        },
+      );
+      try {
+        const iterator = (await client.notifications.subscribe({}))[Symbol.asyncIterator]();
+        expect((await iterator.next()).value).toEqual({ type: expected });
+      } finally {
+        controller.abort();
+      }
+    },
+  );
+
+  it.each([
+    { source: actor.spaceId, enabled: true, expected: "localResources" },
+    { source: deploymentModelChangesScope, enabled: true, expected: "localResources" },
+    { source: deploymentModelChangesScope, enabled: false, expected: "deploymentModel" },
+  ])(
+    "routes local resource changes from $source to a web client when host choice is $enabled",
+    async ({ source, enabled, expected }) => {
+      const controller = new AbortController();
+      async function* followSpaceChanges(scope: string) {
+        if (scope !== source) return;
+        yield "localResources" as const;
+        yield source === actor.spaceId ? ("runs" as const) : ("deploymentModel" as const);
+      }
+      const client = createRouterClient(
+        createRouter({
+          prisma: { space: unpausedSpace },
+          env: { desktopHostChoiceEnabled: enabled },
+          events: { followChatAlerts, followSpaceChanges },
+        } as unknown as RouterDeps),
+        {
+          context: {
+            actor: { ...actor, isDeploymentOwner: false },
+            desktopDevice: false,
+            signal: controller.signal,
+          },
+        },
+      );
+      try {
+        const iterator = (await client.notifications.subscribe({}))[Symbol.asyncIterator]();
+        expect((await iterator.next()).value).toEqual({ type: expected });
+      } finally {
+        controller.abort();
+      }
+    },
+  );
 
   it("follows account roster, inventory and organization signals from a paused Space", async () => {
     const controller = new AbortController();

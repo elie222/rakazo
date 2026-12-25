@@ -567,7 +567,14 @@ export function accountRoutes(ctx: RouterContext) {
           scopes.get(accountPreferencesChangesScope(userId))?.add("memory");
           local.delete("deploymentModel");
           local.delete("botTemplates");
-          scopes.set(deploymentModelChangesScope, new Set(["deploymentModel", "botTemplates"]));
+          const deployment = new Set<SpaceChangeKind>(["deploymentModel", "botTemplates"]);
+          scopes.set(deploymentModelChangesScope, deployment);
+          if (deps.env?.desktopHostChoiceEnabled) {
+            deployment.add("localResources");
+            // The local desktop app shows its computers from every Space to the server owner.
+            if (context.desktopDevice && context.actor.isDeploymentOwner)
+              deployment.add("computerUpdates");
+          } else local.delete("localResources");
         }
 
         const changes = async function* (signal: AbortSignal) {

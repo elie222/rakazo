@@ -8,6 +8,7 @@ import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
 import { loadComputer } from "../computer-idle-policy.js";
 import { needsOriginalDisk } from "../computer-recovery.js";
+import { signalComputerStop } from "../computer-status-events.js";
 import { isSandboxGoneError } from "../sandbox/sandbox-errors.js";
 import { toComputerRef } from "./computer-support.js";
 
@@ -59,7 +60,11 @@ export async function clearInactiveUserComputerControl(
 /** Revoke provider screen control. Gone sandbox ⇒ already released; drop the stranded ref
  * unless clearGoneRef: false (mid-replacement still names that ref for activation CAS). */
 export async function revokeScreenControl(
-  deps: { prisma: PrismaClient; sandbox: SandboxProvider | undefined },
+  deps: {
+    prisma: PrismaClient;
+    sandbox: SandboxProvider | undefined;
+    events?: Pick<ThreadEvents, "publishSpaceChange">;
+  },
   computer: {
     id: string;
     homeKey: string;
@@ -104,7 +109,10 @@ export async function revokeScreenControl(
       });
       return cleared.count === 1 ? current : undefined;
     });
-    if (stopped) await recordComputerRunEnd(deps.prisma, stopped, "gone");
+    if (stopped) {
+      await signalComputerStop(deps.events, { kind: stopped.kind, spaceId: context.spaceId });
+      await recordComputerRunEnd(deps.prisma, stopped, "gone");
+    }
   }
 }
 

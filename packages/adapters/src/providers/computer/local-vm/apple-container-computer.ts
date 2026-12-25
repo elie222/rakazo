@@ -16,6 +16,7 @@ export const appleContainerComputer: ComputerProviderDefinition = {
     storedHomeIsBackup: false,
     refNamesLatestDisk: true,
     offersHostComputer: true,
+    localResources: true,
   },
   env: {
     localVmCli: { name: "LOCAL_VM_CLI" },

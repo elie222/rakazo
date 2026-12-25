@@ -1229,6 +1229,8 @@ model DeploymentSettings {
   /// Provider id for new computers chosen in Settings; null keeps SANDBOX_PROVIDER.
   computerProvider                String?
   computerProviderCipher          String?
+  /// Local computer resource defaults; null keeps the deployment's environment defaults.
+  localResources                  Json?
   createdAt                       DateTime @default(now())
   updatedAt                       DateTime @updatedAt
 
@@ -1439,6 +1441,8 @@ model Bot {
   computer          Computer?         @relation(fields: [computerId], references: [id], onDelete: SetNull)
   computerSwitching Boolean           @default(false)
   browserEgress     Json?
+  /// Local computer resource override for this bot's dedicated computer; null follows deployment defaults.
+  localResources    Json?
   voiceId           String?
   speakInInternalMeetings Boolean @default(false)
   speakInExternalMeetings Boolean @default(false)
@@ -2645,6 +2649,8 @@ model Computer {
   homeDiskMountTokenId    String?
   kind                    String
   providerRef             String?
+  /// Local VM memory reserved at startup, in GB. Counted only while the computer is active.
+  localMemoryGb           Int?
   state                   String                   @default("stopped")
   controlHolder           String                   @default("none")
   controlLeaseId          String?

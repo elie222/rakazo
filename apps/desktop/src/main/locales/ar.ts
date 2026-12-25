@@ -313,4 +313,9 @@ export const AR_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "تعذّر الوصول إلى {host}",
   "Reconnecting…": "جارٍ إعادة الاتصال…",
   "Switch server": "تبديل الخادم",
+
+  // Local runtime
+  "Restart local runtime?": "إعادة تشغيل بيئة التشغيل المحلية؟",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "أوقف الحواسيب المحلية أولًا. ستقطع إعادة التشغيل المهام الجارية والخادم المحلي.",
 };

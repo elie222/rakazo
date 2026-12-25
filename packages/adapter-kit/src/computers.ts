@@ -1,4 +1,10 @@
-import type { ComputerBrowser, ComputerSize, DevSandboxSize, SandboxKind } from "@rakazo/contracts";
+import type {
+  ComputerBrowser,
+  ComputerSize,
+  DevSandboxSize,
+  LocalComputerResources,
+  SandboxKind,
+} from "@rakazo/contracts";
 import type { AdapterContext } from "./types.js";
 
 export interface BrowserEgressRoute {
@@ -75,6 +81,28 @@ export interface WorkspaceExportLimits {
   maxFiles: number;
 }
 
+/** Validated memory and CPU sizing for a computer provider that declares `localResources`. */
+export type LocalComputerSizing = Pick<LocalComputerResources, "memoryGb" | "cpus">;
+
+/**
+ * The owner's IANA time zone (`Europe/Warsaw`) and app language (`pl`, `pt-BR`), for the
+ * computer's clock and browser. Absent when unknown: the provider keeps its defaults.
+ * Values are not validated here; a provider ignores one it cannot use.
+ */
+export interface ComputerLocale {
+  timezone?: string;
+  language?: string;
+}
+
+/** Optional local VM sizing and the hooks to run before a VM takes memory. */
+export interface LocalVmProvisionOptions {
+  localResources?: LocalComputerSizing;
+  /** Await after confirming prior VMs are inactive, before creating a VM. Skip on reuse. */
+  beforeLocalVmCreate?: () => Promise<void>;
+  /** Await before starting a stopped VM again, which keeps the memory it was created with. */
+  beforeLocalVmRestart?: (memoryGb: number | undefined) => Promise<void>;
+}
+
 /** Storage counted against a cap the provider enforces and `df` in the computer does not show. */
 export interface StorageCap {
   usedBytes: bigint;
@@ -92,6 +120,8 @@ export interface ComputerRef {
   started?: boolean;
   /** Size the provider confirmed for this running machine. */
   size?: ComputerSize;
+  /** Memory a machine that already existed was created with, when its provider can tell. */
+  memoryGb?: number;
   /**
    * Size to start the machine at when a call finds it stopped and wakes it. A running machine
    * keeps the size it has, and without one a woken machine keeps it too.
@@ -279,6 +309,8 @@ export interface SandboxKindCapabilities {
   unavailable?: boolean;
   /** The provider supports ephemeral dev sandboxes and reusable snapshot templates. */
   devSandboxes?: boolean;
+  /** The provider accepts validated per-computer memory and CPU sizing at provision. */
+  localResources?: boolean;
 }
 
 /** Provider auto-sleep / archival timeout for idle dev sandboxes (15 minutes). */
@@ -376,4 +408,6 @@ export interface SandboxCapabilities {
   persistentHome: boolean;
   /** Distinct graphical screens for concurrent Team bots on one computer. */
   multiScreen?: boolean;
+  /** The provider's configured memory and CPU defaults for local computers, when valid. */
+  localSizing?: LocalComputerSizing;
 }

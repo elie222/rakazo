@@ -168,11 +168,12 @@ describe("computer boot", () => {
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 0 });
     const prisma = { computer: { updateMany }, $executeRaw: vi.fn() };
-    const deps = routerDeps(prisma as unknown as PrismaClient);
+    const publishSpaceChange = vi.fn();
+    const deps = routerDeps(prisma as unknown as PrismaClient, publishSpaceChange);
     const computer = {
       id: "computer-1",
       homeKey: "home",
-      kind: "fake",
+      kind: "local-vm",
       state: "running",
       screenGeneration: 2,
       providerRef: "box",
@@ -183,10 +184,12 @@ describe("computer boot", () => {
     };
     const error = new SandboxPausedError("paused");
     await recordUnavailableSandbox(deps, computer, error);
+    expect(publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "computerUpdates");
+    publishSpaceChange.mockClear();
     expect(updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         id: computer.id,
-        kind: "fake",
+        kind: "local-vm",
         state: "running",
         screenGeneration: 2,
         providerRef: "box",
@@ -201,6 +204,7 @@ describe("computer boot", () => {
       }),
     });
     await recordUnavailableSandbox(deps, computer, error);
+    expect(publishSpaceChange).not.toHaveBeenCalled();
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
@@ -609,12 +613,13 @@ describe("computer boot", () => {
 });
 
 describe("computer stop", () => {
-  async function stopGuest(stop: ReturnType<typeof vi.fn>, paused = false) {
+  async function stopGuest(stop: ReturnType<typeof vi.fn>, paused = false, kind = "boat") {
     const computer = {
       id: "computer-1",
+      spaceId: actor.spaceId,
       state: "running",
       providerRef: "boat-1",
-      kind: "boat",
+      kind,
       homeKey: "home-1",
       scope: "dedicated",
       controlLeaseId: paused ? "lease" : null,
@@ -647,9 +652,10 @@ describe("computer stop", () => {
       },
       stop,
     };
+    const publishSpaceChange = vi.fn(async () => {});
     const deps = {
       ...routerDeps(prisma),
-      events: { draftRecordingsOfLease: vi.fn() },
+      events: { draftRecordingsOfLease: vi.fn(), publishSpaceChange },
       sandbox,
       home: {},
       jobs: { enqueue: vi.fn(), cancel: vi.fn() },
@@ -662,11 +668,11 @@ describe("computer stop", () => {
       }),
       { prefix: "/rpc", context: { actor } },
     );
-    return { response, prisma };
+    return { response, prisma, publishSpaceChange };
   }
 
   it("ends access but retains the paused guest's lease for teardown on resume", async () => {
-    const { response, prisma } = await stopGuest(vi.fn(), true);
+    const { response, prisma, publishSpaceChange } = await stopGuest(vi.fn(), true);
     expect(response?.status).toBe(200);
     const data = vi.mocked(prisma.computer.updateMany).mock.calls.at(-1)?.[0].data;
     expect(data).toMatchObject({
@@ -676,18 +682,19 @@ describe("computer stop", () => {
     });
     expect(data).not.toHaveProperty("controlLeaseId");
     expect(data).not.toHaveProperty("controlBotId");
+    expect(publishSpaceChange).not.toHaveBeenCalled();
   });
 
   it("stops a damaged computer and records it stopped", async () => {
     const stop = vi.fn().mockResolvedValue(undefined);
-    const { response, prisma } = await stopGuest(stop);
+    const { response, prisma, publishSpaceChange } = await stopGuest(stop, false, "local-vm");
 
     expect(response?.status).toBe(200);
     expect(stop).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
       discardUnsaved: true,
     });
     expect(prisma.computer.updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1", state: "suspending", providerRef: "boat-1", kind: "boat" },
+      where: { id: "computer-1", state: "suspending", providerRef: "boat-1", kind: "local-vm" },
       data: expect.objectContaining({ state: "stopped" }),
     });
     expect(prisma.computerRun.updateMany).toHaveBeenCalledWith(
@@ -698,11 +705,12 @@ describe("computer stop", () => {
       data: { expiresAt: new Date(0) },
     });
     expect(prisma.computerExecutionLease.deleteMany).not.toHaveBeenCalled();
+    expect(publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "computerUpdates");
   });
 
   it("marks a damaged computer whose stop fails as errored", async () => {
     const stop = vi.fn().mockRejectedValue(new Error("Boat refused the stop"));
-    const { response, prisma } = await stopGuest(stop);
+    const { response, prisma, publishSpaceChange } = await stopGuest(stop);
 
     expect(response?.status).toBe(500);
     expect(stop).toHaveBeenCalledOnce();
@@ -711,5 +719,6 @@ describe("computer stop", () => {
       data: { state: "error" },
     });
     expect(prisma.computer.update).not.toHaveBeenCalled();
+    expect(publishSpaceChange).not.toHaveBeenCalled();
   });
 });

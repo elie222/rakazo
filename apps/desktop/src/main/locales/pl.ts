@@ -328,4 +328,9 @@ export const PL_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Nie można połączyć z {host}",
   "Reconnecting…": "Ponowne łączenie…",
   "Switch server": "Zmień serwer",
+
+  // Local runtime
+  "Restart local runtime?": "Uruchomić ponownie lokalne środowisko uruchomieniowe?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "Najpierw zatrzymaj lokalne komputery. Ponowne uruchomienie przerwie trwające zadania i lokalny serwer.",
 };

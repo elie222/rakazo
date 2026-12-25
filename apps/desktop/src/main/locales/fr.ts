@@ -318,4 +318,9 @@ export const FR_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Impossible de joindre {host}",
   "Reconnecting…": "Reconnexion…",
   "Switch server": "Changer de serveur",
+
+  // Local runtime
+  "Restart local runtime?": "Redémarrer l’environnement d’exécution local ?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "Arrêtez d’abord les ordinateurs locaux. Le redémarrage interrompt les tâches en cours et le serveur local.",
 };

@@ -77,21 +77,22 @@ export async function sandboxAllowanceUsedUp(
 
 /**
  * Refuses to start a computer that bills when its organization has spent this period's
- * allowance. Returns whether it runs on its owner's own connection, for the later recheck.
+ * allowance. Returns the kind it checked, so the start uses that same one, and whether it runs on
+ * its owner's own connection, for the later recheck.
  */
 export async function assertComputerStartAllowance(
   deps: AllowanceDeps,
   computer: { homeKey: string; kind: string; spaceId: string },
-): Promise<boolean> {
-  const startKind = (await deps.sandbox.provisionKind?.(computer.homeKey)) ?? computer.kind;
+): Promise<{ offeredKind: string | undefined; ownConnection: boolean }> {
+  const offeredKind = await deps.sandbox.provisionKind?.(computer.homeKey);
   const ownConnection = (await deps.sandbox.ownConnection?.(computer.homeKey)) ?? false;
   if (
     await sandboxAllowanceUsedUp(deps, {
       spaceId: computer.spaceId,
-      kind: startKind,
+      kind: offeredKind ?? computer.kind,
       ownConnection,
     })
   )
     throw new SandboxAllowanceUsedError();
-  return ownConnection;
+  return { offeredKind, ownConnection };
 }

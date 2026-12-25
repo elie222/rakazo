@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { Bot } from "@rakazo/contracts";
+import type { Bot, LocalComputerResources, RakazoDesktop } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
@@ -19,6 +19,7 @@ vi.mock("../../../lib/query/rpc", () => {
     computer: {
       status: vi.fn(async () => ({ state: "stopped" })),
       homeVersions: vi.fn(async () => []),
+      localResources: vi.fn(async () => null),
     },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn(async () => []) },
@@ -52,6 +53,8 @@ vi.mock("../../../lib/query/rpc", () => {
 });
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
+  Label: (await importOriginal<typeof UiWeb>()).Label,
+  FormActions: (await importOriginal<typeof UiWeb>()).FormActions,
   SectionHeading: ({ variant, ...props }: ComponentProps<"h3"> & { variant?: string }) => (
     <h3 data-variant={variant} {...props} />
   ),
@@ -113,6 +116,7 @@ vi.mock("./avatar-studio-popover", () => ({
 }));
 vi.mock("../../../components/pages/PagesList", () => ({ PagesList: () => null }));
 
+import { rpc } from "../../../lib/query/rpc";
 import { BotSettings } from "./bot-panel";
 
 const bot = {
@@ -625,4 +629,74 @@ it("offers Share as template only to the member who made the bot", async () => {
   );
   expect(offered()).toBe(true);
   rpc.me.mockResolvedValue({});
+});
+
+describe("BotSettings local resources", () => {
+  const resources: { defaults: LocalComputerResources; override: null } = {
+    defaults: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+    override: null,
+  };
+  const localResources = () => vi.mocked(rpc.computer.localResources);
+
+  afterEach(() => {
+    localResources().mockReset().mockResolvedValue(null);
+    delete window.rakazoDesktop;
+  });
+
+  it("shows resources beside Own computer for an editable dedicated bot only", async () => {
+    window.rakazoDesktop = {
+      platform: "darwin",
+      computer: { localResources: async () => null },
+    } as unknown as RakazoDesktop;
+    const onSave = vi.fn(async () => undefined);
+    localResources().mockResolvedValue(resources);
+    await renderSettings(onSave, { ...bot, computerMode: "dedicated" });
+    await vi.waitFor(() => expect(container.textContent).toContain("Local resources"));
+    expect(localResources().mock.calls[0]?.[0]).toEqual({ botId: "bot-1" });
+    expect(container.textContent).toContain("Using defaults: 4 GB memory");
+    const ownComputer = container.querySelector('[id$="-own-computer"]')!;
+    const editor = container.querySelector('[data-testid="local-resources-bot"]')!;
+    expect(
+      ownComputer.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    localResources().mockClear();
+    await renderSettings(onSave, {
+      ...bot,
+      computerMode: "team",
+      updatedAt: "2026-09-02T00:00:00.000Z",
+    });
+    expect(container.textContent).not.toContain("Local resources");
+    expect(localResources()).not.toHaveBeenCalled();
+
+    localResources().mockClear();
+    await renderSettings(onSave, {
+      ...bot,
+      computerMode: "dedicated",
+      canEdit: false,
+      updatedAt: "2026-09-03T00:00:00.000Z",
+    });
+    expect(container.textContent).not.toContain("Local resources");
+    expect(localResources()).not.toHaveBeenCalled();
+  });
+
+  it("keeps unsaved resource edits when the settings are folded and reopened", async () => {
+    localResources().mockResolvedValue(resources);
+    await renderSettings(
+      vi.fn(async () => undefined),
+      { ...bot, computerMode: "dedicated" },
+    );
+    await vi.waitFor(() => expect(container.textContent).toContain("Local resources"));
+    const press = (selector: string) =>
+      act(async () => container.querySelector<HTMLElement>(selector)!.click());
+    const recovery = () =>
+      container.querySelector('[data-testid="local-resources-form"] [role="switch"]');
+    await press('[aria-label="Edit local resources"]');
+    await press('[data-testid="local-resources-form"] [role="switch"]');
+    expect(recovery()?.getAttribute("aria-checked")).toBe("false");
+    const fold = '[aria-controls$="-settings"]';
+    await press(fold);
+    await press(fold);
+    expect(recovery()?.getAttribute("aria-checked")).toBe("false");
+  });
 });

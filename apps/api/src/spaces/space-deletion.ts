@@ -16,11 +16,12 @@ import {
   destroyBot,
   forgetPageShareSecrets,
   removeAgentHome,
+  signalComputerStop,
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError, stoppedComputer } from "@rakazo/core";
-import type { HeldLease, PrismaClient } from "@rakazo/db";
+import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertLeaseHeld,
   assertSpaceDeletable,
@@ -52,6 +53,7 @@ function spaceTeardownTimeoutMs(): number {
 }
 
 export type SpaceDeletionDeps = {
+  events?: Pick<ThreadEvents, "publishSpaceChange">;
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
@@ -225,6 +227,7 @@ export async function deleteSpaceWithContent(
           data: stoppedComputer({ machine: "gone", control: "keep" }),
         });
       });
+      await signalComputerStop(deps.events, { kind: computer.kind, spaceId });
       await recordComputerRunEnd(deps.prisma, computer, "deleted");
     }
     lease.signal.throwIfAborted();

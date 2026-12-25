@@ -9,7 +9,6 @@ import type {
   DesktopLocalStackState,
   DesktopUpdateState,
 } from "@rakazo/contracts";
-import { STOP_WITH_COMPUTERS_SIGNAL } from "@rakazo/core/node/shutdown-signals";
 import { bestEffort } from "@rakazo/logging";
 import { t } from "../i18n.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
@@ -42,14 +41,16 @@ import {
   CONTAINER_RUNTIME_VERSION,
   DownloadError,
   fetchServerBundle,
+  inspectRuntimeContainer,
   installServerBundle,
-  isInside,
   pruneRuntimes,
   RuntimeTooOldError,
   resolveContainerRuntime,
+  restartOwnedRuntime,
+  runtimeRootNames,
 } from "./mac-runtime.js";
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
-import { Service, spawnProcess } from "./native-stack-processes.js";
+import { Service, STOP_GRACE_MS, spawnProcess, stopAllServices } from "./native-stack-processes.js";
 import { nativePhoneAccessMatches, resolveNativePhoneAccessEnv } from "./phone-access.js";
 import { desktopServerEnv } from "./stack-config.js";
 
@@ -80,9 +81,6 @@ const SSL_REQUEST = Buffer.from([0, 0, 0, 8, 4, 210, 22, 47]);
 const MIGRATE_TIMEOUT_MS = 10 * 60_000;
 const CLI_TIMEOUT_MS = 60_000;
 const IMAGE_PULL_TIMEOUT_MS = 60 * 60_000;
-const STOP_GRACE_MS = 10_000;
-/** Longer than the worker's own limits: a minute for its jobs, then three for its computers. */
-const WORKER_SHUTDOWN_GRACE_MS = 5 * 60_000;
 
 /** Resolves once Postgres itself answers on the loopback port; a forwarder that only accepts is not enough. */
 export function postgresAnswers(port: number, signal: AbortSignal): Promise<void> {
@@ -234,9 +232,47 @@ export class NativeStackController extends StackLifecycle {
   private prefetch: { done: Promise<void>; abort: AbortController } | null = null;
   private pruning: Promise<void> = Promise.resolve();
   private appliedPhoneAccess: string | null = null;
+  private restarting: { promise: Promise<void>; cancel: AbortController } | null = null;
 
   constructor(private readonly deps: NativeStackDeps) {
     super(deps.imageTag, deps.localWebUrl, deps.onState, deps);
+  }
+
+  override start(): Promise<DesktopLocalStackState> {
+    if (this.restarting === null) return super.start();
+    const { promise, cancel } = this.restarting;
+    // Services the restart brought back are current; starting again would stop them once more.
+    const settle = () =>
+      cancel.signal.aborted || this.current.phase === "ready" ? this.state() : super.start();
+    return promise.then(settle, settle);
+  }
+
+  override stop(): Promise<DesktopLocalStackState> {
+    this.restarting?.cancel.abort();
+    this.restarting = null;
+    return super.stop();
+  }
+
+  /** Manual native restart of the app's services and its own VM runtime, serialized as one step. */
+  restartLocalRuntime(): Promise<void> {
+    if (this.restarting !== null) return this.restarting.promise;
+    if (this.current.phase !== "ready" || !this.managedStackRunning() || this.stopInFlight()) {
+      return Promise.reject(
+        new Error("Local runtime restart requires an active app-managed local instance."),
+      );
+    }
+    const cancel = new AbortController();
+    const restart = restartOwnedRuntime({
+      deps: this.resolveRuntimeDeps(cancel.signal),
+      databaseContainer: DATABASE_CONTAINER,
+      ownsDatabase: async () => (await this.ports()).database === "ours",
+      stopStack: () => super.stop(),
+      startStack: async () => super.start(),
+    }).finally(() => {
+      if (this.restarting?.promise === restart) this.restarting = null;
+    });
+    this.restarting = { promise: restart, cancel };
+    return restart;
   }
 
   /** True while any server process of this app is running, so quitting must stop them first. */
@@ -253,9 +289,8 @@ export class NativeStackController extends StackLifecycle {
   }
 
   stopBeforeQuit(): Promise<void> | null {
-    if (this.quitStop === "done") return null;
-    if (this.quitStop !== null) return this.quitStop;
-    if (!this.reclaimed && !this.hasProcesses()) return null;
+    if (this.quitStop !== null) return this.quitStop === "done" ? null : this.quitStop;
+    if (!this.reclaimed && !this.hasProcesses() && this.restarting === null) return null;
     // Let the app finish quitting after this stop attempt.
     this.quitStop = bestEffort("stop native stack before quitting", this.stop()).then(() => {
       this.quitStop = "done";
@@ -298,15 +333,7 @@ export class NativeStackController extends StackLifecycle {
     const version = this.nextVersion;
     if (version === null || this.prefetch !== null) return;
     const abort = new AbortController();
-    const deps: RuntimeDeps = {
-      dir: this.dir("runtime"),
-      run: this.deps.run,
-      fetch: this.deps.fetch,
-      env: this.baseEnv(),
-      signal: abort.signal,
-      onBytes: () => undefined,
-      onLine: () => undefined,
-    };
+    const deps = this.resolveRuntimeDeps(abort.signal);
     const install = this.deps.installers?.server ?? installServerBundle;
     const work = this.pruning.then(async () => {
       const bundle = await fetchServerBundle(deps, this.deps.serverBundle, version);
@@ -355,6 +382,26 @@ export class NativeStackController extends StackLifecycle {
     return path.join(this.deps.stackDir, ...parts);
   }
 
+  private resolveRuntimeDeps(
+    signal: AbortSignal,
+    onBytes: RuntimeDeps["onBytes"] = () => undefined,
+    onLine: RuntimeDeps["onLine"] = () => undefined,
+  ) {
+    return {
+      dir: this.dir("runtime"),
+      run: this.deps.run,
+      fetch: this.deps.fetch,
+      env: this.baseEnv(),
+      signal,
+      onBytes,
+      onLine,
+      uid: this.deps.uid,
+      exists: this.deps.exists,
+      appRoot: this.dir("vm"),
+      logRoot: this.dir("vm-logs"),
+    };
+  }
+
   protected async attempt(signal: AbortSignal) {
     this.push({ type: "check-start" });
     await this.stopServices();
@@ -372,15 +419,11 @@ export class NativeStackController extends StackLifecycle {
     this.push({ type: "pull-start" });
     // One failed install cancels the others, so a retry never races them over the same files.
     const installing = new AbortController();
-    const runtimeDeps: RuntimeDeps = {
-      dir: this.dir("runtime"),
-      run: this.deps.run,
-      fetch: this.deps.fetch,
-      env: this.baseEnv(),
-      signal: AbortSignal.any([signal, installing.signal]),
-      onBytes: (name, bytes, total) => this.push({ type: "download", name, bytes, total }),
-      onLine: (line) => this.push({ type: "output", line }),
-    };
+    const runtimeDeps = this.resolveRuntimeDeps(
+      AbortSignal.any([signal, installing.signal]),
+      (name, bytes, total) => this.push({ type: "download", name, bytes, total }),
+      (line) => this.push({ type: "output", line }),
+    );
     const installers = this.deps.installers ?? {};
     const ports = await this.ports();
     let server: { dir: string; manifest: ServerManifest };
@@ -389,10 +432,6 @@ export class NativeStackController extends StackLifecycle {
       (installers.server ?? installServerBundle)(runtimeDeps, this.deps.serverBundle),
       (installers.containerRuntime ?? resolveContainerRuntime)({
         ...runtimeDeps,
-        uid: this.deps.uid,
-        exists: this.deps.exists,
-        appRoot: this.dir("vm"),
-        logRoot: this.dir("vm-logs"),
         keepOurs: ports.database === "ours",
       }).then(async (resolved) => {
         await this.pullDatabaseImage(resolved.cli, runtimeDeps.signal);
@@ -573,7 +612,7 @@ export class NativeStackController extends StackLifecycle {
     const crashed = () => this.services.find((service) => !service.alive);
     let apiHealthy = false;
     let pollMs = 100;
-    const runtimeRoot = await this.runtimeRoot(runtime.cli);
+    const runtimeRoot = await runtimeRootNames(this.dir("runtime"), runtime.cli);
     while (!signal.aborted) {
       const down = crashed();
       if (down)
@@ -617,12 +656,6 @@ export class NativeStackController extends StackLifecycle {
     );
   }
 
-  /** Our own runtime copy may be an older pinned version still running; keep its directory. */
-  private async runtimeRoot(cli: string): Promise<string[]> {
-    const root = path.dirname(path.dirname(cli));
-    return (await isInside(this.dir("runtime"), root)) ? [path.basename(root)] : [];
-  }
-
   /**
    * Leaves the database VM created and stopped, publishing the saved port while it is free. A VM
    * left running by a launch that crashed is stopped first, since the runtime only attaches to a
@@ -640,7 +673,12 @@ export class NativeStackController extends StackLifecycle {
   ) {
     const cli = runtime.cli;
     const holder = runtime.ours ? "ours" : "theirs";
-    let existing = await this.inspectDatabase(cli, signal);
+    let existing = await inspectRuntimeContainer(
+      this.resolveRuntimeDeps(signal),
+      cli,
+      DATABASE_CONTAINER,
+      5432,
+    );
     if (existing === null && ports.database !== undefined && ports.database !== holder) {
       throw new StartFailure(
         t("Your Rakazo data is in a different computer runtime. Quit the one running, then retry."),
@@ -698,32 +736,6 @@ export class NativeStackController extends StackLifecycle {
     }
     await writePrivateFile(this.dir(NATIVE_PORTS_FILE), JSON.stringify(ports));
     return port;
-  }
-
-  private async inspectDatabase(
-    cli: string,
-    signal: AbortSignal,
-  ): Promise<{ running: boolean; port: number | undefined } | null> {
-    const result = await this.deps.run(cli, ["inspect", DATABASE_CONTAINER], {
-      cwd: this.deps.stackDir,
-      env: this.baseEnv(),
-      timeoutMs: CLI_TIMEOUT_MS,
-      signal,
-    });
-    if (result.code !== 0) {
-      if (/not found/i.test(result.stderr)) return null;
-      throw new Error(`container inspect exited with code ${result.code}: ${result.stderr.trim()}`);
-    }
-    const [record] = JSON.parse(result.stdout || "[]") as {
-      configuration?: { publishedPorts?: { containerPort?: number; hostPort?: number }[] };
-      status?: { state?: string };
-    }[];
-    if (!record) return null;
-    return {
-      running: record.status?.state === "running",
-      port: record.configuration?.publishedPorts?.find((entry) => entry.containerPort === 5432)
-        ?.hostPort,
-    };
   }
 
   /** Fetches only the image's Apple silicon variant; one already present is not fetched again. */
@@ -842,19 +854,10 @@ export class NativeStackController extends StackLifecycle {
   private async stopServices({ withComputers = false } = {}) {
     this.background?.abort();
     this.background = null;
-    const services = this.services;
-    const stop = (names: string[], ...how: Parameters<Service["stop"]>) =>
-      Promise.all(
-        services.filter(({ spec }) => names.includes(spec.name)).map((each) => each.stop(...how)),
-      );
-    if (withComputers) {
-      // The API runs chat turns too, and one still going could start a stopped computer again.
-      await stop(["api", "web"]);
-      await stop(["worker"], WORKER_SHUTDOWN_GRACE_MS, STOP_WITH_COMPUTERS_SIGNAL);
-    } else await stop(["api", "worker", "web"]);
-    await stop(["postgres"], 30_000);
+    const { live, failure } = await stopAllServices(this.services, withComputers);
     // A quit during shutdown must still see the database until it stops.
-    this.services = [];
+    this.services = live;
+    if (failure !== undefined) throw failure.reason;
   }
 
   /** A launch that crashed can leave its processes running; stop any whose command is ours. */

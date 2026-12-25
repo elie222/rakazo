@@ -426,17 +426,13 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     calendar: meetingCalendar,
   } = await createMeetingServices({ prisma, jobs, events, env });
   const appTriggers = createAppTriggerService(prisma, env);
+  const departureDeps = { prisma, sandbox, home, dataDir: env.dataDir, jobs, events, meetings };
   const spaceDeletionDeps: SpaceDeletionDeps = {
-    prisma,
-    sandbox,
-    home,
-    jobs,
+    ...departureDeps,
     memoryProviders,
     artifacts,
-    dataDir: env.dataDir,
     messagingInstallations,
     secrets,
-    meetings,
     meetingCalendar,
     appTriggers,
   };
@@ -808,7 +804,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {
     app.use(path, (_c, next) => runAsSystem(reason, next));
   }
-  const departureDeps = { prisma, sandbox, home, dataDir: env.dataDir, jobs, events, meetings };
   directory?.mount(app, {
     ...departureDeps,
     pushTokens,
@@ -834,6 +829,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     token: env.desktopStackToken,
     sandboxProvider: env.sandboxProvider,
     prisma,
+    sizing: sandbox.describe?.("primary").capabilities?.localSizing,
+    events,
   });
   if (userDeviceHub && userDevices) {
     mountUserDeviceRoutes(app, {

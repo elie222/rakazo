@@ -642,8 +642,8 @@ describe("computer recovery preserves live work", () => {
 
   it.each([
     // Its new machines get new references, so this one is the original disk with newer files.
-    { kind: "local-vm", files: "live work" },
-    { kind: "local-vm", files: "live work", fails: "setup" },
+    { kind: "e2b", files: "live work" },
+    { kind: "e2b", files: "live work", fails: "setup" },
     // A new pod takes the old one's name, so this one can be an empty replacement.
     { kind: "kubernetes", files: "checkpoint" },
     { kind: "kubernetes", files: "checkpoint", fails: "provider" },

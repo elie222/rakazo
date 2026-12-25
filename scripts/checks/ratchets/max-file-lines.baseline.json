@@ -3,7 +3,7 @@
   "apps/www/src/components/ProductDemo.tsx": 422,
   "apps/www/src/styles/global.css": 5045,
   "infra/sandboxes/supervisor/src/routes.ts": 155,
-  "packages/adapters/src/bots/child-bots.ts": 56,
+  "packages/adapters/src/bots/child-bots.ts": 54,
   "packages/adapters/src/integrations/installed-connectors.ts": 216,
   "packages/adapters/src/models/model-selection.ts": 354,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 260,

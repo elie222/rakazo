@@ -20,8 +20,9 @@ import {
   stoppedComputer,
 } from "@rakazo/core";
 import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
-import type { Computer, Prisma, PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  activeLocalComputerMemoryWhere,
   assertCanChangeBot,
   assertCanChangeLockedBot,
   BotCreationLockedError,
@@ -43,8 +44,8 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { signalComputerStop } from "../computers/computer-status-events.js";
 import {
-  checkpointAndStopComputer,
   isTeamBotFolderName,
   removeComputerWorkspaceDirectories,
   teamBrowserProfileName,
@@ -53,7 +54,10 @@ import {
 import { queueBotDevSandboxCleanup } from "../computers/dev-sandboxes/dev-sandbox-service.js";
 import { deleteRetiredMemberComputers } from "../computers/member-computers.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
-import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
+import {
+  sandboxKindCapabilities,
+  sandboxKindsWhere,
+} from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
 import { toComputerRef } from "../computers/screens/computer-support.js";
 import { purgeClearedConversationMemory } from "../memory/conversation-memory-cleanup.js";
@@ -62,7 +66,7 @@ import { removePiBotSessions } from "../runtime/pi/pi-session.js";
 import { forgetPageShareSecrets } from "../secrets/vault/page-share-secrets.js";
 import { removeAgentHome, removeAgentHomeFolders } from "../storage/home.js";
 import type { BotLifecycleDeps, LifecycleBot } from "./bot-lifecycle.js";
-import { releaseCalendarAutoJoin } from "./bot-lifecycle.js";
+import { releaseCalendarAutoJoin, stopArchivedComputer } from "./bot-lifecycle.js";
 
 export function confirmSpawnedBotName(confirmName: string, botName: string) {
   if (confirmName !== botName) {
@@ -372,7 +376,11 @@ export async function archiveBot(
     }
     if (dedicated) {
       await tx.computer.updateMany({
-        where: { id: dedicated.id, state: { notIn: ["running", "quarantined"] } },
+        where: {
+          id: dedicated.id,
+          state: { notIn: ["running", "quarantined"] },
+          NOT: activeLocalComputerMemoryWhere(sandboxKindsWhere((c) => c.localResources === true)),
+        },
         // Control was released just above.
         data: stoppedComputer({ machine: "kept", control: "keep" }),
       });
@@ -406,25 +414,14 @@ export async function archiveBot(
   });
   await Promise.all(
     members.map((computer) =>
-      bestEffort("stop a member's computer with its archived bot", stopRunning(computer)),
+      bestEffort(
+        "stop a member's computer with its archived bot",
+        stopArchivedComputer(deps, computer, context),
+      ),
     ),
   );
   if (currentDedicated?.providerRef && currentDedicated.state === "running")
-    await stopRunning(currentDedicated);
-
-  async function stopRunning(computer: Computer) {
-    const reason = await checkpointAndStopComputer(
-      deps,
-      computer,
-      toComputerRef(computer),
-      context,
-    );
-    const stopped = await deps.prisma.computer.updateMany({
-      where: { id: computer.id, state: "running", providerRef: computer.providerRef },
-      data: stoppedComputer({ machine: "kept", control: "keep" }),
-    });
-    if (stopped.count) await recordComputerRunEnd(deps.prisma, computer, reason);
-  }
+    await stopArchivedComputer(deps, currentDedicated, context);
 }
 
 export async function destroyBot(
@@ -653,6 +650,7 @@ export async function destroyBot(
     }
   }
   if (dedicated) {
+    await signalComputerStop(deps.events, dedicated);
     await recordComputerRunEnd(deps.prisma, { id: dedicated.id }, "deleted");
     await removeAgentHome(deps.home, dedicated.homeKey, deps.dataDir).catch(() => undefined);
   }

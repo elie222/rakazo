@@ -69,6 +69,7 @@ export type {
 export * from "./computers/computer-provider-registry.js";
 export { needsOriginalDisk } from "./computers/computer-recovery.js";
 export * from "./computers/computer-shutdown.js";
+export { signalComputerStop } from "./computers/computer-status-events.js";
 export * from "./computers/computer-update.js";
 export * from "./computers/computer-wake.js";
 export * from "./computers/computer-workspace.js";

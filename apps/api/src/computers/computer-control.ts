@@ -30,6 +30,7 @@ import {
   scheduleComputerSleep,
   scheduleHoldRenewal,
   screenLeaseIdForRun,
+  signalComputerStop,
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor, AwakeHours, ComputerStatus } from "@rakazo/contracts";
@@ -51,6 +52,7 @@ import {
   computerLeaseTopic,
   createRepos,
   IsolationError,
+  localComputerMemoryChargeGb,
   PrivateChatComputerOffError,
   recordComputerRunEnd,
   runsOnComputer,
@@ -184,6 +186,28 @@ export async function getComputerBot(
 ) {
   const bot = await createRepos(deps.prisma).getBot(actor, botId);
   return memberComputerFor(deps.prisma, bot, actor.userId, options);
+}
+
+/**
+ * Keeps a legacy running local VM's provider-rounded charge on its suspending claim, so a failed
+ * or interrupted stop that ends in error or quarantine still reserves its memory.
+ */
+export function legacyLocalMemoryClaim(
+  deps: Pick<RouterDeps, "sandbox">,
+  computer: { state: string; kind: string; localMemoryGb: number | null },
+): { localMemoryGb?: number } {
+  if (
+    computer.state !== "running" ||
+    computer.localMemoryGb != null ||
+    !sandboxKindCapabilities(computer.kind).localResources
+  )
+    return {};
+  return {
+    localMemoryGb: localComputerMemoryChargeGb(
+      null,
+      deps.sandbox.describe?.("primary").capabilities?.localSizing?.memoryGb,
+    ),
+  };
 }
 
 export async function computerStatus(
@@ -562,6 +586,7 @@ export async function recordUnavailableSandbox(
       },
     });
     if (!paused.count) return "stale";
+    await signalComputerStop(deps.events, computer);
     await recordComputerRunEnd(deps.prisma, computer, "gone");
     await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
     return "recorded";
@@ -586,6 +611,7 @@ export async function recordUnavailableSandbox(
     }),
   });
   if (!cleared.count) return "stale";
+  await signalComputerStop(deps.events, computer);
   await recordComputerRunEnd(deps.prisma, computer, "gone");
   return "recorded";
 }

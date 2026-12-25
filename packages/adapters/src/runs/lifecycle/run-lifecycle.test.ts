@@ -7,6 +7,8 @@ import {
 } from "@rakazo/adapter-kit";
 import {
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_HOST_SWITCH_ERROR,
+  COMPUTER_MEMORY_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   COMPUTER_START_FAILED_ERROR,
 } from "@rakazo/contracts";
@@ -538,6 +540,14 @@ describe("retrying a run whose setup failed", () => {
       }),
     ]);
   });
+
+  it.each([COMPUTER_MEMORY_LIMIT_ERROR, COMPUTER_HOST_SWITCH_ERROR])(
+    "keeps the actionable start refusal %s",
+    async (message) => {
+      const failed = await retry(new RunComputerFailedError(new Error(message)));
+      expect(failed.attempt?.error).toBe(message);
+    },
+  );
 
   it("classifies a run's failed computer start by its cause", async () => {
     const failed = await retry(new RunComputerFailedError(new SandboxUnavailableError()));

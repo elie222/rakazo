@@ -18,6 +18,9 @@ export const COMPUTER_OWN_ACCOUNT_ERROR =
 /** A running computer did not answer a request; its work may or may not have happened. */
 export const COMPUTER_UNRESPONSIVE_ERROR = "The computer stopped responding. Try again.";
 
+export const COMPUTER_MEMORY_LIMIT_ERROR =
+  "Local computers cannot use all of the host's memory. Stop another local computer or choose less memory.";
+
 /** The computer did not start or could not be set up; a later start may work. */
 export const COMPUTER_START_FAILED_ERROR = "The computer did not start. Try again.";
 

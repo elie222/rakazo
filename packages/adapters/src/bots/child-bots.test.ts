@@ -3021,7 +3021,10 @@ describe("archiveBot", () => {
       await archiveBot({ prisma, sandbox, home: {} as AgentHomeStore, jobs }, bot, context);
       expect(updates.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "c-1", state: { notIn: ["running", "quarantined"] } },
+          where: expect.objectContaining({
+            id: "c-1",
+            state: { notIn: ["running", "quarantined"] },
+          }),
           data: { state: "stopped", awakeUntil: null, lastForegroundAt: null, runningSince: null },
         }),
       );

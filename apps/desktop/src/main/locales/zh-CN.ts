@@ -292,4 +292,9 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "无法连接到 {host}",
   "Reconnecting…": "正在重新连接…",
   "Switch server": "切换服务器",
+
+  // Local runtime
+  "Restart local runtime?": "重新启动本地运行时？",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "请先停止本地电脑。重新启动会中断正在运行的任务和本地服务器。",
 };

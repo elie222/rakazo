@@ -295,4 +295,9 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "無法連線至 {host}",
   "Reconnecting…": "正在重新連線…",
   "Switch server": "切換伺服器",
+
+  // Local runtime
+  "Restart local runtime?": "重新啟動本機執行環境？",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "請先停止本機電腦。重新啟動會中斷執行中的工作和本機伺服器。",
 };

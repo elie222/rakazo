@@ -1,4 +1,8 @@
 import type { PageAbility } from "../artifacts/page-abilities.js";
+import type {
+  LocalComputerResourcesRequest,
+  LocalComputerResourcesState,
+} from "../computers/local-resources-host.js";
 import type { MacMessagesOperation } from "../mac-messages/mac-messages.js";
 import type {
   CalendarOperation,
@@ -211,6 +215,22 @@ export interface RakazoDesktop {
     managesHostChoice?: boolean;
     requestAccess: () => Promise<boolean>;
     revokeAccess: () => Promise<void>;
+    /**
+     * Reads or writes the local computer resource defaults through native main's private
+     * capability: `{}` reads, `{ resources }` saves and `{ resources: null }` resets. Null when
+     * the app-managed native local instance does not support local resources, from a remote
+     * server's window, or on older desktop releases. Never carries the local settings token.
+     */
+    localResources?: (
+      input: LocalComputerResourcesRequest,
+    ) => Promise<LocalComputerResourcesState | null>;
+    /**
+     * Confirms natively in the managed local window, then restarts the app-managed native local
+     * stack: its server, bots, database and app-owned computer runtime. Refused while local
+     * computers, unrelated containers or another runtime use it, from any other window or stack,
+     * and absent on older desktop releases.
+     */
+    restartLocalRuntime?: () => Promise<void>;
     onConfigure: (listener: () => void) => () => void;
   };
   /** Optional for compatibility with older desktop releases. */

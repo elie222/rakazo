@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { onError } from "@orpc/server";
+import { createRouterClient, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type {
   AdapterContext,
@@ -23,12 +23,15 @@ import {
   provisionComputer,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  computerScopeKey,
   createDb,
   createThreadEvents,
+  deploymentModelChangesScope,
   reconcileComputerRuns,
   runAsSystem,
   runAsTenant,
@@ -277,6 +280,9 @@ describePostgres("computer stop (PostgreSQL)", () => {
       boot,
       staleRead,
       afterStopped,
+      router,
+      actor,
+      events,
     };
   }
 
@@ -312,6 +318,179 @@ describePostgres("computer stop (PostgreSQL)", () => {
       },
     });
   }
+
+  it.each([
+    { scenario: "confirmed", kind: "local-vm", status: 200 },
+    { scenario: "failed", kind: "local-vm", status: 500 },
+    { scenario: "superseded", kind: "local-vm", status: 200 },
+    { scenario: "unidentified", kind: "local-vm", status: 200 },
+    { scenario: "non-local", kind: "docker", status: 200 },
+  ])(
+    "only releases memory after a confirmed quarantined Stop ($scenario)",
+    async ({ scenario, kind, status }) => {
+      const { id, computer, sandbox, stop, staleRead, events } = await runningComputer();
+      const where = { id: computer.id };
+      const { providerRef } = await system.computer.update({
+        where,
+        data: {
+          kind,
+          state: "quarantined",
+          localMemoryGb: 8,
+          ...(scenario === "unidentified" ? { providerRef: null } : {}),
+        },
+      });
+      if (scenario === "failed") sandbox.stopError = new Error("Stop failed");
+      if (scenario === "superseded") {
+        staleRead(() => system.computer.update({ where, data: { providerRef: "replacement-vm" } }));
+      }
+      const signals: [string, string, number | null][] = [];
+      vi.spyOn(events, "publishSpaceChange").mockImplementation(async (scope, change) => {
+        const row = await system.computer.findUniqueOrThrow({ where });
+        signals.push([scope, change, row.localMemoryGb]);
+      });
+
+      expect(await stop()).toBe(status);
+      expect(sandbox.stopped).toHaveBeenCalledTimes(providerRef ? 1 : 0);
+      const confirmed = scenario === "confirmed";
+      expect(await system.computer.findUniqueOrThrow({ where })).toMatchObject({
+        state: "quarantined",
+        providerRef: scenario === "superseded" ? "replacement-vm" : providerRef,
+        localMemoryGb: confirmed ? null : 8,
+      });
+      expect(signals).toEqual(
+        confirmed
+          ? [
+              [id, "computerUpdates", null],
+              [deploymentModelChangesScope, "computerUpdates", null],
+            ]
+          : [],
+      );
+    },
+  );
+
+  it.each([
+    { kind: "desktop", providerRef: "previous-host" },
+    { kind: "local-vm", providerRef: null },
+  ])("refuses Stop when the $kind reference cannot identify a retained VM", async (ref) => {
+    const { computer, sandbox, stop } = await runningComputer();
+    const retained = { ...ref, state: "error", localMemoryGb: 8 };
+    await system.computer.update({ where: { id: computer.id }, data: retained });
+    expect(await stop()).toBe(409);
+    expect(sandbox.stopped).not.toHaveBeenCalled();
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject(
+      retained,
+    );
+  });
+
+  it.each([
+    { kind: "fake", state: "error", recorded: 8, kept: 8 },
+    { kind: "fake", state: "booting", recorded: 8, kept: 8 },
+    { kind: "local-vm", state: "booting", recorded: 8, kept: 8 },
+    // The previous release starts local VMs without recording their memory.
+    {
+      kind: "local-vm",
+      state: "booting",
+      recorded: null,
+      kept: DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb,
+    },
+  ])(
+    "keeps the memory of a VM an interrupted $kind start left when Restart cannot reach its host ($state, $recorded GB)",
+    async ({ kind, state, recorded, kept }) => {
+      const { computer, sandbox, restart } = await runningComputer();
+      const provision = vi.spyOn(sandbox, "provision");
+      await system.computer.update({
+        where: { id: computer.id },
+        data: {
+          kind,
+          state,
+          localMemoryGb: recorded,
+          updatedAt: new Date(Date.now() - 60 * 60_000),
+          ...(kind === "local-vm" ? { providerRef: null } : {}),
+        },
+      });
+
+      expect(await restart()).toBe(409);
+
+      expect(sandbox.stopped).not.toHaveBeenCalled();
+      expect(provision).not.toHaveBeenCalled();
+      expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject(
+        {
+          state: "error",
+          localMemoryGb: kept,
+        },
+      );
+    },
+  );
+
+  it("refuses a Team switch that would mark a computer started meanwhile as stopped", async () => {
+    const { actor, bot, computer, router, staleRead } = await runningComputer();
+    const where = { id: computer.id };
+    await system.computer.update({
+      where,
+      data: {
+        scopeKey: computerScopeKey({ ...actor, mode: "dedicated", botId: bot.id }),
+        scope: "dedicated",
+        kind: "local-vm",
+        state: "stopped",
+      },
+    });
+    const started = { state: "running", providerRef: "replacement-vm", localMemoryGb: 8 };
+    staleRead(() => system.computer.update({ where, data: started }));
+    const client = createRouterClient(router, { context: { actor } });
+
+    await expect(client.bots.setComputer({ botId: bot.id, mode: "team" })).rejects.toThrow(
+      "The computer is busy; try again in a moment.",
+    );
+
+    expect(await system.computer.findUniqueOrThrow({ where })).toMatchObject(started);
+    expect(await system.bot.findUniqueOrThrow({ where: { id: bot.id } })).toMatchObject({
+      computerId: computer.id,
+      computerSwitching: false,
+    });
+  });
+
+  it("refreshes the memory totals when a bot with its own local computer is deleted", async () => {
+    const { actor, bot, computer, router, events } = await runningComputer();
+    await system.computer.update({
+      where: { id: computer.id },
+      data: {
+        scopeKey: computerScopeKey({ ...actor, mode: "dedicated", botId: bot.id }),
+        scope: "dedicated",
+        kind: "local-vm",
+        localMemoryGb: 8,
+      },
+    });
+    const publish = vi.spyOn(events, "publishSpaceChange");
+    const client = createRouterClient(router, { context: { actor } });
+
+    await client.bots.remove({ botId: bot.id });
+
+    expect(await system.computer.findUnique({ where: { id: computer.id } })).toBeNull();
+    expect(publish).toHaveBeenCalledWith(deploymentModelChangesScope, "computerUpdates");
+  });
+
+  it.each(["archive", "team"] as const)(
+    "keeps a local VM reservation after failed cleanup when changing the bot (%s)",
+    async (action) => {
+      const { actor, bot, computer, router } = await runningComputer();
+      await system.computer.update({
+        where: { id: computer.id },
+        data: {
+          scopeKey: computerScopeKey({ ...actor, mode: "dedicated", botId: bot.id }),
+          scope: "dedicated",
+          kind: "local-vm",
+          state: "error",
+          localMemoryGb: 8,
+        },
+      });
+      const client = createRouterClient(router, { context: { actor } });
+      if (action === "archive") await client.bots.archive({ botId: bot.id });
+      else await client.bots.setComputer({ botId: bot.id, mode: "team" });
+      const saved = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+      expect(saved).toMatchObject({ state: "error", localMemoryGb: 8 });
+      expect(saved.providerRef).toBeTruthy();
+    },
+  );
 
   it.each([
     { when: "its save fails", saveError: new Error("export failed"), stops: false },
@@ -742,17 +921,39 @@ describePostgres("computer stop (PostgreSQL)", () => {
     },
   );
 
-  it("still marks a computer errored when the provider fails its stop", async () => {
-    const { computer, sandbox, stop } = await runningComputer();
-    sandbox.stopError = new Error("Boat refused the stop");
+  it.each([
+    { kind: "fake", localMemoryGb: null },
+    { kind: "local-vm", localMemoryGb: 8 },
+  ])(
+    "keeps the legacy $kind charge on a failed Stop after a provider switch",
+    async ({ kind, localMemoryGb }) => {
+      const { computer, sandbox, stop } = await runningComputer();
+      await system.computer.update({
+        where: { id: computer.id },
+        data: { kind, localMemoryGb: null },
+      });
+      const descriptor = sandbox.describe();
+      const sized = {
+        ...descriptor,
+        id: kind,
+        capabilities: { ...descriptor.capabilities, localSizing: { memoryGb: 7.5, cpus: 2 } },
+      };
+      vi.spyOn(sandbox, "describe").mockImplementation((source?: "primary") =>
+        source === "primary" ? sized : descriptor,
+      );
+      sandbox.stopError = new Error("Boat refused the stop");
 
-    expect(await stop()).toBe(500);
+      expect(await stop()).toBe(500);
 
-    expect(sandbox.stopped).toHaveBeenCalledOnce();
-    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
-      state: "error",
-    });
-  });
+      expect(sandbox.stopped).toHaveBeenCalledOnce();
+      expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject(
+        {
+          state: "error",
+          localMemoryGb,
+        },
+      );
+    },
+  );
 
   it("does not cancel an in-flight start when screenUrl hits a gone machine during boot", async () => {
     const { computer, sandbox, boot, screenUrl } = await runningComputer();

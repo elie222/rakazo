@@ -1,17 +1,15 @@
 import type { ChildProcess } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo, Socket } from "node:net";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PassThrough } from "node:stream";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunDocker } from "./docker-cli.js";
 import { STACK_ENV_TEMPLATE, STACK_WEB_URL_FILE } from "./local-stack.js";
-import { DownloadError } from "./mac-runtime.js";
+import { USER_CONTAINER_CLI as CLI, DownloadError } from "./mac-runtime.js";
 import type { NativeStackDeps } from "./native-stack.js";
 import {
   choosePort,
@@ -21,52 +19,18 @@ import {
   POSTGRES_IMAGE,
   postgresAnswers,
 } from "./native-stack.js";
-import type { SpawnProcess } from "./native-stack-processes.js";
+import {
+  dockerOk,
+  FakeChild,
+  fakeProcesses,
+  fakeRuntime,
+  fakeRuntimeCli,
+  nativeStackTestDeps,
+  STACK_ENV,
+} from "./native-stack.test-support.js";
 import { restartDelay, Service } from "./native-stack-processes.js";
 
-const TEMPLATE = `POSTGRES_USER=rakazo
-POSTGRES_PASSWORD=
-POSTGRES_DB=rakazo
-POSTGRES_APP_PASSWORD=
-BETTER_AUTH_SECRET=
-ENCRYPTION_KEY=
-SCREEN_PROXY_SECRET=
-SANDBOX_SUPERVISOR_TOKEN=
-SANDBOX_PROVIDER=docker
-OPENROUTER_API_KEY=sk-or-test
-`;
-
-class FakeChild extends EventEmitter {
-  stdout = new PassThrough();
-  stderr = new PassThrough();
-  exitCode: number | null = null;
-  signalCode: string | null = null;
-  readonly signals: string[] = [];
-  constructor(
-    readonly pid: number | undefined,
-    readonly args: string[],
-    readonly env: Record<string, string>,
-  ) {
-    super();
-  }
-  kill(signal = "SIGTERM") {
-    this.signals.push(signal);
-    this.exit();
-    return true;
-  }
-  exit() {
-    if (this.exitCode !== null) return;
-    this.exitCode = 0;
-    queueMicrotask(() => this.emit("exit", 0, null));
-  }
-  /** What Node does when the binary cannot be spawned: `error` and `close`, never `exit`. */
-  failToSpawn() {
-    queueMicrotask(() => {
-      this.emit("error", new Error("spawn ENOENT"));
-      this.emit("close", -2, null);
-    });
-  }
-}
+const TEMPLATE = `${STACK_ENV}OPENROUTER_API_KEY=sk-or-test\n`;
 
 let stackDir: string;
 let resourceDir: string;
@@ -82,22 +46,11 @@ afterEach(async () => {
   await rm(path.dirname(stackDir), { recursive: true, force: true });
 });
 
-const CLI = "/usr/local/bin/container";
-
-/** What the computer runtime holds between launches: the database VM and its image. */
-function fakeRuntime() {
-  return {
-    image: false,
-    database: null as { running: boolean; port: number; fresh: boolean } | null,
-    listening: false,
-  };
-}
-
 function harness(
   overrides: Partial<NativeStackDeps> = {},
   runtime: ReturnType<typeof fakeRuntime> = fakeRuntime(),
 ) {
-  const children: FakeChild[] = [];
+  const { children, spawn } = fakeProcesses(runtime);
   const runs: {
     binary: string;
     args: string[];
@@ -105,32 +58,7 @@ function harness(
     input?: string;
     listening: boolean;
   }[] = [];
-  let nextPid = 1000;
   let nextPort = 40000;
-  const spawn: SpawnProcess = (_command, args, options) => {
-    const child = new FakeChild(nextPid++, args, options.env);
-    children.push(child);
-    if (args.join(" ") === `start --attach ${DATABASE_CONTAINER}`) {
-      const database = runtime.database;
-      if (database) database.running = true;
-      child.once("exit", () => {
-        if (database) database.running = false;
-        runtime.listening = false;
-      });
-      setImmediate(() => {
-        // A new volume is first initialized on a socket-only server that also reports ready.
-        if (database?.fresh)
-          child.stdout.write("LOG:  database system is ready to accept connections\n");
-        setImmediate(() => {
-          if (database) database.fresh = false;
-          runtime.listening = true;
-          child.stdout.write('LOG:  listening on IPv4 address "0.0.0.0", port 5432\n');
-          child.stdout.write("LOG:  database system is ready to accept connections\n");
-        });
-      });
-    }
-    return child as unknown as ChildProcess;
-  };
   const run: RunDocker = async (binary, args, options) => {
     runs.push({
       binary,
@@ -139,70 +67,16 @@ function harness(
       input: options.input,
       listening: runtime.listening,
     });
-    const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
-    if (binary !== CLI) return ok();
-    const command = args.join(" ");
-    if (command === `inspect ${DATABASE_CONTAINER}`) {
-      const database = runtime.database;
-      if (!database)
-        return { code: 1, stdout: "", stderr: `Error: container not found: ${DATABASE_CONTAINER}` };
-      return ok(
-        JSON.stringify([
-          {
-            configuration: { publishedPorts: [{ containerPort: 5432, hostPort: database.port }] },
-            status: { state: database.running ? "running" : "stopped" },
-          },
-        ]),
-      );
-    }
-    if (command === `image inspect ${POSTGRES_IMAGE}`)
-      return runtime.image ? ok() : { code: 1, stdout: "", stderr: "not found" };
-    if (args[0] === "image" && args[1] === "pull" && args.at(-1) === POSTGRES_IMAGE)
-      runtime.image = true;
-    if (args[0] === "create") {
-      const publish = args[args.indexOf("--publish") + 1] ?? "";
-      runtime.database = { running: false, port: Number(publish.split(":")[1]), fresh: true };
-    }
-    if (args[0] === "rm") runtime.database = null;
-    if (args[0] === "stop" && runtime.database) runtime.database.running = false;
-    return ok();
+    if (binary !== CLI) return dockerOk();
+    return fakeRuntimeCli(runtime, args) ?? dockerOk();
   };
-  const deps: NativeStackDeps = {
-    stackDir,
-    resourceDir,
-    localWebUrl: "http://127.0.0.1:5173",
-    imageTag: "v1.0.0",
-    serverBundle: { version: "1.0.0", file: "/bundle.tar.xz" },
-    nodeBinary: "/Applications/Rakazo.app/Contents/MacOS/Rakazo",
-    env: { HOME: "/Users/someone", OPENAI_API_KEY: "from-the-shell" },
-    uid: 501,
-    run,
-    fetch: async () => new Response("{}"),
-    exists: existsSync,
-    probe: async () => "v1.0.0",
-    randomHex: (bytes) => "cd".repeat(bytes),
-    spawn,
-    sleep: async () => undefined,
-    databaseAnswers: async () => undefined,
-    portFree: async () => true,
-    allocatePort: async () => nextPort++,
-    installers: {
-      server: async () => ({
-        dir: "/runtime/server-1.0.0/rakazo-server",
-        manifest: {
-          version: "1.0.0",
-          entrypoints: {
-            api: "apps/api/dist/index.js",
-            worker: "apps/worker/dist/index.js",
-            web: "apps/web/dist-server/index.js",
-            migrate: "apps/api/dist/cli/migrate-database.js",
-          },
-        },
-      }),
-      containerRuntime: async () => ({ cli: CLI, ours: false }),
+  const deps = nativeStackTestDeps(
+    { stackDir, resourceDir, runtime, run, spawn, allocatePort: async () => nextPort++ },
+    {
+      env: { HOME: "/Users/someone", OPENAI_API_KEY: "from-the-shell" },
+      ...overrides,
     },
-    ...overrides,
-  };
+  );
   const byName = (entry: string) =>
     children.filter((child) => child.args.some((arg) => arg.endsWith(entry)));
   const commands = () =>
@@ -229,6 +103,15 @@ describe("choosePort", () => {
 });
 
 describe("NativeStackController", () => {
+  async function started(
+    overrides: Partial<NativeStackDeps> = {},
+    runtime: ReturnType<typeof fakeRuntime> = fakeRuntime(),
+  ) {
+    const result = harness(overrides, runtime);
+    const controller = new NativeStackController(result.deps);
+    return { ...result, controller, state: await controller.start() };
+  }
+
   it("waits for the database when quitting during a stop", async () => {
     const { deps, children } = harness();
     const stack = new NativeStackController(deps);
@@ -258,14 +141,13 @@ describe("NativeStackController", () => {
   });
 
   it("fills in CLI locations missing from the inherited PATH for the API and worker", async () => {
-    const { deps, byName } = harness({
+    const { controller, byName, state } = await started({
       env: {
         HOME: "/Users/someone",
         PATH: "/custom/bin:/usr/bin::/bin:/custom/bin:/usr/sbin:/sbin",
       },
     });
-    const controller = new NativeStackController(deps);
-    expect((await controller.start()).phase).toBe("ready");
+    expect(state.phase).toBe("ready");
     await controller.stop();
 
     for (const name of ["apps/api/dist/index.js", "apps/worker/dist/index.js"]) {
@@ -285,9 +167,8 @@ describe("NativeStackController", () => {
   it("uses the PATH set in stack/.env for the API and worker", async () => {
     await mkdir(stackDir, { recursive: true });
     await writeFile(path.join(stackDir, ".env"), `${TEMPLATE}PATH=/configured/bin:/usr/bin\n`);
-    const { deps, byName } = harness();
-    const controller = new NativeStackController(deps);
-    expect((await controller.start()).phase).toBe("ready");
+    const { controller, byName, state } = await started();
+    expect(state.phase).toBe("ready");
     await controller.stop();
 
     for (const name of ["apps/api/dist/index.js", "apps/worker/dist/index.js"]) {
@@ -316,20 +197,16 @@ describe("NativeStackController", () => {
   });
 
   it("does not offer a stack that is stopping for reuse", async () => {
-    const { deps } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
+    const { controller } = await started();
     const stopping = controller.stop();
     await expect(controller.matchesDesiredStack()).resolves.toBe(false);
     await stopping;
   });
 
   it("brings up the database, migrations and the three services on loopback", async () => {
-    const { deps, runs, byName } = harness({
+    const { controller, runs, byName, state } = await started({
       hostComputer: { url: "http://127.0.0.1:47000", token: "host-token" },
     });
-    const controller = new NativeStackController(deps);
-    const state = await controller.start();
     expect(state.phase).toBe("ready");
     await expect(controller.matchesDesiredStack()).resolves.toBe(true);
 
@@ -405,15 +282,13 @@ describe("NativeStackController", () => {
   });
 
   it("keeps its database and ports across restarts while they stay free", async () => {
-    const first = harness();
-    const controller = new NativeStackController(first.deps);
-    await controller.start();
+    const { controller, runtime } = await started();
     await controller.stop();
-    expect(first.runtime.database?.running).toBe(false);
+    expect(runtime.database?.running).toBe(false);
     const ports = JSON.parse(await readFile(path.join(stackDir, NATIVE_PORTS_FILE), "utf8"));
     expect(ports).toEqual({ postgres: 40000, api: 40001, database: "theirs" });
 
-    const second = harness({ portFree: async (port) => port !== 5173 }, first.runtime);
+    const second = harness({ portFree: async (port) => port !== 5173 }, runtime);
     const again = new NativeStackController(second.deps);
     await again.start();
     expect(JSON.parse(await readFile(path.join(stackDir, NATIVE_PORTS_FILE), "utf8"))).toEqual(
@@ -525,9 +400,8 @@ describe("NativeStackController", () => {
     const runtime = fakeRuntime();
     runtime.image = true;
     runtime.database = { running: true, port: 41000, fresh: false };
-    const { deps, commands } = harness({}, runtime);
-    const controller = new NativeStackController(deps);
-    expect((await controller.start()).phase).toBe("ready");
+    const { controller, commands, state } = await started({}, runtime);
+    expect(state.phase).toBe("ready");
     expect(commands()).toContain("stop --time");
     expect(commands()).not.toContain("create --name");
     expect(
@@ -540,9 +414,11 @@ describe("NativeStackController", () => {
     const runtime = fakeRuntime();
     runtime.image = true;
     runtime.database = { running: false, port: 41000, fresh: false };
-    const { deps, runs, commands } = harness({ portFree: async (port) => port !== 41000 }, runtime);
-    const controller = new NativeStackController(deps);
-    expect((await controller.start()).phase).toBe("ready");
+    const { controller, runs, commands, state } = await started(
+      { portFree: async (port) => port !== 41000 },
+      runtime,
+    );
+    expect(state.phase).toBe("ready");
     expect(commands().filter((command) => /^(rm|create|volume)/.test(command))).toEqual([
       `rm ${DATABASE_CONTAINER}`,
       "volume create",
@@ -556,9 +432,7 @@ describe("NativeStackController", () => {
   });
 
   it("restarts the database VM like any service when it stops on its own", async () => {
-    const { deps, byName } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
+    const { controller, byName } = await started();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     byName(DATABASE_CONTAINER)[0]!.exit();
     await vi.advanceTimersByTimeAsync(1_000);
@@ -645,13 +519,12 @@ describe("NativeStackController", () => {
       `${TEMPLATE.replace("POSTGRES_USER=rakazo", "POSTGRES_USER=rakazo_app")}DATABASE_MIGRATION_URL=postgres://owner:secret@db/rakazo\n`,
     );
     const targets: string[] = [];
-    const { deps, runs, byName } = harness({
+    const { controller, runs, byName, state } = await started({
       importFromDocker: async (target) => {
         targets.push(target.user);
       },
     });
-    const controller = new NativeStackController(deps);
-    expect((await controller.start()).phase).toBe("ready");
+    expect(state.phase).toBe("ready");
     expect(runs.find((call) => call.args[0] === "create")?.args).toContain("POSTGRES_USER=rakazo");
     expect(targets).toEqual(["rakazo"]);
     const migrate = runs.find((call) => call.args[0]?.endsWith("migrate-database.js"));
@@ -692,9 +565,7 @@ describe("NativeStackController", () => {
   });
 
   it("never gives the web the port just chosen for the API", async () => {
-    const { deps, byName } = harness({ localWebUrl: "http://127.0.0.1:40001" });
-    const controller = new NativeStackController(deps);
-    await controller.start();
+    const { controller, byName } = await started({ localWebUrl: "http://127.0.0.1:40001" });
     expect(byName("apps/api/dist/index.js")[0]?.env.API_PORT).toBe("40001");
     expect(controller.webUrl()).toBe("http://127.0.0.1:40002");
     expect(await readFile(path.join(stackDir, STACK_WEB_URL_FILE), "utf8")).toBe(
@@ -729,9 +600,7 @@ describe("NativeStackController", () => {
   });
 
   it("keeps the stop item while every service waits to restart", async () => {
-    const { deps, children } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
+    const { controller, children } = await started();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     for (const child of children) child.exit();
     await vi.advanceTimersByTimeAsync(0);
@@ -744,9 +613,7 @@ describe("NativeStackController", () => {
   });
 
   it("restarts a crashed service with growing delays once the stack is up", async () => {
-    const { deps, byName } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
+    const { controller, byName } = await started();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     byName("apps/worker/dist/index.js")[0]!.exit();
     await vi.advanceTimersByTimeAsync(999);
@@ -901,16 +768,14 @@ describe("NativeStackController", () => {
     expect(first.hasProcesses()).toBe(false);
 
     fail = false;
-    const retry = harness({ importFromDocker }, runtime);
-    const second = new NativeStackController(retry.deps);
-    expect((await second.start()).phase).toBe("ready");
+    const retry = await started({ importFromDocker }, runtime);
+    expect(retry.state.phase).toBe("ready");
     expect(retry.runs.some((call) => call.input?.includes("DROP DATABASE"))).toBe(true);
-    await second.stop();
+    await retry.controller.stop();
 
-    const third = new NativeStackController(harness({ importFromDocker }, runtime).deps);
-    await third.start();
+    const third = await started({ importFromDocker }, runtime);
     expect(imported).toHaveLength(2);
-    await third.stop();
+    await third.controller.stop();
   });
 
   it("sends the worker the computer-stop signal on quit and SIGTERM on a restart", async () => {

@@ -6,23 +6,19 @@ import type {
   ComputerRef,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import { computerControlExpireJobKey, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import {
   applyTeachingDesktopInput,
   ComputerBusyError,
-  ComputerScreenUnavailableError,
-  checkpointAndStopComputer,
   computerUpdateView,
   controlLeaseExpiresAt,
   diskUsedPercent,
   displayBotWorkspacePath,
-  endTeachingWithLease,
   ensureComputerWorkspaceLayout,
   isSandboxGoneError,
   isSandboxPausedError,
   provisionComputer,
   queueComputerUpdate,
-  rateLimitEnds,
   releaseComputerExecutionLease,
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
@@ -31,8 +27,6 @@ import {
   sandboxKindCapabilities,
   scheduleComputerSleep,
   screenLeaseIdForRun,
-  sleepDeferReason,
-  toComputerRef,
   touchRunningComputer,
   unwrapObjectAgentHomeStore,
   WorkspacePathError,
@@ -46,24 +40,15 @@ import {
   foldComputerCommands,
 } from "@rakazo/contracts";
 import { COMPUTER_SCREEN_PATH } from "@rakazo/contracts/content-security-policy";
-import {
-  ClientError,
-  controlAfterPause,
-  deadlineSignal,
-  scrollDirection,
-  stoppedComputer,
-  withAbort,
-} from "@rakazo/core";
+import { ClientError, deadlineSignal, scrollDirection, withAbort } from "@rakazo/core";
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
-  expireComputerExecutionLeases,
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
   isSpaceOwner,
   parseComputerMode,
-  recordComputerRunEnd,
   visibleBotWhere,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -80,8 +65,6 @@ import {
   holdsComputerControl,
   holdsExpectedComputerControl,
   keepComputerAwake,
-  lostMachine,
-  otherActiveRunOnComputer,
   recordUnavailableSandbox,
   releaseComputerControl,
   renewComputerControl,
@@ -93,6 +76,9 @@ import {
 } from "../computers/computer-control.js";
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
+import { stopComputer } from "../computers/computer-stop.js";
+import { computerLocalResourceRoutes } from "../computers/local-resource-routes.js";
+import { connectScreenWithLocalDeadline } from "../computers/screen-deadline.js";
 import { hydrateComputerBrowserSync } from "./browser-sync.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
@@ -279,120 +265,9 @@ export function computerRoutes(ctx: RouterContext) {
       keepAwake: authed.computer.keepAwake.handler(({ context, input }) =>
         setComputerWake(deps, context.actor, input),
       ),
-      stop: authed.computer.stop.handler(async ({ context, input }) => {
-        const bot = await getComputerBot(deps, context.actor, input.botId);
-        if (!bot.computer) throw new IsolationError();
-        assertNotAnotherPersonsControl(bot.computer, context.actor);
-        // A repeated Stop must not turn an unsafe guest back into an auto-startable one.
-        if (bot.computer.state === "quarantined") {
-          if (bot.computer.providerRef)
-            await deps.sandbox.stop(
-              toComputerRef(bot.computer),
-              computerContext(context.actor, bot.id, "stop"),
-            );
-          return computerStatus(deps, context.actor, input.botId);
-        }
-        const controlLeaseId = bot.computer.controlLeaseId;
-        const now = new Date();
-        const claimed = await deps.prisma.computer.updateMany({
-          where: {
-            id: bot.computer.id,
-            // Provision may resume the sandbox after Stop returns; let the boot finish first. Stop
-            // acts on the state it read, so one that changed since is busy too.
-            state: { equals: bot.computer.state, notIn: ["booting", "suspending", "quarantined"] },
-            providerRef: bot.computer.providerRef,
-            kind: bot.computer.kind,
-            maintenanceId: null,
-            executionLeases: {
-              none: { botId: { not: bot.id }, expiresAt: { gt: now } },
-            },
-          },
-          data: { state: "suspending" },
-        });
-        if (claimed.count !== 1) throw new ORPCError("CONFLICT", { message: "Computer is busy" });
-        const otherRun = await otherActiveRunOnComputer(deps.prisma, bot.computer.id, bot.id);
-        if (otherRun) {
-          await deps.prisma.computer.updateMany({
-            where: { id: bot.computer.id, state: "suspending" },
-            data: { state: bot.computer.state },
-          });
-          throw new ORPCError("CONFLICT", {
-            message: "Other Team bots are still using this computer",
-          });
-        }
-        await expireComputerExecutionLeases(deps.prisma, {
-          computerId: bot.computer.id,
-          botId: bot.id,
-        });
-        let stopping = false;
-        try {
-          let paused = bot.computer.state === "stopped" || bot.computer.state === "suspended";
-          let gone = false;
-          if (bot.computer.providerRef) {
-            const ctx = computerContext(context.actor, bot.id, "stop");
-            const ref = toComputerRef(bot.computer);
-            try {
-              if (paused) {
-                // It was saved when it went down or its provider kept the disk, so a save would only
-                // wake it.
-                stopping = true;
-                await deps.sandbox.stop(ref, ctx, { keepUnsaved: true });
-              } else {
-                paused =
-                  (await checkpointAndStopComputer(deps, bot.computer, ref, ctx, () => {
-                    stopping = true;
-                  })) === "gone";
-              }
-            } catch (error) {
-              // The sandbox is already gone: nothing left to checkpoint or stop.
-              if (!isSandboxGoneError(error)) throw error;
-              gone = true;
-            }
-          }
-          const stopped = await deps.prisma.computer.updateMany({
-            where: {
-              id: bot.computer.id,
-              state: "suspending",
-              providerRef: bot.computer.providerRef,
-              kind: bot.computer.kind,
-            },
-            data:
-              paused && !gone && bot.computer.providerRef
-                ? {
-                    ...stoppedComputer({ machine: "kept", control: "keep" }),
-                    ...controlAfterPause(controlLeaseId),
-                  }
-                : stoppedComputer({
-                    machine: gone ? await lostMachine(deps.prisma, bot.computer) : "kept",
-                    control: "release",
-                  }),
-          });
-          if (stopped.count !== 1) return computerStatus(deps, context.actor, input.botId);
-          await recordComputerRunEnd(
-            deps.prisma,
-            bot.computer,
-            gone || paused ? "gone" : "stopped",
-          );
-          await endTeachingWithLease(deps, context.actor.spaceId, controlLeaseId);
-        } catch (error) {
-          // A failed save, or a stop the provider put off, leaves the computer up: hand it back
-          // to idle sleep and metering instead of hiding it as an error.
-          const stillUp = !stopping || sleepDeferReason(error) !== undefined;
-          await deps.prisma.computer
-            .updateMany({
-              where: { id: bot.computer.id, state: "suspending" },
-              data: { state: stillUp ? bot.computer.state : "error" },
-            })
-            .catch(() => undefined);
-          if (stillUp)
-            scheduleComputerSleep(deps.jobs, bot.computer.id, undefined, rateLimitEnds(error));
-          throw error;
-        }
-        await deps.jobs.cancel(
-          computerControlExpireJobKey(bot.computer.id, controlLeaseId ?? undefined),
-        );
-        return computerStatus(deps, context.actor, input.botId);
-      }),
+      stop: authed.computer.stop.handler(({ context, input }) =>
+        stopComputer(deps, context.actor, input.botId),
+      ),
       restart: authed.computer.restart.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
         return restartComputer(deps, context.actor, bot, input.expectedComputerId, () =>
@@ -873,23 +748,30 @@ export function computerRoutes(ctx: RouterContext) {
         const screenRef = await wakeableComputerRef(deps.prisma, computer);
         const screenCtx = computerContext(context.actor, bot.id, "screen");
         await hydrateComputerBrowserSync(deps, screenRef, screenCtx, bot.id);
-        const session = await deps.sandbox
-          .connectScreen(
-            screenRef,
-            {
-              view: "stream",
-              interactive,
-              controlToken: interactive ? (computer.controlLeaseId ?? undefined) : undefined,
-            },
-            await computerScreenContext(deps.prisma, context.actor, computer.id, bot.id, "screen"),
-          )
-          .catch(async (error: unknown) => {
-            if (error instanceof ComputerScreenUnavailableError) {
-              throw new ClientError("CONFLICT", error.message);
-            }
-            await recordFailure(context.actor, bot.id, computer, error);
-            return null;
-          });
+        const screenContext = await computerScreenContext(
+          deps.prisma,
+          context.actor,
+          computer.id,
+          bot.id,
+          "screen",
+        );
+        const { session, screenTimeoutSeconds } = await connectScreenWithLocalDeadline({
+          prisma: deps.prisma,
+          sizing: deps.sandbox.describe?.("primary").capabilities?.localSizing,
+          computer,
+          signal: context.signal,
+          connect: async (signal) =>
+            deps.sandbox.connectScreen(
+              screenRef,
+              {
+                view: "stream",
+                interactive,
+                controlToken: interactive ? (computer.controlLeaseId ?? undefined) : undefined,
+              },
+              signal ? { ...screenContext, signal } : screenContext,
+            ),
+          onError: (error) => recordFailure(context.actor, bot.id, computer, error),
+        });
         if (!session?.url) return { url: null };
         if (!input.preview) scheduleComputerSleep(deps.jobs, bot.computer.id);
         const viewUrl = withViewOnly(session.url, !interactive);
@@ -922,6 +804,7 @@ export function computerRoutes(ctx: RouterContext) {
         return {
           url,
           externalUrl,
+          ...(screenTimeoutSeconds === undefined ? {} : { screenTimeoutSeconds }),
           // The view is part of what a screen shows: taking or releasing control changes it.
           ...(session.singleUseSignIn
             ? {
@@ -932,6 +815,7 @@ export function computerRoutes(ctx: RouterContext) {
             : {}),
         };
       }),
+      ...computerLocalResourceRoutes(ctx),
       preview: authed.computer.preview.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;

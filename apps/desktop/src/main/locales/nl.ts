@@ -316,4 +316,9 @@ export const NL_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Kan {host} niet bereiken",
   "Reconnecting…": "Opnieuw verbinden…",
   "Switch server": "Server wisselen",
+
+  // Local runtime
+  "Restart local runtime?": "Lokale runtime opnieuw starten?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "Stop eerst de lokale computers. Opnieuw starten onderbreekt lopende taken en de lokale server.",
 };

@@ -5,13 +5,18 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type {
   AdapterContext,
   ComputerRef,
+  LocalComputerSizing,
+  LocalVmProvisionOptions,
   PageBrowserCommand,
   PageBrowserResult,
   SandboxStopOptions,
 } from "@rakazo/adapter-kit";
-import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import {
+  SandboxDamagedError,
+  SandboxProvisionCleanupError,
+  SandboxUnavailableError,
+} from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
-import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
 import {
   RawExecChannel,
@@ -26,12 +31,16 @@ import {
   computerGoneError,
   sandboxNotFoundError,
 } from "../../../computers/sandbox/sandbox-errors.js";
+import { localVmMemoryArgument, localVmSizing } from "./local-vm-sizing.js";
 
 const DEFAULT_COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer:edge";
 const DEFAULT_CPUS = "2";
 const DEFAULT_MEMORY = "2g";
 const DEFAULT_READY_TIMEOUT_MS = 120_000;
 const CLI_TIMEOUT_MS = 60_000;
+const WORKSPACE_UNWRITABLE = "unwritable";
+const WORKSPACE_PROBE = ["/bin/sh", "-c", `test -w . || echo ${WORKSPACE_UNWRITABLE}`];
+const WORKSPACE_PROBE_TIMEOUT_MS = 10_000;
 // The first computer downloads the image (about 600 MB compressed).
 const CREATE_TIMEOUT_MS = 15 * 60_000;
 const IMAGE_USER = "1000";
@@ -63,6 +72,7 @@ interface ContainerRecord {
     id?: string;
     labels?: Record<string, string>;
     initProcess?: { arguments?: string[] };
+    resources?: { memoryInBytes?: number };
   };
   status?: {
     state?: string;
@@ -123,6 +133,52 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     this.readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
   }
 
+  override describe() {
+    const descriptor = super.describe();
+    return {
+      ...descriptor,
+      capabilities: {
+        ...descriptor.capabilities,
+        localSizing: localVmSizing(this.memory, this.cpus),
+      },
+    };
+  }
+
+  override async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    context.signal.throwIfAborted();
+    let setupFailure: { error: unknown } | undefined;
+    try {
+      await super.prepare(computer, context);
+    } catch (error) {
+      context.signal.throwIfAborted();
+      setupFailure = { error };
+    }
+    if (await this.workspaceIsUnwritable(computer, context)) {
+      throw new SandboxDamagedError(setupFailure ? { cause: setupFailure.error } : undefined);
+    }
+    if (setupFailure) throw setupFailure.error;
+  }
+
+  /** Only the probe's own answer counts; a probe that could not run proves nothing about damage. */
+  private async workspaceIsUnwritable(
+    computer: ComputerRef,
+    context: AdapterContext,
+  ): Promise<boolean> {
+    try {
+      const probe = await this.shell.run(
+        computer,
+        WORKSPACE_PROBE,
+        context,
+        WORKSPACE_PROBE_TIMEOUT_MS,
+      );
+      context.signal.throwIfAborted();
+      return probe.code === 0 && probe.stdout.trim() === WORKSPACE_UNWRITABLE;
+    } catch {
+      context.signal.throwIfAborted();
+      return false;
+    }
+  }
+
   async provision(
     request: {
       botId: string;
@@ -130,7 +186,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
       resumeOnly?: boolean;
-    },
+    } & LocalVmProvisionOptions,
     context: AdapterContext,
   ): Promise<ComputerRef> {
     const { signal } = context;
@@ -141,60 +197,86 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       if (existing) this.assertOwner(existing, name, request.botId);
       const running = existing?.status?.state === "running";
       if (existing && (running || waitsForFirewall(existing))) {
-        await this.reconnect(name, request.botId, running, context);
-        return {
+        const memoryBytes = existing.configuration?.resources?.memoryInBytes;
+        const kept: ComputerRef = {
           id: name,
           botId: request.botId,
           kind: KIND,
           providerRef: name,
           fresh: false,
           started: !running,
+          ...(memoryBytes ? { memoryGb: memoryBytes / 1024 ** 3 } : {}),
         };
+        if (!running) await request.beforeLocalVmRestart?.(kept.memoryGb);
+        await this.reconnect(kept, running, context);
+        return kept;
       }
-      if (existing && !request.resumeOnly) await this.remove(name).catch(() => {});
+      if (existing && !request.resumeOnly) await this.remove(name);
     }
+    // Without a reference, any of the bot's VMs could hold the only copy.
+    if (!request.resumeOnly || request.providerRef)
+      await this.removeOrphans(request.botId, request.providerRef, signal);
     if (request.resumeOnly) throw computerGoneError("VM", request.providerRef ?? request.botId);
-    await this.removeOrphans(request.botId, request.providerRef, signal);
+    await request.beforeLocalVmCreate?.();
     const name = `rakazo-${randomUUID()}`;
+    const fresh: ComputerRef = {
+      id: name,
+      botId: request.botId,
+      kind: KIND,
+      providerRef: name,
+      fresh: true,
+    };
     try {
       await this.cliRun(["network", "create", name], signal);
-      await this.cliRun(this.runArgs(name, request.botId), signal, {
+      await this.cliRun(this.runArgs(name, request.botId, request.localResources), signal, {
         timeoutMs: CREATE_TIMEOUT_MS,
       });
       await this.lockDown(name, signal);
       await this.waitForReady(name, request.botId, context);
     } catch (error) {
-      await this.remove(name).catch(() => {});
-      throw error;
+      return this.rollbackProvision(fresh, error);
     }
-    return { id: name, botId: request.botId, kind: KIND, providerRef: name, fresh: true };
+    return fresh;
+  }
+
+  private async rollbackProvision(ref: ComputerRef, error: unknown): Promise<never> {
+    try {
+      await this.remove(ref.providerRef);
+    } catch (cleanupError) {
+      throw new SandboxProvisionCleanupError(ref, error, cleanupError);
+    }
+    throw error;
   }
 
   /**
    * Starts the VM if it is stopped and loads its firewall. Its disk may hold files that were never
    * saved, so a failure stops the VM instead of removing it. One that was already running is only
-   * stopped when its firewall could not be loaded; cancelling leaves it the rules it had.
+   * stopped when its firewall could not be loaded; cancelling leaves it the rules it had. A VM that
+   * will not stop is reported, since it still uses its memory.
    */
-  private async reconnect(name: string, botId: string, running: boolean, context: AdapterContext) {
+  private async reconnect(computer: ComputerRef, running: boolean, context: AdapterContext) {
     const { signal } = context;
+    const name = computer.providerRef;
     let lockedDown = false;
     try {
       if (!running) await this.cliRun(["start", name], signal);
       await this.lockDown(name, signal);
       lockedDown = true;
-      await this.waitForReady(name, botId, context);
+      await this.waitForReady(name, computer.botId, context);
     } catch (error) {
-      if (!running || !(lockedDown || signal.aborted))
-        await bestEffort(
-          "stop a VM computer that could not reconnect",
-          this.cliRun(["stop", name], AbortSignal.timeout(CLI_TIMEOUT_MS)),
-        );
+      if (!running || !(lockedDown || signal.aborted)) {
+        try {
+          await this.stopOwned(name, computer.botId);
+        } catch (cleanupError) {
+          throw new SandboxProvisionCleanupError(computer, error, cleanupError);
+        }
+      }
       throw error;
     }
   }
 
   /** The `container run` argv: a VM of its own on its own network, running as the image user. */
-  runArgs(name: string, botId: string): string[] {
+  runArgs(name: string, botId: string, localResources?: LocalComputerSizing): string[] {
     const environment = { ...COMPUTER_CACHE_ENV, VNC_RESOLUTION: "1280x800" };
     return [
       "run",
@@ -206,9 +288,9 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       "--label",
       `${BOT_ID_LABEL}=${botId}`,
       "--cpus",
-      this.cpus,
+      localResources ? String(localResources.cpus) : this.cpus,
       "--memory",
-      this.memory,
+      localResources ? localVmMemoryArgument(localResources.memoryGb) : this.memory,
       "--shm-size",
       "1g",
       "--uid",
@@ -258,12 +340,17 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     options?: SandboxStopOptions,
   ): Promise<void> {
     const name = containerName(computer);
-    if (!options?.keepUnsaved) return this.removeOwned(name, computer.botId);
-    const signal = AbortSignal.timeout(CLI_TIMEOUT_MS);
-    const existing = await this.inspect(name, signal);
-    if (!existing) return;
-    this.assertOwner(existing, name, computer.botId);
-    await this.cliRun(["stop", name], signal);
+    if (options?.keepUnsaved) await this.stopOwned(name, computer.botId);
+    else await this.removeOwned(name, computer.botId);
+    // An interrupted boot can leave the previous VM's name on the row. Never remove a
+    // different guest here: a concurrent Reset may already have created its replacement.
+    const remaining = await this.ownedContainerIds(
+      computer.botId,
+      AbortSignal.timeout(CLI_TIMEOUT_MS),
+    );
+    if (remaining.some((id) => !options?.keepUnsaved || id !== name)) {
+      throw new Error("A local VM still exists for this computer.");
+    }
   }
 
   async destroy(computer: ComputerRef): Promise<void> {
@@ -278,6 +365,15 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     return this.desktops.pageBrowser(computer, request, context);
   }
 
+  /** Stops the VM and keeps its disk. */
+  private async stopOwned(name: string, botId: string) {
+    const signal = AbortSignal.timeout(CLI_TIMEOUT_MS);
+    const existing = await this.inspect(name, signal);
+    if (!existing) return;
+    this.assertOwner(existing, name, botId);
+    await this.cliRun(["stop", name], signal);
+  }
+
   private async removeOwned(name: string, botId: string) {
     const existing = await this.inspect(name, AbortSignal.timeout(CLI_TIMEOUT_MS));
     if (existing) this.assertOwner(existing, name, botId);
@@ -285,23 +381,19 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   }
 
   private async removeOrphans(botId: string, keep: string | undefined, signal: AbortSignal) {
-    let records: ContainerRecord[];
-    try {
-      records = JSON.parse(
-        (await this.cliRun(["ls", "--all", "--format", "json"], signal)).stdout || "[]",
-      );
-    } catch (error) {
-      signal.throwIfAborted();
-      getLogger().warn("list VM computers left by earlier starts", { error });
-      return;
+    for (const id of await this.ownedContainerIds(botId, signal)) {
+      if (id !== keep) await this.remove(id);
     }
-    for (const record of records) {
+  }
+
+  private async ownedContainerIds(botId: string, signal: AbortSignal): Promise<string[]> {
+    const records = JSON.parse(
+      (await this.cliRun(["ls", "--all", "--format", "json"], signal)).stdout || "[]",
+    ) as ContainerRecord[];
+    return records.flatMap((record) => {
       const id = record.configuration?.id;
-      if (!id || id === keep || record.configuration?.labels?.[BOT_ID_LABEL] !== botId) continue;
-      await this.remove(id).catch((error) =>
-        getLogger().warn("remove VM computer left by an earlier start", { error }),
-      );
-    }
+      return id && record.configuration?.labels?.[BOT_ID_LABEL] === botId ? [id] : [];
+    });
   }
 
   /** Removes the VM and its network; either may already be gone. Throws if the VM is still there. */
