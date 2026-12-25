@@ -13,8 +13,8 @@ export function businessChatMember(conversation: Conversation | null | undefined
     : null;
 }
 
-/** Business chats of anyone but this member, whatever their role in the Space. */
-export function othersBusinessChatWhere(userId: string) {
+/** Business chats of anyone but this member, whatever their role in the Space; all without one. */
+export function othersBusinessChatWhere(userId: string | undefined) {
   return {
     workspaceId: { startsWith: BUSINESS_WORKSPACE_PREFIX },
     userId: { not: userId },
@@ -22,7 +22,7 @@ export function othersBusinessChatWhere(userId: string) {
 }
 
 /** Keeps other members' Business chats out of a list of threads. */
-export function businessVisibleWhere(userId: string) {
+export function businessVisibleWhere(userId: string | undefined) {
   return {
     externalConversation: { isNot: othersBusinessChatWhere(userId) },
   } satisfies Prisma.ThreadWhereInput;
