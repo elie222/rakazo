@@ -78,6 +78,7 @@ export function useActive(count: number, indexAt: (x: number, y: number) => numb
       setActive(null);
       return;
     }
+    if (!Object.hasOwn(keys, event.key)) return;
     const next = keys[event.key];
     if (next === undefined) return;
     event.preventDefault();
