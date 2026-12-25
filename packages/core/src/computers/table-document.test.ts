@@ -21,6 +21,24 @@ it("reads CSV and TSV rows, past a byte order mark and a stray quote", () => {
   expect(table("a,b\tc", { mimeType: "text/tab-separated-values" }).rows).toEqual([["a,b", "c"]]);
 });
 
+it("splits a CSV on semicolons only when its titles have no comma between them", () => {
+  expect(table('Name;"Preis, netto"\nApfel;1,50').rows).toEqual([
+    ["Name", "Preis, netto"],
+    ["Apfel", "1,50"],
+  ]);
+  expect(table('Tags (a; b; c),"Size;\nunit"\nx;y,2').rows).toEqual([
+    ["Tags (a; b; c)", "Size;\nunit"],
+    ["x;y", "2"],
+  ]);
+  expect(table('Size 5",Note\n1,"a;b"').rows[0]).toEqual(['Size 5"', "Note"]);
+  expect(table('"The ""A;B"" test",Note\n1,2').rows[0]).toEqual(['The "A;B" test', "Note"]);
+});
+
+it("gives every column a title cell", () => {
+  expect(table("Statement\n1,2,3").rows[0]).toEqual(["Statement", "", ""]);
+  expect(table("").rows).toEqual([]);
+});
+
 it("leaves out the row a cut splits, but never the only one", () => {
   expect(table("a,b\n1,2\n3", { cut: true })).toEqual({
     rows: [

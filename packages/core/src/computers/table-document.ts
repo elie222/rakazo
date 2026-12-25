@@ -1,4 +1,4 @@
-import { csvParseRows, tsvParseRows } from "d3-dsv";
+import { dsvFormat } from "d3-dsv";
 import { withSandboxedArtifactCsp } from "./artifact-sandbox.js";
 
 /** Rows are laid out all at once, so far more than this holds the page up for seconds. */
@@ -21,11 +21,17 @@ export function tableDocument({
   rtl: boolean;
   colors: { background: string; foreground: string; mutedForeground: string; border: string };
 }): string {
-  const parse = mimeType === "text/csv" ? csvParseRows : tsvParseRows;
-  const all = parse(text.replace(/^\uFEFF/, ""));
+  const source = text.replace(/^\uFEFF/, "");
+  // Excel saves CSV with semicolons where the comma is the decimal mark.
+  const titles = source.replace(/(^|[,;])"(?:[^"]|"")*"/g, "$1").split(/[\r\n]/, 1)[0]!;
+  const separator = titles.includes(";") && !titles.includes(",") ? ";" : ",";
+  const all = dsvFormat(mimeType === "text/csv" ? separator : "\t").parseRows(source);
   // The last row of a cut text is most likely only half there.
   if (cut && all.length > 1) all.pop();
   const rows = all.slice(0, TABLE_MAX_ROWS + 1);
+  // Every column needs a title cell, or its rows show through the title row.
+  const width = Math.max(...rows.map((row) => row.length));
+  while (rows[0] && rows[0].length < width) rows[0].push("");
   const data = JSON.stringify({ rows, cut: cut || rows.length < all.length });
   return withSandboxedArtifactCsp(
     [

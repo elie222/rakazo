@@ -532,7 +532,7 @@ export function inferAttachmentMimeType(
   if (extensionType === "text/markdown" && (!reportedType || reportedType === "text/plain")) {
     return extensionType;
   }
-  if (extensionType === "text/tab-separated-values" && reportedType === "text/plain") {
+  if (extensionType && reportedType === "text/plain" && /\.[ct]sv$/i.test(name)) {
     return extensionType;
   }
   // Windows reports .csv as an Excel file when Excel is installed.

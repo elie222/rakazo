@@ -295,6 +295,10 @@ describe("attachment helpers", () => {
     expect(attachmentExtensionForMimeType(tsv)).toBe(".tsv");
   });
 
+  it("keeps a CSV a CSV when the picker reports plain text", () => {
+    expect(inferAttachmentMimeType("Sales.CSV", "text/plain")).toBe("text/csv");
+  });
+
   it.each([
     "",
     "application/zip",
