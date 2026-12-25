@@ -379,8 +379,9 @@ export class BoatFiles {
             }
           : undefined;
         const { count, digest, uploadedBytes } = await uploadRestore(
-          files.archive(prepareReuse),
-          (index, bytes) => this.uploadBytes(sandbox, `${parts}/${index}`, bytes, context),
+          (signal) => files.archive(prepareReuse, signal),
+          (index, bytes, signal) =>
+            this.uploadBytes(sandbox, `${parts}/${index}`, bytes, { ...context, signal }),
           context.signal,
         );
         if (!count) throw new Error("Saved workspace unavailable for Boat restore");

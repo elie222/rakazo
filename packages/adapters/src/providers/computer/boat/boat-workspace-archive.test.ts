@@ -428,6 +428,63 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     expect(Buffer.concat(parts.map((part) => gunzipSync(part)))).toEqual(input);
   });
 
+  it("uploads restore parts concurrently within the limit and aborts siblings on failure", async () => {
+    const input = randomBytes(4096);
+    const received = new Map<number, Buffer>();
+    let active = 0;
+    let peak = 0;
+    const { count, uploadedBytes } = await uploadRestore(
+      (async function* () {
+        yield input;
+      })(),
+      async (index, bytes) => {
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        received.set(index, Buffer.from(bytes));
+        active--;
+      },
+      new AbortController().signal,
+      256,
+      3,
+    );
+    expect(count).toBeGreaterThan(4);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(3);
+    const ordered = Array.from({ length: count }, (_, index) => received.get(index)!);
+    expect(uploadedBytes).toBe(ordered.reduce((sum, part) => sum + part.length, 0));
+    expect(Buffer.concat(ordered.map((part) => gunzipSync(part)))).toEqual(input);
+
+    const siblingSignals: AbortSignal[] = [];
+    let archiveSignal: AbortSignal | undefined;
+    const failure = new Error("put failed");
+    await expect(
+      uploadRestore(
+        (signal) =>
+          (async function* () {
+            archiveSignal = signal;
+            yield input.subarray(0, 1024);
+            await new Promise<void>((_, reject) => {
+              signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+            });
+          })(),
+        async (index, _bytes, signal) => {
+          siblingSignals.push(signal);
+          if (index === 1) throw failure;
+          await new Promise<void>((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        },
+        new AbortController().signal,
+        256,
+        3,
+      ),
+    ).rejects.toBe(failure);
+    expect(siblingSignals.length).toBeGreaterThan(1);
+    expect(siblingSignals.every((signal) => signal.aborted)).toBe(true);
+    expect(archiveSignal?.aborted).toBe(true);
+  });
+
   it("restores without exchange support and rolls back a failed install", async () => {
     const { dir, home, put } = await workspace();
     await put("saved", "restored");
@@ -552,17 +609,22 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     execFileSync("bash", ["-c", inventoryCommand(target, index)]);
     const hashes = new Set((await readFile(index, "utf8")).trim().split("\n"));
     const sent: number[] = [];
+    let failedOnce = false;
     const { digest, count } = await uploadRestore(
       packHome(home, undefined, undefined, undefined, hashes),
       async (index, bytes) => {
         sent.push(index);
-        if (sent.length === 2) throw new SandboxUnresponsiveError("upload interrupted");
+        if (index === 1 && !failedOnce) {
+          failedOnce = true;
+          throw new SandboxUnresponsiveError("upload interrupted");
+        }
         await writeFile(path.join(parts, String(index)), bytes);
       },
       new AbortController().signal,
       32,
     );
-    expect(sent.slice(0, 3)).toEqual([0, 1, 1]);
+    expect(sent.filter((index) => index === 1)).toHaveLength(2);
+    expect(sent).toHaveLength(count + 1);
     const apply = (sha: string) =>
       execFileSync("bash", ["-c", restoreCommand(target, parts, count, sha)], { stdio: "pipe" });
     const failure = (sha: string) => {

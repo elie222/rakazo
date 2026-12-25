@@ -121,7 +121,7 @@ export async function restoreComputerWorkspace(
           context.signal,
           home instanceof ObjectAgentHomeStore &&
             sandboxKindCapabilities(computer.kind).streamedWorkspaceArchive
-            ? () => home.storedArchive(homeKey, context.signal)
+            ? (signal) => home.storedArchive(homeKey, signal)
             : undefined,
         )
       : files;
@@ -133,10 +133,16 @@ export class RestoreFiles implements AsyncIterable<PortableFile> {
     private readonly files: AsyncIterable<PortableFile>,
     private readonly roots: AsyncIterable<string>,
     private readonly signal: AbortSignal,
-    private readonly stored?: () => Promise<AsyncIterable<Uint8Array> | undefined>,
+    private readonly stored?: (
+      signal: AbortSignal,
+    ) => Promise<AsyncIterable<Uint8Array> | undefined>,
   ) {}
-  async *archive(reuse?: ReadonlySet<string> | (() => Promise<ReadonlySet<string> | undefined>)) {
-    const archive = await this.stored?.();
+  async *archive(
+    reuse?: ReadonlySet<string> | (() => Promise<ReadonlySet<string> | undefined>),
+    signal: AbortSignal = this.signal,
+  ) {
+    const active = signal === this.signal ? this.signal : AbortSignal.any([this.signal, signal]);
+    const archive = await this.stored?.(active);
     if (archive) return yield* archive;
     const reused = typeof reuse === "function" ? await reuse() : reuse;
     for await (const root of this.roots) {
@@ -146,7 +152,7 @@ export class RestoreFiles implements AsyncIterable<PortableFile> {
         root,
         limits,
         { maxBytes: limits.maxBytes, maxFiles: limits.maxEntries },
-        () => this.signal.throwIfAborted(),
+        () => active.throwIfAborted(),
         reused,
       );
     }
