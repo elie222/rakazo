@@ -236,3 +236,71 @@ it("pauses a scoped batch when action verification is interrupted", async () => 
   });
   expect(approval.pausePending).toBe(true);
 });
+
+describe("gateToolCall: paid_request", () => {
+  beforeEach(() => {
+    plans.length = 0;
+  });
+
+  function gatePaidRequest(
+    args: Record<string, unknown>,
+    rules: Array<{ effect: string; matchKind: string; matchValue: string }> = [],
+  ) {
+    const executionId = JSON.stringify(["pi-tool", "main", "call-paid"]);
+    const request: ToolRequest = {
+      name: "paid_request",
+      args,
+      executionId,
+      connectorCall: { tool: "paid_request", args, executionId, route: undefined },
+      effectRequest: args,
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: "paid_request",
+      fleetSummary: undefined,
+      heldForApproval: false,
+      settingsChange: false,
+      ignoresAllowRules: false,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    const ctx = {
+      deps: { prisma: {} },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: { effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] } },
+      trust: {
+        loadApprovalRules: async () => rules,
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    return gateToolCall(ctx as never, request, undefined).then(
+      (outcome) => outcome,
+      (error: Error) => error.message,
+    );
+  }
+
+  it("asks by default when calling a URL, skips for an always-allowed site, and skips purchaseId-only replays", async () => {
+    expect(await gatePaidRequest({ url: "https://api.example.test/quote", method: "GET" })).toBe(
+      "asks the user",
+    );
+    expect(plans).toEqual(["ask"]);
+
+    plans.length = 0;
+    await gatePaidRequest({ url: "https://api.example.test/quote", method: "GET" }, [
+      { effect: "always_allow", matchKind: "site", matchValue: "example.test" },
+    ]);
+    expect(plans).toEqual(["allow"]);
+
+    plans.length = 0;
+    await gatePaidRequest({ purchaseId: "purchase-1" });
+    expect(plans).toEqual(["allow"]);
+  });
+});
