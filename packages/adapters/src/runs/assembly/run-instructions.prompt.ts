@@ -92,7 +92,7 @@ export function hostComputerInstruction(
 
 /** For replies read in the app, whose mobile version opens these links as actions. */
 export const CONTACT_LINK_INSTRUCTION =
-  "In replies, write a phone number as [+1 415 555 0100](phone:+14155550100) and a date to plan for as [Friday, 3 pm](event:2026-12-18T15:00), or event:2026-12-18 without a time.";
+  "In replies, always write every phone number and upcoming date as a link, never in bold: [+1 415 555 0100](phone:+14155550100), [Friday, 3 pm](event:2026-12-18T15:00), or event:2026-12-18 without a time.";
 
 /** Cap the roster so a large Space cannot flood the prompt. */
 export const BOT_DIRECTORY_LIMIT = 40;
