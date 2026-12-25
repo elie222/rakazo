@@ -15,7 +15,6 @@ import {
   loadRunOrigin,
   retiredByTypedAnswer,
 } from "../runs/lifecycle/run-origin.js";
-import { ownerAssignedTicket } from "../tasks/ticket-wake.js";
 
 /** Only a deployment connection accepts replies from another bot. The poller
  * records the exact reply run on each wake, even if a newer reply follows. */
@@ -101,7 +100,6 @@ export async function ownerCliRun(
   prisma: PrismaClient,
   request: AgentRunRequest,
   ownerId: string,
-  onTicket?: (run: Parameters<typeof ownerAssignedTicket>[1]) => void,
   onRoutine?: (where: Prisma.RoutineWhereInput & { id: string }) => void,
 ) {
   const resource = request.auxiliaryResource;
@@ -168,7 +166,6 @@ export async function ownerCliRun(
     threadId: true,
     userId: true,
     trigger: true,
-    taskId: true,
     status: true,
     clientNonce: true,
     routineId: true,
@@ -304,10 +301,6 @@ export async function ownerCliRun(
     } else break;
   }
   if (!origin) return false;
-  if (origin.trigger === "tickets") {
-    onTicket?.(origin);
-    return ownerAssignedTicket(prisma, origin);
-  }
   if (origin.trigger === "routine") {
     // An unread handover is requeued with its original message. The scheduler's
     // completed run, not the steering row alone, proves who authorized the work.

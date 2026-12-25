@@ -609,16 +609,6 @@ describePostgres("account import (PostgreSQL)", () => {
       source: "user",
       allSpaces: false,
     });
-    const board = await system.board.findUniqueOrThrow({
-      where: { spaceId },
-      include: { tickets: { include: { comments: true } } },
-    });
-    expect(board.nextNumber).toBe(4);
-    expect(board.tickets[0]).toMatchObject({
-      assigneeBotId: child.id,
-      createdByUserId: userId,
-    });
-    expect(board.tickets[0]!.comments[0]).toMatchObject({ authorUserId: userId, body: "On it" });
   });
 
   it.skipIf(process.platform !== "linux")(

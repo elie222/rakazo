@@ -32,7 +32,6 @@ import {
 } from "../../runtime/context/history-speakers.js";
 import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-context.js";
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
-import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
@@ -342,7 +341,6 @@ export async function loadTurnContext(
     routineInstructions,
     task,
     thread,
-    ticketBoardEnabled,
   } = parts.records;
   const savedContextHidden = nonOwnerChatRun;
   const sharedContextHidden = savedContextHidden || parts.records.firstSiblingSeq != null;
@@ -438,7 +436,6 @@ export async function loadTurnContext(
     currentTurnImages,
     memoryResult,
     scratchpadContext,
-    ticketContext,
     recalled,
     currentRunImageMessages,
   ] = await Promise.all([
@@ -464,14 +461,6 @@ export async function loadTurnContext(
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,
-          }),
-        ),
-    sharedContextHidden || !ticketBoardEnabled
-      ? Promise.resolve(undefined)
-      : parts.timing.measure("tickets", () =>
-          loadAgentTicketContext(deps, {
-            spaceId: run.spaceId,
-            text: routinePrompt ?? task.prompt,
           }),
         ),
     recallPromise,
@@ -540,7 +529,6 @@ export async function loadTurnContext(
     memoryDocuments: memoryResult.documents,
     nativeMemoryEnabled: !sharedContextHidden,
     scratchpadContext,
-    ticketContext,
     routinePrompt,
     semanticMemoryEnabled,
     recalledMemories,

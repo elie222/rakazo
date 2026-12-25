@@ -88,8 +88,6 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "schedule_list",
   "schedule_events",
   "scratchpad_list",
-  "board_tickets",
-  "ticket_get",
   "collections",
   "skill_read",
   "web_search",
@@ -207,9 +205,6 @@ export function offersAgentConnectionTools(options: {
 export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "message_group",
   "spawn_bot",
-  "ticket_create",
-  "ticket_update",
-  "ticket_comment",
   ...FLEET_WRITE_TOOL_NAMES,
 ]);
 
@@ -230,7 +225,6 @@ export function disabledToolsForTurn(saved: readonly string[] | undefined, split
 }
 
 export function selectBuiltinToolsForRun(options: {
-  ticketBoardEnabled?: boolean;
   calendarEnabled?: boolean;
   phoneCallsEnabled?: boolean;
   /** place_call: the owner's own chat, with telephony and a realtime voice connection. */
@@ -395,8 +389,6 @@ export function selectBuiltinToolsForRun(options: {
         tool.name !== "message_group") &&
       (!options.privateChat || !PRIVATE_CHAT_HIDDEN_TOOLS.has(tool.name)) &&
       (options.privateChat || tool.name !== "suggest_team_learning") &&
-      (options.ticketBoardEnabled ||
-        (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
       (options.calendarEnabled || tool.name !== "workspace_calendar") &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
@@ -436,12 +428,10 @@ export function selectBuiltinToolsForRun(options: {
             "forget_memory",
             "reflect_memory",
             "task_catalog",
-            "board_tickets",
             "workspace_calendar",
             DEV_SANDBOX_TOOL,
           ].includes(tool.name) &&
-          !tool.name.startsWith("scratchpad_") &&
-          !tool.name.startsWith("ticket_"))),
+          !tool.name.startsWith("scratchpad_"))),
   );
   const routed =
     options.hasTeammates !== false && offered.some((tool) => tool.name === "create_child_routine")

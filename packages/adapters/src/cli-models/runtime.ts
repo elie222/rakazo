@@ -13,7 +13,6 @@ import { readModelCredential } from "../models/model-credential-read.js";
 import { parseModelSecret } from "../models/model-secret.js";
 import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
-import { ownerAssignedTicket } from "../tasks/ticket-wake.js";
 import { connectableAgentClis } from "./agent-clis.js";
 import {
   existingOwnerCliHome,
@@ -84,22 +83,13 @@ export function cliModelRuntime(
           auxiliary
             ? runAsTenant({ userId: profile.ownerId, spaceId: auxiliary.spaceId }, fn)
             : fn();
-        let ticketRun: Parameters<typeof ownerAssignedTicket>[1] | undefined;
         let routine: (Prisma.RoutineWhereInput & { id: string }) | undefined;
         const allowed = await asOwner(
           async () =>
             (await currentCredential()) &&
-            ownerCliRun(
-              deps.prisma,
-              request,
-              profile.ownerId,
-              (run) => {
-                ticketRun = run;
-              },
-              (where) => {
-                routine = where;
-              },
-            ),
+            ownerCliRun(deps.prisma, request, profile.ownerId, (where) => {
+              routine = where;
+            }),
         );
         if (!allowed) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
         const mounted = await existingOwnerCliHome(
@@ -187,9 +177,6 @@ export function cliModelRuntime(
                   )
                     throw new ClientError("FORBIDDEN", "This run is no longer active.");
                 }
-                // A ticket can close or change hands during CLI initialization.
-                if (ticketRun && !(await ownerAssignedTicket(tx, ticketRun, true)))
-                  throw new ClientError("FORBIDDEN", "This ticket assignment is no longer active.");
                 if (resource?.kind === "pageRevision") {
                   // Resolving a comment cancels pending drafts, even during CLI startup.
                   const [pending] = await runAsSystemInTransaction(

@@ -211,7 +211,7 @@ describe("routine history alongside chat", () => {
 });
 
 it.each([undefined, 2])(
-  "isolates stored memory, scratchpad notes and ticket comments at sibling sequence %s",
+  "isolates stored memory and scratchpad notes at sibling sequence %s",
   async (firstSiblingSeq) => {
     const note = {
       id: "item",
@@ -223,42 +223,33 @@ it.each([undefined, 2])(
     };
     const prisma = {
       steeringMessage: { findMany: async () => [] },
-      board: { findUnique: async () => ({ id: "board", ticketPrefix: "RAK" }) },
-      ticket: {
-        findMany: async () => [{ id: "ticket", number: 1, title: "Test", status: "open" }],
-      },
-      ticketComment: { findMany: async () => [{ ticketId: "ticket", body: "sibling comment" }] },
       scratchpadItem: { findMany: async () => [note], count: async () => 0 },
       $queryRaw: async () => [{ ...note, total: 1 }],
     };
-    const { scratchpadContext, memoryDocuments, nativeMemoryEnabled, ticketContext } =
-      await loadTurnContext(
-        {
-          run: { trigger: "webhook", botId: "bot", spaceId: "space" },
-          runId: "run",
-          deps: {
-            prisma,
-            memory: {
-              read: async () => ({ documents: [{ path: "memory.md", content: note.notes }] }),
-            },
+    const { scratchpadContext, memoryDocuments, nativeMemoryEnabled } = await loadTurnContext(
+      {
+        run: { trigger: "webhook", botId: "bot", spaceId: "space" },
+        runId: "run",
+        deps: {
+          prisma,
+          memory: {
+            read: async () => ({ documents: [{ path: "memory.md", content: note.notes }] }),
           },
-        } as unknown as Parameters<typeof loadTurnContext>[0],
-        {
-          timing: assemblyTiming(),
-          records: {
-            firstSiblingSeq,
-            ticketBoardEnabled: true,
-            task: { prompt: "Review RAK-1" },
-            bot: { id: "bot" },
-            thread: { id: "chat" },
-            conversationThread: {},
-          },
-          connected: {},
-          thread: { messages: [], compactedHistory: { history: [] }, threadContext: {} },
-        } as unknown as Parameters<typeof loadTurnContext>[1],
-      );
-    if (firstSiblingSeq == null) expect(ticketContext).toContain("sibling comment");
-    else expect(ticketContext).toBeUndefined();
+        },
+      } as unknown as Parameters<typeof loadTurnContext>[0],
+      {
+        timing: assemblyTiming(),
+        records: {
+          firstSiblingSeq,
+          task: { prompt: "Review notes" },
+          bot: { id: "bot" },
+          thread: { id: "chat" },
+          conversationThread: {},
+        },
+        connected: {},
+        thread: { messages: [], compactedHistory: { history: [] }, threadContext: {} },
+      } as unknown as Parameters<typeof loadTurnContext>[1],
+    );
     expect(nativeMemoryEnabled).toBe(firstSiblingSeq == null);
     expect(memoryDocuments).toHaveLength(firstSiblingSeq == null ? 2 : 0);
     if (firstSiblingSeq == null) expect(scratchpadContext).toContain(note.notes);

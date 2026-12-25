@@ -376,7 +376,6 @@ describe("cliModelRuntime", () => {
     "stop",
     "retry",
     "expired",
-    "ticket",
     "archive",
     "restricted",
     "archived sum",
@@ -400,7 +399,6 @@ describe("cliModelRuntime", () => {
         const prisma = fakePrisma(1);
         let member = false;
         let closed = false;
-        const ticket = { findFirst: async () => ({ status: closed ? "done" : "todo" }) };
         let archived = false;
         let visible = true;
         let status = "running";
@@ -454,10 +452,9 @@ describe("cliModelRuntime", () => {
             findFirst: async () => ({
               id: "source",
               userId: "member",
-              trigger: kind === "ticket" ? "tickets" : kind === "routine" ? "routine" : "user",
+              trigger: kind === "routine" ? "routine" : "user",
               routineId: kind === "routine" && !deleted ? "routine-1" : null,
-              taskId: "task",
-              clientNonce: kind === "ticket" ? "owner-ticket:task:ticket" : null,
+              clientNonce: null,
               botId: "bot-1",
               threadId: "thread-1",
               spaceId: "space",
@@ -468,7 +465,6 @@ describe("cliModelRuntime", () => {
             botLocked = false;
             return work({
               $queryRaw: lookup,
-              ticket,
               routine: prisma.routine,
               bot: {
                 findFirst: async ({ where }: { where: unknown }) => {
@@ -482,7 +478,6 @@ describe("cliModelRuntime", () => {
               },
             });
           },
-          ticket,
         });
         const runtime = cliModelRuntime(
           { defaultProvider: "fixture", defaultModel: "default", deploymentModelConfigured: false },
@@ -539,7 +534,7 @@ describe("cliModelRuntime", () => {
           request: async <T>(method: string) => {
             calls.push(method);
             if (method === "session/new") {
-              if (kind === "ticket" || kind === "revision") closed = true;
+              if (kind === "revision") closed = true;
               else if (kind === "archive" || kind === "archived sum") archived = true;
               else if (kind === "restricted") visible = false;
               else if (kind === "stop") status = "cancelled";

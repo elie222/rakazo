@@ -44,7 +44,6 @@ import {
   createRunReconciler,
   createRunRuntime,
   createRunSandbox,
-  createTicketChangeNotifier,
   drainRunAttempts,
   fetchGitHubRepo,
   GraphileJobPublisher,
@@ -74,7 +73,6 @@ import { encryptionKeyWarning } from "@rakazo/core/node/secrets-guard";
 import type { Pool, PrismaClient } from "@rakazo/db";
 import {
   configureProviderTransactionPool,
-  createBoardEvents,
   createDb,
   createPool,
   databaseOutage,
@@ -291,7 +289,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   });
   const { prisma, realtime, secrets, analytics, experiments, events } = foundation;
   const partnerProgram = env.dubApiKey ? createDubPartnerProgram(env.dubApiKey) : undefined;
-  const boardEvents = createBoardEvents(realtime);
   const inMemoryJobs = env.wakeupDriver === "memory" ? new InMemoryJobQueue(prisma) : undefined;
   // prismaOverride skips createDb, so there is no shared pool; keep a bounded one for jobs.
   let ownedJobPool: Pool | undefined;
@@ -312,12 +309,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const jobs =
     inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(jobPool!, prisma), runs!);
   foundation.useJobs(jobs);
-  const ticketChanges = createTicketChangeNotifier({
-    boardEvents,
-    jobs,
-    prisma,
-    deploymentLabs: env.deploymentLabs,
-  });
   const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
     saveLimits: env.workspaceSaveLimits,
     pool: created.pool,
@@ -560,7 +551,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       notifications,
       jobs,
       events,
-      onTicketChange: ticketChanges,
       email: botEmail,
       // Single-process mode answers the job here; otherwise the worker does.
       lifecycleEmail:
@@ -714,8 +704,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pushTokens,
     workActivities,
     events,
-    ticketChanges,
-    boardEvents,
     auth,
     jobs,
     sandbox,

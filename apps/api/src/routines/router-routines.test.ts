@@ -1140,7 +1140,7 @@ describe("creator-only inbound event triggers", () => {
       { kind: "git" },
       { kind: "email", senders: "owner" },
       { kind: "chat", provider: "slack" },
-      { kind: "event", topic: "ticket.created" },
+      { kind: "event", topic: "record.created" },
       { kind: "app", provider: "fake", app: "mail", event: "message.received", accountId: "acc-1" },
     ] as const)(
     "rejects a personal model for a canonical $kind subscription",

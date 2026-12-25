@@ -84,14 +84,10 @@ describe("unavailableBuiltinToolReasons", () => {
   });
 
   it("does not point to ticket_comment when the background run was not offered it", () => {
-    const reasons = unavailableBuiltinToolReasons(
-      { groupId: null, trigger: "tickets", disabledBuiltinTools: ["ticket_comment"] },
-      none,
-    );
+    const reasons = unavailableBuiltinToolReasons({ groupId: null, trigger: "tickets" }, none);
 
     expect(reasons.message_bot).toBe("message_bot is not available in a background run.");
     expect(reasons.message_agent).toBe("message_agent is not available in a background run.");
-    expect(reasons.ticket_comment).toBe("ticket_comment is turned off for this bot.");
   });
 
   it("does not report schedule_update as unavailable in routine runs unless disabled", () => {

@@ -449,7 +449,6 @@ export async function loadRunRecords(
     nonOwnerChat: nonOwnerChatRun,
   });
   const effectiveLabs = resolveLabs(owner?.labs, deps.deploymentLabs);
-  const ticketBoardEnabled = hasLab(effectiveLabs, "board");
   const calendarEnabled = hasLab(effectiveLabs, "calendar");
   // Encoded forms too: read_file redacts with these values before any shell command runs.
   // Read here only to hide the values and to tell the model the variables' names: no
@@ -549,7 +548,6 @@ export async function loadRunRecords(
       BUILTIN_AGENT_TOOL_NAMES,
     ),
     replaysToolHistory,
-    ticketBoardEnabled,
     calendarEnabled,
     agentEnvironmentInstruction,
     shellProxyInstruction,

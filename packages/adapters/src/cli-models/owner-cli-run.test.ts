@@ -130,44 +130,6 @@ it("authorizes only a verified owner team-chat batch linked to this run", async 
   expect(await allowed()).toBe(false);
 });
 
-it("requires a live owner assignment for a personal ticket turn", async () => {
-  const ticket = vi.fn().mockResolvedValue({ status: "todo" });
-  const source = {
-    ...run,
-    trigger: "tickets",
-    routineId: null,
-    sourceMessage: null,
-    threadId: request.threadId,
-    taskId: "task",
-    clientNonce: "owner-ticket:task:ticket",
-  };
-  const find = vi.fn().mockResolvedValue(source);
-  const db = { run: { findFirst: find }, ticket: { findFirst: ticket } } as unknown as PrismaClient;
-  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
-  expect(ticket).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: expect.objectContaining({
-        id: "ticket",
-        spaceId: run.spaceId,
-        archivedAt: null,
-        assigneeBot: expect.objectContaining({
-          id: run.botId,
-          userId: run.userId,
-          archivedAt: null,
-        }),
-      }),
-    }),
-  );
-  ticket.mockResolvedValueOnce({ status: "done" }).mockResolvedValueOnce(null);
-  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
-  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
-  for (const clientNonce of [null, "owner-ticket:other-task:ticket"]) {
-    find.mockResolvedValueOnce({ ...source, clientNonce });
-    expect(await ownerCliRun(db, request, run.userId)).toBe(false);
-  }
-  expect(ticket).toHaveBeenCalledTimes(3);
-});
-
 it("does not treat a shared bot's daily check-in flag as owner authorization", async () => {
   const origin = {
     ...run,

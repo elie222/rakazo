@@ -257,7 +257,7 @@ it("offers Ask and Block, not Allow, for a tool a person approves every time", a
       id: "s",
       effect: "require_approval",
       matchKind: "tool",
-      matchValue: "set_child_instructions",
+      matchValue: "suggest_approval_rule",
     },
   ]);
   rpcMock.autoReview.get.mockResolvedValue(settings);

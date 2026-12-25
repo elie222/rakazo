@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Finished features each account opts into from Settings, so they stay out of everyone's way. */
-export const LAB_FEATURES = ["mail", "calendar", "board"] as const;
+export const LAB_FEATURES = ["mail", "calendar"] as const;
 export const LabFeatureSchema = z.enum(LAB_FEATURES);
 export type LabFeature = z.infer<typeof LabFeatureSchema>;
 
@@ -50,7 +50,6 @@ export type WorkspaceAppDescriptor = {
 export const WORKSPACE_APPS = [
   { id: "mail", webPath: "/app/mail", mobilePath: "/mail" },
   { id: "calendar", webPath: "/app/calendar", mobilePath: "/calendar" },
-  { id: "board", webPath: "/app/board", mobilePath: "/board" },
   { id: "collections", webPath: "/app/collections", mobilePath: "/collections" },
 ] as const;
 

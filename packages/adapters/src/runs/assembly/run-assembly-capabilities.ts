@@ -726,7 +726,6 @@ export async function selectRunTools(
     sourceBlocks,
     task,
     conversationThread,
-    ticketBoardEnabled,
     calendarEnabled,
     unknownChannelSourceId,
     privateMemberUserId,
@@ -811,7 +810,6 @@ export async function selectRunTools(
   ]);
   const builtins = [
     ...selectBuiltinToolsForRun({
-      ticketBoardEnabled,
       macApps,
       calendarEnabled,
       ...phoneAccess,

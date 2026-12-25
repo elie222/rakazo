@@ -63,7 +63,6 @@
   "apps/web/src/pages/shell/timezone-prompt.tsx": 1,
   "apps/web/src/pages/space/ActivityList.tsx": 1,
   "apps/web/src/pages/space/Artifacts.tsx": 1,
-  "apps/web/src/pages/space/Board.tsx": 1,
   "apps/web/src/pages/space/GroupPanel.tsx": 2,
   "apps/web/src/pages/space/KnowledgeSection.tsx": 3,
   "apps/web/src/pages/space/ScratchpadSection.tsx": 1,

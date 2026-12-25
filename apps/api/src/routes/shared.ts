@@ -71,7 +71,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
   return {
     labs,
     labsAvailable: LAB_FEATURES.filter((feature) => !deploymentLabs.includes(feature)),
-    ticketBoardEnabled: labs.includes("board"),
+    ticketBoardEnabled: false,
     meetingsEnabled,
     inboundOrigin: deps.env.publishedInboundOrigin,
     phoneCallsEnabled: deps.env.phoneCallsEnabled === true,
