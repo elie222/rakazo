@@ -12,7 +12,7 @@ const RESTORE_UPLOAD_CONCURRENCY = 4;
 // Python gzip reads concatenated frames. Group them by wire size so highly
 // compressible homes need fewer signed PUTs while retries stay bounded.
 export async function uploadRestore(
-  archive: AsyncIterable<Uint8Array>,
+  archive: AsyncIterable<Uint8Array> | ((signal: AbortSignal) => AsyncIterable<Uint8Array>),
   put: (index: number, bytes: Uint8Array, signal: AbortSignal) => Promise<void>,
   signal: AbortSignal,
   partSize = 16 * 1024 * 1024,
@@ -88,7 +88,8 @@ export async function uploadRestore(
     if (pending >= partSize) await upload();
   };
   try {
-    for await (const chunk of archive) {
+    const source = typeof archive === "function" ? archive(uploadSignal) : archive;
+    for await (const chunk of source) {
       uploadSignal.throwIfAborted();
       hash.update(chunk);
       for (let offset = 0; offset < chunk.length; ) {

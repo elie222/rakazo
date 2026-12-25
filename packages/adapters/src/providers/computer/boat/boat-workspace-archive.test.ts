@@ -456,12 +456,18 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     expect(Buffer.concat(ordered.map((part) => gunzipSync(part)))).toEqual(input);
 
     const siblingSignals: AbortSignal[] = [];
+    let archiveSignal: AbortSignal | undefined;
     const failure = new Error("put failed");
     await expect(
       uploadRestore(
-        (async function* () {
-          yield input;
-        })(),
+        (signal) =>
+          (async function* () {
+            archiveSignal = signal;
+            yield input.subarray(0, 1024);
+            await new Promise<void>((_, reject) => {
+              signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+            });
+          })(),
         async (index, _bytes, signal) => {
           siblingSignals.push(signal);
           if (index === 1) throw failure;
@@ -476,6 +482,7 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     ).rejects.toBe(failure);
     expect(siblingSignals.length).toBeGreaterThan(1);
     expect(siblingSignals.every((signal) => signal.aborted)).toBe(true);
+    expect(archiveSignal?.aborted).toBe(true);
   });
 
   it("restores without exchange support and rolls back a failed install", async () => {

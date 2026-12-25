@@ -379,7 +379,7 @@ export class BoatFiles {
             }
           : undefined;
         const { count, digest, uploadedBytes } = await uploadRestore(
-          files.archive(prepareReuse),
+          (signal) => files.archive(prepareReuse, signal),
           (index, bytes, signal) =>
             this.uploadBytes(sandbox, `${parts}/${index}`, bytes, { ...context, signal }),
           context.signal,
