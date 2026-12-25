@@ -109,7 +109,7 @@ export async function readCatalog(client: PoolClient): Promise<Catalog> {
       `No transfer plan for ${unplanned.join(", ")}: add each to apps/api/src/cli/space-transfer/transfer-tables.ts`,
     );
   const missing = Object.entries(TABLE_PLANS)
-    .filter(([name, plan]) => !tables.has(name) && !(isSkipped(plan) && plan.optional))
+    .filter(([name, plan]) => !tables.has(name) && !plan.optional)
     .map(([name]) => name);
   if (missing.length)
     throw new TransferError(`Planned tables missing from the database: ${missing.join(", ")}`);
@@ -261,7 +261,8 @@ export async function* selectRows(
   for (const [name, plan] of copiedTables()) {
     const where = selector(plan, scopes);
     if (!where) continue;
-    const table = catalog.tables.get(name)!;
+    const table = catalog.tables.get(name);
+    if (!table) continue;
     const params: SelectorParams = [
       scope.spaceIds,
       scope.userIds,

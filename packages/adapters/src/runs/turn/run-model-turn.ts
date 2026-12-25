@@ -19,7 +19,6 @@ import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
-import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
 import { turnMediaLoader } from "../../storage/thread-artifacts.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
@@ -198,7 +197,6 @@ function modelTurnRequest(
     groupReplyOptional,
     memoryDocuments,
     scratchpadContext,
-    ticketContext,
     turnBlocks,
   } = turn.turnContext;
   const { scripted } = turn.model;
@@ -258,11 +256,8 @@ function modelTurnRequest(
     ? redactSecrets(scratchpadContext, runSecrets)
     : undefined;
   // Keep these snapshots on the live turn. Replayed history comes from stored chat messages.
-  const redactedTicketContext = ticketContext
-    ? redactSecrets(ticketContext, runSecrets)
-    : undefined;
   const turnData = currentTurnDataInPrompt
-    ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext, redactedTicketContext)
+    ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext)
     : undefined;
   return {
     botId: bot.id,
@@ -270,7 +265,6 @@ function modelTurnRequest(
     threadId: thread.id,
     runId,
     userTriggered: run.trigger === "user",
-    checklist: offersChecklist(run.trigger, tools),
     ...(run.trigger === "user" &&
     !turnCheckpoint &&
     !currentTurnImages?.length &&
@@ -328,7 +322,6 @@ function modelTurnRequest(
         : groupContext,
       messagingContext,
       currentTurnDataInPrompt,
-      redactedTicketContext: currentTurnDataInPrompt ? undefined : redactedTicketContext,
       hasHistoricalContext,
       // A background helper is not offered the history tools, so it gets no guidance on them.
       historyRetrievalEnabled:

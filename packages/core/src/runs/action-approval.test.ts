@@ -17,7 +17,6 @@ import {
   isOwnerStartedRun,
   isSecretAskBlock,
   lastingWriteKind,
-  outsideRunToolRequiresApproval,
   planActionGate,
   receiptItems,
   repeatsDeniedAction,
@@ -106,9 +105,9 @@ describe("toolRequiresApproval", () => {
     }
   });
 
-  it("always asks a person before rewriting another bot's instructions", () => {
+  it("treats rewriting another bot's instructions as a normal consequential approval", () => {
     expect(toolRequiresApproval("set_child_instructions", false)).toBe(true);
-    expect(toolRequiresExplicitApproval("set_child_instructions")).toBe(true);
+    expect(toolRequiresExplicitApproval("set_child_instructions")).toBe(false);
   });
 
   it("treats a child bot's model as an ordinary approval", () => {
@@ -128,7 +127,6 @@ describe("toolRequiresApproval", () => {
       expect(toolRequiresApproval(name, false)).toBe(false);
       expect(toolRequiresExplicitApproval(name)).toBe(false);
     }
-    expect(toolRequiresApproval("organize_bot", true)).toBe(false);
   });
 
   it("gates connector executes except obvious reads", () => {
@@ -320,24 +318,6 @@ describe("approvalCardExpires", () => {
   ])("expires a card from a %s run: %s", (trigger, expected) => {
     expect(approvalCardExpires(trigger)).toBe(expected);
   });
-});
-
-it("gates built-ins that change something only in runs outside text started", () => {
-  for (const name of [
-    "shell",
-    "write_file",
-    "computer_act",
-    "remember",
-    "render_plot",
-    "show_products",
-  ]) {
-    expect(outsideRunToolRequiresApproval("webhook", name)).toBe(true);
-    expect(outsideRunToolRequiresApproval("user", name)).toBe(false);
-  }
-  expect(outsideRunToolRequiresApproval("webhook", "add_mcp_server")).toBe(true);
-  for (const name of ["read_file", "computer_observe", "message_user", "ask_user"]) {
-    expect(outsideRunToolRequiresApproval("webhook", name)).toBe(false);
-  }
 });
 
 it("treats a declared write with a read-looking name as a write", () => {
@@ -623,14 +603,6 @@ describe("planActionGate", () => {
     expect(gate("never", { mandatory: true })).toBe("allow");
     expect(gate("never", { purchase: true })).toBe("allow");
     expect(gate("never", { resolved: blocked })).toBe("deny");
-  });
-
-  it("only lets the approval model check reviewOnly actions in Auto", () => {
-    const read = { consequential: false, reviewOnly: true };
-    expect(gate("auto", read)).toBe("judge");
-    expect(gate("auto", { ...read, checkerConfigured: false })).toBe("allow");
-    expect(gate("ask", read)).toBe("allow");
-    expect(gate("never", read)).toBe("allow");
   });
 });
 
@@ -1012,9 +984,6 @@ it("matches site rules ahead of tool rules", () => {
 
 describe("lastingWriteKind", () => {
   it("names the write that outlives the run", () => {
-    expect(lastingWriteKind({ toolName: "remember", args: {}, savedContextWrite: true })).toBe(
-      "memory",
-    );
     expect(lastingWriteKind({ toolName: "schedule_create", args: { prompt: "p" } })).toBe(
       "routine",
     );
@@ -1075,9 +1044,6 @@ describe("lastingWriteKind", () => {
       lastingWriteKind({ toolName: "set_child_instructions", args: { instructions: "i" } }),
     ).toBe(undefined);
     expect(lastingWriteKind({ toolName: "remember", args: {} })).toBe(undefined);
-    expect(
-      lastingWriteKind({ toolName: "schedule_create", args: { prompt: "p" }, newSite: true }),
-    ).toBe(undefined);
   });
 });
 
@@ -1088,8 +1054,8 @@ it("classifies schedule_update like schedule_create", () => {
   }
 });
 
-it("requires human confirmation to approve an agent connection", () => {
-  expect(toolRequiresExplicitApproval("respond_agent_connection")).toBe(true);
+it("requires approval for an agent connection", () => {
+  expect(toolRequiresExplicitApproval("respond_agent_connection")).toBe(false);
   expect(toolRequiresApproval("respond_agent_connection", false)).toBe(true);
 });
 
@@ -1206,7 +1172,7 @@ describe("approvalRuleEffectChoices", () => {
       matchKind,
       matchValue,
     });
-    expect(approvalRuleEffectChoices(rule("tool", "set_child_instructions"))).toEqual([
+    expect(approvalRuleEffectChoices(rule("tool", "suggest_approval_rule"))).toEqual([
       "require_approval",
       "deny",
     ]);

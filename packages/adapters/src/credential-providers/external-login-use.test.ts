@@ -281,8 +281,6 @@ function toolRequest(args: Record<string, unknown>, extra: Partial<ToolRequest> 
     purchase: undefined,
     cardUse: undefined,
     loginUse: undefined,
-    settingsChange: false,
-    ignoresAllowRules: false,
     ...extra,
   };
 }

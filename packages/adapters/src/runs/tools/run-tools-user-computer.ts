@@ -1,9 +1,7 @@
 import path from "node:path";
 import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit";
-import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { organizationPolicyForSpace } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { internalAgentToolResult } from "../../approvals/approval-effect.js";
 import type { HostComputerEnvironment } from "../../computers/host/host-computer-protocol.js";
@@ -74,39 +72,6 @@ export function userComputerOwner(input: {
   return allowed ? input.runUserId : undefined;
 }
 
-/**
- * The user's own computer asks a person first in Ask and Auto, whatever the rules allow, until they
- * choose "Allow in this space", which counts only while the organization allows permanent
- * approvals; Never ask runs it, since pairing was consent, and a block refuses it.
- */
-export async function userComputerGate(
-  ctx: RunContext,
-  blocked: boolean,
-  name: string,
-  args: Record<string, unknown>,
-  mode: ApprovalMode,
-): Promise<"deny" | "allow" | "ask"> {
-  if (blocked) return "deny";
-  // Pairing the desktop was the owner's consent; Never ask does not ask again.
-  if (mode === "never") return "allow";
-  const { deps, run } = ctx;
-  const pairedSince = await deps.userDevices?.pairedSince(run.userId);
-  if (!pairedSince) return "ask";
-  if (!(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals)
-    return "ask";
-  if (!USER_COMPUTER_SCREEN_TOOLS.has(name)) {
-    const where = computerApprovalWhere(run, pairedSince);
-    const allowed = await deps.prisma.externalEffect.findFirst({
-      where: { ...where, kind: USER_COMPUTER_SHELL_TOOL },
-      select: { id: true },
-    });
-    return allowed ? "allow" : "ask";
-  }
-  const app = userComputerAppName(args.app).toLowerCase();
-  if (!app) return "ask";
-  return (await screenApprovalId(deps.prisma, run, pairedSince, app)) ? "allow" : "ask";
-}
-
 function computerApprovalWhere(run: { userId: string; spaceId: string }, pairedSince: Date) {
   return {
     spaceId: run.spaceId,
@@ -134,6 +99,8 @@ export async function screenApprovalId(
         bot: { conversationMode: "private" },
       },
       status: "completed" as const,
+      // Auto Review passing a screen read is not explicit live consent from the owner.
+      OR: [{ reviewDecision: null }, { reviewDecision: { not: "pass" } }],
       result: { path: ["deviceId"], equals: live.deviceId },
       ...(live.approvalId && { id: live.approvalId }),
     }),

@@ -116,7 +116,6 @@
     "title": "Workspace",
     "flow": "flows/workspace.yaml",
     "screens": [
-      "board",
       "approvals",
       "approval-rule-add",
       "vault",

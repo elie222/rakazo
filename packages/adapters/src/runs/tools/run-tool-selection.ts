@@ -30,7 +30,6 @@ import {
   GET_TEAM_CHAT_MESSAGE_LINK,
 } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
-import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import {
   agentConnectionTools,
   builtinAgentTools,
@@ -68,7 +67,6 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   READ_MEETING_TRANSCRIPT,
   GET_TEAM_CHAT_MESSAGE_LINK,
   READ_USAGE,
-  ROUTINE_ITEMS_TOOL,
   "read_email",
   "list_calendars",
   "list_calendar_events",
@@ -90,8 +88,6 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "schedule_list",
   "schedule_events",
   "scratchpad_list",
-  "board_tickets",
-  "ticket_get",
   "collections",
   "skill_read",
   "web_search",
@@ -209,16 +205,11 @@ export function offersAgentConnectionTools(options: {
 export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "message_group",
   "spawn_bot",
-  "ticket_create",
-  "ticket_update",
-  "ticket_comment",
   ...FLEET_WRITE_TOOL_NAMES,
 ]);
 
 export function selectBuiltinToolsForRun(options: {
-  ticketBoardEnabled?: boolean;
   calendarEnabled?: boolean;
-  collectionsEnabled?: boolean;
   phoneCallsEnabled?: boolean;
   /** place_call: the owner's own chat, with telephony and a realtime voice connection. */
   placeCallsEnabled?: boolean;
@@ -235,7 +226,6 @@ export function selectBuiltinToolsForRun(options: {
     deleteOwnMessage?: boolean;
   };
   nativeMemoryEnabled?: boolean;
-  routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
   /** True when the active computer provider supports ephemeral dev sandboxes. */
@@ -383,10 +373,7 @@ export function selectBuiltinToolsForRun(options: {
         tool.name !== "message_group") &&
       (!options.privateChat || !PRIVATE_CHAT_HIDDEN_TOOLS.has(tool.name)) &&
       (options.privateChat || tool.name !== "suggest_team_learning") &&
-      (options.ticketBoardEnabled ||
-        (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
       (options.calendarEnabled || tool.name !== "workspace_calendar") &&
-      (options.collectionsEnabled || !COLLECTION_TOOL_NAMES.has(tool.name)) &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&
@@ -401,7 +388,6 @@ export function selectBuiltinToolsForRun(options: {
         !options.voiceCall) ||
         !MAC_APP_NAMES.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
-      (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||
         tool.name !== "call_user") &&
       (options.placeCallsEnabled || tool.name !== "place_call") &&
@@ -426,12 +412,10 @@ export function selectBuiltinToolsForRun(options: {
             "forget_memory",
             "reflect_memory",
             "task_catalog",
-            "board_tickets",
             "workspace_calendar",
             DEV_SANDBOX_TOOL,
           ].includes(tool.name) &&
-          !tool.name.startsWith("scratchpad_") &&
-          !tool.name.startsWith("ticket_"))),
+          !tool.name.startsWith("scratchpad_"))),
   );
   const routed =
     options.hasTeammates !== false && offered.some((tool) => tool.name === "create_child_routine")
@@ -519,6 +503,7 @@ export const PAGE_BROWSER_TOOL_NAMES = new Set([
   "browser_navigate",
   "browser_snapshot",
   "browser_act",
+  "browser_run",
 ]);
 
 /** Built-in tools that run on, read from, or write to the bot's own computer. */

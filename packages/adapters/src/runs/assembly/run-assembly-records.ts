@@ -196,23 +196,6 @@ export function runHistoryReach(run: {
   return run.routine.inChat ? "all" : "recent";
 }
 
-/** A routine tracks items only in its bot's own chat: the shared one or a member's private one. */
-export function tracksRoutineItemsIn(
-  thread: {
-    botId: string | null;
-    memberBotId: string | null;
-    groupId: string | null;
-    externalConversationId: string | null;
-  },
-  botId: string,
-): boolean {
-  return (
-    !thread.groupId &&
-    !thread.externalConversationId &&
-    (thread.botId ?? thread.memberBotId) === botId
-  );
-}
-
 /** Compaction cursor a normal chat read can start after without loading discarded rows. */
 export function compactedHistoryCursor(
   thread: {
@@ -457,22 +440,12 @@ export async function loadRunRecords(
           sourceClientNonce: messagingSource?.clientNonce,
         }))
       : false);
-  const routineItems =
-    run.trigger === "routine" &&
-    run.routineId &&
-    run.routine?.rememberItems &&
-    !nonOwnerChatRun &&
-    tracksRoutineItemsIn(conversationThread, run.botId)
-      ? { routineId: run.routineId, spaceId: run.spaceId, botId: run.botId, userId: run.userId }
-      : undefined;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
     fromUser: sourceMessage?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
   });
   const effectiveLabs = resolveLabs(owner?.labs, deps.deploymentLabs);
-  const ticketBoardEnabled = hasLab(effectiveLabs, "board");
   const calendarEnabled = hasLab(effectiveLabs, "calendar");
-  const collectionsEnabled = hasLab(effectiveLabs, "collections");
   // Encoded forms too: read_file redacts with these values before any shell command runs.
   // Read here only to hide the values and to tell the model the variables' names: no
   // command has them yet, so nothing is recorded as used until the shell tool sends one.
@@ -534,7 +507,6 @@ export async function loadRunRecords(
     historyReach,
     ownerComputerRoutine,
     routineInstructions,
-    routineItems,
     origin,
     conversationRun,
     conversationThread,
@@ -568,9 +540,7 @@ export async function loadRunRecords(
       BUILTIN_AGENT_TOOL_NAMES,
     ),
     replaysToolHistory,
-    ticketBoardEnabled,
     calendarEnabled,
-    collectionsEnabled,
     agentEnvironmentInstruction,
     shellProxyInstruction,
     modelChoice,
@@ -669,7 +639,10 @@ export async function connectRun(
   const connector = run.trigger === "created" ? undefined : deps.connector;
   // Routine scripts and pinned watches can depend on direct tool names.
   const mcpDiscovery =
-    run.trigger === "user" || run.trigger === "follow_up" || run.trigger === "messaging"
+    run.trigger === "user" ||
+    run.trigger === "follow_up" ||
+    run.trigger === "messaging" ||
+    run.trigger === "bot_message"
       ? parts.records.checkpointNeedsDirectTools
         ? "resume"
         : "deferred"
