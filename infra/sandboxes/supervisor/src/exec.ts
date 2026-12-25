@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, withAbort } from "@rakazo/core";
 import { BoundedCommandOutput } from "@rakazo/core/node/sandbox-command";
 import type Docker from "dockerode";
 import type { z } from "zod";
@@ -56,7 +56,8 @@ async function execContainerCommand(
   options: ContainerCommandOptions = {},
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   if (options.stdin !== undefined && !options.signal) throw new Error("stdin requires a signal");
-  options.signal?.throwIfAborted();
+  const { onOutput, signal } = options;
+  signal?.throwIfAborted();
   const timeoutMs = options.timeoutMs;
   const completionMarker = timeoutMs
     ? `/tmp/rakazo-command-${randomUUID()}.completed-124`
@@ -67,6 +68,7 @@ async function execContainerCommand(
       : argv;
   const exec = await container.exec({
     Cmd: command,
+    abortSignal: signal,
     AttachStdout: true,
     AttachStderr: true,
     ...(options.signal ? { AttachStdin: true } : {}),
@@ -77,10 +79,8 @@ async function execContainerCommand(
       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     ],
   });
-  options.signal?.throwIfAborted();
-  const stream = await exec.start({ hijack: true, stdin: Boolean(options.signal) });
-
-  const { onOutput, signal } = options;
+  signal?.throwIfAborted();
+  const stream = await exec.start({ hijack: true, stdin: Boolean(signal), abortSignal: signal });
   const onAbort = () => stream.destroy();
   signal?.addEventListener("abort", onAbort, { once: true });
   let output: { stdout: string; stderr: string };
@@ -131,11 +131,12 @@ async function execContainerCommand(
   } finally {
     signal?.removeEventListener("abort", onAbort);
   }
-  const inspect = await exec.inspect();
+  const inspect = await exec.inspect({ abortSignal: signal });
+  signal?.throwIfAborted();
   const code = inspect.ExitCode ?? 0;
   const completedWithExit124 =
     code === 124 && completionMarker
-      ? await consumeCompletionMarker(container, completionMarker)
+      ? await consumeCompletionMarker(container, completionMarker, signal)
       : false;
   const timedOut = sandboxCommandTimedOut(code, completedWithExit124);
   if (timedOut) {
@@ -147,13 +148,16 @@ async function execContainerCommand(
   return { ...output, code };
 }
 
-async function consumeCompletionMarker(container: Docker.Container, marker: string) {
-  const result = await runContainerCommand(container, [
-    "sh",
-    "-c",
-    'if [ -f "$0" ]; then rm -f "$0"; exit 0; fi; exit 1',
-    marker,
-  ]);
+async function consumeCompletionMarker(
+  container: Docker.Container,
+  marker: string,
+  signal?: AbortSignal,
+) {
+  const result = await runContainerCommand(
+    container,
+    ["sh", "-c", 'if [ -f "$0" ]; then rm -f "$0"; exit 0; fi; exit 1', marker],
+    { signal },
+  );
   return result.code === 0;
 }
 
@@ -206,11 +210,13 @@ export function runFileHelper(
   signal: AbortSignal,
   options: { fileInput?: Buffer; maxOutputBytes?: number } = {},
 ) {
-  return runContainerCommand(container, ["/usr/bin/python3", "-I", "-c", script, ...args], {
+  const deadline = deadlineSignal(FILE_TIMEOUT_MS + 2_000, signal);
+  const result = runContainerCommand(container, ["/usr/bin/python3", "-I", "-c", script, ...args], {
     ...options,
     timeoutMs: FILE_TIMEOUT_MS,
-    signal: deadlineSignal(FILE_TIMEOUT_MS + 2_000, signal),
+    signal: deadline,
   });
+  return withAbort(result, deadline);
 }
 
 export async function writeContainerFile(
