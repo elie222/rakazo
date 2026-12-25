@@ -9,7 +9,6 @@ import {
   isQuestionAskBlock,
   isSecretAskBlock,
   MAX_RPC_RESPONSE_BYTES,
-  pageLinksAsTitles,
   productTextLines,
   resolveAskChoice,
 } from "@rakazo/core";
@@ -113,9 +112,7 @@ const ROUTINE_CHANGE_MARK: Record<Block<"routine_event">["change"], string> = {
   ended: "■",
 };
 
-const conversation = (block: MessageBlock) => [
-  pageLinksAsTitles(historyMessageText([block]), null),
-];
+const conversation = (block: MessageBlock) => [historyMessageText([block])];
 const omitted = () => [];
 
 /**
