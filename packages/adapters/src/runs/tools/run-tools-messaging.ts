@@ -310,15 +310,7 @@ export const messagingTools: ToolHandlers = {
     const { deps, run, bot, thread } = ctx;
     const { args } = call;
     return call.finish(
-      await endCallFromTool(
-        deps,
-        run,
-        thread.id,
-        bot.id,
-        args,
-        ctx.source.callClientNonce,
-        ctx.source.callEndRun,
-      ),
+      await endCallFromTool(deps, run, thread.id, bot.id, args, ctx.source.callClientNonce),
     );
   },
   async request_takeover() {
@@ -336,6 +328,7 @@ export const messagingTools: ToolHandlers = {
         instructions: redactSecrets(String(args.instructions ?? "").trim(), ctx.secrets),
         modelProvider: String(args.model_provider ?? "").trim(),
         modelId: String(args.model_id ?? "").trim(),
+        thinkingLevel: String(args.thinking_level ?? "").trim(),
         executionId: call.executionId,
         effectKey: call.effectKey,
       }),
@@ -442,7 +435,7 @@ export const messagingTools: ToolHandlers = {
         botId: bot.id,
         botName: bot.name,
         userId: run.userId,
-        trigger: run.trigger,
+        sourceMessageId: run.sourceMessageId,
       },
       {
         topic: call.args.topic,

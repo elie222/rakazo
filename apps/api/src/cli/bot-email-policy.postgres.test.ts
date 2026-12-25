@@ -143,7 +143,7 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
   });
 
   it("rejects invalid policy arguments", async () => {
-    for (const args of [
+    const cases = [
       ["limit", "fixture@example.test", "-1"],
       ["limit", "fixture@example.test", "1001"],
       ["limit", "fixture@example.test", "NaN"],
@@ -151,10 +151,14 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
       ["status", "fixture@example.test", "extra"],
       ["allow", "fixture@example.test", "invalid"],
       ["deny", "fixture@example.test", "invalid"],
-    ])
-      await expect(command(...args)).rejects.toMatchObject({
-        code: 2,
-        stderr: expect.stringContaining("Usage:"),
-      });
+    ];
+    await Promise.all(
+      cases.map((args) =>
+        expect(command(...args)).rejects.toMatchObject({
+          code: 2,
+          stderr: expect.stringContaining("Usage:"),
+        }),
+      ),
+    );
   });
 });

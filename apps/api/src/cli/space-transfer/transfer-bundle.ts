@@ -9,7 +9,7 @@ import { parseRow, TransferError } from "./transfer-selection.js";
  * stored files in chunks, and an end record with the counts that check nothing was cut off.
  * Sealed values in it open only with the destination's keys.
  */
-export const BUNDLE_FORMAT = "rakazo-space-transfer/1";
+const BUNDLE_FORMAT = "rakazo-space-transfer/1";
 
 export type FollowUps = Record<string, string[]>;
 
@@ -105,7 +105,7 @@ export class BundleWriter {
   }
 }
 
-export type BundleRecord =
+type BundleRecord =
   | BundleHeader
   | { kind: "rows"; table: string; rows: Row[] }
   | { kind: "object"; key: string; body: AsyncIterable<Uint8Array> }

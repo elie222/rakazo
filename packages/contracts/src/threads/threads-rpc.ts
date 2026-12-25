@@ -74,6 +74,15 @@ const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 const externalConversationTarget = z.object({ externalConversationId: Id });
 const cartTarget = chatTarget.safeExtend({ expectedThreadId: Id });
 
+export const NotificationResumeReason = z.enum([
+  "initial",
+  "no_checkpoint",
+  "query_error",
+  "query_fetching",
+  "query_error_and_fetching",
+]);
+export type NotificationResumeReason = z.infer<typeof NotificationResumeReason>;
+
 export const threadsRpc = {
   threads: {
     sideChats: oc
@@ -326,6 +335,12 @@ export const threadsRpc = {
           .object({
             desktopAlerts: z.literal(true).optional(),
             cursor: z.string().max(128).optional(),
+            resume: z
+              .object({
+                attempt: z.number().int().min(0).max(1_000_000).optional(),
+                reason: NotificationResumeReason.optional(),
+              })
+              .optional(),
           })
           .optional(),
       )

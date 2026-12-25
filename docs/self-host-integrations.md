@@ -25,6 +25,7 @@ and worker and restart both.
 Use a comma-separated list to try backups in order. For example, set
 `WEB_PROVIDER=parallel,brave,keyless-http` and configure a Brave key in `WEB_SEARCH_API_KEY`.
 Search moves to the next provider after rate limits, temporary HTTP errors, or provider timeouts.
+It also moves on when SearXNG finds nothing and reports that some of its engines failed.
 Page reading follows the configured readers in the same order, with local Readability available
 as a final fallback. Brave uses local Readability for page reading. Each list can include only
 one of Brave, Exa, or Octen because those providers use the same key setting.
@@ -61,8 +62,10 @@ For [Hindsight](https://github.com/vectorize-io/hindsight) 1.0 or later, the key
 the server has no authentication. Hindsight needs its own LLM provider to extract facts. Rakazo
 creates a bank per bot and, for the Shared scope, one per Space. Bank names use the reserved
 `rakazo-` prefix and fixed-length hashes of the identifiers so legacy identifiers cannot collide.
-It does not configure banks, so set extraction missions in Hindsight if you want them. Rakazo sends each finished turn (unless **Learn from conversations** is off) and the
-facts bots save; banks under **Recall from banks** are only read. A bank under **Recall from banks**
+Set extraction missions in Hindsight if you want them. To use **Sessions**, enable document text
+storage on Hindsight 1.4 or newer. Leave **Use Sessions** off for banks that only store facts.
+Bots can still save individual facts when **Learn from conversations** is off.
+Banks under **Recall from banks** are only read. A bank under **Recall from banks**
 must be on the same Hindsight server or Cloud account; an app that runs Hindsight embedded on its
 own machine keeps its banks there. All names starting with `rakazo-` are reserved and cannot be
 listed there, including banks created by another app using that prefix.

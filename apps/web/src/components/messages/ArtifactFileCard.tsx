@@ -21,6 +21,7 @@ import {
   Copy,
   Download,
   FileText,
+  Maximize,
   Maximize2,
   Minimize2,
   Play,
@@ -357,7 +358,7 @@ function FilePreview({
             {state.message}
           </Notice>
         ) : kind === "html" && state.text !== undefined ? (
-          <SandboxedHtmlViewer html={state.text} title={name} onEscape={onClose} />
+          <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
         ) : kind === "pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
         ) : state.text !== undefined && kind === "text" ? (
@@ -526,6 +527,19 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
     }
   }
 
+  function enterFullscreen() {
+    const player = video.current;
+    play();
+    if (!player) return;
+    player.controls = true;
+    if (typeof player.requestFullscreen === "function") {
+      void bestEffort("Enter attachment video fullscreen", player.requestFullscreen());
+      return;
+    }
+    const webkitVideo = player as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+    webkitVideo.webkitEnterFullscreen?.();
+  }
+
   useEffect(() => {
     const player = video.current;
     if (!player || !controls || state.status !== "ready") return;
@@ -541,7 +555,7 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
     <>
       <div
         ref={frame}
-        className="relative grid aspect-video place-items-center overflow-hidden rounded-2xl bg-muted"
+        className="group/video relative grid aspect-video place-items-center overflow-hidden rounded-2xl bg-muted"
       >
         {state.status === "ready" ? (
           // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
@@ -574,7 +588,20 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
             </Button>
           </IconTooltip>
         )}
-        <div className="absolute end-2 top-2">
+        <div className="pointer-events-auto absolute end-2 top-2 flex items-center gap-1.5 opacity-100 transition-opacity [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover/video:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover/video:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:focus-within:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:focus-within:opacity-100">
+          {!controls && state.status === "ready" ? (
+            <IconTooltip label={t`Fullscreen`}>
+              <Button
+                variant="secondary"
+                size="icon"
+                className="bg-background hover:bg-card"
+                aria-label={t`Fullscreen`}
+                onClick={enterFullscreen}
+              >
+                <Maximize />
+              </Button>
+            </IconTooltip>
+          ) : null}
           <IconTooltip label={t`Download ${name}`}>
             <Button
               variant="secondary"
@@ -592,26 +619,6 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         <DownloadError message={t`Could not play that clip.`} />
       ) : null}
     </>
-  );
-}
-
-export function VideoPreview({ bytes, name }: { bytes: Uint8Array; name: string }) {
-  const [src, setSrc] = useState<string>();
-  useEffect(() => {
-    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "video/mp4" }));
-    setSrc(url);
-    return () => URL.revokeObjectURL(url);
-  }, [bytes]);
-  return (
-    // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
-    <video
-      src={src}
-      controls
-      playsInline
-      preload="metadata"
-      aria-label={name}
-      className="h-full w-full object-contain"
-    />
   );
 }
 

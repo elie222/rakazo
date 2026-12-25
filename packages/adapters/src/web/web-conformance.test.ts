@@ -88,6 +88,24 @@ describe("web provider conformance", () => {
     expect(calls).toEqual(["parallel", "brave", "keyless"]);
   });
 
+  it.each([
+    { failed: [["google", "CAPTCHA"]], hits: ["https://example.test/page"] },
+    { failed: [], hits: [] },
+  ])("ends an empty SearXNG search only when no engine failed ($failed)", async (fixture) => {
+    vi.stubEnv("WEB_SEARCH_URL", "http://searxng.test/search");
+    const provider = createWebProvider("searxng, keyless", {
+      resolveHostname: publicResolver,
+      fetch: async (input, init) =>
+        new URL(new Request(input, init).url).hostname === "searxng.test"
+          ? Response.json({ results: [], unresponsive_engines: fixture.failed })
+          : new Response(
+              '<div class="result"><a class="result__a" href="https://example.test/page">Fallback</a></div>',
+            ),
+    });
+    const hits = await provider.search({ query: "q" }, ctx);
+    expect(hits.map((hit) => hit.url)).toEqual(fixture.hits);
+  });
+
   it("rejects search providers that would share the same credential", () => {
     expect(() => createWebProvider("parallel, brave, exa")).toThrow("WEB_SEARCH_API_KEY");
   });

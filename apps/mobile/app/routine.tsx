@@ -50,6 +50,7 @@ import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/r
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
   draftWebTriggers,
+  routineAppTriggers,
   routineDraftChanged,
   routineDraftEventTriggered,
   routineSaveRequest,
@@ -526,16 +527,14 @@ function RoutineEditor({
   }
   function addTrigger(key: string) {
     if (key === "schedule") update({ schedules: [...draft.schedules, defaultCronPreset()] });
-    // A bot that outside events start never gets the owner's computer.
-    // Turned off, not left unset, so the save revokes the approval as web does.
-    if (key === "email") update({ emailSenders: "owner", useComputer: false });
-    if (key === "webhook") update({ webhookEnabled: true, useComputer: false });
+    if (key === "email") update({ emailSenders: "owner" });
+    if (key === "webhook") update({ webhookEnabled: true });
     if (key === "event") {
       const current = draft.spaceEvents ?? routineSpaceEvents(source);
-      update({ spaceEvents: [...current, { topic: "" }], useComputer: false });
+      update({ spaceEvents: [...current, { topic: "" }] });
     }
     if (key.startsWith("chat:")) {
-      update({ messageProvider: key.slice("chat:".length), useComputer: false });
+      update({ messageProvider: key.slice("chat:".length) });
     }
   }
   return (
@@ -680,6 +679,33 @@ function RoutineEditor({
               />
             </SettingsGroup>
           ))}
+          {(draft.appTriggers ?? routineAppTriggers(source)).length > 0 ? (
+            <SettingsGroup>
+              {(draft.appTriggers ?? routineAppTriggers(source)).map((appSub, index, list) => (
+                <MenuPickerMenu
+                  key={`app-trigger-${index}`}
+                  label={appSub.app}
+                  value=""
+                  choices={[
+                    {
+                      key: "remove",
+                      label: t`Remove ${ph({ name: appSub.app })}`,
+                      destructive: true,
+                    },
+                  ]}
+                  onChange={() => update({ appTriggers: list.filter((_, at) => at !== index) })}
+                >
+                  <SettingsRow
+                    title={appSub.app}
+                    value={appSub.event}
+                    accessible
+                    accessibilityRole="button"
+                    accessibilityLabel={appSub.app}
+                  />
+                </MenuPickerMenu>
+              ))}
+            </SettingsGroup>
+          ) : null}
           {repeats ? (
             <RoutineEndDate
               endsOn={draft.endsOn}
@@ -728,21 +754,7 @@ function RoutineEditor({
           />
         </SettingsGroup>
       ) : null}
-      {!(draft.useComputer ?? base?.useComputer) ? (
-        <SettingsGroup>
-          <SettingsSwitch
-            key="remember-items"
-            label={t`Remember reported and skipped items`}
-            value={Boolean(draft.rememberItems)}
-            onChange={(rememberItems) => update({ rememberItems })}
-          />
-        </SettingsGroup>
-      ) : null}
-      {/* Only the owner, with a computer paired, sees it; a watch's runs never get the computer. */}
-      {base?.useComputer !== undefined &&
-      !base.inChat &&
-      !kept.watch &&
-      !routineDraftEventTriggered(draft, source) ? (
+      {base?.useComputer !== undefined ? (
         <SettingsGroup>
           <SettingsSwitch
             key="computer"

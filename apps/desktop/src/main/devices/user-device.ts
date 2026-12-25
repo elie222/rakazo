@@ -45,7 +45,7 @@ const MAX_DEVICE_FILE_BYTES = 8 * 1024;
 const MAX_TOKEN_LENGTH = 1024;
 const BROWSER_EGRESS_CHANGED = "Browser routing changed. Try again.";
 
-export interface PairedDevice {
+interface PairedDevice {
   token: string;
   deviceId: string | null;
   /** The account it was paired for; null when paired before the server reported it. */
@@ -53,10 +53,10 @@ export interface PairedDevice {
 }
 
 /** Only the native prompt sets "allowed". */
-export type DeviceConsent = "allowed" | "declined";
+type DeviceConsent = "allowed" | "declined";
 
 /** "allowed" holds only for the account it was given for. */
-export interface SavedConsent {
+interface SavedConsent {
   consent: DeviceConsent;
   userId: string | null;
 }

@@ -492,6 +492,49 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     }
   });
 
+  it("skips guest inventory on stored-archive restores and runs long restore commands detached", async () => {
+    const { home, put } = await workspace();
+    await put("saved", "restored");
+    const api = new FakeBoatApi();
+    const command = vi.spyOn(api, "command");
+    const provider = fakeBoatProvider(api);
+    const context = {
+      operationId: "test",
+      traceId: "trace",
+      spaceId: "space",
+      userId: "user",
+      botId: "bot",
+      signal: new AbortController().signal,
+    };
+    const computer = {
+      ...(await provider.provision({ botId: "bot", homePath: "/unused" }, context)),
+      fresh: false,
+    };
+    const upload = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      api.completeUpload(String(url), new Uint8Array(init?.body as Buffer));
+      return new Response(null, { status: 204 });
+    });
+    api.installRestore = async () => ({ exitCode: 0, stderr: "" });
+    async function* roots() {
+      yield home;
+    }
+    async function* files() {}
+    try {
+      await provider.importWorkspace(
+        computer,
+        new RestoreFiles(files(), roots(), context.signal, async () => packHome(home)),
+        context,
+      );
+      const requests = command.mock.calls.map(([request]) => request.commandRequest);
+      expect(requests.some((request) => request.command.includes("os.fwalk(home)"))).toBe(false);
+      const apply = requests.find((request) => request.command.includes("RKZH"));
+      expect(apply).toMatchObject({ detached: true });
+      expect(apply).not.toHaveProperty("timeoutSeconds");
+    } finally {
+      upload.mockRestore();
+    }
+  });
+
   it("retries only an interrupted chunk and verifies the staged home before replacing the disk", async () => {
     const { dir, home, put } = await workspace();
     await put("bin/run me", "hello", 0o700);

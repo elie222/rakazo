@@ -376,4 +376,26 @@ describe("loadRunHistoryMessages", () => {
     expect(runFindMany).toHaveBeenCalledOnce();
     expect(loaded[0]?.toolHistory).toBeNull();
   });
+
+  it("filters messages after afterSeq when provided", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const prisma = {
+      message: { findMany },
+      run: { findMany: vi.fn() },
+    } as unknown as PrismaClient;
+
+    await loadRunHistoryMessages(
+      prisma,
+      { id: "run-2", threadId: "t-1", botId: "bot-1", userId: "user-1" },
+      200,
+      undefined,
+      undefined,
+      { afterSeq: 149, throughSeq: 200 },
+    );
+
+    expect(findMany.mock.calls[0]?.[0]?.where).toMatchObject({
+      threadId: "t-1",
+      seq: { gt: 149, lte: 200 },
+    });
+  });
 });

@@ -7,7 +7,7 @@ import {
   retryDelayMs,
   signalSpaceAvailabilityChange,
 } from "@rakazo/core";
-import { notificationResumeCursor } from "@rakazo/core/query";
+import { notificationResumeState } from "@rakazo/core/query";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
@@ -40,7 +40,11 @@ function followIdentity(listener: () => void): () => void {
 
 async function follow(signal: AbortSignal) {
   let retry = 1_000;
-  const resume = { cursor: "" };
+  let attempt = 0;
+  const resume: {
+    cursor: string;
+    telemetry?: { attempt: number; reason?: ReturnType<typeof notificationResumeState>["reason"] };
+  } = { cursor: "" };
   while (!signal.aborted) {
     let failure: unknown;
     let opened = false;
@@ -49,10 +53,17 @@ async function follow(signal: AbortSignal) {
     signal.addEventListener("abort", abort);
     const unfollowIdentity = followIdentity(() => {
       resume.cursor = "";
+      resume.telemetry = undefined;
+      attempt = 0;
       abort();
     });
     try {
-      resume.cursor = notificationResumeCursor(queryClient, resume.cursor);
+      const state = notificationResumeState(queryClient, resume.cursor, attempt++);
+      resume.cursor = state.cursor;
+      resume.telemetry = {
+        attempt: state.attempt,
+        ...(state.reason ? { reason: state.reason } : {}),
+      };
       await subscribeRosterSignals(
         (chatOnly) => {
           if (connection.signal.aborted) return;

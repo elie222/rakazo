@@ -1,5 +1,5 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { BillingEmulator, createExperiments, InMemoryRealtimeFanout } from "@rakazo/adapters";
+import { BillingEmulator, InMemoryRealtimeFanout } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -32,12 +32,8 @@ describePostgres("billing service (PostgreSQL)", () => {
   const emulator = new BillingEmulator();
   const events: Array<[string, AnalyticsEvent]> = [];
   const people: Array<[string, AnalyticsPersonProperties]> = [];
-  const assignments: Array<[string, Date | undefined]> = [];
   const analytics: ProductAnalytics = {
-    capture: (userId, event, identity) => {
-      if (event.name === "trial_model_picker_assigned") assignments.push([userId, identity?.at]);
-      else events.push([userId, event]);
-    },
+    capture: (userId, event) => events.push([userId, event]),
     setPersonProperties: (userId, properties) => people.push([userId, properties]),
     flush: async () => {},
   };
@@ -58,7 +54,6 @@ describePostgres("billing service (PostgreSQL)", () => {
       provider: emulator,
       webOrigin,
       analytics,
-      experiments: createExperiments("trial-model-picker"),
       seatBackups: true,
       realtime,
     });
@@ -133,14 +128,7 @@ describePostgres("billing service (PostgreSQL)", () => {
     }
 
     emulator.completeCheckout(customerId);
-    // A delayed purchase sync must leave the full measurement window after assignment.
-    const subscription = emulator.subscriptions.find((s) => s.customerId === customerId)!;
-    subscription.currentPeriodStartsAt = new Date(Date.now() - 3600_000);
-    const beforeSync = Date.now();
     await billing.syncForActor(owner);
-    await billing.syncForActor(owner);
-    expect(assignments).toEqual([[ownerId, expect.any(Date)]]);
-    expect(assignments[0]![1]!.getTime()).toBeGreaterThanOrEqual(beforeSync);
     await expect(billing.status(owner)).resolves.toMatchObject({
       access: true,
       state: "trialing",

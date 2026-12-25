@@ -12,13 +12,13 @@ import {
 
 export type Row = Record<string, unknown>;
 
-export type TableInfo = {
+type TableInfo = {
   name: string;
   columns: Array<{ name: string; type: string; nullable: boolean }>;
   primaryKey: string[];
 };
 
-export type ForeignKey = {
+type ForeignKey = {
   name: string;
   table: string;
   columns: string[];
@@ -109,7 +109,7 @@ export async function readCatalog(client: PoolClient): Promise<Catalog> {
       `No transfer plan for ${unplanned.join(", ")}: add each to apps/api/src/cli/space-transfer/transfer-tables.ts`,
     );
   const missing = Object.entries(TABLE_PLANS)
-    .filter(([name, plan]) => !tables.has(name) && !(isSkipped(plan) && plan.optional))
+    .filter(([name, plan]) => !tables.has(name) && !plan.optional)
     .map(([name]) => name);
   if (missing.length)
     throw new TransferError(`Planned tables missing from the database: ${missing.join(", ")}`);
@@ -168,7 +168,7 @@ export async function resolveScope(client: PoolClient, spaceIds: string[]): Prom
  * The tables in the order rows are read: tables other rows point at by reference come last, once
  * every reference to them is known.
  */
-export function copiedTables(): Array<[string, CopiedTable]> {
+function copiedTables(): Array<[string, CopiedTable]> {
   const copied = Object.entries(TABLE_PLANS).filter(
     (entry): entry is [string, CopiedTable] => !isSkipped(entry[1]),
   );
@@ -261,7 +261,8 @@ export async function* selectRows(
   for (const [name, plan] of copiedTables()) {
     const where = selector(plan, scopes);
     if (!where) continue;
-    const table = catalog.tables.get(name)!;
+    const table = catalog.tables.get(name);
+    if (!table) continue;
     const params: SelectorParams = [
       scope.spaceIds,
       scope.userIds,

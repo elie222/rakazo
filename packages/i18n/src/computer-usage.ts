@@ -52,6 +52,18 @@ export function tierComputerSummary(offer: NonNullable<BillingStatus["byokTiers"
   return t`${hours} bot computer hours/month at Standard size · Up to ${size}`;
 }
 
+/** Short computer size label for plan cards and tier pickers. */
+export function tierComputerLabel(size: ComputerSize): string {
+  switch (size) {
+    case "standard":
+      return t`Standard computer`;
+    case "large":
+      return t`Large computer`;
+    case "xlarge":
+      return t`XL computer`;
+  }
+}
+
 /** The size's name with how many times faster than Standard it uses computer hours. */
 export function computerSizeLabel(size: ComputerSize): string {
   const rate = computerSizeUsageRate(size);

@@ -196,7 +196,7 @@ export function useSpaceRoster({
     const { pathname } = window.location;
     // Bootstrap can enable a workspace route before the router replaces the chat shell.
     const app = workspaceAppAt(pathname);
-    if (app && readLabSnapshot(app.id)) return null;
+    if (app && (app.id === "collections" || readLabSnapshot(app.id))) return null;
     const route = initialBootstrapTarget(pathname, false);
     if (!route || route.botId || route.groupId) return route;
     // Only the router knows which chatless paths under /app are the shell's: those it rendered.

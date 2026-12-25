@@ -6,9 +6,9 @@ import {
 } from "@rakazo/ui-web";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-/** A folded list pinned to the bottom of the sidebar, such as Snoozed; it grows upwards when open. The sidebar caps all shelves together. */
+/** A folded list at the bottom of the sidebar scroll area, such as Snoozed or Archived. */
 export function SidebarShelf({
   title,
   count,
@@ -19,6 +19,10 @@ export function SidebarShelf({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) contentRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open]);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col">
       <SectionHeading variant="label">
@@ -33,7 +37,17 @@ export function SidebarShelf({
           </span>
         </CollapsibleTrigger>
       </SectionHeading>
-      <CollapsibleContent className="flex flex-col">{children}</CollapsibleContent>
+      <CollapsibleContent
+        ref={contentRef}
+        className="flex flex-col"
+        onTransitionEnd={(event) => {
+          if (open && event.propertyName === "height") {
+            contentRef.current?.scrollIntoView?.({ block: "nearest" });
+          }
+        }}
+      >
+        {children}
+      </CollapsibleContent>
     </Collapsible>
   );
 }

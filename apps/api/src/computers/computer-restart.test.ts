@@ -167,6 +167,7 @@ async function harness(
       createMany: vi.fn(async () => ({ count: 1 })),
     },
     run: { findFirst: vi.fn(async () => otherRun) },
+    $queryRaw: vi.fn(async () => []),
     $executeRaw: vi.fn(async () => 0),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   } as unknown as PrismaClient;

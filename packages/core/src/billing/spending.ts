@@ -9,7 +9,7 @@ const CURRENCY_MARKS: Array<[RegExp, SpendingCurrency]> = [
   [/\$|\bUSD\b/i, "usd"],
   [/€|\bEUR\b/i, "eur"],
   [/£|\bGBP\b/i, "gbp"],
-  [/₪|\b(?:ILS|NIS)\b|ש["״]ח/i, "ils"],
+  [/₪|\b(?:ILS|NIS)\b|ש["״”]ח/i, "ils"],
 ];
 // The page browser's own number pattern: thousands may be grouped with spaces, as in "1 234,56", and
 // separators before the first digit are kept, so ".99" is not read as 99.

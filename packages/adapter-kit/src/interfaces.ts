@@ -109,6 +109,8 @@ import type {
   BrowserNavigateResult,
   BrowserPurchaseCheckRequest,
   BrowserPurchaseCheckResult,
+  BrowserRunRequest,
+  BrowserRunResult,
   BrowserSnapshotRequest,
   BrowserSnapshotResult,
   PageBrowserCommand,
@@ -654,6 +656,13 @@ export interface SecretStore {
   close(): Promise<void>;
 }
 
+export interface ChangeHistoryStats {
+  connected: boolean;
+  historySize: number;
+  evicted: boolean;
+  listenerUptimeMs: number | null;
+}
+
 export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
@@ -661,6 +670,7 @@ export interface RealtimeFanout {
   /** Ordered, content-free change signals since a known checkpoint. Missing history requires a full refresh. */
   changeCursor?(): string | undefined;
   changesSince?(cursor: string): { topic: string; payload: string }[] | undefined;
+  changeHistoryStats?(): ChangeHistoryStats;
   watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
@@ -907,6 +917,12 @@ export interface BrowserProvider {
     request: BrowserActRequest,
     context: AdapterContext,
   ): Promise<BrowserActResult>;
+  /** Execute a Playwright script against the live Chrome CDP session (Code Mode). */
+  run?(
+    computer: ComputerRef,
+    request: BrowserRunRequest,
+    context: AdapterContext,
+  ): Promise<BrowserRunResult>;
   /**
    * Whether these clicks, or a click or key on the screen, would complete a purchase, without acting.
    * A browser that cannot tell, such as an older computer image, answers none. A check that started

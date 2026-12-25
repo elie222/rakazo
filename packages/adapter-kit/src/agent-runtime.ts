@@ -2,6 +2,7 @@ import type {
   CacheCapabilities as ConnectionCacheCapabilities,
   HistoryToolStep,
   ModelApiProtocol,
+  ThinkingLevel,
 } from "@rakazo/contracts";
 import type { ConnectorRoute, ConnectorTool } from "./connectors.js";
 
@@ -131,6 +132,8 @@ export interface AgentRunModel {
   allowPrivateEndpoint?: boolean;
   /** Whether this custom connection accepts standard reasoning_effort. */
   reasoning?: boolean;
+  /** Efforts reported by this connection for the selected model. */
+  thinkingLevels?: ThinkingLevel[];
   /** Whether this custom connection accepts image input. */
   acceptsImages?: boolean;
   /** Maximum number of image inputs the model connection accepts in one request. */
@@ -187,7 +190,11 @@ export interface AgentRunRequest {
       | "checkpoint_done",
   ) => void;
   recordCodeMode?: (entry: import("@rakazo/contracts").CodeModeActivity) => Promise<void>;
-  routineScript?: { code?: string; save: (code: string) => void };
+  routineScript?: {
+    code?: string;
+    connectorTools?: Record<string, string>;
+    save: (code: string, connectorTools?: Record<string, string>) => void;
+  };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;
@@ -220,8 +227,23 @@ export interface AgentRunRequest {
    */
   promptSpeaker?: string;
   instructions: string;
+  /**
+   * Character length of the leading shared-platform prefix of `instructions`, before per-bot,
+   * per-space and per-chat blocks. Providers with explicit cache breakpoints can mark this
+   * boundary so the shared prefix stays warm across users.
+   */
+  staticInstructionsLength?: number;
   /** Fingerprints of dynamic instructions for cache diagnostics. Never sent to the model. */
   instructionDigests?: Record<string, string>;
+  /**
+   * Request 1-hour Anthropic prompt-cache retention when the model supports it and the
+   * connection has not set an explicit retention mode (for routines whose next run is 6–55m away).
+   */
+  preferLongAnthropicCache?: boolean;
+  /** Verified visible-history prefix hint (digests only) for non-tool-replaying runs. */
+  visibleTurnCache?: string;
+  /** Called with a visible-history prefix hint after a non-tool-replaying run finishes. */
+  onVisibleTurnCache?: (hint: string) => void;
   history: Array<{
     id?: string;
     createdAt?: string;
@@ -279,8 +301,6 @@ export interface AgentRunRequest {
   resumeFromCheckpoint?: string;
   /** Opaque runtime transcript, persisted only on the server. */
   turnCheckpoint?: string;
-  /** Offer a checklist scoped to this run. */
-  checklist?: boolean;
   /** Cheap per-call capture; serialize only when persisting that call’s human pause. */
   onCheckpoint?: (capture: () => string, executionId: string) => Promise<void>;
   /**

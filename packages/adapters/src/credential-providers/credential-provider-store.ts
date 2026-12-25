@@ -1,12 +1,18 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ProviderCatalogItem } from "@rakazo/contracts";
-import { ProviderCatalogItem as CatalogItemSchema, ProviderConnectionId } from "@rakazo/contracts";
+import {
+  ProviderCatalogItem as CatalogItemSchema,
+  ProviderConnectionId,
+  ProviderSharing,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { HeldLease, PrismaClient } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { vaultProvider } from "../providers/credential/configured.js";
+import { persistPreparedSecret } from "../secrets/secret-persistence.js";
 import { decodeBase64Url } from "./external-credentials.js";
 
 /**
@@ -19,12 +25,13 @@ import { decodeBase64Url } from "./external-credentials.js";
 export type ProviderLease = Pick<HeldLease, "key" | "fence">;
 
 export type ProviderStoreDeps = {
-  prisma: Pick<PrismaClient, "secret" | "$transaction">;
-  secretStore: Pick<SecretStore, "put" | "load" | "delete">;
+  prisma: PrismaClient;
+  secretStore: Pick<SecretStore, "put" | "load" | "delete" | "isRemote">;
 };
 
 export const connectionKind = (id: string) => `credential-provider:${id}`;
 export const catalogKind = (id: string) => `credential-provider-catalog:${id}`;
+export const sharedCatalogKind = (id: string) => `credential-provider-shared-catalog:${id}`;
 /** A vault's mirror mark: the account vault's is under "", a Space's under the Space's id. */
 export const mirrorKind = (spaceId: string | null) => `credential-provider-mirror:${spaceId ?? ""}`;
 
@@ -34,6 +41,7 @@ const StoredConnection = z.object({
   origin: z.string(),
   /** The master key, base64url; absent until a pairing string is made. */
   key: z.string().optional(),
+  access: z.object({ token: z.string().min(1), vaultId: z.string().min(1) }).optional(),
   createdAt: z.string(),
   revokedAt: z.string().optional(),
 });
@@ -47,6 +55,7 @@ const StoredCatalog = z.object({
   /** When the provider was last asked, answered or not. */
   triedAt: z.string(),
   items: z.array(CatalogItemSchema),
+  sharing: ProviderSharing.optional(),
   /** The provider takes new logins (POST /v1/save). */
   saves: z.literal(true).optional(),
 });
@@ -81,6 +90,9 @@ async function readParsed<T>(
   }
 }
 
+const lockKind = (tx: Pick<PrismaClient, "$queryRaw">, userId: string, kind: string) =>
+  tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`${kind}${userId}`}))::text AS "lock"`;
+
 /**
  * Replaces the row of this kind, so there is one at most. `limit` makes it a create that fails
  * once the person has that many rows of the kind's prefix, counted under a per-person lock.
@@ -93,9 +105,9 @@ async function writeRow(
   value: unknown,
   {
     limit,
-    existing,
+    requires,
     lease,
-  }: { limit?: { prefix: string; max: number }; existing?: true; lease?: ProviderLease } = {},
+  }: { limit?: { prefix: string; max: number }; requires?: string; lease?: ProviderLease } = {},
 ): Promise<void> {
   const id = randomBytes(12).toString("hex");
   const stored = await deps.secretStore.put(
@@ -109,12 +121,10 @@ async function writeRow(
     },
     { recordId: id },
   );
-  const replaced = await deps.prisma.$transaction(async (tx) => {
+  const replace = async (tx: Prisma.TransactionClient) => {
     if (lease) await assertLeaseHeld(tx, lease);
-    const lock = (key: string) =>
-      tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`${key}${scope.userId}`}))::text AS "lock"`;
     if (limit) {
-      await lock(limit.prefix);
+      await lockKind(tx, scope.userId, limit.prefix);
       const kinds = await tx.secret.findMany({
         where: { userId: scope.userId, spaceId: null, kind: { startsWith: limit.prefix } },
         select: { kind: true },
@@ -123,18 +133,27 @@ async function writeRow(
         throw new ConnectionLimitError(limit.max);
     }
     // Writes of one kind take turns, or two at once would each insert a row beside the one they read.
-    await lock(kind);
+    await lockKind(tx, scope.userId, kind);
+    // Disconnect locks both kinds. A late read cannot recreate its catalog after deletion.
+    const account = { userId: scope.userId, spaceId: null };
+    if (
+      requires &&
+      !(await tx.secret.findFirst({ where: { ...account, kind: requires }, select: { id: true } }))
+    )
+      throw new ProviderNotFoundError();
     const old = await tx.secret.findMany({
-      where: { userId: scope.userId, spaceId: null, kind },
+      where: { ...account, kind },
       select: { id: true, ciphertext: true },
     });
-    if (existing && !old.length) throw new ProviderNotFoundError();
     await tx.secret.deleteMany({ where: { id: { in: old.map((row) => row.id) } } });
     await tx.secret.create({
-      data: { id, userId: scope.userId, spaceId: null, kind, ciphertext: stored.ciphertext },
+      data: { id, ...account, kind, ciphertext: stored.ciphertext },
     });
     return old;
-  });
+  };
+  const replaced = await persistPreparedSecret(deps.prisma, deps.secretStore, stored, () =>
+    deps.prisma.$transaction(replace),
+  );
   for (const row of replaced)
     await bestEffort(
       "delete replaced provider state",
@@ -147,11 +166,15 @@ export async function deleteProviderRows(
   userId: string,
   kinds: string[],
 ): Promise<void> {
-  const rows = await deps.prisma.secret.findMany({
-    where: { userId, spaceId: null, kind: { in: kinds } },
-    select: { id: true, ciphertext: true },
+  const rows = await deps.prisma.$transaction(async (tx) => {
+    for (const kind of [...kinds].sort()) await lockKind(tx, userId, kind);
+    const found = await tx.secret.findMany({
+      where: { userId, spaceId: null, kind: { in: kinds } },
+      select: { id: true, ciphertext: true },
+    });
+    await tx.secret.deleteMany({ where: { id: { in: found.map((row) => row.id) } } });
+    return found;
   });
-  await deps.prisma.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
   for (const row of rows)
     await bestEffort("delete provider state", deps.secretStore.delete(row.ciphertext, row.id));
 }
@@ -218,21 +241,31 @@ export async function saveConnection(
 ): Promise<void> {
   const { id, ...value } = connection;
   await writeRow(deps, scope, connectionKind(id), StoredConnection.parse(value), {
-    existing: true,
+    requires: connectionKind(id),
   });
 }
 
 /** The connection's master key, when it was paired and not revoked. */
 export function connectionKey(connection: StoredConnection): Buffer | undefined {
-  if (connection.revokedAt || !connection.key) return undefined;
+  if (connection.revokedAt || connection.access || !connection.key) return undefined;
   const key = decodeBase64Url(connection.key);
   return key?.length === 32 ? key : undefined;
+}
+
+export function credentialProviderAuth(connection: StoredConnection) {
+  if (connection.revokedAt) return undefined;
+  if (connection.access) {
+    const provider = vaultProvider(connection.origin);
+    return provider && { provider, access: connection.access };
+  }
+  const key = connectionKey(connection);
+  return key && { key };
 }
 
 /** Names the key a list was read under, without keeping the key itself. */
 const catalogKeyId = (connection: StoredConnection) =>
   createHash("sha256")
-    .update(connection.key ?? "")
+    .update(connection.access ? JSON.stringify(connection.access) : (connection.key ?? ""))
     .digest("base64url");
 
 /**
@@ -245,8 +278,11 @@ export async function loadCatalog(
   userId: string,
   connection: StoredConnection,
 ): Promise<StoredCatalog | undefined> {
+  const keyId = catalogKeyId(connection);
+  const shared = await readParsed(deps, userId, sharedCatalogKind(connection.id), StoredCatalog);
+  if (shared?.keyId === keyId) return shared;
   const saved = await readParsed(deps, userId, catalogKind(connection.id), StoredCatalog);
-  return saved?.keyId === catalogKeyId(connection) ? saved : undefined;
+  return saved?.keyId === keyId ? saved : undefined;
 }
 
 /** Saves what the provider listed, answering under the key `connection` holds. */
@@ -257,6 +293,7 @@ export async function saveCatalog(
   items: ProviderCatalogItem[],
   lease: ProviderLease,
   saves = false,
+  sharing?: ProviderSharing,
 ): Promise<StoredCatalog> {
   const now = new Date().toISOString();
   const catalog: StoredCatalog = {
@@ -265,8 +302,15 @@ export async function saveCatalog(
     triedAt: now,
     items,
     ...(saves && { saves: true as const }),
+    ...(sharing && { sharing }),
   };
-  await writeRow(deps, scope, catalogKind(connection.id), catalog, { lease });
+  await writeRow(
+    deps,
+    scope,
+    sharing ? sharedCatalogKind(connection.id) : catalogKind(connection.id),
+    catalog,
+    { lease, requires: connectionKind(connection.id) },
+  );
   return catalog;
 }
 
@@ -281,15 +325,16 @@ export async function saveCatalogFailure(
   await writeRow(
     deps,
     scope,
-    catalogKind(connection.id),
+    saved?.sharing ? sharedCatalogKind(connection.id) : catalogKind(connection.id),
     {
       keyId: catalogKeyId(connection),
       syncedAt: saved?.syncedAt ?? null,
       triedAt: new Date().toISOString(),
       items: saved?.items ?? [],
+      ...(saved?.sharing && { sharing: saved.sharing }),
       ...(saved?.saves && { saves: true as const }),
     },
-    { lease },
+    { lease, requires: connectionKind(connection.id) },
   );
 }
 

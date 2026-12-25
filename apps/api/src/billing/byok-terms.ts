@@ -72,6 +72,7 @@ export function byokTierOffers(sizeChoice: boolean, hourMicros?: number) {
         computerSize: terms.computerSize,
         computerHours: sandboxAllowanceHours(terms.computerAllowanceCents, hourMicros),
         ...(sizeChoice ? { computerSizeChoice: true as const } : {}),
+        aiUsageMultiple: terms.aiUsageMultiple,
       },
     ];
   });

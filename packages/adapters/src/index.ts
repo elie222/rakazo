@@ -7,8 +7,6 @@ export {
   AUTO_REVIEW_PASS,
   buildAutoReviewPrompt,
   MAX_OWNER_WORDS_CHARS,
-  MEMORY_WRITE_ASK,
-  MEMORY_WRITE_PASS,
   truncateReviewText,
 } from "./approvals/auto-review.prompt.js";
 export * from "./approvals/auto-review-factory.js";
@@ -263,6 +261,7 @@ export * from "./providers/computer/none/none-sandbox.js";
 export * from "./providers/computer/novita/novita-sandbox.js";
 export * from "./providers/computer/novita/novita-template.js";
 export * from "./providers/computer/railway/railway-sandbox.js";
+export { vaultProvider } from "./providers/credential/configured.js";
 export * from "./providers/decision/typesafe/jev-auto-review.js";
 export * from "./providers/email/resend/resend-email.js";
 export * from "./providers/email/smtp/smtp-email.js";
@@ -282,6 +281,15 @@ export * from "./providers/messaging/sendblue/sendblue-emulator.js";
 export * from "./providers/messaging/slack/slack-install-provider.js";
 export * from "./providers/partner-program/dub/dub-partner-program.js";
 export * from "./providers/secret-store/infisical/infisical-secret-store.js";
+export {
+  AppTriggerRegistry,
+  configuredAppTriggerRegistry,
+} from "./providers/triggers/configured.js";
+export {
+  type GmailTriggerConfig,
+  GmailTriggerProvider,
+  gmailTriggerConfigFromEnv,
+} from "./providers/triggers/gmail/gmail-trigger.js";
 export * from "./providers/voice/cartesia/cartesia-voice.js";
 export * from "./providers/voice/elevenlabs/elevenlabs-voice.js";
 export * from "./providers/voice/fish-audio/fish-audio-voice.js";
@@ -431,8 +439,6 @@ export * from "./tasks/scratchpad-tools.js";
 export * from "./tasks/task-callbacks.js";
 export * from "./tasks/task-catalog.js";
 export { TASK_CATALOG_GUIDANCE } from "./tasks/task-catalog.prompt.js";
-export * from "./tasks/ticket-changes.js";
-export * from "./tasks/ticket-tools.js";
 export * from "./threads/linked-chat-thread.js";
 export * from "./tools/builtin.tool-definition.js";
 export * from "./tools/builtin-skills.prompt.js";
@@ -441,6 +447,8 @@ export * from "./tools/fleet-tools.js";
 export { isLazyCatalogControlRoute } from "./tools/lazy-tool-catalog.js";
 export * from "./tools/schedule-tools.js";
 export * from "./tools/skill-tools.js";
+export { AppTriggerService } from "./triggers/app-triggers.js";
+export { formatAppTriggerPrompt } from "./triggers/app-triggers.prompt.js";
 export * from "./voice/voice-factory.js";
 export { VoiceProviderRefusedError, VoiceProviderUnavailableError } from "./voice/voice-http.js";
 export * from "./voice/voice-model-connection.js";
