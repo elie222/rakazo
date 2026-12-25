@@ -171,7 +171,14 @@ export async function listRunApprovalRules(
   const key = (rule: { matchKind: string; matchValue: string }) =>
     `${rule.matchKind}:${approvalRuleTargetKey(rule.matchKind, rule.matchValue)}`;
   const replaced = new Set(own.map(key));
-  return [...rules.filter((rule) => rule.effect === "deny" || !replaced.has(key(rule))), ...own];
+  const kept = rules.flatMap((rule) => {
+    if (rule.effect === "deny" || !replaced.has(key(rule))) return [rule];
+    // An every-site Allow covers only fetches, so the Ask it replaces still covers paid requests.
+    return rule.effect === "require_approval" && key(rule) === `site:${ANY_SITE_RULE_VALUE}`
+      ? [{ ...rule, matchKind: "tool", matchValue: "paid_request" }]
+      : [];
+  });
+  return [...kept, ...own];
 }
 
 /** Gives a new bot the member's own rules for another, or only those with `effect`. */

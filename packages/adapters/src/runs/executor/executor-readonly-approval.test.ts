@@ -7321,6 +7321,27 @@ describe("one bot's own rules", () => {
     expect(JSON.stringify(f.results[0] ?? "").includes("is blocked")).toBe(outcome === "refuse");
   });
 
+  it.each([
+    ["web_fetch", [], 0],
+    ["paid_request", [], 1],
+    ["paid_request", [site("example.com", "always_allow")], 0],
+  ] as const)(
+    "with every site allowed over an account Ask, %s with %j shows %i cards",
+    async (name, named, cards) => {
+      const f = fixture({
+        name,
+        builtin: true,
+        sourceRole: "user",
+        prompt: "Use https://example.com/page",
+        rules: [site("*", "require_approval"), ...named],
+        botRules: [site("*", "always_allow")],
+      });
+      f.setCalls([{ args: { url: "https://example.com/page" }, executionId: "call-1" }]);
+      await f.run();
+      expect(f.pauseRunForInput).toHaveBeenCalledTimes(cards);
+    },
+  );
+
   it("offers no Always allow that the bot's own Ask rule would outrank", async () => {
     const ask = { effect: "require_approval", matchKind: "tool", matchValue: "shell" } as const;
     const f = fixture({ name: "shell", botRules: [{ ...ask, botId: "bot-1" }] });
