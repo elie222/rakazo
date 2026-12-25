@@ -37,6 +37,7 @@ export class LiveTranscript {
   constructor(
     private readonly emit: (speaker: Speaker, text: string, relayed: boolean) => void,
     private readonly partyTurnsEnd = false,
+    private readonly preview?: (speaker: Speaker, text: string) => void,
   ) {}
 
   /** `at` is the fragment's place on the session's clock. */
@@ -44,6 +45,13 @@ export class LiveTranscript {
     if (speaker === "agent" && this.endsBefore(text, at)) this.finish(speaker);
     const line = this.open(speaker) ?? this.begin(speaker, at);
     line.words.push({ text, at });
+    this.preview?.(
+      speaker,
+      line.words
+        .map((word) => word.text)
+        .join("")
+        .replace(CUES, ""),
+    );
     this.arm(line);
   }
 
@@ -144,6 +152,7 @@ export class LiveTranscript {
         .replace(/\s+/gu, " ")
         .trim();
       if (hasWords(text)) this.emit(line.speaker, text, line.relayed);
+      else this.preview?.(line.speaker, "");
     }
   }
 }

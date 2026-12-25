@@ -1,23 +1,27 @@
 import type { ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
+import type { CartComposer } from "../../../lib/composer/cart-composer";
+import { CartComposerContext } from "../../../lib/composer/cart-composer";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import type { PointAsk } from "../point-ask/use-point-ask";
+import { ChatCartProvider } from "./chat-cart";
 import { ChatFindBar } from "./chat-find-bar";
 import { MessagePinsProvider } from "./message-pins";
-import "./chat-top-fade.css";
 
 /** The open chat's column beside the sidebar: its floating header, find bar, body and composer. */
 export function ChatColumn({
   drawerOpen,
   covered,
+  besideComputer,
   findOpen,
   findInputRef,
   onCloseFind,
   header,
   pinTarget,
+  cartThreadId,
   onJumpToMessage,
   children,
   composer,
@@ -27,17 +31,21 @@ export function ChatColumn({
   drawerOpen: boolean;
   /** A side panel covers the chat. */
   covered: boolean;
+  /** Raised over the fullscreen computer, in the room its overlay leaves. */
+  besideComputer: boolean;
   findOpen: boolean;
   findInputRef: RefObject<HTMLInputElement | null>;
   onCloseFind: () => void;
   header: ReactNode;
   pinTarget?: ChatTarget;
+  cartThreadId?: string;
   onJumpToMessage?: (messageId: string) => void;
   children: ReactNode;
   composer: ReactNode;
   pointAsk?: PointAsk | null;
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
+  const cartComposer = useRef<CartComposer | null>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   if (pointAsk)
     return pointAsk.Column ? (
@@ -55,9 +63,14 @@ export function ChatColumn({
     <main
       ref={setDropZone}
       data-space-switch="main"
+      data-beside-computer={besideComputer || undefined}
       aria-hidden={drawerOpen || undefined}
       inert={drawerOpen || covered}
-      className="relative isolate flex min-w-0 flex-1 flex-col bg-background"
+      className={`isolate flex min-w-0 flex-col bg-background ${
+        besideComputer
+          ? "absolute inset-y-0 start-0 z-40 w-80 border-e border-sidebar-border lg:w-96"
+          : "relative flex-1"
+      }`}
     >
       {/* Inside main so the composer and its menus stay above it. */}
       {!drawerOpen ? (
@@ -80,7 +93,7 @@ export function ChatColumn({
         <div
           aria-hidden="true"
           data-testid="chat-top-fade"
-          className="chat-top-fade pointer-events-none absolute inset-x-0 top-0 z-[5] print:hidden"
+          className="header-fade h-(--chat-top-clearance) pointer-events-none absolute inset-x-0 top-0 z-[5] print:hidden"
         />
         {findOpen ? (
           <div className="absolute end-3 top-14 z-20">
@@ -88,13 +101,22 @@ export function ChatColumn({
           </div>
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
-          {header}
-          <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
-            {children}
-          </AttachmentPlaybackPausedContext>
+          <ChatCartProvider
+            key={cartThreadId}
+            target={pinTarget}
+            threadId={cartThreadId}
+            composer={cartComposer}
+          >
+            {header}
+            <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
+              {children}
+            </AttachmentPlaybackPausedContext>
+          </ChatCartProvider>
         </MessagePinsProvider>
       </div>
-      <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      <CartComposerContext value={cartComposer}>
+        <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      </CartComposerContext>
     </main>
   );
 }

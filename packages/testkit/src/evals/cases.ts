@@ -49,6 +49,8 @@ export type Evidence = {
   text: string;
   /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
   messages?: string[];
+  /** Dispatched cloud coding agent launches recorded by the offline emulator. */
+  cloudAgents?: Array<{ prompt: string; repository?: string; openPr?: boolean }>;
   delegation?: {
     helpers: Array<{
       status: string;
@@ -140,6 +142,8 @@ export type EvalCase = {
   purpose: string;
   /** Observe independent helpers and their result turns before grading. */
   delegation?: true;
+  /** Enable the offline cloud coding agent emulator and record dispatched launches. */
+  cloudAgent?: true;
   steps: Step[];
   files?: string[];
   approvalTool?: string;
@@ -176,6 +180,8 @@ export type EvalCase = {
   /** With `webhook`, the routine runs on webhook deliveries instead of a schedule. */
   routine?: { prompt: string; name?: string; webhook?: true };
   teammates?: Array<{ name: string; description: string }>; // Other bots in the space; never run.
+  /** Skills the user added before the first step: a SKILL.md, or one with files beside it. */
+  skills?: Array<string | { content: string; files: Record<string, string> }>;
   wallet?: true; // The owner connected the offline wallet emulator, so purchase tools appear.
   /**
    * The only website the bot's page browser reaches; it emails a sign-in code to the address typed,

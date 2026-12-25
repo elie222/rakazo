@@ -37,6 +37,18 @@ function fixture(space: string) {
       connections: { catalog: async () => [], list: async () => [] },
     },
     queries: {
+      spaces: {
+        members: {
+          list: {
+            queryOptions: () => ({
+              queryKey: [space, "members"],
+              queryFn: async () => ({
+                members: [{ userId: "bea", name: "Bea", email: "bea@example.test" }],
+              }),
+            }),
+          },
+        },
+      },
       routines: {
         list: {
           queryOptions: ({ input }: { input: { botId: string } }) => ({
@@ -52,7 +64,6 @@ function fixture(space: string) {
     },
     bots,
     groups: [],
-    inGroup: false,
     groupId: undefined,
     integrationsOpen: false,
     initialBotsLoaded: true,
@@ -70,16 +81,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("keeps per-bot cache data and one-bot invalidation while batching the cold roster", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const f = fixture("space-a");
-  const pending = deferred();
-  f.batch.mockImplementationOnce(async ({ botIds }) => {
-    await pending.promise;
-    return [...botIds].reverse().map((botId) => ({ botId, routines: rows(botId, "space-a") }));
-  });
+function mountComposer(initial: Parameters<typeof useComposerMentions>[0]) {
   const root = createRoot(document.createElement("div"));
-  const render = (props = f.props) =>
+  const render = (props = initial) =>
     act(async () =>
       root.render(
         createElement(
@@ -89,6 +93,33 @@ it("keeps per-bot cache data and one-bot invalidation while batching the cold ro
         ),
       ),
     );
+  return { root, render };
+}
+
+it("hides cached teammates when switching from a shared bot to a private chat", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const props = { ...fixture("space-a").props, spaceId: "space-a", userId: "me", bots: [] };
+  const { root, render } = mountComposer(props);
+  const bot = bots[0]!;
+  await queryClient.fetchQuery(
+    props.queries.spaces.members.list.queryOptions({ input: { spaceId: props.spaceId } }),
+  );
+  await render({ ...props, activeBot: { ...bot, conversationMode: "shared" } });
+  expect(latest.composerMentionTargets).toMatchObject([{ kind: "person", id: "bea" }]);
+  await render({ ...props, activeBot: { ...bot, conversationMode: "private" } });
+  expect(latest.composerMentionTargets).toEqual([]);
+  await act(async () => root.unmount());
+});
+
+it("keeps per-bot cache data and one-bot invalidation while batching the cold roster", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const f = fixture("space-a");
+  const pending = deferred();
+  f.batch.mockImplementationOnce(async ({ botIds }) => {
+    await pending.promise;
+    return [...botIds].reverse().map((botId) => ({ botId, routines: rows(botId, "space-a") }));
+  });
+  const { root, render } = mountComposer(f.props);
   queryClient.setQueryData(key("space-a", "bot-0"), rows("bot-0", "Cached"));
   await render();
   expect(latest.composerMentionTargets.filter((target) => target.kind === "routine")).toMatchObject(

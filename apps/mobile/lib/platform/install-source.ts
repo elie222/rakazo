@@ -8,8 +8,3 @@ export async function androidInstallSource(): Promise<"play" | "apk" | null> {
   }>("RakazoInstallSource");
   return (await bestEffort("read Android install source", native?.getInstallSource())) ?? null;
 }
-
-/** Google Play allows no payment outside its own billing, so on Android only a sideloaded APK sells plans. */
-export async function sellsPlans(os: string): Promise<boolean> {
-  return os !== "android" || (await androidInstallSource()) === "apk";
-}

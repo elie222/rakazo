@@ -41,13 +41,13 @@ import {
 import { ensureVoiceConsent, setDictationAudio, speakText } from "../voice/voice";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure, recordClip } from "../voice/voice-clip";
+import type { CallDeps, CallEnded, DictationHandlers } from "./call-deps";
 import {
   autoLanguageNeedsTranscription,
   callAutoLanguageChoices,
   saveCallAutoLanguage,
   setupWithCallAutoLanguage,
 } from "./call-language-preference";
-import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
   endCall,
   endCallBeforeSessionEnd,
@@ -548,7 +548,7 @@ describe("mobile call session", () => {
     expect(fake.send).toHaveBeenCalledWith("bot-1", "Hello", expect.stringContaining("incoming-1"));
     endCall();
     await flush();
-    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", "incoming-1");
+    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", "incoming-1", expect.any(Number));
   });
 
   it("holds the call's audio session from pickup to hang-up", async () => {
@@ -593,7 +593,7 @@ describe("mobile call session", () => {
       finished = true;
     });
     await flush();
-    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", expect.any(String));
+    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", expect.any(String), expect.any(Number));
     expect(finished).toBe(false);
     closed.resolve(undefined);
     await hangingUp;
@@ -606,6 +606,35 @@ describe("mobile call session", () => {
     await flush();
     expect(getSnapshot()).toMatchObject({ botId: "bot-1", botName: "Ada", phase: "listening" });
     expect(fake.recordings).toHaveLength(1);
+  });
+
+  it("speaks a fast billing failure once, even when it arrives before the send receipt", async () => {
+    const fake = fakes();
+    const receipt = deferred<string>();
+    fake.send.mockReturnValueOnce(receipt.promise);
+    startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+    await flush();
+    fake.say("hello");
+    await flush();
+    const failed = {
+      ...idleThread("bot-1"),
+      run: { id: "run-1", status: "failed", error: "402 private diagnostic" },
+    };
+    fake.thread(failed);
+    expect(fake.spoken).toEqual([]);
+    receipt.resolve("run-1");
+    await flush();
+    fake.thread(failed);
+    expect(fake.spoken).toEqual([expect.stringContaining("credits")]);
+    expect(fake.spoken[0]).not.toContain("private");
+    vi.useFakeTimers();
+    try {
+      fake.speeches[0]?.resolve();
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
+      expect(getSnapshot()?.phase).toBe("listening");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sends what it heard to the call's bot", async () => {
@@ -697,7 +726,7 @@ describe("mobile call session", () => {
 
     it("steers a run that is still working", async () => {
       const fake = fakes();
-      startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+      const callId = startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
       await flush();
       fake.thread(waitingOn([], "running"));
       fake.say("also check the tests");
@@ -708,6 +737,20 @@ describe("mobile call session", () => {
         "also check the tests",
         expect.stringMatching(/^call:/),
       );
+      fake.thread({
+        ...idleThread("bot-1"),
+        messages: [
+          { id: "turn", role: "user", callId, blocks: [], createdAt: "2026-01-01T00:00:00Z" },
+        ],
+        run: {
+          id: "run-2",
+          trigger: "follow_up",
+          status: "failed",
+          error: "402",
+          createdAt: "2026-01-01T00:00:01Z",
+        },
+      });
+      expect(fake.spoken).toEqual([expect.stringContaining("credits")]);
     });
 
     it("sends an approval to the screen and keeps listening", async () => {
@@ -1304,7 +1347,7 @@ describe("mobile call session", () => {
       fake.speeches[0]?.resolve();
       await flush();
       expect(ring).toHaveBeenCalledOnce();
-      expect(fake.closeCall).toHaveBeenCalledWith("bot-1", id);
+      expect(fake.closeCall).toHaveBeenCalledWith("bot-1", id, expect.any(Number));
       expect(getSnapshot()).toBeNull();
     },
   );
@@ -1615,13 +1658,19 @@ describe("mobile call session", () => {
     await flush();
     const callId = callIdFromClientNonce(fake.send.mock.calls[0]?.[2]);
 
-    endCall();
-    expect(fake.closeCall).not.toHaveBeenCalled();
-
-    pendingSend.resolve("run-1");
-    await pendingSend.promise;
-    await flush();
-    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", callId);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime((getSnapshot()?.startedAt ?? 0) + 7500);
+      endCall();
+      expect(fake.closeCall).not.toHaveBeenCalled();
+      vi.setSystemTime(Date.now() + 5000);
+      pendingSend.resolve("run-1");
+      await pendingSend.promise;
+      await flush();
+      expect(fake.closeCall).toHaveBeenCalledWith("bot-1", callId, 7);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("drops a run id that lands after the same bot was called again", async () => {
@@ -1657,7 +1706,7 @@ describe("mobile call session", () => {
 
     expect(getSnapshot()).toBeNull();
     expect(fake.closeCall).toHaveBeenCalledTimes(1);
-    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", callId);
+    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", callId, expect.any(Number));
   });
 
   it("does not close the call again when the bot ended it", async () => {
@@ -3518,7 +3567,7 @@ describe("mobile call on a session change", () => {
 
     expect(rpc).toHaveBeenCalledWith(
       "threads/endCall",
-      { botId: "bot-1", callId: expect.any(String) },
+      { botId: "bot-1", callId: expect.any(String), durationSeconds: expect.any(Number) },
       { requestContext: expect.objectContaining({ sessionGeneration: callGeneration }) },
     );
   });

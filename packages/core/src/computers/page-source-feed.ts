@@ -15,6 +15,7 @@ export function createPageSourceFeed(now: () => number = Date.now) {
   let failures = 0;
   let stopped = false;
   let reading = 0;
+  let sequence = 0;
   let lastAt = 0;
   return {
     /** A read has begun. One the page asked for clears a stop; a tick's does not. */
@@ -22,6 +23,8 @@ export function createPageSourceFeed(now: () => number = Date.now) {
       if (askedByPage) stopped = false;
       reading += 1;
       lastAt = now();
+      const started = ++sequence;
+      return () => started === sequence;
     },
     /** A read was discarded (page left or stopped); release its slot without changing failure state. */
     cancel() {
@@ -86,6 +89,7 @@ export function createPageSourceFollower<Reading extends object>(options: {
       generation += 1;
       for (const stop of follows.values()) stop();
       follows.clear();
+      feeds.clear();
     },
     /**
      * The page's own read. Given `push`, the source is also followed, and each reading a tick
@@ -93,11 +97,12 @@ export function createPageSourceFollower<Reading extends object>(options: {
      */
     read(id: string, push?: (reading: Reading | { error: "failed" }) => void) {
       const feed = feedOf(id);
-      feed.begin(true);
+      const latest = feed.begin(true);
       const reading = read(id);
+      const finish = (error?: string) => (latest() ? feed.end(error) : feed.cancel());
       void reading.then(
-        (result) => feed.end(errorOf(result)),
-        () => feed.end("failed"),
+        (result) => finish(errorOf(result)),
+        () => finish("failed"),
       );
       if (push && !follows.has(id)) {
         const followGeneration = generation;
@@ -113,10 +118,11 @@ export function createPageSourceFollower<Reading extends object>(options: {
             )
               return;
             if (!feed.acts(frame.everySeconds ?? 60, options.hidden())) return;
-            feed.begin(false);
+            // A manual refresh can overtake a slow tick on this same stream.
+            const latestTick = feed.begin(false);
             void options.read(id).then(
               (result) => {
-                if (!options.current() || generation !== followGeneration) {
+                if (!latestTick() || !options.current() || generation !== followGeneration) {
                   feed.cancel();
                   return;
                 }
@@ -124,7 +130,7 @@ export function createPageSourceFollower<Reading extends object>(options: {
                 push(result);
               },
               () => {
-                if (!options.current() || generation !== followGeneration) {
+                if (!latestTick() || !options.current() || generation !== followGeneration) {
                   feed.cancel();
                   return;
                 }

@@ -383,3 +383,50 @@ it("closes when the Space changed during the create", async () => {
   await act(async () => creating.resolve("stale"));
   expect(router.back).toHaveBeenCalledOnce();
 });
+
+it("keeps a picked destination when a refresh removes it from an untargeted form", async () => {
+  const home = { id: "space-1", name: "Home" };
+  const beta = { id: "space-b", name: "Beta" };
+  const refresh = deferred<{ current: typeof home; spaces: (typeof home)[] }>();
+  let refreshing = false;
+  rpc.mockImplementation(async (path) => {
+    if (path !== "spaces/list") return answer(path);
+    return refreshing ? refresh.promise : { current: home, spaces: [home, beta] };
+  });
+  await start();
+  refreshing = true;
+  const queryKey = rpcQuery("spaces/list", undefined).queryKey;
+  const reading = queryClient.refetchQueries({ queryKey });
+  await act(async () => button("Beta")!.click());
+  expect(button("Create")?.disabled).toBe(false);
+  await act(async () => {
+    refresh.resolve({ current: home, spaces: [home] });
+    await reading;
+  });
+  expect(button("Create")?.disabled).toBe(true);
+  await act(async () => button("Home")!.click());
+  expect(button("Create")?.disabled).toBe(false);
+});
+
+it.each([undefined, "space-1"])(
+  "requires another choice when a refresh pauses the destination (%s)",
+  async (target) => {
+    if (target) params.current = { spaceId: target };
+    const other = { id: "space-2", name: "Other" };
+    let paused = false;
+    rpc.mockImplementation(async (path) => {
+      if (path !== "spaces/list") return answer(path);
+      const home = { id: "space-1", name: "Home", paused };
+      return { current: home, spaces: [home, other] };
+    });
+    await start();
+    expect(button("Create")?.disabled).toBe(false);
+    paused = true;
+    const queryKey = rpcQuery("spaces/list", undefined, target).queryKey;
+    await act(async () => queryClient.refetchQueries({ queryKey }));
+    expect(button("Create")?.disabled).toBe(true);
+    expect(button("Home")).toBeUndefined();
+    await act(async () => button("Other")!.click());
+    expect(button("Create")?.disabled).toBe(false);
+  },
+);

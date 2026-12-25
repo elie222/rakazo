@@ -12,7 +12,7 @@ import {
 } from "@rakazo/contracts";
 import { withAbort } from "@rakazo/core";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
+import { mcpServerIn, serverSecretIn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { closeMcpResource } from "../mcp-close.js";
@@ -100,7 +100,8 @@ export type McpConnectorOptions = {
   network?: RemoteTransportDependencies;
   /** Audit sink for failed discovery. Without it the log line stays the only trace. With
    * `notify`, an expired sign-in also leaves its authorization card in the run's chat. */
-  events?: Pick<ThreadEvents, "append"> & Partial<Pick<ThreadEvents, "notify">>;
+  events?: Pick<ThreadEvents, "append"> &
+    Partial<Pick<ThreadEvents, "notify" | "publishSpaceChange">>;
   allowPrivateEndpoint?: boolean;
   /** Where `npx` packages are installed; see `defaultMcpPackagesRoot`. */
   packagesDir?: string;
@@ -278,6 +279,7 @@ export class McpSessions {
       update.status,
       update.message ?? null,
       update.toolCount ?? null,
+      update.toolSucceeded ?? false,
       options.revision ?? null,
     ]);
     const last = this.healthWrites.get(serverId);
@@ -413,7 +415,7 @@ export class McpSessions {
       where: {
         id: server.id,
         revision: server.revision,
-        ...personalOrOrganizationItemIn(context),
+        ...mcpServerIn(context),
       },
       select: { secretId: true },
     });

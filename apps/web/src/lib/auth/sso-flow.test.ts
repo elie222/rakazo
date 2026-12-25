@@ -413,6 +413,28 @@ it.each([
   },
 );
 
+it("keeps the chooser open when the desktop provider is not linked", async () => {
+  const desktop = browserDesktop();
+  const flow = runSsoFlow(desktop.begin, ["/app", "/sign-in"]);
+  await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
+  desktop.complete({
+    nonce: "attempt",
+    url: `${desktop.location.origin}/sign-in?error=account_not_linked`,
+    signedIn: false,
+  });
+  await expect(flow).resolves.toMatchObject({ error: { code: "account_not_linked" } });
+  expect(desktop.location.assign).not.toHaveBeenCalled();
+  expect(desktop.reports.at(-1)?.name).toBe("desktop_sso_account_not_linked");
+});
+
+it("distinguishes a rate limit from a desktop setup failure", async () => {
+  const desktop = browserDesktop();
+  const result = { data: null, error: { status: 429 } };
+  await expect(runSsoFlow(async () => result, ["/app"])).resolves.toBe(result);
+  expect(desktop.reports.at(-1)?.name).toBe("desktop_sso_rate_limited");
+  expect(desktop.sso.open).not.toHaveBeenCalled();
+});
+
 it("ignores browser returns for other attempts, other origins and pages this flow does not end on", async () => {
   const desktop = browserDesktop();
   const flow = runSsoFlow(desktop.begin, ["/app"]);

@@ -1,3 +1,4 @@
+import { recoverAbandonedBoot } from "@rakazo/adapters";
 import type { ThreadSnapshot } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -7,7 +8,7 @@ import {
   projectMessages,
   runFailureError,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   botRunStatuses,
   isPrivateBot,
@@ -40,6 +41,7 @@ function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { 
         in: [
           "thread.progress",
           "thread.subagent",
+          "run.started",
           "run.waiting_input",
           "computer.takeover.requested",
           "agent.tool.called",
@@ -51,7 +53,7 @@ function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { 
 }
 
 export async function threadSnapshot(
-  deps: { prisma: PrismaClient },
+  deps: { prisma: PrismaClient; events?: ThreadEvents },
   target: ThreadTarget,
   viewerId?: string,
 ): Promise<ThreadSnapshot> {
@@ -138,9 +140,15 @@ export async function threadSnapshot(
             botId: target.botId,
             botName: target.bot.name,
           }));
-        const currentRun =
-          pickPrimaryPrivateActiveRun(activeRuns) ??
-          (newestTerminal?.status === "failed" ? newestTerminal : null);
+        const primary = pickPrimaryPrivateActiveRun(activeRuns);
+        const failure = newestTerminal?.status === "failed" ? newestTerminal : null;
+        // A question left unanswered can wait for days; it must not hide a later reply's failure.
+        // Its run may be older than the question, so compare with when it began to wait.
+        const failedSince =
+          primary?.status === "waiting_input" &&
+          failure &&
+          (failure.completedAt ?? failure.createdAt) > primary.updatedAt;
+        const currentRun = failedSince ? failure : (primary ?? failure);
         const liveRuns = activeRuns.filter((run) => run.trigger !== "bot_message");
         const [liveEvents, helperQuestionRuns] = await Promise.all([
           loadLiveEvents(tx, target.threadId, liveRuns),
@@ -159,6 +167,10 @@ export async function threadSnapshot(
       },
       { timeout: 15_000, maxWait: 5_000 },
     );
+    let computer = core.computer;
+    if (await recoverAbandonedBoot({ prisma: deps.prisma, events: deps.events }, computer)) {
+      computer = await deps.prisma.computer.findUnique({ where: { id: computer!.id } });
+    }
     return {
       botId: target.botId,
       threadId: target.threadId,
@@ -167,7 +179,7 @@ export async function threadSnapshot(
       olderCursor: core.messagePage.olderCursor,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
-      computer: toComputerStatus(target.botId, core.computer, core.work, core.shared, viewerId),
+      computer: toComputerStatus(target.botId, computer, core.work, core.shared, viewerId),
     };
   }
 
@@ -217,7 +229,7 @@ export async function threadSnapshot(
             AND status IN ('failed', 'completed', 'cancelled')
           ORDER BY COALESCE("completedAt", "createdAt") DESC, "createdAt" DESC, id DESC
           LIMIT 1`,
-        botRunStatuses(tx, target.memberBotIds),
+        botRunStatuses(tx, target.memberBotIds, viewerId),
       ]);
       const [liveEvents, helperQuestionRuns] = await Promise.all([
         loadLiveEvents(tx, target.threadId, activeRuns),

@@ -23,7 +23,7 @@ export type RoutineNoticeInput = RoutineNoticeTarget & {
   change: RoutineEventChange;
   name: string;
   /** The saved routine's state, which decides whether its row can show the bot's webhook key. */
-  routine?: { webhookEnabled: boolean; active: boolean };
+  routine?: { webhookEnabled: boolean; githubEnabled?: boolean; active: boolean };
 };
 
 export function routineNoticeTarget({
@@ -53,6 +53,7 @@ const EDITABLE_FIELDS = [
   "timezone",
   "active",
   "notify",
+  "sendToMessagingApp",
   "inChat",
   "webhookEnabled",
   "githubEnabled",
@@ -78,15 +79,24 @@ export function routineEdited(
   return EDITABLE_FIELDS.some((key) => comparable(before[key]) !== comparable(after[key]));
 }
 
-/** A live routine a webhook starts, on a bot that already holds a key to show. */
-async function offersWebhookKey(prisma: PrismaClient, input: RoutineNoticeInput) {
-  if (!input.routine?.webhookEnabled || !input.routine.active) return false;
-  if (input.change === "deleted" || input.change === "disabled") return false;
+/** Which inbound webhook keys a live routine's row can show, when its bot holds a key. */
+async function offeredInboundKeys(
+  prisma: PrismaClient,
+  input: RoutineNoticeInput,
+): Promise<{ webhook?: true; github?: true }> {
+  const webhook = Boolean(input.routine?.webhookEnabled);
+  const github = Boolean(input.routine?.githubEnabled);
+  if ((!webhook && !github) || !input.routine?.active) return {};
+  if (input.change === "deleted" || input.change === "disabled") return {};
   const bot = await prisma.bot.findUnique({
     where: { id: input.botId },
     select: { webhookSecretId: true },
   });
-  return Boolean(bot?.webhookSecretId);
+  if (!bot?.webhookSecretId) return {};
+  return {
+    ...(webhook ? { webhook: true as const } : {}),
+    ...(github ? { github: true as const } : {}),
+  };
 }
 
 /**
@@ -110,13 +120,13 @@ async function writeRoutineNotice(deps: RoutineNoticeDeps, input: RoutineNoticeI
     (await routineHomeThreadId(deps.prisma, { ...input, threadId: null }, input.botId));
   if (!threadId) return;
   const name = input.name.slice(0, 200);
-  const showsWebhook = await offersWebhookKey(deps.prisma, input);
+  const inboundKeys = await offeredInboundKeys(deps.prisma, input);
   const blocks = [
     {
       kind: "routine_event" as const,
       change: input.change,
       name,
-      ...(showsWebhook ? { webhook: true as const } : {}),
+      ...inboundKeys,
     },
   ];
   const seq = await deps.prisma.$transaction(async (tx) => {

@@ -11,6 +11,7 @@ import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import { DeleteSpaceDialog } from "../shell/create-delete-dialogs";
 import { ExportBotsDialog } from "./ExportBotsDialog";
 import { SpaceBrowserSetting } from "./SpaceBrowserSetting";
+import { SpaceBrowserSyncSetting } from "./SpaceBrowserSyncSetting";
 import { SpacePolicySettings } from "./SpacePolicySettings";
 import { SpaceSettingOverrides } from "./SpaceSettingOverrides";
 
@@ -42,10 +43,15 @@ export function SpaceSettingsPanel({
 }) {
   const { t } = useLingui();
   const nameId = useId();
-  const [draft, setDraft] = useState(space.name);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [previousName, setPreviousName] = useState(space.name);
+  if (previousName !== space.name) {
+    setPreviousName(space.name);
+    if (draft?.trim() === previousName) setDraft(null);
+  }
   const rename = useSave({
     save: (name: string, client) => onRename(name, client),
-    onSaved: (_, name) => setDraft(name),
+    onSaved: () => setDraft(null),
     failed: t`Could not rename space`,
   });
   const pending = rename.pending;
@@ -63,10 +69,10 @@ export function SpaceSettingsPanel({
   }, [busy, onBusyChange]);
 
   function save() {
+    if (pending || draft === null) return;
     const trimmed = draft.trim();
-    if (pending) return;
     if (!trimmed || trimmed === space.name) {
-      setDraft(space.name);
+      setDraft(null);
       rename.reset();
       return;
     }
@@ -85,7 +91,7 @@ export function SpaceSettingsPanel({
                 id={nameId}
                 className="w-56"
                 maxLength={60}
-                value={draft}
+                value={draft ?? space.name}
                 disabled={pending}
                 onChange={(event) => {
                   setDraft(event.target.value);
@@ -100,7 +106,7 @@ export function SpaceSettingsPanel({
                     event.currentTarget.blur();
                   }
                   if (event.key === "Escape") {
-                    setDraft(space.name);
+                    setDraft(null);
                     rename.reset();
                   }
                 }}
@@ -111,6 +117,7 @@ export function SpaceSettingsPanel({
       ) : null}
       <SpaceMembersSettings space={space} onLeft={onLeft} />
       {space.canRename ? <SpaceBrowserSetting /> : null}
+      {space.canRename ? <SpaceBrowserSyncSetting /> : null}
       <SpacePolicySettings spaceId={space.id} />
       <SpaceSettingOverrides
         hideUntilCustomized={lone}

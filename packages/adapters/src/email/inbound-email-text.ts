@@ -15,10 +15,10 @@ export async function inboundEmailBodyText(
   rawHtml: string | undefined,
 ): Promise<{ keyText: string; text: string; wholeText: string; modelText: string }> {
   const plain = plainText?.trim() ?? "";
-  const plainForPrompt = cleanPlainText(plain.slice(0, MAX_BODY_SCAN_CHARS));
+  const plainForPrompt = cleanPlainText(sliceWellFormed(plain, MAX_BODY_SCAN_CHARS));
   if (rawHtml) {
     const { originalText, text, filteredText } = await htmlTextWithOmissions(
-      rawHtml.slice(0, MAX_BODY_SCAN_CHARS),
+      sliceWellFormed(rawHtml, MAX_BODY_SCAN_CHARS),
       SIGNATURE_SELECTOR,
     );
     if (filteredText || !plain) {

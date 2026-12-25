@@ -1,7 +1,13 @@
 import { i18n } from "@lingui/core";
-import type { ModelCatalogEntry } from "@rakazo/contracts";
+import { t } from "@lingui/core/macro";
+import type {
+  MediaModelsView,
+  ModelApiProtocol,
+  ModelCatalogEntry,
+  ModelRoleView,
+} from "@rakazo/contracts";
 import { organizationModelProviders, providerDisplayName } from "@rakazo/contracts";
-import { popularModelProvidersFirst } from "@rakazo/core";
+import { moreModelsSectionState, popularModelProvidersFirst } from "@rakazo/core";
 
 export function localizeModelEntry<
   T extends Pick<ModelCatalogEntry, "provider" | "subscriptionName" | "subscriptionNameId">,
@@ -35,6 +41,23 @@ export function organizationProviderChoices(catalog: readonly ModelCatalogEntry[
   );
 }
 
+export function modelProtocolChoices() {
+  return [
+    { key: "chat-completions", label: t`Chat Completions` },
+    { key: "responses", label: t`Responses` },
+    { key: "anthropic-messages", label: t`Anthropic Messages` },
+  ] as const;
+}
+
+export function modelProtocolOverrides(protocol: ModelApiProtocol = "chat-completions") {
+  const choices = modelProtocolChoices();
+  const defaultLabel = choices.find(({ key }) => key === protocol)?.label;
+  return [
+    { key: "" as const, label: defaultLabel ? t`Default (${defaultLabel})` : t`Default` },
+    ...choices,
+  ];
+}
+
 export function modelApiKeyAdvice(): string {
   return i18n._({
     id: "Use a dedicated API key and set a spending limit with your provider if available.",
@@ -48,4 +71,21 @@ export function cliSelfHostSetupAdvice(): string {
     message:
       "Self-hosting setup: install the CLI on the computer running Rakazo, run this command to sign in, then select Verify.",
   });
+}
+
+export function moreModelsSection(
+  mainRole: ModelRoleView | null | undefined,
+  media: MediaModelsView | null | undefined,
+) {
+  const { mainSeesImages, roles, hasMoreModels } = moreModelsSectionState({
+    mainRole,
+    hasImageModels: Boolean(media?.image.options.length || media?.image.customConnections?.length),
+    hasVideoModels: Boolean(media?.video.options.length),
+  });
+  const labels = { computer: t`Computer-use`, image: t`Image`, video: t`Video` };
+  return {
+    mainSeesImages,
+    hasMoreModels,
+    moreModelSummary: roles.map((role) => labels[role]).join(", "),
+  };
 }

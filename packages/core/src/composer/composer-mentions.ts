@@ -1,10 +1,22 @@
-import type { BotAvatarSet, Connection, ConnectionCatalogItem } from "@rakazo/contracts";
+import type {
+  BotAvatarSet,
+  Connection,
+  ConnectionCatalogItem,
+  MentionTargetInput,
+} from "@rakazo/contracts";
 import { displayName } from "../bots/display-name.js";
 import type { CronLabels } from "../routines/schedule.js";
 import { ENGLISH_CRON_LABELS, formatCron } from "../routines/schedule.js";
-import { CJK_CHAR, everyoneWords, mentionSpans } from "./group-mentions.js";
+import { CJK_CHAR, everyoneWords, mentionSpans, mentionStandsAlone } from "./group-mentions.js";
 
-export const COMPOSER_MENTION_KINDS = ["bot", "group", "routine", "connector", "everyone"] as const;
+export const COMPOSER_MENTION_KINDS = [
+  "bot",
+  "group",
+  "routine",
+  "connector",
+  "person",
+  "everyone",
+] as const;
 
 export type ComposerMentionKind = (typeof COMPOSER_MENTION_KINDS)[number];
 
@@ -32,6 +44,10 @@ export type ComposerMention = {
   /** Catalog position before promoting group members for the empty picker. */
   searchOrder?: number;
 };
+
+export function canMentionTeammates(bot?: { conversationMode?: string; access?: string }) {
+  return bot?.conversationMode === "shared" && bot.access !== "selected";
+}
 
 export type MentionPickerBot = {
   id: string;
@@ -115,7 +131,7 @@ export function mentionChipKey(mention: Pick<ComposerMention, "kind" | "id">): s
   return `${mention.kind}:${mention.id}`;
 }
 
-type MentionName = { name: string; kind?: string };
+type MentionName = { name: string; kind?: string; ambiguous?: boolean };
 
 /** Recognize each full mention once, so a name is not also its shorter prefix. */
 function composerMentionSpans(text: string, mentions: readonly MentionName[]) {
@@ -234,7 +250,8 @@ export function splitMentionText<T extends MentionName>(
   let index = 0;
   for (const span of spans) {
     const target = targets.find((candidate) => candidate.name.trim().toLowerCase() === span.name);
-    if (!target) continue;
+    // Match the full name before discarding ambiguity so a shorter prefix cannot win.
+    if (!target || target.ambiguous) continue;
     if (span.start > index) parts.push({ text: text.slice(index, span.start) });
     parts.push({ text: text.slice(span.start, span.end), target });
     index = span.end;
@@ -250,7 +267,7 @@ export function completeComposerMention(
 ): { text: string; caret: number } {
   const suffix = text.slice(query.end);
   const token = `@${mention.name}`;
-  const separator = suffix.length === 0 ? " " : "";
+  const separator = !suffix || !mentionStandsAlone(token + suffix, 0, token.length) ? " " : "";
   return {
     text: `${text.slice(0, query.start)}${token}${separator}${suffix}`,
     caret: query.start + token.length + (separator || suffix.startsWith(" ") ? 1 : 0),
@@ -356,31 +373,18 @@ export function partitionComposerMentions(mentions: readonly ComposerMention[]) 
 }
 
 /** Payload entries for `threads/send` mentions (legacy bare bot ids still accepted). */
-export function toThreadMentionPayload(
-  mentions: readonly ComposerMention[],
-): Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }> {
-  const payload: Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }> =
-    [];
+export function toThreadMentionPayload(mentions: readonly ComposerMention[]): MentionTargetInput[] {
+  const payload: MentionTargetInput[] = [];
   for (const mention of mentions) {
     if (mention.kind === "everyone") continue;
-    if (mention.kind === "bot") {
-      payload.push({ kind: "bot", id: mention.id });
+    if (mention.kind !== "connector") {
+      payload.push({ kind: mention.kind, id: mention.id });
       continue;
     }
-    if (mention.kind === "group") {
-      payload.push({ kind: "group", id: mention.id });
-      continue;
-    }
-    if (mention.kind === "routine") {
-      payload.push({ kind: "routine", id: mention.id });
-      continue;
-    }
-    if (mention.kind === "connector") {
-      if (mention.authStatus === "needs_auth") continue;
-      const connectionId = mention.connectionId ?? mention.id;
-      if (!connectionId || connectionId.startsWith("catalog:")) continue;
-      payload.push({ kind: "connector", id: connectionId });
-    }
+    if (mention.authStatus === "needs_auth") continue;
+    const connectionId = mention.connectionId ?? mention.id;
+    if (!connectionId || connectionId.startsWith("catalog:")) continue;
+    payload.push({ kind: "connector", id: connectionId });
   }
   return payload;
 }
@@ -416,6 +420,18 @@ export function routineScheduleSubtitle(
   return schedule;
 }
 
+export function composerMentionGroup(
+  currentGroupId: string | null | undefined,
+  members?: readonly { botId: string; name: string }[],
+) {
+  return {
+    currentGroupId,
+    includeEveryone: Boolean(currentGroupId),
+    groupMemberNames: members?.map((member) => member.name),
+    groupMemberBotIds: members?.map((member) => member.botId),
+  };
+}
+
 export function buildComposerMentionOptions(input: {
   query: string;
   bots: readonly MentionPickerBot[];
@@ -424,6 +440,8 @@ export function buildComposerMentionOptions(input: {
   connectors: readonly MentionPickerConnector[];
   currentGroupId?: string | null;
   includeEveryone?: boolean;
+  people?: readonly { userId: string; name: string; email: string }[];
+  myUserId?: string;
   /**
    * The group's members. A member named "all" or "所有人" takes that word from `everyone`, as when
    * the message is routed (see everyoneWords); bots outside the group do not.
@@ -447,10 +465,28 @@ export function buildComposerMentionOptions(input: {
       name: "everyone",
       subtitle: "Everyone in this group",
       color: "#85858A",
-      aliases: everyoneWords(input.groupMemberNames ?? []),
+      aliases: everyoneWords([
+        ...(input.groupMemberNames ?? []),
+        ...(input.people ?? []).map((person) => person.name),
+      ]),
     });
   }
 
+  if (input.people) {
+    for (const person of input.people) {
+      const name = person.name.trim();
+      if (!name || person.userId === input.myUserId || !matches(name)) continue;
+      const duplicate = input.people?.some(
+        (other) => other.userId !== person.userId && other.name.trim() === name,
+      );
+      options.push({
+        kind: "person",
+        id: person.userId,
+        name,
+        subtitle: duplicate ? person.email : undefined,
+      });
+    }
+  }
   const memberIds = new Set(!query && input.currentGroupId ? input.groupMemberBotIds : undefined);
   const otherBots: ComposerMention[] = [];
   const botOffset = options.length;

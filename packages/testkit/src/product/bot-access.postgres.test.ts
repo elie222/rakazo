@@ -370,6 +370,41 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     }
   });
 
+  it("checks access again when fetching a listed avatar", async () => {
+    const id = await owner.createBot("Temporary");
+    const models = (await (await api("/models")).json()) as {
+      data: Array<{ id: string; avatar: string }>;
+    };
+    const { avatar } = models.data.find((model) => model.id === id)!;
+    expect(avatar).toMatch(/^\/api\/v1\//);
+    const headers = { authorization: `Bearer ${key.key}` };
+    const image = await handles.app.request(avatar, { headers });
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect(image.headers.get("cache-control")).toBe("no-store");
+    expect((await handles.app.request(avatar)).status).toBe(401);
+    const photo =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+    expect((await owner.call("bots/update", { botId: id, color: photo })).status).toBe(200);
+    const updated = await handles.app.request(avatar, { headers });
+    expect(updated.headers.get("content-type")).toBe("image/jpeg");
+    expect(new Uint8Array(await updated.arrayBuffer()).slice(0, 2)).toEqual(
+      new Uint8Array([255, 216]),
+    );
+
+    const outsider = await signUp("outsider");
+    await outsider.confirm();
+    const created = await outsider.call("apiKeys/create", { name: "other" });
+    expect(created.status).toBe(200);
+    const otherKey = (created.body as { key: string }).key;
+    const denied = await handles.app.request(avatar, {
+      headers: { authorization: `Bearer ${otherKey}` },
+    });
+    expect(denied.status).toBe(404);
+    expect((await owner.call("bots/archive", { botId: id })).status).toBe(200);
+    expect((await handles.app.request(avatar, { headers })).status).toBe(404);
+  });
+
   it("refuses a revoked key", async () => {
     expect((await owner.call("apiKeys/revoke", { id: key.id })).status).toBe(200);
     expect((await api("/models")).status).toBe(401);

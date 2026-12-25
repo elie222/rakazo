@@ -288,6 +288,17 @@ describe("attachment helpers", () => {
     expect(inferAttachmentMimeType("sales.csv", "application/pdf")).toBe("application/pdf");
   });
 
+  it("accepts TSV files, also when the picker reports plain text", () => {
+    const tsv = "text/tab-separated-values";
+    for (const reported of ["", "text/plain", "application/octet-stream", tsv])
+      expect(inferAttachmentMimeType("Sales.TSV", reported)).toBe(tsv);
+    expect(attachmentExtensionForMimeType(tsv)).toBe(".tsv");
+  });
+
+  it("keeps a CSV a CSV when the picker reports plain text", () => {
+    expect(inferAttachmentMimeType("Sales.CSV", "text/plain")).toBe("text/csv");
+  });
+
   it.each([
     "",
     "application/zip",
@@ -863,6 +874,12 @@ describe("matchesArtifactDateFilter", () => {
     expect(matchesArtifactDateFilter(day(4), wednesday, "week", 0)).toBe(true);
     expect(matchesArtifactDateFilter(day(4), wednesday, "week", 1)).toBe(false);
     expect(matchesArtifactDateFilter(day(5), wednesday, "week", 1)).toBe(true);
+  });
+
+  it("excludes the next week even if the viewer's clock is behind", () => {
+    expect(matchesArtifactDateFilter(day(11), wednesday, "week", 0)).toBe(false);
+    expect(matchesArtifactDateFilter(day(11), wednesday, "week", 1)).toBe(true);
+    expect(matchesArtifactDateFilter(day(12), wednesday, "week", 1)).toBe(false);
   });
 
   it("counts days across a month boundary", () => {

@@ -1,11 +1,6 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
-import {
-  FLEET_TOOL_NAMES,
-  TICKET_COMMENT_MAX_LENGTH,
-  TICKET_DESCRIPTION_MAX_LENGTH,
-  TICKET_TITLE_MAX_LENGTH,
-} from "@rakazo/contracts";
+import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   SCRATCHPAD_NOTES_MAX_LENGTH,
@@ -54,6 +49,28 @@ describe("jsonSchemaParameters", () => {
         expect(parseConnectorToolArgs(inputSchema, validated)).toEqual(args);
       }
     }
+  });
+
+  it("accepts any value where the schema is `true` or an array names no items", () => {
+    // schemars writes `true` for any JSON value (serde_json::Value), as Rust MCP servers send it.
+    const inputSchema = {
+      type: "object",
+      properties: {
+        value: true,
+        values: { type: "array", items: true },
+        rows: { type: "array" },
+      },
+      required: ["value", "values", "rows"],
+    };
+    const tool = { name: "mcp__fixture__any", description: "Take any JSON", inputSchema };
+    const parameters = parametersFor(tool);
+    const args = { value: { query: "example" }, values: [{ page: 1 }, [2]], rows: [{ id: "a" }] };
+    const validated = validateToolArguments(
+      { ...tool, parameters },
+      { type: "toolCall", id: "any-input", name: tool.name, arguments: args },
+    );
+    expect(validated).toEqual(args);
+    expect(parseConnectorToolArgs(inputSchema, validated)).toEqual(args);
   });
 
   it.each(["number", "integer"])("preserves %s bounds through SDK validation", (type) => {
@@ -326,11 +343,6 @@ describe("jsonSchemaParameters", () => {
   });
 
   it.each([
-    ["ticket_create", "title", TICKET_TITLE_MAX_LENGTH, { title: "Ship" }],
-    ["ticket_create", "description", TICKET_DESCRIPTION_MAX_LENGTH, { title: "Ship" }],
-    ["ticket_update", "title", TICKET_TITLE_MAX_LENGTH, { id: "t1" }],
-    ["ticket_update", "description", TICKET_DESCRIPTION_MAX_LENGTH, { id: "t1" }],
-    ["ticket_comment", "body", TICKET_COMMENT_MAX_LENGTH, { id: "t1", body: "Ready" }],
     ["scratchpad_add", "title", SCRATCHPAD_TITLE_MAX_LENGTH, { title: "Ship" }],
     ["scratchpad_add", "notes", SCRATCHPAD_NOTES_MAX_LENGTH, { title: "Ship" }],
     ["scratchpad_update", "title", SCRATCHPAD_TITLE_MAX_LENGTH, { itemId: "s1" }],

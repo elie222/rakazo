@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -7,9 +8,11 @@ import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
 import { emptyRoutineDraftState, emptyWatchDraft } from "../../../lib/routines/routine-draft";
 import { RoutineModelSettings } from "./model-settings";
 
-vi.mock("../../../lib/query/rpc", () => ({
-  rpc: { models: { credentials: async () => [], list: async () => [] } },
-}));
+const credentials = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+vi.mock("../../../lib/query/rpc", () => {
+  const rpc = { models: { credentials, list: async () => [] } };
+  return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,12 +24,16 @@ async function open(draft: RoutineDraftState, onChange = vi.fn(), computerOffere
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () =>
     root.render(
-      <RoutineModelSettings
-        draft={draft}
-        onChange={onChange}
-        fieldId="routine"
-        computerOffered={computerOffered}
-      />,
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <RoutineModelSettings
+          draft={draft}
+          onChange={onChange}
+          fieldId="routine"
+          computerOffered={computerOffered}
+        />
+      </QueryClientProvider>,
     ),
   );
   const trigger = document.querySelector<HTMLButtonElement>('[aria-label="Advanced"]')!;
@@ -71,7 +78,7 @@ it("offers no in-chat switch to a routine that watches for changes", async () =>
 const computerSwitch = () =>
   document.getElementById("routine-computer") as HTMLButtonElement | null;
 
-it("offers Use my computer only where the server offers it, and not with a run in the chat", async () => {
+it("offers Use my computer whenever the server offers it, including in-chat and webhook routines", async () => {
   const hidden = await open(emptyRoutineDraftState());
   expect(computerSwitch()).toBeNull();
   await act(async () => hidden.root.unmount());
@@ -88,20 +95,44 @@ it("offers Use my computer only where the server offers it, and not with a run i
   document.body.replaceChildren();
 
   const inChat = await open({ ...draft, inChat: true }, vi.fn(), true);
-  expect(computerSwitch()).toBeNull();
+  expect(computerSwitch()).not.toBeNull();
   await act(async () => inChat.root.unmount());
   document.body.replaceChildren();
 
-  // The server refuses it once outside events start the routine.
   const hooked = await open({ ...draft, webhookEnabled: true }, vi.fn(), true);
-  expect(computerSwitch()).toBeNull();
+  expect(computerSwitch()).not.toBeNull();
   await act(async () => hooked.root.unmount());
 });
 
-it("turns Use my computer off when the routine starts running in the chat", async () => {
+it("keeps Use my computer on when the routine starts running in the chat", async () => {
   const draft = { ...emptyRoutineDraftState(), useComputer: true };
   const { root, onChange } = await open(draft, vi.fn(), true);
   await act(async () => inChatSwitch()!.click());
-  expect(onChange).toHaveBeenCalledWith({ ...draft, inChat: true, useComputer: false });
+  expect(onChange).toHaveBeenCalledWith({ ...draft, inChat: true });
+  await act(async () => root.unmount());
+});
+
+it("uses the serving server's thinking default when the Space displays a different server", async () => {
+  credentials.mockResolvedValueOnce(
+    ["East", "West"].map((id, preferenceRank) => ({
+      id,
+      preferenceRank,
+      label: id,
+      provider: "openai-compatible",
+      hasKey: true,
+      isDefault: false,
+      modelId: preferenceRank ? "shared" : "other",
+      preferenceModelId: "other",
+      enabledModelIds: ["other", "shared"],
+      modelSettings: {
+        shared: { reasoning: !preferenceRank, thinkingLevel: preferenceRank ? "off" : "high" },
+      },
+    })),
+  );
+  const { root } = await open({
+    ...emptyRoutineDraftState(),
+    modelKey: "openai-compatible::shared",
+  });
+  expect(document.getElementById("routine-thinking")?.textContent).toContain("Default (High)");
   await act(async () => root.unmount());
 });

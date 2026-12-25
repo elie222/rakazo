@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   abortableDelay,
   anySignal,
+  createLatestGate,
   deadlineSignal,
   mapConcurrent,
   requestDeadline,
@@ -211,5 +212,18 @@ describe("mapConcurrent", () => {
     first.resolve(0);
     await flush();
     expect(started).toEqual([0, 1]);
+  });
+});
+
+describe("createLatestGate", () => {
+  it("keeps only the newest attempt current and invalidates on demand", () => {
+    const gate = createLatestGate();
+    const first = gate.begin();
+    expect(first()).toBe(true);
+    const second = gate.begin();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+    gate.invalidate();
+    expect(second()).toBe(false);
   });
 });

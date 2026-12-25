@@ -55,6 +55,8 @@ export const CacheCapabilitiesSchema = z.object({
   retentionMs: z.number().int().positive().max(2147483647).optional(),
   minimumTokens: z.number().int().nonnegative().max(2147483647).optional(),
   scope: z.enum(["account", "connection"]),
+  /** Send a stable, opaque session ID on compatible model requests. */
+  sessionAffinity: z.boolean().optional(),
   retentionMode: z.enum(["none", "short", "long"]).optional(),
   inputCostPerMillion: z.number().nonnegative().optional(),
   readCostPerMillion: z.number().nonnegative().optional(),
@@ -76,6 +78,16 @@ export function modelOutputLeavesInputRoom(
   return typeof maxTokens !== "number" || contextWindow === undefined || maxTokens < contextWindow;
 }
 
+/** Wire protocols for compatible model connections, in the order shown in settings. */
+export const MODEL_API_PROTOCOLS = [
+  { key: "chat-completions", title: "Chat Completions" },
+  { key: "responses", title: "Responses" },
+  { key: "anthropic-messages", title: "Anthropic Messages" },
+] as const;
+
+export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) => key));
+export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
+
 /**
  * One model's own settings on a connection. Omitted fields follow the model card. Image input
  * and thinking apply only where the catalog cannot tell, since its answer is authoritative.
@@ -83,6 +95,8 @@ export function modelOutputLeavesInputRoom(
  */
 export const ModelSettingsSchema = z
   .object({
+    /** Compatible connections only. Omit to follow the connection protocol. */
+    apiProtocol: ModelApiProtocolSchema.optional(),
     contextWindow: z.number().int().min(1).max(MAX_MODEL_CONTEXT_WINDOW).optional(),
     maxTokens: z.number().int().min(1).max(MAX_MODEL_MAX_TOKENS).optional(),
     images: z.boolean().optional(),
@@ -120,20 +134,14 @@ export const ModelSettingsSaveSchema = z.object({
 });
 export type ModelSettingsSave = z.infer<typeof ModelSettingsSaveSchema>;
 
-/** Wire protocols for compatible model connections, in the order shown in settings. */
-export const MODEL_API_PROTOCOLS = [
-  { key: "chat-completions", title: "Chat Completions" },
-  { key: "responses", title: "Responses" },
-  { key: "anthropic-messages", title: "Anthropic Messages" },
-] as const;
-
-export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) => key));
-export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
-
 export const ModelCredentialSchema = z.object({
   preserveModelOrder: z.boolean().optional(),
   /** Computed space preference order; credentials themselves remain newest first. */
   preferenceRank: z.number().int().nonnegative().optional(),
+  /** The saved routing preference when modelId shows the Space main model instead. */
+  preferenceModelId: z.string().nullable().optional(),
+  /** Space pin shown in the picker but absent from the server's enabled list. */
+  displayOnlyModelId: z.string().optional(),
   ...ModelContextLimitsSchema.shape,
   id: Id,
   provider: z.string(),
@@ -160,14 +168,19 @@ export const ModelCredentialSchema = z.object({
   thinkingLevels: z.array(ThinkingLevelSchema).optional(),
   /** Openai-compatible only; always contains `modelId` when set. */
   enabledModelIds: z.array(z.string()).optional(),
+  modelLabels: z.record(z.string(), z.string()).optional(),
+  /** Original names only where the connection picker added an ID to distinguish models. */
+  originalModelNames: z.record(z.string(), z.string()).optional(),
   /** The connection's enabled models that accept images, where it declares them per model. */
   visionModelIds: z.array(z.string()).optional(),
   /** Settings saved for individual models on this connection. */
   modelSettings: z.record(z.string(), ModelSettingsSchema).optional(),
   /** What each compatible model does where its own settings say nothing. */
   modelDefaults: z.record(z.string(), ModelSettingsSchema).optional(),
-  /** Thinking levels each offered model supports, for connections whose models come from a CLI. */
+  /** Thinking levels reported by a CLI or compatible endpoint for each model. */
   modelThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
+  /** Models whose Messages efforts differ from the standard thinking budgets. */
+  messagesThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
   /** Stored secret kind. Absent when the secret could not be read. */
   authKind: z.enum(["api_key", "oauth", "openai_compatible", "cli"]).optional(),
   /**
@@ -175,6 +188,11 @@ export const ModelCredentialSchema = z.object({
    * owner has to sign in again. Model choices on this connection are kept.
    */
   reconnectRequired: z.boolean().optional(),
+  /**
+   * ISO timestamp when an expiring subscription sign-in will end, present only
+   * during the pre-expiry warning window while the connection is still usable.
+   */
+  signInExpiresAt: z.string().datetime().optional(),
 });
 export type ModelCredential = z.infer<typeof ModelCredentialSchema>;
 
@@ -493,6 +511,8 @@ export const ModelCatalogEntrySchema = z.object({
   auth: z.enum(["api-key", "oauth", "both", "cli"]).optional(),
   oauthLabel: z.string().optional(),
   authHint: z.string().optional(),
+  /** How the provider's keys start, for an empty key field. */
+  keyPlaceholder: z.string().optional(),
   subscription: z.boolean().optional(),
   signIn: ModelOAuthSignInModeSchema.optional(),
   /** A setting the provider makes the user turn on before its sign-in can work; shown before the sign-in starts. */

@@ -513,6 +513,17 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       ),
     ).rejects.toBeInstanceOf(IsolationError);
 
+    await expect(as(carol).artifacts.removeMany({ artifactIds: [artifact.id] })).resolves.toEqual({
+      readOnlyIds: [],
+    });
+    await expect(
+      as(bob).artifacts.removeMany({
+        artifactIds: [artifact.id, botlessArtifact.id, botlessArtifact.id],
+      }),
+    ).resolves.toEqual({ readOnlyIds: [artifact.id] });
+    expect(await system.artifact.findUnique({ where: { id: artifact.id } })).not.toBeNull();
+    expect(await system.artifact.findUnique({ where: { id: botlessArtifact.id } })).toBeNull();
+
     // Revocation: create a task owned by bob on restrictedA, verify bob can read it, then revoke bob -> null.
     const task = await system.task.create({
       data: {

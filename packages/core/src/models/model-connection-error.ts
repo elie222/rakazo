@@ -333,6 +333,19 @@ function foldAsciiCase(text: string): string {
   return text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 }
 
+/** A custom header may be echoed whole or as just its authentication token. */
+function modelHeaderSecrets(value: string, exact = false): string[] {
+  const entered = value.trim();
+  const token = SCHEME_LED_VALUE.exec(entered)?.[1];
+  if (exact && token) return [entered, token];
+  // A short plain word ("Bearer token") would blank that word in every message.
+  return token &&
+    token.length >= MIN_KNOWN_SECRET_LENGTH &&
+    (token.length >= MIN_HIDDEN_ANYWHERE_LENGTH || !PLAIN_WORD.test(token))
+    ? [entered, token]
+    : [entered];
+}
+
 /**
  * The values as entered, and as a URL or a JSON string would carry them. They are matched without
  * regard to letter case, so `%2f` hides what was encoded as `%2F`.
@@ -341,15 +354,9 @@ function knownSecretForms(secrets: ReadonlyArray<string | null | undefined>) {
   const anywhere = new Set<string>();
   const alone = new Set<string>();
   for (const secret of secrets) {
-    const entered = secret?.trim();
-    if (!entered) continue;
-    // A header value such as `Bearer abc1` is sent whole, and an error may repeat only its token.
-    // A short token that is a plain word (`Bearer token`) would blank that word in every message.
-    const token = SCHEME_LED_VALUE.exec(entered)?.[1];
-    const tokenIsKnown =
-      token && (token.length >= MIN_HIDDEN_ANYWHERE_LENGTH || !PLAIN_WORD.test(token));
-    for (const value of [entered, tokenIsKnown ? token : undefined]) {
-      if (!value || value.length < MIN_KNOWN_SECRET_LENGTH) continue;
+    if (!secret) continue;
+    for (const value of modelHeaderSecrets(secret)) {
+      if (value.length < MIN_KNOWN_SECRET_LENGTH) continue;
       const forms = value.length < MIN_HIDDEN_ANYWHERE_LENGTH ? alone : anywhere;
       const json = JSON.stringify(value).slice(1, -1);
       forms.add(value).add(json).add(json.replaceAll("/", "\\/"));
@@ -381,16 +388,29 @@ function redactKnownSecrets(text: string, secrets: ReadonlyArray<string | null |
     offset = end;
   }
   output += text.slice(offset);
-  if (alone.length === 0) return output;
+  return alone.length ? output.replace(standalonePattern(alone, "gi"), MARKER) : output;
+}
+
+function standalonePattern(alone: string[], flags: string) {
   // Longest first, so a value is not cut short by a shorter one it starts with.
-  const standingAlone = new RegExp(
+  return new RegExp(
     `(?<![A-Za-z0-9])(?:${alone
       .sort((a, b) => b.length - a.length)
       .map((form) => form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
       .join("|")})(?![A-Za-z0-9])`,
-    "gi",
+    flags,
   );
-  return output.replace(standingAlone, MARKER);
+}
+
+/** Compile once per model list. Even a one-character flag is unsafe as the entire name. */
+export function modelNameContainsSecret(values: string[]) {
+  const exact = new Set(values.flatMap((value) => modelHeaderSecrets(value, true)));
+  const { anywhere, alone } = knownSecretForms([...exact]);
+  const short = alone.length ? standalonePattern(alone, "i") : undefined;
+  return (name: string) => {
+    const folded = foldAsciiCase(name);
+    return exact.has(name) || short?.test(name) || anywhere.some((value) => folded.includes(value));
+  };
 }
 
 /** The credentials a model connection form holds, for `sanitizeModelConnectionError`. */

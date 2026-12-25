@@ -31,9 +31,12 @@ export function openGoogleDuplex(
   const captions = new Map<string, { speaker: "party" | "agent"; text: string }>();
   const calls = new Map<string, string>();
   const emit = request.onEvent;
+  // Text is only taken at creation, so earlier chat cannot wait for the caller to speak.
+  const input = [request.delegation?.context, request.initialHistory].filter(Boolean).join("\n\n");
   const flush = (id: string) => {
     const line = captions.get(id);
     captions.delete(id);
+    if (line && !line.text.trim()) request.onCaption?.(line.speaker, "");
     if (line?.text.trim())
       emit({ type: "transcript", speaker: line.speaker, text: line.text.trim() });
   };
@@ -55,9 +58,7 @@ export function openGoogleDuplex(
           model: DUPLEX_MODEL,
           store: false,
           system_instruction: request.instructions,
-          ...(request.delegation?.context
-            ? { input: request.delegation.context, input_mode: "silent" }
-            : {}),
+          ...(input ? { input, input_mode: "silent" } : {}),
           tools: request.tools.map(({ name, description, parameters }) => ({
             type: "function",
             name,
@@ -102,7 +103,10 @@ export function openGoogleDuplex(
             return;
           case "output.transcript.delta": {
             const line = captions.get(e.transcript_id);
-            if (line && e.transcription_type === "final" && e.text) line.text += e.text;
+            if (!line || !e.text) return;
+            const preview = line.text + e.text;
+            if (e.transcription_type === "final") line.text = preview;
+            request.onCaption?.(line.speaker, preview);
             return;
           }
           case "output.transcript.stop":

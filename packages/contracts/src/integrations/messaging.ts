@@ -2,6 +2,7 @@ import * as z from "zod";
 import { Id } from "../ids.js";
 
 export const MessagingLinkedIdentitySchema = z.object({
+  replyOnly: z.boolean().optional(),
   id: Id,
   provider: z.string(),
   address: z.string(),

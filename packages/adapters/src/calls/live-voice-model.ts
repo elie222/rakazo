@@ -3,6 +3,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { LIVE_VOICE_LONGEST_PAUSE_MS } from "@rakazo/contracts/voice-live";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { LIVE_VOICE_HANDED_OVER, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
 
@@ -45,8 +46,11 @@ export class LiveVoiceModel {
   private readonly answerable = new Set<string>();
   private said = "";
   private lastSpeaker: "agent" | "party" | undefined;
+  private callerSpoke = false;
   /** A renewed session remarks on what it was told, which is not for the caller to hear. */
   private muted = false;
+  /** A remark kept to itself had a marked pause; for the caller it lasts until the next audio. */
+  private mutedPause = false;
   /** What the model was given to say and has not said; `marked` when it marks that line. */
   private unsaid: { text: string; marked: boolean }[] = [];
 
@@ -110,6 +114,10 @@ export class LiveVoiceModel {
     const opened = await this.host.open(
       {
         ...request,
+        onCaption: (speaker, text) => {
+          if (current && !this.closed && !(this.muted && speaker === "agent"))
+            request.onCaption?.(speaker, text);
+        },
         onEvent: (event) => {
           if (!current) return;
           if (event.type === "closed") current = false;
@@ -135,13 +143,21 @@ export class LiveVoiceModel {
       event.type === "party_speaking" ||
       event.type === "speech_started" ||
       (event.type === "transcript" && event.speaker === "party")
-    )
+    ) {
       this.muted = false;
+      this.callerSpoke = true;
+    }
     if (
       this.muted &&
       (event.type === "audio" || (event.type === "transcript" && event.speaker === "agent"))
-    )
+    ) {
+      if (event.type === "audio" && event.pauseMs !== undefined) this.mutedPause = true;
       return;
+    }
+    if (event.type === "audio" && this.mutedPause) {
+      event = { ...event, pauseMs: LIVE_VOICE_LONGEST_PAUSE_MS };
+      this.mutedPause = false;
+    }
     if (event.type === "transcript") {
       this.note(`${event.speaker === "party" ? "User" : "You"}: ${event.text}`);
       this.lastSpeaker = event.speaker;
@@ -183,14 +199,19 @@ export class LiveVoiceModel {
     await bestEffort("live-voice.close-broken-session", broken.close());
     if (this.closed) return;
     const { request } = this.host;
+    // The caller's last words may still need an answer, before they speak again.
+    const history = this.callerSpoke ? request.initialHistory : undefined;
     try {
       await this.openSession({
         ...request,
         ...(request.delegation
           ? {
+              initialHistory: history ? undefined : request.initialHistory,
               delegation: {
                 ...request.delegation,
-                context: this.host.renewedContext(this.said.trim()),
+                context: [this.host.renewedContext(this.said.trim()), history]
+                  .filter(Boolean)
+                  .join("\n\n"),
               },
             }
           : {}),

@@ -9,7 +9,7 @@ import { ChangeLatch } from "../threads/event-stream.js";
 const IDLE_WAIT_MS = 60_000;
 const PUBLISH_RETRY_MS = 15_000;
 
-const organizationChangesTopic = (userId: string) => `organization-changes:${userId}`;
+export const organizationChangesTopic = (userId: string) => `organization-changes:${userId}`;
 
 /**
  * Tells every member of the organization, and `alsoUserIds` (someone just removed), that its

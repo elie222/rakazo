@@ -53,7 +53,10 @@ test("hosted compatible providers appear in onboarding and require a key", async
   const stamp = Date.now();
   await signup(page, `hosted-models-${stamp}@rakazo.test`, "password12", "Model setup");
   await expect(page.getByRole("heading", { name: "Connect a model" })).toBeVisible();
-  await page.getByRole("button", { name: "More providers", exact: true }).click();
+  const moreProviders = page.getByRole("button", { name: "More providers", exact: true });
+  await expect(moreProviders).toBeVisible();
+  await captureScreenshot(page, testInfo, "picker-quick");
+  await moreProviders.click();
   const providerPicker = page.getByRole("combobox", { name: "Provider" });
   const continueButton = page.getByRole("button", { name: "Continue", exact: true });
   const apiKey = page.getByLabel("API key", { exact: true });
@@ -91,4 +94,44 @@ test("hosted compatible providers appear in onboarding and require a key", async
   await expect(continueButton).toBeEnabled();
   await apiKey.fill("");
   await expect(continueButton).toBeDisabled();
+});
+
+test("a rejected key can be skipped with starter credits", async ({ page }, testInfo) => {
+  await page.route("**/rpc/me", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        json: {
+          ...body.json,
+          needsSignupSurvey: false,
+          needsModel: false,
+          starterCredits: true,
+        },
+      },
+    });
+  });
+  await page.route("**/rpc/models/connect", (route) =>
+    route.fulfill({
+      status: 400,
+      json: {
+        json: {
+          code: "BAD_REQUEST",
+          status: 400,
+          defined: false,
+          message: "Your model provider rejected the API key. Check your connection settings.",
+        },
+      },
+    }),
+  );
+  await signup(page, `starter-recovery-${Date.now()}@rakazo.test`, "password12", "Model setup");
+  await page.getByRole("button", { name: "OpenAI API", exact: true }).click();
+  await page.getByLabel("API key", { exact: true }).fill("fixture-key");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const fallback = page.getByRole("button", { name: "Try with Rakazo credits" });
+  await expect(fallback).toBeVisible();
+  await captureScreenshot(page, testInfo, "starter-credit-recovery");
+  await fallback.click();
+  await expect(page).toHaveURL(/\/app\//, { timeout: 20_000 });
 });

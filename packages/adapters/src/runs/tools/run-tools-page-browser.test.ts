@@ -912,7 +912,7 @@ describe("a login saved for more than one site", () => {
         checkpoint: { markDirty: () => {} },
         get: async () => computer,
       },
-      tools: { disabled: new Set<string>() },
+      tools: { disabled: new Set<string>(), builtins: [{ name: "list_secrets" }] },
       providers: { browser },
       secrets: [] as string[],
       state: {
@@ -945,6 +945,40 @@ describe("a login saved for more than one site", () => {
     };
     return { db, secretStore, scope, destination, plaintext, browser, ctx, tool, fill, signInOn };
   }
+
+  it("shows only permitted login names when entering a matching origin", async () => {
+    const { tool, db, scope, secretStore, destination, plaintext, ctx } = await savedLogin();
+    await storeBotSecret({
+      prisma: db.prisma,
+      secretStore,
+      scope,
+      plaintext,
+      destination: { ...destination, name: "second_login" },
+    });
+    const visit = async (origin: string) => {
+      const result = JSON.parse(await tool("browser_navigate", { url: `${origin}/sign-in` }));
+      return result.savedLogins;
+    };
+    expect((await visit(sites.own)).sort()).toEqual(["second_login", "site_login"]);
+    expect(await tool("browser_snapshot", {})).not.toContain("savedLogins");
+    expect(await visit(sites.other)).toEqual(["site_login"]);
+    expect(await visit(sites.lookalike)).toBeUndefined();
+    await relabelVaultItem(db.prisma, scope, "second_login", { policy: "off" });
+    expect(await visit(sites.own)).toEqual(["site_login"]);
+    ctx.tools.builtins = [];
+    expect(await visit(sites.other)).toBeUndefined();
+  });
+
+  it("uses the site reached after a redirect and ignores failed visits", async () => {
+    const { browser, tool } = await savedLogin();
+    const navigate = vi.spyOn(browser, "navigate");
+    navigate.mockResolvedValueOnce({ url: sites.elsewhere, title: "Elsewhere" });
+    expect(await tool("browser_navigate", { url: sites.own })).not.toContain("savedLogins");
+    navigate.mockResolvedValueOnce({ url: sites.own, title: "", error: "offline" });
+    expect(await tool("browser_navigate", { url: sites.own })).not.toContain("savedLogins");
+    navigate.mockResolvedValueOnce({ url: sites.own, title: "Sign in" });
+    expect(await tool("browser_navigate", { url: sites.elsewhere })).toContain("site_login");
+  });
 
   it("keeps filling on an extra site whose host holds a value the run now hides", async () => {
     const { tool, fill } = await savedLogin();

@@ -397,10 +397,29 @@ function stripRoutineSkillMention(prompt: string, name: string): string {
   return parts.join("");
 }
 
+/** Only consecutive slash lines in chat attach more skills. A blank or unknown line starts the body. */
+function expandChatSkills(prompt: string, first: SkillRecord, skills: readonly SkillRecord[]) {
+  const lines = prompt.trimStart().split("\n");
+  const selected = new Set([first]);
+  let index = 1;
+  for (; index < lines.length; index++) {
+    const line = lines[index]!;
+    if (!line.startsWith("/")) break;
+    const skill = findSkillByName(skills, line.slice(1));
+    if (!skill) break;
+    selected.add(skill);
+  }
+  const blocks = [...selected].map((skill) => formatForcedSkillPrompt(skill.name, skill.content));
+  const body = lines.slice(index).join("\n").trim();
+  if (body) blocks.push(body);
+  return blocks.join("\n\n");
+}
+
 /** Expand forced `/Name` or routine `@Name` mentions into full skill bodies for the task prompt. */
 export function expandSkillReferencesInPrompt(
   prompt: string,
   skills: readonly SkillRecord[],
+  source: "routine" | "chat" = "routine",
 ): string {
   if (containsMeetingTranscript(prompt)) return prompt;
   const forced = extractForcedSkillName(prompt);
@@ -411,6 +430,8 @@ export function expandSkillReferencesInPrompt(
       if (restAlreadyIncludesSkillContent(forced.rest, skill.content)) {
         return prompt.trimStart();
       }
+      if (source === "chat" && forced.rest.startsWith("/"))
+        return expandChatSkills(prompt, skill, skills);
       return formatForcedSkillPrompt(skill.name, skill.content, forced.rest);
     }
   }

@@ -17,6 +17,18 @@ afterEach(async () => {
 });
 
 describe("app icon", () => {
+  it("commits one window's icon before applying the next window's choice", async () => {
+    await loadAppIcon(userData);
+    const previous: string[] = [];
+    const set = createAppIconSetHandler(userData, () => previous.push(currentAppIcon()), vi.fn());
+
+    await Promise.all([set(null, "cap"), set(null, "tie")]);
+
+    expect(previous).toEqual(["default", "cap"]);
+    expect(currentAppIcon()).toBe("tie");
+    expect(await loadAppIcon(userData)).toBe("tie");
+  });
+
   it("keeps the picked icon across launches", async () => {
     const apply = vi.fn();
     await expect(createAppIconSetHandler(userData, apply, vi.fn())(null, "cap")).resolves.toBe(

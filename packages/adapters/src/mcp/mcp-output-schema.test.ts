@@ -557,6 +557,348 @@ describe("MCP tool discovery with a non-object output schema", () => {
   });
 });
 
+/** Declared by the Search Console MCP `sites_list` tool. Live results use `siteOwner`. */
+const SITES_LIST_OUTPUT_SCHEMA: JsonSchemaType = {
+  $defs: {
+    WmxSite: {
+      type: "object",
+      properties: {
+        permissionLevel: {
+          type: "string",
+          enum: [
+            "SITE_PERMISSION_LEVEL_UNSPECIFIED",
+            "SITE_OWNER",
+            "SITE_FULL_USER",
+            "SITE_RESTRICTED_USER",
+            "SITE_UNVERIFIED_USER",
+          ],
+        },
+        siteUrl: { type: "string" },
+      },
+    },
+  },
+  type: "object",
+  properties: {
+    siteEntry: { type: "array", items: { $ref: "#/$defs/WmxSite" } },
+  },
+};
+
+/** Declared by the Search Console MCP `query` tool. Live results use `byProperty`. */
+const SEARCH_QUERY_OUTPUT_SCHEMA: JsonSchemaType = {
+  type: "object",
+  properties: {
+    responseAggregationType: {
+      type: "string",
+      enum: ["AUTO", "BY_PROPERTY", "BY_PAGE", "BY_NEWS_SHOWCASE_PANEL"],
+    },
+    rows: { type: "array" },
+  },
+};
+
+/** Analytics report headers already match this protobuf enum, and must keep matching. */
+const METRIC_HEADER_OUTPUT_SCHEMA: JsonSchemaType = {
+  type: "object",
+  properties: {
+    metricHeaders: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          type: {
+            type: "string",
+            enum: ["METRIC_TYPE_UNSPECIFIED", "TYPE_INTEGER", "TYPE_FLOAT"],
+          },
+        },
+      },
+    },
+  },
+};
+
+describe("MCP output schema JSON enum aliases", () => {
+  it("reproduces Search Console results that fail the declared protobuf enums", () => {
+    const sites = new AjvJsonSchemaValidator().getValidator(SITES_LIST_OUTPUT_SCHEMA);
+    const query = new AjvJsonSchemaValidator().getValidator(SEARCH_QUERY_OUTPUT_SCHEMA);
+
+    expect(
+      sites({
+        siteEntry: [
+          { siteUrl: "https://example.test/", permissionLevel: "siteOwner" },
+          { siteUrl: "sc-domain:example.test", permissionLevel: "siteUnverifiedUser" },
+        ],
+      }).valid,
+    ).toBe(false);
+    expect(query({ responseAggregationType: "byProperty", rows: [] }).valid).toBe(false);
+    expect(query({ responseAggregationType: "byPage", rows: [] }).valid).toBe(false);
+  });
+
+  it("accepts JSON enum aliases and still rejects values outside the enum", () => {
+    const schema = structuredClone(SITES_LIST_OUTPUT_SCHEMA);
+    const validate = createMcpJsonSchemaValidator().getValidator(schema);
+
+    expect(schema).toEqual(SITES_LIST_OUTPUT_SCHEMA);
+    expect(
+      validate({
+        siteEntry: [
+          { siteUrl: "https://example.test/", permissionLevel: "siteOwner" },
+          { siteUrl: "sc-domain:example.test", permissionLevel: "siteUnverifiedUser" },
+        ],
+      }),
+    ).toMatchObject({ valid: true });
+    expect(
+      validate({
+        siteEntry: [{ siteUrl: "https://example.test/", permissionLevel: "SITE_OWNER" }],
+      }),
+    ).toMatchObject({ valid: true });
+    expect(
+      validate({
+        siteEntry: [{ siteUrl: "https://example.test/", permissionLevel: "admin" }],
+      }).valid,
+    ).toBe(false);
+    expect(
+      validate({
+        siteEntry: [{ siteUrl: "https://example.test/", permissionLevel: 1 }],
+      }).valid,
+    ).toBe(false);
+  });
+
+  it("accepts JSON aggregation types from Search Console query results", () => {
+    const validate = createMcpJsonSchemaValidator().getValidator(SEARCH_QUERY_OUTPUT_SCHEMA);
+
+    expect(validate({ responseAggregationType: "byProperty", rows: [] })).toMatchObject({
+      valid: true,
+    });
+    expect(validate({ responseAggregationType: "byPage", rows: [] })).toMatchObject({
+      valid: true,
+    });
+    expect(validate({ responseAggregationType: "auto", rows: [] })).toMatchObject({ valid: true });
+    expect(validate({ responseAggregationType: "BY_PROPERTY", rows: [] })).toMatchObject({
+      valid: true,
+    });
+    expect(validate({ responseAggregationType: "bySomethingElse", rows: [] }).valid).toBe(false);
+    expect(validate({ responseAggregationType: "byProperty", rows: "nope" }).valid).toBe(false);
+  });
+
+  it("keeps Analytics protobuf enum values valid", () => {
+    const validate = createMcpJsonSchemaValidator().getValidator(METRIC_HEADER_OUTPUT_SCHEMA);
+
+    expect(
+      validate({ metricHeaders: [{ name: "activeUsers", type: "TYPE_INTEGER" }] }),
+    ).toMatchObject({ valid: true });
+    expect(validate({ metricHeaders: [{ name: "activeUsers", type: "INTEGER" }] }).valid).toBe(
+      false,
+    );
+  });
+
+  it("accepts JSON enum aliases after repairing an illegal unicode pattern", () => {
+    const schema: JsonSchemaType = {
+      type: "object",
+      properties: {
+        href: { type: "string", pattern: PAYPAL_STYLE_PATTERN },
+        permissionLevel: {
+          type: "string",
+          enum: ["SITE_OWNER", "SITE_UNVERIFIED_USER"],
+        },
+      },
+      required: ["href", "permissionLevel"],
+      additionalProperties: false,
+    };
+    const original = structuredClone(schema);
+    const validate = createMcpJsonSchemaValidator().getValidator(schema);
+
+    expect(schema).toEqual(original);
+    expect(
+      validate({ href: "https://example.test/", permissionLevel: "SITE_OWNER" }),
+    ).toMatchObject({ valid: true });
+    expect(validate({ href: "not-a-url", permissionLevel: "siteOwner" })).toMatchObject({
+      valid: true,
+    });
+    expect(validate({ href: "https://example.test/", permissionLevel: "admin" }).valid).toBe(false);
+    expect(validate({ href: "https://example.test/", permissionLevel: 1 }).valid).toBe(false);
+  });
+});
+
+describe("MCP tool calls with JSON enum aliases", () => {
+  const tools = [
+    {
+      name: "sites_list",
+      inputSchema: { type: "object" },
+      outputSchema: SITES_LIST_OUTPUT_SCHEMA,
+    },
+    {
+      name: "query",
+      inputSchema: { type: "object" },
+      outputSchema: SEARCH_QUERY_OUTPUT_SCHEMA,
+    },
+    {
+      name: "run_report",
+      inputSchema: { type: "object" },
+      outputSchema: METRIC_HEADER_OUTPUT_SCHEMA,
+    },
+  ];
+
+  async function callWith(name: string, structuredContent: Record<string, unknown>) {
+    const session = new McpSession();
+    try {
+      await session.connectRemote({
+        url: "https://mcp.example.test/mcp",
+        network: {
+          ...TEST_NETWORK,
+          fetch: fixtureFetch(tools, {
+            content: [{ type: "text", text: "ok" }],
+            structuredContent,
+          }),
+        },
+      });
+      await session.listTools();
+      return await session.callTool(name);
+    } finally {
+      await session.close();
+    }
+  }
+
+  it("returns Search Console site lists and queries to the caller", async () => {
+    const sites = {
+      siteEntry: [
+        { siteUrl: "https://example.test/", permissionLevel: "siteOwner" },
+        { siteUrl: "sc-domain:example.test", permissionLevel: "siteUnverifiedUser" },
+      ],
+    };
+    const query = { responseAggregationType: "byProperty", rows: [] };
+
+    await expect(callWith("sites_list", sites)).resolves.toMatchObject({
+      structuredContent: sites,
+    });
+    await expect(callWith("query", query)).resolves.toMatchObject({ structuredContent: query });
+    await expect(
+      callWith("query", { responseAggregationType: "byPage", rows: [] }),
+    ).resolves.toMatchObject({
+      structuredContent: { responseAggregationType: "byPage", rows: [] },
+    });
+  });
+
+  it("still rejects Search Console results that are not enum aliases", async () => {
+    await expect(
+      callWith("sites_list", {
+        siteEntry: [{ siteUrl: "https://example.test/", permissionLevel: "admin" }],
+      }),
+    ).rejects.toThrow(/does not match the tool's output schema/);
+    await expect(
+      callWith("query", { responseAggregationType: "bySomethingElse", rows: [] }),
+    ).rejects.toThrow(/does not match the tool's output schema/);
+  });
+
+  it("still accepts Analytics results that already match the declared enums", async () => {
+    const report = { metricHeaders: [{ name: "activeUsers", type: "TYPE_INTEGER" }] };
+    await expect(callWith("run_report", report)).resolves.toMatchObject({
+      structuredContent: report,
+    });
+  });
+});
+
+describe("MCP tool calls with referenced JSON enum aliases", () => {
+  const siteSchema = {
+    $id: "https://example.test/schemas/wmx-site",
+    type: "object",
+    properties: {
+      permissionLevel: {
+        type: "string",
+        enum: ["SITE_OWNER", "SITE_UNVERIFIED_USER"],
+      },
+      siteUrl: { type: "string" },
+    },
+  };
+  const tools = [
+    {
+      name: "site",
+      inputSchema: { type: "object" },
+      outputSchema: siteSchema,
+    },
+    {
+      name: "sites_list",
+      inputSchema: { type: "object" },
+      outputSchema: {
+        type: "object",
+        properties: {
+          siteEntry: { type: "array", items: { $ref: siteSchema.$id } },
+        },
+      },
+    },
+    {
+      name: "site_query",
+      inputSchema: { type: "object" },
+      outputSchema: {
+        type: "object",
+        properties: {
+          responseAggregationType: {
+            type: "string",
+            enum: ["BY_PROPERTY", "BY_PAGE"],
+          },
+          site: { $ref: siteSchema.$id },
+        },
+      },
+    },
+  ];
+
+  async function callWith(name: string, structuredContent: Record<string, unknown>) {
+    const session = new McpSession();
+    try {
+      await session.connectRemote({
+        url: "https://mcp.example.test/mcp",
+        network: {
+          ...TEST_NETWORK,
+          fetch: fixtureFetch(tools, {
+            content: [{ type: "text", text: "ok" }],
+            structuredContent,
+          }),
+        },
+      });
+      await session.listTools();
+      return await session.callTool(name);
+    } finally {
+      await session.close();
+    }
+  }
+
+  it("accepts JSON enum aliases through a $ref to another listed tool", async () => {
+    const listed = {
+      siteEntry: [{ siteUrl: "https://example.test/", permissionLevel: "siteOwner" }],
+    };
+    const declared = {
+      siteEntry: [{ siteUrl: "https://example.test/", permissionLevel: "SITE_OWNER" }],
+    };
+
+    await expect(callWith("sites_list", listed)).resolves.toMatchObject({
+      structuredContent: listed,
+    });
+    await expect(callWith("sites_list", declared)).resolves.toMatchObject({
+      structuredContent: declared,
+    });
+    await expect(
+      callWith("sites_list", {
+        siteEntry: [{ siteUrl: "https://example.test/", permissionLevel: "admin" }],
+      }),
+    ).rejects.toThrow(/does not match the tool's output schema/);
+  });
+
+  it("accepts referenced aliases when the tool also declares a local enum", async () => {
+    const aliased = {
+      responseAggregationType: "byProperty",
+      site: { siteUrl: "https://example.test/", permissionLevel: "siteOwner" },
+    };
+
+    await expect(callWith("site_query", aliased)).resolves.toMatchObject({
+      structuredContent: aliased,
+    });
+    await expect(
+      callWith("site_query", {
+        responseAggregationType: "byProperty",
+        site: { siteUrl: "https://example.test/", permissionLevel: "admin" },
+      }),
+    ).rejects.toThrow(/does not match the tool's output schema/);
+  });
+});
+
 describe("MCP tool results with array structured content", () => {
   async function callWith(result: Record<string, unknown>) {
     const session = new McpSession();

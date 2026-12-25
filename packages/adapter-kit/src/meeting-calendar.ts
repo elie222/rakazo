@@ -12,6 +12,8 @@ export interface MeetingCalendarEvent {
   meetingUrl: string | null;
   cancelled: boolean;
   declined: boolean;
+  /** Organizer and invitees, only when the calendar supplied the full list. */
+  participantEmails?: string[];
 }
 
 export type MeetingCalendarChange =

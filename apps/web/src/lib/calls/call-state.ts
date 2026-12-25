@@ -1,8 +1,14 @@
-import type { BotAvatarSet } from "@rakazo/contracts";
+import type { BotAvatarSet, MessageBlock } from "@rakazo/contracts";
 import type { CallExchange } from "@rakazo/core";
 
 /** `ringing` until the call picks up; the rest describe the conversation. */
 type CallPhase = "ringing" | "listening" | "thinking" | "speaking";
+
+export interface CallApproval {
+  messageId: string;
+  runId: string;
+  block: Extract<MessageBlock, { kind: "ask" }>;
+}
 
 export interface CallState {
   botId: string;
@@ -19,6 +25,7 @@ export interface CallState {
   /** The call window is tucked away; the call keeps running. */
   minimized: boolean;
   transcriptOpen: boolean;
+  approval?: CallApproval;
   caption: string;
   heard: string;
   exchanges: CallExchange[];
@@ -46,4 +53,6 @@ export interface StartCallOptions {
   };
   /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
   threadId?: string;
+  /** The Space of that chat; unset takes the one selected now. Another tab's switch never moves it. */
+  spaceId?: string | null;
 }

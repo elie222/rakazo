@@ -6,6 +6,8 @@ import { getLogger } from "@rakazo/logging";
 
 const HEALTH_MESSAGE_MAX = 2000;
 
+export const MCP_TOOL_AUTH_FAILURE = "The server rejected the connection credentials.";
+
 /** What the MCP SDK throws when an authorization server offers no dynamic client
  * registration; only a client registered with it out of band can sign in. */
 export const MCP_DYNAMIC_REGISTRATION_UNSUPPORTED =
@@ -49,6 +51,7 @@ export type McpServerHealthUpdate = {
   message?: string | null;
   toolCount?: number | null;
   observedAt?: Date;
+  toolSucceeded?: boolean;
 };
 
 /**
@@ -64,15 +67,17 @@ export async function writeMcpServerHealth(
   // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
   // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
   // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
+  const conditions: Prisma.McpServerWhereInput[] = [where];
+  if (observedAt)
+    conditions.push({ OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] });
+  // A listing that started before a tool rejected credentials can finish later.
+  // Check the current row atomically, including when another worker wrote it.
+  if (update.status === "ok" && !update.toolSucceeded)
+    conditions.push({
+      OR: [{ healthMessage: null }, { healthMessage: { not: MCP_TOOL_AUTH_FAILURE } }],
+    });
   const result = await prisma.mcpServer.updateMany({
-    where: observedAt
-      ? {
-          AND: [
-            where,
-            { OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] },
-          ],
-        }
-      : where,
+    where: conditions.length === 1 ? where : { AND: conditions },
     data: {
       healthStatus: update.status,
       healthMessage:

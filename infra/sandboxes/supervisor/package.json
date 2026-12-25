@@ -15,11 +15,11 @@
     "test": "vitest run --root ../../.. infra/sandboxes/supervisor/src"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.12",
+    "@hono/node-server": "2.1.13",
     "@rakazo/core": "workspace:*",
     "@rakazo/logging": "workspace:*",
     "dockerode": "5.0.1",
-    "hono": "4.13.24",
+    "hono": "4.13.27",
     "tsx": "4.23.16",
     "zod": "4.6.7"
   },

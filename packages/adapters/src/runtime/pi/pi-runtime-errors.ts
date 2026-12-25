@@ -92,14 +92,14 @@ export function sanitizeSensitiveText(message: string) {
     message
       .replace(/sk-or-v1-[a-zA-Z0-9]+/g, "[redacted]")
       .replace(/(?<![A-Za-z0-9])sk-[a-zA-Z0-9_-]+/g, "[redacted]")
-      .replace(/Bearer\s+[^\s"',;&]+/gi, "Bearer [redacted]"),
+      .replace(/Bearer\s+[^\s"',;&\\]+/gi, "Bearer [redacted]"),
   )
     .replace(/COMPOSIO_API_KEY[=:]?\s*\S+/gi, "COMPOSIO_API_KEY=[redacted]")
     .replace(
-      /((?:api[_-]?key|access[_-]?token|password|secret)\s*[=:]\s*)[^\s"',;&]+/gi,
+      /((?:api[_-]?key|access[_-]?token|password|secret)\s*[=:]\s*)[^\s"',;&\\]+/gi,
       "$1[redacted]",
     )
-    .replace(/((?:auth|authorization)\s*[=:]\s*)(?!Bearer\b)[^\s"',;&]+/gi, "$1[redacted]");
+    .replace(/((?:auth|authorization)\s*[=:]\s*)(?!Bearer\b)[^\s"',;&\\]+/gi, "$1[redacted]");
 }
 
 export function sanitizeError(message: string) {
@@ -174,7 +174,10 @@ function modelFailureClass(
   provider: string,
   failedAfterAccepting = false,
 ): number {
-  const { kind, recovery, status } = normalizeRunError(message);
+  const { kind, recovery, status, resetAt } = normalizeRunError(message);
+  // A model cooling down for hours outlasts the call but needs no account change.
+  if (kind === "rate" && resetAt !== undefined)
+    return MODEL_FAILURE_RANK.indexOf(TransientModelError);
   // Output diagnostics can quote generated text that looks like a timeout.
   if (kind === "output") return MODEL_FAILURE_RANK.indexOf(ModelOutputError);
   // OpenCode drops chat sessions on its side; the next send opens a new one.

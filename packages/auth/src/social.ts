@@ -1,7 +1,9 @@
 import type { SignInProvider } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
 import type { AppleProfile } from "better-auth/social-providers";
 import { appleSigningKey } from "./apple-client-secret.js";
 import { socialPresentation } from "./social-presentation.js";
+import { addressUnproven } from "./unproven-address.js";
 
 interface AppleAccountLookup {
   account: {
@@ -157,14 +159,16 @@ export function googleEmailVerified(profile: {
   );
 }
 
-export function requestProviderId(ctx: {
-  path?: string;
-  params?: Record<string, unknown>;
-  body?: { provider?: unknown };
-}): string | undefined {
-  if (ctx.path === "/callback/:id" && typeof ctx.params?.id === "string") return ctx.params.id;
+export function requestProviderId(
+  ctx: {
+    path?: string;
+    params?: Record<string, unknown>;
+    body?: { provider?: unknown };
+  } | null,
+): string | undefined {
+  if (ctx?.path === "/callback/:id" && typeof ctx.params?.id === "string") return ctx.params.id;
   if (
-    (ctx.path === "/sign-in/social" || ctx.path === "/link-social") &&
+    (ctx?.path === "/sign-in/social" || ctx?.path === "/link-social") &&
     typeof ctx.body?.provider === "string"
   ) {
     return ctx.body.provider;
@@ -245,4 +249,22 @@ function jwtPayload(token: string): Record<string, unknown> | undefined {
 function blank(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed || undefined;
+}
+
+/** Why a verified provider email may not join this account, or nothing when it may. */
+export async function socialLinkRefusal(
+  prisma: PrismaClient,
+  userId: string,
+  link: { email: string; verified: boolean; requested: boolean },
+) {
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, emailVerified: true, serverAdmin: true },
+  });
+  if (!link.verified || !target?.emailVerified) return { error: "unable_to_link_account" };
+  if (target.email.toLowerCase() !== link.email) return { error: "email_does_not_match" };
+  // First-account setup accepts the admin's address as typed, so a matching address is not
+  // enough here, even after the grant is revoked: the owner links the provider while signed in.
+  if (!link.requested && (target.serverAdmin || (await addressUnproven(prisma, userId))))
+    return { error: "account_not_linked" };
 }

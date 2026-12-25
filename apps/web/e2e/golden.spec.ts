@@ -292,7 +292,6 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     "From GitHub",
     "Browse MCP servers",
     "Search by domain",
-    "Manage MCP servers",
   ]);
   await captureScreenshot(page, testInfo, "01-graphql-advanced-order");
   await page.getByRole("menuitem", { name: "Search by domain", exact: true }).click();
@@ -318,10 +317,12 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 
   await feed.getByRole("button", { name: "MCP Add", exact: true }).click();
   const form = page.getByTestId("integrations-source-form");
-  await expect(form.getByLabel("Name", { exact: true })).toHaveValue("GitHub");
-  await expect(form.getByLabel("URL", { exact: true })).toHaveValue("https://mcp.example.test/mcp");
-  await expect(form.getByLabel("Authentication", { exact: true })).toHaveText("Bearer token");
-  await form.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByLabel("Server name", { exact: true })).toHaveValue("GitHub");
+  await expect(page.getByLabel("Server URL", { exact: true })).toHaveValue(
+    "https://mcp.example.test/mcp",
+  );
+  await expect(page.getByLabel("Authentication", { exact: true })).toHaveText("Bearer token");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByTestId("integrations-catalog-feed")).toBeVisible();
   await page
     .getByTestId("integrations-catalog-feed")
@@ -334,11 +335,23 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   };
   const toolSources = page.getByTestId("tool-sources");
 
-  await addSource("MCP server");
-  await form.getByLabel("Name", { exact: true }).fill("Browser MCP");
-  await form.getByLabel("URL", { exact: true }).fill("https://mcp.example.test/mcp");
-  await form.getByRole("button", { name: "Verify and add", exact: true }).click();
-  await expect(toolSources.getByText(/MCP\s*https:\/\/mcp\.example\.test\/mcp/)).toBeVisible();
+  async function addRemoteServer(name: string, endpoint: string, token?: string) {
+    await addSource("MCP server");
+    const dialog = page.getByRole("dialog", { name: "MCP servers", exact: true });
+    await dialog.getByLabel("Server name").fill(name);
+    await dialog.getByLabel("Server URL").fill(endpoint);
+    if (token) {
+      await chooseOption(dialog.getByLabel("Authentication", { exact: true }), "Bearer token");
+      await dialog.getByLabel("Bearer token", { exact: true }).fill(token);
+    }
+    await dialog.getByRole("button", { name: "Add server", exact: true }).click();
+    await expect(dialog.getByTestId("mcp-server").filter({ hasText: name })).toContainText(
+      endpoint,
+    );
+    await dialog.getByRole("button", { name: "Close MCP servers" }).click();
+    await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  }
+  await addRemoteServer("Browser MCP", "https://mcp.example.test/mcp");
 
   await addSource("OpenAPI");
   await form.getByLabel("Name", { exact: true }).fill("Browser API");
@@ -358,13 +371,13 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await form.getByRole("button", { name: "Back", exact: true }).click();
 
   // An Executor access token still connects as an ordinary MCP server.
-  await addSource("MCP server");
-  await form.getByLabel("Name", { exact: true }).fill("Executor");
-  await form.getByLabel("URL", { exact: true }).fill("https://executor.example.test/mcp");
-  await chooseOption(form.getByLabel("Authentication", { exact: true }), "Bearer token");
-  await form.getByLabel("Credential", { exact: true }).fill("fake-executor-browser-credential");
-  await form.getByRole("button", { name: "Verify and add", exact: true }).click();
-  await expect(toolSources.getByText(/MCP\s*https:\/\/executor\.example\.test\/mcp/)).toBeVisible();
+  await addRemoteServer(
+    "Executor",
+    "https://executor.example.test/mcp",
+    "fake-executor-browser-credential",
+  );
+  await page.getByRole("button", { name: /^\d+ connected$/ }).click();
+  await expect(page.getByTestId("registered-mcp-servers")).toContainText("Executor");
   await captureScreenshot(page, testInfo, "11d-provider-emulators");
 
   await addSource("GraphQL");
@@ -409,6 +422,10 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) => {
   const browserErrors: string[] = [];
   const failedRequests: string[] = [];
+  const abortedLookups = new Set<string>();
+  page.on("response", (response) => {
+    if (response.ok()) abortedLookups.delete(new URL(response.url()).pathname);
+  });
   page.on("pageerror", (error) => browserErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") browserErrors.push(message.text());
@@ -417,11 +434,23 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
     // Refetching can replace in-flight account and skill reads.
     const pathname = new URL(request.url()).pathname;
+    // A replacement read of the same endpoint must succeed after navigation cancels a lookup.
+    if (
+      (pathname === "/rpc/messaging/installations/list" ||
+        pathname === "/rpc/models/credentials" ||
+        pathname === "/rpc/routines/list" ||
+        pathname === "/rpc/collections/list") &&
+      request.failure()?.errorText === "net::ERR_ABORTED"
+    ) {
+      abortedLookups.add(pathname);
+      return;
+    }
     if (
       (pathname === "/rpc/notifications/subscribe" ||
         pathname === "/rpc/notifications/subscribeCalls" ||
         pathname === "/rpc/me" ||
         pathname === "/rpc/agentSkills/list" ||
+        pathname === "/rpc/skills/list" ||
         pathname === "/rpc/voice/status") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
@@ -490,6 +519,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(browserErrors).toEqual([]);
   expect(failedRequests).toEqual([]);
+  expect([...abortedLookups], "The shell did not recover cancelled lookups").toEqual([]);
   let releaseStopRequest: () => void = () => undefined;
   let markStopRequestStarted: () => void = () => undefined;
   const stopRequestStarted = new Promise<void>((resolve) => {

@@ -1,8 +1,4 @@
-import {
-  toolRequiresApproval,
-  toolRequiresExplicitApproval,
-  toolResultTaintsRun,
-} from "@rakazo/core";
+import { toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { botEmailInstruction } from "../assembly/run-instructions.prompt.js";
 import { selectBuiltinToolsForRun } from "./run-tool-selection.js";
@@ -364,7 +360,6 @@ describe("read_email", () => {
     expect(names(true)).toContain("read_email");
     expect(names(false)).not.toContain("read_email");
     // What it returns is someone else's mail, so the run counts as having read outside content.
-    expect(toolResultTaintsRun("read_email")).toBe(true);
   });
 });
 
@@ -411,7 +406,6 @@ describe("delete_email", () => {
     expect(names(true)).toContain("delete_email");
     expect(names(false)).not.toContain("delete_email");
     expect(toolRequiresApproval("delete_email", false)).toBe(true);
-    expect(toolResultTaintsRun("delete_email")).toBe(false);
   });
 });
 
@@ -544,6 +538,7 @@ describe("claim_email_address", () => {
         semanticMemoryEnabled: false,
         messagingChannelRun: false,
         emailClaimable: options.emailClaimable,
+        emailSend: true,
       }).map((tool) => tool.name);
 
     expect(names({ trigger: "user", emailClaimable: true })).toContain("claim_email_address");
@@ -556,10 +551,11 @@ describe("claim_email_address", () => {
     );
     // A bot that claims its address in this chat can read the sign-up mail that follows.
     expect(names({ trigger: "user", emailClaimable: true })).toContain("read_email");
+    expect(names({ trigger: "user", emailClaimable: true })).toContain("send_email");
     expect(names({ trigger: "webhook", emailClaimable: true })).not.toContain("read_email");
-    expect(toolRequiresExplicitApproval("claim_email_address")).toBe(true);
+    expect(toolRequiresApproval("claim_email_address", false)).toBe(true);
+    expect(toolRequiresExplicitApproval("claim_email_address")).toBe(false);
     // Its result is the bot's own address, so a later preference change in the run still works.
-    expect(toolResultTaintsRun("claim_email_address")).toBe(false);
   });
 });
 
@@ -577,6 +573,7 @@ describe("send_email", () => {
       ownerEmail?: string;
       dailyLimit?: number;
       repliesEnabled?: boolean;
+      ownerApprovals?: boolean;
       allowedRecipients?: string[];
       verified?: boolean;
       deactivated?: boolean;
@@ -625,6 +622,7 @@ describe("send_email", () => {
         deactivatedAt: options.deactivated ? new Date() : null,
         botEmailDailyLimit: options.dailyLimit ?? 10,
         botEmailRepliesEnabled: options.repliesEnabled ?? false,
+        botEmailOwnerApprovals: options.ownerApprovals ?? false,
         botEmailAllowedRecipients: options.allowedRecipients ?? [],
       }),
     };
@@ -634,7 +632,12 @@ describe("send_email", () => {
         email: { send },
         prisma: {
           $transaction: async (fn: (tx: unknown) => unknown) =>
-            fn({ $queryRaw: async () => [], botEmailSend, user }),
+            fn({
+              $queryRaw: async () => [],
+              botEmailSend,
+              user,
+              botEmailAddress: { findUnique: async () => null },
+            }),
           botEmailSend,
           botEmailAddress: { findUnique: async () => ({ name: "scout" }) },
           botEmailMessage: {
@@ -717,6 +720,97 @@ describe("send_email", () => {
     expect(saved).toEqual([
       expect.objectContaining({ sent: true, fromAddress: "scout@bots.test", key: "sent:effect-1" }),
     ]);
+  });
+
+  it("adds an HTML part drawn from the Markdown, without the secrets the text loses", async () => {
+    const { call, send } = sendRun();
+
+    await call({
+      to: ["a@shop.test"],
+      subject: "Stock",
+      text: "| Item | Key |\n| -- | -- |\n| Tea | hunter2-secret |",
+      markdown: true,
+    });
+
+    expect(send.mock.calls[0]?.[0]).toMatchObject({
+      text: expect.stringContaining("| Tea |"),
+      html: expect.stringContaining("<td"),
+    });
+    const html = send.mock.calls[0]?.[0].html;
+    expect(html).toContain("</body>");
+    expect(html).not.toContain("hunter2-secret");
+  });
+
+  it("keeps a secret spelled with character references out of the HTML part", async () => {
+    const { call, send } = sendRun();
+
+    await call({
+      to: ["a@shop.test"],
+      subject: "Key",
+      text: "Key: &#104;unter2-secret, [site](https://shop.test/?k=&#104;unter2-secret)\n\n```&#104;unter2-secret\nx\n```",
+      markdown: true,
+    });
+
+    const html = send.mock.calls[0]?.[0].html;
+    expect(html).toContain("</body>");
+    expect(html).not.toContain("hunter2-secret");
+  });
+
+  it("drops a link that redaction leaves without a web or mail address", async () => {
+    const { call, send } = sendRun({ secrets: ["https://shop.test/k"] });
+
+    await call({
+      to: ["a@shop.test"],
+      subject: "Link",
+      text: "[site](&#104;ttps://shop.test/k)",
+      markdown: true,
+    });
+
+    const html = send.mock.calls[0]?.[0].html;
+    expect(html).toContain("site");
+    expect(html).not.toContain("<a ");
+  });
+
+  it("refuses formatted email that would show a secret split by formatting", async () => {
+    const { call, send } = sendRun();
+
+    const result = await call({
+      to: ["a@shop.test"],
+      subject: "Key",
+      text: "Key: hunter2-**secret**",
+      markdown: true,
+    });
+
+    expect(result).toEqual({ error: "The formatted email would show a secret. Don't send it." });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("refuses Markdown nested too deeply to format, without failing the run", async () => {
+    const { call, send } = sendRun();
+
+    const result = await call({
+      to: ["a@shop.test"],
+      subject: "Quotes",
+      text: `${">".repeat(19_000)} x`,
+      markdown: true,
+    });
+
+    expect(result).toEqual({ error: "This email can't be formatted. Simplify its Markdown." });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("refuses formatted email that reference links make too long", async () => {
+    const { call, send } = sendRun();
+
+    const result = await call({
+      to: ["a@shop.test"],
+      subject: "Links",
+      text: `${"[a] ".repeat(3_000)}\n\n[a]: https://shop.test/${"x".repeat(5_000)}`,
+      markdown: true,
+    });
+
+    expect(result).toEqual({ error: "The formatted email is too long. Shorten it." });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("keeps a reply's subject within the limit", async () => {
@@ -905,8 +999,14 @@ describe("send_email", () => {
     expect(
       (await call({ to: "other@example.test", subject: "Hi", text: "Hello" }, "other-effect"))
         .error,
-    ).toContain("isn't approved");
+    ).toContain("External recipient approvals are disabled for this account");
     expect(send).toHaveBeenCalledOnce();
+    const withApprovals = sendRun({ ownerApprovals: true });
+    const blockedError = (
+      await withApprovals.call({ to: "other@example.test", subject: "Hi", text: "Hello" })
+    ).error;
+    expect(blockedError).toContain("isn't approved");
+    expect(blockedError).not.toContain("External recipient approvals are disabled");
   });
 
   it("counts CC recipients and lets the operator raise, lower, or pause the account allowance", async () => {
@@ -977,6 +1077,5 @@ describe("send_email", () => {
     expect(names(false)).not.toContain("send_email");
     expect(toolRequiresApproval("send_email", false)).toBe(true);
     expect(toolRequiresExplicitApproval("send_email")).toBe(false);
-    expect(toolResultTaintsRun("send_email")).toBe(false);
   });
 });

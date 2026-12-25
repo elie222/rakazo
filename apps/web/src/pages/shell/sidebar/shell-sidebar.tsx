@@ -362,8 +362,12 @@ export function ShellSidebar({
                   filtersId={activityFiltersId}
                   onOpenRun={(run) => {
                     setMobileOpen(false);
-                    if (run.groupId) navigate(`/app/g/${run.groupId}`);
-                    else navigate(`/app/${run.botId}`);
+                    const path = run.groupId ? `/app/g/${run.groupId}` : `/app/${run.botId}`;
+                    navigate(
+                      run.waitingMessageId
+                        ? `${path}?m=${encodeURIComponent(run.waitingMessageId)}`
+                        : path,
+                    );
                   }}
                 />
               </Suspense>
@@ -374,7 +378,7 @@ export function ShellSidebar({
                     rpc={pins.rpc}
                     queries={pins.queries}
                     enabled={pins.enabled}
-                    includeCollections={workspaceApps.some((app) => app.id === "collections")}
+                    includeCollections
                     mini={mini}
                     onNavigate={navigate}
                     onOpenPage={pins.onOpenPage}
@@ -382,18 +386,11 @@ export function ShellSidebar({
                   />
                 ) : null}
                 {roster}
+                {!mini ? (
+                  <div className="mt-auto flex shrink-0 flex-col pt-2 empty:hidden">{archived}</div>
+                ) : null}
               </>
             )}
-          </div>
-          {/* One height limit for every shelf, so open shelves never squeeze out the chat list. */}
-          <div
-            className={
-              mini || activityMode
-                ? "hidden"
-                : "rk-scroll flex max-h-[40vh] shrink-0 flex-col overflow-y-auto px-2.5 pb-1"
-            }
-          >
-            {archived}
           </div>
           <div className={mini ? "hidden" : "flex flex-col gap-2"}>
             <ErrorBoundary fallback={<SectionLoadFailed />}>
@@ -423,7 +420,8 @@ export function ShellSidebar({
             <PasskeyOffer />
             {desktopBridge()?.pointAskSettings?.setup && (
               <Suspense fallback={null}>
-                <PointAskOffer visible={!mini && !onboardingVisible} />
+                {/* Pause the sidebar promotion while keeping shortcut setup resumable. */}
+                <PointAskOffer visible={false} />
               </Suspense>
             )}
             {changelog && !mini && !onboardingVisible ? (

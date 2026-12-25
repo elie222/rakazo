@@ -36,7 +36,7 @@ export async function readRegistry(
   }
   let apps: unknown;
   try {
-    apps = (JSON.parse(text) as { apps?: unknown }).apps;
+    apps = (JSON.parse(text) as { apps?: unknown } | null)?.apps;
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     return recover();
@@ -48,7 +48,7 @@ export async function readRegistry(
   });
 }
 
-export async function writeRegistry(userDataDir: string, apps: readonly InstalledPageApp[]) {
+async function writeRegistry(userDataDir: string, apps: readonly InstalledPageApp[]) {
   const file = path.join(userDataDir, REGISTRY_FILE);
   const next = `${file}.${process.pid}.tmp`;
   await writeFile(next, `${JSON.stringify({ apps }, null, 2)}\n`, { mode: 0o600 });

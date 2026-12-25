@@ -1,7 +1,7 @@
 import type { AgentRunRequest, AgentToolCompletion } from "@rakazo/adapter-kit";
 import type { ToolStepCall } from "@rakazo/contracts";
 import { storedImageMimeType } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { isRecord, redactSecrets } from "@rakazo/core";
 import { isForeignKeyViolation } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { redactToolArgsForReview } from "../../approvals/auto-review.js";
@@ -16,11 +16,7 @@ import {
 } from "../../runtime/pi/pi-runtime-transcript.js";
 import { storeStepScreenshot } from "../../storage/thread-artifacts.js";
 import type { ReplyState, RunContext } from "../assembly/run-context.js";
-import {
-  SECRET_TOOL,
-  secretToolResultHidden,
-  toolCompletionOutcome,
-} from "./tool-completion-audit.js";
+import { isSecretTool, toolCompletionOutcome } from "./tool-completion-audit.js";
 
 /**
  * The most of one call's result, or of any one text in its arguments, kept for later turns. The
@@ -91,7 +87,7 @@ export function keptToolArguments(args: unknown, secrets: string[]): ToolStepCal
 // Re-read meeting transcripts through their access policy, including after deletion.
 const resultNeverKept = (completion: AgentToolCompletion) =>
   Boolean(completion.paused) ||
-  secretToolResultHidden(completion.name) ||
+  isSecretTool(completion.name) ||
   completion.name === READ_MEETING_TRANSCRIPT ||
   completion.name === READ_TOOL_RESULT;
 
@@ -102,6 +98,13 @@ export function keptToolResult(
   max = TOOL_CALL_TEXT_MAX_CHARS,
 ): string | undefined {
   if (resultNeverKept(completion)) return undefined;
+  if (
+    completion.name === "read_history" &&
+    isRecord(completion.result) &&
+    isRecord(completion.result.details) &&
+    completion.result.details.codeModeInspection === true
+  )
+    return undefined;
   let text: string;
   if (completion.error !== undefined) text = sanitizeConnectorError(completion.error, secrets);
   else {
@@ -137,7 +140,6 @@ export function runReplaysToolHistory(
   if (source.nonOwnerChat) return false;
   switch (trigger) {
     case "user":
-    case "call_end":
       return true;
     case "follow_up":
       return source.fromUser;
@@ -169,7 +171,11 @@ export function keptTurnTranscript(transcript: string, secrets: string[]): strin
       kind === "arguments" || kind === "result"
         ? redactKeptToolText(text, secrets)
         : redactSecrets(text, secrets),
-    (name) => !secretToolResultHidden(name),
+    (name) => {
+      if (!isSecretTool(name)) return true;
+      getLogger().info("model.turn_transcript_skipped", { reason: "restricted-tool" });
+      return false;
+    },
     (args) => redactToolArgsForReview(args, secrets),
   );
 }
@@ -184,6 +190,7 @@ export function keepToolStepResult(
   secrets: string[],
 ): void {
   const call = reply.toolStepCalls.get(completion.executionId);
+  if (call?.viaCodeMode) return;
   if (!call) {
     // A fast call can finish before its own call event is handled; that handler keeps it then.
     reply.earlyCompletions ??= new Map();
@@ -215,7 +222,9 @@ function leaveOutOldestResults(
   newest: string,
 ): void {
   for (const [executionId, call] of reply.toolStepCalls) {
-    if (reply.keptResultChars <= TOOL_REPLY_RESULTS_MAX_CHARS || executionId === newest) return;
+    if (reply.keptResultChars <= TOOL_REPLY_RESULTS_MAX_CHARS) return;
+    // Calls are inserted in start order, so the latest completion can be anywhere.
+    if (executionId === newest) continue;
     const kept = call.result;
     if (kept === undefined || kept === RESULT_NOT_KEPT || kept === IMAGE_NOT_KEPT) continue;
     const stand = kept.includes(IMAGE_NOT_KEPT) ? IMAGE_NOT_KEPT : RESULT_NOT_KEPT;
@@ -224,46 +233,24 @@ function leaveOutOldestResults(
   }
 }
 
-/**
- * Whether replayed history hands the model any kept result or screenshot. Such text could carry
- * injected instructions, even from a tool that reads the bot's own state (a saved page holds what
- * an earlier run copied in), so the run starts as one that has read outside content.
- */
-export function historyReplaysOutsideContent(history: AgentRunRequest["history"]): boolean {
-  return history.some(
-    (entry) =>
-      Boolean(turnTranscriptResults(entry.transcript)?.length) ||
-      entry.segments?.some(
-        (segment) =>
-          "steps" in segment &&
-          segment.steps.some((step) =>
-            step.calls?.some(
-              (call) =>
-                (call.result !== undefined && call.result !== RESULT_NOT_KEPT) ||
-                call.image !== undefined,
-            ),
-          ),
-      ),
-  );
-}
-
-/** The kept results replayed history hands the model, oldest first. */
-export function historyToolResults(history: AgentRunRequest["history"]): unknown[] {
-  return history.flatMap(
-    (entry) =>
-      // A stored turn replays its results whole, so those are what the model reads. One that
-      // cannot be read replays from the reply's kept results.
-      turnTranscriptResults(entry.transcript) ??
-      (entry.segments ?? []).flatMap((segment) =>
-        "steps" in segment
-          ? segment.steps.flatMap((step) =>
-              (step.calls ?? []).flatMap((call) =>
-                call.result === undefined || call.result === RESULT_NOT_KEPT ? [] : [call.result],
-              ),
-            )
-          : [],
-      ),
-  );
+/** Stop parsing older transcripts once the caller has its full review window. */
+export function* newestHistoryResults(history: AgentRunRequest["history"]) {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const entry = history[i]!;
+    const results = turnTranscriptResults(entry.transcript);
+    if (results) {
+      yield* results.reverse();
+      continue;
+    }
+    for (const segment of entry.segments?.toReversed() ?? []) {
+      if (!("steps" in segment)) continue;
+      for (const step of segment.steps.toReversed()) {
+        for (const call of step.calls?.toReversed() ?? []) {
+          if (call.result !== undefined && call.result !== RESULT_NOT_KEPT) yield call.result;
+        }
+      }
+    }
+  }
 }
 
 /** The image a call returned (a screenshot), when it is one this product stores. */
@@ -271,7 +258,7 @@ function screenshotOf(completion: AgentToolCompletion) {
   if (
     completion.paused ||
     completion.error !== undefined ||
-    SECRET_TOOL.test(completion.name) ||
+    isSecretTool(completion.name) ||
     PICTURE_READING_TOOLS.has(completion.name)
   )
     return undefined;

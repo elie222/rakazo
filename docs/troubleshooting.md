@@ -39,7 +39,8 @@ allows the callback configured through `WEB_ORIGIN`. This error means those URLs
 it happens before the external service's sign-in flow starts.
 
 1. Copy the origin from the browser address: scheme, hostname, and port, without a path.
-   For example, `https://app.example.com` or `http://127.0.0.1:5173`.
+   On Rakazo Cloud, the origin is `https://app.rakazo.com`. If you self-host, use your own
+   server's origin. For local development, it might be `http://127.0.0.1:5173`.
 2. Check the API's effective `WEB_ORIGIN`. If it is the intended public address, open Rakazo
    at that address instead. `localhost` and `127.0.0.1` differ for this check, as do
    HTTP and HTTPS or different ports.

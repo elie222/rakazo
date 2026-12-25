@@ -141,6 +141,11 @@ export async function refocus(page: Page) {
 /** Opens Integrations' add menu and picks one of its custom sources. */
 export async function openIntegrationsAdd(page: Page, item: string) {
   const dialog = page.getByRole("dialog", { name: "Integrations", exact: true });
+  if (item === "Manage MCP servers") {
+    await dialog.getByRole("button", { name: /^\d+ connected$/ }).click();
+    await dialog.getByRole("button", { name: item, exact: true }).click();
+    return;
+  }
   await dialog.getByRole("button", { name: "Add custom", exact: true }).click();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }

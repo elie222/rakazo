@@ -19,10 +19,6 @@ const PaywallPage = lazyComponent(() =>
   import("../../pages/auth/Paywall").then((module) => module.PaywallPage),
 );
 
-const PrePaymentSignupSurvey = lazyComponent(() =>
-  import("../account/SignupSurvey").then((module) => module.PrePaymentSignupSurvey),
-);
-
 // A status keeps the client of the space it was read for: another tab can select another
 // organization, and a plan choice must bill the one whose prices are on screen.
 type GateState =
@@ -65,7 +61,6 @@ export function SubscriptionGate({
   fallback: ReactNode;
 }) {
   const [state, setState] = useState<GateState>({ kind: "loading" });
-  const [surveyBeforePayment, setSurveyBeforePayment] = useState(false);
   // This tab's organization. Another tab can select another one at any time; only a switch made
   // here (SPACE_SELECTED_EVENT) moves billing with it.
   const tabSpaceId = useRef<string | null>(null);
@@ -100,7 +95,6 @@ export function SubscriptionGate({
         const client = createSpaceRpc(spaceId);
         const status = await loadBillingStatus(client);
         if (active) {
-          setSurveyBeforePayment(me.signupSurveyBeforePayment === true);
           if (capabilities.crispWebsiteId)
             setSupportChat({
               crispWebsiteId: capabilities.crispWebsiteId,
@@ -125,6 +119,14 @@ export function SubscriptionGate({
   if (!billed && state.kind !== "loading" && state.status !== undefined) setBilled(true);
   // Numbered, so an older read (say, for the Space just left) never replaces a newer one.
   const latestRead = useRef(0);
+  // Focus and visibility can fire together. Both must wait for the same provider sync
+  // so a stale status read cannot win while the checkout webhook is still in flight.
+  const checkout = useRef<{ monthlyAmountCents?: number; refresh?: Promise<BillingStatus> } | null>(
+    null,
+  );
+  const onDesktopCheckout = (monthlyAmountCents?: number) => {
+    checkout.current = { monthlyAmountCents };
+  };
   useEffect(
     () => () => {
       latestRead.current += 1;
@@ -138,10 +140,35 @@ export function SubscriptionGate({
     const read = ++latestRead.current;
     const spaceId = tabSpaceId.current;
     const client = createSpaceRpc(spaceId);
-    client.billing
-      .status()
+    const pending = checkout.current;
+    if (pending && !pending.refresh) {
+      pending.refresh = client.billing
+        .refresh()
+        .catch(() => client.billing.status())
+        .finally(() => {
+          // Returning to the app does not mean the browser checkout has finished.
+          pending.refresh = undefined;
+        });
+    }
+    const statusRead = pending?.refresh ?? client.billing.status();
+    statusRead
       .then((status) => {
-        if (read === latestRead.current) setState(gateFor(status, client, spaceId));
+        if (read !== latestRead.current) return;
+        const subscribed = status.state === "active" || status.state === "trialing";
+        if (
+          pending &&
+          checkout.current === pending &&
+          status.access &&
+          (pending.monthlyAmountCents === undefined
+            ? state.kind === "paywall" || subscribed
+            : subscribed &&
+              status.funding === "credits" &&
+              status.monthlyAmountCents === pending.monthlyAmountCents)
+        ) {
+          checkout.current = null;
+          if (plansOpen) setPlansOpen(false);
+        }
+        setState(gateFor(status, client, spaceId));
       })
       .catch(() => {
         if (read === latestRead.current) onFailure?.();
@@ -154,6 +181,7 @@ export function SubscriptionGate({
   // If the new Space's read fails, nothing of the previous one stays: the app opens without a
   // status, as on any failed lookup, since the API enforces access.
   useEventListener<EventTarget, string>(billed ? window : null, SPACE_SELECTED_EVENT, () => {
+    checkout.current = null;
     tabSpaceId.current = selectedSpaceId();
     setState((current) =>
       current.kind !== "loading" && current.status
@@ -163,23 +191,20 @@ export function SubscriptionGate({
     recheck(() => setState({ kind: "open" }));
   });
 
-  const showSurvey =
-    surveyBeforePayment &&
-    state.kind === "paywall" &&
-    state.status.state === "none" &&
-    state.status.canManage;
   // On the required paywall only: the plans dialog blocks pointer input outside itself.
-  useSupportChat(state.kind === "paywall" && !showSurvey ? supportChat : null);
+  useSupportChat(state.kind === "paywall" ? supportChat : null);
 
   if (state.kind === "loading") return fallback;
   if (state.kind === "paywall") {
     return (
       <Suspense fallback={fallback}>
-        {showSurvey ? (
-          <PrePaymentSignupSurvey onDone={() => setSurveyBeforePayment(false)} />
-        ) : (
-          <PaywallPage status={state.status} client={state.client} {...selection} />
-        )}
+        <PaywallPage
+          key={state.spaceId}
+          onDesktopCheckout={onDesktopCheckout}
+          status={state.status}
+          client={state.client}
+          {...selection}
+        />
       </Suspense>
     );
   }
@@ -194,7 +219,14 @@ export function SubscriptionGate({
             className="inset-0 top-0 left-0 block h-dvh max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none bg-background p-0 ring-0 sm:max-w-none"
           >
             <Suspense fallback={fallback}>
-              <PaywallPage status={state.status} client={state.client} dismissible {...selection} />
+              <PaywallPage
+                key={state.spaceId}
+                onDesktopCheckout={onDesktopCheckout}
+                status={state.status}
+                client={state.client}
+                dismissible
+                {...selection}
+              />
             </Suspense>
           </DialogContent>
         </Dialog>

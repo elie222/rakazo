@@ -1,5 +1,5 @@
 import type { Prisma } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn, serverSecretOwner } from "@rakazo/db";
+import { mcpServerIn, serverSecretIn, serverSecretOwner } from "@rakazo/db";
 import { advisoryLock } from "../../locks/advisory-lock.js";
 import { McpCredentialRefusedError } from "./mcp-oauth-provider.js";
 
@@ -24,7 +24,7 @@ export async function snapshotMaterial(
   expectedEndpoint?: string | null,
 ): Promise<MaterialSnapshot> {
   const server = await tx.mcpServer.findFirst({
-    where: { id: serverId, ...personalOrOrganizationItemIn(context) },
+    where: { id: serverId, ...mcpServerIn(context) },
     select: { endpoint: true, secretId: true },
   });
   if (!server) throw new McpCredentialRefusedError("MCP server is unavailable");
@@ -50,7 +50,7 @@ export async function commitMaterial(
   incrementRevision = false,
 ): Promise<false | { revision: number }> {
   const server = await tx.mcpServer.findFirst({
-    where: { id: serverId, ...personalOrOrganizationItemIn(context) },
+    where: { id: serverId, ...mcpServerIn(context) },
     select: {
       endpoint: true,
       secretId: true,

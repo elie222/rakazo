@@ -9,6 +9,8 @@ export interface NotificationMessage {
   sender?: { botId: string; name: string; avatar?: string; avatarLarge?: string };
   /** Resolves to the start of a successful live broadcast, or null if push must cover it. */
   alertPublishedAt?: Promise<Date | null>;
+  /** Checked only for registered phones, before validating their sessions. */
+  skipPhonePush?: () => Promise<boolean>;
   kind: ChatAlert["kind"];
   title: string;
   body: string;
@@ -24,6 +26,8 @@ export interface NotificationMessage {
   externalConversationId?: string;
   /** Unread chats to show on the app icon, when the sender knows them. */
   badge?: number;
+  /** False for a reminder that is ordinary news: muting the chat hides it. */
+  attention?: boolean;
 }
 
 /** A product-authored transactional email, independent of its delivery vendor. */
@@ -39,3 +43,13 @@ export interface TransactionalEmail {
   html?: string;
   headers?: Record<string, string>;
 }
+
+export type IncomingCallNotification = {
+  callId: string;
+  botId: string;
+  botName: string;
+  expiresAt: string;
+  spaceId?: string;
+  /** Stops a ring that is still going on Android devices for a call settled elsewhere. */
+  ended?: true;
+};

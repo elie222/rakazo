@@ -43,6 +43,7 @@ export async function registerPushToken() {
     } catch {
       return;
     }
+    if (generation !== currentSessionGeneration() || apiBase !== currentApiBase()) return;
     await rpc("notifications/registerPush", {
       token,
       ...(Platform.OS === "android" &&

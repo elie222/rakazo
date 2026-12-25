@@ -92,6 +92,8 @@ export function openGoogleRealtimeSession(
   let partyTranscript = "";
   let interrupted = false;
   let awaitingCorrection = false;
+  // Gemini can answer the history turn itself. Microphone frames alone can be silence.
+  let awaitingCaller = !!request.initialHistory;
   let agentTranscript = "";
   let turn = 0;
 
@@ -124,6 +126,9 @@ export function openGoogleRealtimeSession(
       onOpen: (handle) => {
         const setup: Record<string, unknown> = {
           model,
+          ...(request.initialHistory
+            ? { historyConfig: { initialHistoryInClientContent: true } }
+            : {}),
           realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 350 } },
           generationConfig: {
             responseModalities: ["AUDIO"],
@@ -169,6 +174,14 @@ export function openGoogleRealtimeSession(
           meter?.started(turn);
         if (msg.usageMetadata !== undefined) meter?.record(msg.usageMetadata);
         if (msg.setupComplete !== undefined) {
+          if (request.initialHistory) {
+            handle.send({
+              clientContent: {
+                turns: [{ role: "user", parts: [{ text: request.initialHistory }] }],
+                turnComplete: true,
+              },
+            });
+          }
           handle.markOpened();
           return;
         }
@@ -189,6 +202,12 @@ export function openGoogleRealtimeSession(
           calls.get(id)?.controller?.abort();
           calls.delete(id);
         }
+        const content = msg.serverContent;
+        if (awaitingCaller && !content?.inputTranscription?.text?.trim()) {
+          if (content?.turnComplete) turn++;
+          return;
+        }
+        awaitingCaller = false;
         if (!awaitingCorrection && msg.toolCall?.functionCalls) {
           flushTranscript("party");
           for (const call of msg.toolCall.functionCalls) {
@@ -206,7 +225,6 @@ export function openGoogleRealtimeSession(
           }
         }
 
-        const content = msg.serverContent;
         if (!content) return;
 
         if (content.interrupted) {
@@ -219,6 +237,7 @@ export function openGoogleRealtimeSession(
           if (screen && !partyTranscript && !interrupted) emit({ type: "speech_started" });
           if (screen) emit({ type: "speech_partial", delta: content.inputTranscription.text });
           partyTranscript += content.inputTranscription.text;
+          request.onCaption?.("party", partyTranscript);
         }
         // A typed correction fetches its window before sending the replacement turn.
         // Keep accepting microphone input, but discard playback from the superseded reply.
@@ -227,6 +246,7 @@ export function openGoogleRealtimeSession(
         if (content.outputTranscription?.text) {
           flushTranscript("party");
           agentTranscript += content.outputTranscription.text;
+          request.onCaption?.("agent", agentTranscript);
         }
         for (const part of content.modelTurn?.parts ?? []) {
           if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {
@@ -252,6 +272,7 @@ export function openGoogleRealtimeSession(
     },
     context,
     (handle) => ({
+      historySeeded: !!request.initialHistory,
       liveUsage: meter?.read,
       appendAudio: (payload, boundedReplay) => {
         return handle.send(
@@ -279,12 +300,16 @@ export function openGoogleRealtimeSession(
         agentTranscript = "";
       },
       appendText: (text, respond) => {
-        if (respond) awaitingCorrection = false;
+        if (respond) {
+          awaitingCaller = false;
+          awaitingCorrection = false;
+        }
         return handle.send({
           clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: respond },
         });
       },
       instruct: (text) => {
+        awaitingCaller = false;
         handle.send({
           clientContent: {
             turns: [{ role: "user", parts: [{ text }] }],

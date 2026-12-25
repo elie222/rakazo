@@ -481,7 +481,11 @@ it("stays on a conversation when e is pressed while its archive is still saving"
 
 it("offers an inline email claim CTA when no bot mailboxes exist", async () => {
   api.mail.mailboxes.mockResolvedValue([]);
-  api.bots.list.mockResolvedValue([{ id: "bot-1", name: "Helper", archivedAt: null }]);
+  api.bots.list.mockResolvedValue([
+    { id: "archived", name: "Archived", archivedAt: "2026-01-01T00:00:00Z" },
+    { id: "other", name: "Other", archivedAt: null, ownerId: "another-user" },
+    { id: "bot-1", name: "Helper", archivedAt: null },
+  ]);
   api.bots.emailAddresses.mockResolvedValue({ domain: "bots.test", addresses: [] });
 
   await renderMail(false);
@@ -531,4 +535,48 @@ it("sends to the address inside a pasted name and address", async () => {
     subject: "Plan",
     text: "Draft attached.",
   });
+});
+
+it("keeps the open mailbox through reorder and clears its label and reader on removal", async () => {
+  const reports = {
+    id: "mailbox-1",
+    provider: "bot",
+    address: "bot@example.com",
+    displayName: "Reports",
+    unreadCount: 0,
+  };
+  const other = { ...reports, id: "mailbox-2", displayName: "Other", address: "other@example.com" };
+  api.mail.mailboxes.mockResolvedValue([reports, other]);
+  api.mail.labels.list.mockImplementation(async ({ mailboxId }) =>
+    mailboxId === reports.id ? [labelA] : [],
+  );
+  api.mail.threads.mockImplementation(async ({ mailboxId }) => ({
+    threads: mailboxId === reports.id ? [{ ...first, labelIds: [labelA.id] }] : [],
+  }));
+  await renderMail();
+  await click(() =>
+    Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Alpha",
+    ),
+  );
+  await openConversation(first.subject);
+
+  async function refresh(mailboxes: (typeof reports)[]) {
+    api.mail.mailboxes.mockResolvedValue(mailboxes);
+    await act(async () => {
+      await client.invalidateQueries();
+      await flush();
+    });
+    await settle();
+  }
+
+  await refresh([other, reports]);
+  expect.soft(api.mail.threads.mock.lastCall![0].mailboxId).toBe(reports.id);
+  expect.soft(api.mail.threads.mock.lastCall![0].labelId).toBe(labelA.id);
+  expect.soft(container.querySelector("main")?.textContent).toContain(first.subject);
+
+  await refresh([other]);
+  expect(api.mail.threads.mock.lastCall![0].mailboxId).toBe(other.id);
+  expect.soft(api.mail.threads.mock.lastCall![0].labelId).toBeUndefined();
+  expect(container.querySelector("main")?.textContent ?? "").not.toContain(first.subject);
 });

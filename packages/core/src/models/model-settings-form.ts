@@ -1,4 +1,5 @@
 import type {
+  ModelApiProtocol,
   ModelCatalogEntry,
   ModelCredential,
   ModelSettings,
@@ -18,6 +19,7 @@ import {
 } from "@rakazo/contracts";
 import {
   clampCatalogThinkingLevel,
+  compatibleModelLabel,
   compatibleThinkingLevels,
   newestModelsFirst,
 } from "./model-providers.js";
@@ -25,6 +27,7 @@ import {
 type SettingsCredential = Pick<
   ModelCredential,
   | "provider"
+  | "apiProtocol"
   | "modelSettings"
   | "maxTokens"
   | "contextWindow"
@@ -33,11 +36,13 @@ type SettingsCredential = Pick<
   | "maxImagesPerPrompt"
   | "modelDefaults"
   | "modelThinkingLevels"
+  | "messagesThinkingLevels"
 >;
 type SettingsEntry = Pick<ModelCatalogEntry, "live" | "contextWindow" | "maxTokens">;
 
 /** What a model settings form edits, as the strings and toggles its fields hold. */
 export type ModelSettingsFields = {
+  apiProtocol?: ModelApiProtocol;
   contextWindow: string;
   maxTokens: string;
   images: boolean;
@@ -95,6 +100,7 @@ type ListedCredential = Pick<
   | "authKind"
   | "modelId"
   | "enabledModelIds"
+  | "modelLabels"
   | "modelSettings"
   | "maxTokens"
   | "contextWindow"
@@ -108,7 +114,7 @@ type ListedEntry = Pick<
 function servedModels(credential: ListedCredential, catalog: readonly ListedEntry[]) {
   return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID || credential.authKind === "cli"
     ? (credential.enabledModelIds ?? (credential.modelId ? [credential.modelId] : [])).map(
-        (id) => ({ id, label: id, entry: undefined }),
+        (id) => ({ id, label: compatibleModelLabel(credential.modelLabels, id), entry: undefined }),
       )
     : catalog
         .filter(
@@ -243,24 +249,36 @@ function savedModelSettings(credential: SettingsCredential, modelId: string): Mo
  * settings say it thinks; any other model offers the catalog's.
  */
 export function modelThinkingLevels(
-  credential: (SettingsCredential & Pick<ModelCredential, "apiProtocol">) | undefined,
+  credential: SettingsCredential | undefined,
   entry: Pick<ModelCatalogEntry, "thinkingLevels" | "defaultCapabilities"> | undefined,
   modelId: string | null | undefined,
 ): ThinkingLevel[] {
+  if (credential?.provider === OPENAI_COMPATIBLE_PROVIDER_ID && modelId) {
+    const settings = credentialModelSettings(credential, modelId);
+    return settings.reasoning ? compatibleLevels(credential, modelId, settings) : [];
+  }
   if (credential && modelId && entry?.defaultCapabilities) {
     const reasoning =
       credentialModelSettings(credential, modelId).reasoning ?? entry.defaultCapabilities.reasoning;
     return reasoning ? (entry.defaultCapabilities.thinkingLevels ?? []) : ["off"];
   }
   const probedLevels = ownModelThinkingLevels(credential, modelId);
-  if (probedLevels?.length) {
-    return [...probedLevels];
-  }
-  if (credential?.provider !== OPENAI_COMPATIBLE_PROVIDER_ID || !modelId)
-    return entry?.thinkingLevels ?? [];
-  return credentialModelSettings(credential, modelId).reasoning
-    ? [...compatibleThinkingLevels(credential.apiProtocol)]
-    : [];
+  return probedLevels?.length ? [...probedLevels] : (entry?.thinkingLevels ?? []);
+}
+
+function compatibleLevels(
+  credential: Partial<SettingsCredential>,
+  modelId: string,
+  settings: Pick<ModelSettings, "apiProtocol"> | undefined,
+): ThinkingLevel[] {
+  const protocol = settings?.apiProtocol ?? credential.apiProtocol;
+  const reported =
+    protocol === "anthropic-messages"
+      ? credential.messagesThinkingLevels?.[modelId]
+      : ownModelThinkingLevels(credential, modelId);
+  return Array.isArray(reported) && reported.length
+    ? [...reported]
+    : [...compatibleThinkingLevels(protocol)];
 }
 
 /**
@@ -268,17 +286,20 @@ export function modelThinkingLevels(
  * borrows from the catalog, else the ones its live entry or CLI offers, else its endpoint's.
  */
 export function modelSettingsThinkingLevels(
-  credential: Pick<ModelCredential, "apiProtocol" | "modelThinkingLevels">,
+  credential: Partial<SettingsCredential>,
   entry: Pick<ModelCatalogEntry, "defaultCapabilities" | "thinkingLevels"> | undefined,
   modelId?: string,
+  settings: Pick<ModelSettings, "apiProtocol"> | undefined = modelId
+    ? credential.modelSettings?.[modelId]
+    : undefined,
 ): ThinkingLevel[] {
-  const probed = ownModelThinkingLevels(credential, modelId);
   const levels =
-    (entry?.defaultCapabilities
-      ? entry.defaultCapabilities.thinkingLevels
-      : entry?.thinkingLevels) ??
-    probed ??
-    compatibleThinkingLevels(credential.apiProtocol);
+    credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID && modelId
+      ? compatibleLevels(credential, modelId, settings)
+      : ((entry?.defaultCapabilities
+          ? entry.defaultCapabilities.thinkingLevels
+          : (ownModelThinkingLevels(credential, modelId) ?? entry?.thinkingLevels)) ??
+        compatibleThinkingLevels(credential.apiProtocol));
   return ["off", ...levels.filter((level) => level !== "off")];
 }
 
@@ -330,6 +351,7 @@ export function modelSettingsFields(
     thinking.levels,
   );
   return {
+    apiProtocol: settings.apiProtocol,
     contextWindow: settings.contextWindow !== undefined ? String(settings.contextWindow) : "",
     maxTokens: settings.maxTokens !== undefined ? String(settings.maxTokens) : "",
     images: settings.images ?? (entry?.defaultCapabilities ?? entry)?.images ?? false,
@@ -337,6 +359,38 @@ export function modelSettingsFields(
       settings.maxImagesPerPrompt !== undefined ? String(settings.maxImagesPerPrompt) : "",
     thinkingLevel: reasoning && level ? (level as ThinkingLevel) : "off",
   };
+}
+
+/** Recalculate the choices while editing, before the new protocol is saved. */
+export function modelSettingsForm(
+  credential: ModelCredential,
+  entry: ModelCatalogEntry | undefined,
+  modelId: string,
+  draft?: Partial<ModelSettingsFields>,
+) {
+  const own = credentialModelSettings(credential, modelId);
+  const level = modelDefaultThinkingLevel(credential, modelId);
+  const thinkingLevels = modelSettingsThinkingLevels(credential, entry, modelId, {
+    apiProtocol: draft && "apiProtocol" in draft ? draft.apiProtocol : own.apiProtocol,
+  });
+  const saved = modelSettingsFields(own, entry, { level, levels: thinkingLevels });
+  const fields = { ...saved, ...draft };
+  if (draft?.thinkingLevel)
+    fields.thinkingLevel = (clampCatalogThinkingLevel(draft.thinkingLevel, thinkingLevels) ??
+      "off") as ThinkingLevel;
+  const dirty = (Object.keys(fields) as (keyof ModelSettingsFields)[]).some(
+    (key) => fields[key] !== saved[key],
+  );
+  // A different protocol can limit the displayed effort without changing the saved preference.
+  const keepLevel = !draft?.thinkingLevel && fields.thinkingLevel !== "off" && own.thinkingLevel;
+  const request = modelSettingsRequest({
+    fields: keepLevel ? { ...fields, thinkingLevel: keepLevel } : fields,
+    provider: credential.provider,
+    entry,
+    runs: credential.modelDefaults?.[modelId],
+    followedThinkingLevel: own.thinkingLevel ? undefined : saved.thinkingLevel,
+  });
+  return { fields, thinkingLevels, dirty, request };
 }
 
 export type ModelSettingsRequest =
@@ -358,6 +412,8 @@ export function modelSettingsRequest(input: {
 }): ModelSettingsRequest {
   const { fields, provider, entry, runs, followedThinkingLevel } = input;
   const settings: ModelSettings = {};
+  if (provider === OPENAI_COMPATIBLE_PROVIDER_ID && fields.apiProtocol)
+    settings.apiProtocol = fields.apiProtocol;
   if (fields.contextWindow.trim()) {
     const contextWindow = parseModelContextWindow(fields.contextWindow.trim());
     if (contextWindow === undefined) return { status: "invalid", field: "contextWindow" };

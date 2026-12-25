@@ -1,15 +1,13 @@
 import type { MenuAction } from "@expo/ui/community/menu";
+import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
-import {
-  canonicalPiProviderId,
-  MAX_MODEL_CONNECTION_LABEL,
-  modelConnectionNames,
-} from "@rakazo/contracts";
-import { modelMark } from "@rakazo/core";
+import { canonicalPiProviderId, modelConnectionNames } from "@rakazo/contracts";
+import { daysUntilSignInExpiry, modelMark } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { Alert, Platform } from "react-native";
 import { useConfirmModelDisconnect } from "../../lib/models/model-disconnect";
+import { renameLabel } from "../../lib/models/rename-label";
 import { useMobileTokens } from "../../lib/native/native";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 import { ModelMarkIcon } from "./model-mark";
@@ -47,14 +45,22 @@ export function ModelProviders({
         credential,
         credentials,
       );
+      const expiryDetail = (expiresAt: string) => {
+        const days = daysUntilSignInExpiry(expiresAt);
+        if (days <= 0) return t`Ends today`;
+        if (days === 1) return t`Ends tomorrow`;
+        return t`Ends in ${ph({ days })} days`;
+      };
       return {
         credential,
         name,
         detail: credential.reconnectRequired
           ? t`Sign in again`
-          : name.startsWith(provider)
-            ? undefined
-            : provider,
+          : credential.signInExpiresAt
+            ? expiryDetail(credential.signInExpiresAt)
+            : name.startsWith(provider)
+              ? undefined
+              : provider,
       };
     })
     .sort((left, right) => left.name.localeCompare(right.name));
@@ -71,7 +77,7 @@ export function ModelProviders({
           {
             text: t`Save`,
             onPress: (value?: string) => {
-              const label = value?.trim().slice(0, MAX_MODEL_CONNECTION_LABEL);
+              const label = renameLabel(value);
               if (label && label !== credential.label) onRename(credential, label);
             },
           },
@@ -92,7 +98,7 @@ export function ModelProviders({
             : []),
           ...(credential.authKind !== "oauth"
             ? [{ id: "manage", title: t`Replace API key`, image: "key" as const }]
-            : credential.reconnectRequired
+            : credential.reconnectRequired || credential.signInExpiresAt
               ? [{ id: "manage", title: t`Sign in again`, image: "arrow.clockwise" as const }]
               : []),
           {
@@ -133,7 +139,7 @@ export function ModelProviders({
           </RowMenu>
         );
       })}
-      <SettingsRow key="add" title={t`Add provider`} onPress={onAdd} />
+      <SettingsRow key="add" title={t`Add provider`} tinted onPress={onAdd} />
     </SettingsGroup>
   );
 }

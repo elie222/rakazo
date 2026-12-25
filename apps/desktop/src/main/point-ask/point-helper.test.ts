@@ -49,6 +49,18 @@ class FakeChild extends EventEmitter {
 }
 
 describe("native helper line protocol", () => {
+  it("signals takeover even after the last control reply was delivered", async () => {
+    const child = new FakeChild(() => ({ status: "ok" }));
+    const stopped = vi.fn();
+    const helper = createLineHelper(
+      () => child as unknown as ChildProcessWithoutNullStreams,
+      stopped,
+    );
+    await helper.request({ op: "control", step: "commit" }, new AbortController().signal);
+    child.stdout.write('{"id":0,"status":"takeover"}\n');
+    expect(stopped).toHaveBeenCalledOnce();
+    expect(child.killed).toBe(true);
+  });
   it("ignores a stopped helper's late exit while its replacement is working", async () => {
     const { helper, started } = fakeHelper(() => null);
     const signal = new AbortController().signal;
@@ -69,6 +81,21 @@ describe("native helper line protocol", () => {
     started[0]!.stdout.write(line.subarray(0, split));
     started[0]!.stdout.write(line.subarray(split));
     await expect(pending).resolves.toMatchObject({ name: "€" });
+  });
+
+  it("stops an interrupted field write before another app can use the helper", async () => {
+    const { helper, started } = fakeHelper(() => null);
+    const controller = new AbortController();
+    const pending = helperBackend(helper, null).fill!(
+      42,
+      8,
+      "Supplier",
+      "Birch",
+      controller.signal,
+    );
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(started[0]?.killed).toBe(true);
   });
 
   it("keeps the helper when an aborted request answers late, and kills one that stays stuck", async () => {

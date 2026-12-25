@@ -1,7 +1,7 @@
 import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
-import { recordSecurityEvent } from "@rakazo/db";
+import { recordSecurityEvent, securityEventMetadata } from "@rakazo/db";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Auth, AuthEnv } from "./index.js";
@@ -18,6 +18,7 @@ vi.mock("@rakazo/db", async (original) => ({
 }));
 
 const issuer = "https://identity.example.test";
+const OTHER_ORIGIN = "https://other.example.test";
 const origin = "https://rakazo.example.test";
 const secret = "offline-test-secret-with-at-least-32-characters";
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -25,6 +26,10 @@ const jwk = { ...publicKey.export({ format: "jwk" }), kid: "test-key", alg: "RS2
 let auth: Auth;
 let discoveryDown: boolean;
 let discoveryCalls: string[];
+/** Hides the default keys so a sign-in can only succeed through the configured document. */
+let scopedKeysOnly: boolean;
+/** Requests to the separate host, allowed only when explicitly configured. */
+let otherOriginCalls: number;
 let activeIssuer = issuer;
 let sequence: number;
 let cookies: string;
@@ -103,6 +108,12 @@ function setup(options: Partial<AuthEnv> = {}, hasMembership = true) {
       findUnique: vi.fn(
         async ({ where }: { where: { id: string } }) =>
           rows("user").find((row) => row.id === where.id) ?? null,
+      ),
+    },
+    verification: {
+      findFirst: vi.fn(
+        async ({ where }: { where: { identifier: string } }) =>
+          rows("verification").find((row) => row.identifier === where.identifier) ?? null,
       ),
     },
     scimUser: {
@@ -235,6 +246,14 @@ async function start(
 async function signIn(claims?: Record<string, unknown>) {
   return request(await start(claims));
 }
+/** What the last sign-in event stores, after the filter that drops content-like keys. */
+function storedSignInMetadata() {
+  const event = vi
+    .mocked(recordSecurityEvent)
+    .mock.calls.map(([input]) => input)
+    .findLast(({ type }) => type === "auth.sign_in");
+  return securityEventMetadata(event?.metadata);
+}
 const rows = (model: string) => state.db[model] ?? [];
 const hashedIdentifier = (identifier: string) =>
   createHash("sha256").update(identifier).digest("base64url");
@@ -257,6 +276,8 @@ beforeEach(() => {
   };
   discoveryDown = false;
   discoveryCalls = [];
+  scopedKeysOnly = false;
+  otherOriginCalls = 0;
   activeIssuer = issuer;
   sequence = 0;
   cookies = "";
@@ -273,7 +294,14 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.origin !== activeIssuer) throw new Error("Unexpected offline request");
+      if (url.origin === OTHER_ORIGIN) otherOriginCalls += 1;
+      else if (url.origin !== activeIssuer) throw new Error("Unexpected offline request");
+      if (url.pathname === "/redirect/.well-known/openid-configuration") {
+        const location = `${OTHER_ORIGIN}/openid-configuration`;
+        // Real fetch follows a redirect unless the caller asks to handle it.
+        if (init?.redirect !== "manual") return fetch(location, { ...init, redirect: undefined });
+        return new Response(null, { status: 302, headers: { location } });
+      }
       if (url.pathname.endsWith("openid-configuration")) {
         discoveryCalls.push(url.pathname);
         if (discoveryDown) return json({}, 503);
@@ -289,7 +317,7 @@ beforeEach(() => {
       }
       if (url.pathname === "/client/jwks") return json({ keys: [jwk] });
       if (url.pathname === "/userinfo") return json(userInfoClaims);
-      if (url.pathname === "/jwks") return json({ keys: [jwk] });
+      if (url.pathname === "/jwks") return json({ keys: scopedKeysOnly ? [] : [jwk] });
       if (url.pathname === "/token") {
         const body = new URLSearchParams(String(init?.body));
         const code = body.get("code")!;
@@ -386,7 +414,7 @@ describe("oidcEmailVerified", () => {
 });
 
 describe("OIDC callbacks", () => {
-  it("loads discovery from the configured URL when the provider scopes its keys", async () => {
+  it("verifies the ID token with keys from the configured discovery document", async () => {
     const scoped = "/client/.well-known/openid-configuration";
     setup({
       oidc: {
@@ -396,12 +424,32 @@ describe("OIDC callbacks", () => {
         name: "SSO",
         scopes: ["openid", "email", "profile"],
         allowSignupBypass: false,
-        discoveryUrl: `${issuer}${scoped}`,
+        discoveryUrl: `${OTHER_ORIGIN}${scoped}`,
       },
     });
+    // The default key set is empty, so only the configured document's keys can sign this in.
+    scopedKeysOnly = true;
     expect((await request(await start())).headers.get("location")).toBe(`${origin}/app`);
-    expect(discoveryCalls.length).toBeGreaterThan(0);
+    expect(otherOriginCalls).toBeGreaterThan(0);
     expect(discoveryCalls.every((path) => path === scoped)).toBe(true);
+  });
+  it("refuses a discovery document that redirects to another origin", async () => {
+    setup({
+      oidc: {
+        issuer,
+        clientId: "test-client",
+        clientSecret: "test-client-secret",
+        name: "SSO",
+        scopes: ["openid", "email", "profile"],
+        allowSignupBypass: false,
+        discoveryUrl: `${issuer}/redirect/.well-known/openid-configuration`,
+      },
+    });
+    expect(
+      (await request("/sign-in/social", { provider: "oidc", callbackURL: `${origin}/app` })).status,
+    ).toBe(503);
+    expect(auth.ssoAvailability()).toBe("unavailable");
+    expect(otherOriginCalls).toBe(0);
   });
   it.each(["ios", "android"])(
     "keeps the originating %s platform through the browser callback",
@@ -986,6 +1034,11 @@ describe("OIDC callbacks", () => {
     expect(response.headers.get("location")).toContain("error=EMAIL_NOT_ALLOWED");
     expect(rows("user")).toHaveLength(0);
   });
+  it("names the provider in the sign-in event", async () => {
+    setup();
+    await signIn();
+    expect(storedSignInMetadata()).toEqual({ via: "/callback/:id", providerId: "oidc" });
+  });
   it("admits allowlisted verified identities", async () => {
     setup({ signupAllowlist: "sso@example.test" });
     expect((await signIn()).headers.get("location")).toBe(`${origin}/app`);
@@ -1144,6 +1197,20 @@ describe("OIDC callbacks", () => {
       ).toBeGreaterThanOrEqual(400);
     }
     expect(rows("user")).toHaveLength(0);
+  });
+  it("starts Google sign-in without passwords or OIDC", async () => {
+    setup({
+      passwordAuth: false,
+      oidc: undefined,
+      social: {
+        providers: [{ id: "google", name: "Google", clientId: "client", clientSecret: "secret" }],
+      },
+    });
+    const response = await request("/sign-in/social", { provider: "google", callbackURL: origin });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      url: expect.stringMatching(/^https:\/\/accounts\.google\.com\//),
+    });
   });
   it("refuses password-off without an alternative", () => {
     expect(() => setup({ passwordAuth: false, oidc: undefined })).toThrow(/requires OIDC/);
@@ -2294,6 +2361,12 @@ describe.each(["google", "apple"] as const)("%s ordinary OAuth boundary", (provi
       `/callback/${callbackProvider}?code=offline-code&state=${url.searchParams.get("state")}`,
     );
   }
+  it("names the provider in the sign-in event", async () => {
+    await linked();
+    expect(storedSignInMetadata()).toEqual({ via: "/sign-up/email" });
+    await callback(await begin());
+    expect(storedSignInMetadata()).toEqual({ via: "/callback/:id", providerId });
+  });
   it("signs a returning desktop user in through a separate browser", async () => {
     await linked();
     cookies = "";
