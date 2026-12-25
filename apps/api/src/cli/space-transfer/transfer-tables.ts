@@ -177,6 +177,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   scratchpad_items: bySpace,
   taught_skills: bySpace,
   agent_imports: bySpace,
+  // compat-shim(after v0.43.0): tables stay live until the deferred drop migration runs.
   boards: bySpace,
   tickets: bySpace,
   ticket_comments: bySpace,

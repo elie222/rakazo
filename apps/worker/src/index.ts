@@ -39,7 +39,6 @@ import {
   createRunReconciler,
   createRunRuntime,
   createRunSandbox,
-  createTicketChangeNotifier,
   drainRunAttempts,
   emailProviderConfigFromEnv,
   GraphileJobPublisher,
@@ -78,7 +77,6 @@ import {
 } from "@rakazo/core/node/sandbox-command";
 import { resolveEncryptionKey, resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import {
-  createBoardEvents,
   createDb,
   databaseCapacityBackoffMs,
   databaseOutage,
@@ -130,7 +128,6 @@ async function main() {
   const env = runRuntimeEnvFromProcess(process.env);
   // Read per request by model connections; refuse a bad value at boot like the API does.
   openAiCompatAllowPublicHosts();
-  const boardEvents = createBoardEvents(realtime);
   const runtime =
     process.env.AGENT_RUNTIME === "scripted"
       ? new ScriptedAgentRuntime()
@@ -179,12 +176,6 @@ async function main() {
     openSignup: process.env.MESSAGING_OPEN_SIGNUP === "true",
     // Never poll inbound here: the API process owns the inbound sink.
     pollInboundMessages: false,
-  });
-  const ticketChanges = createTicketChangeNotifier({
-    boardEvents,
-    jobs,
-    prisma,
-    deploymentLabs: env.deploymentLabs,
   });
   // One provider instance so emulator launches and polls share the same Map.
   const cloudAgent = createCloudAgentConnection();
@@ -260,7 +251,6 @@ async function main() {
     notifications,
     jobs,
     events,
-    onTicketChange: ticketChanges,
     email,
     lifecycleEmail,
     messaging,

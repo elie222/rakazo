@@ -40,18 +40,43 @@ const MIGRATED_BOARD_VIEWS: Prisma.InputJsonValue = [
   { id: "table", name: "Table", type: "table" },
 ];
 
-function formatTicketComments(
-  comments: ReadonlyArray<{
-    body: string;
-    createdAt: Date;
-    authorBot: { name: string } | null;
-    authorUser: { name: string } | null;
-  }>,
-): string {
+type LegacyBoardRow = {
+  id: string;
+  spaceId: string;
+  name: string;
+  ticketPrefix: string;
+};
+
+type LegacyTicketRow = {
+  id: string;
+  boardId: string;
+  spaceId: string;
+  number: number;
+  title: string;
+  description: string | null;
+  status: string;
+  priority: string | null;
+  assigneeName: string | null;
+  createdByBotId: string | null;
+  createdByUserId: string | null;
+  archivedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type LegacyCommentRow = {
+  ticketId: string;
+  body: string;
+  createdAt: Date;
+  authorBotName: string | null;
+  authorUserName: string | null;
+};
+
+function formatTicketComments(comments: readonly LegacyCommentRow[]): string {
   return comments
     .map((comment) => {
       const stamp = comment.createdAt.toISOString().slice(0, 16).replace("T", " ");
-      const author = comment.authorBot?.name ?? comment.authorUser?.name ?? "User";
+      const author = comment.authorBotName ?? comment.authorUserName ?? "User";
       return `[${stamp}] ${author}: ${comment.body}`;
     })
     .join("\n\n");
@@ -59,40 +84,78 @@ function formatTicketComments(
 
 /**
  * Idempotently migrate every legacy Kanban board with at least one ticket into a Collection
- * with a default Board view grouped by status. Preserves ticket metadata, comments, timestamps,
- * and archive state, and uses the normal Prisma client so content encryption applies automatically.
+ * with a default Board view grouped by status. Uses raw SQL for legacy tables so it continues
+ * to migrate self-hosters cleanly even after Prisma models are removed and before the deferred
+ * drop migration runs. Writes through Prisma so content encryption applies automatically.
  */
 export async function migrateBoardsToCollections(
   prisma: PrismaClient,
 ): Promise<{ boardsMigrated: number; ticketsMigrated: number }> {
-  const anyTicket = await prisma.ticket.findFirst({ select: { id: true } });
+  const [tableCheck] = await prisma.$queryRaw<Array<{ exists: boolean }>>`
+    SELECT to_regclass('public.tickets') IS NOT NULL AS "exists"
+  `;
+  if (!tableCheck?.exists) return { boardsMigrated: 0, ticketsMigrated: 0 };
+
+  const [anyTicket] = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "tickets" LIMIT 1
+  `;
   if (!anyTicket) return { boardsMigrated: 0, ticketsMigrated: 0 };
 
-  const boards = await prisma.board.findMany({
-    where: { tickets: { some: {} } },
-    include: {
-      tickets: {
-        orderBy: [{ number: "asc" }],
-        include: {
-          assigneeBot: { select: { name: true } },
-          comments: {
-            orderBy: [{ createdAt: "asc" }],
-            include: {
-              authorBot: { select: { name: true } },
-              authorUser: { select: { name: true } },
-            },
-          },
-        },
-      },
-    },
-  });
+  const boards = await prisma.$queryRaw<LegacyBoardRow[]>`
+    SELECT b."id", b."spaceId", b."name", b."ticketPrefix"
+    FROM "boards" b
+    WHERE EXISTS (SELECT 1 FROM "tickets" t WHERE t."boardId" = b."id")
+  `;
 
   let boardsMigrated = 0;
   let ticketsMigrated = 0;
 
   for (const board of boards) {
-    if (board.tickets.length === 0) continue;
+    const tickets = await prisma.$queryRaw<LegacyTicketRow[]>`
+      SELECT
+        t."id",
+        t."boardId",
+        t."spaceId",
+        t."number",
+        t."title",
+        t."description",
+        t."status",
+        t."priority",
+        ab."name" AS "assigneeName",
+        t."createdByBotId",
+        t."createdByUserId",
+        t."archivedAt",
+        t."createdAt",
+        t."updatedAt"
+      FROM "tickets" t
+      LEFT JOIN "bots" ab ON ab."id" = t."assigneeBotId"
+      WHERE t."boardId" = ${board.id}
+      ORDER BY t."number" ASC
+    `;
+    if (tickets.length === 0) continue;
+
     await loadSpaceContentKeys(prisma, board.spaceId);
+
+    const commentsByTicket = new Map<string, LegacyCommentRow[]>();
+    const comments = await prisma.$queryRaw<LegacyCommentRow[]>`
+      SELECT
+        tc."ticketId",
+        tc."body",
+        tc."createdAt",
+        ab."name" AS "authorBotName",
+        au."name" AS "authorUserName"
+      FROM "ticket_comments" tc
+      JOIN "tickets" t ON t."id" = tc."ticketId"
+      LEFT JOIN "bots" ab ON ab."id" = tc."authorBotId"
+      LEFT JOIN "user" au ON au."id" = tc."authorUserId"
+      WHERE t."boardId" = ${board.id}
+      ORDER BY tc."createdAt" ASC
+    `;
+    for (const comment of comments) {
+      const list = commentsByTicket.get(comment.ticketId);
+      if (list) list.push(comment);
+      else commentsByTicket.set(comment.ticketId, [comment]);
+    }
 
     let collection = await prisma.collection.findFirst({
       where: {
@@ -132,7 +195,7 @@ export async function migrateBoardsToCollections(
       ).map((k) => k.value),
     );
 
-    for (const ticket of board.tickets) {
+    for (const ticket of tickets) {
       const sourceKey = `board_ticket:${ticket.id}`;
       if (existingKeys.has(sourceKey)) continue;
 
@@ -142,9 +205,12 @@ export async function migrateBoardsToCollections(
         status: ticket.status,
       };
       if (ticket.priority) values.priority = ticket.priority;
-      if (ticket.assigneeBot?.name) values.assignee = ticket.assigneeBot.name;
+      if (ticket.assigneeName) values.assignee = ticket.assigneeName;
       if (ticket.description) values.description = ticket.description;
-      if (ticket.comments.length > 0) values.comments = formatTicketComments(ticket.comments);
+      const ticketComments = commentsByTicket.get(ticket.id);
+      if (ticketComments && ticketComments.length > 0) {
+        values.comments = formatTicketComments(ticketComments);
+      }
 
       await prisma.$transaction(async (tx) => {
         const record = await tx.collectionRecord.create({

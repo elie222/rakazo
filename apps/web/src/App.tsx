@@ -112,9 +112,6 @@ const NotFoundPage = lazyComponent(() =>
 const ArtifactsPage = lazyComponent(() =>
   import("./pages/space/Artifacts").then((module) => module.ArtifactsPage),
 );
-const BoardPage = lazyComponent(() =>
-  import("./pages/space/Board").then((module) => module.BoardPage),
-);
 const CalendarPage = lazyComponent(() =>
   import("./pages/space/Calendar").then((module) => module.CalendarPage),
 );
@@ -229,7 +226,6 @@ function SessionApp() {
   const workspaceApps = useWorkspaceApps();
   const mailEnabled = workspaceApps.some((app) => app.id === "mail");
   const calendarEnabled = workspaceApps.some((app) => app.id === "calendar");
-  const boardEnabled = workspaceApps.some((app) => app.id === "board");
   const screen =
     shellOverlayAnalyticsScreen(readShellOverlay(searchParams)) ?? analyticsScreen(pathname);
   const analyticsUserId = session.data?.user.id;
@@ -579,11 +575,7 @@ function SessionApp() {
                       <Route path="/app/calendar" element={<CalendarPage />} />
                     </Route>
                   ) : null}
-                  {boardEnabled ? (
-                    <Route element={<CallLayout />}>
-                      <Route path="/app/board" element={<BoardPage />} />
-                    </Route>
-                  ) : null}
+                  <Route path="/app/board" element={<Navigate to="/app/collections" replace />} />
                   <Route element={<CallLayout />}>
                     <Route path="/app/collections" element={<CollectionsPage />} />
                     <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />

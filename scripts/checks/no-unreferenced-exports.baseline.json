@@ -13,7 +13,6 @@
   "apps/mobile/lib/api/mobile-types.ts:MobileMessagePage",
   "apps/mobile/lib/appearance/app-icon.ts:appIconSupported",
   "apps/mobile/lib/billing/referral.ts:currentReferral",
-  "apps/mobile/lib/board/board.ts:BOARD_COLUMN_STATUSES",
   "apps/mobile/lib/bots/bot-avatar.ts:MobileBotAvatarPresentation",
   "apps/mobile/lib/bots/group-seats.ts:GROUP_SEAT_LIMIT",
   "apps/mobile/lib/calls/call-sounds.ts:CALL_SOUNDS_KEY",
