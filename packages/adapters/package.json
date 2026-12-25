@@ -22,11 +22,13 @@
     "test": "vitest run --root ../.. packages/adapters/src"
   },
   "dependencies": {
+    "@1password/sdk": "0.6.0",
     "@alicloud/appstream-center20210218": "1.2.1",
     "@alicloud/ecd20200930": "5.14.0",
     "@alicloud/openapi-core": "1.0.11",
     "@aws-sdk/client-kms": "3.1191.0",
     "@aws-sdk/client-s3": "3.1191.0",
+    "@aws-sdk/credential-provider-web-identity": "3.973.0",
     "@azure/identity": "4.14.1",
     "@azure/storage-blob": "12.34.0",
     "@boatdev/sdk": "1.17.0",

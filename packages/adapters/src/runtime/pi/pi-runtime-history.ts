@@ -537,6 +537,8 @@ export function toHistory(
   offered: ReadonlySet<string> = new Set(),
   /** The tools this run reaches through use_tool instead of listing them. */
   deferred: ReadonlySet<string> = new Set(),
+  /** Optional visible-history prefix hint (version 2) carried on the thread for non-tool-replaying runs. */
+  visibleTurnCache?: string,
 ): HistoryMessage[] {
   let duplicatePromptIndex = -1;
   for (let index = history.length - 1; index >= 0; index -= 1) {
@@ -553,6 +555,17 @@ export function toHistory(
     (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
   );
   const stored = storedTurns(prior, offered, deferred);
+  if (visibleTurnCache) {
+    const parsed = readTurnTranscript(visibleTurnCache);
+    if (
+      parsed &&
+      "version" in parsed &&
+      parsed.version === 2 &&
+      !stored.prefixes.has(parsed.promptId)
+    ) {
+      stored.prefixes.set(parsed.promptId, parsed.cache);
+    }
+  }
   return stored.prior.flatMap((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
     const miss = stored.misses.get(index);

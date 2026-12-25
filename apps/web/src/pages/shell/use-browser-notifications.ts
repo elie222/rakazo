@@ -5,7 +5,6 @@ import { notificationResumeState } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
-import { memberMuted } from "../../lib/bots/member-mute";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import {
   browserNotificationTag,
@@ -173,10 +172,7 @@ export function useBrowserNotifications(
       const alertChat = alert.groupId
         ? groupsRef?.current?.find((group) => group.id === alert.groupId)
         : botsRef.current.find((bot) => bot.id === alert.botId);
-      const chatMuted =
-        alert.groupId !== undefined
-          ? Boolean(alertChat?.muted)
-          : alertChat !== undefined && memberMuted(alertChat);
+      const chatMuted = Boolean(alertChat?.muted);
       if (chatMuted && !asksOwner) return;
       // The chat on screen is the one whose thread the page follows; a connected conversation's
       // alert has its own thread and still shows.

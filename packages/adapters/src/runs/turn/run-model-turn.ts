@@ -28,7 +28,7 @@ import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
 import { handbackSaveTarget } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent, saveTurnCheckpoint } from "../assembly/run-context.js";
+import { recordOutsideText, saveTurnCheckpoint } from "../assembly/run-context.js";
 import {
   botEmailInstruction,
   currentTurnDataPrompt,
@@ -225,6 +225,7 @@ function modelTurnRequest(
     hasHistoricalContext,
     pluginLine,
     prompt,
+    routineNextRunAt,
     runtimeHistory,
     resumeHistoryMessageIds,
     resumeAnswerReplyContexts,
@@ -300,6 +301,14 @@ function modelTurnRequest(
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
+    ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)
+      ? { preferLongAnthropicCache: true }
+      : {}),
+    ...(!turn.records.replaysToolHistory &&
+    turn.records.historyReach !== "recent" &&
+    thread.visibleTurnCacheJson
+      ? { visibleTurnCache: thread.visibleTurnCacheJson }
+      : {}),
     ...turnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
@@ -464,6 +473,13 @@ function modelTurnRequest(
     onTranscript: (transcript) => {
       state.reply.transcript = transcript;
     },
+    ...(!turn.records.replaysToolHistory && turn.records.historyReach !== "recent"
+      ? {
+          onVisibleTurnCache: (hint: string) => {
+            state.reply.visibleTurnCache = hint;
+          },
+        }
+      : {}),
     onToolCompleted: (completion) => {
       if (effects.restoredPending?.executionId === completion.executionId)
         effects.restoredPending = undefined;
@@ -511,8 +527,7 @@ function modelTurnRequest(
         },
       );
       for (const message of messages) {
-        if (containsMeetingTranscript(message.text))
-          await markReadOutsideContent(ctx, message.text);
+        if (containsMeetingTranscript(message.text)) recordOutsideText(ctx, message.text);
       }
       return messages;
     },
@@ -550,6 +565,20 @@ async function saveInterruptedWorkspace(ctx: RunContext) {
     fence,
     blob ? JSON.stringify({ ...JSON.parse(blob), pendingWorkspaceSave }) : { pendingWorkspaceSave },
   );
+}
+
+const LONG_ROUTINE_CACHE_MIN_GAP_MS = 5 * 60_000;
+const LONG_ROUTINE_CACHE_MAX_GAP_MS = 55 * 60_000;
+
+/** Routines with a 6–55 minute gap miss Anthropic's 5m TTL every time and reliably hit 1h. */
+export function shouldUseLongRoutineCache(
+  trigger: string,
+  nextRunAt: Date | null | undefined,
+  now: Date,
+): boolean {
+  if (trigger !== "routine" || !nextRunAt) return false;
+  const gapMs = nextRunAt.getTime() - now.getTime();
+  return gapMs > LONG_ROUTINE_CACHE_MIN_GAP_MS && gapMs <= LONG_ROUTINE_CACHE_MAX_GAP_MS;
 }
 
 // Keep only fingerprints of the inputs to the changing parts of the system prompt.

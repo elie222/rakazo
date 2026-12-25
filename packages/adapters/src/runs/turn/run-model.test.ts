@@ -31,6 +31,7 @@ it("runs a model at its own level, else at the one its connection keeps for that
       kind: "openai_compatible",
       apiKey: "fixture-key",
       baseUrl: "https://models.example.com/v1",
+      apiProtocol: "responses",
       enabledModelIds: ["served", "other"],
       listedModels: { other: { reasoning: true, thinkingLevels: ["low", "high"] } },
       models,
@@ -60,6 +61,15 @@ it("runs a model at its own level, else at the one its connection keeps for that
   const { model } = resolveRuntimeModel({ provider: credential.provider, id: "other", ...other });
   expect(thinkingLevelFor(model!)).toBe("high");
   expect(thinkingLevelFor(model!, "xhigh")).toBe("high");
+  const overrides = { other: { apiProtocol: "anthropic-messages" as const } };
+  const runtime = async (id: string) =>
+    resolveRuntimeModel({ provider: credential.provider, id, ...(await fields(id, overrides)) })
+      .model;
+  expect((await runtime("served"))?.api).toBe("openai-responses");
+  expect(await runtime("other")).toMatchObject({
+    api: "anthropic-messages",
+    baseUrl: "https://models.example.com",
+  });
 });
 
 it("starts a statically allowed model while its cold account catalog is still loading", async () => {

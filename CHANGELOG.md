@@ -6,6 +6,66 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-25
+
+### Security
+
+- Telegram Business mode now answers private chats only when the connected business account owner also owns the linked bot; otherwise messages are ignored.
+- Google and Apple sign-in no longer join the first account created from the setup link while its email address is unconfirmed, even after its server-admin grant is revoked.
+- When an organization disables **Allow permanent approvals**, bots ask before every command or screen action on a member's own computer instead of reusing earlier **Allow in this space** approvals.
+- Unattended routines now ask for approval before acting on your computer in **Ask** mode or in **Auto** mode without a configured approval reviewer, instead of reusing an earlier interactive-chat approval.
+- Updated `parse5`, `domutils`, and `es-toolkit` to address high-severity security advisories.
+
+### Added
+
+- [Routines](docs/routines.md) can subscribe to push events from connected apps—including direct Gmail notifications and Composio apps—through the Routine Editor or `schedule_create`, instead of polling on a timer.
+- Connect a read-only 1Password vault in Settings → Vault so bots can fill website logins and authenticator codes. See [external credentials](docs/external-credentials.md).
+- Choose a read-only Bitwarden or Vaultwarden collection and which bots can use it directly in Settings → Vault instead of editing JSON. See [external credentials](docs/external-credentials.md).
+- Choose **Chat Completions**, **Responses**, or **Anthropic Messages** per model on a personal OpenAI-compatible connection and when adding shared organization models. See [models](docs/models.md).
+- Choose an image model on an existing personal OpenAI-compatible connection to generate and edit images.
+- Opt in on OpenAI-compatible model connections to send a stable session ID per chat for gateways that route sessions upstream.
+- Turn off audio transcription on personal self-hosted voice connections while keeping read-aloud enabled. See [voice and calls](docs/voice-and-calls.md).
+- Bots using Hindsight [memory](docs/memory.md) can opt into Hindsight 1.4 Sessions for batched memory extraction, and finished turns are now sent to memory providers immediately after a reply commits.
+- Bots and routines can refresh the records and figures on a [page](docs/pages.md) without editing or resending its layout.
+- Bots can choose a `thinking_level` per subagent in `run_subagent` without changing their own model or thinking level.
+- [Routines](docs/routines.md) triggered by Space events or webhooks can emit further Space events (`emit_event`) in multi-stage chains up to the shared hop cap.
+- Opened HTML artifacts can call `window.print()` to print or save as PDF from the sandboxed viewer.
+- **Mobile:** Reorder accounts and collapse individual accounts in the multi-account inbox.
+- **Self-host:** S3 file storage can authenticate with an AWS IAM role (`OBJECT_STORAGE_AUTH=federated-identity`) using a mounted identity token instead of a stored access key. See [storage](docs/self-host-storage.md).
+
+### Changed
+
+- Hosted plans now combine built-in AI usage with unlimited connected own keys or subscriptions in a single tier ladder (Standard, Pro, Max, Ultra), showing usage as credits and percentage meters.
+- First-time model setup now uses the quick provider-shortcuts picker everywhere on web and mobile.
+- **Web:** The sidebar keeps showing the latest message preview while a bot is working instead of replacing it with "Working…", and the Snoozed and Archived shelves scroll with the chat list instead of staying pinned at the bottom.
+- **Android:** Model provider sign-in now opens in a full-screen browser tab instead of a half-height sheet so keyboards and app switching don't interrupt sign-in.
+- Bots search app catalog descriptions in `find_tool` and check for connectable apps or MCP servers before falling back to the browser or external APIs.
+- Improved prompt-cache reuse and reduced token overhead across turns by keeping shared instructions and built-in tools ahead of per-bot sections, deferring rarely used built-in tools to `find_tool`, using 1-hour Anthropic cache retention for 6–55 minute routines, placing cache breakpoints across consecutive user turns and anchor boundaries, and trimming older tool-result retention.
+- Reduced chat response startup latency by skipping already-compacted history rows, overlapping history, image, and model startup reads, keeping deferred connector discovery across resumed checkpoints, and deduplicating per-turn database queries.
+- **Self-host:** Automatic server updates now require 8 GiB of free Docker disk space before downloading images (down from 10 GiB), while keeping the 3 GiB reserve before replacing services.
+- **Self-host:** When an API or worker host disappears unexpectedly, PostgreSQL now drops its database locks within about a minute and surviving workers reclaim its queued jobs and named queues within minutes instead of waiting four hours.
+- **Self-host:** Background model sign-in expiry checks skip inactive accounts with no active routines or recent runs and label their credential reads distinctly in audit logs.
+
+### Fixed
+
+- Bots using Keenable as their web provider can fetch web pages again after Keenable switched `fetch_page_content` from `url` to `urls`.
+- Web search now falls back to the next configured provider when SearXNG's engines are blocked or time out instead of treating the empty result as nothing found.
+- Pasting a full `/v1/messages` URL when connecting a compatible model server now extracts the base URL instead of failing with 404 errors.
+- Compatible model connections now respect server cooldowns and try backup models, retry once with a supported reasoning level when a requested level is rejected, and shorten history to retry once when a server reports a smaller context limit on an oversized prompt.
+- Malformed non-JSON or incomplete 2xx responses from remote MCP OAuth servers are now reported as upstream refusals instead of internal server errors.
+- Bots asked to run commands on your computer now discover `user_computer_shell` and `user_computer_list` through `find_tool` and preserve final output from running commands.
+- Importing a Hermes agent now rewrites `[SILENT]` to `NO_RESPONSE` in imported instructions and routine prompts so silent routines stay quiet instead of posting `[SILENT]` in chat.
+- Editing a saved WhatsApp (Linq) connection in Settings → Messaging now keeps its configured markets instead of resetting to the default list.
+- Stale "sandbox gone" or "sandbox paused" screen errors no longer cancel an in-flight computer start or mark a replacement computer as stopped.
+- Steering replies sent while you are taking over a bot's screen now stay held for takeover across worker interruptions and wake reliably once the computer is released.
+- Reconnecting clients now replay missed notification checkpoints instead of falling back to a full refresh, and realtime listener disconnects are properly tracked.
+- **Mobile:** Fixed a false "Unsent messages" prompt when switching accounts or servers in the multi-account inbox when no unsent messages are waiting.
+- **Windows:** `pnpm dev` now starts when pnpm is installed by Corepack as `pnpm-native.exe`.
+
+### Self-host upgrade notes
+
+- Telegram Business accounts linked to another member's private bot stop receiving replies until linked to a bot owned by the account owner.
+
 ## [0.42.0] - 2026-12-24
 
 ### Security

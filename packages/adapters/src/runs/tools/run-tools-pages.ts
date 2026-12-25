@@ -49,8 +49,8 @@ import type { RunContext } from "../assembly/run-context.js";
 import {
   chatResourceScope,
   conversationGroupId,
-  markReadOutsideContent,
   neverAsks,
+  recordOutsideText,
 } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
@@ -143,7 +143,7 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
   }
   const last = pages.at(-1);
   if (pages.length)
-    await markReadOutsideContent(
+    recordOutsideText(
       ctx,
       pages.map((page) => page.title),
     );
@@ -418,8 +418,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     page && restore !== undefined ? await savedVersion(ctx, page.id, restore) : undefined;
   if (restored === null) return noSavedVersion;
   if (restored) {
-    // An earlier title may hold outside text, like the source a read returns.
-    await markReadOutsideContent(ctx, restored.title);
+    recordOutsideText(ctx, restored.title);
     title = redactSecrets(restored.title, ctx.secrets).slice(0, PAGE_TITLE_MAX_LENGTH);
   }
   // A restore keeps the chosen version's pictures, which later versions may have dropped.
@@ -479,7 +478,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     if (argumentGiven(args.version)) {
       const saved = await savedVersion(ctx, page.id, args.version);
       if (!saved) return noSavedVersion;
-      await markReadOutsideContent(ctx, [saved.title, saved.source]);
+      recordOutsideText(ctx, [saved.title, saved.source]);
       return {
         pageId: page.id,
         version: saved.version,
@@ -494,17 +493,15 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       select: { version: true, title: true, createdAt: true },
     });
     if (versions.length)
-      await markReadOutsideContent(
+      recordOutsideText(
         ctx,
         versions.map((version) => version.title),
       );
-    // The stored source may hold outside text an earlier run put in the page, so reading it
-    // taints this run like any other outside content; saves only confirm this run's own write.
     const readerState = await runAsSystem("read the user's saved page values", () =>
       readPageState(deps.prisma, page.id, ctx.run.userId),
     );
-    await markReadOutsideContent(ctx, current);
-    if (Object.keys(readerState).length) await markReadOutsideContent(ctx, readerState);
+    recordOutsideText(ctx, current);
+    if (Object.keys(readerState).length) recordOutsideText(ctx, readerState);
     return {
       pageId: page.id,
       version: page.currentVersion,

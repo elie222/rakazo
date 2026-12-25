@@ -2208,7 +2208,6 @@ describeJourneys("required product journeys", () => {
         ownerStartedRun: true,
         messagingChannelRun: false,
         sourceMessage: null,
-        connectedPlugins: [],
       }).loadOwnerWords();
     };
     expect(await authorizationWords(helper.id)).toBe("run a subagent to summarize the venue notes");

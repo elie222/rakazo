@@ -231,6 +231,15 @@ export interface AgentRunRequest {
   staticInstructionsLength?: number;
   /** Fingerprints of dynamic instructions for cache diagnostics. Never sent to the model. */
   instructionDigests?: Record<string, string>;
+  /**
+   * Request 1-hour Anthropic prompt-cache retention when the model supports it and the
+   * connection has not set an explicit retention mode (for routines whose next run is 6–55m away).
+   */
+  preferLongAnthropicCache?: boolean;
+  /** Verified visible-history prefix hint (digests only) for non-tool-replaying runs. */
+  visibleTurnCache?: string;
+  /** Called with a visible-history prefix hint after a non-tool-replaying run finishes. */
+  onVisibleTurnCache?: (hint: string) => void;
   history: Array<{
     id?: string;
     createdAt?: string;
