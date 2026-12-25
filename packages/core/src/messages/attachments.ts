@@ -576,14 +576,6 @@ export function attachmentsForThread<T extends { threadKey: string }>(
   return attachments.filter((attachment) => attachment.threadKey === threadKey);
 }
 
-export function attachmentsForBot<T extends { botId: string }>(
-  attachments: readonly T[],
-  botId: string | undefined,
-): T[] {
-  if (!botId) return [];
-  return attachments.filter((attachment) => attachment.botId === botId);
-}
-
 /**
  * The message whose attachments this run receives: a person's message, or a message or
  * handoff another bot delivered, whose files arrive the same way.

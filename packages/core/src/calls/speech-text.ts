@@ -296,53 +296,6 @@ function splitLong(text: string, maxChars: number): string[] {
   return out;
 }
 
-/** A tool-activity chip as a spoken progress line. Null when it is not worth hearing. */
-export function narrateTool(toolName: string): string | null {
-  const name = toolName.replace(/^mcp__[^_]+__/, "").trim();
-  if (!name) return null;
-  if (/^(auto-approved|error):/i.test(name)) return null;
-
-  const bare = name.toLowerCase();
-  const verbs: Array<[RegExp, string]> = [
-    [/^(bash|shell|terminal|run_command|execute|computer_exec)$/, "running a command"],
-    [/^(read|read_file|view|list_files)$/, "reading a file"],
-    [/^(write|write_file|create_file)$/, "writing a file"],
-    [/^(edit|apply_patch|str_replace|multiedit)$/, "editing a file"],
-    [/^(grep|search|glob|find)$/, "searching"],
-    [/^(web_?search|websearch)$/, "searching the web"],
-    [/^(web_?fetch|fetch)$/, "reading a page"],
-    [/^(screenshot|computer_observe)$/, "looking at the screen"],
-    [/^(browser_navigate|browser_snapshot|browser_act)$/, "using the page"],
-    [/^(click|type_text|press_key|scroll|computer_batch|computer_act)$/, "using the computer"],
-    [/^open_url$/, "opening a page"],
-    [/^list_bots$/, "checking who's around"],
-    [/^ask_bot$/, "asking a teammate"],
-    [/^run_subagent$/, "starting a subagent"],
-    [/^stop_subagent$/, "stopping a subagent"],
-    [/^spawn_bot$/, "creating a bot"],
-    [/^create_space$/, "creating a space"],
-    [/^list_fleet$/, "checking your bots"],
-    [/^create_group$/, "creating a group"],
-    [/^update_group$/, "updating a group"],
-    [/^organize_bot$/, "organizing the sidebar"],
-    [/^set_child_instructions$/, "rewriting a bot's instructions"],
-    [/^set_child_bot_model$/, "setting a bot's model"],
-    [/^create_child_routine$/, "scheduling a routine"],
-    [/^archive_bot$/, "archiving a bot"],
-    [/^remember$/, "writing a memory"],
-    [/^read_memory_archive$/, "checking the memory archive"],
-    [/^delete_shared_memory$/, "deleting shared memory"],
-    [/^suggest_team_learning$/, "suggesting a team learning"],
-    [/^attach_file$/, "attaching a file"],
-    [/^request_takeover$/, "asking you to take over"],
-  ];
-  for (const [pattern, phrase] of verbs) {
-    if (pattern.test(bare)) return phrase;
-  }
-  const short = shortenPaths(name).slice(0, 40);
-  return /^[\w .:/-]+$/.test(short) ? `running ${short}` : null;
-}
-
 /** What a voice reads from a message, leaving out tool activity. */
 export function speechFromBlocks(blocks: MessageBlock[]): string {
   return blocks

@@ -572,12 +572,6 @@ export function withToolHistory(
   );
 }
 
-export function appendToolStep(steps: readonly ToolStep[], toolName: string): ToolStep[] {
-  const next = [...steps];
-  pushStep(next, toolName);
-  return next;
-}
-
 function pushStep(steps: ToolStep[], toolName: string) {
   const label = humanizeToolName(toolName);
   const last = steps.at(-1);
@@ -643,12 +637,6 @@ export function trackToolCallStreak(
     shape,
     shapeCount: shape === streak.shape ? (streak.shapeCount ?? 0) + 1 : 1,
   };
-}
-
-export type ToolNameStreak = { name: string | undefined; count: number };
-
-export function trackToolNameStreak(streak: ToolNameStreak, name: string): ToolNameStreak {
-  return name === streak.name ? { name, count: streak.count + 1 } : { name, count: 1 };
 }
 
 const SENTENCE_END_RE = /[.!?]["'”’)\]]*\s*$/;

@@ -766,15 +766,6 @@ export function resolveActionApprovalDetail(input: {
   return { decision: "allow", source: "always_allow", matchingRules, decisiveRules: [] };
 }
 
-export function resolveActionApproval(input: {
-  toolName: string;
-  connectorKind?: string;
-  readOnly?: boolean;
-  rules: ActionApprovalRule[];
-}): "ask" | "allow" | "deny" {
-  return resolveActionApprovalDetail(input).decision;
-}
-
 /**
  * The actions a batch call runs, where `shape` says the call names each one at
  * `args[items][i][action]`. `complete` is false when an entry names no action, or the call lists

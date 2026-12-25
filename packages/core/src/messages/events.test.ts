@@ -8,7 +8,6 @@ import {
 import {
   appendTextSegment,
   appendToolCallSegment,
-  appendToolStep,
   appToolLabel,
   containsSecret,
   createStreamingRedactor,
@@ -32,7 +31,6 @@ import {
   stripLiveStreamingProgress,
   toolNameFromLabel,
   trackToolCallStreak,
-  trackToolNameStreak,
   withLiveStreamingProgress,
   withoutLastToolStepNotes,
   withToolHistory,
@@ -961,29 +959,6 @@ describe("humanizeToolName", () => {
   });
 });
 
-describe("appendToolStep", () => {
-  it("starts a new step for the first call", () => {
-    expect(appendToolStep([], "SLACK_FIND_CHANNELS")).toEqual([
-      { label: "Slack find channels", count: 1 },
-    ]);
-  });
-
-  it("increments the count when the same tool fires again in a row", () => {
-    const first = appendToolStep([], "SLACK_FIND_CHANNELS");
-    expect(appendToolStep(first, "SLACK_FIND_CHANNELS")).toEqual([
-      { label: "Slack find channels", count: 2 },
-    ]);
-  });
-
-  it("appends a new step when a different tool fires", () => {
-    const first = appendToolStep([], "SLACK_FIND_CHANNELS");
-    expect(appendToolStep(first, "SLACK_FETCH_CONVERSATION_HISTORY")).toEqual([
-      { label: "Slack find channels", count: 1 },
-      { label: "Slack fetch conversation history", count: 1 },
-    ]);
-  });
-});
-
 describe("trackToolCallStreak", () => {
   it("starts a streak of 1 for the first call", () => {
     expect(
@@ -1034,28 +1009,6 @@ describe("trackToolCallStreak", () => {
     let streak = trackToolCallStreak({ key: undefined, count: 0 }, "read_file", { offset: 1 });
     streak = trackToolCallStreak(streak, "read_file", { offset: 2 });
     expect(streak).toMatchObject({ count: 1, shapeCount: 1 });
-  });
-});
-
-describe("trackToolNameStreak", () => {
-  it("starts a streak of 1 for the first call", () => {
-    expect(trackToolNameStreak({ name: undefined, count: 0 }, "shell")).toEqual({
-      name: "shell",
-      count: 1,
-    });
-  });
-
-  it("increments the count when the same tool name repeats, even with different arguments", () => {
-    const first = trackToolNameStreak({ name: undefined, count: 0 }, "shell");
-    expect(trackToolNameStreak(first, "shell")).toEqual({ name: "shell", count: 2 });
-  });
-
-  it("resets the streak when a different tool is called", () => {
-    const first = trackToolNameStreak({ name: undefined, count: 0 }, "shell");
-    expect(trackToolNameStreak(first, "recall_memory")).toEqual({
-      name: "recall_memory",
-      count: 1,
-    });
   });
 });
 

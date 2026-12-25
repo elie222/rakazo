@@ -5,7 +5,6 @@ import {
   artifactTypeLabel,
   attachmentExtensionForMimeType,
   attachmentStoredName,
-  attachmentsForBot,
   blocksToAgentHistorySegments,
   blocksToAgentHistoryText,
   decodeAttachmentBase64,
@@ -427,15 +426,6 @@ describe("attachment helpers", () => {
     );
     expect(userTurnMessageForRun("follow_up", "run-x", messages, "follow-up")).toBeUndefined();
     expect(userTurnMessageForRun("bot_message", "run-bot", messages)).toBeUndefined();
-  });
-
-  it("selects pending attachments only for their originating bot", () => {
-    const attachments = [
-      { id: "one", botId: "bot-one" },
-      { id: "two", botId: "bot-two" },
-    ];
-    expect(attachmentsForBot(attachments, "bot-two")).toEqual([attachments[1]]);
-    expect(attachmentsForBot(attachments, undefined)).toEqual([]);
   });
 });
 

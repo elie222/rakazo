@@ -2,7 +2,6 @@ import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import {
-  narrateTool,
   sentenceKey,
   speakable,
   speechFromBlocks,
@@ -407,39 +406,5 @@ describe("sentenceKey", () => {
     expect(sentenceKey("All set, Ada!")).toBe("allsetada");
     expect(sentenceKey("Ça marche.")).toBe("çamarche");
     expect(sentenceKey("...")).toBe("");
-  });
-});
-
-describe("narrateTool", () => {
-  it("turns tool names into something worth hearing", () => {
-    expect(narrateTool("Bash")).toBe("running a command");
-    expect(narrateTool("Read")).toBe("reading a file");
-    expect(narrateTool("Edit")).toBe("editing a file");
-    expect(narrateTool("WebSearch")).toBe("searching the web");
-    expect(narrateTool("screenshot")).toBe("looking at the screen");
-    expect(narrateTool("computer_observe")).toBe("looking at the screen");
-    expect(narrateTool("browser_snapshot")).toBe("using the page");
-    expect(narrateTool("write_file")).toBe("writing a file");
-    expect(narrateTool("run_subagent")).toBe("starting a subagent");
-    expect(narrateTool("list_fleet")).toBe("checking your bots");
-    expect(narrateTool("create_group")).toBe("creating a group");
-    expect(narrateTool("update_group")).toBe("updating a group");
-    expect(narrateTool("set_child_instructions")).toBe("rewriting a bot's instructions");
-  });
-
-  it("sees through an MCP tool prefix", () => {
-    expect(narrateTool("mcp__computer__click")).toBe("using the computer");
-    expect(narrateTool("mcp__agents__ask_bot")).toBe("asking a teammate");
-  });
-
-  it("stays quiet for chips the user is already told about another way", () => {
-    expect(narrateTool("auto-approved Bash:git (always allowed)")).toBeNull();
-    expect(narrateTool("error: claude exited 1")).toBeNull();
-    expect(narrateTool("")).toBeNull();
-  });
-
-  it("falls back to naming an unknown tool, without reading its argv", () => {
-    expect(narrateTool("deploy_thing")).toBe("running deploy_thing");
-    expect(narrateTool('curl -X POST "https://x/y" --data @{}')).toBeNull();
   });
 });
