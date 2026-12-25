@@ -2,7 +2,11 @@ import { t } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { Artifact, Bot } from "@rakazo/contracts";
-import { ARTIFACT_REMOVE_MANY_MAX, artifactPreviewKind } from "@rakazo/contracts";
+import {
+  ARTIFACT_REMOVE_MANY_MAX,
+  artifactPreviewKind,
+  isAttachmentModelMimeType,
+} from "@rakazo/contracts";
 import type { ArtifactDateFilter } from "@rakazo/core";
 import {
   firstDayOfWeek,
@@ -53,7 +57,7 @@ import {
   SearchX,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -70,6 +74,7 @@ import { decodeArtifactBase64, downloadArtifactBytes } from "../../lib/pages/art
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { useObjectUrl } from "../../lib/pages/use-object-url";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { createStoredPreference } from "../../lib/preferences/stored-preference";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
@@ -82,6 +87,10 @@ import {
 } from "../shell/shell-shortcuts";
 import type { ArtifactSummary, ViewMode } from "./artifact-list";
 import { BrowsingPane, IndexPane, LoadMoreButton } from "./artifact-list";
+
+const ModelViewer = lazyComponent(() =>
+  import("../../components/messages/ModelViewer").then((module) => module.ModelViewer),
+);
 
 const viewModePreference = createStoredPreference<ViewMode>({
   key: "rakazo:artifacts-view-mode",
@@ -882,6 +891,13 @@ function ArtifactPreview({
   bytes: Uint8Array;
   onEscape?: () => void;
 }) {
+  if (isAttachmentModelMimeType(artifact.mimeType)) {
+    return (
+      <Suspense>
+        <ModelViewer bytes={bytes} mimeType={artifact.mimeType} />
+      </Suspense>
+    );
+  }
   switch (artifactPreviewKind(artifact.mimeType)) {
     case "html":
       return (

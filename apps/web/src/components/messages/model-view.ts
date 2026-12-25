@@ -1,0 +1,203 @@
+import { IMAGE_MARK_COLOR, IMAGE_MARK_EDGE_COLOR } from "@rakazo/contracts";
+import {
+  Box3,
+  DirectionalLight,
+  DoubleSide,
+  HemisphereLight,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Raycaster,
+  Scene,
+  Sphere,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { ViewHelper } from "three/addons/helpers/ViewHelper.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
+import type { ModelCut } from "./model-file";
+import { cutOutline, cutPlane, hitModel, meshesIn, modelTriangles, readModel } from "./model-file";
+
+const FIELD_OF_VIEW = 40;
+/** Room the zoom, cut and reset buttons take below the axes. */
+const AXES_BOTTOM = 160;
+const PIN_RADIUS = 12;
+
+export type ModelView = Awaited<ReturnType<typeof openModelView>>;
+
+/** Draws a model file in `frame`, to turn and zoom; rejects a file that cannot be shown. */
+export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeType: string) {
+  const model = await readModel(bytes, mimeType);
+  const triangles = modelTriangles(model);
+  const bounds = new Box3().setFromObject(model, true);
+  const { center, radius } = bounds.getBoundingSphere(new Sphere());
+  if (!(radius > 0 && radius < Number.POSITIVE_INFINITY)) throw new Error("Model has no surface");
+
+  const renderer = new WebGLRenderer({ antialias: true, alpha: true });
+  const canvas = renderer.domElement;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.localClippingEnabled = true;
+  renderer.autoClear = false;
+  canvas.tabIndex = 0;
+  canvas.className = "absolute inset-0 size-full outline-none";
+  frame.append(canvas);
+
+  const camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, radius / 100, radius * 20);
+  // Aimed from the camera, above and to its left, so each visible side of a box is lit differently.
+  const light = new DirectionalLight(0xffffff, 2.4);
+  light.position.set(-0.25, 1, 1);
+  camera.add(light, light.target);
+  const outline = new LineSegments2(
+    new LineSegmentsGeometry(),
+    new LineMaterial({ color: 0xe08a2e, linewidth: 2.5 }),
+  );
+  outline.visible = false;
+  const scene = new Scene().add(
+    model,
+    camera,
+    outline,
+    new HemisphereLight(0xffffff, 0x8088a0, 0.8),
+  );
+
+  // Seen through the cut, the inside of a closed surface is what a solid's cut face covers, so
+  // painting it flat fills the face without building one.
+  const cutting = { value: false };
+  const materials = new Set(meshesIn(model).flatMap(({ material }) => material));
+  for (const material of materials) {
+    material.side = DoubleSide;
+    // Bare metal is black without surroundings to reflect.
+    if (material instanceof MeshStandardMaterial) material.metalness = 0;
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.cutting = cutting;
+      shader.fragmentShader = `uniform bool cutting;\n${shader.fragmentShader.replace(
+        "#include <dithering_fragment>",
+        "#include <dithering_fragment>\nif (cutting && !gl_FrontFacing) gl_FragColor = vec4(0.76, 0.8, 0.88, 1.0);",
+      )}`;
+    };
+  }
+
+  const axes = new ViewHelper(camera, canvas);
+  axes.location.bottom = AXES_BOTTOM;
+  axes.setLabels("X", "Y", "Z");
+  let cut: ModelCut | null = null;
+  let onDraw: (() => void) | null = null;
+  const draw = () => {
+    renderer.clear();
+    renderer.render(scene, camera);
+    axes.render(renderer);
+    onDraw?.();
+  };
+  const resize = () => {
+    const { clientWidth: width, clientHeight: height } = frame;
+    if (!width || !height) return;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    draw();
+  };
+
+  const fit = radius / Math.sin((FIELD_OF_VIEW * Math.PI) / 360);
+  const narrow = Math.min(1, frame.clientWidth / (frame.clientHeight || 1)) || 1;
+  camera.position
+    .set(1, 0.8, 1.6)
+    .setLength((fit * 1.1) / narrow)
+    .add(center);
+  const controls = new OrbitControls(camera, canvas);
+  controls.target.copy(center);
+  controls.minDistance = radius / 20;
+  controls.maxDistance = radius * 15;
+  controls.listenToKeyEvents(canvas);
+  controls.update();
+  controls.saveState();
+  controls.addEventListener("change", draw);
+  const resized = new ResizeObserver(resize);
+  resized.observe(frame);
+  resize();
+
+  const size = bounds.getSize(new Vector3());
+  const digits = Math.max(0, 4 - Math.ceil(Math.log10(Math.max(size.x, size.y, size.z))));
+  const project = (point: Vector3) => {
+    const { x, y } = point.clone().project(camera);
+    return [((x + 1) / 2) * canvas.clientWidth, ((1 - y) / 2) * canvas.clientHeight] as const;
+  };
+
+  return {
+    canvas,
+    bounds,
+    format: (value: number) => value.toFixed(digits),
+    zoom: (nearer: boolean) => (nearer ? controls.dollyIn(0.8) : controls.dollyOut(0.8)),
+    resetView: () => controls.reset(),
+    setCut(next: ModelCut | null) {
+      cut = next;
+      cutting.value = Boolean(cut);
+      for (const material of materials) material.clippingPlanes = cut ? [cutPlane(cut)] : null;
+      const lines = cut ? cutOutline(triangles, cut) : [];
+      outline.visible = lines.length > 0;
+      if (lines.length) {
+        outline.geometry.dispose();
+        outline.geometry = new LineSegmentsGeometry().setPositions(lines);
+      }
+      draw();
+    },
+    /** The visible spot at a place on the canvas, in pixels from its top left corner. */
+    hit(x: number, y: number) {
+      const caster = new Raycaster();
+      const place = new Vector2(
+        (x / canvas.clientWidth) * 2 - 1,
+        1 - (y / canvas.clientHeight) * 2,
+      );
+      caster.setFromCamera(place, camera);
+      return hitModel(model, caster, cut && cutPlane(cut));
+    },
+    /** Tells `moved` where `point` is on the canvas, now and whenever the view changes. */
+    follow(point: Vector3, moved: (x: number, y: number) => void) {
+      onDraw = () => moved(...project(point));
+      onDraw();
+      return () => {
+        onDraw = null;
+      };
+    },
+    /** The view as shown, with the numbered pin at `point`. */
+    async picture(point: Vector3): Promise<Blob> {
+      draw();
+      const copy = document.createElement("canvas");
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      const paint = copy.getContext("2d")!;
+      paint.fillStyle = getComputedStyle(frame).backgroundColor;
+      paint.fillRect(0, 0, copy.width, copy.height);
+      paint.drawImage(canvas, 0, 0);
+      paint.scale(renderer.getPixelRatio(), renderer.getPixelRatio());
+      const [x, y] = project(point);
+      paint.beginPath();
+      paint.arc(x, y, PIN_RADIUS, 0, Math.PI * 2);
+      paint.fillStyle = IMAGE_MARK_COLOR;
+      paint.fill();
+      paint.lineWidth = 2;
+      paint.strokeStyle = IMAGE_MARK_EDGE_COLOR;
+      paint.stroke();
+      paint.fillStyle = IMAGE_MARK_EDGE_COLOR;
+      paint.font = "600 13px sans-serif";
+      paint.textAlign = "center";
+      paint.textBaseline = "middle";
+      paint.fillText("1", x, y);
+      return new Promise((resolve, reject) =>
+        copy.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error("No picture"))),
+          "image/png",
+        ),
+      );
+    },
+    dispose() {
+      resized.disconnect();
+      controls.dispose();
+      axes.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      canvas.remove();
+    },
+  };
+}

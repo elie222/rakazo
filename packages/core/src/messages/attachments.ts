@@ -12,6 +12,7 @@ import {
   attachmentSizeLabel,
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
+  isAttachmentModelMimeType,
   isModelImageBlock,
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
@@ -387,6 +388,8 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".zip": "application/zip",
   ".rar": "application/vnd.rar",
   ".7z": "application/x-7z-compressed",
+  ".stl": "model/stl",
+  ".glb": "model/gltf-binary",
 };
 
 const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
@@ -417,6 +420,8 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "application/zip": ".zip",
   "application/vnd.rar": ".rar",
   "application/x-7z-compressed": ".7z",
+  "model/stl": ".stl",
+  "model/gltf-binary": ".glb",
 };
 
 /** Short file-type badge, as a file's extension reads ("TXT", "MD", "PDF"). */
@@ -526,6 +531,8 @@ export function inferAttachmentMimeType(
   // do not advertise standalone AAC streams as MP4 containers.
   const dot = name.lastIndexOf(".");
   const extensionType = dot < 0 ? undefined : EXTENSION_MIME_TYPES[name.slice(dot).toLowerCase()];
+  // Systems report 3D files under many types, plain text among them, so the name decides.
+  if (extensionType && isAttachmentModelMimeType(extensionType)) return extensionType;
   // Some browsers and native document pickers report Markdown as text/plain.
   if (extensionType === "text/markdown" && (!reportedType || reportedType === "text/plain")) {
     return extensionType;
