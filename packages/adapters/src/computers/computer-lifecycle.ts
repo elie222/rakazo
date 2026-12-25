@@ -16,7 +16,6 @@ import {
   deadlineSignal,
   isAbortError,
   isRetryableError,
-  pollUntil,
 } from "@rakazo/core";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
@@ -40,6 +39,8 @@ import {
   isAbandonedLifecycleClaim,
   isLiveSuspending,
   keepBootClaim,
+  waitForSuspendToSettle,
+  withBootClaimRenewal,
 } from "./computer-execution-lease.js";
 import {
   ComputerRecoveryRequiredError,
@@ -109,7 +110,6 @@ export {
 
 const BOOT_WAIT_ATTEMPTS = 40;
 const BOOT_WAIT_MS = 250;
-const SUSPEND_WAIT_MS = 500;
 const RUNNING_CHECK_RETRY_MS = [250, 750];
 
 export { ComputerRecoveryRequiredError, recoverAbandonedBoot } from "./computer-recovery.js";
@@ -409,16 +409,40 @@ export async function provisionComputer(
     ...previousRef,
     maintenanceId: existing.maintenanceId ?? null,
   };
-  const renewBootClaim = async () => {
-    const updatedAt = new Date(Math.max(Date.now(), bootClaim.updatedAt.getTime() + 1));
-    const renewed = await deps.prisma.computer.updateMany({
-      where: bootClaim,
-      data: { updatedAt },
-    });
-    if (!renewed.count || Date.now() - updatedAt.getTime() >= BOOT_CLAIM_STALE_MS / 2) return false;
-    bootClaim = { ...bootClaim, updatedAt };
-    return true;
+  let bootClaimWrite = Promise.resolve();
+  // Claim renewals and restore-pending marks both fence on bootClaim.updatedAt; serialize them so
+  // a provider callback cannot race a renewal advancing the stamp.
+  const serializeBootClaim = <T>(write: () => Promise<T>): Promise<T> => {
+    const next = bootClaimWrite.then(write, write);
+    bootClaimWrite = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   };
+  const renewBootClaim = () =>
+    serializeBootClaim(async () => {
+      const updatedAt = new Date(Math.max(Date.now(), bootClaim.updatedAt.getTime() + 1));
+      const renewed = await deps.prisma.computer.updateMany({
+        where: bootClaim,
+        data: { updatedAt },
+      });
+      if (!renewed.count || Date.now() - updatedAt.getTime() >= BOOT_CLAIM_STALE_MS / 2)
+        return false;
+      bootClaim = { ...bootClaim, updatedAt };
+      return true;
+    });
+  const whileHoldingBootClaim = <T>(
+    lostReason: string,
+    work: (signal: AbortSignal) => Promise<T>,
+  ) =>
+    withBootClaimRenewal(
+      renewBootClaim,
+      () => bootClaim.updatedAt,
+      context.signal,
+      () => busy(lostReason),
+      work,
+    );
   const refreshDiskState = async () => {
     if (existing.providerRef)
       existing = { ...existing, ...(await readComputerDiskState(deps.prisma, computerId)) };
@@ -468,15 +492,20 @@ export async function provisionComputer(
     await mkdir(homePath, { recursive: true });
     await onProgress?.("recreating");
     const owner = await computerOwnerLocale(deps.prisma, existing.userId);
-    const markIncomplete = async () => {
-      incomplete = true;
-      const claim = await deps.prisma.computer.updateMany({
-        where: bootClaim,
-        data: { restorePending: true, updatedAt: bootClaim.updatedAt },
+    const markIncomplete = () =>
+      serializeBootClaim(async () => {
+        incomplete = true;
+        const claim = await deps.prisma.computer.updateMany({
+          where: bootClaim,
+          data: { restorePending: true, updatedAt: bootClaim.updatedAt },
+        });
+        if (claim.count !== 1) throw busy("restore_claim_lost");
       });
-      if (claim.count !== 1) throw busy("restore_claim_lost");
-    };
-    const provisionAt = (startSize: ComputerSize | undefined, useTrial = trial) =>
+    const provisionAt = (
+      startSize: ComputerSize | undefined,
+      useTrial = trial,
+      provisionContext = context,
+    ) =>
       getLogger().withContext(
         { "computer.id": computerId, "run.id": context.runId, previousState: existing.state },
         () =>
@@ -505,27 +534,29 @@ export async function provisionComputer(
               ...(useTrial ? { trial: true } : {}),
               ...owner,
             },
-            context,
+            provisionContext,
           ),
       );
-    const requestMachine = async () => {
+    const requestMachine = async (provisionContext: AdapterContext) => {
       const start = performance.now();
       try {
-        return await provisionAt(size, trial);
+        return await provisionAt(size, trial, provisionContext);
       } catch (error) {
         // A provider that cannot move the computer to the plan's size starts it at the size it has.
         if (!(error instanceof SandboxSizeUnavailableError)) throw error;
         log.warn("computer.size_unavailable", { size, reason: error.reason });
-        return await provisionAt(undefined, false);
+        return await provisionAt(undefined, false, provisionContext);
       } finally {
         timings.providerReadyMs += Math.round(performance.now() - start);
       }
     };
     const provision = async () => {
-      const machine = await requestMachine().catch((error) => {
-        if (resumeOnly && isSandboxGoneError(error)) throw new ComputerRecoveryRequiredError();
-        throw error;
-      });
+      const machine = await whileHoldingBootClaim("boot_claim_lost", (signal) =>
+        requestMachine({ ...context, signal }).catch((error) => {
+          if (resumeOnly && isSandboxGoneError(error)) throw new ComputerRecoveryRequiredError();
+          throw error;
+        }),
+      );
       // A slow provider may have returned the same guest a successor has already resumed.
       if (isAbandonedLifecycleClaim(bootClaim.updatedAt) && !(await renewBootClaim()))
         throw busy("boot_claim_lost");
@@ -561,32 +592,23 @@ export async function provisionComputer(
       if (restores) {
         await onProgress?.("restoring");
         // A multi-gigabyte restore can outlive the initial boot claim.
-        if (
-          Date.now() - bootClaim.updatedAt.getTime() > BOOT_CLAIM_STALE_MS / 2 &&
-          !(await renewBootClaim())
-        )
-          throw busy("restore_claim_lost");
-        const finished = new AbortController();
-        const lost = new AbortController();
-        const renewing = keepBootClaim(renewBootClaim, finished.signal, lost);
-        restoring = true;
-        const restoreStarted = performance.now();
-        try {
-          await getLogger().withContext(
-            { "computer.id": computerId, "run.id": context.runId },
-            () =>
-              restoreComputerWorkspace(deps.home, deps.sandbox, existing.homeKey, current, {
-                ...context,
-                signal: anySignal([context.signal, lost.signal]),
-              }),
-          );
-          restoring = false;
-        } finally {
-          timings.restoreMs += Math.round(performance.now() - restoreStarted);
-          finished.abort();
-          await renewing;
-        }
-        lost.signal.throwIfAborted();
+        await whileHoldingBootClaim("restore_claim_lost", async (signal) => {
+          restoring = true;
+          const restoreStarted = performance.now();
+          try {
+            await getLogger().withContext(
+              { "computer.id": computerId, "run.id": context.runId },
+              () =>
+                restoreComputerWorkspace(deps.home, deps.sandbox, existing.homeKey, current, {
+                  ...context,
+                  signal,
+                }),
+            );
+            restoring = false;
+          } finally {
+            timings.restoreMs += Math.round(performance.now() - restoreStarted);
+          }
+        });
       }
       await onProgress?.("reconnecting");
       await ensureComputerWorkspaceLayout(
@@ -896,30 +918,6 @@ async function waitForComputerReady(
   }
   context.signal.throwIfAborted();
   return prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
-}
-
-/**
- * The row once a live suspend has finished or turned back, or null when its claim is abandoned
- * first. Writes that leave the claim in place, such as recording a save's revision or renewing
- * control, also move updatedAt, so only a state change ends the wait.
- */
-async function waitForSuspendToSettle(
-  prisma: PrismaClient,
-  suspending: { id: string; updatedAt: Date },
-  context: AdapterContext,
-) {
-  return pollUntil(
-    async () => {
-      const current = await prisma.computer.findUniqueOrThrow({ where: { id: suspending.id } });
-      return current.state === "suspending" ? undefined : current;
-    },
-    {
-      intervalMs: SUSPEND_WAIT_MS,
-      timeoutMs: suspending.updatedAt.getTime() + BOOT_CLAIM_STALE_MS - Date.now(),
-      signal: context.signal,
-      onTimeout: () => null,
-    },
-  );
 }
 
 const ROLLBACK_TIMEOUT_MS = 30_000;
