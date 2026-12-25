@@ -9,7 +9,6 @@ import {
   isQuestionAskBlock,
   resolveAskChoice,
   SITE_SENDING_TOOLS,
-  siteAlwaysAllowed,
 } from "@rakazo/core";
 import { sitesInText, urlSite } from "@rakazo/core/egress";
 import {
@@ -304,13 +303,6 @@ export function createRunTrustLoaders(
       });
     return trustedSitesPromise;
   };
-  const routineNamesNewSite = async (prompt: string) => {
-    const trusted = await loadTrustedSites();
-    const rules = await loadApprovalRules();
-    return [...sitesInText(prompt)].some(
-      (site) => !trusted.has(site) && !siteAlwaysAllowed(rules, site),
-    );
-  };
   let trustedConnectorsPromise: Promise<Set<string>> | undefined;
   const loadTrustedConnectors = () => {
     const providers = connectedPlugins.map((plugin) => plugin.provider);
@@ -371,7 +363,6 @@ export function createRunTrustLoaders(
     loadOwnerWords,
     loadEarlierOwnerMessages,
     loadTrustedSites,
-    routineNamesNewSite,
     loadTrustedConnectors,
     receivedOutsideMessage,
   };
