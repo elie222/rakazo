@@ -304,6 +304,11 @@ function modelTurnRequest(
     ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)
       ? { preferLongAnthropicCache: true }
       : {}),
+    ...(!turn.records.replaysToolHistory &&
+    turn.records.historyReach !== "recent" &&
+    thread.visibleTurnCacheJson
+      ? { visibleTurnCache: thread.visibleTurnCacheJson }
+      : {}),
     ...turnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
@@ -468,6 +473,13 @@ function modelTurnRequest(
     onTranscript: (transcript) => {
       state.reply.transcript = transcript;
     },
+    ...(!turn.records.replaysToolHistory && turn.records.historyReach !== "recent"
+      ? {
+          onVisibleTurnCache: (hint: string) => {
+            state.reply.visibleTurnCache = hint;
+          },
+        }
+      : {}),
     onToolCompleted: (completion) => {
       if (effects.restoredPending?.executionId === completion.executionId)
         effects.restoredPending = undefined;

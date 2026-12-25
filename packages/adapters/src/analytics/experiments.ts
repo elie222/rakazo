@@ -49,6 +49,13 @@ const firstRoutineOfferEvents = new Set<AnalyticsEvent["name"]>([
   "message_sent",
 ]);
 
+const paywallLayoutEvents = new Set<AnalyticsEvent["name"]>([
+  "screen_viewed",
+  "checkout_opened",
+  "subscription_started",
+  "subscription_first_paid",
+]);
+
 /** Use the account assignment even when billing syncs or a worker finishes the run later. */
 export function addExperimentTags(
   analytics: ProductAnalytics | undefined,
@@ -56,7 +63,8 @@ export function addExperimentTags(
 ): ProductAnalytics | undefined {
   const walkthrough = experiments.running("onboarding-walkthrough");
   const routineOffer = experiments.running("first-routine-offer");
-  if (!analytics || (!walkthrough && !routineOffer)) return analytics;
+  const paywallLayout = experiments.running("paywall-layout");
+  if (!analytics || (!walkthrough && !routineOffer && !paywallLayout)) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
@@ -66,6 +74,9 @@ export function addExperimentTags(
       }
       if (routineOffer && firstRoutineOfferEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("first-routine-offer", userId) };
+      }
+      if (paywallLayout && paywallLayoutEvents.has(event.name)) {
+        extra = { ...extra, ...experiments.tags("paywall-layout", userId) };
       }
       analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },

@@ -817,6 +817,84 @@ describe("Pi turn transcript", () => {
     expect(content(next.messages.slice(0, prior.messages.length))).toBe(content(prior.messages));
   });
 
+  it("reuses a visible-only thread turnCache hint across quiet consecutive user/bot_message turns", async () => {
+    const history: AgentRunRequest["history"] = Array.from({ length: 12 }, (_, i) => ({
+      id: `prior-${i}`,
+      role: "user" as const,
+      speaker: "Teammate",
+      content: `Update ${i}: ${"status ".repeat(120)}`,
+    }));
+    let visibleTurnCache: string | undefined;
+    const bodies: Body[] = [];
+    const diagnostics: TurnDiagnostic[] = [];
+    const runQuietTurn = async (id: string, text: string) => {
+      history.push({ id, role: "user", speaker: "Teammate", content: text });
+      const runtime = new PiAgentRuntime({
+        onContextDecision: ({ turnReuse }) => {
+          if (turnReuse) diagnostics.push(turnReuse);
+        },
+        modelFetch: async (_input, init) => {
+          bodies.push(JSON.parse(String(init?.body)));
+          return reply("Done.", "save_note");
+        },
+      });
+      for await (const _event of runtime.run({
+        botId: "bot",
+        threadId: "thread-visible",
+        runId: `run-${id}`,
+        sourceMessageId: id,
+        instructions: "Handle peer updates.",
+        prompt: `<current_time>2026-12-24T00:00:00Z</current_time>\n${text}`,
+        history: [...history],
+        tools: [],
+        model: {
+          provider: "anthropic",
+          id: "claude-sonnet-4-5",
+          apiKey: "test-key",
+          cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
+        },
+        visibleTurnCache,
+        onVisibleTurnCache: (hint) => {
+          visibleTurnCache = hint;
+        },
+      })) {
+        // drain
+      }
+    };
+
+    await runQuietTurn("peer-1", "First peer update");
+    expect(visibleTurnCache).toBeDefined();
+    // Hint contains only version 2 digest metadata, never message text.
+    expect(visibleTurnCache).toContain('"version":2');
+    expect(visibleTurnCache).not.toContain("First peer update");
+    expect(visibleTurnCache).not.toContain("status status");
+
+    await runQuietTurn("peer-2", "Second peer update");
+    expect(diagnostics.at(-1)).toMatchObject({ historyPrefix: true });
+    expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+    // The entire preceding visible history prefix matches (normalizing string vs single text block
+    // where markBeforePrompt attached cache_control on Turn 1).
+    const normalize = (messages: Body["messages"]) =>
+      messages.map((m) => ({
+        role: m.role,
+        text:
+          typeof m.content === "string"
+            ? m.content
+            : m.content.map((b) => (b.type === "text" ? String(b.text) : "")).join(""),
+      }));
+    const first = bodies[0]!;
+    const second = bodies[1]!;
+    expect(normalize(second.messages.slice(0, first.messages.length - 1))).toEqual(
+      normalize(first.messages.slice(0, -1)),
+    );
+
+    // Editing an earlier visible message invalidates the digest cleanly.
+    history[0] = { ...history[0]!, content: "[redacted]" };
+    await runQuietTurn("peer-3", "Third peer update");
+    expect(diagnostics.at(-1)?.reason).toBe("digest");
+    expect(content(bodies[2]!.messages)).toContain("[redacted]");
+  });
+
   it("replays a turn from its stored reply when the message it answered is gone", async () => {
     const { history } = await conversation([
       { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },

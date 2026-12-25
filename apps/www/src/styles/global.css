@@ -2992,9 +2992,9 @@ button.product-demo__dock-icon {
 
 .pricing__plans {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  max-width: 800px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  max-width: 1120px;
   margin: 44px auto 0;
   text-align: left;
 }
@@ -3005,7 +3005,7 @@ button.product-demo__dock-icon {
   gap: 12px 24px;
   align-items: center;
   justify-content: space-between;
-  max-width: 800px;
+  max-width: 1120px;
   margin: 20px auto 0;
   padding: 16px 16px 16px 28px;
   border: 1px solid var(--line);
@@ -3126,16 +3126,14 @@ button.product-demo__dock-icon {
   width: 15%;
 }
 
-/* Rules after the feature names and either side of the own-model tiers. */
+/* Rules after the feature names and Self-hosted column. */
 .pricing-compare__table tr > :nth-child(2),
-.pricing-compare__table tr > :nth-child(3),
-.pricing-compare__table tr > :last-child {
+.pricing-compare__table tr > :nth-child(3) {
   border-left: 1px solid var(--line);
 }
 
-/* Self-hosted and credits sit apart from the own-model tiers. */
-.pricing-compare__table tr > :nth-child(2),
-.pricing-compare__table tr > :last-child {
+/* Self-hosted sits apart from the hosted tiers. */
+.pricing-compare__table tr > :nth-child(2) {
   background: var(--surface-soft);
 }
 

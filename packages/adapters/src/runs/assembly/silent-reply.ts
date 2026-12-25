@@ -1,7 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { NO_RESPONSE } from "@rakazo/contracts";
 
-/** Exact token a silent run must emit as its entire final assistant reply. */
-export const NO_RESPONSE = "NO_RESPONSE";
+export { NO_RESPONSE };
 
 function textBlocksOf(
   blocks: readonly MessageBlock[],
