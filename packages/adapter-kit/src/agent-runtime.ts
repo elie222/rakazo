@@ -200,7 +200,11 @@ export interface AgentRunRequest {
       | "checkpoint_done",
   ) => void;
   recordCodeMode?: (entry: CodeModeActivity) => Promise<void>;
-  routineScript?: { code?: string; save: (code: string) => void };
+  routineScript?: {
+    code?: string;
+    connectorTools?: Record<string, string>;
+    save: (code: string, connectorTools?: Record<string, string>) => void;
+  };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;

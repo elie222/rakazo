@@ -241,8 +241,16 @@ export async function preparePiTurn(
         return;
       }
       const args = { code: script.code, save: true };
+      const savedConnectors = script.connectorTools;
       // Consume before dispatch. A model retry must never repeat a partially executed script.
       script.code = undefined;
+      script.connectorTools = undefined;
+      if (savedConnectors) {
+        host.foundConnectorTools ??= new Map();
+        for (const [name, connectorId] of Object.entries(savedConnectors)) {
+          host.foundConnectorTools.set(name, connectorId);
+        }
+      }
       const id = `routine_${request.runId}`;
       toolCallIds.used.add(id);
       // Keep connector data in a tool result, separate from the owner's instructions.

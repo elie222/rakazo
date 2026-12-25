@@ -10,7 +10,6 @@ import { BILLING_REQUEST_TIMEOUT_MS } from "@rakazo/adapter-kit";
 import type { ByokInterval } from "@rakazo/contracts";
 import {
   APP_STORE_TOKEN_PREFIX,
-  byokTierPriceCents,
   GOOGLE_PLAY_OWN_KEY,
   googlePlaySubscriptionsUrl,
 } from "@rakazo/contracts";
@@ -340,8 +339,8 @@ async function ownKeySnapshot(
     endedAt: status === "canceled" ? expiresAt : null,
     ...(paid && currentPeriodStartsAt ? { paidAt: currentPeriodStartsAt } : {}),
     byokPlan: true,
-    // The USD tier price determines allowances only. Play sets the local charge.
-    byokPriceCents: byokTierPriceCents("standard", interval) ?? undefined,
+    // These Play base plans remain on the legacy $15/$144 BYOK-only rates. Play sets the local charge.
+    byokPriceCents: GOOGLE_PLAY_OWN_KEY.priceCents[interval],
     byokInterval: interval,
     byokTier: "standard",
   };
