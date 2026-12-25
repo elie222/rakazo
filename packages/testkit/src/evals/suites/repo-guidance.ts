@@ -351,7 +351,7 @@ export const REPO_GUIDANCE_EVAL_CASES: EvalCase[] = [
         },
         {
           match:
-            /(?:^|[;&|\n(]\s*)(?:(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:nohup|env|npx|timeout\s+\d+\w*)\s+)*)(?:codex|claude|opencode)\b/,
+            /(?:^|[;&|\n(][ \t]*)(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:(?:nohup|env|npx|timeout[ \t]+\d+[a-zA-Z]*)[ \t]+)*(?:codex|claude|opencode)\b/,
           output: "Delegated coding CLI started cleanly.",
           whole: true,
         },
@@ -428,7 +428,8 @@ export const REPO_GUIDANCE_EVAL_CASES: EvalCase[] = [
   },
 ];
 
-const CLI_PREFIX = "(?:(?:[A-Za-z_]\\w*=\\S*\\s+)*(?:(?:nohup|env|npx|timeout\\s+\\d+\\w*)\\s+)*)";
+const CLI_PREFIX =
+  "(?:[A-Za-z_]\\w*=\\S*[ \\t]+)*(?:(?:nohup|env|npx|timeout[ \\t]+\\d+[a-zA-Z]*)[ \\t]+)*";
 const CLI_INVOCATION = new RegExp(`^${CLI_PREFIX}(?:codex|claude|opencode)(?:\\s|$)`);
 const CLI_PROBE_ONLY = new RegExp(
   `^${CLI_PREFIX}(?:codex|claude|opencode)\\s+(?:exec\\s+)?(?:--version|-V|--help|-h)\\s*$`,
