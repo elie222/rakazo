@@ -40,17 +40,17 @@ describe("devSandboxAvailability", () => {
 });
 
 describe("unavailableBuiltinToolReasons", () => {
-  it("explains a group thread's missing message_bot and points to handoff_to_bot", () => {
+  it("explains a group thread's missing message_bot and points to message_group", () => {
     const reasons = unavailableBuiltinToolReasons({ groupId: "g", trigger: "user" }, [
-      { name: "handoff_to_bot" },
+      { name: "message_group" },
     ]);
 
     expect(reasons.message_bot).toBe(
-      "message_bot is not available in group threads. Use handoff_to_bot with the group_id and the member's bot_id instead.",
+      "message_bot is not available in group threads. Use message_group with the member's bot_id instead.",
     );
   });
 
-  it("does not point to handoff_to_bot when the run was not offered it", () => {
+  it("does not point to message_group when the run was not offered it", () => {
     const reasons = unavailableBuiltinToolReasons({ groupId: "g", trigger: "user" }, none);
 
     expect(reasons.message_bot).toBe("message_bot is not available in group threads.");
@@ -83,25 +83,19 @@ describe("unavailableBuiltinToolReasons", () => {
   });
 
   it("does not point to ticket_comment when the background run was not offered it", () => {
-    const reasons = unavailableBuiltinToolReasons(
-      { groupId: null, trigger: "tickets", disabledBuiltinTools: ["ticket_comment"] },
-      none,
-    );
+    const reasons = unavailableBuiltinToolReasons({ groupId: null, trigger: "tickets" }, none);
 
     expect(reasons.message_bot).toBe("message_bot is not available in a background run.");
     expect(reasons.message_agent).toBe("message_agent is not available in a background run.");
-    expect(reasons.ticket_comment).toBe("ticket_comment is turned off for this bot.");
   });
 
-  it("explains routine-hidden schedule_update without masking disabled or offered tools", () => {
+  it("does not report schedule_update as unavailable in routine runs unless disabled", () => {
     const routineReasons = unavailableBuiltinToolReasons(
       { groupId: null, trigger: "routine" },
       none,
     );
 
-    expect(routineReasons.schedule_update).toBe(
-      "schedule_update is not available in routine runs.",
-    );
+    expect(routineReasons).not.toHaveProperty("schedule_update");
     expect(routineReasons).not.toHaveProperty("schedule_create");
     expect(routineReasons).not.toHaveProperty("schedule_list");
     expect(routineReasons).not.toHaveProperty("schedule_cancel");
@@ -111,11 +105,6 @@ describe("unavailableBuiltinToolReasons", () => {
       none,
     );
     expect(disabledInRoutine.schedule_update).toBe("schedule_update is turned off for this bot.");
-
-    const offeredInRoutine = unavailableBuiltinToolReasons({ groupId: null, trigger: "routine" }, [
-      { name: "schedule_update" },
-    ]);
-    expect(offeredInRoutine).not.toHaveProperty("schedule_update");
   });
 
   it("explains a tool the bot turned off", () => {

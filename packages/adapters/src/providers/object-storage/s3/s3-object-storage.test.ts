@@ -1,6 +1,11 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import type { IncomingHttpHeaders } from "node:http";
 import { createServer, Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
 import { S3Client } from "@aws-sdk/client-s3";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -13,6 +18,7 @@ import {
   runCorrelatedJob,
 } from "@rakazo/logging";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { backupObjects, restoreObjects } from "../../../storage/backup-objects.js";
 import {
   MemoryObjectStorage,
   objectStorageConformance,
@@ -91,6 +97,8 @@ function fakeS3() {
       uploads.get(query.get("uploadId")!)?.parts.set(Number(query.get("partNumber")), body);
       return send(200, "", { ETag: `"part-${query.get("partNumber")}"` });
     }
+    if (req.headers["if-none-match"] === "*" && objects.has(key))
+      return send(412, "<Error><Code>PreconditionFailed</Code></Error>");
     if (req.method === "PUT") {
       objects.set(key, { body, lastModified: new Date() });
       return send(200, "", { ETag: '"object"' });
@@ -186,6 +194,49 @@ function storage(prefix = "", bucket = "test-bucket") {
 let run = 0;
 describe("S3ObjectStorage", () => {
   objectStorageConformance(async () => storage(`run-${++run}/`));
+
+  it("preflights every file and conflict, then restores into the target prefix only", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "object-backup-"));
+    try {
+      const from = storage("source/");
+      const to = storage("target/");
+      const home = "homes/example/revision";
+      const file = "artifacts/example/content";
+      await from.put(home, Readable.from([Buffer.from("home")]));
+      await from.put(file, Readable.from([Buffer.from("file")]));
+      const checksum = await backupObjects(from, new Set([home, file]), directory);
+      const restore = () => restoreObjects(to, directory, checksum);
+      await writeFile(join(directory, "1"), "oops");
+      await expect(restore()).rejects.toThrow("Invalid object backup");
+      expect(fake.objects.has(`target/${home}`)).toBe(false);
+      await writeFile(join(directory, "1"), "file");
+      await to.put(file, Readable.from([Buffer.from("keep")]));
+      await expect(restore()).rejects.toThrow("Refusing to replace");
+      expect(fake.objects.has(`target/${home}`)).toBe(false);
+      expect(fake.objects.get(`target/${file}`)?.body.toString()).toBe("keep");
+      await to.delete([file]);
+      await restore();
+      await restore();
+      expect(fake.objects.get(`target/${home}`)?.body.toString()).toBe("home");
+      expect(fake.objects.get(`target/${file}`)?.body.toString()).toBe("file");
+      await writeFile(join(directory, "manifest.json"), "[]");
+      await expect(restore()).rejects.toThrow("manifest does not match");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([1, 17 * 1024 * 1024])(
+    "rejects a concurrent create when restoring %i bytes",
+    async (size) => {
+      const target = storage("race/");
+      await target.put("existing", Readable.from([Buffer.from("keep")]));
+      await expect(
+        target.putIfAbsent("existing", Readable.from([Buffer.alloc(size)])),
+      ).rejects.toThrow();
+      expect(fake.objects.get("race/existing")?.body.toString()).toBe("keep");
+    },
+  );
 
   it("does not start another deletion batch after shutdown", async () => {
     const stop = new AbortController();
@@ -561,6 +612,55 @@ describe("objectStorageConfigFromEnv", () => {
     expect(() =>
       objectStorageConfigFromEnv({ OBJECT_STORAGE_BUCKET: "b", AWS_ACCESS_KEY_ID: "x" }),
     ).toThrow(/OBJECT_STORAGE_ACCESS_KEY_ID/);
+  });
+
+  it("signs with the named role, not credentials found in the environment", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "s3-role-"));
+    const calls: { headers: IncomingHttpHeaders; body: string }[] = [];
+    // Answers the token exchange (POST /) and then the listing.
+    const server = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      calls.push({ headers: req.headers, body });
+      res.end(
+        req.method === "POST"
+          ? `<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>temporary-id</AccessKeyId><SecretAccessKey>temporary-secret</SecretAccessKey><SessionToken>temporary-session</SessionToken><Expiration>${new Date(Date.now() + 3_600_000).toISOString()}</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`
+          : "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+      );
+    });
+    try {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const tokenFile = join(directory, "token");
+      await writeFile(tokenFile, "platform-token");
+      vi.stubEnv("AWS_ENDPOINT_URL_STS", address);
+      vi.stubEnv("AWS_ACCESS_KEY_ID", "someone-else");
+      vi.stubEnv("AWS_SECRET_ACCESS_KEY", "someone-else");
+      vi.stubEnv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/someone-else");
+      const env = {
+        OBJECT_STORAGE_BUCKET: "homes",
+        OBJECT_STORAGE_ENDPOINT: address,
+        OBJECT_STORAGE_PATH_STYLE: "true",
+        OBJECT_STORAGE_AUTH: "federated-identity",
+        OBJECT_STORAGE_CLIENT_ID: "arn:aws:iam::123456789012:role/storage",
+        OBJECT_STORAGE_FEDERATED_TOKEN_FILE: tokenFile,
+      };
+      const store = new S3ObjectStorage(objectStorageConfigFromEnv(env)!);
+      for await (const _ of store.list("")) void _;
+      for await (const _ of store.list("")) void _;
+
+      // One exchange serves both listings.
+      expect(calls).toHaveLength(3);
+      const exchange = new URLSearchParams(calls[0]!.body);
+      expect(exchange.get("RoleArn")).toBe(env.OBJECT_STORAGE_CLIENT_ID);
+      expect(exchange.get("WebIdentityToken")).toBe("platform-token");
+      expect(calls[1]!.headers.authorization).toContain("Credential=temporary-id/");
+      expect(calls[1]!.headers["x-amz-security-token"]).toBe("temporary-session");
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise((resolve) => server.close(resolve));
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("reads a generic S3-compatible connection", () => {

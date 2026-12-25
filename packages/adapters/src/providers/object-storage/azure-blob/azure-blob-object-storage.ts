@@ -120,9 +120,23 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     return `${this.config.prefix}${key}`;
   }
 
-  async put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void> {
+  put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal) {
+    return this.write(key, body, false, signal);
+  }
+
+  putIfAbsent(key: string, body: AsyncIterable<Uint8Array>) {
+    return this.write(key, body, true);
+  }
+
+  private async write(
+    key: string,
+    body: AsyncIterable<Uint8Array>,
+    createOnly: boolean,
+    signal?: AbortSignal,
+  ): Promise<void> {
     signal?.throwIfAborted();
     const { client } = await this.connect();
+    const conditions = createOnly ? { ifNoneMatch: "*" } : undefined;
     const blob = client.getBlockBlobClient(this.key(key));
     const source = parts(body, PART_BYTES)[Symbol.asyncIterator]();
     // Closing the source stops packing and releases any file it holds open, on every path.
@@ -132,7 +146,7 @@ export class AzureBlobObjectStorage implements ObjectStorage {
       signal?.throwIfAborted();
       if (second.done) {
         const bytes = first.done ? Buffer.alloc(0) : first.value;
-        await blob.upload(bytes, bytes.length, { abortSignal: signal });
+        await blob.upload(bytes, bytes.length, { abortSignal: signal, conditions });
         return;
       }
       // Block ids are unique to this call, so concurrent uploads to one key never commit each other's blocks.
@@ -151,7 +165,7 @@ export class AzureBlobObjectStorage implements ObjectStorage {
       for (let next = await source.next(); !next.done; next = await source.next())
         await stage(next.value);
       signal?.throwIfAborted();
-      await blob.commitBlockList(blockIds);
+      await blob.commitBlockList(blockIds, { conditions });
     } catch (error) {
       signal?.throwIfAborted();
       throw error;

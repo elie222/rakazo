@@ -94,8 +94,33 @@ export type RoutineEventFilters = z.infer<typeof RoutineEventFiltersSchema>;
 /** Maximum number of event subscriptions a single routine can carry. */
 const ROUTINE_SUBSCRIPTIONS_MAX = 20;
 
-const ROUTINE_SUBSCRIPTION_KINDS = ["webhook", "git", "email", "chat"] as const;
+const SPACE_EVENT_TOPIC_MAX_LENGTH = 100;
+export const SPACE_EVENT_MAX_BYTES = 64 * 1024;
+export const SpaceEventTopicSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SPACE_EVENT_TOPIC_MAX_LENGTH)
+  .regex(/^[a-z0-9][a-z0-9._-]*$/, "Use lowercase letters, numbers, dots, hyphens, or underscores");
+
+const ROUTINE_SUBSCRIPTION_KINDS = ["webhook", "git", "email", "chat", "event", "app"] as const;
 export type RoutineSubscriptionKind = (typeof ROUTINE_SUBSCRIPTION_KINDS)[number];
+
+const AppTriggerSlugSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z0-9._-]+$/);
+
+const AppTriggerEventSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[a-z0-9._-]+$/i);
+
+const AppTriggerAccountIdSchema = z.string().trim().min(1).max(128);
 
 const MessageProviderSchema = z
   .string()
@@ -108,7 +133,7 @@ const SubscriptionWhere = RoutineEventWhereSchema.refine(
   (where) => Object.keys(where).length > 0,
 ).optional();
 
-function whereFieldsFor(kind: RoutineSubscriptionKind) {
+function whereFieldsFor(kind: Exclude<RoutineSubscriptionKind, "event" | "app">) {
   const named = ROUTINE_EVENT_FIELDS[kind];
   if (!named) return SubscriptionWhere;
   return SubscriptionWhere.superRefine((where, ctx) => {
@@ -124,6 +149,16 @@ function whereFieldsFor(kind: RoutineSubscriptionKind) {
     }
   });
 }
+
+export const AppTriggerRoutineSubscriptionSchema = z.object({
+  kind: z.literal("app"),
+  provider: AppTriggerSlugSchema,
+  app: AppTriggerSlugSchema,
+  event: AppTriggerEventSchema,
+  accountId: AppTriggerAccountIdSchema,
+  contains: SubscriptionContains,
+  where: SubscriptionWhere,
+});
 
 const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -148,24 +183,57 @@ const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
     contains: SubscriptionContains,
     where: whereFieldsFor("chat"),
   }),
+  z.object({
+    kind: z.literal("event"),
+    topic: SpaceEventTopicSchema,
+    contains: SubscriptionContains,
+    where: SubscriptionWhere,
+  }),
+  AppTriggerRoutineSubscriptionSchema,
 ]);
 export type RoutineSubscription = z.infer<typeof RoutineSubscriptionSchema>;
+export type AppTriggerRoutineSubscription = Extract<RoutineSubscription, { kind: "app" }>;
 
 export const RoutineSubscriptionsSchema = z
   .array(RoutineSubscriptionSchema)
   .max(ROUTINE_SUBSCRIPTIONS_MAX)
   .superRefine((subscriptions, ctx) => {
-    const seen = new Set<RoutineSubscriptionKind>();
+    const seenKinds = new Set<RoutineSubscriptionKind>();
+    const seenTopics = new Set<string>();
+    const seenAppTriggers = new Set<string>();
     for (let i = 0; i < subscriptions.length; i++) {
       const sub = subscriptions[i]!;
-      if (seen.has(sub.kind)) {
+      if (sub.kind === "event") {
+        if (seenTopics.has(sub.topic)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Duplicate event subscription for topic "${sub.topic}"`,
+            path: [i, "topic"],
+          });
+        }
+        seenTopics.add(sub.topic);
+        continue;
+      }
+      if (sub.kind === "app") {
+        const key = `${sub.provider}:${sub.app}:${sub.event}:${sub.accountId}`;
+        if (seenAppTriggers.has(key)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Duplicate app trigger subscription for "${sub.app}.${sub.event}"`,
+            path: [i, "event"],
+          });
+        }
+        seenAppTriggers.add(key);
+        continue;
+      }
+      if (seenKinds.has(sub.kind)) {
         ctx.addIssue({
           code: "custom",
           message: `A routine can have at most one ${sub.kind} subscription`,
           path: [i, "kind"],
         });
       }
-      seen.add(sub.kind);
+      seenKinds.add(sub.kind);
     }
   });
 
@@ -182,7 +250,7 @@ function filterParts(filter: RoutineEventFilter | undefined): {
 
 /**
  * Convert legacy per-source routine columns + `eventFilters` into canonical subscriptions.
- * compat-shim(after v0.41.0)
+ * compat-shim(after v0.42.0)
  */
 export function subscriptionsFromLegacyRoutine(input: {
   webhookEnabled: boolean;
@@ -218,7 +286,7 @@ export function subscriptionsFromLegacyRoutine(input: {
 
 /**
  * Project canonical subscriptions back to legacy columns + `eventFilters` for rollout compatibility.
- * compat-shim(after v0.41.0)
+ * compat-shim(after v0.42.0)
  */
 export function legacyRoutineFromSubscriptions(
   subscriptions: readonly RoutineSubscription[],
@@ -256,6 +324,10 @@ export function legacyRoutineFromSubscriptions(
         messageProvider = sub.provider;
         if (hasFilter) eventFilters.chat = filter;
         break;
+      case "event":
+      case "app":
+        // Space events and external app triggers have no legacy column representation.
+        break;
     }
   }
   if (
@@ -266,6 +338,31 @@ export function legacyRoutineFromSubscriptions(
   }
 
   return { webhookEnabled, githubEnabled, messageProvider, emailSenders, eventFilters };
+}
+
+export function isNonLegacySubscription(sub: RoutineSubscription): boolean {
+  return sub.kind === "event" || sub.kind === "app";
+}
+
+export function hasNonLegacySubscriptions(
+  subscriptions: readonly RoutineSubscription[] | null | undefined,
+): boolean {
+  return Boolean(subscriptions?.some(isNonLegacySubscription));
+}
+
+/**
+ * Merge persisted non-legacy subscriptions (Space events, app triggers) with legacy-column-derived
+ * subscriptions so rolling deploys stay consistent with older writers.
+ * compat-shim(after v0.42.0)
+ */
+export function mergeSubscriptionsWithLegacy(
+  storedSubscriptions: readonly RoutineSubscription[],
+  legacy: Parameters<typeof subscriptionsFromLegacyRoutine>[0],
+): RoutineSubscription[] {
+  return [
+    ...subscriptionsFromLegacyRoutine(legacy),
+    ...storedSubscriptions.filter(isNonLegacySubscription),
+  ];
 }
 
 function hasRoutineSubscriptions(

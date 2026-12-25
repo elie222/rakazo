@@ -79,7 +79,7 @@ import {
   removeBotNetwork,
   removeUnusedComputerNetwork,
 } from "./networks.js";
-import { pageBrowserRequestSchema } from "./page-browser-schema.js";
+import { pageBrowserRequestSchema, pageBrowserTimeoutMs } from "./page-browser-schema.js";
 import { publishedScreenUrl } from "./readiness.js";
 import { logRequestFailure } from "./request-failures.js";
 import { limitSupervisorRequestBody, supervisorFileWriteSchema } from "./request-limits.js";
@@ -579,7 +579,7 @@ app.post("/computers/:id/browser", async (c) => {
             ? [`RAKAZO_BROWSER_UPLOAD_MAX_BYTES=${process.env.RAKAZO_BROWSER_UPLOAD_MAX_BYTES}`]
             : []),
         ],
-        timeoutMs: 25_000,
+        timeoutMs: pageBrowserTimeoutMs(body),
         signal,
         stdin: `${JSON.stringify(body)}\n`,
       },

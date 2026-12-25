@@ -57,7 +57,6 @@ describe("history tool arguments", () => {
       nextOffset: null,
       untrusted: true,
     });
-    expect(ctx.state.tainted).toBe(true);
   });
   it("treats blank and null optional fields as not given", () => {
     expect(
@@ -97,7 +96,7 @@ it("recalls current notes from the authorized member, excluding secrets, ended n
     context: {},
     memory: { native: true },
     tools: { disabled: new Set(["read_memory_archive"]) },
-    state: { tainted: false },
+    state: { outsideText: "" },
     secrets: ["secret-token-123"],
     deps: { memory: { read }, now: () => new Date("2026-02-01") },
   };
@@ -109,14 +108,14 @@ it("recalls current notes from the authorized member, excluding secrets, ended n
     value: [{ scope: "member", memory: expect.stringContaining("Route east") }],
   });
   expect(JSON.stringify(result)).not.toContain("secret-token-123");
-  expect(ctx.state.tainted).toBe(true);
+  expect(ctx.state.outsideText).toContain("route east");
   read.mockClear();
   expect(await recall({ past: true })).toHaveProperty("error");
   expect(read).not.toHaveBeenCalled();
 });
 
 it.each(["isolated", "shared"])(
-  "applies outside-input protections to explicit recall in %s scope",
+  "records explicit recall in outsideText in %s scope",
   async (scope) => {
     const response = { ok: true, value: [{ memory: "A shared preference", score: 1 }] };
     const ctx = {
@@ -125,26 +124,26 @@ it.each(["isolated", "shared"])(
       bot: { id: "bot-1" },
       thread: { historyCompactedUpToSeq: null },
       context: {},
-      state: { tainted: false },
+      state: { outsideText: "" },
       memory: { scope, semantic: { recall: vi.fn(async () => response) } },
       deps: { prisma: { run: { updateMany: vi.fn(async () => ({ count: 1 })) } } },
     };
     expect(
       await memoryTools.recall_memory!(ctx as never, { args: { query: "preference" } } as never),
     ).toEqual(response);
-    expect(ctx.state.tainted).toBe(true);
+    expect(ctx.state.outsideText).toContain("a shared preference");
   },
 );
 
 it.each(["Provider-generated context", ""])(
-  "records reflection exposure only for a nonempty answer: %j",
+  "records reflection in outsideText only for a nonempty answer: %j",
   async (text) => {
     const ctx = {
       runId: "run-1",
       secrets: [],
       bot: { id: "bot-1" },
       context: {},
-      state: { tainted: false },
+      state: { outsideText: "" },
       memory: {
         scope: "isolated",
         semantic: { reflect: vi.fn(async () => ({ ok: true, value: text })) },
@@ -152,7 +151,7 @@ it.each(["Provider-generated context", ""])(
       deps: { prisma: { run: { updateMany: vi.fn(async () => ({ count: 1 })) } } },
     };
     await memoryTools.reflect_memory!(ctx as never, { args: { query: "Question" } } as never);
-    expect(ctx.state.tainted).toBe(Boolean(text));
+    expect(Boolean(ctx.state.outsideText)).toBe(Boolean(text));
   },
 );
 
@@ -272,12 +271,15 @@ describe("remembering in another private memory document", () => {
     args: Record<string, unknown>,
     documents: unknown[],
     secrets: string[] = [],
+    extra: Record<string, unknown> = {},
   ) => {
     const memory = {
       read: vi.fn(async () => ({ documents })),
       commit: vi.fn(async () => ({})),
     };
     const ctx = {
+      trust: { loadApprovalRules: async () => [] },
+      ...extra,
       secrets,
       runId: "run-1",
       run: { userId: "user-1" },
@@ -296,6 +298,124 @@ describe("remembering in another private memory document", () => {
     );
     return { memory, result };
   };
+
+  it("ranks only current visible notes from this bot's index alongside ordinary memories", async () => {
+    const copies = new Map<string, string[]>();
+    const semantic = {
+      indexNotes: true,
+      save: async ({ botId, content }: { botId: string; content: string }) => {
+        copies.set(botId, [...(copies.get(botId) ?? []), content]);
+        return { ok: true };
+      },
+      recall: async ({ botId }: { botId: string }) => ({
+        ok: true,
+        value: (botId === "bot-1" ? ["Ordinary"] : (copies.get(botId) ?? [])).map((memory) => ({
+          memory,
+          score: 1,
+        })),
+      }),
+    };
+    const options = {
+      memory: { native: true, scope: "shared", semantic },
+      tools: { disabled: new Set(), offered: [{ name: "save_memory" }] },
+    };
+    const operations = ["Paris", "Berlin", "Hidden detail"].map((content) => ({
+      action: "add",
+      content,
+    }));
+    await expect(remember({ operations }, [], [], options).result).resolves.toMatchObject({
+      ok: true,
+    });
+    const home = "Berlin (saved 2026-03-06)";
+    const read = async ({ scope }: { scope: string }) => ({
+      documents: scope === "bot" ? [{ path: "MEMORY.md", content: `${home}\nHidden detail` }] : [],
+    });
+    const recall = (id: string) =>
+      memoryTools.recall_memory!(
+        {
+          ...options,
+          bot: { id },
+          context: {},
+          thread: {},
+          state: {},
+          secrets: ["Hidden detail"],
+          deps: { memory: { read } },
+        } as never,
+        { args: { query: "residence" } } as never,
+      );
+    expect(await recall("bot-1")).toMatchObject({
+      value: [{ scope: "bot", memory: home }, { memory: "Ordinary" }],
+    });
+    expect(await recall("bot-2")).toMatchObject({ value: [] });
+  });
+
+  it.each(["deny", "require_approval", "unavailable"])(
+    "keeps notes local when external save permission is %s",
+    async (effect) => {
+      const save = vi.fn();
+      const { memory, result } = remember(
+        { operations: [{ action: "add", content: "Lunch at noon" }] },
+        [],
+        [],
+        {
+          memory: { native: true, scope: "isolated", semantic: { indexNotes: true, save } },
+          tools: { disabled: new Set(), offered: [{ name: "save_memory" }] },
+          trust: {
+            loadApprovalRules: async () => {
+              if (effect === "unavailable") throw new Error("offline");
+              return [{ matchKind: "tool", matchValue: "save_memory", effect }];
+            },
+          },
+        },
+      );
+      await expect(result).resolves.toMatchObject({ ok: true });
+      expect(memory.commit).toHaveBeenCalledOnce();
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
+  it("indexes only committed durable changes and keeps the save when indexing fails", async () => {
+    const save = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const options = {
+      memory: { native: true, scope: "shared", semantic: { indexNotes: true, save } },
+      tools: { disabled: new Set(), offered: [{ name: "save_memory" }] },
+    };
+    const args = {
+      operations: [
+        { action: "replace", old_text: "Paris", content: "Berlin" },
+        { action: "add", content: "Temporary", until: "2026-04-02" },
+        { action: "add", content: "Draft" },
+        { action: "remove", old_text: "Draft" },
+        { action: "add", content: "Stable" },
+      ],
+    };
+    const docs = [{ path: "MEMORY.md", content: "Paris\nStable\n", revision: 1 }];
+    const { memory, result } = remember(args, docs, [], options);
+    await expect(result).resolves.toMatchObject({ ok: true });
+    expect(memory.commit).toHaveBeenCalledBefore(save);
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        content: "Berlin",
+        scope: "isolated",
+        botId: expect.stringMatching(/^notes-/),
+      }),
+      expect.anything(),
+    );
+    save.mockClear();
+    for (const overrides of [
+      { privateMemberUserId: "member" },
+      { tools: { ...options.tools, disabled: new Set(["save_memory"]) } },
+      { tools: { ...options.tools, offered: [] } },
+      { memory: { ...options.memory, semantic: { save } } },
+    ]) {
+      await expect(
+        remember(args, docs, [], { ...options, ...overrides }).result,
+      ).resolves.toMatchObject({ ok: true });
+    }
+    expect(save).not.toHaveBeenCalled();
+  });
 
   it("rejects recognizable credentials even if the value was never added to the secret store", async () => {
     const content = `-----BEGIN PRIVATE KEY-----\n${"sample".repeat(8)}`;

@@ -32,7 +32,6 @@ import {
 } from "../../runtime/context/history-speakers.js";
 import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-context.js";
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
-import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
@@ -53,7 +52,7 @@ function clipRoutineReplay(text: string): string {
 
 /** Only standalone messages from the run can accompany its saved reply. */
 function historyTurn(
-  message: RunRecords["messages"][number],
+  message: Awaited<RunRecords["messages"]>[number],
   content: string,
   transcript?: string,
 ) {
@@ -90,13 +89,27 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
   const { deps, run } = hold;
   const {
     bot,
+    contextStrategy,
     conversationRun,
+    conversationThread,
     historyReach,
-    messages,
     nonOwnerChatRun,
     replaysToolHistory,
     thread,
   } = parts.records;
+  const messages = await parts.records.messages;
+  const searchThread = conversationThread ?? thread;
+  const historySearchBeforeSeq =
+    contextStrategy !== "current" && conversationRun?.sourceMessageId
+      ? (messages.find((message) => message.id === conversationRun.sourceMessageId)?.seq ??
+        (
+          await deps.prisma.message.findUnique({
+            where: { id: conversationRun.sourceMessageId, threadId: searchThread.id },
+            select: { seq: true },
+          })
+        )?.seq ??
+        searchThread.nextMessageSeq)
+      : searchThread.nextMessageSeq;
   // Compaction can advance while the routine's history and thread records are loading.
   const cursor =
     run.trigger === "routine" && messages.length > 0
@@ -263,7 +276,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
       })
       .sort((left, right) => left.seq - right.seq);
   }
-  return { people, speakers, threadContext, compactedHistory };
+  return { people, speakers, threadContext, compactedHistory, messages, historySearchBeforeSeq };
 }
 
 export type ThreadHistory = Awaited<ReturnType<typeof readThreadHistory>>;
@@ -315,19 +328,14 @@ export async function loadTurnContext(
   const { deps, run, runId } = hold;
   const {
     bot,
-    messages,
     messagingChannelRun,
     nonOwnerChatRun,
-    ownerComputerRoutine,
     peerMessage,
     routineInstructions,
     task,
     thread,
-    ticketBoardEnabled,
   } = parts.records;
-  // Memory, the scratchpad and tickets hold text other runs and members wrote, which a routine
-  // with its owner's computer never reads.
-  const savedContextHidden = nonOwnerChatRun || ownerComputerRoutine;
+  const savedContextHidden = nonOwnerChatRun;
   // Expand only the saved instructions. A watch's event data cannot select skills.
   const routinePrompt = task.routinePromptSnapshot
     ? task.prompt
@@ -336,7 +344,7 @@ export async function loadTurnContext(
         task.prompt.slice(routineInstructions.length)
       : undefined;
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
-  const { compactedHistory, threadContext } = parts.thread;
+  const { compactedHistory, messages, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
     ({ id, role, content, createdAt, speaker, segments, transcript, turn }) => ({
       ...(turn ? { turn } : {}),
@@ -393,7 +401,6 @@ export async function loadTurnContext(
   const compacted = thread.historyCompactedUpToSeq != null;
   const recallPromise =
     threadContext.includeSemanticRecall &&
-    !ownerComputerRoutine &&
     semanticMemory &&
     memoryScope &&
     capabilities?.recallOnRequestOnly !== true &&
@@ -421,7 +428,6 @@ export async function loadTurnContext(
     currentTurnImages,
     memoryResult,
     scratchpadContext,
-    ticketContext,
     recalled,
     currentRunImageMessages,
   ] = await Promise.all([
@@ -447,14 +453,6 @@ export async function loadTurnContext(
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,
-          }),
-        ),
-    savedContextHidden || !ticketBoardEnabled
-      ? Promise.resolve(undefined)
-      : parts.timing.measure("tickets", () =>
-          loadAgentTicketContext(deps, {
-            spaceId: run.spaceId,
-            text: routinePrompt ?? task.prompt,
           }),
         ),
     recallPromise,
@@ -523,7 +521,6 @@ export async function loadTurnContext(
     memoryDocuments: memoryResult.documents,
     nativeMemoryEnabled: !savedContextHidden,
     scratchpadContext,
-    ticketContext,
     routinePrompt,
     semanticMemoryEnabled,
     recalledMemories,

@@ -1,6 +1,5 @@
 import path from "node:path";
 import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit";
-import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -34,7 +33,6 @@ import {
 } from "../../computers/screens/host-screen.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTaintedBeyondOwnComputer } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
 export {
@@ -74,42 +72,6 @@ export function userComputerOwner(input: {
   return allowed ? input.runUserId : undefined;
 }
 
-/**
- * The user's own computer asks a person first in Ask and Auto, whatever the rules allow, until they
- * choose "Allow in this space"; Never ask runs it, since pairing was consent, and a block refuses it. These tools run
- * only in the user's own runs (see userComputerOwner), so any effect of them past "intended" in
- * this space traces back to that approval. Removing every paired computer ends it, so pairing again
- * asks again. Screen control is approved per app. A routine runs unattended, so once it has read
- * outside content, such as a fetched page, every call asks again whatever the mode or earlier
- * approvals. The owner's own computer output does not count, so a routine can take several steps.
- */
-export async function userComputerGate(
-  ctx: RunContext,
-  blocked: boolean,
-  name: string,
-  args: Record<string, unknown>,
-  mode: ApprovalMode,
-): Promise<"deny" | "allow" | "ask"> {
-  if (blocked) return "deny";
-  if (ctx.run.trigger === "routine" && (await isRunTaintedBeyondOwnComputer(ctx))) return "ask";
-  // Pairing the desktop was the owner's consent; Never ask does not ask again.
-  if (mode === "never") return "allow";
-  const { deps, run } = ctx;
-  const pairedSince = await deps.userDevices?.pairedSince(run.userId);
-  if (!pairedSince) return "ask";
-  if (!USER_COMPUTER_SCREEN_TOOLS.has(name)) {
-    const where = computerApprovalWhere(run, pairedSince);
-    const allowed = await deps.prisma.externalEffect.findFirst({
-      where: { ...where, kind: USER_COMPUTER_SHELL_TOOL },
-      select: { id: true },
-    });
-    return allowed ? "allow" : "ask";
-  }
-  const app = userComputerAppName(args.app).toLowerCase();
-  if (!app) return "ask";
-  return (await screenApprovalId(deps.prisma, run, pairedSince, app)) ? "allow" : "ask";
-}
-
 function computerApprovalWhere(run: { userId: string; spaceId: string }, pairedSince: Date) {
   return {
     spaceId: run.spaceId,
@@ -137,6 +99,8 @@ export async function screenApprovalId(
         bot: { conversationMode: "private" },
       },
       status: "completed" as const,
+      // Auto Review passing a screen read is not explicit live consent from the owner.
+      OR: [{ reviewDecision: null }, { reviewDecision: { not: "pass" } }],
       result: { path: ["deviceId"], equals: live.deviceId },
       ...(live.approvalId && { id: live.approvalId }),
     }),

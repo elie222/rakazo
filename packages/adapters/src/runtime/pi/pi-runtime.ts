@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Agent } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import type {
@@ -9,6 +10,7 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
@@ -46,7 +48,7 @@ import {
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
 import { createTurnOutput } from "./pi-runtime-output.js";
-import { captureTurnTranscript } from "./pi-runtime-transcript.js";
+import { captureTurnTranscript, captureVisibleHistoryPrefix } from "./pi-runtime-transcript.js";
 import { preparePiTurn } from "./pi-runtime-turn.js";
 import type { PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
@@ -71,6 +73,7 @@ import {
 import { turnBudget } from "./tools/turn-budget.js";
 import type { Upstream } from "./usage/pi-cache-observation.js";
 import { cacheObservation } from "./usage/pi-cache-observation.js";
+import { effectivePiCacheRetention } from "./usage/pi-cache-retention.js";
 import { withPiTelemetry } from "./usage/pi-telemetry.js";
 import { observedPiStream } from "./usage/pi-usage.js";
 
@@ -348,6 +351,9 @@ export class PiAgentRuntime implements AgentRuntime {
         const usageHooks = {
           imageTokens: estimatePiImageTokens,
           recordUsage: request.onUsage,
+          staticInstructionsLength: request.turnCheckpoint
+            ? undefined
+            : request.staticInstructionsLength,
           onUsage: (usage: AgentUsage, upstream?: Upstream) => {
             contextPolicy.onUsage(usage, upstream);
             const decision = contextPolicy.getDecision();
@@ -405,6 +411,30 @@ export class PiAgentRuntime implements AgentRuntime {
             if (prepared.hasCurrentImages && !target.model.input.includes("image")) {
               throw new Error(MODEL_IMAGE_INPUT_ERROR);
             }
+            // Scope the session after fallback selects the connection, independently of history.
+            const config = target.config;
+            if (
+              config.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+              config.cacheCapabilities?.sessionAffinity
+            ) {
+              const sessionId = createHash("sha256")
+                .update(
+                  JSON.stringify([
+                    context?.spaceId,
+                    context?.userId,
+                    request.threadId,
+                    request.botId,
+                    config.connectionId,
+                    config.baseUrl,
+                  ]),
+                )
+                .digest("hex");
+              options = {
+                ...options,
+                sessionId,
+                headers: { "x-session-id": sessionId, ...options?.headers },
+              };
+            }
             return withPiThinkingActivity(
               reliableModelStream(
                 target.models,
@@ -458,7 +488,11 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                   );
                 },
-                target.config.cacheCapabilities?.retentionMode,
+                effectivePiCacheRetention(
+                  target.model,
+                  target.config.cacheCapabilities?.retentionMode,
+                  request.preferLongAnthropicCache,
+                ),
                 () => request.onResponseStage?.("model_fetch"),
               ),
               setThinking,
@@ -873,6 +907,19 @@ export class PiAgentRuntime implements AgentRuntime {
           getLogger().info("model.turn_transcript_skipped", {
             reason: budgetExceeded ? "budget" : "tool-terminated",
           });
+        }
+        if (
+          request.onVisibleTurnCache &&
+          request.sourceMessageId &&
+          !host.pausePending &&
+          !budgetExceeded
+        ) {
+          const hint = captureVisibleHistoryPrefix(
+            sentContext?.context.messages,
+            request.sourceMessageId,
+            contextPolicy.turnCache(),
+          );
+          if (hint) request.onVisibleTurnCache(hint);
         }
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {

@@ -1,8 +1,14 @@
 import type { DataTag, QueryKey } from "@tanstack/query-core";
-import { isCancelledError, QueryClient } from "@tanstack/query-core";
+import { isCancelledError, QueryClient, QueryObserver } from "@tanstack/query-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred } from "./async.test-support.js";
-import { applySaveWrites, fetchFresh, writeSaved } from "./query.js";
+import {
+  applySaveWrites,
+  fetchFresh,
+  notificationResumeCursor,
+  notificationResumeState,
+  writeSaved,
+} from "./query.js";
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -12,6 +18,95 @@ function key(name: string) {
 
 beforeEach(() => {
   client.clear();
+});
+
+it.each([true, false])(
+  "replays signals until an observed refresh succeeds (enabled %s)",
+  async (enabled) => {
+    const queryKey = key("models/list");
+    let read = deferred<string>();
+    client.setQueryData(queryKey, "old");
+    const observer = new QueryObserver(client, {
+      queryKey,
+      enabled,
+      staleTime: Infinity,
+      queryFn: () => read.promise,
+    });
+    const stop = observer.subscribe(() => {});
+    const refresh = observer.refetch();
+    expect(notificationResumeCursor(client, "checkpoint")).toBe("");
+    read.reject(new Error("offline"));
+    await refresh;
+    expect(notificationResumeCursor(client, "checkpoint")).toBe("");
+    stop();
+    expect(notificationResumeCursor(client, "checkpoint")).toBe("checkpoint");
+    read = deferred<string>();
+    const stopAgain = observer.subscribe(() => {});
+    const recovery = observer.refetch({ cancelRefetch: false });
+    read.resolve("new");
+    await recovery;
+    expect(notificationResumeCursor(client, "checkpoint")).toBe("checkpoint");
+    stopAgain();
+  },
+);
+
+it("classifies why a notification resume cursor is withheld or missing", async () => {
+  expect(notificationResumeState(client, "", 0)).toEqual({
+    cursor: "",
+    attempt: 0,
+    reason: "initial",
+  });
+  expect(notificationResumeState(client, "", 2)).toEqual({
+    cursor: "",
+    attempt: 2,
+    reason: "no_checkpoint",
+  });
+
+  const fetchingKey = key("spaces/list");
+  const erroredKey = key("pins/list");
+  const pending = deferred<string>();
+  const fetchingObserver = new QueryObserver(client, {
+    queryKey: fetchingKey,
+    staleTime: Infinity,
+    queryFn: () => pending.promise,
+  });
+  const stopFetching = fetchingObserver.subscribe(() => {});
+  expect(notificationResumeState(client, "checkpoint", 1)).toEqual({
+    cursor: "",
+    attempt: 1,
+    reason: "query_fetching",
+  });
+
+  const erroredObserver = new QueryObserver(client, {
+    queryKey: erroredKey,
+    staleTime: Infinity,
+    queryFn: async () => {
+      throw new Error("offline");
+    },
+  });
+  const stopErrored = erroredObserver.subscribe(() => {});
+  await erroredObserver.refetch();
+  expect(notificationResumeState(client, "checkpoint", 2)).toEqual({
+    cursor: "",
+    attempt: 2,
+    reason: "query_error_and_fetching",
+  });
+
+  pending.resolve("ok");
+  await pending.promise;
+  await Promise.resolve();
+  expect(notificationResumeState(client, "checkpoint", 3)).toEqual({
+    cursor: "",
+    attempt: 3,
+    reason: "query_error",
+  });
+
+  stopErrored();
+  stopFetching();
+  expect(notificationResumeState(client, "checkpoint", 4)).toEqual({
+    cursor: "checkpoint",
+    attempt: 4,
+  });
 });
 
 describe("saves", () => {

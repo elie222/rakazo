@@ -141,12 +141,6 @@ test("a page changes the list behind it and never shares it by public link", asy
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `page-lists-${Date.now()}@rakazo.test`, "password12", "Deal Maker");
   await completeOnboarding(page);
-  await page.getByTestId("user-menu-trigger").click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const settings = await openUserSettings(page, "labs");
-  await settings.getByTestId("lab-collections-toggle").click();
-  await expect(settings.getByTestId("lab-collections-toggle")).toBeEnabled();
-  await settings.getByRole("button", { name: "Close user settings" }).click();
 
   const list = await rpc<Collection>(page, "collections/create", {
     name: "Deals",
@@ -202,6 +196,8 @@ export default function Deals() {
   await frame.getByRole("button", { name: /Bakery refit/ }).click();
   await frame.getByLabel("Stage").selectOption("won");
   await frame.getByRole("button", { name: "Save" }).click();
+  // Updates render optimistically via preview() before the RPC commits; the dialog closes once saved.
+  await expect(frame.getByRole("button", { name: "Save" })).toBeHidden();
   await expect(frame.getByText("$2000", { exact: true })).toBeVisible();
   expect((await saved()).sort()).toEqual(["Bakery refit: won", "Garden design: won"]);
 

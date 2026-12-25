@@ -12,8 +12,14 @@ struct Arrival {
   var pauseMs: Int?
 }
 
+/// The gaps the player reported while the last arrivals played, in milliseconds.
+var reported: [Int] = []
+/// How long the speech was missing in each, in milliseconds.
+var reportedLate: [Int] = []
+
 /// What the caller hears, as stretches of speech ("S"), quiet from the model ("q") and nothing ("-").
-func heard(_ arrivals: [Arrival]) -> String {
+/// The system can stop the engine for a while, as when headphones connect.
+func heard(_ arrivals: [Arrival], engineStops: Range<Int>? = nil) -> String {
   let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
   let engine = AVAudioEngine()
   var now = 0
@@ -30,6 +36,12 @@ func heard(_ arrivals: [Arrival]) -> String {
         let level = buffer.floatChannelData![0][0]
         queued.append((level > 0.1 ? "S" : level > 0 ? "q" : "-", Int(buffer.frameLength) / 24, heard))
       }))
+  reported = []
+  reportedLate = []
+  player.onGap = {
+    reported.append(Int(($0 * 1000).rounded()))
+    reportedLate.append(Int(($1 * 1000).rounded()))
+  }
   engine.attach(player.node)
   engine.connect(player.node, to: engine.mainMixerNode, format: format)
   try! engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 240)
@@ -39,6 +51,11 @@ func heard(_ arrivals: [Arrival]) -> String {
   var arriving = arrivals[...]
   var stretches: [(kind: Character, ms: Int)] = []
   while now < arrivals.last!.at + 2_000 {
+    if now == engineStops?.lowerBound {
+      player.engineStopped()
+      queued = []
+    }
+    if now == engineStops?.upperBound { player.engineStarted() }
     while let next = arriving.first, next.at <= now {
       arriving.removeFirst()
       let samples = [Int16](repeating: next.loud ? 8_000 : 100, count: chunk * 24)
@@ -128,4 +145,63 @@ do {
   let speech = (0..<3).map { Arrival(at: $0 * chunk) }
   let sound = heard(speech + [Arrival(at: 500, pauseMs: 130)])
   expect(sound, "S300 -280 S100")
+}
+
+/// The silences in the middle of speech, in milliseconds.
+func gaps(in sound: String) -> [Int] {
+  let parts = sound.split(separator: " ")
+  return parts.indices.dropFirst().dropLast().compactMap { index in
+    let between = parts[index - 1].first == "S" && parts[index + 1].first == "S"
+    return parts[index].first == "-" && between ? Int(parts[index].dropFirst()) : nil
+  }
+}
+
+// Every gap is reported as long as the caller hears it, and no pause or new reply is.
+for late in [0, 120, 180, 260, 600, 1_500] {
+  let gap = gaps(in: heard(delay(sentences(pause: 700), chunk: 32, by: late)))
+  expect("\(reported)", "\(gap)")
+  expect("\(gap.count)", late > 0 ? "1" : "0")
+}
+// A pause that ends late is a gap for as long as it is late, unless it is one the server cut short,
+// which can have been any length.
+for late in [0, 300, 600, 1_500] {
+  let sound = pauses(delay(sentences(pause: 700), chunk: 14, by: late))
+  let excess = Int(sound.split(separator: " ")[0])! - 700
+  expect("\(reported)", late > 0 ? "[\(excess)]" : "[]")
+  expect("\(excess > 0)", "\(late > 0)")
+}
+do {
+  _ = heard(delay(sentences(pause: 1_500), chunk: 14, by: 2_000))
+  expect("\(reported)", "[]")
+}
+// A first reply starts with one chunk to spare, so the speech is missing for as long as a chunk is
+// late beyond that, however long the player then waits to win its lead back.
+for beyond in [10, 60, 100, 200] {
+  let speech = (0..<10).map { Arrival(at: $0 * chunk) }
+  let gap = gaps(in: heard(delay(speech, chunk: 5, by: chunk + beyond)))
+  expect("\(reported)", "\(gap)")
+  expect("\(reportedLate)", "[\(beyond)]")
+}
+// So it is when the speech goes on at its own pace, and the player has to wait for a second chunk.
+do {
+  let gap = gaps(in: heard((0..<10).map { Arrival(at: $0 * chunk + ($0 < 5 ? 0 : 300)) }))
+  expect("\(reported)", "\(gap)")
+  expect("\(reportedLate)", "[200]")
+  expect("\(gap[0] > 200)", "true")
+}
+// A provider that marks no pauses: only a short wait is surely a gap.
+for late in [260, 320, 400] {
+  let speech = (0..<10).map { Arrival(at: $0 * chunk) }
+  let gap = gaps(in: heard(delay(speech, chunk: 5, by: late)))
+  expect("\(reported)", "\(gap)")
+  expect("\(gap.count)", "1")
+}
+do {
+  _ = heard((0..<10).map { Arrival(at: $0 * chunk) }, engineStops: 450..<700)
+  expect("\(reported)", "[250]")
+  expect("\(reportedLate)", "[250]")
+}
+do {
+  _ = heard((0..<3).flatMap { reply in (0..<6).map { Arrival(at: reply * 2_000 + $0 * chunk) } })
+  expect("\(reported)", "[]")
 }

@@ -16,9 +16,10 @@ type AuditedProcedure = {
  * Procedures that create, change, or remove a credential or a security setting. One table, so a
  * new credential route is audited by adding a line here instead of a call in its handler.
  */
-export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
+const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "apiKeys.create": { type: "credential.created", kind: "api_key" },
   "apiKeys.revoke": { type: "credential.deleted", kind: "api_key", fields: ["id"] },
+  "mcpClients.disconnect": { type: "credential.deleted", kind: "mcp_client", fields: ["id"] },
   "models.connect": { type: "credential.created", kind: "model", fields: ["provider"] },
   "models.organizationConnections.create": {
     type: "credential.created",
@@ -51,6 +52,7 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "mcp.servers.addAccount": { type: "credential.created", kind: "mcp" },
   "mcp.servers.createForBots": { type: "credential.created", kind: "mcp" },
   "mcp.servers.createInSpaces": { type: "credential.created", kind: "mcp" },
+  "mcp.servers.createForOrganization": { type: "credential.created", kind: "mcp" },
   "mcp.servers.connect": { type: "credential.created", kind: "mcp", fields: ["botId"] },
   "mcp.servers.update": { type: "credential.changed", kind: "mcp", fields: ["id"] },
   "mcp.servers.save": { type: "credential.changed", kind: "mcp", fields: ["id"] },
@@ -66,6 +68,21 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
     fields: ["connectionId"],
   },
   "integrationSetup.save": { type: "credential.changed", kind: "integration_provider" },
+  "messaging.deployment.save": {
+    type: "credential.changed",
+    kind: "deployment_messaging",
+    fields: ["provider"],
+  },
+  "messaging.deployment.setEnabled": {
+    type: "credential.changed",
+    kind: "deployment_messaging",
+    fields: ["provider", "enabled"],
+  },
+  "messaging.deployment.remove": {
+    type: "credential.deleted",
+    kind: "deployment_messaging",
+    fields: ["provider"],
+  },
   "cloudAccounts.connect": {
     type: "credential.changed",
     kind: "cloud_account",
@@ -111,6 +128,8 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
     type: "deployment.settings.changed",
     fields: ["signupsEnabled", "computerHost"],
   },
+  // Records who started it; the updater reports the outcome, including "already up to date".
+  "updater.apply": { type: "deployment.settings.changed", kind: "server_update" },
   "computerProvider.update": {
     type: "credential.changed",
     kind: "computer_provider",

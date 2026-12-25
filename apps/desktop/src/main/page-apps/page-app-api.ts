@@ -33,7 +33,7 @@ const strings = (value: unknown): string[] =>
  * The view as this app reads it. An app is a copy of the Rakazo that made it and can trail the
  * server, so what a newer server adds (a field, an ability, an icon color) is left out, not refused.
  */
-export function readPageAppView(value: unknown): PageAppView {
+function readPageAppView(value: unknown): PageAppView {
   const raw = (value ?? {}) as { appId?: unknown; approved?: unknown; page?: unknown };
   const sent = (raw.page ?? {}) as Record<string, unknown>;
   const page = Object.fromEntries(

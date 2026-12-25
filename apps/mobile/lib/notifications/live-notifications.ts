@@ -217,13 +217,7 @@ export async function dismissThreadNotifications(
       .filter(({ request }) => {
         const data = request.content.data ?? {};
         if (!notificationTargetsThread(data, target)) return false;
-        // An alert posted before this release carries no kind; keeping it is safer than
-        // removing a question, takeover or failure that cannot be told apart.
-        // compat-shim(after v0.41.0)
-        return !(
-          options.keepAttention &&
-          (data.kind === undefined || data.kind === null || notificationAsksOwner(data))
-        );
+        return !(options.keepAttention && notificationAsksOwner(data));
       })
       .map(({ request }) => Notifications.dismissNotificationAsync(request.identifier)),
   );

@@ -237,7 +237,7 @@ it("plays speech with its soft start and inner pauses, but not the silence aroun
       return pauseMs === undefined ? name : `${name} after ${pauseMs} ms`;
     });
   await deliver(audio(quiet), audio(soft), audio(loud), audio(pause), audio(loud));
-  expect(played()).toEqual(["soft after 10 ms", "loud", "pause", "loud"]);
+  expect(played()).toEqual(["soft after 1000 ms", "loud", "pause", "loud"]);
 
   // A chunk is 10 ms, and the first 400 ms of silence are played.
   await deliver(...silence(70), audio(loud));

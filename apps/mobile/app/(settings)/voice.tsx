@@ -31,6 +31,7 @@ import { isCancelledError } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
+import { HiddenVoiceConnections } from "../../components/models/hidden-voice-connections";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { VoiceConnectionMethodPicker } from "../../components/models/voice-connection-method-picker";
 import { VoiceModelConnectionActions } from "../../components/models/voice-model-connection-actions";
@@ -128,6 +129,7 @@ export default function VoiceSettings() {
     setSpeechModel,
     setBaseUrl,
     setTtsModel,
+    setTranscriptionEnabled,
     setSttModel,
     setSttBaseUrl,
     setSttApiKey,
@@ -379,7 +381,8 @@ export default function VoiceSettings() {
       setApiKey("");
       setSttApiKey("");
       setVoiceId(cred?.voiceId ?? "");
-      setSpeechModel(cred?.speechModel ?? "");
+      edited.current.clear();
+      restoreDraft(cred);
       setVoices([]);
       await load(nextProvider);
     } catch (err) {
@@ -425,6 +428,7 @@ export default function VoiceSettings() {
     baseUrl,
   });
   const offersModelConnection = modelConnections.length > 0 || Boolean(modelSignIn);
+  const takesKey = managesConnection && acceptsKey && !linked;
   const showKeyForm = credential?.hasKey || !offersModelConnection || keyFormProvider === provider;
 
   /**
@@ -456,7 +460,7 @@ export default function VoiceSettings() {
       const savedStatus: VoiceStatus = {
         configured: true,
         ready: Boolean(connected.voiceId),
-        transcribe: Boolean(selected.transcribe),
+        transcribe: connected.transcribe,
         liveOnly: selected.liveOnly,
         provider: connected.provider,
         voiceId: connected.voiceId ?? "",
@@ -474,6 +478,7 @@ export default function VoiceSettings() {
       ]);
       if (deviceSettings && connected.voiceId) await applyAccountVoice();
       settleDraft(modelCredentialId);
+      restoreDraft(connected);
       await load(selected.id, { keepForm: true }).catch((err: unknown) =>
         setError(errorText(err, t`Could not load voice settings`)),
       );
@@ -690,15 +695,11 @@ export default function VoiceSettings() {
         </Text>
       ) : null}
       {/* Connections belong to the account, so a space never removes them. */}
-      {hidden.map(({ id, name }) => (
-        <NativeActionButton
-          key={id}
-          label={t`Disconnect ${name}`}
-          prominence="quiet"
-          disabled={pending !== null}
-          onPress={() => void disconnect(id)}
-        />
-      ))}
+      <HiddenVoiceConnections
+        connections={hidden}
+        disabled={pending !== null}
+        onDisconnect={(id) => void disconnect(id)}
+      />
       {selected && deviceVoiceReady && !showingDevice ? (
         <>
           <VoiceConnectionMethodPicker
@@ -736,20 +737,14 @@ export default function VoiceSettings() {
               onSignedIn={connectSignedIn}
             />
           ) : null}
-          {managesConnection &&
-          acceptsKey &&
-          offersModelConnection &&
-          !linked &&
-          !credential?.hasKey ? (
+          {takesKey && offersModelConnection && !credential?.hasKey ? (
             <DisclosureRow
               label={t`Or paste an API key`}
               expanded={showKeyForm}
-              onPress={() =>
-                setKeyFormProvider((current) => (current === provider ? null : provider))
-              }
+              onPress={() => setKeyFormProvider(showKeyForm ? null : provider)}
             />
           ) : null}
-          {managesConnection && acceptsKey && !linked && showKeyForm ? (
+          {takesKey && showKeyForm ? (
             <TextInput
               accessibilityLabel={t`API key`}
               autoCapitalize="none"
@@ -785,6 +780,32 @@ export default function VoiceSettings() {
                 placeholderTextColor={native.tertiaryLabel}
                 style={styles.input}
               />
+              {selected.optionalTranscription ? (
+                <SettingsGroup
+                  footer={
+                    credential && draft.transcriptionEnabled !== credential.transcribe
+                      ? t`Reconnect to apply`
+                      : undefined
+                  }
+                >
+                  <SettingsSwitch
+                    label={t`Transcribe audio`}
+                    value={draft.transcriptionEnabled}
+                    disabled={scope === "space" && pending === "connect"}
+                    onChange={(enabled) => {
+                      if (provider !== selectedProvider.current) return;
+                      edited.current.add("transcriptionEnabled");
+                      setTranscriptionEnabled(enabled);
+                    }}
+                  />
+                </SettingsGroup>
+              ) : null}
+            </>
+          ) : null}
+          {managesConnection &&
+          selfHosted &&
+          (!selected.optionalTranscription || draft.transcriptionEnabled) ? (
+            <>
               <Text style={styles.fieldLabel}>{t`Transcription model`}</Text>
               <TextInput
                 accessibilityLabel={t`Transcription model`}

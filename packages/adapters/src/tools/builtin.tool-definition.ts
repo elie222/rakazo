@@ -12,7 +12,6 @@ import { personalContactsTools } from "../personal-contacts/personal-contacts.to
 import { personalLocationTools } from "../personal-location/personal-location.tool-definition.js";
 import { personalMailTools } from "../personal-mail/personal-mail.tool-definition.js";
 import { personalNotesTools } from "../personal-notes/personal-notes.tool-definition.js";
-import { routineItemsTool } from "../routines/items/routine-items.tool-definition.js";
 import { FIND_TOOL, USE_TOOL } from "./bridge-tool-names.js";
 import { collectionToolDefinitions } from "./builtin-collections.tool-definition.js";
 import { computerTools } from "./builtin-computer.tool-definition.js";
@@ -27,7 +26,7 @@ export const DELEGATION_TOOL_NAMES = new Set<string>([
   "stop_subagent",
   "spawn_bot",
   "archive_bot",
-  "handoff_to_bot",
+  "message_group",
   "message_bot",
   ...FLEET_TOOL_NAMES,
 ]);
@@ -46,7 +45,6 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...conversationTools,
   meetingTranscriptTool,
   ...teamChatTools,
-  routineItemsTool,
   ...serviceTools,
   connectCredentialProxyTool(),
   ...memoryTools,
@@ -69,7 +67,7 @@ export function bridgeToolDefinitions(
   return [
     {
       name: FIND_TOOL,
-      description: `Find tools, apps and paid services by name or query. Each result's next is the tool to call.${nameIndex ? `\n${nameIndex}` : ""}`,
+      description: `Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.${nameIndex ? `\n${nameIndex}` : ""}`,
       inputSchema: {
         type: "object",
         properties: {

@@ -1,7 +1,9 @@
 import type { AgentRunModel } from "@rakazo/adapter-kit";
 import type { ModelRoleChoice } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
+import { ModelConnectionGoneError } from "../models/model-selection.js";
 import { resolveComputerRunModel, turnCheckpointModelResolver } from "./computer-model-settings.js";
 
 const main: AgentRunModel = {
@@ -106,6 +108,37 @@ describe("computer-use model resolution", () => {
     const deps = setup([vision]);
     const hosted = { ...main, connectionId: undefined };
     expect(await resolveComputerRunModel(deps, scope, hosted)).toBeUndefined();
+  });
+  it("logs model id, role, and structured reason when computer models are unavailable", async () => {
+    const original = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      const deps = setup([
+        { ...vision, modelId: "gone" },
+        { provider: "deepseek", modelId: "deepseek-chat", credentialId: "account-c" },
+        { provider: "openai", modelId: "gpt-4o-mini", credentialId: "account-a" },
+      ]);
+      deps.resolve.mockRejectedValueOnce(new ModelConnectionGoneError("Connect again."));
+      expect(await resolveComputerRunModel(deps, scope, main)).toMatchObject({ id: "gpt-4o-mini" });
+      const warnings = sink.events.filter((e) => e.message === "computer_model.unavailable");
+      expect(warnings).toMatchObject([
+        {
+          "model.provider": "anthropic",
+          "model.id": "gone",
+          role: "primary",
+          reason: "connection_gone",
+        },
+        {
+          "model.provider": "deepseek",
+          "model.id": "deepseek-chat",
+          role: "backup",
+          reason: "no_image_input",
+        },
+      ]);
+    } finally {
+      installLogger(original);
+    }
   });
 });
 it("leaves legacy checkpoint compatibility to the existing executor, including provider changes", () => {

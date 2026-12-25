@@ -6,10 +6,10 @@
 # SLSA provenance; bump the version and both hashes together.
 set -eu
 dest="${1:?usage: install-agent-browser.sh <folder>}"
-version=0.41.0
+version=0.45.1
 case "$(uname -m)" in
-  x86_64 | amd64) arch=x64; sha256=399c7e9f06bd29aa933fdf25c0bd958eea06927fc0ce6f536ba6347aabd64628 ;;
-  aarch64 | arm64) arch=arm64; sha256=e196e9cabe6cb1b01bd5912973628361b9f40a332683a12426abad007f0d3589 ;;
+  x86_64 | amd64) arch=x64; sha256=02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603 ;;
+  aarch64 | arm64) arch=arm64; sha256=dfb777dc8730ed24ddbb9f832265307d3027c302660a04bd6c83f60fc7dc78c3 ;;
   *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
 esac
 if echo "$sha256  $dest/agent-browser" | sha256sum -c --status 2>/dev/null; then exit 0; fi

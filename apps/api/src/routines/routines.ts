@@ -3,9 +3,7 @@ import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { OwnerComputerRefusal } from "@rakazo/adapters";
 import {
   advisoryLock,
-  botsWithEventRoutines,
   firstWatchCheck,
-  listAgentSkillRecords,
   ownerComputerRefusal,
   parsePlaybook,
   parseRoutineWatch,
@@ -16,10 +14,13 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
 import {
+  botAllowsUserComputer,
   canonicalPiProviderId,
   legacyRoutineFromSubscriptions,
+  mergeSubscriptionsWithLegacy,
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
+  RoutineSubscriptionsSchema,
   subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import type { SkillRecord } from "@rakazo/core";
@@ -109,9 +110,8 @@ export function routineRowData(
     // What a watch read is not the owner's words, so it never runs as a turn in the chat.
     inChat: input.inChat && !input.watch,
     sendToMessagingApp: input.sendToMessagingApp,
-    rememberItems: input.rememberItems,
     active: input.active,
-    // compat-shim(after v0.41.0): dual-write canonical subscriptions alongside legacy columns.
+    // compat-shim(after v0.42.0): dual-write canonical subscriptions alongside legacy columns.
     subscriptions: events.subscriptions as Prisma.InputJsonValue,
     webhookEnabled: events.webhookEnabled,
     githubEnabled: events.githubEnabled,
@@ -150,12 +150,12 @@ export function mapRoutine(row: {
   notify: boolean;
   inChat: boolean;
   sendToMessagingApp?: boolean;
-  rememberItems?: boolean;
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
   emailSenders: string | null;
   eventFilters: unknown;
+  subscriptions?: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -173,9 +173,13 @@ export function mapRoutine(row: {
     { table: "routines", column: "eventFilters", id: row.id },
     { fallback: {} },
   );
-  // compat-shim(after v0.41.0): derive legacy kinds from legacy columns during mixed deploys so an
-  // older server pod's update cannot leave `subscriptions` stale.
-  const subscriptions = subscriptionsFromLegacyRoutine({
+  const storedSubscriptions =
+    row.subscriptions !== undefined
+      ? (RoutineSubscriptionsSchema.safeParse(row.subscriptions).data ?? [])
+      : [];
+  // compat-shim(after v0.42.0): derive legacy kinds from legacy columns during mixed deploys while
+  // preserving canonical `kind: "event"` subscriptions from `row.subscriptions`.
+  const subscriptions = mergeSubscriptionsWithLegacy(storedSubscriptions, {
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
@@ -193,7 +197,6 @@ export function mapRoutine(row: {
     notify: row.notify,
     inChat: row.inChat,
     sendToMessagingApp: row.sendToMessagingApp ?? false,
-    rememberItems: row.rememberItems ?? false,
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
@@ -228,7 +231,7 @@ type RoutineViewDeps = Pick<RouterDeps, "prisma" | "userDevices">;
 const SWITCH_HIDDEN: ReadonlySet<OwnerComputerRefusal> = new Set([
   "other_owner",
   "group",
-  "event_routines",
+  "bot_disabled",
 ]);
 
 /**
@@ -244,16 +247,12 @@ async function computerSwitches(
   const own = rows.filter((row) => row.userId === actor.userId);
   if (own.length === 0 || !deps.userDevices) return new Map();
   const botIds = [...new Set(own.map((row) => row.botId))];
-  const missingBotIds = botIds.filter((id) => !knownBotOwners.has(id));
   const threadIds = [...new Set(own.flatMap((row) => (row.threadId ? [row.threadId] : [])))];
-  const [bots, eventBots, groupThreads, pairedSince] = await Promise.all([
-    missingBotIds.length > 0
-      ? deps.prisma.bot.findMany({
-          where: { id: { in: missingBotIds } },
-          select: { id: true, userId: true },
-        })
-      : Promise.resolve([]),
-    botsWithEventRoutines(deps.prisma, botIds),
+  const [bots, groupThreads, pairedSince] = await Promise.all([
+    deps.prisma.bot.findMany({
+      where: { id: { in: botIds } },
+      select: { id: true, userId: true, disabledBuiltinTools: true },
+    }),
     deps.prisma.thread.findMany({
       where: { id: { in: threadIds }, groupId: { not: null } },
       select: { id: true },
@@ -262,23 +261,22 @@ async function computerSwitches(
   ]);
   if (!pairedSince) return new Map();
   const botOwners = new Map(knownBotOwners);
-  for (const bot of bots) botOwners.set(bot.id, bot.userId);
+  const botComputerAllowed = new Map<string, boolean>();
+  for (const bot of bots) {
+    botOwners.set(bot.id, bot.userId);
+    botComputerAllowed.set(bot.id, botAllowsUserComputer(bot.disabledBuiltinTools));
+  }
   const groups = new Set(groupThreads.map((thread) => thread.id));
-  const skills = own.some((row) => row.computerPromptHash)
-    ? await listAgentSkillRecords(deps.prisma, actor)
-    : [];
   const switches = new Map<string, boolean>();
   for (const row of own) {
     const refused = ownerComputerRefusal({
       ownerId: actor.userId,
       userId: row.userId,
       botUserId: botOwners.get(row.botId) ?? "",
-      inChat: row.inChat,
-      watch: row.watch,
       groupThread: row.threadId !== null && groups.has(row.threadId),
-      botEventRoutines: eventBots.has(row.botId),
+      botAllowsComputer: botComputerAllowed.get(row.botId) ?? true,
       approved: row.computerPromptHash,
-      current: routineComputerFingerprint(row.prompt, skills),
+      current: routineComputerFingerprint(row.prompt),
     });
     if (refused && SWITCH_HIDDEN.has(refused)) continue;
     switches.set(row.id, Boolean(row.computerPromptHash) && refused === null);
@@ -512,7 +510,6 @@ export async function manualRoutineInstructions(
 ) {
   const { routine, botId, threadId } = target;
   const snapshot = routineSkillSnapshot(routine.prompt, skills);
-  if (routine.computerPromptHash) return snapshot;
   const taught = await prisma.taughtSkill.findMany({
     where: {
       spaceId: actor.spaceId,
