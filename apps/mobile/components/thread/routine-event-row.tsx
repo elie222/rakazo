@@ -5,7 +5,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
 import { useIsFocused } from "expo-router";
 import { useRef } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { currentApiBase } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -94,12 +94,15 @@ export function WebhookKeyButton({
       const copy = (text: string) =>
         void bestEffort("copy webhook", Clipboard.setStringAsync(text));
       if (github && webhook) {
-        Alert.alert(title, `${githubUrl}\n${webhookUrl}\n\n${secret}`, [
+        const actions = [
           { text: t`Copy Git URL`, onPress: () => copy(githubUrl) },
           { text: t`Copy URL`, onPress: () => copy(webhookUrl) },
           { text: t`Copy key`, onPress: () => copy(secret) },
-          { text: t`Done`, style: "cancel" },
-        ]);
+          ...(Platform.OS === "android" ? [] : [{ text: t`Done`, style: "cancel" as const }]),
+        ];
+        Alert.alert(title, `${githubUrl}\n${webhookUrl}\n\n${secret}`, actions, {
+          cancelable: true,
+        });
         return;
       }
       const url = github ? githubUrl : webhookUrl;
