@@ -1,6 +1,11 @@
 import { MCP_OAUTH_CLIENT_REQUIRED, McpServerSchema, mcpServerConnection } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { assertMcpRemoteEndpoint, filterValidMcpServerDtos, mcpServerDto } from "./mcp-servers.js";
+import {
+  assertMcpOAuthTemplates,
+  assertMcpRemoteEndpoint,
+  filterValidMcpServerDtos,
+  mcpServerDto,
+} from "./mcp-servers.js";
 
 describe("assertMcpRemoteEndpoint", () => {
   const withLookup = (code: string) =>
@@ -271,5 +276,19 @@ describe("filterValidMcpServerDtos", () => {
     const result = filterValidMcpServerDtos([healthy, legacy, corrupt]);
 
     expect(result.map((server) => server.id)).toEqual(["srv-good", "srv-legacy"]);
+  });
+});
+
+describe("assertMcpOAuthTemplates", () => {
+  it("does not treat Object.prototype keys in files as colliding with an empty env", () => {
+    expect(() =>
+      assertMcpOAuthTemplates({}, { toString: "token-template", constructor: "other" }, false),
+    ).not.toThrow();
+  });
+
+  it("rejects keys present in both env and files", () => {
+    expect(() => assertMcpOAuthTemplates({ TOKEN: "a" }, { TOKEN: "b" }, false)).toThrow(
+      "TOKEN is set as both an environment variable and a credential file",
+    );
   });
 });

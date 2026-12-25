@@ -338,7 +338,7 @@ export function assertMcpOAuthTemplates(
   hasOAuthClient: boolean,
 ): void {
   for (const key of Object.keys(files)) {
-    if (key in env) {
+    if (Object.hasOwn(env, key)) {
       throw new ORPCError("BAD_REQUEST", {
         message: `${key} is set as both an environment variable and a credential file`,
       });
