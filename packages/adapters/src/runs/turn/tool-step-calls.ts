@@ -233,29 +233,6 @@ function leaveOutOldestResults(
   }
 }
 
-/**
- * Whether replayed history hands the model any kept result or screenshot. Such text could carry
- * injected instructions, even from a tool that reads the bot's own state (a saved page holds what
- * an earlier run copied in), so the run starts as one that has read outside content.
- */
-export function historyReplaysOutsideContent(history: AgentRunRequest["history"]): boolean {
-  return history.some(
-    (entry) =>
-      Boolean(turnTranscriptResults(entry.transcript)?.length) ||
-      entry.segments?.some(
-        (segment) =>
-          "steps" in segment &&
-          segment.steps.some((step) =>
-            step.calls?.some(
-              (call) =>
-                (call.result !== undefined && call.result !== RESULT_NOT_KEPT) ||
-                call.image !== undefined,
-            ),
-          ),
-      ),
-  );
-}
-
 /** Stop parsing older transcripts once the caller has its full review window. */
 export function* newestHistoryResults(history: AgentRunRequest["history"]) {
   for (let i = history.length - 1; i >= 0; i--) {

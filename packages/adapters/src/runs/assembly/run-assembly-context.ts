@@ -154,10 +154,8 @@ export async function createRunContext(
   const {
     approvedEffectReplays,
     connectorTools,
-    initiallyTainted,
     myChatsAllowed,
     initialOutsideText,
-    searchResultUrls,
     strategicBuiltins,
     tools,
     trustLoaders,
@@ -187,12 +185,9 @@ export async function createRunContext(
     toolCallStreak: { key: undefined, count: 0 },
     overLimitActionCalls: 0,
     toolResults: new Map(),
-    tainted: initiallyTainted,
-    taintedBeyondOwnComputer: initiallyTainted,
     outsideText: initialOutsideText,
     // A resumed turn replaces this with the baseline its saved prompt was built from.
     ownInstructionsBaseline: bot.instructions ?? "",
-    earlierAttempt: undefined,
     walletHosts: new Set(),
     vaultUses: new Set(),
     handedOff: false,
@@ -287,7 +282,7 @@ export async function createRunContext(
         ? parts.records.routineItems
         : undefined,
     },
-    trust: { ...trustLoaders, searchResultUrls },
+    trust: trustLoaders,
     collectionsEnabled: parts.records.collectionsEnabled,
     memory: {
       native: parts.turnContext.nativeMemoryEnabled,

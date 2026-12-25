@@ -8,7 +8,6 @@ import { redactBlocks } from "../assembly/run-messages.js";
 import { withReplyToolOutcomes } from "../lifecycle/run-progress.js";
 import { toolCompletionOutcome } from "./tool-completion-audit.js";
 import {
-  historyReplaysOutsideContent,
   IMAGE_NOT_KEPT,
   keepToolStepResult,
   keptToolArguments,
@@ -429,34 +428,6 @@ describe("tool step outcomes", () => {
     }));
     expect([...newestHistoryResults(history)]).toEqual(["b", "a", "second", "b", "a", "first"]);
     expect(history[0]?.segments[0]?.steps[1]?.calls[0]?.result).toBe("a");
-  });
-
-  it("starts a run as having read outside content when history replays a kept outside result", () => {
-    const reply = (tool: string, call: Record<string, unknown>) => [
-      {
-        role: "assistant" as const,
-        content: "Done.",
-        segments: [{ steps: [{ label: "Step", count: 1, tool, calls: [call] }] }],
-      },
-    ];
-    // A fetched page's text could carry injected instructions into the later turn.
-    expect(
-      historyReplaysOutsideContent(reply("web_fetch", { arguments: "{}", result: "<page text>" })),
-    ).toBe(true);
-    expect(
-      historyReplaysOutsideContent(
-        reply("computer_observe", { arguments: "{}", image: { artifactId: "a" } }),
-      ),
-    ).toBe(true);
-    // A saved page read back holds what an earlier run copied in, so any kept result counts.
-    expect(
-      historyReplaysOutsideContent(
-        reply("save_page", { arguments: '{"pageId":"p1"}', result: "<page source>" }),
-      ),
-    ).toBe(true);
-    // A call with nothing kept adds no outside text.
-    expect(historyReplaysOutsideContent(reply("web_fetch", { arguments: "{}" }))).toBe(false);
-    expect(historyReplaysOutsideContent([{ role: "user", content: "Hi" }])).toBe(false);
   });
 
   it("saves the reply's last screenshot as a hidden artifact and points its call at it", async () => {
