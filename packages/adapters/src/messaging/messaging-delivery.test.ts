@@ -641,7 +641,13 @@ const PLATFORMS: MessagingPlatformDescriptor[] = [
   {
     provider: "slack",
     outbound: slackOutbound,
-    capabilities: { direct: true, groups: true, receipt: "reaction", files: true },
+    capabilities: {
+      direct: true,
+      groups: true,
+      receipt: "reaction",
+      files: true,
+      customSenderName: true,
+    },
   },
 ];
 
@@ -2311,8 +2317,19 @@ describe("deliverRun for team chat", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
-  it("names the bot that wrote each message, but not on a notice or a group post", async () => {
+  it("names the bot on platforms that support it, but not on notices, group posts or other platforms", async () => {
     const t = setup();
+    t.world.identities.push({
+      id: "mi-slack",
+      botId: "bot-1",
+      userId: "user-1",
+      spaceId: "ws-1",
+      provider: "slack",
+      address: "U1",
+      dmThreadId: "slack:D1:",
+      lastInboundAt: new Date(),
+      outboundSinceInbound: 0,
+    });
     addRun(t.world, { replies: [text("m-1", "Done.")] });
     Object.assign(t.world.messages.at(-1)!, { botId: "bot-2" });
     await t.delivery.record(threadLane(teamThread), [
@@ -2320,16 +2337,26 @@ describe("deliverRun for team chat", () => {
       { ...post(teamThread, "Could not finish."), kind: "team", sourceMessageId: "src-run-1" },
       { ...post(teamThread, "Alice's agent: Done."), sourceMessageId: "m-1" },
     ]);
-    const direct = { kind: "dm", identityId: "mi-1", body: "Done." };
+    const slackDm = { kind: "dm" as const, identityId: "mi-slack", body: "Done." };
+    await t.delivery.record({ identityId: "mi-slack" }, [
+      { ...slackDm, idempotencyKey: "msg:m-1", sourceMessageId: "m-1" },
+      { ...slackDm, idempotencyKey: "linked" },
+    ]);
     await t.delivery.record(dm, [
-      { ...direct, idempotencyKey: "msg:m-1", sourceMessageId: "m-1" },
-      { ...direct, idempotencyKey: "linked" },
+      {
+        kind: "dm",
+        identityId: "mi-1",
+        body: "Done.",
+        idempotencyKey: "msg:m-1:dm",
+        sourceMessageId: "m-1",
+      },
     ]);
     expect(requests(t).map((request) => request.botName)).toEqual([
       "Helper",
       undefined,
       undefined,
       "Helper",
+      undefined,
       undefined,
     ]);
   });

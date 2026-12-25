@@ -751,7 +751,7 @@ export class MessagingOutboundQueue {
           body: row.body,
           idempotencyKey: row.idempotencyKey,
           ...(attachment ? { attachment } : {}),
-          botName: await messageBotName(this.deps.prisma, row.sourceMessageId),
+          botName: await messageBotName(this.deps.prisma, platform, row),
         },
         context,
       );
@@ -789,13 +789,14 @@ export class MessagingOutboundQueue {
       row.sourceMessageId && (group || file)
         ? await this.deps.prisma.message.findUnique({
             where: { id: row.sourceMessageId },
-            select: { thread: { select: { userId: true, spaceId: true } } },
+            select: { botId: true, thread: { select: { userId: true, spaceId: true } } },
           })
-        : null;
+        : undefined;
     // A reply a deactivated person's bot queued for a group is not posted after all.
     if (group && source && (await accountDeactivated(this.deps.prisma, source.thread.userId)))
       return { kind: "failed" };
-    const markdown = file ? (await this.resolvePlatform(provider))?.outbound?.markdown : undefined;
+    const platform = file || !group ? await this.resolvePlatform(provider) : undefined;
+    const markdown = platform?.outbound?.markdown;
     const attachment = file ? source && (await attach(source.thread.spaceId, markdown)) : undefined;
     if (attachment === null) return { kind: "failed" };
     const sent = await this.deps.messaging.sendToThread(
@@ -804,7 +805,7 @@ export class MessagingOutboundQueue {
         body: row.body,
         idempotencyKey: row.idempotencyKey,
         ...(attachment ? { attachment } : {}),
-        botName: group ? undefined : await messageBotName(this.deps.prisma, row.sourceMessageId),
+        botName: group ? undefined : await messageBotName(this.deps.prisma, platform, row, source),
       },
       context,
     );

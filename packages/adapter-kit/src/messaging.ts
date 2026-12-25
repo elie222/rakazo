@@ -17,6 +17,8 @@ export interface MessagingCapabilities {
   messageLinks?: boolean;
   /** Deletes a message this bot posted. */
   deleteOwnMessage?: boolean;
+  /** Shows the replying bot's name as the message author. */
+  customSenderName?: boolean;
 }
 
 /**

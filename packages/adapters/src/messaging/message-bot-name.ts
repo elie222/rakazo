@@ -1,18 +1,28 @@
+import type { MessagingPlatformDescriptor } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 
-/** The name of the bot that wrote a message; undefined for a person's message or none. */
+/** The name of the bot that wrote a message, when the platform shows custom sender names. */
 export async function messageBotName(
   prisma: Pick<PrismaClient, "message" | "bot">,
-  messageId: string | null,
+  platform: MessagingPlatformDescriptor | undefined,
+  row: { sourceMessageId: string | null },
+  source?: { botId: string | null } | null,
 ): Promise<string | undefined> {
-  if (!messageId) return undefined;
-  const message = await prisma.message.findUnique({
-    where: { id: messageId },
-    select: { botId: true },
-  });
-  if (!message?.botId) return undefined;
+  if (!platform?.capabilities.customSenderName) return undefined;
+  const botId =
+    source !== undefined
+      ? source?.botId
+      : row.sourceMessageId
+        ? (
+            await prisma.message.findUnique({
+              where: { id: row.sourceMessageId },
+              select: { botId: true },
+            })
+          )?.botId
+        : null;
+  if (!botId) return undefined;
   const bot = await prisma.bot.findUnique({
-    where: { id: message.botId },
+    where: { id: botId },
     select: { name: true },
   });
   return bot?.name;
