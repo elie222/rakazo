@@ -8,6 +8,7 @@ import {
 import {
   PAGE_RUNTIME_PATH,
   pageReviewSections,
+  pageRuntimePath,
   pageStateRequest,
   pageViewerDocument,
   withSandboxedArtifactCsp,
@@ -79,7 +80,7 @@ export async function drawPage(
   let retry = false;
   const file = await keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
     const [kit, images] = await Promise.all([
-      pageRuntime(store),
+      pageRuntime(store, pageRuntimePath(page.code)),
       pageImages(store, page.pageId, page.version, page.images, options.space),
     ]);
     retry = images.retry;

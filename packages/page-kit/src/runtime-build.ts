@@ -1,6 +1,4 @@
-import { createRequire } from "node:module";
-
-const require = createRequire(import.meta.url);
+import type { PageLibrary } from "@rakazo/core/page-viewer";
 
 /**
  * The page runtime (React and the kit) as one classic script. The viewer's
@@ -10,18 +8,26 @@ export function buildPageRuntime(): Promise<string> {
   return buildViewerRuntime("@rakazo/page-kit/runtime");
 }
 
+/** A library as a script that comes before the runtime, for the pages that import it. */
+export function buildPageLibrary(name: PageLibrary): Promise<string> {
+  const entry = name === "d3" ? "@rakazo/page-kit/d3" : name;
+  return buildViewerRuntime(entry, `RakazoPageLibraries.${name}`);
+}
+
 export function buildChartRuntime(): Promise<string> {
   return buildViewerRuntime("@rakazo/core/chart-runtime");
 }
 
-async function buildViewerRuntime(entry: string): Promise<string> {
+async function buildViewerRuntime(entry: string, globalName?: string): Promise<string> {
   // Imported on use: a server bundle inlines the built runtime and never loads the bundler.
   const { build } = await import("esbuild");
   const result = await build({
-    entryPoints: [require.resolve(entry)],
+    entryPoints: [entry],
+    absWorkingDir: import.meta.dirname,
     bundle: true,
     write: false,
     format: "iife",
+    globalName,
     platform: "browser",
     target: ["es2020", "safari15"],
     minify: true,

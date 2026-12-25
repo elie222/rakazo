@@ -10,7 +10,7 @@ export const PAGE_KIT_GUIDE = `# Pages
 A page is JSX source whose default export is a React component. It renders in an isolated viewer in the user's light or dark theme and prints cleanly.
 
 ## Rules
-- Everything below is already in scope: React, Fragment, useState, useMemo, useEffect, useRef, useCallback, useReducer, the kit components and its helpers. Imports are optional; only "react" and "rakazo/page" (the kit) are allowed. No require, network or CSS files.
+- Everything below is already in scope: React, Fragment, useState, useMemo, useEffect, useRef, useCallback, useReducer, the kit components and its helpers. Imports of "react" and "rakazo/page" (the kit) are optional; the only other modules are "d3" and "three" (see Libraries). No require, network or CSS files.
 - Exactly one \`export default\` (your top component). Helper components and data objects in the same file are fine.
 - Do not name your own component after a kit component (Page, Status, Table, Rows...): it replaces the kit's in the whole file, so using that kit component inside it renders itself forever, and the check refuses it. Call it StatusPage, BotTable and so on.
 - Gather data first and keep it in one object at the top. Write figures already formatted ("$12,400", "4.8%") and write plain characters, not HTML escapes ("<800ms", not "&lt;800ms").
@@ -117,6 +117,11 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 - ProductRows {items: [same fields]}: products as one list card. RatingSummary {rating: 0 to 5, reviews?}.
 - WatchCard {title, detail?, label?, reply}: offers to have the bot keep watch, through the chat like ReplyButton.
 - Avatar {name, size?, neutral?} and AvatarStack {people: [name or {name}], max?, label?}: initials in a circle; extra people fold into "+N".
+
+### Libraries
+Import one only when the kit cannot draw it; it makes the page heavier to open. Neither can load files or data from the network, so write the data in the page.
+- import * as d3 from "d3": scales, shapes, map projections and layouts that you draw as SVG.
+- import * as THREE from "three": 3D scenes. Pass your own <canvas> to WebGLRenderer in a useEffect that, on return, cancels its animation frame and calls renderer.dispose(). There are no three.js add-ons.
 
 ### Helpers
 - useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill, border, font, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.

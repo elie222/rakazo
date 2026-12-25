@@ -18,6 +18,7 @@ import {
   PAGE_RUNTIME_PATH,
   pageReply,
   pageReplyText,
+  pageRuntimePath,
   pageViewerDocument,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -71,8 +72,8 @@ export function useAppTheme(): "light" | "dark" {
   return useSyncExternalStore(subscribeTheme, readTheme, () => "dark" as const);
 }
 
-async function fetchPageRuntime(): Promise<string> {
-  const response = await fetch(PAGE_RUNTIME_PATH);
+async function fetchPageRuntime(path: string): Promise<string> {
+  const response = await fetch(path);
   if (!response.ok) throw new Error(`Page runtime returned ${response.status}`);
   return response.text();
 }
@@ -168,13 +169,17 @@ export function usePageDocument(
   // The surface follows the theme, so it is read again whenever the theme changes.
   const surface = useMemo(() => (theme ? readSurface(on) : ""), [theme, on]);
   const touch = useMedia("(pointer: coarse)");
+  const code = content?.code;
+  const runtimePath = code === undefined ? PAGE_RUNTIME_PATH : pageRuntimePath(code);
   // Fetched again on every mount; the browser revalidates the server's no-cache runtime.
-  const runtime = useQuery({ queryKey: ["page-runtime"], queryFn: fetchPageRuntime });
+  const runtime = useQuery({
+    queryKey: ["page-runtime", runtimePath],
+    queryFn: () => fetchPageRuntime(runtimePath),
+  });
   const errorTitle = t`This page couldn't be shown.`;
   const commentLabel = review === true ? (reply ? t`Cite` : t`Comment`) : undefined;
   const savedState = useRef(state);
   savedState.current = state;
-  const code = content?.code;
   const images = usePageImages(content);
   const viewerDocument = useMemo(
     () =>

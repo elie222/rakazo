@@ -19,7 +19,7 @@ import {
   PageImageSourceSchema,
   PageSourceTickSchema,
 } from "@rakazo/contracts";
-import { deadlineSignal, PAGE_RUNTIME_PATH } from "@rakazo/core";
+import { deadlineSignal } from "@rakazo/core";
 
 const REVOKE_DEADLINE_MS = 15_000;
 const CHANGES_SILENCE_MS = 60_000;
@@ -212,8 +212,8 @@ export function createPageAppApi(
     revoke: async (signal?: AbortSignal) => {
       await request("", { method: "DELETE", signal });
     },
-    runtime: async () => {
-      const response = await fetcher(new URL(PAGE_RUNTIME_PATH, server), {
+    runtime: async (path: string) => {
+      const response = await fetcher(new URL(path, server), {
         headers: serverHeaders,
       });
       if (!response.ok) throw new PageAppRequestError(response.status);

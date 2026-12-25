@@ -6,6 +6,7 @@
   "exports": {
     "./app-icon": "./src/app-icon.ts",
     "./compile": "./src/compile.ts",
+    "./d3": "./src/d3.ts",
     "./icon": "./src/kit/icon.tsx",
     "./icon-names": "./src/icon-names.ts",
     "./runtime": "./src/runtime.tsx",
@@ -21,13 +22,16 @@
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
+    "d3": "7.9.0",
     "esbuild": "0.28.2",
     "lucide-react": "1.70.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "sucrase": "3.35.1"
+    "sucrase": "3.35.1",
+    "three": "0.187.0"
   },
   "devDependencies": {
+    "@types/d3": "7.4.3",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "typescript": "7.0.2",
