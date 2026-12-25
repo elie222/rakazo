@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { parseRetryAfter } from "@rakazo/core";
+import { cancelResponseBody, parseRetryAfter } from "@rakazo/core";
 import type {
   Adapter,
   AdapterPostableMessage,
@@ -376,8 +376,12 @@ export class LinqWhatsAppAdapter implements Adapter<LinqWhatsAppThreadId, unknow
       headers: { authorization: `Bearer ${this.config.apiKey}` },
       signal: AbortSignal.timeout(MESSAGING_SEND_TIMEOUT_MS),
     });
-    if (response.status === 404) return null;
+    if (response.status === 404) {
+      cancelResponseBody(response);
+      return null;
+    }
     if (!response.ok) {
+      cancelResponseBody(response);
       throw new LinqWhatsAppApiError(`Linq WhatsApp chat lookup failed (${response.status})`, {
         status: response.status,
       });

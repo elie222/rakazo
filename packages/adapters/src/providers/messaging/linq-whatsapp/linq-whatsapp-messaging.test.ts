@@ -475,6 +475,54 @@ describe("Linq WhatsApp webhook verification, rotation & intake", () => {
     expect(events).toHaveLength(3);
   });
 
+  it("cancels unread response bodies on 404 and 500 GET /chats/{chat} lookups", async () => {
+    const notFoundRes = new Response("not found", { status: 404 });
+    const serverErrRes = new Response("internal error", { status: 500 });
+    const cancel404 = vi.spyOn(notFoundRes.body!, "cancel");
+    const cancel500 = vi.spyOn(serverErrRes.body!, "cancel");
+
+    const fetchMock: typeof globalThis.fetch = vi.fn(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/chats/wchat-missing")) return notFoundRes;
+      if (url.endsWith("/chats/wchat-error")) return serverErrRes;
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    const surface = buildWhatsAppSurface({ allowedMarkets: ["FR"], fetch: fetchMock });
+    surface.onInbound(async () => {});
+
+    const makeLookupEvent = (id: string, chatId: string) => ({
+      id: `acc-evt-${id}`,
+      type: "message.received",
+      timestamp: "2026-11-05T10:05:00.000Z",
+      data: {
+        message: {
+          id,
+          chat_id: chatId,
+          direction: "inbound",
+          from: SHARED_LINE,
+          status: "received",
+          created_at: "2026-11-05T10:05:00.000Z",
+          parts: [{ type: "text", body: "Hello" }],
+        },
+      },
+    });
+
+    const res404 = await surface.handleWebhook(
+      "linq-whatsapp",
+      signWhatsAppWebhook(JSON.stringify(makeLookupEvent("m-404", "wchat-missing"))),
+    )!;
+    expect(res404.status).toBe(200);
+    expect(cancel404).toHaveBeenCalledTimes(1);
+
+    const res500 = await surface.handleWebhook(
+      "linq-whatsapp",
+      signWhatsAppWebhook(JSON.stringify(makeLookupEvent("m-500", "wchat-error"))),
+    )!;
+    expect(res500.status).toBe(503);
+    expect(cancel500).toHaveBeenCalledTimes(1);
+  });
+
   it("parses signed WhatsApp delivery statuses and extracts structured failure.code only", async () => {
     expect(
       parseLinqWhatsAppStatuses(
