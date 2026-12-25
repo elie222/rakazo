@@ -35,7 +35,7 @@ import type {
   Task,
   Thread,
 } from "@rakazo/db";
-import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
+import { businessChatOfRun, dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
   ApprovalPausedToolResult,
@@ -324,6 +324,8 @@ export interface RunSource {
   ownerStartedRun: boolean;
   meetingChat: boolean;
   messagingChannelRun: boolean;
+  /** True when the run came from a shared messaging channel or a non-owner in team chat. */
+  nonOwnerMessagingRun?: boolean;
   channelId: string | undefined;
   historySearchBeforeSeq: number;
   inboundDelivery?: InboundDeliveryScope;
@@ -751,6 +753,13 @@ export function restoreTurnCheckpointEffects(
 /** The group of the chat the run works for, which a helper's own thread does not carry. */
 export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">): string | null {
   return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
+}
+
+/** The Business chat the run works for, looked up only where there can be one. */
+export async function conversationBusinessChat(ctx: Pick<RunContext, "deps" | "run" | "thread">) {
+  return ctx.thread.externalConversationId || ctx.thread.helperBotId
+    ? businessChatOfRun(ctx.deps.prisma, ctx.run.id)
+    : null;
 }
 
 /**
