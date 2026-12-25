@@ -57,13 +57,13 @@ const errors = {
   alarms: {
     denied: "The owner has not allowed Rakazo to set alarms. They can allow it in iPhone Settings.",
     cancelled: "The owner cancelled this on their phone.",
-    unavailable: "That alarm or timer is not set on this phone, or alarms are unavailable.",
+    unavailable: "Alarms are unavailable in this run.",
     unsupported:
       "This phone cannot do that. Alarms and timers need iOS 26.1 or later, or an Android Clock app. Only an iPhone can list or cancel them.",
     expired:
       "The phone did not respond in time. Ask the owner to update the Rakazo app if it is old, open this chat in it and send a new message to try again.",
     uncertain:
-      "The change may have been made. Before trying again, use list_alarms on an iPhone or ask the owner to check their Clock app on Android.",
+      "The change may have been made, or that alarm is not set on this phone. Before trying again, use list_alarms on an iPhone or ask the owner to check their Clock app on Android.",
   },
 };
 export function macAppFailure(

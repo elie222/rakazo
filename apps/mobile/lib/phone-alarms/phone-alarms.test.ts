@@ -42,6 +42,12 @@ it("sets an iPhone alarm only when performed, once the owner allowed it", async 
   expect(native.setAlarm).toHaveBeenCalledExactlyOnceWith(7, 0, "Wake up");
 });
 
+it("cancels the iPhone alarm with the id it was given", async () => {
+  native.authorize.mockResolvedValue(true);
+  expect(await serve(cancel, false)).toEqual({ status: "ok", data: { id } });
+  expect(native.cancel).toHaveBeenCalledExactlyOnceWith(id);
+});
+
 it("never claims that Android's Clock app saved the request", async () => {
   const timer: PhoneAlarmOperation = {
     action: "start_timer",
