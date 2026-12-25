@@ -833,7 +833,7 @@ export class LiveVoiceBridge {
               return Boolean(grant && thread?.threadId === setup.threadId);
             };
             void runAsTenant(actor, async () => {
-              if (!(await authorize())) throw new LiveScreenDenied(!setup);
+              if (!(await authorize())) throw new LiveScreenDenied();
               if (closed) return;
               const candidate = liveScreenSession({
                 devices,

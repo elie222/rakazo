@@ -4,7 +4,6 @@ import { botAllowsUserComputer } from "@rakazo/contracts";
 import type { LiveScreenTarget, ScreenApproval } from "@rakazo/contracts/voice-live";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
-  approvalModeFromPreference,
   ClientError,
   deadlineSignal,
   newClientId,
@@ -16,7 +15,6 @@ import { looksLikeCredential } from "@rakazo/core/credentials";
 import type { PrismaClient } from "@rakazo/db";
 import {
   accountPreferencesChangesScope,
-  findAutoReviewPreference,
   listApprovalRules,
   runAsTenant,
   spaceChangesTopic,
@@ -96,13 +94,8 @@ function failureReason(error: unknown) {
 }
 
 export class LiveScreenDenied extends ClientError {
-  constructor(standalone = false) {
-    super(
-      "FORBIDDEN",
-      standalone
-        ? "Live control is unavailable on this computer."
-        : "Allow screen control in your approval settings before using live control.",
-    );
+  constructor() {
+    super("FORBIDDEN", "Live control is unavailable on this computer.");
   }
 }
 
@@ -116,7 +109,7 @@ export async function liveScreenApprovalId(
   const { app, deviceId } = target;
   if ((!app && botId !== undefined) || app.length > 200 || !deviceId || deviceId.length > 64)
     return;
-  const [bot, device, pairedSince, rules, preference] = await Promise.all([
+  const [bot, device, pairedSince, rules] = await Promise.all([
     botId === undefined
       ? undefined
       : prisma.bot.findFirst({
@@ -131,7 +124,6 @@ export async function liveScreenApprovalId(
     devices.connected(actor.userId, deviceId),
     devices.pairedSince(actor.userId, deviceId),
     listApprovalRules(prisma, actor),
-    botId === undefined ? null : findAutoReviewPreference(prisma, actor),
   ]);
   if (
     (botId !== undefined &&
@@ -151,10 +143,9 @@ export async function liveScreenApprovalId(
     rules: rules as ActionApprovalRule[],
   });
   if (resolved.decision === "deny") return;
-  // Standalone permission comes from the live desktop session, checked before opening audio.
-  if (botId === undefined) return target.liveGrant;
-  const mode = approvalModeFromPreference(preference ?? { enabled: true, skipApprovals: false });
-  return mode === "never" || resolved.source === "always_allow" ? target.liveGrant : undefined;
+  // Session permission comes from the desktop liveGrant (verified before opening audio)
+  // and per-action confirmations inside the live session.
+  return target.liveGrant;
 }
 
 /** Each turn has one consumable view. Speech and app changes invalidate old targets. */
@@ -345,7 +336,7 @@ export function liveScreenSession(input: {
       )
         return;
       if (!(await input.authorize())) {
-        if (!signal.aborted) input.refused(new LiveScreenDenied(!!input.onApp));
+        if (!signal.aborted) input.refused(new LiveScreenDenied());
         return;
       }
       if (!signal.aborted) image(frame);
@@ -354,7 +345,7 @@ export function liveScreenSession(input: {
 
   async function requireAccess(signal: AbortSignal) {
     signal.throwIfAborted();
-    if (!(await input.authorize())) throw new LiveScreenDenied(!!input.onApp);
+    if (!(await input.authorize())) throw new LiveScreenDenied();
     signal.throwIfAborted();
   }
 
