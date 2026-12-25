@@ -26,7 +26,6 @@ import {
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { stopOwnerWork } from "../messaging/messaging-owner-commands.js";
 import { sendThreadMessage } from "./thread-dispatch.js";
-import { threadSnapshot } from "./thread-snapshot.js";
 import { resolveThreadTarget } from "./thread-target.js";
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
@@ -42,11 +41,10 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
   let second: Chat;
   let third: Chat;
   const enqueue = vi.fn(async () => undefined);
-  const publishSpaceChange = vi.fn(async () => undefined);
   const deps = () => ({
     prisma,
     jobs: { enqueue } as unknown as JobPublisher,
-    events: { notify: vi.fn(async () => undefined), publishSpaceChange } as never,
+    events: { notify: vi.fn(async () => undefined) } as never,
     sandbox: {} as never,
   });
 
@@ -128,12 +126,6 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     runAsTenant(actor, async () =>
       sendThreadMessage(deps(), actor, await target(chat), { text, clientNonce: randomUUID() }),
     );
-  const offersStop = (chat: Chat) =>
-    runAsTenant(
-      actor,
-      async () =>
-        (await threadSnapshot({ prisma }, await target(chat), actor.userId)).delegatedWork,
-    );
 
   it("stops work two bots away once the first bot only waits, and no one else's", async () => {
     const run = await asked(first);
@@ -146,7 +138,6 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
       where: { OR: [{ threadId: first.threadId }, { id: handed.id }] },
       data: { status: "completed" },
     });
-    expect(await offersStop(first)).toBe(true);
 
     await send(first, "stop");
 
@@ -160,7 +151,6 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await system.run.count({ where: { threadId: first.threadId, status: "queued" } })).toBe(
       0,
     );
-    expect(await offersStop(first)).toBe(false);
   });
 
   it("leaves the asking bot's own work alone when the bot that answered is stopped", async () => {
@@ -172,7 +162,7 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await status(answer)).toBe("running");
   });
 
-  it("stops only what the stopped reply handed on, and the rest once the chat is idle", async () => {
+  it("stops what earlier requests handed on together with the reply", async () => {
     const earlier = await asked(first);
     const fromEarlier = await message(first, earlier, second);
     await end(earlier);
@@ -180,14 +170,10 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
 
     await stop(first);
     expect(await status(fromReply)).toBe("cancelled");
-    expect(await status(fromEarlier)).toBe("running");
-    expect(await offersStop(first)).toBe(true);
-
-    await stop(first);
     expect(await status(fromEarlier)).toBe("cancelled");
   });
 
-  it("cancels every chat while a computer and the messaging service are slow", async () => {
+  it("cancels every chat while a computer is slow", async () => {
     const run = await asked(first);
     const handed = await message(first, run, second);
     const handedAgain = await message(second, handed, third);
@@ -212,7 +198,7 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
         {
           ...deps(),
           sandbox: { cancelRunWork },
-          delivery: { recordIn, send: () => slow.promise },
+          delivery: { recordIn, send: async () => undefined },
         } as never,
         identity,
         { handle: key } as never,
@@ -270,7 +256,6 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     );
     if (!("botId" in spawned)) throw new Error("Bot not created");
     const task = await system.run.findFirstOrThrow({ where: { botId: spawned.botId } });
-    // The reply has ended, so a helper at work must not narrow Stop to itself.
     await end(run);
     await stop(first);
     for (const id of [handoff.runId, helper.id, fromHelper.id, task.id])
@@ -309,11 +294,8 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
       runAsSystem("cloud agent poll job", () => pollCloudAgent(cloud, { agentId: launched.id }));
     await poll();
     await Promise.all([end(run), end(handed)]);
-    expect(await offersStop(first)).toBe(true);
 
     await stop(first);
-    // Other open copies of the chat re-read it on this signal.
-    expect(publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "runs");
     await poll();
 
     expect(await system.cloudAgent.findUniqueOrThrow({ where: { id: launched.id } })).toMatchObject(

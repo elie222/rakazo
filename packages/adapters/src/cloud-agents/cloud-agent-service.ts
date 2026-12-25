@@ -63,19 +63,6 @@ export async function cloudAgentFor(
   return (await deps.userCloudAgents?.forKey(agent.providerKey, { spaceId, userId })) ?? null;
 }
 
-const WAKE_RUN_PREFIX = "cloud-agent-wake-run:";
-
-/** The key of the run a finished agent starts, once per generation. */
-export function cloudAgentWakeRunKey(agent: Pick<CloudAgent, "id" | "generation">) {
-  return `${WAKE_RUN_PREFIX}${agent.id}:${agent.generation}`;
-}
-
-export function cloudAgentOfWakeRun(key: string | null): string | undefined {
-  return key?.startsWith(WAKE_RUN_PREFIX)
-    ? key.slice(WAKE_RUN_PREFIX.length).split(":")[0]
-    : undefined;
-}
-
 export function cloudAgentBlock(agent: CloudAgent) {
   return cloudAgentBlockFromPayload({ ...agent, agentId: agent.id });
 }

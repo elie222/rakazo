@@ -21,12 +21,7 @@ import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { CloudAgentPermissionDenied } from "./cloud-agent-factory.js";
 import type { CloudAgentDeps } from "./cloud-agent-service.js";
-import {
-  cloudAgentBlock,
-  cloudAgentFor,
-  cloudAgentWakeRunKey,
-  enqueueCloudAgent,
-} from "./cloud-agent-service.js";
+import { cloudAgentBlock, cloudAgentFor, enqueueCloudAgent } from "./cloud-agent-service.js";
 import { cloudAgentLaunchSchema, cloudAgentPromptSchema } from "./cloud-agent-tools.js";
 
 const FOLLOWUP_SETTLE_MS = 5 * 60_000;
@@ -425,7 +420,7 @@ async function finishPoll(
             taskId: task.id,
             status: "queued",
             trigger: "cloud_agent",
-            clientNonce: cloudAgentWakeRunKey(saved),
+            clientNonce: `cloud-agent-wake-run:${agent.id}:${saved.generation}`,
           },
         });
         await tx.cloudAgent.update({

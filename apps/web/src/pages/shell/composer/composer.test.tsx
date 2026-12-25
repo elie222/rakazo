@@ -2866,21 +2866,6 @@ it("stops the running reply on Escape, but lets Escape close the mention picker 
   expect(onStop).toHaveBeenCalledTimes(1);
 });
 
-it("closes the side panel on Escape while only delegated work is left, which Stop still ends", () => {
-  const onStop = vi.fn(async () => {});
-  const onDismissPanel = vi.fn(() => true);
-  const textarea = renderComposer(async () => true, {
-    onStop,
-    onDismissPanel,
-    delegatedWork: true,
-  });
-  act(() => textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-  expect(onDismissPanel).toHaveBeenCalledOnce();
-  expect(onStop).not.toHaveBeenCalled();
-  act(() => container?.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')?.click());
-  expect(onStop).toHaveBeenCalledOnce();
-});
-
 it("dismisses the side panel on Escape strictly after IME, pickers, overlays, and stopping a run while keeping focus", () => {
   const onStop = vi.fn(async () => {});
   const onDismissPanel = vi.fn(() => true);

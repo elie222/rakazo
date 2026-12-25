@@ -92,8 +92,8 @@ export async function stopThreadRuns(
  * Stop's database half, run in the caller's transaction: cancels the thread's active runs, and
  * the background helpers it started, and clears its pending steering under the thread lock.
  * `note` says so in the chat when anything was cancelled, or when only delegated work is left. A
- * scope limits Stop to the named helper or runs. Call finishThreadStop after commit, which stops
- * the work these runs handed on.
+ * scope limits Stop to the named helper or runs. Call finishThreadStop after commit, which, without
+ * a scope, stops the work this chat handed on.
  */
 export function cancelThreadRuns(
   actor: Pick<Actor, "spaceId">,
@@ -238,11 +238,7 @@ export function cancelThreadRuns(
       });
     }
     return {
-      // With no reply stopped here, Stop reaches all work this chat handed on, helpers included.
-      source:
-        scope || cancelled.some((run) => run.threadId === target.threadId)
-          ? { runIds: ids }
-          : { threadId: target.threadId, before: stoppedAt },
+      handedOnBefore: scope ? null : stoppedAt,
       continuationRunIds,
       runIds: ids,
       computers,
@@ -255,7 +251,7 @@ export function cancelThreadRuns(
 
 type Stopped = Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>;
 
-/** Stop's after-commit half: settles the stopped chat and stops the work its runs handed on. */
+/** Stop's after-commit half: settles the stopped chat and stops the work it handed on. */
 export async function finishThreadStop(
   deps: StopDeps,
   actor: Pick<Actor, "spaceId" | "userId">,
@@ -264,16 +260,18 @@ export async function finishThreadStop(
 ) {
   await Promise.all([
     settleStoppedRuns(deps, actor, target, stop),
-    stopDelegatedWork(deps, actor, {
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-      ...stop.source,
-    }),
+    stop.handedOnBefore &&
+      stopDelegatedWork(deps, actor, {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        threadId: target.threadId,
+        before: stop.handedOnBefore,
+      }),
   ]);
 }
 
 /**
- * Cancels what the source's runs handed to other bots and coding agents. One chat is locked at a
+ * Cancels what the chat's runs handed to other bots and coding agents. One chat is locked at a
  * time, so it never waits on a delivery that locks two. Work handed on or answered meanwhile is
  * found by the next pass. Slow computer cleanup waits until every chat is cancelled.
  */
@@ -299,7 +297,6 @@ async function stopDelegatedWork(
       });
       await enqueueCloudAgent(deps, id);
     }
-    if (agents.length) await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
     for (const threadId of new Set(runs.map((run) => run.threadId))) {
       const delegated = runs.filter((run) => run.threadId === threadId);
       const target = { kind: "bot" as const, botId: delegated[0]!.botId, threadId };

@@ -1448,7 +1448,6 @@ describe("threadSnapshot", () => {
         }),
       },
       computerExecutionLease: { findUnique: vi.fn().mockResolvedValue(null) },
-      cloudAgent: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const prisma = {
       $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
@@ -5185,7 +5184,6 @@ describe("helper snapshot settlement", () => {
         run: { findFirst: botRunFindFirst(runs), findMany: groupRunFindMany({ active: runs }) },
       };
       const prisma = {
-        ...noDelegatedWork(),
         spaceMember: { count: vi.fn().mockResolvedValue(1) },
         $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
       } as unknown as PrismaClient;
