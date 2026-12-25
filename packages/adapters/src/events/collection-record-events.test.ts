@@ -11,11 +11,16 @@ const statusField = {
   ],
 };
 
-function makeChange(previousStatus: string | null, nextStatus: string) {
+function makeChange(
+  previousStatus: string | null,
+  nextStatus: string,
+  memberUserId: string | null = null,
+) {
   return {
     action: (previousStatus === null ? "created" : "updated") as "created" | "updated",
     collectionId: "col-1",
     collectionName: "Board",
+    memberUserId,
     fields: [{ id: "title", name: "Title", type: "text" as const, primary: true }, statusField],
     previousValues: previousStatus === null ? null : { title: "Fix bug", status: previousStatus },
     record: {
@@ -90,5 +95,21 @@ describe("emitCollectionRecordChanges", () => {
     );
 
     expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("never broadcasts member-only collection changes to Space event routines", async () => {
+    const findFirst = vi.fn().mockResolvedValue({ id: "r-1" });
+    const findMany = vi.fn();
+    const prisma = { routine: { findFirst, findMany } };
+
+    await emitCollectionRecordChanges(
+      { prisma: prisma as never, jobs: {} as never, events: {} as never },
+      { spaceId: "space-1", botId: null, botName: "User", userId: "user-1" },
+      [makeChange("todo", "doing", "member-1")],
+      { deliveryKey: "k4" },
+    );
+
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
   });
 });

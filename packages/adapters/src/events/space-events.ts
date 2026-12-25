@@ -284,7 +284,9 @@ export async function emitCollectionRecordChanges(
   changes: readonly CollectionRecordChange[],
   options: { deliveryKey: string; secrets?: readonly string[] },
 ): Promise<void> {
-  if (changes.length === 0) return;
+  // Never broadcast member-only collection records into shared Space event routines.
+  const sharedChanges = changes.filter((change) => change.memberUserId === null);
+  if (sharedChanges.length === 0) return;
   try {
     const subscriber = await deps.prisma.routine.findFirst({
       where: {
@@ -299,14 +301,17 @@ export async function emitCollectionRecordChanges(
     });
     if (!subscriber) return;
     const secrets = options.secrets ?? [];
-    for (let i = 0; i < changes.length; i++) {
-      const change = changes[i]!;
+    for (let i = 0; i < sharedChanges.length; i++) {
+      const change = sharedChanges[i]!;
+      const primaryField = change.fields.find((f) => f.primary) ?? change.fields[0];
+      const rawTitle = primaryField ? change.record.values[primaryField.id] : undefined;
+      const title = typeof rawTitle === "string" ? rawTitle.slice(0, 240) : undefined;
       const base = {
         collectionId: change.collectionId,
         collectionName: change.collectionName,
         recordId: change.record.id,
         action: change.action,
-        values: change.record.values,
+        ...(title !== undefined ? { title } : {}),
       };
       await emitSpaceEvent(deps, sender, {
         topic: "collection.record.saved",
@@ -323,14 +328,11 @@ export async function emitCollectionRecordChanges(
           await emitSpaceEvent(deps, sender, {
             topic: "collection.record.moved",
             data: {
-              collectionId: change.collectionId,
-              collectionName: change.collectionName,
-              recordId: change.record.id,
+              ...base,
               fieldId: field.id,
               fieldName: field.name,
               from,
               to,
-              values: change.record.values,
             },
             deliveryKey: `${options.deliveryKey}:${i}:moved:${field.id}`,
             secrets,

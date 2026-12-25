@@ -582,6 +582,7 @@ export type CollectionRecordChange = {
   action: "created" | "updated";
   collectionId: string;
   collectionName: string;
+  memberUserId: string | null;
   record: CollectionRecord;
   previousValues: Record<string, unknown> | null;
   fields: readonly CollectionField[];
@@ -817,6 +818,7 @@ export async function saveCollectionRecord(
     action: saved.previousValues ? "updated" : "created",
     collectionId: collection.id,
     collectionName: collection.name,
+    memberUserId: collection.memberUserId,
     record: saved.record,
     previousValues: saved.previousValues,
     fields,

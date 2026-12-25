@@ -214,7 +214,8 @@ function SessionApp() {
   const spaceQueries = useSpaceQueries();
   const collectionsQuery = useQuery({
     ...spaceQueries.collections.list.queryOptions({ input: {} }),
-    enabled: Boolean(session.data?.user.id) && collectionsRail === "auto",
+    enabled:
+      Boolean(session.data?.user.id) && collectionsRail === "auto" && pathname.startsWith("/app"),
   });
   const showCollectionsInRail =
     collectionsRail === "show" ||

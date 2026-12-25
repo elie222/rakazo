@@ -25,7 +25,7 @@ const MIGRATED_BOARD_FIELDS: Prisma.InputJsonValue = [
     type: "select",
     options: [
       { id: "low", label: "Low" },
-      { id: "medium", label: "Medium" },
+      { id: "normal", label: "Normal" },
       { id: "high", label: "High" },
       { id: "urgent", label: "Urgent" },
     ],

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import type { AuthCapabilities } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { expect, it, vi } from "vitest";
@@ -51,10 +52,18 @@ vi.mock("./lib/preferences/remote-images-preference", () => ({
   remoteImagesPreference: { use: () => false },
 }));
 vi.mock("./lib/platform/performance", () => ({ markOnce: () => {}, markAfterPaint: () => {} }));
-vi.mock("./lib/query/rpc", () => ({
-  rpc: { analytics: { screen: capability.screen } },
-  selectedSpaceId: () => null,
-}));
+vi.mock("./lib/query/rpc", () => {
+  const rpc = {
+    analytics: { screen: capability.screen },
+    collections: { list: vi.fn(async () => []) },
+  };
+  return {
+    createSpaceRpc: () => rpc,
+    rpc,
+    rpcForSpace: () => rpc,
+    selectedSpaceId: () => null,
+  };
+});
 vi.mock("./components/billing/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: ReactNode }) => children,
 }));
@@ -79,7 +88,18 @@ vi.mock("./pages/PageAppPage", () => ({
   default: ({ printOnly }: { printOnly: boolean }) => (printOnly ? "Print view" : "Page view"),
 }));
 
-import { App } from "./App";
+import { App as RawApp } from "./App";
+
+function App() {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  );
+  return (
+    <QueryClientProvider client={client}>
+      <RawApp />
+    </QueryClientProvider>
+  );
+}
 
 it.each([
   signedIn,

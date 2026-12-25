@@ -166,78 +166,80 @@ export const collectionTools: ToolHandlers = {
 
     const savedRecords = [];
     const recordChanges: CollectionRecordChange[] = [];
-    if (records && targetCollectionId) {
-      for (const item of records) {
-        if (
-          item.archived !== undefined &&
-          item.record_id &&
-          item.values === undefined &&
-          item.starts_at === undefined &&
-          item.ends_at === undefined &&
-          item.all_day === undefined &&
-          item.keys === undefined &&
-          item.relations === undefined
-        ) {
-          const archived = await archiveCollectionRecord(
+    try {
+      if (records && targetCollectionId) {
+        for (const item of records) {
+          if (
+            item.archived !== undefined &&
+            item.record_id &&
+            item.values === undefined &&
+            item.starts_at === undefined &&
+            item.ends_at === undefined &&
+            item.all_day === undefined &&
+            item.keys === undefined &&
+            item.relations === undefined
+          ) {
+            const archived = await archiveCollectionRecord(
+              ctx.deps.prisma,
+              actor,
+              targetCollectionId,
+              item.record_id,
+              item.archived,
+              ctx.deps.events,
+            );
+            savedRecords.push(archived);
+            continue;
+          }
+          const record = await saveCollectionRecord(
             ctx.deps.prisma,
             actor,
-            targetCollectionId,
-            item.record_id,
-            item.archived,
+            {
+              collectionId: targetCollectionId,
+              recordId: item.record_id,
+              values: item.values ?? {},
+              startsAt: item.starts_at,
+              endsAt: item.ends_at,
+              allDay: item.all_day,
+              keys: item.keys,
+              relations: item.relations,
+              unarchive: item.archived === false,
+            },
             ctx.deps.events,
+            undefined,
+            (change) => {
+              recordChanges.push(change);
+            },
           );
-          savedRecords.push(archived);
-          continue;
-        }
-        const record = await saveCollectionRecord(
-          ctx.deps.prisma,
-          actor,
-          {
-            collectionId: targetCollectionId,
-            recordId: item.record_id,
-            values: item.values ?? {},
-            startsAt: item.starts_at,
-            endsAt: item.ends_at,
-            allDay: item.all_day,
-            keys: item.keys,
-            relations: item.relations,
-            unarchive: item.archived === false,
-          },
-          ctx.deps.events,
-          undefined,
-          (change) => {
-            recordChanges.push(change);
-          },
-        );
-        if (item.archived === true) {
-          const archived = await archiveCollectionRecord(
-            ctx.deps.prisma,
-            actor,
-            targetCollectionId,
-            record.id,
-            true,
-            ctx.deps.events,
-          );
-          savedRecords.push(archived);
-        } else {
-          savedRecords.push(record);
+          if (item.archived === true) {
+            const archived = await archiveCollectionRecord(
+              ctx.deps.prisma,
+              actor,
+              targetCollectionId,
+              record.id,
+              true,
+              ctx.deps.events,
+            );
+            savedRecords.push(archived);
+          } else {
+            savedRecords.push(record);
+          }
         }
       }
-    }
-
-    if (recordChanges.length > 0) {
-      await emitCollectionRecordChanges(
-        ctx.deps,
-        {
-          spaceId: ctx.run.spaceId,
-          botId: ctx.bot.id,
-          botName: ctx.bot.name,
-          userId: ctx.run.userId,
-          sourceMessageId: ctx.run.sourceMessageId,
-        },
-        recordChanges,
-        { deliveryKey: call.effectKey, secrets: ctx.secrets },
-      );
+    } finally {
+      if (recordChanges.length > 0) {
+        await emitCollectionRecordChanges(
+          ctx.deps,
+          {
+            spaceId: ctx.run.spaceId,
+            botId: ctx.bot.id,
+            botName: ctx.bot.name,
+            userId: ctx.run.userId,
+            sourceMessageId: ctx.run.sourceMessageId,
+          },
+          recordChanges,
+          { deliveryKey: call.effectKey, secrets: ctx.secrets },
+        );
+      }
     }
 
     return call.finish({
