@@ -619,6 +619,23 @@ it("keeps background ticket runs silent", async () => {
   expect(finalizeRun.mock.calls[0]![0].blocks).toEqual([]);
 });
 
+it("keeps a meeting recap out of the chat's saved agent session", async () => {
+  for (const [trigger, besideChat] of [
+    ["meeting", true],
+    ["user", false],
+  ] as const) {
+    let request: AgentRunRequest | undefined;
+    await runTurn("", false, undefined, [], "fyi", {
+      trigger,
+      runtime: async function* (received) {
+        request = received;
+        yield { type: "done", text: "Recap" };
+      },
+    });
+    expect(request?.recentRoutineHistory).toBe(besideChat);
+  }
+});
+
 describe("quiet answers to peer requests", () => {
   const savedText = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
     finalizeRun.mock.calls[0]![0].blocks.flatMap((block) =>

@@ -337,7 +337,7 @@ export async function loadTurnContext(
     thread,
     ticketBoardEnabled,
   } = parts.records;
-  const savedContextHidden = nonOwnerChatRun;
+  const savedContextHidden = nonOwnerChatRun || run.trigger === "meeting";
   // Expand only the saved instructions. A watch's event data cannot select skills.
   const routinePrompt = task.routinePromptSnapshot
     ? task.prompt
@@ -403,6 +403,7 @@ export async function loadTurnContext(
   const compacted = thread.historyCompactedUpToSeq != null;
   const recallPromise =
     threadContext.includeSemanticRecall &&
+    !savedContextHidden &&
     semanticMemory &&
     memoryScope &&
     capabilities?.recallOnRequestOnly !== true &&

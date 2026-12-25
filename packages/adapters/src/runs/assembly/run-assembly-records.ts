@@ -666,7 +666,8 @@ export async function connectRun(
       ),
     );
 
-  const connector = run.trigger === "created" ? undefined : deps.connector;
+  const connector =
+    run.trigger === "created" || run.trigger === "meeting" ? undefined : deps.connector;
   // Routine scripts and pinned watches can depend on direct tool names.
   const mcpDiscovery =
     run.trigger === "user" || run.trigger === "follow_up" || run.trigger === "messaging"

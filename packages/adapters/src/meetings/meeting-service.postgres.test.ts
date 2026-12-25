@@ -199,4 +199,58 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
       await pool.end();
     }
   });
+
+  it("queues one recap in the chat of who sent the bot, for shared speech only", async () => {
+    const { prisma, pool } = createDb(databaseUrl!);
+    const jobs = new GraphileJobPublisher(pool);
+    const provider = new MeetingEmulator();
+    const events = createThreadEvents(prisma);
+    const service = new MeetingService({ prisma, jobs, provider, events });
+    const userId = randomUUID();
+    const spaceId = randomUUID();
+    const botId = randomUUID();
+    const email = `${userId}@meeting.example.test`;
+    const actor = { userId, spaceId, email, isDeploymentOwner: false };
+    try {
+      const shared = await runAsSystem("seed meeting recap fixture", async () => {
+        const member = { organizationId: spaceId, userId, role: "owner", createdAt: new Date() };
+        await prisma.user.create({ data: { id: userId, email, name: "Fixture" } });
+        await prisma.organization.create({
+          data: { id: spaceId, name: "Fixture", slug: spaceId, createdAt: new Date() },
+        });
+        await prisma.space.create({
+          data: { id: spaceId, organizationId: spaceId, name: "Fixture" },
+        });
+        await prisma.member.create({ data: { ...member, id: randomUUID() } });
+        await prisma.spaceMember.create({ data: { ...member, id: randomUUID(), spaceId } });
+        await prisma.bot.create({
+          data: { id: botId, userId, spaceId, color: "ink", name: "Atlas" },
+        });
+        return prisma.thread.create({ data: { spaceId, botId, userId } });
+      });
+      const attend = async (share: boolean) => {
+        await service.join(actor, botId, "https://meet.google.com/abc-defg-hij", share);
+        const { id } = (await service.list(actor, botId)).meetings[0]!;
+        await service.leave(actor, id);
+        await service.work({ sessionId: id, action: "transcript" });
+        expect((await service.transcript(actor, id)).turns).not.toEqual([]);
+        return prisma.run.findMany({ where: { clientNonce: `meeting-recap:${id}` } });
+      };
+      await runAsTenant(actor, async () => {
+        expect(await attend(true)).toMatchObject([
+          { userId, threadId: shared.id, trigger: "meeting", status: "queued" },
+        ]);
+        expect(await attend(false)).toEqual([]);
+
+        await prisma.bot.update({ where: { id: botId }, data: { conversationMode: "private" } });
+        const [own] = await attend(true);
+        expect(
+          await prisma.thread.findUniqueOrThrow({ where: { id: own!.threadId } }),
+        ).toMatchObject({ memberBotId: botId, memberUserId: userId });
+      });
+    } finally {
+      await jobs.close();
+      await pool.end();
+    }
+  });
 });

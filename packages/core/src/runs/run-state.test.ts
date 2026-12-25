@@ -115,6 +115,7 @@ describe("run state machine", () => {
     expect(isConversationalRun("created")).toBe(false);
     expect(isConversationalRun("tickets")).toBe(false);
     expect(isConversationalRun("bot_message")).toBe(false);
+    expect(isConversationalRun("meeting")).toBe(false);
   });
 
   it("marks ticket runs as background work that stays out of the chat", () => {

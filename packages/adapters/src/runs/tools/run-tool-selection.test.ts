@@ -39,6 +39,18 @@ describe("devSandboxAvailability", () => {
   });
 });
 
+it("offers a meeting recap nothing but the transcript", () => {
+  const tools = selectBuiltinToolsForRun({
+    trigger: "meeting",
+    groupId: null,
+    meetingTranscriptsAvailable: true,
+    graphicalToolsAllowed: true,
+    semanticMemoryEnabled: true,
+    messagingChannelRun: false,
+  });
+  expect(tools.map(({ name }) => name)).toEqual(["read_meeting_transcript"]);
+});
+
 describe("unavailableBuiltinToolReasons", () => {
   it("explains a group thread's missing message_bot and points to message_group", () => {
     const reasons = unavailableBuiltinToolReasons({ groupId: "g", trigger: "user" }, [

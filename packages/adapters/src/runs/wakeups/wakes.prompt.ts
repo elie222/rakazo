@@ -22,3 +22,7 @@ export const CLOUD_AGENT_OPEN_PR = "When you finish, open a pull request with yo
 export function phoneCallWakePrompt(callId: string, toLabel: string, reason: string): string {
   return `Your phone call ${callId} to ${toLabel} ended (${reason}). Read it with read_phone_call, then tell the user the outcome and any next steps.`;
 }
+
+export function meetingRecapPrompt(meetingId: string): string {
+  return `Meeting ${meetingId} ended. Read all of its transcript with read_meeting_transcript, passing next_offset as offset until it is null. Then write a short recap for the user in the language spoken in the meeting and without the meeting ID: the decisions, and the next steps with who owns each. Include only what was said, with dates as spoken, and say so when there were no decisions or next steps.`;
+}

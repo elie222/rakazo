@@ -207,6 +207,7 @@ export function offersAgentConnectionTools(options: {
     options.crossSpaceCommunication &&
     !isBackgroundRunTrigger(options.trigger) &&
     options.trigger !== "created" &&
+    options.trigger !== "meeting" &&
     options.trigger !== BACKGROUND_HELPER_TRIGGER
   );
 }
@@ -365,6 +366,8 @@ export function selectBuiltinToolsForRun(options: {
       ((ownerStartedRun && options.devSandboxesAvailable === true) ||
         tool.name !== DEV_SANDBOX_TOOL) &&
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
+      // A recap reads other people's speech with nobody watching, so it can do nothing else.
+      (options.trigger !== "meeting" || tool.name === READ_MEETING_TRANSCRIPT) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
       (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
       (tool.name !== "diagnose" || (ownChatRun && options.trigger === "user")) &&
