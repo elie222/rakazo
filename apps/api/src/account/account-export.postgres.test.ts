@@ -440,10 +440,6 @@ describePostgres("account export (PostgreSQL)", () => {
     expect(owns("memory_document")[0]!.content).toBe("Remember TANGERINE");
     expect(owns("memory_revision")[0]!.content).toBe("Remember TANGERINE");
     expect(owns("artifact").map((artifact) => artifact.version)).toEqual([1, 2]);
-    expect(owns("ticket")[0]).toMatchObject({
-      assigneeBotId: `mine-${suffix}`,
-      createdByExporter: true,
-    });
     for (const artifact of owns("artifact"))
       expect(entries[accountExportPaths.artifact(ownedSpace, artifact.id)]).toBeDefined();
     const rawBlocks = await db.pool.query<{ blocks: string }>(

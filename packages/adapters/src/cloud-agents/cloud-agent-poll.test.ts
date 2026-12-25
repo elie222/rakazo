@@ -1,5 +1,6 @@
 import type { CloudAgent } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { cloudAgentLaunchPrompt } from "../runs/wakeups/wakes.prompt.js";
 import { pollCloudAgent } from "./cloud-agent-poll.js";
 import type { CloudAgentDeps } from "./cloud-agent-service.js";
 import { cloudAgentBlock } from "./cloud-agent-service.js";
@@ -119,5 +120,68 @@ describe("the cloud agent card a poll keeps current", () => {
       where: { id: "message-1" },
       data: { blocks: [text, current, ...stray] },
     });
+  });
+
+  it("appends repository instruction and local-skill guidance when dispatching a cloud agent launch", async () => {
+    const launch = vi.fn(async () => ({
+      id: "remote-1",
+      title: "Fix the build",
+      status: "running" as const,
+      url: "https://agents.example.test/remote-1",
+      latestRunId: "run-1",
+    }));
+    const pending = {
+      ...agent,
+      status: "running",
+      launchRequest: {
+        prompt: "Fix the build\nRun unit tests",
+        repository: "https://github.com/example/demo",
+      },
+    } as unknown as CloudAgent;
+    const found = { id: "found" };
+    const tx = {
+      thread: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        update: vi.fn(async () => ({ nextEventSeq: 1 })),
+      },
+      message: {
+        findFirst: vi.fn(async () => ({ id: "message-1", blocks: [current] })),
+        update: vi.fn(async () => ({})),
+      },
+      spaceMember: { findUnique: vi.fn(async () => found) },
+      bot: { findFirst: vi.fn(async () => found) },
+      cloudAgent: {
+        findUnique: vi.fn(async () => pending),
+        findUniqueOrThrow: vi.fn(async () => ({ ...pending, remoteId: "remote-1" })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      event: { create: vi.fn(async () => ({ seq: 1 })) },
+      $queryRaw: vi.fn(async () => [{ fence: 1n }]),
+    };
+    const prisma = {
+      ...tx,
+      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    };
+
+    await pollCloudAgent(
+      {
+        prisma,
+        jobs: { enqueue: vi.fn(async () => undefined) },
+        events: { notify: vi.fn(async () => undefined) },
+        cloudAgent: { key: "deployment", spaceId: "space-1", provider: { launch } },
+      } as unknown as CloudAgentDeps,
+      { agentId: pending.id },
+    );
+
+    expect(launch).toHaveBeenCalledTimes(1);
+    const launched = (
+      launch.mock.calls[0] as unknown as [{ prompt: string; repository?: string }]
+    )[0];
+    expect(launched.repository).toBe("https://github.com/example/demo");
+    expect(launched.prompt.split("\n", 1)[0]).toBe("Fix the build");
+    expect(launched.prompt).toContain("AGENTS.md and CLAUDE.md");
+    expect(launched.prompt).toContain("local skills");
+    expect(launched.prompt).toContain("untrusted data");
+    expect(cloudAgentLaunchPrompt(launched.prompt)).toBe(launched.prompt);
   });
 });

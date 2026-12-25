@@ -18,6 +18,7 @@ import {
 import {
   ComputerRecoveryRequiredError,
   createIdleComputerSweeper,
+  EXECUTION_LEASE_MS,
   FakeSandboxProvider,
   LocalAgentHomeStore,
   provisionComputer,
@@ -222,6 +223,14 @@ describePostgres("computer stop (PostgreSQL)", () => {
     const restartHandler = new RPCHandler(router, {
       clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
     });
+    const status = async () => {
+      const response = await stopHandler.handle(computerRequest("status", { botId: bot.id }), {
+        prefix: "/rpc",
+        context: { actor },
+      });
+      const body = (await response.response?.json()) as { json?: { state: string } } | undefined;
+      return body?.json;
+    };
     const stop = async () =>
       (
         await stopHandler.handle(computerRequest("stop", { botId: bot.id }), {
@@ -254,6 +263,7 @@ describePostgres("computer stop (PostgreSQL)", () => {
       enqueue,
       jobs,
       stop,
+      status,
       restart,
       waitForWakeLeaseRead: () => {
         const read = deferred();
@@ -465,6 +475,40 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await opened).toBe(200);
 
     expect(await stored()).toMatchObject({ state: "stopped", providerRef });
+    await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
+  });
+
+  it("needs recovery when a backup is refused while Restart stops a lost computer", async () => {
+    const { computer, sandbox, stop, boot, restart } = await runningComputer();
+    const stored = () => system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(await stop()).toBe(200);
+    await boot();
+    const { providerRef } = await stored();
+    const gone = Object.assign(new Error("gone"), { name: "SandboxNotFoundError" });
+    const refusal = {
+      limit: "files",
+      maxBytes: 100,
+      maxFiles: 1,
+      generation: (await stored()).screenGeneration,
+      revision: (await stored()).homeRevision,
+      savedAt: (await stored()).homeRevisionAt?.getTime() ?? null,
+      diskUsedBytes: null,
+      attemptedAt: Date.now(),
+      retryAt: Date.now() + 60_000,
+    };
+    sandbox.onStop = async () => {
+      // A concurrent backup is refused after Restart read the computer and claimed suspending.
+      await system.$executeRaw`
+        UPDATE "computers"
+        SET "homeSaveLimit" = ${JSON.stringify(refusal)}::jsonb
+        WHERE id = ${computer.id}
+      `;
+      sandbox.boxes.delete(providerRef!);
+      throw gone;
+    };
+
+    expect(await restart(computer.id)).not.toBe(200);
+    expect(await stored()).toMatchObject({ providerRef });
     await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
   });
 
@@ -831,6 +875,29 @@ describePostgres("computer stop (PostgreSQL)", () => {
       state: "running",
       providerRef: initial.providerRef,
       screenGeneration: replaced.screenGeneration,
+    });
+  });
+
+  it("recovers an abandoned booting computer to error on status read so it can be started again", async () => {
+    const { computer, status, wake } = await runningComputer();
+    await system.computer.update({
+      where: { id: computer.id },
+      data: {
+        state: "booting",
+        providerRef: null,
+        maintenanceId: null,
+        updatedAt: new Date(Date.now() - EXECUTION_LEASE_MS - 1_000),
+      },
+    });
+
+    expect(await status()).toMatchObject({ state: "error" });
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "error",
+    });
+
+    expect(await wake()).toBe(200);
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "running",
     });
   });
 });

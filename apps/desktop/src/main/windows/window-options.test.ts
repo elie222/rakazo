@@ -24,22 +24,19 @@ describe("desktop window chrome", () => {
     expect(opts.trafficLightPosition).toEqual({ x: 16, y: 19 });
   });
 
-  it("uses the native Windows frame in the app and setup windows", () => {
-    for (const opts of [
-      browserWindowOptions("win32", laptop),
-      setupWindowOptions("win32", laptop),
-    ]) {
-      expect(opts.frame).toBe(true);
-      expect(opts.titleBarStyle).toBeUndefined();
-      expect(opts.trafficLightPosition).toBeUndefined();
-    }
-  });
-
-  it("keeps Linux frameless so its in-app buttons control the window", () => {
-    const opts = browserWindowOptions("linux", laptop);
-    expect(opts.frame).toBe(false);
-    expect(opts.titleBarStyle).toBeUndefined();
-  });
+  it.each(["win32", "linux"] as const)(
+    "uses the native frame in the app and setup windows on %s",
+    (platform) => {
+      for (const opts of [
+        browserWindowOptions(platform, laptop),
+        setupWindowOptions(platform, laptop),
+      ]) {
+        expect(opts.frame).toBe(true);
+        expect(opts.titleBarStyle).toBeUndefined();
+        expect(opts.trafficLightPosition).toBeUndefined();
+      }
+    },
+  );
 });
 
 describe("app window size", () => {
