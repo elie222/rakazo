@@ -26,8 +26,7 @@ export const UpdateBotInput = z
     selfUpdateInstructions: z.boolean().optional(),
     /**
      * Unmutes (true) or mutes (false) the bot's chat for the caller, like `threads.mute`. A value
-     * that matches the caller's current setting records nothing.
-     * compat-shim(after v0.41.0)
+     * that matches the caller's current setting records nothing; installed apps still send it.
      */
     notifyOnFinish: z.boolean().optional(),
     color: BotAvatarValueSchema.optional(),

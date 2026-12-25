@@ -272,7 +272,7 @@ export function toolAllowsStandingApproval(toolName: string): boolean {
 
 /**
  * A run the owner started: their own message in the app or a chat app they linked, a follow-up
- * they wrote, the close of their call, or a routine, whose prompt they wrote. A chat-app message
+ * they wrote or a routine, whose prompt they wrote. A chat-app message
  * from anyone else (`otherPersonChat`), bot messages, spawns, tickets and webhooks are not, nor is
  * anything new.
  */
@@ -283,8 +283,7 @@ export function isOwnerStartedRun(
 ): boolean {
   if (trigger === "follow_up") return followUpFromUser;
   if (trigger === "messaging") return !otherPersonChat;
-  // compat-shim(after v0.41.0): "call_end".
-  return trigger === "user" || trigger === "call_end" || trigger === "routine";
+  return trigger === "user" || trigger === "routine";
 }
 
 /**

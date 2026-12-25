@@ -772,7 +772,7 @@ export function routinesRoutes(ctx: RouterContext) {
               rememberItems: input.rememberItems,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
-              // compat-shim(after v0.41.0): dual-write canonical subscriptions alongside legacy columns.
+              // compat-shim(after v0.42.0): dual-write canonical subscriptions alongside legacy columns.
               ...(nextSubscriptions === undefined
                 ? {}
                 : { subscriptions: nextSubscriptions as Prisma.InputJsonValue }),
