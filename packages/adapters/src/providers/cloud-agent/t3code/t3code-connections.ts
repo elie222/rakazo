@@ -31,6 +31,8 @@ import { T3CodeCloudAgentProvider } from "./t3code-cloud-agent.js";
  */
 export class T3CodeConnections implements UserCloudAgents {
   private readonly fingerprints = new Map<string, { until: number; result: Promise<boolean> }>();
+  /** Servers whose immutable (id, revision, endpoint, secretId) failed a structural T3 Code check. */
+  private readonly nonT3Servers = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -45,51 +47,67 @@ export class T3CodeConnections implements UserCloudAgents {
     botIds,
     ...actor
   }: CloudAgentActor & { botIds?: string[] }): Promise<CloudAgentConnection[]> {
-    const servers =
-      botIds?.length === 1 && hasReadCache() && typeof this.prisma.$connect === "function"
-        ? (
-            await loadUsableBotMcpServers(this.prisma, {
-              spaceId: actor.spaceId,
-              userId: actor.userId,
-              botId: botIds[0]!,
-            })
-          ).servers
-            .filter((server) => server.secretId != null && server.endpoint != null)
-            .sort(
-              (left, right) =>
-                left.createdAt.getTime() - right.createdAt.getTime() ||
-                left.id.localeCompare(right.id),
-            )
-        : await this.prisma.mcpServer.findMany({
-            where: {
-              secretId: { not: null },
-              AND: [
-                await this.usable(actor),
-                // The same per-agent access the server's own tools follow.
-                ...(botIds
-                  ? [
+    let servers: McpServer[];
+    let assignmentByServerId:
+      | Map<string, { allowAllTools: boolean; allowedTools: string[] }>
+      | undefined;
+    if (botIds?.length === 1 && hasReadCache() && typeof this.prisma.$connect === "function") {
+      const loaded = await loadUsableBotMcpServers(this.prisma, {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId: botIds[0]!,
+      });
+      assignmentByServerId = new Map(loaded.assigned.map((item) => [item.serverId, item]));
+      servers = loaded.servers
+        .filter((server) => server.secretId != null && server.endpoint != null)
+        .sort(
+          (left, right) =>
+            left.createdAt.getTime() - right.createdAt.getTime() || left.id.localeCompare(right.id),
+        );
+    } else {
+      servers = await this.prisma.mcpServer.findMany({
+        where: {
+          secretId: { not: null },
+          AND: [
+            await this.usable(actor),
+            // The same per-agent access the server's own tools follow.
+            ...(botIds
+              ? [
+                  {
+                    OR: [
+                      { allBots: true },
                       {
-                        OR: [
-                          { allBots: true },
-                          {
-                            assignments: {
-                              some: { botId: { in: botIds }, spaceId: actor.spaceId },
-                            },
-                          },
-                        ],
+                        assignments: {
+                          some: { botId: { in: botIds }, spaceId: actor.spaceId },
+                        },
                       },
-                    ]
-                  : []),
-              ],
-            },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          });
+                    ],
+                  },
+                ]
+              : []),
+          ],
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      });
+    }
     // Each check reads a stored login, so the servers are read together, not one after another.
     const found = await Promise.all(
       servers.map(async (server) => {
         try {
+          if (this.nonT3Servers.has(nonT3Key(server))) return null;
           const operation = operationAllowed(server, "launch") ? "launch" : "reply";
-          if (botIds && !(await this.authorized(server.id, actor, botIds, operation))) return null;
+          if (botIds) {
+            if (assignmentByServerId) {
+              if (!operationAllowed(server, operation)) return null;
+              const assignment = assignmentByServerId.get(server.id);
+              const allowed = assignment
+                ? Object.keys(PROTOCOL).every((tool) => botToolAllowed(assignment, tool))
+                : server.allBots;
+              if (!allowed) return null;
+            } else if (!(await this.authorized(server.id, actor, botIds, operation))) {
+              return null;
+            }
+          }
           return await this.connect(server, actor, true);
         } catch (error) {
           // One unreadable server must not hide the others or the deployment's provider.
@@ -138,12 +156,22 @@ export class T3CodeConnections implements UserCloudAgents {
     );
   }
 
+  private markNonT3(server: McpServer) {
+    const key = nonT3Key(server);
+    if (this.nonT3Servers.size >= 1024 && !this.nonT3Servers.has(key))
+      this.nonT3Servers.delete(this.nonT3Servers.values().next().value!);
+    this.nonT3Servers.add(key);
+  }
+
   private async connect(server: McpServer, actor: CloudAgentActor, connectedOnly: boolean) {
     const launch = operationAllowed(server, "launch");
     const reply = operationAllowed(server, "reply");
     if (connectedOnly && !launch && !reply) return null;
     const oauth = await this.oauth.providerFor(server, actor);
-    if (!oauth) return null;
+    if (!oauth) {
+      if (connectedOnly) this.markNonT3(server);
+      return null;
+    }
     const discovery = oauth.discoveryState();
     const resource = discovery?.resourceMetadata;
     // Existing keys already selected this adapter: preserve recovery without discovery I/O.
@@ -151,18 +179,22 @@ export class T3CodeConnections implements UserCloudAgents {
     if (
       (connectedOnly || resource?.resource !== undefined) &&
       !sameUrl(resource?.resource, server.endpoint)
-    )
+    ) {
+      if (connectedOnly) this.markNonT3(server);
       return null;
+    }
     const tokens = await oauth.tokens();
     const token = tokens?.access_token;
     // New agents need a grant that may start work, one that has not lapsed: T3 Code's approval
     // page starts at read only, and it issues no refresh token.
+    if (connectedOnly && (!token || !tokens?.scope?.split(/\s+/).includes(OPERATE_SCOPE))) {
+      this.markNonT3(server);
+      return null;
+    }
     if (
       connectedOnly &&
-      (!token ||
-        !tokens?.scope?.split(/\s+/).includes(OPERATE_SCOPE) ||
-        Date.now() >=
-          (oauth.accessTokenExpiresAt() ?? Number.POSITIVE_INFINITY) - TOKEN_REFRESH_SKEW_MS)
+      Date.now() >=
+        (oauth.accessTokenExpiresAt() ?? Number.POSITIVE_INFINITY) - TOKEN_REFRESH_SKEW_MS
     )
       return null;
     if (connectedOnly) {
@@ -172,14 +204,19 @@ export class T3CodeConnections implements UserCloudAgents {
         discovery?.authorizationServerMetadata?.issuer,
         ...(resource?.authorization_servers ?? []),
       ].filter((value) => value !== undefined);
-      if (issuers.some((value) => new URL(value).origin !== origin)) return null;
+      if (issuers.some((value) => new URL(value).origin !== origin)) {
+        this.markNonT3(server);
+        return null;
+      }
       if (
         resource?.scopes_supported &&
         !["orchestration:read", OPERATE_SCOPE].every((scope) =>
           resource.scopes_supported!.includes(scope),
         )
-      )
+      ) {
+        this.markNonT3(server);
         return null;
+      }
       if (!(await this.fingerprint(server, token!))) return null;
     }
     const options = {
@@ -302,6 +339,10 @@ export class T3CodeConnections implements UserCloudAgents {
 }
 
 const OPERATE_SCOPE = "orchestration:operate";
+
+function nonT3Key(server: Pick<McpServer, "id" | "revision" | "endpoint" | "secretId">) {
+  return `${server.id}\0${server.revision}\0${server.endpoint ?? ""}\0${server.secretId ?? ""}`;
+}
 
 function sameUrl(a: string | undefined, b: string | null) {
   const normal = (url: string) => {
