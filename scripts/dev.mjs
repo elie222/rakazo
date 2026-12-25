@@ -726,17 +726,18 @@ let database = shared;
 const onMain = mainMigrations();
 const localMigrations = checkoutMigrations(root);
 const pending = [...localMigrations].filter((name) => !onMain.has(name));
-// Prune stale branch databases in the background so startup does not wait on DROP DATABASE / rmSync.
+if (pending.length) {
+  log(`This branch adds ${pending.length} migration(s), so it gets its own database`);
+  database = await branchDatabase(shared, sharedDataDir);
+}
+// Prune stale branch databases after any branch template copy finishes, so cleanup's connection to
+// `shared.migrationUrl` never blocks `CREATE DATABASE ... TEMPLATE`.
 void pruneBranchDatabases(
   shared,
   sharedDataDir,
   onMain,
   pending.length ? currentBranch() : null,
 ).catch(() => {});
-if (pending.length) {
-  log(`This branch adds ${pending.length} migration(s), so it gets its own database`);
-  database = await branchDatabase(shared, sharedDataDir);
-}
 env.DATABASE_URL = database.url;
 env.DATABASE_MIGRATION_URL = database.migrationUrl;
 env.DATA_DIR = database.dataDir;
