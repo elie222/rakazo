@@ -146,18 +146,26 @@ export function useThreadAttachments({
   // The chat whose draft this state holds; a warm link to another chat reuses the screen, so
   // the state swaps to that chat's draft instead of writing this chat's over it.
   const liveScopeKey = useRef<string | null | undefined>(undefined);
+  const savedPasted = useRef<PendingAttachment[] | null>(null);
 
   useEffect(() => {
     const key = draftScope ? retainedScopeKey(draftScope) : null;
     if (liveScopeKey.current !== key) {
       liveScopeKey.current = key;
+      savedPasted.current = null;
       if (draftScope) setPendingAttachments(keptAttachments(draftScope));
       return;
     }
     if (draftScope && key !== null) {
       const pasted = pendingAttachments.filter((item) => item.name === PASTED_TEXT_NAME);
-      const text = pasted.length ? JSON.stringify(pasted) : "";
-      writeComposerDraft(pastedTextScope(draftScope), text, []);
+      const saved = savedPasted.current;
+      if (pasted.length !== saved?.length || pasted.some((item, index) => item !== saved[index])) {
+        const text = pasted.length ? JSON.stringify(pasted) : "";
+        // A failed save is tried again at the next attachment change.
+        savedPasted.current = writeComposerDraft(pastedTextScope(draftScope), text, [])
+          ? pasted
+          : null;
+      }
       // Re-save at the end, so the bound below drops the oldest chats' drafts first.
       retainedDraftAttachments.delete(key);
       if (pendingAttachments.length) retainedDraftAttachments.set(key, pendingAttachments);
@@ -267,14 +275,16 @@ export function useThreadAttachments({
 
   function attachText(text: string): boolean {
     if (!attachmentKey) return false;
-    const bytes = new TextEncoder().encode(text);
+    const maxBytes = attachmentMaxBytes(uploadConfig);
+    // Every character takes at least one byte, so this much already shows that a text is too big.
+    const bytes = new TextEncoder().encode(text.slice(0, maxBytes + 1));
     const file = {
       name: PASTED_TEXT_NAME,
       mimeType: "text/plain",
       size: bytes.length,
-      contentBase64: bytesToBase64(bytes),
+      contentBase64: bytes.length > maxBytes ? "" : bytesToBase64(bytes),
     };
-    const result = filterPickedAttachments(0, [file], attachmentMaxBytes(uploadConfig), maxCount);
+    const result = filterPickedAttachments(0, [file], maxBytes, maxCount);
     return accept(result, attachmentKey) > 0;
   }
 

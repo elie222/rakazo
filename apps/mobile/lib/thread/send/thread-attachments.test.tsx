@@ -5,7 +5,7 @@ import { act, Suspense, startTransition, use, useLayoutEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { files as disk } from "../../composer/composer-disk.test-support";
+import { files as disk, failing } from "../../composer/composer-disk.test-support";
 import {
   releaseIncomingShareFiles,
   retryIncomingShare,
@@ -206,6 +206,50 @@ it("gives an unsent pasted document back once after the app was closed", () => {
   restart();
   expect(attachments.activePendingAttachments).toEqual([]);
   expect([...disk.keys()].filter((path) => path.includes("pasted"))).toEqual([]);
+});
+
+it("saves a pasted document again only when it changed or could not be saved", () => {
+  const scope = { apiBase: "https://example.test", userId: "user-9", threadKey: "bot:a:thread-3" };
+  const saved = () => [...disk.keys()].filter((path) => path.includes("pasted"));
+  mount(<Probe botId="a" draftScope={scope} />);
+  attachText("long text");
+  const [path] = saved();
+  const write = vi.spyOn(disk, "set");
+  act(() =>
+    attachments.setPendingAttachments((current) => [
+      ...current,
+      attachment("photo", scope.threadKey),
+    ]),
+  );
+  const [pasted, photo] = attachments.activePendingAttachments;
+  act(() => attachments.moveAttachment(photo!.id, pasted!.id));
+  expect(attachments.activePendingAttachments).toEqual([photo, pasted]);
+  act(() => attachments.setPendingAttachments([pasted!]));
+  expect(write).not.toHaveBeenCalled();
+  write.mockRestore();
+  expect(saved()).toEqual([path]);
+
+  failing.remove = path!;
+  act(() => attachments.setPendingAttachments([]));
+  failing.remove = "";
+  expect(saved()).toEqual([path]);
+  act(() => attachments.setPendingAttachments([photo!]));
+  expect(saved()).toEqual([]);
+});
+
+it("refuses oversized text without encoding all of it", () => {
+  act(() => root.render(<Probe botId="bot-a" uploadConfig={{ maxUploadSizeBytes: 3 }} />));
+  const encode = vi.spyOn(TextEncoder.prototype, "encode");
+  const base64 = vi.spyOn(Buffer, "from");
+  for (const text of ["x".repeat(1_000), "éé"]) {
+    expect(attachText(text)).toBe(false);
+    expect(attachments.attachmentNotice).toContain("Skipped pasted-text.txt");
+  }
+  expect(encode.mock.calls).toEqual([["xxxx"], ["éé"]]);
+  expect(base64).not.toHaveBeenCalled();
+  encode.mockRestore();
+  base64.mockRestore();
+  expect(attachText("aé")).toBe(true);
 });
 
 it("refuses text over the size limit", () => {
