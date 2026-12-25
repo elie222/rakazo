@@ -41,6 +41,11 @@ describe("computerInputForDomKey", () => {
   it("passes through names it does not know", () => {
     expect(computerInputForDomKey("F5")).toEqual({ kind: "key", key: "F5" });
   });
+
+  it("ignores Object.prototype properties and passes through the raw key", () => {
+    expect(computerInputForDomKey("toString")).toEqual({ kind: "key", key: "toString" });
+    expect(computerInputForDomKey("constructor")).toEqual({ kind: "key", key: "constructor" });
+  });
 });
 
 describe("mapTeachPointer", () => {

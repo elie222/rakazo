@@ -57,7 +57,10 @@ export function computerInputForDomKey(
   key: string,
 ): { kind: "clipboard"; text: string } | { kind: "key"; key: string } {
   if (isTypedCharacter(key)) return { kind: "clipboard", text: key };
-  return { kind: "key", key: X11_KEYSYM_BY_DOM_KEY[key] ?? key };
+  const mappedKey = Object.hasOwn(X11_KEYSYM_BY_DOM_KEY, key)
+    ? X11_KEYSYM_BY_DOM_KEY[key]
+    : undefined;
+  return { kind: "key", key: mappedKey ?? key };
 }
 
 export const DEFAULT_COMPUTER_SCREEN = { width: 1280, height: 800 } as const;
