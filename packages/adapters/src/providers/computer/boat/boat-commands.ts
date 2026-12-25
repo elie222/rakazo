@@ -20,7 +20,8 @@ import { notRunning, pollDelay } from "./boat-lifecycle.js";
 
 /** The output of a finished detached command keeps at most this much of each stream's end. */
 const BOAT_COMMAND_TAIL_BYTES = 1_000_000;
-const BOAT_API_COMMAND_TIMEOUT_SECONDS = 600;
+/** Node's fetch drops a response with no headers after 300s; leave headroom above 240s sync backups. */
+const BOAT_API_COMMAND_TIMEOUT_SECONDS = 250;
 
 export class BoatCommands {
   constructor(
@@ -101,6 +102,7 @@ export class BoatCommands {
     const wrapped = timeoutCommand(command, timeoutMs, marker);
     const timeoutSeconds = Math.ceil(timeoutMs / 1_000);
     const detached = background || timeoutSeconds + 5 > BOAT_API_COMMAND_TIMEOUT_SECONDS;
+    let runningDetached = false;
     try {
       const response = await this.lifecycle.whenRunnable(sandbox, signal, () =>
         this.client.command(
@@ -119,9 +121,11 @@ export class BoatCommands {
           signal ? { signal } : undefined,
         ),
       );
+      runningDetached = !isFinishedCommand(response);
       const result = isFinishedCommand(response)
         ? commandResponse(response)
         : await this.waitForCommand(id, response.processId, timeoutMs + 10_000, signal);
+      runningDetached = false;
       if (result.exitCode !== 0 && systemDamaged(result.stderr)) {
         // The next start checks it again rather than trust an earlier preparation.
         if (this.preparations.isReady(id)) this.preparations.forget(id);
@@ -137,7 +141,7 @@ export class BoatCommands {
       return { ...result, timedOut: true };
     } catch (error) {
       // A detached command outlives a follow that failed, so it is stopped too.
-      if (detached || signal?.aborted || isAbortError(error)) {
+      if (runningDetached || signal?.aborted || isAbortError(error)) {
         await this.terminateCommand(id, marker).catch(() => undefined);
       }
       throw error;

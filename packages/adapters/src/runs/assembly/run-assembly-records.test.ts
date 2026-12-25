@@ -5,7 +5,6 @@ import {
   connectRun,
   isContiguousAfterCursor,
   isFreshChat,
-  tracksRoutineItemsIn,
 } from "./run-assembly-records.js";
 
 type ConnectRunInput = Parameters<typeof connectRun>;
@@ -51,25 +50,41 @@ describe("connecting a run", () => {
       process.off("unhandledRejection", unhandled);
     }
   });
-});
 
-describe("where a routine tracks items", () => {
-  const chat = { botId: null, memberBotId: null, groupId: null, externalConversationId: null };
+  it("defers connector discovery across triggers unless a checkpoint needs direct tools", async () => {
+    const discoverTools = vi.fn(async (_ctx: { mcpDiscovery?: string }) => []);
+    const run = async (trigger: string, checkpointNeedsDirectTools = false) => {
+      await connectRun(
+        { executorDeps: {} } as unknown as ConnectRunInput[0],
+        {
+          deps: { events: { append: async () => undefined }, connector: { discoverTools } },
+          run: { spaceId: "space-1", userId: "user-1", trigger, routineId: null },
+          runId: "run-1",
+          fence: 1,
+          current: { startedAt: null },
+          computerLease: null,
+          lease: { valid: true },
+          abort: { controller: null },
+        } as unknown as ConnectRunInput[1],
+        {
+          records: {
+            bot: { id: "bot-1" },
+            thread: { id: "thread-1" },
+            configuredMemory: null,
+            storedConnections: [],
+            checkpointNeedsDirectTools,
+          } as unknown as ConnectRunInput[2]["records"],
+          timing: assemblyTiming(),
+        },
+      );
+      return discoverTools.mock.calls.at(-1)?.[0]?.mcpDiscovery;
+    };
 
-  it("tracks in the bot's shared chat and in a member's private chat with it", () => {
-    expect(tracksRoutineItemsIn({ ...chat, botId: "bot-1" }, "bot-1")).toBe(true);
-    expect(tracksRoutineItemsIn({ ...chat, memberBotId: "bot-1" }, "bot-1")).toBe(true);
-  });
-
-  it("does not track in another bot's chat, a group or an outside conversation", () => {
-    expect(tracksRoutineItemsIn({ ...chat, memberBotId: "bot-2" }, "bot-1")).toBe(false);
-    expect(tracksRoutineItemsIn({ ...chat, groupId: "group-1" }, "bot-1")).toBe(false);
-    expect(
-      tracksRoutineItemsIn(
-        { ...chat, botId: "bot-1", externalConversationId: "team-chat" },
-        "bot-1",
-      ),
-    ).toBe(false);
+    expect(await run("bot_message")).toBe("deferred");
+    expect(await run("routine")).toBe("deferred");
+    expect(await run("webhook")).toBe("deferred");
+    expect(await run("bot_message", true)).toBe("resume");
+    expect(await run("routine", true)).toBe("resume");
   });
 });
 

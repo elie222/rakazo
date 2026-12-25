@@ -151,7 +151,7 @@ export type BrowserActStep =
   /** Attaches computer files to a file input without opening a native file chooser. */
   | { kind: "upload"; ref: string; paths: string[]; roots?: string[] }
   | {
-      kind: "fill" | "type";
+      kind: "fill";
       ref: string;
       text: string;
       /** Refuse the step unless the page is on this origin when it is applied. */
@@ -162,6 +162,28 @@ export type BrowserActStep =
        * always carries `origin`.
        */
       field?: "username" | "password" | "card" | "code";
+    }
+  | {
+      kind: "type";
+      /** Optional: when omitted, types into the currently focused element. */
+      ref?: string;
+      text: string;
+      origin?: string;
+      field?: "username" | "password" | "card" | "code";
+    }
+  | {
+      kind: "scroll";
+      ref?: string;
+      direction?: "up" | "down" | "left" | "right";
+      amount?: number;
+    }
+  | {
+      kind: "press";
+      key: string;
+    }
+  | {
+      kind: "wait";
+      ms?: number;
     }
   | {
       kind: "fill";
@@ -205,6 +227,23 @@ export interface BrowserActResult {
   note?: string;
   /** A JavaScript dialog the page has open on the screen, which page tools cannot answer. */
   dialog?: string;
+}
+
+export interface BrowserRunRequest {
+  /** Python Playwright script executed against the live Chrome CDP session (`page`, `context`, `browser`, `json`). */
+  code: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface BrowserRunResult {
+  ok: boolean;
+  url: string;
+  title: string;
+  output?: string;
+  uncertain?: boolean;
+  fallback?: "computer_act";
+  error?: string;
 }
 
 /** A purchase step as the page shows it: the label and amount are page text. */
@@ -257,6 +296,7 @@ export type PageBrowserCommand =
   | { command: "navigate"; url: string; downloads?: string }
   | { command: "snapshot"; query?: string; downloads?: string }
   | { command: "act"; actions: BrowserActStep[]; downloads?: string }
+  | { command: "run"; code: string; timeoutMs?: number }
   | {
       command: "purchase_check";
       actions?: BrowserPurchaseCheckRequest["actions"];
@@ -285,6 +325,8 @@ export type PageBrowserCommand =
 
 export type PageBrowserResult = Partial<BrowserSnapshotResult & BrowserActResult> & {
   ok: boolean;
+  /** Stdout captured from a `run` (Playwright CDP Code Mode) script. */
+  output?: string;
   /** Internal browser helper diagnostics, validated before logging. */
   browserHealth?: unknown;
   browserCrash?: unknown;

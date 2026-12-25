@@ -316,6 +316,7 @@ export function warmHistory(
   const declared = turnRetentionMs(model, config.cacheCapabilities);
   const retention = declared ?? observedCacheWindowMs(model);
   let latestHint: TurnDiagnostic["latestHint"];
+  let rejectedHint: { reason: "route" | "system" | "tools"; message: CachedReply } | undefined;
   let candidate: number | undefined;
   let fallback: number | undefined;
   // A slow request can finish last even though its cache has already expired.
@@ -325,10 +326,16 @@ export function warmHistory(
     if (message.role !== "assistant" && !hint) continue;
     const old = hint?.diagnostics;
     if (!hint) latestHint ??= message[turnCacheMiss] ?? "absent";
-    else if (old && old.route !== current.route) latestHint ??= "route";
-    else if (old && old.system !== current.system) latestHint ??= "system";
-    else if (old && old.tools !== current.tools) latestHint ??= "tools";
-    else {
+    else if (old && old.route !== current.route) {
+      latestHint ??= "route";
+      rejectedHint ??= { reason: "route", message };
+    } else if (old && old.system !== current.system) {
+      latestHint ??= "system";
+      rejectedHint ??= { reason: "system", message };
+    } else if (old && old.tools !== current.tools) {
+      latestHint ??= "tools";
+      rejectedHint ??= { reason: "tools", message };
+    } else {
       fallback ??= i;
       if (now !== undefined && hint.startedAt > now) latestHint ??= "clock-skew";
       else if (now !== undefined && now - hint.startedAt >= retention) latestHint ??= "expired";
@@ -356,7 +363,18 @@ export function warmHistory(
   if (end > ctx.messages.length) return { reason: "history-boundary", resumed: true };
   const reply = ctx.messages[end] as CachedReply;
   const prior = resumed ?? reply[turnCache];
-  if (!prior) return { reason: "no-hint", hintMiss: reply[turnCacheMiss] };
+  if (!prior) {
+    return {
+      reason: "no-hint",
+      hintMiss: reply[turnCacheMiss],
+      ...(rejectedHint
+        ? {
+            latestHint: rejectedHint.reason,
+            changedSections: changedInstructions(rejectedHint.message, request, current.system),
+          }
+        : {}),
+    };
+  }
   if (now === undefined) return { reason: "no-clock" };
   const age = now - prior.startedAt;
   const stats = {

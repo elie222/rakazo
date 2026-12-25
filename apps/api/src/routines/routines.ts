@@ -110,7 +110,6 @@ export function routineRowData(
     // What a watch read is not the owner's words, so it never runs as a turn in the chat.
     inChat: input.inChat && !input.watch,
     sendToMessagingApp: input.sendToMessagingApp,
-    rememberItems: input.rememberItems,
     active: input.active,
     // compat-shim(after v0.42.0): dual-write canonical subscriptions alongside legacy columns.
     subscriptions: events.subscriptions as Prisma.InputJsonValue,
@@ -151,7 +150,6 @@ export function mapRoutine(row: {
   notify: boolean;
   inChat: boolean;
   sendToMessagingApp?: boolean;
-  rememberItems?: boolean;
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
@@ -199,7 +197,6 @@ export function mapRoutine(row: {
     notify: row.notify,
     inChat: row.inChat,
     sendToMessagingApp: row.sendToMessagingApp ?? false,
-    rememberItems: row.rememberItems ?? false,
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,

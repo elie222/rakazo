@@ -7,51 +7,79 @@ import { getLogger } from "@rakazo/logging";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
 
 const compress = promisify(gzip);
+const RESTORE_UPLOAD_CONCURRENCY = 4;
 
 // Python gzip reads concatenated frames. Group them by wire size so highly
 // compressible homes need fewer signed PUTs while retries stay bounded.
 export async function uploadRestore(
-  archive: AsyncIterable<Uint8Array>,
-  put: (index: number, bytes: Uint8Array) => Promise<void>,
+  archive: AsyncIterable<Uint8Array> | ((signal: AbortSignal) => AsyncIterable<Uint8Array>),
+  put: (index: number, bytes: Uint8Array, signal: AbortSignal) => Promise<void>,
   signal: AbortSignal,
   partSize = 16 * 1024 * 1024,
+  concurrency = RESTORE_UPLOAD_CONCURRENCY,
 ) {
   const hash = createHash("sha256");
   const part = Buffer.allocUnsafe(partSize);
+  const maxInFlight = Math.max(1, concurrency);
+  const cancel = new AbortController();
+  const uploadSignal = AbortSignal.any([signal, cancel.signal]);
   let used = 0;
   let count = 0;
+  let completed = 0;
   let uploadedBytes = 0;
+  let failed = false;
+  let firstError: unknown;
+  const inFlight = new Set<Promise<void>>();
   const frames: Buffer[] = [];
   let pending = 0;
   const upload = async () => {
+    while (inFlight.size >= maxInFlight) {
+      await Promise.race(inFlight);
+      if (failed) throw firstError;
+    }
+    uploadSignal.throwIfAborted();
+    const index = count++;
     const bytes = frames.length === 1 ? frames[0]! : Buffer.concat(frames, pending);
     frames.length = 0;
     pending = 0;
-    await retry(
+    const task = retry(
       async () => {
-        signal.throwIfAborted();
-        await put(count, bytes);
+        uploadSignal.throwIfAborted();
+        await put(index, bytes, uploadSignal);
       },
       {
-        signal,
+        signal: uploadSignal,
         attempts: 4,
         retryable: (error) =>
           error instanceof SandboxUnresponsiveError || error instanceof SandboxRateLimitError,
         onRetry: () =>
-          getLogger().warn("computer.restore_part_retry", { provider: "boat", part: count }),
+          getLogger().warn("computer.restore_part_retry", { provider: "boat", part: index }),
       },
-    );
-    count++;
-    uploadedBytes += bytes.length;
-    if (count % 16 === 0)
-      getLogger().info("computer.restore_progress", {
-        provider: "boat",
-        parts: count,
-        uploadedBytes,
+    )
+      .then(() => {
+        completed++;
+        uploadedBytes += bytes.length;
+        if (completed % 16 === 0)
+          getLogger().info("computer.restore_progress", {
+            provider: "boat",
+            parts: completed,
+            uploadedBytes,
+          });
+      })
+      .catch((error) => {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+          cancel.abort(error);
+        }
+      })
+      .finally(() => {
+        inFlight.delete(task);
       });
+    inFlight.add(task);
   };
   const flush = async () => {
-    signal.throwIfAborted();
+    uploadSignal.throwIfAborted();
     const frame = await compress(part.subarray(0, used), { level: 1 });
     used = 0;
     if (pending && pending + frame.length > partSize) await upload();
@@ -59,19 +87,29 @@ export async function uploadRestore(
     pending += frame.length;
     if (pending >= partSize) await upload();
   };
-  for await (const chunk of archive) {
-    signal.throwIfAborted();
-    hash.update(chunk);
-    for (let offset = 0; offset < chunk.length; ) {
-      const size = Math.min(partSize - used, chunk.length - offset);
-      part.set(chunk.subarray(offset, offset + size), used);
-      used += size;
-      offset += size;
-      if (used === partSize) await flush();
+  try {
+    const source = typeof archive === "function" ? archive(uploadSignal) : archive;
+    for await (const chunk of source) {
+      uploadSignal.throwIfAborted();
+      hash.update(chunk);
+      for (let offset = 0; offset < chunk.length; ) {
+        const size = Math.min(partSize - used, chunk.length - offset);
+        part.set(chunk.subarray(offset, offset + size), used);
+        used += size;
+        offset += size;
+        if (used === partSize) await flush();
+      }
     }
+    if (used) await flush();
+    if (pending) await upload();
+    await Promise.all(inFlight);
+    if (failed) throw firstError;
+  } catch (error) {
+    const primary = failed ? firstError : error;
+    if (!cancel.signal.aborted) cancel.abort(primary);
+    await Promise.allSettled(inFlight);
+    throw primary;
   }
-  if (used) await flush();
-  if (pending) await upload();
   return { digest: hash.digest("hex"), count, uploadedBytes };
 }
 
@@ -209,6 +247,15 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
 // just sends that file in full. Follow neither directory nor file links.
 export function inventoryCommand(home: string, index: string) {
   return `python3 -I -c ${shellQuote(inventory)} ${shellQuote(home)} ${shellQuote(index)}`;
+}
+
+export function parseInventory(bytes: Uint8Array): Set<string> {
+  return new Set(
+    Buffer.from(bytes)
+      .toString("ascii")
+      .split("\n")
+      .filter((line) => line.length === 64),
+  );
 }
 
 const inventory = String.raw`

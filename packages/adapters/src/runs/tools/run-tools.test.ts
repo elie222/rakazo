@@ -99,7 +99,7 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
-  it.each(["ticket_create", "message_group", "set_child_instructions"])(
+  it.each(["message_group", "set_child_instructions"])(
     "refuses %s in a private chat before approval or execution, whatever the runtime emits",
     async (name) => {
       const ctx = { ...dispatchContext(false), privateMemberUserId: "user-1" };
@@ -180,30 +180,6 @@ describe("dispatchTool audit outcomes", () => {
       expect((ctx.state as { teamChatBroadcastSent?: boolean }).teamChatBroadcastSent).toBe(sent);
     },
   );
-
-  it("restores staged routine decisions when it replays a successful approval receipt", async () => {
-    const base = dispatchContext(false);
-    const ctx = {
-      ...base,
-      run: { ...base.run, trigger: "routine" },
-      tools: {
-        ...base.tools,
-        routineItems: {
-          routineId: "routine-1",
-          userId: "user-1",
-          botId: "bot-1",
-          spaceId: "space-1",
-        },
-      },
-    };
-    vi.mocked(gateToolCall).mockResolvedValueOnce({ result: { staged: 1 }, replayed: true });
-    const items = [{ key: "feed/123", decision: "skipped" }];
-
-    await expect(
-      applyTool(ctx as never, "routine_items", { operation: "record", items }, "call-1"),
-    ).resolves.toEqual({ staged: 1 });
-    expect(ctx.state).toMatchObject({ routineItemNotes: items });
-  });
 
   it.each(["delete_bot", "search_notes"])("keeps %s on its connector route", async (toolName) => {
     const execute = vi.fn(async function* () {

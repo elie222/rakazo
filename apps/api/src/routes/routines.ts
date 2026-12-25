@@ -769,7 +769,6 @@ export function routinesRoutes(ctx: RouterContext) {
               notify: input.notify,
               inChat,
               sendToMessagingApp: input.sendToMessagingApp,
-              rememberItems: input.rememberItems,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
               // compat-shim(after v0.42.0): dual-write canonical subscriptions alongside legacy columns.

@@ -77,7 +77,6 @@ const configuration = {
   active: true,
   notify: true,
   inChat: true,
-  rememberItems: true,
   computerPromptHash: true,
   webhookEnabled: true,
   githubEnabled: true,
