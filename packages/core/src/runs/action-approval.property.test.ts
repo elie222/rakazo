@@ -228,7 +228,6 @@ describe("action approval invariants", () => {
         fc.record({
           mandatory: fc.boolean(),
           consequential: fc.boolean(),
-          reviewOnly: fc.boolean(),
           checkerConfigured: fc.boolean(),
           purchase: fc.boolean(),
         }),
@@ -257,11 +256,7 @@ describe("action approval invariants", () => {
             expect(gate).toBe("allow");
             return;
           }
-          if (flags.consequential) {
-            expect(gate).toBe(expectedReview);
-            return;
-          }
-          expect(gate).toBe(flags.reviewOnly && expectedReview === "judge" ? "judge" : "allow");
+          expect(gate).toBe(flags.consequential ? expectedReview : "allow");
         },
       ),
       { seed: 42, numRuns: 300 },

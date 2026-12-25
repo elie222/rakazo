@@ -58,8 +58,6 @@ function ownBotUpdateCall() {
     replayEffectToolName: "update_bot",
     fleetSummary: undefined,
     heldForApproval: false,
-    settingsChange: false,
-    ignoresAllowRules: false,
     purchase: undefined,
     cardUse: undefined,
     loginUse: undefined,
@@ -68,11 +66,11 @@ function ownBotUpdateCall() {
 }
 
 describe("prepareToolRequest: update_bot owner settings", () => {
-  it("prepares the change and marks it for the approval model to check", async () => {
+  it("prepares the change without adding a special-case settings override", async () => {
     const { ctx, request } = ownBotUpdateCall();
     const prepared = request();
     await expect(prepareToolRequest(ctx as never, prepared)).resolves.toBeUndefined();
-    expect(prepared.settingsChange).toBe(true);
+    expect(prepared.heldForApproval).toBe(false);
   });
 });
 
@@ -145,7 +143,7 @@ describe("prepareToolRequest: screen attachments", () => {
     const ctx = { bot: {}, state: {}, tools: { builtins: [attachFileWithScreenshot] } };
     const request = takeScreenshot();
     await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
-    expect(request).toMatchObject({ heldForApproval: false, ignoresAllowRules: false });
+    expect(request).toMatchObject({ heldForApproval: false });
   });
 });
 
@@ -270,22 +268,6 @@ describe("schedule tools on another bot's routines", () => {
     expect(self.request.args).toEqual({ routineId: "r", active: false });
   });
 
-  it("holds a change for approval once outside text reached the run, and never a list", async () => {
-    const call = managedRoutineCall({ outsideMessage: true });
-    for (const name of ["schedule_update", "schedule_cancel"]) {
-      const { prepared, request } = call(name, {
-        bot_id: "child",
-        routineId: "r",
-        ...(name === "schedule_update" ? { active: false } : {}),
-      });
-      await expect(prepared).resolves.toBeUndefined();
-      expect(request).toMatchObject({ heldForApproval: true, ignoresAllowRules: true });
-    }
-    const list = call("schedule_list", { bot_id: "child" });
-    await expect(list.prepared).resolves.toBeUndefined();
-    expect(list.request.heldForApproval).toBeUndefined();
-  });
-
   it("refuses edits to part of another bot's prompt in a run nobody is watching", async () => {
     const { prepared } = managedRoutineCall({ ownerStartedRun: false, trigger: "webhook" })(
       "schedule_update",
@@ -308,7 +290,7 @@ describe("schedule tools on another bot's routines", () => {
       for (const name of ["schedule_cancel", "schedule_list"]) {
         const { prepared, request } = call(name, { bot_id: "child", routineId: "r" });
         await expect(prepared).resolves.toBeUndefined();
-        expect(request).toMatchObject({ heldForApproval: true, ignoresAllowRules: true });
+        expect(request).toMatchObject({ heldForApproval: true });
       }
     },
   );
@@ -387,8 +369,6 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       replayEffectToolName: "browser_act",
       fleetSummary: undefined,
       heldForApproval: false,
-      settingsChange: false,
-      ignoresAllowRules: false,
       purchase: undefined,
       cardUse: undefined,
       loginUse: undefined,

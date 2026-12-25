@@ -7,8 +7,6 @@ export {
   AUTO_REVIEW_PASS,
   buildAutoReviewPrompt,
   MAX_OWNER_WORDS_CHARS,
-  MEMORY_WRITE_ASK,
-  MEMORY_WRITE_PASS,
   truncateReviewText,
 } from "./approvals/auto-review.prompt.js";
 export * from "./approvals/auto-review-factory.js";

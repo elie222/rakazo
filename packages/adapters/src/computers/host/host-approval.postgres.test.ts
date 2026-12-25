@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { bootstrapUserSpace, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RunContext } from "../../runs/assembly/run-context.js";
-import { userComputerGate } from "../../runs/tools/run-tools-user-computer.js";
+import { screenApprovalId } from "../../runs/tools/run-tools-user-computer.js";
 import { withHostComputerScreen } from "./host-computer-device.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
@@ -147,20 +147,19 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     );
   }
 
-  function gate() {
+  async function gate() {
     const devices = withHostComputerScreen(undefined, {
       prisma,
       sandboxKind: "docker",
       url: "http://127.0.0.1:9",
       token,
     });
-    const ctx = {
-      deps: { prisma, userDevices: devices },
-      run: { spaceId: run.spaceId, userId: run.userId, trigger: "user" },
-    } as unknown as RunContext;
-    return runAsTenant({ spaceId: run.spaceId, userId: run.userId }, () =>
-      userComputerGate(ctx, false, "user_computer_observe", { app: "Notepad" }, "ask"),
+    const pairedSince = await devices?.pairedSince(run.userId);
+    if (!pairedSince) return "ask";
+    const id = await runAsTenant({ spaceId: run.spaceId, userId: run.userId }, () =>
+      screenApprovalId(prisma, run, pairedSince, "notepad"),
     );
+    return id ? "allow" : "ask";
   }
 
   async function allowNotepad() {

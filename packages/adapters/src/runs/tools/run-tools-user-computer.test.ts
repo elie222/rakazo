@@ -7,7 +7,6 @@ import type { ToolCall } from "./run-tool-gate.js";
 import {
   userComputerAct,
   userComputerCwd,
-  userComputerGate,
   userComputerList,
   userComputerObserve,
   userComputerOwner,
@@ -57,69 +56,6 @@ function setup(execute: (signal: AbortSignal) => AsyncIterable<unknown>, secrets
     }) as unknown as ToolCall;
   return { ctx, call, controller, requests, signals, deviceIds, onShellStillRunning };
 }
-
-describe("userComputerGate", () => {
-  it("finds an app approved before hundreds of later screen actions", async () => {
-    const effects = [
-      ...Array.from({ length: 450 }, (_, index) => ({ id: `e${450 - index}`, app: "TextEdit" })),
-      { id: "e0", app: "Mail" },
-    ].map(({ id, app }) => ({ id, request: { app } }));
-    const findMany = vi.fn(async ({ take, cursor }: { take: number; cursor?: { id: string } }) => {
-      const start = cursor ? effects.findIndex((effect) => effect.id === cursor.id) + 1 : 0;
-      return effects.slice(start, start + take);
-    });
-    let allowPermanentApprovals = true;
-    const findUniqueOrThrow = async () => ({ organization: { allowPermanentApprovals } });
-    const ctx = {
-      deps: {
-        userDevices: { pairedSince: async () => new Date(0) },
-        prisma: { externalEffect: { findMany }, space: { findUniqueOrThrow } },
-      },
-      run: { spaceId: "space-1", userId: "user-1" },
-    } as unknown as RunContext;
-    await expect(
-      userComputerGate(ctx, false, "user_computer_observe", { app: "mail" }, "ask"),
-    ).resolves.toBe("allow");
-    expect(findMany).toHaveBeenCalledTimes(3);
-    await expect(
-      userComputerGate(ctx, false, "user_computer_observe", { app: "Notes" }, "ask"),
-    ).resolves.toBe("ask");
-    allowPermanentApprovals = false;
-    await expect(
-      userComputerGate(ctx, false, "user_computer_observe", { app: "mail" }, "ask"),
-    ).resolves.toBe("ask");
-  });
-
-  it("reuses prior space-level computer approvals in routine runs when permanent approvals are enabled", async () => {
-    let allowPermanentApprovals = true;
-    const ctx = {
-      deps: {
-        userDevices: { pairedSince: async () => new Date(0) },
-        prisma: {
-          externalEffect: { findFirst: async () => ({ id: "prior-chat-approval" }) },
-          space: { findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals } }) },
-        },
-      },
-      run: { spaceId: "space-1", userId: "user-1", trigger: "routine" },
-    } as unknown as RunContext;
-    await expect(
-      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "ask"),
-    ).resolves.toBe("allow");
-    await expect(
-      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "auto"),
-    ).resolves.toBe("allow");
-    allowPermanentApprovals = false;
-    await expect(
-      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "ask"),
-    ).resolves.toBe("ask");
-    await expect(
-      userComputerGate(ctx, false, "user_computer_shell", { command: "ls" }, "never"),
-    ).resolves.toBe("allow");
-    await expect(
-      userComputerGate(ctx, true, "user_computer_shell", { command: "ls" }, "never"),
-    ).resolves.toBe("deny");
-  });
-});
 
 describe("userComputerOwner", () => {
   const own = {
