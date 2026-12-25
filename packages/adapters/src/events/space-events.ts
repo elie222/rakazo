@@ -13,6 +13,7 @@ import {
   nextBotMessageHop,
   routinesMatchingSpaceEvent,
 } from "@rakazo/core";
+import type { CollectionRecordChange } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
@@ -60,7 +61,7 @@ export async function emitSpaceEvent(
   deps: Pick<ExecutorDeps, "prisma" | "jobs" | "events">,
   sender: {
     spaceId: string;
-    botId: string;
+    botId?: string | null;
     botName: string;
     userId: string;
     sourceMessageId?: string | null;
@@ -107,7 +108,7 @@ export async function emitSpaceEvent(
     where: {
       spaceId: sender.spaceId,
       userId: sender.userId,
-      botId: { not: sender.botId },
+      ...(sender.botId ? { botId: { not: sender.botId } } : {}),
       active: true,
       bot: { userId: sender.userId, archivedAt: null },
       subscriptions: { array_contains: [{ kind: "event" }] },
@@ -264,4 +265,80 @@ export async function emitSpaceEvent(
   }
 
   return { ok: true, topic };
+}
+
+/**
+ * Emit collection record change events (`collection.record.saved` and `collection.record.moved`
+ * whenever a `select` field changes) to subscribed routines in the Space.
+ * Fast-paths with a single indexed read and zero writes when no routine subscribes to events.
+ */
+export async function emitCollectionRecordChanges(
+  deps: Pick<ExecutorDeps, "prisma" | "jobs" | "events">,
+  sender: {
+    spaceId: string;
+    botId?: string | null;
+    botName: string;
+    userId: string;
+    sourceMessageId?: string | null;
+  },
+  changes: readonly CollectionRecordChange[],
+  options: { deliveryKey: string; secrets?: readonly string[] },
+): Promise<void> {
+  if (changes.length === 0) return;
+  try {
+    const subscriber = await deps.prisma.routine.findFirst({
+      where: {
+        spaceId: sender.spaceId,
+        userId: sender.userId,
+        ...(sender.botId ? { botId: { not: sender.botId } } : {}),
+        active: true,
+        bot: { userId: sender.userId, archivedAt: null },
+        subscriptions: { array_contains: [{ kind: "event" }] },
+      },
+      select: { id: true },
+    });
+    if (!subscriber) return;
+    const secrets = options.secrets ?? [];
+    for (let i = 0; i < changes.length; i++) {
+      const change = changes[i]!;
+      const base = {
+        collectionId: change.collectionId,
+        collectionName: change.collectionName,
+        recordId: change.record.id,
+        action: change.action,
+        values: change.record.values,
+      };
+      await emitSpaceEvent(deps, sender, {
+        topic: "collection.record.saved",
+        data: base,
+        deliveryKey: `${options.deliveryKey}:${i}:saved`,
+        secrets,
+      });
+      if (change.action === "updated" && change.previousValues) {
+        for (const field of change.fields) {
+          if (field.type !== "select") continue;
+          const from = change.previousValues[field.id] ?? null;
+          const to = change.record.values[field.id] ?? null;
+          if (from === to) continue;
+          await emitSpaceEvent(deps, sender, {
+            topic: "collection.record.moved",
+            data: {
+              collectionId: change.collectionId,
+              collectionName: change.collectionName,
+              recordId: change.record.id,
+              fieldId: field.id,
+              fieldName: field.name,
+              from,
+              to,
+              values: change.record.values,
+            },
+            deliveryKey: `${options.deliveryKey}:${i}:moved:${field.id}`,
+            secrets,
+          });
+        }
+      }
+    }
+  } catch {
+    // Best-effort: never fail a record save if event delivery hits an error.
+  }
 }

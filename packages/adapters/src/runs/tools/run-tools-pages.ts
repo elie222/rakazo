@@ -333,7 +333,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const { args } = call;
   if (args.help === true)
     return {
-      guide: ctx.collectionsEnabled ? `${PAGE_KIT_GUIDE}\n${PAGE_LISTS_GUIDE}` : PAGE_KIT_GUIDE,
+      guide: `${PAGE_KIT_GUIDE}\n${PAGE_LISTS_GUIDE}`,
     };
   if (args.list === true) return listPages(ctx, args);
   const pageId = argumentGiven(args.pageId) ? String(args.pageId) : undefined;

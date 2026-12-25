@@ -9,6 +9,7 @@ import {
   IsoDate,
   UpdateCollectionInput,
 } from "@rakazo/contracts";
+import type { CollectionRecordChange } from "@rakazo/db";
 import {
   archiveCollectionRecord,
   createCollection,
@@ -24,6 +25,7 @@ import {
   updateWorkspaceCalendarEntry,
 } from "@rakazo/db";
 import * as z from "zod";
+import { emitCollectionRecordChanges } from "../../events/space-events.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
 
@@ -163,6 +165,7 @@ export const collectionTools: ToolHandlers = {
     }
 
     const savedRecords = [];
+    const recordChanges: CollectionRecordChange[] = [];
     if (records && targetCollectionId) {
       for (const item of records) {
         if (
@@ -201,6 +204,10 @@ export const collectionTools: ToolHandlers = {
             unarchive: item.archived === false,
           },
           ctx.deps.events,
+          undefined,
+          (change) => {
+            recordChanges.push(change);
+          },
         );
         if (item.archived === true) {
           const archived = await archiveCollectionRecord(
@@ -216,6 +223,21 @@ export const collectionTools: ToolHandlers = {
           savedRecords.push(record);
         }
       }
+    }
+
+    if (recordChanges.length > 0) {
+      await emitCollectionRecordChanges(
+        ctx.deps,
+        {
+          spaceId: ctx.run.spaceId,
+          botId: ctx.bot.id,
+          botName: ctx.bot.name,
+          userId: ctx.run.userId,
+          sourceMessageId: ctx.run.sourceMessageId,
+        },
+        recordChanges,
+        { deliveryKey: call.effectKey, secrets: ctx.secrets },
+      );
     }
 
     return call.finish({
