@@ -44,6 +44,8 @@ export const TurnCacheSchema = z.object({
     .catch(undefined),
   stripped: z.array(z.number().int().nonnegative()).optional(),
   shortened: z.array(z.number().int().nonnegative()),
+  /** When true, the message carrying this hint is the last message inside `count`, not after it. */
+  inclusive: z.boolean().optional(),
 });
 export type TurnCache = z.infer<typeof TurnCacheSchema>;
 export const turnCache = Symbol("turnCache");
@@ -374,8 +376,9 @@ export function warmHistory(
   if (age < 0) return { ...stats, reason: "clock-skew" };
   if (!retention) return { ...stats, reason: "disabled" };
   if (age >= retention) return { ...stats, reason: "expired" };
-  if (prior.count > end) return { ...stats, reason: "history-boundary" };
-  const start = end - prior.count;
+  const prefixEnd = prior.inclusive ? end + 1 : end;
+  if (prior.count > prefixEnd) return { ...stats, reason: "history-boundary" };
+  const start = prefixEnd - prior.count;
   // A cache hit must never bring superseded page text into a new turn.
   // Selection keeps system messages even when older exchanges fall out of the window.
   // Drop only conversation messages so shortened indexes and the digest still line up.
@@ -383,7 +386,7 @@ export function warmHistory(
   // Within the same run, compare the unmodified handoff against the pruned rebuild.
   const sourceMessages = resumed ? ctx.messages : pruneStalePageStateContext(ctx.messages);
   let messages = sourceMessages.filter((message, index) => {
-    if (!remaining || index >= end || message.role === "system") return true;
+    if (!remaining || index >= prefixEnd || message.role === "system") return true;
     remaining--;
     return false;
   });
