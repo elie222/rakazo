@@ -49,12 +49,11 @@ export function contactLinkMenu(url: string, phone: Phone) {
     };
   }
   if (scheme === "mailto") {
-    const address = value.split("?")[0]!;
     return {
-      title: address,
+      title: value,
       actions: [
         action(t`Send email`, () => openURL(url)),
-        ...(offer ? [action(t`Email with Bot`, () => offer(t`Send an email to ${address}`))] : []),
+        ...(offer ? [action(t`Email with Bot`, () => offer(t`Send an email to ${value}`))] : []),
       ],
     };
   }

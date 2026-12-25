@@ -37,13 +37,15 @@ it("shows the number behind the link, keeps its country code, and only drafts fo
   expect(menu.offer).toHaveBeenCalledExactlyOnceWith("Call +14155550100");
 });
 
-it("names the address an email link writes to", async () => {
-  const menu = open("mailto:a@example.test?subject=Hi");
-  expect(menu.title).toBe("a@example.test");
+it("shows everyone an email link writes to", async () => {
+  const menu = open("mailto:a@example.test?bcc=b@example.test");
+  expect(menu.title).toBe("a@example.test?bcc=b@example.test");
   expect(menu.rows).toEqual(["Send email", "Email with Bot"]);
   await menu.press();
-  expect(menu.openURL).toHaveBeenCalledExactlyOnceWith("mailto:a@example.test?subject=Hi");
-  expect(menu.offer).toHaveBeenCalledExactlyOnceWith("Send an email to a@example.test");
+  expect(menu.openURL).toHaveBeenCalledExactlyOnceWith("mailto:a@example.test?bcc=b@example.test");
+  expect(menu.offer).toHaveBeenCalledExactlyOnceWith(
+    "Send an email to a@example.test?bcc=b@example.test",
+  );
 });
 
 it("leaves the bot out where the chat is not with one bot", () => {
