@@ -6,7 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SharedPagePage } from "./SharedPage";
+import { readSharedPage, readSharedPageImage, SharedPagePage } from "./SharedPage";
 
 vi.mock("../lib/pages/pages", () => ({
   usePageContent: () => undefined,
@@ -68,4 +68,34 @@ it("keeps the page being read when a background refresh fails", async () => {
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(container.querySelector("h1")?.textContent).toBe("Plan");
   expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("cancels response body on 404 and non-OK responses in readSharedPage", async () => {
+  const cancel404 = vi.fn().mockResolvedValue(undefined);
+  const cancel500 = vi.fn().mockResolvedValue(undefined);
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce({ status: 404, ok: false, body: { cancel: cancel404 } })
+    .mockResolvedValueOnce({ status: 500, ok: false, body: { cancel: cancel500 } });
+  vi.stubGlobal("fetch", fetch);
+
+  await expect(readSharedPage("token-404")).resolves.toBeNull();
+  expect(cancel404).toHaveBeenCalledTimes(1);
+
+  await expect(readSharedPage("token-500")).rejects.toThrow("Shared page returned 500");
+  expect(cancel500).toHaveBeenCalledTimes(1);
+});
+
+it("cancels response body on non-OK responses in readSharedPageImage", async () => {
+  const cancel = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValueOnce({ status: 404, ok: false, body: { cancel } }),
+  );
+
+  await expect(readSharedPageImage("token-1", "img-1")).rejects.toMatchObject({
+    message: "Shared page image returned 404",
+    status: 404,
+  });
+  expect(cancel).toHaveBeenCalledTimes(1);
 });

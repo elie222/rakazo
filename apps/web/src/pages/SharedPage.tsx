@@ -8,25 +8,36 @@ import { useParams } from "react-router-dom";
 import { PublicPageShell } from "../components/pages/PublicPageShell";
 import { usePageContent, usePageDocument } from "../lib/pages/pages";
 
-async function readSharedPage(token: string): Promise<SharedPage | null> {
+export async function readSharedPage(token: string): Promise<SharedPage | null> {
   const response = await fetch(`${SHARED_PAGE_PATH_PREFIX}${token}`, {
     credentials: "omit",
     referrerPolicy: "no-referrer",
   });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`Shared page returned ${response.status}`);
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`Shared page returned ${response.status}`);
+  }
   return (await response.json()) as SharedPage;
 }
 
-async function readSharedPageImage(token: string, imageId: string): Promise<PageImageSource> {
+export async function readSharedPageImage(
+  token: string,
+  imageId: string,
+): Promise<PageImageSource> {
   const response = await fetch(
     `${SHARED_PAGE_PATH_PREFIX}${token}/images/${encodeURIComponent(imageId)}`,
     { credentials: "omit", referrerPolicy: "no-referrer" },
   );
-  if (!response.ok)
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
     throw Object.assign(new Error(`Shared page image returned ${response.status}`), {
       status: response.status,
     });
+  }
   return (await response.json()) as PageImageSource;
 }
 
