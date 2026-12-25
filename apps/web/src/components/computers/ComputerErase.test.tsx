@@ -22,7 +22,7 @@ vi.mock("../../lib/query/rpc", () => {
   };
 });
 
-const status = { computerId: "computer-1", eraseBots: ["Atlas", "Scout"] };
+const status = { computerId: "computer-1", canErase: true };
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -50,15 +50,14 @@ const open = async () => {
 };
 
 it("offers nothing to someone who may not erase the computer", async () => {
-  computer.status.mockResolvedValue({ computerId: "computer-1" });
+  computer.status.mockResolvedValue({ ...status, canErase: false });
   await act(async () => root.render(<ComputerErase botId="bot-1" />));
   await vi.waitFor(() => expect(computer.status).toHaveBeenCalled());
   expect(host.textContent).toBe("");
 });
 
-it("names every bot and starts on Cancel", async () => {
+it("starts on Cancel", async () => {
   await open();
-  expect(dialog()?.textContent).toContain("Atlas and Scout");
   await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Cancel"));
   await click("Cancel", dialog()!);
   expect(computer.erase).not.toHaveBeenCalled();
@@ -69,9 +68,7 @@ it("keeps the dialog open with the failure, then erases when pressed again", asy
   await open();
   await click("Erase", dialog()!);
   await vi.waitFor(() =>
-    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(
-      "Could not erase computerprovider refused",
-    ),
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("provider refused"),
   );
 
   await click("Erase", dialog()!);

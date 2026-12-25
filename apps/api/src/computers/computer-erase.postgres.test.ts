@@ -11,12 +11,11 @@ import type {
 import type { LocalAgentHomeStore as HomeStore } from "@rakazo/adapters";
 import {
   checkpointComputerWorkspace,
+  createAgentHomeStore,
   FakeSandboxProvider,
   LocalAgentHomeStore,
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
-  PrismaRemoteDiskHomeRecords,
-  RemoteDiskAgentHomeStore,
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -86,10 +85,12 @@ describePostgres("erase computer (PostgreSQL)", () => {
     disk: () => {
       const disk = memoryDisk();
       const host = () =>
-        new RemoteDiskAgentHomeStore(
-          join(root, randomUUID()),
-          disk,
-          new PrismaRemoteDiskHomeRecords(system),
+        Object.assign(
+          createAgentHomeStore(join(root, randomUUID()), system, {
+            REMOTE_DISK_PROVIDER: "archil",
+            REMOTE_DISK_API_KEY: "test",
+          }),
+          { diskProvider: disk },
         );
       return { home: host(), otherHost: host(), pause: () => pauseOnce(disk, "writeFile") };
     },
@@ -218,19 +219,8 @@ describePostgres("erase computer (PostgreSQL)", () => {
         botId: bots.scout.id,
         expectedComputerId: team.id,
       });
-      expect(status.state).toBe("stopped");
-      // Payloads are encrypted at rest, so they are compared after the read.
-      const announced = await system.event.findMany({
-        where: { botId: { in: [bots.scout.id, bots.atlas.id] }, type: "computer.status" },
-      });
-      expect(
-        announced
-          .filter(({ payload }) => (payload as { status: string }).status === "suspended")
-          .map(({ botId }) => botId)
-          .sort(),
-      ).toEqual([bots.scout.id, bots.atlas.id].sort());
+      expect(status.state).toBe("running");
       expect(await row(team.id)).toMatchObject({
-        providerRef: null,
         homeStorageId: null,
         homeStorageKey: null,
         homeDiskId: null,
@@ -242,7 +232,6 @@ describePostgres("erase computer (PostgreSQL)", () => {
       expect(await versions(team.id)).toBe(0);
       expect(await names(home, team.homeKey)).toEqual([]);
       expect(await names(otherHost, team.homeKey)).toEqual([]);
-      await as(owner).boot({ botId: bots.atlas.id });
       expect((await files(team.id)).has("notes.md")).toBe(false);
 
       expect(await row(dedicated.id)).toEqual(kept);
@@ -271,7 +260,7 @@ describePostgres("erase computer (PostgreSQL)", () => {
       await late;
 
       expect(await row(dedicated.id)).toMatchObject({ homeStorageId: null, homeDiskId: null });
-      await as(owner).boot({ botId: bots.solo.id });
+      expect(await names(home, dedicated.homeKey)).toEqual([]);
       expect([...(await files(dedicated.id)).keys()]).toEqual([]);
     },
   );
@@ -309,7 +298,7 @@ describePostgres("erase computer (PostgreSQL)", () => {
       expect(await saving).toBeUndefined();
 
       expect(await row(dedicated.id)).toMatchObject({ homeStorageId: null, homeDiskId: null });
-      await as(owner).boot({ botId: bots.solo.id });
+      expect(await names(home, dedicated.homeKey)).toEqual([]);
       expect([...(await files(dedicated.id)).keys()]).toEqual([]);
     },
   );
@@ -334,28 +323,36 @@ describePostgres("erase computer (PostgreSQL)", () => {
       homeStorageId: expect.any(String),
     });
 
-    vi.spyOn(home, "remove").mockRejectedValueOnce(new Error("disk error"));
-    await expect(as(owner).erase(target)).rejects.toThrow("disk error");
-    expect((await row(dedicated.id)).homeStorageId).not.toBeNull();
+    // The versions are gone, but the computer still points at its save.
+    const versions = db.prisma.computerHomeVersion;
+    const deleteMany = versions.deleteMany.bind(versions);
+    const forget = vi.spyOn(versions, "deleteMany").mockImplementationOnce((async (args: never) => {
+      await deleteMany(args);
+      throw new Error("connection lost");
+    }) as never);
+    await expect(as(owner).erase(target)).rejects.toThrow("connection lost");
+    forget.mockRestore();
+    expect(await system.computerHomeVersion.count({ where: { computerId: dedicated.id } })).toBe(0);
+    expect(await row(dedicated.id)).toMatchObject({
+      state: "error",
+      homeStorageId: expect.any(String),
+    });
+
+    vi.spyOn(sandbox, "provision").mockRejectedValueOnce(new Error("No machine"));
+    await expect(as(owner).erase(target)).rejects.toThrow("No machine");
+    expect((await row(dedicated.id)).homeStorageId).toBeNull();
 
     await as(owner).erase(target);
-    await as(owner).boot({ botId: bots.solo.id });
     expect((await files(dedicated.id)).size).toBe(0);
   });
 
-  it("names every bot, and erases only for someone who may", async () => {
-    const { id, owner, member, team, dedicated, bots, as, row, bot } = await fixture();
-    await system.bot.update({ where: { id: bots.atlas.id }, data: { archivedAt: new Date() } });
+  it("erases only for someone who may", async () => {
+    const { id, owner, member, team, dedicated, bots, as, files, bot } = await fixture();
     const shared = { botId: bots.scout.id, expectedComputerId: team.id };
     const solo = { botId: bots.solo.id, expectedComputerId: dedicated.id };
-    expect((await as(owner).status({ botId: bots.scout.id })).eraseBots).toEqual([
-      "Atlas",
-      "Scout",
-    ]);
-    expect((await as(owner).status({ botId: bots.solo.id })).eraseBots).toEqual(["Solo"]);
-
     for (const target of [shared, solo]) {
-      expect(await as(member).status({ botId: target.botId })).not.toHaveProperty("eraseBots");
+      expect((await as(owner).status({ botId: target.botId })).canErase).toBe(true);
+      expect((await as(member).status({ botId: target.botId })).canErase).toBe(false);
       await expect(as(member).erase(target)).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
     const other = await fixture();
@@ -365,17 +362,20 @@ describePostgres("erase computer (PostgreSQL)", () => {
     const hidden = await bot("Diary", team.id, { conversationMode: "private" });
     await as(member).boot({ botId: hidden.id });
     const status = await as(member).status({ botId: hidden.id });
-    expect(status.eraseBots).toEqual(["Diary"]);
+    expect(status.canErase).toBe(true);
     const own = { botId: hidden.id, expectedComputerId: status.computerId! };
     await expect(as(owner).erase(own)).rejects.toThrow();
-    expect((await row(own.expectedComputerId)).state).toBe("running");
+    (await files(own.expectedComputerId)).set("notes.md", {
+      content: Buffer.from("private"),
+      executable: false,
+    });
     await as(member).erase(own);
-    expect((await row(own.expectedComputerId)).providerRef).toBeNull();
+    expect((await files(own.expectedComputerId)).has("notes.md")).toBe(false);
 
     // Neither machine can be replaced, so an erase would leave sign-ins behind.
     for (const kind of ["desktop", "wuying"]) {
       await system.computer.update({ where: { id: dedicated.id }, data: { kind } });
-      expect(await as(owner).status({ botId: bots.solo.id })).not.toHaveProperty("eraseBots");
+      expect((await as(owner).status({ botId: bots.solo.id })).canErase).toBe(false);
       await expect(as(owner).erase(solo)).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
     expect(await system.computer.count({ where: { spaceId: id } })).toBe(3);
@@ -485,7 +485,6 @@ function memoryBucket(): ObjectStorage {
 function memoryDisk() {
   const disks = new Map<string, Map<string, PortableFile>>();
   return {
-    describe: () => ({ id: "memory" }),
     createDisk: async () => {
       const diskId = randomUUID();
       disks.set(diskId, new Map());

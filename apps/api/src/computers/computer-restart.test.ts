@@ -115,7 +115,6 @@ async function harness(
     bot: {
       findFirst: vi.fn(async () => ({
         id: "bot",
-        name: "Bot",
         spaceId: "space",
         userId: "user",
         thread: { id: "thread" },

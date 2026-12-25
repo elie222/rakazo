@@ -94,11 +94,9 @@ when the computer is in an error state.
 **Restore last save** puts the computer back to its last saved workspace, rebuilding its system
 where it can. Unsaved work is lost.
 
-**Erase computer**, in the bot's settings, permanently deletes everything on its computer, including
-website sign-ins and files left by bots that used it before, and the bot starts on an empty one next
-time. Chats stay. The confirmation names every bot that uses the computer now. Only a space owner can
-erase a Team Computer. It is not offered where Rakazo cannot replace the machine, such as your own
-computer or a Wuying desktop.
+**Erase computer**, in the bot's settings on web and desktop, permanently deletes everything on the
+computer, including website sign-ins, for every bot that uses it, and starts it empty. Chats stay, and
+only a space owner can erase a Team Computer.
 
 ## Use your own computer
 

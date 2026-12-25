@@ -13,11 +13,11 @@ import {
   Prisma,
   recordComputerRunEnd,
   retryWhileDatabaseUnavailable,
-  runAsSystemInTransaction,
+  runAsSystem,
   runsOnComputer,
   spaceTakesWork,
 } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
 import { EMPTY_SAVED_HOME } from "../storage/home-versions.js";
 import {
@@ -31,7 +31,6 @@ import {
   failedReplacementState,
   needsOriginalDisk,
 } from "./computer-recovery.js";
-import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
 import {
@@ -72,13 +71,13 @@ export async function rollbackSuspension(computerId: string, release: () => Prom
   }
 }
 
-export type ComputerReplaceMode = "recover" | "reset" | "update";
+/** `erase` also deletes the saved home, so the replacement starts empty. */
+export type ComputerReplaceMode = "recover" | "reset" | "update" | "erase";
 
-/** `erase` also deletes the saved home, so the next start is empty. */
 export async function retireComputer(
   deps: ComputerLifecycleDeps,
   computerId: string,
-  mode: ComputerReplaceMode | "erase",
+  mode: ComputerReplaceMode,
   context: AdapterContext,
   onProgress?: ComputerUpdateProgress,
   options?: { handBackIdleTakeover?: boolean; requireAssignedBot?: boolean },
@@ -375,49 +374,36 @@ export async function retireComputer(
         if (!isSandboxGoneError(error)) throw error;
       }
     }
-    if (mode === "erase") await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
-    await deps.prisma.$transaction(async (tx) => {
-      const stopped = await tx.computer.updateMany({
-        where: {
-          id: computerId,
-          state: "suspending",
-          updatedAt: claimStamp,
-          maintenanceId: existing.maintenanceId ?? null,
-        },
-        data: {
-          ...stoppedComputer({ machine: "gone", control: "release" }),
-          // The replacement is a new machine; damage to the old one is no reason to hold it back.
-          autoRecoveredAt: null,
-          restoreRetryAt: null,
-          homeSaveLimit: Prisma.DbNull,
-          diskUsedBytes: null,
-          diskFreeBytes: null,
-          diskDismissedPercent: null,
-          updatedAt: claimStamp,
-          ...(mode === "erase" && {
-            ...EMPTY_SAVED_HOME,
-            // A save that outlived its claim checks this before it stores anything.
-            screenGeneration: { increment: 1 },
-            homeBackupPendingAt: null,
-            restorePending: false,
-          }),
-        },
-      });
-      if (stopped.count !== 1) throw new ComputerBusyError();
-      if (mode === "erase") {
-        // Only a system context can see version rows.
-        await runAsSystemInTransaction(tx, "forget an erased computer's saved versions", () =>
-          tx.computerHomeVersion.deleteMany({ where: { computerId } }),
-        );
-      }
+    if (mode === "erase") {
+      await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
+      await runAsSystem("forget an erased computer's saved versions", () =>
+        deps.prisma.computerHomeVersion.deleteMany({ where: { computerId } }),
+      );
+    }
+    const stopped = await deps.prisma.computer.updateMany({
+      where: {
+        id: computerId,
+        state: "suspending",
+        updatedAt: claimStamp,
+        maintenanceId: existing.maintenanceId ?? null,
+      },
+      data: {
+        ...stoppedComputer({ machine: "gone", control: "release" }),
+        // The replacement is a new machine; damage to the old one is no reason to hold it back.
+        autoRecoveredAt: null,
+        restoreRetryAt: null,
+        homeSaveLimit: Prisma.DbNull,
+        diskUsedBytes: null,
+        diskFreeBytes: null,
+        diskDismissedPercent: null,
+        updatedAt: claimStamp,
+        // A save that outlived its claim checks the generation before it stores anything.
+        ...(mode === "erase" && { ...EMPTY_SAVED_HOME, screenGeneration: { increment: 1 } }),
+      },
     });
+    if (stopped.count !== 1) throw new ComputerBusyError();
     phase = "stopped";
     await recordComputerRunEnd(deps.prisma, existing, "replaced");
-    if (mode === "erase")
-      await bestEffort(
-        "announce erased computer",
-        announceComputerStatus(deps, existing, "suspended"),
-      );
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
   } catch (error) {
     const failedState = failedReplacementState(previousState, phase, retained);

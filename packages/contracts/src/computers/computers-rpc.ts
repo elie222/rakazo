@@ -67,7 +67,7 @@ export const computersRpc = {
     reset: oc.input(repairTarget).output(ComputerStatusSchema),
     /** Force-stops the computer without saving, then boots it again; recovers a wedged one. */
     restart: oc.input(restartTarget).output(ComputerStatusSchema),
-    /** Deletes the computer's files and sign-ins for good; its next start is empty. */
+    /** Deletes the computer's files and sign-ins for good, then starts it empty. */
     erase: oc.input(restartTarget).output(ComputerStatusSchema),
     update: oc.input(botId).output(ComputerUpdateSchema),
     updates: oc.output(z.array(ComputerUpdateSchema)),

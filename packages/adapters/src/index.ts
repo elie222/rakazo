@@ -68,7 +68,6 @@ export type {
 } from "./computers/computer-provider-descriptor.js";
 export * from "./computers/computer-provider-registry.js";
 export { needsOriginalDisk } from "./computers/computer-recovery.js";
-export { retireComputer } from "./computers/computer-replacement.js";
 export * from "./computers/computer-shutdown.js";
 export * from "./computers/computer-update.js";
 export * from "./computers/computer-wake.js";
@@ -430,10 +429,7 @@ export * from "./storage/home.js";
 export type { HomeCacheOptions } from "./storage/home-cache-lock.js";
 export { exportLocalHome } from "./storage/home-object.js";
 export * from "./storage/home-object-store.js";
-export {
-  PrismaRemoteDiskHomeRecords,
-  RemoteDiskAgentHomeStore,
-} from "./storage/home-remote-disk.js";
+export { RemoteDiskAgentHomeStore } from "./storage/home-remote-disk.js";
 export * from "./storage/home-sweep.js";
 export { EMPTY_SAVED_HOME } from "./storage/home-versions.js";
 export { ObjectStorageUnavailableError } from "./storage/object-storage-common.js";

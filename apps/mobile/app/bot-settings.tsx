@@ -36,7 +36,6 @@ import { BotSharing } from "../components/bots/bot-sharing";
 import { useMeetingSpeechSettings } from "../components/bots/meeting-speech-settings";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
-import { useComputerEraseRows } from "../components/computers/computer-erase";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
 import { useComputerMaintenanceRows } from "../components/computers/computer-maintenance-actions";
 import { glassHeaderOptions } from "../components/native/glass-title";
@@ -134,7 +133,6 @@ function BotSettings() {
   const canEdit = bot?.canEdit ?? true;
   const computerMaintenanceRows = useComputerMaintenanceRows(botId, canEdit);
   const computerHomeVersionRows = useComputerHomeVersionRows(botId);
-  const computerEraseRows = useComputerEraseRows(botId);
   const [deviceVoiceEnabled, setDeviceVoiceEnabled] = useState(false);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voiceId, setVoiceId] = useState<string | undefined>();
@@ -717,7 +715,6 @@ function BotSettings() {
               />
               {computerMaintenanceRows}
               {computerHomeVersionRows}
-              {computerEraseRows}
             </SettingsGroup>
             {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
             {bot?.canChangeConversationMode || conversationMode.value === "private" ? (

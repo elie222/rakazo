@@ -1,9 +1,6 @@
-import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { eraseComputerWarning } from "@rakazo/i18n/computer-usage";
 import { Button, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
@@ -14,7 +11,7 @@ export function ComputerErase({ botId }: { botId: string }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const read = queries.computer.status.queryOptions({ input: { botId } });
-  const { data, refetch } = useQuery(read);
+  const { data } = useQuery(read);
   const [open, setOpen] = useState(false);
   const labelId = useId();
   const erase = useSave({
@@ -26,7 +23,7 @@ export function ComputerErase({ botId }: { botId: string }) {
     },
   });
   const computerId = data?.computerId;
-  if (!data?.eraseBots || !computerId) return null;
+  if (!data?.canErase || !computerId) return null;
 
   return (
     <div className="flex min-h-12 items-center justify-between gap-3 text-body text-foreground">
@@ -39,11 +36,9 @@ export function ComputerErase({ botId }: { botId: string }) {
         aria-describedby={labelId}
         onClick={() => {
           erase.reset();
-          void refetch();
           setOpen(true);
         }}
       >
-        <Trash2 />
         <Trans>Erase computer</Trans>
       </Button>
       <ConfirmDialog
@@ -51,16 +46,13 @@ export function ComputerErase({ botId }: { botId: string }) {
         onCancel={() => setOpen(false)}
         busy={erase.pending}
         title={<Trans>Erase computer?</Trans>}
-        description={eraseComputerWarning(data.eraseBots, i18n.locale)}
-        error={
-          erase.error ? (
-            <>
-              <Trans>Could not erase computer</Trans>
-              <br />
-              {errorText(erase.error)}
-            </>
-          ) : null
+        description={
+          <Trans>
+            This permanently deletes everything on this computer, including website sign-ins, for
+            every bot that uses it. Chats stay.
+          </Trans>
         }
+        error={erase.error ? errorText(erase.error, t`Could not erase computer`) : null}
         confirmLabel={erase.pending ? <Trans>Erasing…</Trans> : <Trans>Erase</Trans>}
         onConfirm={() => erase.run(computerId)}
       />

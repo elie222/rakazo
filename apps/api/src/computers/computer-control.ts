@@ -23,7 +23,6 @@ import {
   releaseComputerControlLease,
   releaseComputerExecutionLease,
   replaceComputer,
-  retireComputer,
   revokeOnResume,
   sandboxAllowanceUsedUp,
   sandboxKindCapabilities,
@@ -245,46 +244,32 @@ export async function computerStatus(
     bot.computer?.controlLeaseId &&
     status.controlHolder !== "user" &&
     !revokeOnResume(bot.computer);
-  const eraseBots = await erasableComputerBots(deps.prisma, actor, bot);
   return {
     ...status,
     ...(repairWork || otherBotControls || revokePending ? { repairBlocked: true } : {}),
-    ...(eraseBots ? { eraseBots } : {}),
+    canErase: await canEraseComputer(deps.prisma, actor, bot),
   };
 }
 
-/**
- * The names of every bot that loses its files when this person erases the bot's computer, or
- * null when they may not. Only a Space owner may erase a Team Computer, and owners see every bot.
- */
-async function erasableComputerBots(
+/** Only a Space owner may erase a Team Computer. */
+async function canEraseComputer(
   prisma: PrismaClient,
   actor: Actor,
   bot: Awaited<ReturnType<typeof getComputerBot>>,
-): Promise<string[] | null> {
+): Promise<boolean> {
   const { computer } = bot;
-  if (!computer) return null;
   // Without a machine to replace, sign-ins and files outside the bot's folder would remain.
-  if (!sandboxKindCapabilities(computer.kind).inPlaceUpdate) return null;
-  if (computer.scope === "team") {
-    if (!(await isSpaceOwner(prisma, actor))) return null;
-    const bots = await prisma.bot.findMany({
-      where: { computerId: computer.id, spaceId: actor.spaceId },
-      select: { name: true },
-      orderBy: { name: "asc" },
-    });
-    return bots.map(({ name }) => name);
-  }
+  if (!computer || !sandboxKindCapabilities(computer.kind).inPlaceUpdate) return false;
+  if (computer.scope === "team") return isSpaceOwner(prisma, actor);
   // A member's computer for a private bot is their own, whoever may edit the bot.
-  if (computer.scope !== "member") {
-    try {
-      await assertCanChangeBot(prisma, actor, bot);
-    } catch (error) {
-      if (error instanceof ClientError) return null;
-      throw error;
-    }
+  if (computer.scope === "member") return true;
+  try {
+    await assertCanChangeBot(prisma, actor, bot);
+    return true;
+  } catch (error) {
+    if (error instanceof ClientError) return false;
+    throw error;
   }
-  return [bot.name];
 }
 
 /** Whether this person holds this bot's user control, so they may drive its screen. */
@@ -469,7 +454,7 @@ export async function runComputerReplace(
       message: "Computer update is not available on this device",
     });
   }
-  if (mode === "erase" && !(await erasableComputerBots(deps.prisma, context.actor, bot)))
+  if (mode === "erase" && !(await canEraseComputer(deps.prisma, context.actor, bot)))
     throw new ClientError("FORBIDDEN", "You can't erase this computer.");
   const manualRunId = `${mode}:${randomUUID()}`;
   const lease = await acquireComputerExecutionLease(deps.prisma, {
@@ -478,29 +463,19 @@ export async function runComputerReplace(
     botId: bot.id,
   });
   try {
-    const replaceContext = {
-      ...computerContext(context.actor, bot.id, mode),
-      screenLeaseId: screenLeaseIdForRun(lease, manualRunId),
-    };
-    const options = {
-      handBackIdleTakeover: true,
-      requireAssignedBot: Boolean(expectedComputerId),
-    };
-    // An erased computer stays off; its next start is a new, empty one.
-    if (mode === "erase") {
-      await retireComputer(deps, bot.computer.id, mode, replaceContext, undefined, options);
-    } else {
-      await replaceComputer(
-        deps,
-        bot.computer.id,
-        mode,
-        replaceContext,
-        "none",
-        undefined,
-        options,
-      );
-      scheduleComputerSleep(deps.jobs, bot.computer.id);
-    }
+    await replaceComputer(
+      deps,
+      bot.computer.id,
+      mode,
+      {
+        ...computerContext(context.actor, bot.id, mode),
+        screenLeaseId: screenLeaseIdForRun(lease, manualRunId),
+      },
+      "none",
+      undefined,
+      { handBackIdleTakeover: true, requireAssignedBot: Boolean(expectedComputerId) },
+    );
+    scheduleComputerSleep(deps.jobs, bot.computer.id);
   } finally {
     await releaseComputerExecutionLease(deps.prisma, lease);
   }
