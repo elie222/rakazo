@@ -1620,6 +1620,8 @@ model Thread {
   historyCompactionGeneration Int        @default(0)
   /// After a summary came back over the size limit, compaction waits until nextMessageSeq reaches this.
   historyCompactionRetryAfterSeq Int?
+  /// Verified prefix hint (digests and counts only; no text or tool output) for visible-only runs.
+  visibleTurnCacheJson        String?    @db.Text
   reads                       ThreadRead[]
   messages                    Message[]
   prunedMessageNonces         PrunedMessageNonce[]

@@ -301,7 +301,9 @@ export function warmHistory(
   const { strategy } = built.decision;
   if (strategy !== "retrieval" && strategy !== "cache-aware") return { reason: "strategy" };
   const config = request.model;
-  const last = ctx.messages.findLastIndex((message) => message.role === "assistant");
+  const last = ctx.messages.findLastIndex(
+    (message) => message.role === "assistant" || Boolean((message as CachedReply)[turnCache]),
+  );
   if (last < 0) return { reason: "no-assistant" };
   // Delivery receipts have no hint and a peer can use different instructions.
   // Choose one candidate, then verify the whole prefix against authorized history.

@@ -12,5 +12,5 @@
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 226,
   "packages/auth/src/index.ts": 252,
   "packages/core/src/node/desktop-runtime.ts": 192,
-  "packages/db/src/threads/events.ts": 70
+  "packages/db/src/threads/events.ts": 69
 }

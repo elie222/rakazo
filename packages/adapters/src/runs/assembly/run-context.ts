@@ -186,6 +186,8 @@ export interface ReplyState {
   redactor: ReturnType<typeof createStreamingRedactor>;
   /** The runtime's record of the turn as sent, stored with the final reply. */
   transcript?: string;
+  /** Verified visible-history prefix hint (digests only) for non-tool-replaying runs. */
+  visibleTurnCache?: string;
 }
 
 export interface ApprovalState {
@@ -353,7 +355,6 @@ export interface RunSource {
   myChatsAllowed: boolean;
   conversationThreadId?: string;
   voiceCall: boolean;
-  callEndRun: boolean;
   callClientNonce: string | null;
   peerMessage: Awaited<ReturnType<typeof loadBotMessageContext>>;
   /** Whose own computer user_computer_shell may reach (see userComputerOwner). */

@@ -310,15 +310,7 @@ export const messagingTools: ToolHandlers = {
     const { deps, run, bot, thread } = ctx;
     const { args } = call;
     return call.finish(
-      await endCallFromTool(
-        deps,
-        run,
-        thread.id,
-        bot.id,
-        args,
-        ctx.source.callClientNonce,
-        ctx.source.callEndRun,
-      ),
+      await endCallFromTool(deps, run, thread.id, bot.id, args, ctx.source.callClientNonce),
     );
   },
   async request_takeover() {
