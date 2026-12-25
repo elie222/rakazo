@@ -518,6 +518,8 @@ const blank: Omit<Item, "id" | "title" | "content"> = {
   memory: false,
   needs: "",
   provider: "",
+  modelKey: "",
+  modelNote: "",
 };
 
 /** A label that itself looks like a key reads as its kind and position instead. */
@@ -660,20 +662,28 @@ function reviewOf(prepared: Prepared, readId: string, spaceId: string): Review {
     ...section(
       "routines",
       "Routines",
-      plan.routines.map((entry) => ({
-        ...blank,
-        id: entry.id,
-        title: entry.title,
-        content: entry.content,
-        checked: ticked(entry.id),
-        note: join([
-          looksLikeCredential(entry.content) && KEY_NOTE,
-          entry.model && !modelUsableFor(entry.model)
-            ? `Model ${entry.model.title} is unavailable; this routine will use the bot model.`
-            : "",
-          statusNote(entry.status, entry.warnings),
-        ]),
-      })),
+      plan.routines.map((entry) => {
+        // The sentence is carried separately so the contract can show it only while the
+        // provider's key is unticked; it is populated for every model that needs a key.
+        const model = entry.model;
+        const modelNote =
+          model && model.status !== "ready"
+            ? `Model ${model.title} is unavailable; this routine will use the bot model.`
+            : "";
+        return {
+          ...blank,
+          id: entry.id,
+          title: entry.title,
+          content: entry.content,
+          checked: ticked(entry.id),
+          note: join([
+            looksLikeCredential(entry.content) && KEY_NOTE,
+            statusNote(entry.status, entry.warnings),
+          ]),
+          modelKey: model?.status === "needs_key" ? model.provider : "",
+          modelNote,
+        };
+      }),
       changed(plan.routines) || plan.routines.some((entry) => !modelUsableFor(entry.model)),
     ),
     ...section(
