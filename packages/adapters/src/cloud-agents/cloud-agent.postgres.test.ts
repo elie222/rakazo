@@ -594,13 +594,40 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await names()).toEqual(["cloud_agent"]);
     });
 
-    it("keeps earlier files when a follow-up cites new ones", async () => {
-      const { h, id, end, names } = await launched();
+    it("posts a follow-up's files once each at the end of the chat, even after a stop", async () => {
+      const { h, id, end, message, names } = await launched();
       await end(["demo.mp4"]);
       await h.tool("reply", { id, prompt: "Again" });
       await h.poll(id);
-      await end(["mobile.png"]);
-      expect(await names()).toEqual(["cloud_agent", "demo.mp4", "mobile.png"]);
+      await asSystem(prisma).run.update({
+        where: { id: h.run.id },
+        data: { status: "cancelled" },
+      });
+      await end(["notes.txt", "mobile.png"]);
+      await h.poll(id);
+      expect(await names()).toEqual(["cloud_agent", "demo.mp4"]);
+      const card = await message();
+      expect(card.blocks).toMatchObject([{ status: "finished" }, {}]);
+      const posted = await asSystem(prisma).message.findMany({
+        where: { threadId: h.thread.id, seq: { gt: card.seq } },
+        orderBy: { seq: "asc" },
+      });
+      expect(posted).toMatchObject([
+        { role: "bot", runId: h.run.id, blocks: [{ kind: "image", name: "mobile.png" }] },
+        { role: "bot", runId: h.run.id, blocks: [{ kind: "file", name: "notes.txt" }] },
+      ]);
+      const events = await asSystem(prisma).event.findMany({
+        where: { threadId: h.thread.id },
+        orderBy: { seq: "desc" },
+        take: 3,
+      });
+      expect(events.map((event) => event.type)).toEqual([
+        "thread.message.created",
+        "thread.message.created",
+        "thread.cloud_agent",
+      ]);
+      expect(h.deps.events.notify).toHaveBeenLastCalledWith(h.thread.id, events[0]!.seq);
+      expect(await h.wakes()).toHaveLength(2);
     });
 
     it("saves and posts nothing when the chat is cleared during the copy", async () => {

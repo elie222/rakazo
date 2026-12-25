@@ -21,6 +21,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { GENERATED_VIDEO_MAX_BYTES } from "../media/media-generation-provider.js";
+import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
@@ -453,6 +454,7 @@ async function finishPoll(
     let wakeRunId: string | undefined;
     if (message && !detached) {
       const nextBlock = cloudAgentBlock(saved);
+      const cardFiles = saved.generation === 0 ? files : [];
       const next = changeMessageBlocks(message, (block) =>
         block.kind === "cloud_agent" &&
         block.agentId === agent.id &&
@@ -461,13 +463,13 @@ async function finishPoll(
           : block,
       );
       if (next) {
-        const stored = [...next.stored, ...files];
+        const stored = [...next.stored, ...cardFiles];
         await tx.message.update({ where: { id: message.id }, data: { blocks: stored } });
         const event = await appendEventInTransaction(tx, {
           spaceId: agent.spaceId,
           threadId: agent.threadId,
           botId: agent.botId,
-          ...(files.length
+          ...(cardFiles.length
             ? {
                 type: "thread.message.updated" as const,
                 // Clients take the message's run from this event, even one that was stopped.
@@ -486,6 +488,21 @@ async function finishPoll(
         });
         seq = event.seq;
       }
+      // A follow-up's card is far up the chat. One message per file, as history expects.
+      if (saved.generation > 0 && message.runId)
+        for (const file of files) {
+          const run = { ...agent, id: message.runId };
+          const posted = await persistMessageInTransaction(
+            tx,
+            run,
+            "bot",
+            [file],
+            undefined,
+            undefined,
+            true,
+          );
+          seq = posted.eventSeq;
+        }
       if (terminal && saved.wakeGeneration < saved.generation) {
         // Provider text is untrusted. Wake with local identity and status only.
         const task = await tx.task.create({
