@@ -57,6 +57,21 @@ it("stops at 2,000 rows below the titles and says so", () => {
   expect(tall.cut).toBe(true);
 });
 
+it("handles MIME parameters and caps wide rows and total cells", () => {
+  expect(table("a,b\n1,2", { mimeType: "text/csv; charset=utf-8" }).rows).toEqual([
+    ["a", "b"],
+    ["1", "2"],
+  ]);
+  const wide = table(`h\n${",".repeat(500)}`);
+  expect(wide.rows[0]).toHaveLength(200);
+  expect(wide.rows[1]).toHaveLength(200);
+  expect(wide.cut).toBe(true);
+
+  const dense = table(`${"1,".repeat(199)}1\n`.repeat(300));
+  expect(dense.rows).toHaveLength(200);
+  expect(dense.cut).toBe(true);
+});
+
 it("keeps file text from closing the script", () => {
   const colors = { background: "", foreground: "", mutedForeground: "", border: "" };
   const input = { mimeType: "text/csv", cut: false, rtl: false, colors };

@@ -40,6 +40,10 @@ async function readStart(file: File): Promise<string> {
   }
 }
 
+function baseMimeType(mimeType: string): string {
+  return mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
 export async function computePreview(mimeType: string, file: File): Promise<PreviewContent> {
   switch (artifactPreviewKind(mimeType)) {
     case "html":
@@ -49,10 +53,12 @@ export async function computePreview(mimeType: string, file: File): Promise<Prev
         : { kind: "html", html: await file.text() };
     case "markdown":
       return { kind: "markdown", text: await readTextPreview(file) };
-    case "text":
-      if (mimeType === "text/csv" || mimeType === "text/tab-separated-values")
-        return { kind: "table", mimeType, ...(await readTextStart(file)) };
+    case "text": {
+      const normalized = baseMimeType(mimeType);
+      if (normalized === "text/csv" || normalized === "text/tab-separated-values")
+        return { kind: "table", mimeType: normalized, ...(await readTextStart(file)) };
       return { kind: "text", text: await readTextPreview(file) };
+    }
     case "pdf":
       return { kind: "pdf", uri: file.uri };
     case "image":

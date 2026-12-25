@@ -3,6 +3,9 @@ import { withSandboxedArtifactCsp } from "./artifact-sandbox.js";
 
 /** Rows are laid out all at once, so far more than this holds the page up for seconds. */
 const TABLE_MAX_ROWS = 2_000;
+/** Caps wide rows and total cells so a pathological file cannot freeze the WebView. */
+const TABLE_MAX_COLUMNS = 200;
+const TABLE_MAX_CELLS = 40_000;
 
 /**
  * A CSV or TSV as a table whose titles and row numbers stay in place while it scrolls. Tapping a
@@ -25,14 +28,31 @@ export function tableDocument({
   // Excel saves CSV with semicolons where the comma is the decimal mark.
   const titles = source.replace(/(^|[,;])"(?:[^"]|"")*"/g, "$1").split(/[\r\n]/, 1)[0]!;
   const separator = titles.includes(";") && !titles.includes(",") ? ";" : ",";
-  const all = dsvFormat(mimeType === "text/csv" ? separator : "\t").parseRows(source);
+  const normalizedMime = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  const all = dsvFormat(normalizedMime === "text/csv" ? separator : "\t").parseRows(source);
   // The last row of a cut text is most likely only half there.
   if (cut && all.length > 1) all.pop();
-  const rows = all.slice(0, TABLE_MAX_ROWS + 1);
+  const rows: string[][] = [];
+  let truncated = cut;
+  let cellCount = 0;
+  for (const rawRow of all) {
+    if (rows.length >= TABLE_MAX_ROWS + 1) {
+      truncated = true;
+      break;
+    }
+    const row = rawRow.length > TABLE_MAX_COLUMNS ? rawRow.slice(0, TABLE_MAX_COLUMNS) : rawRow;
+    if (rawRow.length > TABLE_MAX_COLUMNS) truncated = true;
+    if (rows.length > 1 && cellCount + row.length > TABLE_MAX_CELLS) {
+      truncated = true;
+      break;
+    }
+    rows.push(row);
+    cellCount += row.length;
+  }
   // Every column needs a title cell, or its rows show through the title row.
-  const width = Math.max(...rows.map((row) => row.length));
+  const width = Math.max(0, ...rows.map((row) => row.length));
   while (rows[0] && rows[0].length < width) rows[0].push("");
-  const data = JSON.stringify({ rows, cut: cut || rows.length < all.length });
+  const data = JSON.stringify({ rows, cut: truncated });
   return withSandboxedArtifactCsp(
     [
       `<!DOCTYPE html><html dir="${rtl ? "rtl" : "ltr"}"><meta charset="utf-8">`,
