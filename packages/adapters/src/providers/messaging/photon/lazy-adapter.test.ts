@@ -13,6 +13,7 @@ import {
 const fake = vi.hoisted(() => ({
   created: [] as Record<string, unknown>[],
   listens: [] as { durationMs: number; signal: AbortSignal; options: WebhookOptions }[],
+  gatewayResponse: undefined as (() => Response) | undefined,
   chat: undefined as ChatInstance | undefined,
   initialize: vi.fn(async (chat: ChatInstance) => {
     fake.chat = chat;
@@ -48,7 +49,7 @@ vi.mock("@photon-ai/chat-adapter-imessage", () => ({
         signal: AbortSignal,
       ) => {
         fake.listens.push({ durationMs, signal, options });
-        return new Response(null, { status: 200 });
+        return fake.gatewayResponse?.() ?? new Response(null, { status: 200 });
       },
     };
   },
@@ -61,6 +62,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   fake.created.length = 0;
   fake.listens.length = 0;
+  fake.gatewayResponse = undefined;
 });
 
 afterEach(() => {
@@ -91,6 +93,19 @@ describe("LazyPhotonAdapter", () => {
     expect(fake.listens[1]!.signal.aborted).toBe(true);
     await vi.advanceTimersByTimeAsync(PHOTON_LISTEN_WINDOW_MS * 3);
     expect(fake.listens).toHaveLength(2);
+  });
+
+  it("cancels the gateway listener response body when a listen window resolves", async () => {
+    const cancel = vi.fn(async () => undefined);
+    const body = new ReadableStream({ cancel });
+    fake.gatewayResponse = () => new Response(body, { status: 200 });
+
+    const adapter = new LazyPhotonAdapter({ ...credentials, pollInboundMessages: true });
+    await adapter.initialize(chat);
+    await Promise.resolve();
+
+    expect(cancel).toHaveBeenCalledOnce();
+    await adapter.stopPolling();
   });
 
   it("retries a stream delivery whose processing fails, then gives up", async () => {

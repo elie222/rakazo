@@ -221,6 +221,7 @@ export class LazyPhotonAdapter implements Adapter {
       adapter
         .startGatewayListener(options, PHOTON_LISTEN_WINDOW_MS, this.window.signal)
         .then((response) => {
+          void response.body?.cancel().catch(() => undefined);
           if (!response.ok) {
             getLogger().warn("photon inbound listener did not start", { status: response.status });
           }
