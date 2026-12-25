@@ -1,13 +1,19 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
+import type { AdapterContext } from "@rakazo/adapter-kit";
 import { SandboxRateLimitError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import { retry } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import type { RestoreFiles } from "../../../computers/computer-workspace.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
+import type { BoatCommandResult } from "./boat-command-result.js";
+import { BOAT_ARCHIVE_PREFIX } from "./boat-leftovers.js";
 
 const compress = promisify(gzip);
 const RESTORE_UPLOAD_CONCURRENCY = 4;
+/** Large multi-gigabyte restores with many files can exceed 9 minutes to unpack and swap. */
+const BOAT_RESTORE_APPLY_TIMEOUT_MS = 25 * 60_000;
 
 // Python gzip reads concatenated frames. Group them by wire size so highly
 // compressible homes need fewer signed PUTs while retries stay bounded.
@@ -179,29 +185,28 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
         if kind not in (2,3):
             raise ValueError('invalid entry')
         mode,size = struct.unpack('>HQ',read(10))
-        with target.open('x+b') as f:
+        with target.open('xb') as f:
             if kind == 3:
                 phase = 'reuse'
                 expected = read(32)
                 src = home / name
                 if src.resolve() != src:
                     raise ValueError('linked restore base')
+                check = hashlib.sha256(name.encode()+b'\x00')
                 with src.open('rb') as existing:
-                    shutil.copyfileobj(existing, f, 1024*1024)
-                if f.tell() != size:
+                    while data := existing.read(1024*1024):
+                        f.write(data)
+                        check.update(data)
+                if f.tell() != size or check.digest() != expected:
                     raise ValueError('restore base changed')
             else:
                 while size:
                     data = read(min(size,1024*1024),False)
                     f.write(data)
+                    verified.update(data)
                     size -= len(data)
-            os.fchmod(f.fileno(),0o700 if mode & 0o100 else 0o600)
-            f.seek(0)
-            check = hashlib.sha256(name.encode()+b'\x00') if kind == 3 else verified
-            while data := f.read(1024*1024):
-                check.update(data)
-            if kind == 3 and check.digest() != expected:
-                raise ValueError('restore base changed')
+            if mode & 0o100:
+                os.fchmod(f.fileno(),0o700)
     phase = 'verify'
     if pending or next(stream,None) or verified.hexdigest() != digest:
         raise ValueError('restore verification failed')
@@ -249,13 +254,95 @@ export function inventoryCommand(home: string, index: string) {
   return `python3 -I -c ${shellQuote(inventory)} ${shellQuote(home)} ${shellQuote(index)}`;
 }
 
-export function parseInventory(bytes: Uint8Array): Set<string> {
+function parseInventory(bytes: Uint8Array): Set<string> {
   return new Set(
     Buffer.from(bytes)
       .toString("ascii")
       .split("\n")
       .filter((line) => line.length === 64),
   );
+}
+
+/** Guest output is untrusted. Only accept the unpacker's fixed phase and integers. */
+function parseRestoreFailure(stderr: string) {
+  const detail =
+    /^RKZH (stage|transfer|decode|reuse|verify|exchange|cleanup) (\d{1,5}) (\d{1,8})$/.exec(
+      stderr.trim(),
+    );
+  if (!detail) return null;
+  const phase = detail[1]!;
+  return {
+    phase,
+    errno: Number(detail[2]),
+    part: phase === "transfer" ? Number(detail[3]) : undefined,
+  };
+}
+
+export async function restorePackedWorkspace(
+  sandboxId: string,
+  workspace: string,
+  files: RestoreFiles,
+  kept: boolean,
+  inventoryTimeoutMs: number,
+  io: {
+    runCommand: (command: string, timeoutMs: number) => Promise<BoatCommandResult>;
+    readFile: (path: string, maxBytes: number) => Promise<Uint8Array>;
+    uploadBytes: (path: string, bytes: Uint8Array, signal: AbortSignal) => Promise<void>;
+    removeDirectory: (dir: string) => Promise<void>;
+  },
+  context: AdapterContext,
+): Promise<void> {
+  const parts = BOAT_ARCHIVE_PREFIX + randomUUID();
+  const run = async (
+    step: "prepare" | "inventory" | "apply",
+    command: string,
+    timeoutMs: number,
+  ) => {
+    const result = await io.runCommand(command, timeoutMs);
+    if (result.exitCode === 0 && !result.timedOut) return;
+    const detail = step === "apply" && !result.timedOut ? parseRestoreFailure(result.stderr) : null;
+    const phase = detail?.phase ?? step;
+    getLogger().warn("computer.restore_command_failed", {
+      provider: "boat",
+      "sandbox.id": sandboxId,
+      phase,
+      errno: detail?.errno,
+      part: detail?.part,
+      exitCode: result.exitCode,
+      timedOut: result.timedOut,
+    });
+    const status = result.timedOut ? "timed out" : `exit ${result.exitCode}`;
+    throw new Error(`Boat restore failed during ${phase} (${status})`);
+  };
+  await run("prepare", `mkdir -m 700 -- ${shellQuote(parts)}`, 60_000);
+  try {
+    const prepareReuse = kept
+      ? async () => {
+          const index = `${parts}/index`;
+          await run("inventory", inventoryCommand(workspace, index), inventoryTimeoutMs);
+          return parseInventory(await io.readFile(index, 6500000));
+        }
+      : undefined;
+    const { count, digest, uploadedBytes } = await uploadRestore(
+      (signal) => files.archive(prepareReuse, signal),
+      (index, bytes, signal) => io.uploadBytes(`${parts}/${index}`, bytes, signal),
+      context.signal,
+    );
+    if (!count) throw new Error("Saved workspace unavailable for Boat restore");
+    await run(
+      "apply",
+      restoreCommand(workspace, parts, count, digest),
+      BOAT_RESTORE_APPLY_TIMEOUT_MS,
+    );
+    getLogger().info("computer.restore_verified", {
+      provider: "boat",
+      "sandbox.id": sandboxId,
+      parts: count,
+      uploadedBytes,
+    });
+  } finally {
+    await io.removeDirectory(parts);
+  }
 }
 
 const inventory = String.raw`
