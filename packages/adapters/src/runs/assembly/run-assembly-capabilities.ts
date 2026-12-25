@@ -70,6 +70,7 @@ import { runningHelpers } from "../../tasks/running-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
+import { bindRunShutdown } from "../lifecycle/run-attempt.js";
 import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
 import {
@@ -300,7 +301,28 @@ export async function prepareRunComputer(
       }
       computerUse.leaseWaitMs = Math.round(performance.now() - requestedAt);
       getLogger().info("computer.requested");
-      const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
+      const turnShutdown = deps.shutdownSignal;
+      const transferShutdown = deps.checkpointShutdownSignal;
+      let restoreDrainBound = false;
+      const computer = await (async () => {
+        try {
+          return transferShutdown
+            ? await provisionComputer(deps, storedComputer.id, context, "bot", async (stage) => {
+                if (
+                  stage === "restoring" &&
+                  !restoreDrainBound &&
+                  !turnShutdown?.aborted &&
+                  hold.lease.valid
+                ) {
+                  restoreDrainBound = true;
+                  bindRunShutdown(hold, transferShutdown);
+                }
+              })
+            : await provisionComputer(deps, storedComputer.id, context, "bot");
+        } finally {
+          if (restoreDrainBound) bindRunShutdown(hold, turnShutdown);
+        }
+      })();
       provisionedAt = performance.now();
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
@@ -509,7 +531,7 @@ export async function preloadRunMetadata(
         select: { id: true },
         take: 1,
       }),
-      helperToolAllowed("stop_subagent", run.trigger)
+      helperToolAllowed("stop_subagent", run.trigger) && !records.nonOwnerChatRun
         ? bestEffort(
             "load running subagents",
             runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),
@@ -721,6 +743,7 @@ export async function selectRunTools(
     bot,
     channelId,
     conversationRun,
+    nonOwnerMessagingRun,
     nonOwnerChatRun,
     sourceBlocks,
     task,
@@ -863,6 +886,7 @@ export async function selectRunTools(
     // open, approve or use one.
     ...(run.userId === bot.userId &&
     !privateMemberUserId &&
+    !nonOwnerMessagingRun &&
     offersAgentConnectionTools({
       hasMessagingIdentity,
       crossSpaceCommunication: bot.crossSpaceCommunication === true,
@@ -904,9 +928,9 @@ export async function selectRunTools(
   }
   const initialOutsideText = replayOutsideText(recordedHistory, newestHistoryResults(history));
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
-  // so it gets no connector tools either.
+  // and non-owner chat runs never reach the owner's connected apps.
   const tools =
-    run.trigger === "created"
+    run.trigger === "created" || nonOwnerMessagingRun
       ? strategicBuiltins
       : [...strategicBuiltins, ...strategicConnectorTools];
   const unavailableToolReasons = unavailableBuiltinToolReasons(

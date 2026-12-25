@@ -27,6 +27,7 @@ import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js"
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import { stopBackgroundHelper } from "../../tasks/running-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { conversationBusinessChat } from "../assembly/run-context.js";
 import { completionNotificationPreview, notifyRun } from "../lifecycle/run-notifications.js";
 import {
   canPostLongTaskHeadsUp,
@@ -95,7 +96,7 @@ async function prepareSentFiles(
   call: ToolCall,
   recipient: { botId?: string; name?: string; groupId?: string },
 ): Promise<{ error: string } | SentFiles> {
-  const paths = filePaths(call);
+  const paths = await filePaths(ctx, call);
   if ("error" in paths) return paths;
   if (!paths.length) return { files: [], sharedPaths: [] };
   const target = await findRecipient(ctx, recipient);
@@ -129,8 +130,11 @@ async function prepareSentFiles(
   return { files: copies, sharedPaths: [], recipientId: target.id };
 }
 
-/** The `files` argument as distinct paths, or why it can't be used. */
-function filePaths(call: ToolCall): { error: string } | string[] {
+/**
+ * The `files` argument as distinct paths, or why it can't be used. Others can open what it hands
+ * on, so a Business chat hands on none.
+ */
+async function filePaths(ctx: RunContext, call: ToolCall): Promise<{ error: string } | string[]> {
   const raw = call.args.files;
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw) || raw.some((path) => typeof path !== "string" || !path.trim())) {
@@ -140,6 +144,7 @@ function filePaths(call: ToolCall): { error: string } | string[] {
   if (paths.length > ATTACHMENT_MAX_COUNT) {
     return { error: `send at most ${ATTACHMENT_MAX_COUNT} files; zip the rest into one file` };
   }
+  if (paths.length && (await conversationBusinessChat(ctx))) return { error: BUSINESS_FILES_STAY };
   return paths;
 }
 
@@ -283,6 +288,9 @@ function deliveredMessage(
 
 const PRIVATE_CHAT_STAYS =
   "This is a member's private chat, so nothing from it goes to a group, another bot in a group, or a connected agent. Nothing was sent.";
+
+const BUSINESS_FILES_STAY =
+  "This is a private customer chat, so its files can't go to a group or another bot. Nothing was sent. Send the text without files.";
 
 /** Messages to the user, other bots and connected agents, and calls. */
 export const messagingTools: ToolHandlers = {
@@ -582,7 +590,7 @@ export const messagingTools: ToolHandlers = {
       groupName: groupNameArg,
     });
     if ("error" in group) return call.finish({ error: `${group.error}. Nothing was posted.` });
-    const paths = filePaths(call);
+    const paths = await filePaths(ctx, call);
     if ("error" in paths) return call.finish({ error: paths.error });
     // A copy keeps its file name, which every member sees, so one holding a secret is refused.
     if (paths.some((path) => redactSecrets(path, ctx.secrets) !== path)) {

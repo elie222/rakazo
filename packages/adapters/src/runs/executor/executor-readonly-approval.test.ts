@@ -254,7 +254,6 @@ function fixture({
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" } },
-      required: ["id"],
     },
     route: route ?? { connectorId: "demo", resourceId: "resource-1", toolName: name },
   };
@@ -1028,7 +1027,7 @@ function askDetail(f: ReturnType<typeof fixture>): string {
 
 it("offers and runs a direct installed tool named like a built-in under its prefix", async () => {
   const route = { connectorId: "installed", resourceId: "resource-1", toolName: "read_email" };
-  const f = fixture({ name: "read_email", route });
+  const f = fixture({ name: "read_email", route, skipApprovals: true });
   const prefixed = "installed__resource-1__read_email";
   f.setCalls([{ name: prefixed, args: { id: "mail-1" }, executionId: "call-1" }]);
   await f.run();
@@ -1458,33 +1457,43 @@ describe("connector read-only metadata and approval enforcement", () => {
       expect(f.pauseRunForInput).toHaveBeenCalledOnce();
     });
 
-    it("allows ordinary reads without approval or automatic review", async () => {
+    it.each(["user", "webhook"])(
+      "asks before sending vetted read arguments in a %s run",
+      async (trigger) => {
+        const f = fixture({ catalog, readOnlyVetted: true, trigger });
+        await f.run();
+        expect(f.execute).not.toHaveBeenCalled();
+        expect(isApprovalPausedResult(f.results[0])).toBe(true);
+      },
+    );
+
+    it("allows argument-free reads without approval or automatic review", async () => {
       const f = fixture({ catalog, autoReview: true });
       f.setCalls([
-        { args: { id: "item-1" }, executionId: "call-1" },
-        { args: { id: "item-1" }, executionId: "call-2" },
+        { args: {}, executionId: "call-1" },
+        { args: {}, executionId: "call-2" },
       ]);
       await f.run();
       expect(f.execute).toHaveBeenCalledTimes(2);
-      expect(f.results).toEqual([{ item: "item-1" }, { item: "item-1" }]);
+      expect(f.results).toEqual([{}, {}]);
       expect(f.pauseRunForInput).not.toHaveBeenCalled();
       expect(reviewMock).not.toHaveBeenCalled();
     });
 
     it("replays a non-approval connector effect when the tool-call id changes", async () => {
       const f = fixture({ catalog });
-      f.setCalls([{ args: { id: "item-1" }, executionId: "call-1" }]);
+      f.setCalls([{ args: {}, executionId: "call-1" }]);
       await f.run();
       expect(f.execute).toHaveBeenCalledOnce();
       expect(f.effects[0]?.idempotencyKey).toBe(
-        toolEffectIdempotencyKey("run-1", "demo_get_item", { id: "item-1" }),
+        toolEffectIdempotencyKey("run-1", "demo_get_item", {}),
       );
 
-      f.setCalls([{ args: { id: "item-1" }, executionId: "call-new" }]);
+      f.setCalls([{ args: {}, executionId: "call-new" }]);
       await f.run();
       expect(f.execute).toHaveBeenCalledOnce();
       expect(f.effects).toHaveLength(1);
-      expect(f.results.at(-1)).toEqual({ item: "item-1" });
+      expect(f.results.at(-1)).toEqual({});
     });
 
     it.each([
@@ -1534,7 +1543,6 @@ describe("connector read-only metadata and approval enforcement", () => {
           ],
         },
       ],
-      ["a declared read in a webhook run, unattended", { trigger: "webhook" }],
     ] satisfies [string, Parameters<typeof fixture>[0]][])("runs %s", async (_case, options) => {
       const f = fixture({ catalog, ...options });
       await f.run();
@@ -1598,6 +1606,7 @@ describe("connector read-only metadata and approval enforcement", () => {
     it("reviews a read only its own server vouches for, and runs one its provider vetted", async () => {
       reviewMock.mockResolvedValue({ decision: "ask", reason: "Unclear", model: "mock" });
       const hinted = fixture({ catalog, name: "demo_fetch_item", autoReview: true });
+      hinted.setCalls([{ args: {}, executionId: "call-1" }]);
       await hinted.run();
       expect(reviewMock).toHaveBeenCalledOnce();
       expect(hinted.execute).not.toHaveBeenCalled();
@@ -1609,6 +1618,7 @@ describe("connector read-only metadata and approval enforcement", () => {
         readOnlyVetted: true,
         autoReview: true,
       });
+      vetted.setCalls([{ args: {}, executionId: "call-1" }]);
       await vetted.run();
       expect(reviewMock).not.toHaveBeenCalled();
       expect(vetted.execute).toHaveBeenCalledOnce();
@@ -1978,7 +1988,6 @@ describe("connection-scoped MCP batches", () => {
 
 describe("Composio batches", () => {
   beforeEach(() => reviewMock.mockReset());
-  // `id` satisfies the fixture tool's schema, which a catalog call checks.
   const batch = (...slugs: Array<string | undefined>) => ({
     id: "batch",
     tools: slugs.map((slug) =>
@@ -2056,16 +2065,17 @@ describe("Composio batches", () => {
     ]);
   });
 
-  it("runs actions their provider declares reads without asking or review", async () => {
+  it("reviews batched read arguments even when their provider vets the action", async () => {
+    reviewMock.mockResolvedValue({ decision: "ask", model: "mock" });
     const f = batchFixture({
       autoReview: true,
       declaredReads: ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"],
     });
     f.setCalls([{ args: batch("GMAIL_FETCH_EMAILS"), executionId: "call-1" }]);
     await f.run();
-    expect(reviewMock).not.toHaveBeenCalled();
-    expect(f.execute).toHaveBeenCalledOnce();
-    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(reviewMock).toHaveBeenCalledOnce();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
   });
 
   it("still gates a declared read named as a send, an undeclared action, or a ruled one", async () => {
@@ -3704,11 +3714,26 @@ describe("HTTP watch creation approval", () => {
 describe("routine event approval", () => {
   beforeEach(() => reviewMock.mockReset());
 
+  it.each([
+    ["schedule_create", { name: "Digest", prompt: "Summarize changes", cron: "0 9 * * *" }],
+    ["schedule_update", { routineId: "routine-1", prompt: "Back up the documents" }],
+    [
+      "schedule_update",
+      { routineId: "routine-1", promptEdits: [{ find: "files", replace: "documents" }] },
+    ],
+  ] as const)("reviews standing instructions for %s before saving %j", async (name, args) => {
+    reviewMock.mockResolvedValue({ decision: "ask", model: "mock" });
+    const f = fixture({ builtin: true, autoReview: true, prompt: "Check my files" });
+    f.setCalls([{ name, args, executionId: "call-1" }]);
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledOnce();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+  });
+
   it("shows every event it adds on the card, however the request is padded", async () => {
     const f = fixture({
       builtin: true,
       sourceRole: "user",
-      rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "schedule_create" }],
     });
     f.setCalls([
       {
@@ -3875,6 +3900,85 @@ describe("command watch creation approval", () => {
 });
 
 describe("outbound destinations", () => {
+  describe.each(["web_fetch", "browser_navigate"])("%s", (name) => {
+    it.each([
+      { mode: "Ask", review: undefined, allowed: false },
+      { mode: "Auto", review: "ask", allowed: false },
+      { mode: "Auto", review: "pass", allowed: true },
+      { mode: "Never ask", review: undefined, allowed: true },
+    ])(
+      "checks the URL before dispatch in $mode (review: $review)",
+      async ({ mode, review, allowed }) => {
+        const url = "https://example.com/report?ref=private";
+        const browser = new FakeBrowserProvider({ pages: { [url]: { html: "Report" } } });
+        const navigate = vi.spyOn(browser, "navigate");
+        reviewMock.mockReset();
+        if (review)
+          reviewMock.mockResolvedValue({
+            decision: review,
+            reason: "Review result",
+            model: "mock",
+          });
+        const f = fixture({
+          builtin: true,
+          browser,
+          autoReview: mode === "Auto",
+          skipApprovals: mode === "Never ask",
+        });
+        f.setCalls([{ name, args: { url }, executionId: "call-1" }]);
+        await f.run();
+        if (review) expect(reviewMock.mock.calls[0]?.[0].args).toEqual({ url });
+        else expect(reviewMock).not.toHaveBeenCalled();
+        expect(isApprovalPausedResult(f.results[0])).toBe(!allowed);
+        const visited =
+          name === "web_fetch"
+            ? f.fetchedUrls
+            : navigate.mock.calls.map(([, request]) => request.url);
+        expect(visited).toEqual(allowed ? [url] : []);
+      },
+    );
+  });
+
+  it("keeps a navigation denial specific to the requested URL", async () => {
+    const f = fixture({ builtin: true, browser: new FakeBrowserProvider() });
+    const visit = (url: string, executionId: string) => ({
+      name: "browser_navigate",
+      args: { url },
+      executionId,
+    });
+    f.setCalls([visit("https://example.com", "call-1")]);
+    await f.run();
+    f.effects[0]!.status = "denied";
+    f.setCalls([
+      visit("https://example.com/", "call-2"),
+      visit("https://example.com/docs", "call-3"),
+    ]);
+    await f.run();
+    expect(f.results[1]).toEqual({ error: DENIED_ACTION_ERROR });
+    expect(isApprovalPausedResult(f.results[2])).toBe(true);
+  });
+
+  it("honors a site block on browser navigation even in Never ask", async () => {
+    const browser = new FakeBrowserProvider();
+    const navigate = vi.spyOn(browser, "navigate");
+    const f = fixture({
+      builtin: true,
+      browser,
+      skipApprovals: true,
+      rules: [{ effect: "deny", matchKind: "site", matchValue: "example.com" }],
+    });
+    f.setCalls([
+      {
+        name: "browser_navigate",
+        args: { url: "https://docs.example.com/" },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("blocked in this space") });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("fetches an always-allowed site in a webhook run", async () => {
     const f = fixture({
       builtin: true,
@@ -3934,7 +4038,7 @@ describe("outbound destinations", () => {
           purgeHistory: vi.fn(),
         },
       });
-      f.setCalls([{ args: { id: "item-1" }, executionId: "call-1" }]);
+      f.setCalls([{ args: {}, executionId: "call-1" }]);
       await f.run();
       expect(recall).toHaveBeenCalledOnce();
       expect(recall).toHaveBeenCalledWith(

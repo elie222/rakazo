@@ -2,6 +2,9 @@ import { HeaderHeightContext } from "expo-router/react-navigation";
 import { useContext } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { iosAtLeast } from "../native/native-controls";
+import { sideStatusColumn } from "./adaptive-layout";
+
+export { sideStatusColumn };
 
 /** Fixed content has no scroll view to apply the native navigation inset. 0 outside a stack. */
 export function useFloatingHeaderInset() {
@@ -18,11 +21,6 @@ export function useTopBarInset() {
   const height = useFloatingHeaderInset();
   const { top, left, right } = useSafeAreaInsets();
   return height > 0 && sideStatusColumn({ top, left, right }) ? 0 : height;
-}
-
-/** No top inset and an inset on one side only: a landscape phone has both, a tablet a top one. */
-export function sideStatusColumn(insets: { top: number; left: number; right: number }) {
-  return insets.top === 0 && insets.left > 0 !== insets.right > 0;
 }
 
 /**

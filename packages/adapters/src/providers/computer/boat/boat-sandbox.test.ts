@@ -773,6 +773,29 @@ describe("BoatSandboxProvider", () => {
     expect(archive).not.toHaveProperty("timeoutSeconds");
   });
 
+  it("runs commands over 4 minutes detached so Node's 300s fetch header timeout cannot drop them", async () => {
+    const command = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    command.mockClear();
+
+    const events = [];
+    for await (const event of provider.execute(
+      computer,
+      { argv: ["echo", "ok"], timeoutMs: 5 * 60_000 },
+      context,
+    )) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([
+      { type: "stdout", data: "ok\n" },
+      { type: "exit", code: 0 },
+    ]);
+    expect(command.mock.calls[0]?.[0].commandRequest).toMatchObject({ detached: true });
+    expect(command.mock.calls[0]?.[0].commandRequest).not.toHaveProperty("timeoutSeconds");
+  });
+
   it("keeps command secrets out of command text and removes the env file as the command starts", async () => {
     const command = vi.spyOn(FakeBoatApi.prototype, "command");
     const writeFile = vi.spyOn(FakeBoatApi.prototype, "writeFile");

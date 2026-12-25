@@ -3,6 +3,7 @@ import { AutomatedSenderPoliciesSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
 import { visibleBotWhere } from "../bots/bot-access.js";
+import { othersBusinessChatWhere } from "../bots/business-chats.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { Prisma as PrismaNamespace } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
@@ -32,6 +33,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
       const where: Prisma.ExternalConversationWhereInput = {
         thread: { isNot: null },
+        NOT: othersBusinessChatWhere(userId),
         OR: [
           ...(ownerSpaceIds.length > 0
             ? [{ spaceId: { in: ownerSpaceIds }, bot: { archivedAt: null } }]

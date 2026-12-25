@@ -730,6 +730,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     mimeType={group.attachment.mimeType ?? "image/png"}
                     labelColor={outgoing ? tokens.chatUserForeground : tokens.foreground}
                     pressableProps={attachmentActions}
+                    maxWidth={imageStackMaxWidth}
                     onOpen={() =>
                       onPreviewImage({
                         artifactId: group.attachment.artifactId!,

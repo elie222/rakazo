@@ -183,8 +183,14 @@ export const botsRpc = {
     ),
     revealWebhookSecret: oc
       .input(botId)
-      // `url` is set when the deployment publishes its webhooks at a public address.
-      .output(z.object({ secret: z.string(), url: z.string().optional() })),
+      // `url` and `githubUrl` are set when the deployment publishes its webhooks at a public address.
+      .output(
+        z.object({
+          secret: z.string(),
+          url: z.string().optional(),
+          githubUrl: z.string().optional(),
+        }),
+      ),
   },
   botSections: {
     list: oc.output(z.array(BotSectionSchema)),

@@ -57,14 +57,21 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
   --filter=. --filter="@rakazo/api..." --filter="@rakazo/worker..." \
   --filter="@rakazo/web..." --filter="@rakazo/sandbox-supervisor..."
 # Normalize modes: a restrictive host umask (e.g. 077 on hardened hosts) would otherwise
-# leave the copied tree unreadable to USER node at runtime.
-COPY --chmod=755 . .
+# leave the copied tree unreadable to USER node at runtime. Copy only what the server and web
+# builds use so edits to mobile, desktop, www, docs, or examples do not bust this layer.
+COPY --chmod=755 tsconfig.base.json lingui.config.ts ./
+COPY --chmod=755 scripts scripts
+COPY --chmod=755 packages packages
+COPY --chmod=755 infra infra
+COPY --chmod=755 apps/api apps/api
+COPY --chmod=755 apps/worker apps/worker
+COPY --chmod=755 apps/web apps/web
 RUN pnpm --filter @rakazo/db generate
-RUN pnpm --filter @rakazo/api --filter @rakazo/worker build
-RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --filter @rakazo/web build
+RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --parallel \
+  --filter @rakazo/api --filter @rakazo/worker --filter @rakazo/web build
 # Build and test tooling stays here; the runtime takes its dependencies from the deps stage.
 RUN find . -name node_modules -type d -prune -exec rm -rf {} + \
-  && rm -rf apps/desktop apps/mobile apps/www docs examples
+  && rm -rf packages/testkit
 
 FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 COPY infra/sandboxes/computer/apt-security.sh /tmp/apt-security.sh
@@ -88,8 +95,9 @@ COPY --link --from=deps /app /app
 COPY --link --from=build /app /app
 COPY --from=denoland/deno:bin-2.9.9@sha256:74bca2de49326b26819757c96ba4f88a1dc38e4e63e02793a34891a5f5e704b9 /deno /usr/local/bin/deno
 RUN install -d -m 750 -o node -g node /data /app/apps/web/node_modules/.vite-temp /app/apps/web/asset-archive /run/ingress
-# Last root step, so a cached earlier layer cannot be the filesystem that ships.
-RUN /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh
+# Last root step, so a cached earlier layer cannot be the filesystem that ships. Also checks
+# the final rootfs for credentials before any layer is pushed to a registry.
+RUN /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh && bash infra/compose/check-image.sh /
 ARG GIT_SHA
 ENV NODE_ENV=production
 ENV EMAIL_COPY_DIR=/app/email-copy
