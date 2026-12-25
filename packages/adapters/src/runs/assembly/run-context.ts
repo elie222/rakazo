@@ -316,6 +316,8 @@ export interface RunSource {
   ownerStartedRun: boolean;
   meetingChat: boolean;
   messagingChannelRun: boolean;
+  /** True when the run came from a shared messaging channel or a non-owner in team chat. */
+  nonOwnerMessagingRun?: boolean;
   channelId: string | undefined;
   historySearchBeforeSeq: number;
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
