@@ -581,26 +581,6 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   );
 }
 
-export function VideoPreview({ bytes, name }: { bytes: Uint8Array; name: string }) {
-  const [src, setSrc] = useState<string>();
-  useEffect(() => {
-    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "video/mp4" }));
-    setSrc(url);
-    return () => URL.revokeObjectURL(url);
-  }, [bytes]);
-  return (
-    // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
-    <video
-      src={src}
-      controls
-      playsInline
-      preload="metadata"
-      aria-label={name}
-      className="h-full w-full object-contain"
-    />
-  );
-}
-
 function DownloadError({ message }: { message: string }) {
   return (
     <div role="alert" className="mt-2 text-start text-body-sm text-destructive">
