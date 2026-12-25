@@ -380,7 +380,6 @@ export async function retireComputer(
     if (mode === "erase") {
       if (deps.home instanceof RemoteDiskAgentHomeStore)
         await deps.home.revokeActiveMountToken(existing.homeKey, context);
-      await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
       await runAsSystem("forget an erased computer's saved versions", () =>
         deps.prisma.computerHomeVersion.deleteMany({ where: { computerId } }),
       );
@@ -407,6 +406,9 @@ export async function retireComputer(
     });
     if (stopped.count !== 1) throw new ComputerBusyError();
     phase = "stopped";
+    // Clear the saved-home record before removing the local cache so a concurrent reader
+    // cannot re-download the old archive into the cache in the window between the two steps.
+    if (mode === "erase") await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
     await recordComputerRunEnd(deps.prisma, existing, "replaced");
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
   } catch (error) {
