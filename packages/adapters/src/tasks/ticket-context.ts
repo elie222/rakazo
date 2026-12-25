@@ -1,9 +1,14 @@
 import { parseTicketRef } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { coerceTicketStatus } from "@rakazo/db";
-
+import {
+  coerceTicketStatus,
+  listTicketFields,
+  ticketFieldEntries,
+  toTicketFieldDto,
+} from "@rakazo/db";
 import type { TicketContextEntry } from "./ticket-context.prompt.js";
 import { renderTicketContext } from "./ticket-context.prompt.js";
+import { ticketValuesByName } from "./ticket-field-names.js";
 
 /** Cheap pre-check so runs without a ref-like token never touch the database. */
 const TICKET_REF_HINT = /\b[A-Za-z][A-Za-z0-9]*-[1-9][0-9]*\b/;
@@ -51,6 +56,7 @@ export async function loadAgentTicketContext(
       boardId: board.id,
       number: { in: wanted.map((item) => item.number) },
     },
+    include: { fieldValues: true },
   });
   if (rows.length === 0) return undefined;
 
@@ -74,6 +80,9 @@ export async function loadAgentTicketContext(
     : [];
   const botNameById = new Map(bots.map((bot) => [bot.id, bot.name]));
   const rowByNumber = new Map(rows.map((row) => [row.number, row]));
+  const boardFields = rows.some((row) => row.fieldValues.length)
+    ? (await listTicketFields(deps.prisma, board.id)).map(toTicketFieldDto)
+    : [];
 
   const entries: TicketContextEntry[] = [];
   for (const item of wanted) {
@@ -86,6 +95,10 @@ export async function loadAgentTicketContext(
       archived: Boolean(row.archivedAt),
       assignee: row.assigneeBotId ? (botNameById.get(row.assigneeBotId) ?? null) : null,
       lastComment: lastCommentByTicket.get(row.id)?.trim() || null,
+      fields: ticketValuesByName(
+        boardFields,
+        Object.fromEntries(ticketFieldEntries(row.fieldValues).map((e) => [e.fieldId, e.value])),
+      ),
     });
   }
   return renderTicketContext(entries, maxBytes);

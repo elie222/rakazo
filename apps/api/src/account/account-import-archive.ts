@@ -48,6 +48,8 @@ export class AccountImportError extends ClientError {
 
 export const unreadable = () => new AccountImportError("The file is not a readable Rakazo export.");
 export const invalidEntry = () => new AccountImportError("The export contains an unexpected file.");
+export const outOfOrder = () => new AccountImportError("The export's files are out of order.");
+export const missingRecord = () => new AccountImportError("The export refers to a missing record.");
 export const tooLarge = () => new AccountImportError("The export is too large.", 413);
 
 export type ArchiveEntry =
