@@ -61,23 +61,46 @@ export function limitMcpResponseBody(
     return false;
   };
   const reader = response.body.getReader();
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    reader.releaseLock();
+  };
   const body = new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        const next = await reader.read();
+        let next: ReadableStreamReadResult<Uint8Array>;
+        try {
+          next = await reader.read();
+        } catch (error) {
+          release();
+          throw error;
+        }
         if (next.done) {
+          release();
           controller.close();
           return;
         }
         if (exceeds(next.value)) {
-          void reader.cancel().catch(() => undefined);
+          try {
+            await reader.cancel();
+          } catch {
+            // Best-effort cancel before surfacing the size error.
+          } finally {
+            release();
+          }
           controller.error(new McpResponseTooLargeError(maxBytes));
           return;
         }
         controller.enqueue(next.value);
       },
-      cancel(reason) {
-        return reader.cancel(reason);
+      async cancel(reason) {
+        try {
+          await reader.cancel(reason);
+        } finally {
+          release();
+        }
       },
     },
     { highWaterMark: 0 },

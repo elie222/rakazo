@@ -108,4 +108,38 @@ describe("limitMcpResponseBody", () => {
       "data: ok\n\n",
     );
   });
+
+  it("releases the source body lock on completion, oversize error, read error, and cancel", async () => {
+    const okSource = streamed(["ok"], json);
+    const okBody = okSource.body!;
+    await expect(limitMcpResponseBody(okSource, streamRequest, MAX).text()).resolves.toBe("ok");
+    expect(okBody.locked).toBe(false);
+
+    const oversizeSource = streamed(["x".repeat(40), "x".repeat(40)], json);
+    const oversizeBody = oversizeSource.body!;
+    await expect(limitMcpResponseBody(oversizeSource, streamRequest, MAX).text()).rejects.toThrow(
+      McpResponseTooLargeError,
+    );
+    expect(oversizeBody.locked).toBe(false);
+
+    const readErrorSource = new Response(
+      new ReadableStream({
+        pull() {
+          throw new Error("boom");
+        },
+      }),
+      { headers: json },
+    );
+    const readErrorBody = readErrorSource.body!;
+    await expect(limitMcpResponseBody(readErrorSource, streamRequest, MAX).text()).rejects.toThrow(
+      "boom",
+    );
+    expect(readErrorBody.locked).toBe(false);
+
+    const cancelSource = streamed(["chunk-1", "chunk-2"], json);
+    const cancelBody = cancelSource.body!;
+    const limited = limitMcpResponseBody(cancelSource, streamRequest, MAX);
+    await limited.body?.cancel("done");
+    expect(cancelBody.locked).toBe(false);
+  });
 });
