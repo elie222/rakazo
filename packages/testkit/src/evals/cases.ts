@@ -49,6 +49,8 @@ export type Evidence = {
   text: string;
   /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
   messages?: string[];
+  /** Dispatched cloud coding agent launches recorded by the offline emulator. */
+  cloudAgents?: Array<{ prompt: string; repository?: string; openPr?: boolean }>;
   delegation?: {
     helpers: Array<{
       status: string;
@@ -140,6 +142,8 @@ export type EvalCase = {
   purpose: string;
   /** Observe independent helpers and their result turns before grading. */
   delegation?: true;
+  /** Enable the offline cloud coding agent emulator and record dispatched launches. */
+  cloudAgent?: true;
   steps: Step[];
   files?: string[];
   approvalTool?: string;

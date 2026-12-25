@@ -38,6 +38,9 @@ export function isComputerAllowanceUsed(message: string | null | undefined): boo
   return message?.startsWith(COMPUTER_ALLOWANCE_USED_ERROR) ?? false;
 }
 
+/** Exact token a silent run must emit as its entire final assistant reply. */
+export const NO_RESPONSE = "NO_RESPONSE";
+
 export const RUN_TRIGGERS = [
   "user",
   "routine",

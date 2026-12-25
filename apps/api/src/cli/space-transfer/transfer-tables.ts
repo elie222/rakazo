@@ -29,6 +29,8 @@ export type CopiedTable = {
   /** Space keys: unwrapped with the source's master keys and wrapped with the destination's. */
   rewrap?: true;
   leaves?: string;
+  /** Table has a deferred drop migration and may no longer exist once dropped. */
+  optional?: true;
 };
 
 type SkippedTable = {
@@ -169,16 +171,18 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,
   },
   routines: bySpace,
-  routine_items: bySpace,
+  // compat-shim(after v0.43.0): table stays live until the deferred drop migration runs.
+  routine_items: { ...bySpace, optional: true },
   external_effects: bySpace,
   native_calendar_requests: bySpace,
   cloud_agents: bySpace,
   scratchpad_items: bySpace,
   taught_skills: bySpace,
   agent_imports: bySpace,
-  boards: bySpace,
-  tickets: bySpace,
-  ticket_comments: bySpace,
+  // compat-shim(after v0.43.0): tables stay live until the deferred drop migration runs.
+  boards: { ...bySpace, optional: true },
+  tickets: { ...bySpace, optional: true },
+  ticket_comments: { ...bySpace, optional: true },
   external_conversations: bySpace,
   external_messages: {
     space: `"externalConversationId" IN (SELECT e.id FROM external_conversations e WHERE e."spaceId" = ANY($1))`,

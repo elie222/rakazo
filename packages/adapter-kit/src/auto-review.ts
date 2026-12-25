@@ -26,22 +26,9 @@ export interface AutoReviewRequest {
   botDescription: string;
   matchingRules: AutoReviewMatchingRule[];
   /**
-   * A web_fetch to a site the run was not given. `args` is then only the full URL, and
-   * `userTask` only the owner's own words (their message or the routine's instructions), never
-   * tool results or inbound messages, so injected text cannot argue for the site.
-   */
-  newSite?: boolean;
-  /**
-   * A save to the bot's memory or skills after the run took in outside content. The bot reads
-   * both as trusted context in every later run, so the saved text is judged as a standing
-   * instruction.
-   */
-  savedContextWrite?: boolean;
-  /**
-   * A command, page action or desktop input on the bot's own computer after the run took in
-   * outside content. `userTask` is then only the owner's own words; `args` is bounded by the
-   * caller, a browser action names the page it acts on, and a long command keeps every address
-   * it names.
+   * A command, page action or desktop input on the owner's computer. `userTask` is then only
+   * the owner's own words; `args` is bounded by the caller, a browser action names the page it
+   * acts on, and a long command keeps every address it names.
    */
   ownComputerAction?: boolean;
   /**

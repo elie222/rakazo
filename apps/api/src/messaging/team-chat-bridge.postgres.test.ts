@@ -21,14 +21,17 @@ import {
   contentEncryptionOf,
   createDb,
   createPool,
+  createRepos,
   heldLeases,
   OUTBOUND_KEY_SCOPE,
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
 } from "@rakazo/db";
+import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
+import { startMessagingRuntime } from "./messaging-runtime.js";
 import { TeamChatBridge } from "./team-chat-bridge.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -588,5 +591,106 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       question: question.status,
       run: continued.includes(question.runId!),
     }).toEqual({ judged: 1, morning: "ignored", question: "running", run: true });
+  });
+
+  it("keeps a redelivered business message with the bot that took it before a relink", async () => {
+    const [first, second] = await Promise.all(
+      ["First", "Second"].map((name) =>
+        createRepos(system).createBot(
+          {
+            userId: identity.userId,
+            spaceId: identity.spaceId,
+            email: address,
+            isDeploymentOwner: false,
+          },
+          { name, description: "", instructions: "", notifyOnFinish: false },
+        ),
+      ),
+    );
+    const link = await system.messagingIdentity.create({
+      data: {
+        provider: "telegram",
+        address,
+        userId: identity.userId,
+        spaceId: identity.spaceId,
+        botId: first!.id,
+      },
+    });
+    let deliver!: (event: MessagingInboundMessage) => Promise<void>;
+    const chat = teamChat();
+    const runtime = await startMessagingRuntime({
+      app: new Hono(),
+      prisma: system,
+      events: events as never,
+      jobs: graphile,
+      sandbox: {} as never,
+      secrets: {} as never,
+      artifacts: {} as never,
+      env: { maxUploadSizeBytes: 10, messagingOpenSignup: false } as never,
+      messaging: {
+        onInbound: (sink: typeof deliver) => {
+          deliver = sink;
+        },
+        platforms: () => [],
+      } as never,
+      messagingInstallations: undefined,
+      delivery: {} as never,
+      teamChat: chat,
+    });
+    const business = (connection: string, handle: string) =>
+      ({
+        type: "message",
+        provider: "telegram",
+        handle,
+        threadId: `telegram:biz:${connection}:222`,
+        isDirect: true,
+        from: "222",
+        fromLabel: "Bob",
+        businessOwnerAddress: address,
+        workspaceId: `biz:${connection}`,
+        conversationKey: "222",
+        channelName: "Bob",
+        participants: [],
+        content: "Are you free tomorrow?",
+        mediaUrl: null,
+      }) satisfies MessagingInboundMessage;
+    const taken = () =>
+      system.externalMessage.findMany({
+        where: { senderId: "222", externalConversation: { userId: identity.userId } },
+        select: {
+          id: true,
+          providerEventId: true,
+          status: true,
+          externalConversation: { select: { botId: true, conversationId: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      });
+
+    // The first delivery records the message, then fails, so Telegram sends it again.
+    vi.spyOn(chat, "startAgentRun").mockRejectedValueOnce(new Error("connection lost"));
+    await expect(deliver(business("conn-1", "222:21"))).rejects.toThrow("connection lost");
+    const [recorded] = await taken();
+    await system.messagingIdentity.update({
+      where: { id: link.id },
+      data: { botId: second!.id },
+    });
+    await chat.engageJob(recorded!.id);
+    await deliver(business("conn-1", "222:21"));
+    await deliver(business("conn-1", "222:22"));
+    await deliver(business("conn-2", "222:21"));
+    await runtime.stop();
+
+    expect(
+      (await taken()).map(({ providerEventId, status, externalConversation }) => [
+        externalConversation.conversationId,
+        providerEventId,
+        externalConversation.botId,
+        status,
+      ]),
+    ).toEqual([
+      ["telegram:biz:conn-1:222", "222:21", first!.id, "running"],
+      ["telegram:biz:conn-1:222", "222:22", second!.id, "running"],
+      ["telegram:biz:conn-2:222", "222:21", second!.id, "running"],
+    ]);
   });
 });

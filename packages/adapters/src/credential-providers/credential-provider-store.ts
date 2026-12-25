@@ -1,7 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ProviderCatalogItem } from "@rakazo/contracts";
-import { ProviderCatalogItem as CatalogItemSchema, ProviderConnectionId } from "@rakazo/contracts";
+import {
+  ProviderCatalogItem as CatalogItemSchema,
+  ProviderConnectionId,
+  ProviderSharing,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld } from "@rakazo/db";
@@ -27,6 +31,7 @@ export type ProviderStoreDeps = {
 
 export const connectionKind = (id: string) => `credential-provider:${id}`;
 export const catalogKind = (id: string) => `credential-provider-catalog:${id}`;
+export const sharedCatalogKind = (id: string) => `credential-provider-shared-catalog:${id}`;
 /** A vault's mirror mark: the account vault's is under "", a Space's under the Space's id. */
 export const mirrorKind = (spaceId: string | null) => `credential-provider-mirror:${spaceId ?? ""}`;
 
@@ -50,6 +55,7 @@ const StoredCatalog = z.object({
   /** When the provider was last asked, answered or not. */
   triedAt: z.string(),
   items: z.array(CatalogItemSchema),
+  sharing: ProviderSharing.optional(),
   /** The provider takes new logins (POST /v1/save). */
   saves: z.literal(true).optional(),
 });
@@ -272,8 +278,11 @@ export async function loadCatalog(
   userId: string,
   connection: StoredConnection,
 ): Promise<StoredCatalog | undefined> {
+  const keyId = catalogKeyId(connection);
+  const shared = await readParsed(deps, userId, sharedCatalogKind(connection.id), StoredCatalog);
+  if (shared?.keyId === keyId) return shared;
   const saved = await readParsed(deps, userId, catalogKind(connection.id), StoredCatalog);
-  return saved?.keyId === catalogKeyId(connection) ? saved : undefined;
+  return saved?.keyId === keyId ? saved : undefined;
 }
 
 /** Saves what the provider listed, answering under the key `connection` holds. */
@@ -284,6 +293,7 @@ export async function saveCatalog(
   items: ProviderCatalogItem[],
   lease: ProviderLease,
   saves = false,
+  sharing?: ProviderSharing,
 ): Promise<StoredCatalog> {
   const now = new Date().toISOString();
   const catalog: StoredCatalog = {
@@ -292,11 +302,15 @@ export async function saveCatalog(
     triedAt: now,
     items,
     ...(saves && { saves: true as const }),
+    ...(sharing && { sharing }),
   };
-  await writeRow(deps, scope, catalogKind(connection.id), catalog, {
-    lease,
-    requires: connectionKind(connection.id),
-  });
+  await writeRow(
+    deps,
+    scope,
+    sharing ? sharedCatalogKind(connection.id) : catalogKind(connection.id),
+    catalog,
+    { lease, requires: connectionKind(connection.id) },
+  );
   return catalog;
 }
 
@@ -311,12 +325,13 @@ export async function saveCatalogFailure(
   await writeRow(
     deps,
     scope,
-    catalogKind(connection.id),
+    saved?.sharing ? sharedCatalogKind(connection.id) : catalogKind(connection.id),
     {
       keyId: catalogKeyId(connection),
       syncedAt: saved?.syncedAt ?? null,
       triedAt: new Date().toISOString(),
       items: saved?.items ?? [],
+      ...(saved?.sharing && { sharing: saved.sharing }),
       ...(saved?.saves && { saves: true as const }),
     },
     { lease, requires: connectionKind(connection.id) },

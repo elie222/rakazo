@@ -408,7 +408,6 @@ export function useRoutineEditor({
                 watch,
                 inChat: routineDraft.inChat,
                 sendToMessagingApp: routineDraft.sendToMessagingApp,
-                rememberItems: routineDraft.rememberItems,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,
               });

@@ -140,8 +140,6 @@ export function runReplaysToolHistory(
   if (source.nonOwnerChat) return false;
   switch (trigger) {
     case "user":
-    // compat-shim(after v0.41.0): "call_end".
-    case "call_end":
       return true;
     case "follow_up":
       return source.fromUser;
@@ -233,29 +231,6 @@ function leaveOutOldestResults(
     reply.keptResultChars += stand.length - kept.length;
     reply.toolStepCalls.set(executionId, { ...call, result: stand });
   }
-}
-
-/**
- * Whether replayed history hands the model any kept result or screenshot. Such text could carry
- * injected instructions, even from a tool that reads the bot's own state (a saved page holds what
- * an earlier run copied in), so the run starts as one that has read outside content.
- */
-export function historyReplaysOutsideContent(history: AgentRunRequest["history"]): boolean {
-  return history.some(
-    (entry) =>
-      Boolean(turnTranscriptResults(entry.transcript)?.length) ||
-      entry.segments?.some(
-        (segment) =>
-          "steps" in segment &&
-          segment.steps.some((step) =>
-            step.calls?.some(
-              (call) =>
-                (call.result !== undefined && call.result !== RESULT_NOT_KEPT) ||
-                call.image !== undefined,
-            ),
-          ),
-      ),
-  );
 }
 
 /** Stop parsing older transcripts once the caller has its full review window. */

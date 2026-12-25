@@ -4,6 +4,8 @@ import type {
   MediaModelOption,
   MediaModelsView,
   ProviderConnectInput,
+  ProviderGrant,
+  ProviderSharing,
   RpcOutput,
 } from "@rakazo/contracts";
 import { itemHttpsSites, parseCreditBudget } from "@rakazo/contracts";
@@ -159,4 +161,33 @@ export function useProviderLoginDraft(connection: CredentialProviderConnection |
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   return { items, item, sites, chosenSite, setItemId, setSite, title, setTitle, note, setNote };
+}
+
+/** A collection and its recipients must both be picked before the first share. */
+export function useProviderGrant(sharing: ProviderSharing, roster?: RpcOutput<"vault/bots">) {
+  const [picked, setPicked] = useState("");
+  const [pickedBots, setAccess] = useState({ allBots: false, botIds: [] as string[] });
+  const bots = roster?.filter((bot) => !bot.archived) ?? [];
+  const choices = "choices" in sharing ? sharing.choices : [];
+  const collectionId = choices.find((entry) => entry.id === picked)?.id;
+  const access = {
+    ...pickedBots,
+    botIds: pickedBots.botIds.filter((id) => bots.some((bot) => bot.id === id)),
+  };
+  const recipients = access.allBots ? "any" : access.botIds;
+  const grant: ProviderGrant | undefined =
+    collectionId &&
+    bots.length &&
+    (recipients === "any" || (recipients.length && recipients.length <= 100))
+      ? { collectionId, bots: recipients }
+      : undefined;
+  const sharedWith = "selected" in sharing ? sharing.bots : [];
+  const names =
+    sharedWith === "any"
+      ? undefined
+      : roster
+          ?.filter((bot) => sharedWith.includes(bot.id))
+          .map((bot) => `${bot.name} (${bot.spaceName})`)
+          .join(", ");
+  return { collectionId, setPicked, access, setAccess, bots, grant, names };
 }

@@ -334,8 +334,10 @@ export async function retireComputer(
         );
       } catch (error) {
         if (exported || (!isSandboxGoneError(error) && mode !== "recover")) throw error;
-        if (mode === "update" && needsOriginalDisk(existing))
-          throw new ComputerRecoveryRequiredError();
+        if (mode === "update") {
+          const latest = await deps.prisma.computer.findUnique?.({ where: { id: computerId } });
+          if (needsOriginalDisk(latest ?? existing)) throw new ComputerRecoveryRequiredError();
+        }
         getLogger().warn("computer.checkpoint_skipped", {
           "computer.id": computerId,
           "bot.id": botId,

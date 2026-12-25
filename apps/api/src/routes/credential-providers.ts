@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { StoredCatalog, StoredConnection } from "@rakazo/adapters";
 import {
+  accountVaultSpaces,
   canonicalProviderOrigin,
   catalogKind,
   connectionKind,
@@ -23,6 +24,7 @@ import {
   providerPairingString,
   refreshProviderLogins,
   saveConnection,
+  sharedCatalogKind,
   storeBotSecret,
   vaultProvider,
 } from "@rakazo/adapters";
@@ -39,7 +41,7 @@ import {
   encodeExternalLoginReference,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { recordSecurityEvent } from "@rakazo/db";
+import { recordSecurityEvent, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { RouterContext } from "./context.js";
@@ -60,6 +62,7 @@ function connectionView(
     createdAt: connection.createdAt,
     syncedAt: catalog?.syncedAt ?? null,
     items: catalog?.items ?? [],
+    ...(catalog?.sharing && { sharing: catalog.sharing }),
   };
 }
 
@@ -201,6 +204,12 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           const connection = await ownConnection(actor, input.connectionId);
           if (connection.access || !origins.includes(connection.origin) || connection.revokedAt)
             throw new ClientError("BAD_REQUEST", "This provider isn't available here.");
+          const sharing = (await loadCatalog(store, actor.userId, connection))?.sharing;
+          if (sharing && "selected" in sharing)
+            throw new ClientError(
+              "BAD_REQUEST",
+              "Disconnect before pairing a shared collection again.",
+            );
           const key = randomBytes(32);
           await saveConnection(store, actorScope(actor), {
             ...connection,
@@ -232,8 +241,43 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const connection = await ownConnection(actor, input.connectionId);
         if (!credentialProviderAuth(connection) || !origins.includes(connection.origin))
           throw new ClientError("BAD_REQUEST", "Pair this provider first.");
-        await fetchProviderCatalog(store, actorScope(actor), connection);
-        await mirrorProviderLogins(store, vaultScope(actor));
+        if (input.grant) {
+          await requireIdentityConfirmation(deps.auth, context);
+          const { bots } = input.grant;
+          if (bots !== "any") {
+            const spaces = await runAsSystem("validate the account vault's selected bots", () =>
+              accountVaultSpaces(deps.prisma, actor.userId),
+            );
+            const active = new Set(
+              spaces.flatMap((space) =>
+                space.bots.filter((bot) => !bot.archived).map((bot) => bot.id),
+              ),
+            );
+            if (!bots.every((id) => active.has(id)))
+              throw new ClientError("BAD_REQUEST", "Choose available bots.");
+          }
+        }
+        const catalog = await fetchProviderCatalog(
+          store,
+          actorScope(actor),
+          connection,
+          input.grant,
+        );
+        if (input.grant)
+          await recordSecurityEvent({
+            type: "credential.changed",
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            metadata: {
+              procedure: "credentialProviders.sync",
+              kind: "credential_provider",
+              connectionId: connection.id,
+            },
+          });
+        await mirrorProviderLogins(
+          store,
+          vaultScope(actor, catalog.sharing ? "account" : undefined),
+        );
         return view(actor, connection);
       }),
       disconnect: authed.credentialProviders.disconnect.handler(async ({ context, input }) => {
@@ -242,6 +286,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         await deleteProviderRows(store, actor.userId, [
           connectionKind(input.connectionId),
           catalogKind(input.connectionId),
+          sharedCatalogKind(input.connectionId),
         ]);
         await forgetConnectionLogins(store, actorScope(actor), input.connectionId);
         await recordSecurityEvent({
@@ -285,6 +330,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         if (input.name && !existing) throw new ClientError("NOT_FOUND", "Provider login not found");
         let reference: ExternalLoginReference;
         let site: string;
+        let providerBotIds: string[] | undefined;
         if (existing) {
           reference = existing.reference;
           site = existing.row.origin;
@@ -313,9 +359,13 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           const connection = await ownConnection(actor, input.connectionId);
           if (!origins.includes(connection.origin))
             throw new ClientError("BAD_REQUEST", "This provider isn't available here.");
-          const item = (await loadCatalog(store, actor.userId, connection))?.items.find(
-            (entry) => entry.id === input.itemId,
-          );
+          const catalog = await loadCatalog(store, actor.userId, connection);
+          const sharing = catalog?.sharing;
+          if (sharing && input.scope !== "account")
+            throw new ClientError("BAD_REQUEST", "Use the account vault for a shared collection.");
+          if (sharing && "selected" in sharing)
+            providerBotIds = sharing.bots === "any" ? ["*"] : sharing.bots;
+          const item = catalog?.items.find((entry) => entry.id === input.itemId);
           const chosen = item && itemSite(item.urls, input.site);
           if (!item || !chosen)
             throw new ClientError("BAD_REQUEST", "Pick one of the item's HTTPS sites.");
@@ -344,6 +394,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
             note: input.note,
             ...only,
             credentialProvider: true,
+            providerBotIds,
           });
         let name = input.name;
         if (name && existing) {

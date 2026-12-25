@@ -1,3 +1,4 @@
+import { isUnifiedPlanPrice } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   GooglePlayBillingProvider,
@@ -25,6 +26,7 @@ describe("GooglePlayBillingProvider", () => {
       status: "trialing",
       currentPeriodStartsAt: new Date(NOW),
       byokPlan: true,
+      byokPriceCents: 14400,
       byokInterval: "year",
       byokTier: "standard",
       cancelAtPeriodEnd: false,
@@ -32,6 +34,22 @@ describe("GooglePlayBillingProvider", () => {
     expect(purchase?.snapshot?.trialEndsAt).toEqual(purchase?.snapshot?.currentPeriodEndsAt);
     expect(purchase?.snapshot?.paidAt).toBeUndefined();
   });
+
+  it.each([
+    ["month", 1500],
+    ["year", 14400],
+  ] as const)(
+    "reports the legacy %s own-key price so unified AI allowances are not granted",
+    async (interval, expectedCents) => {
+      const { play, provider } = setup();
+      play.buy("token-legacy", { accountId: "org-1", interval });
+
+      const snapshot = (await provider.readPurchase("token-legacy"))?.snapshot;
+
+      expect(snapshot?.byokPriceCents).toBe(expectedCents);
+      expect(isUnifiedPlanPrice("standard", interval, snapshot?.byokPriceCents)).toBe(false);
+    },
+  );
 
   it.each(["month", "year"] as const)(
     "anchors the %s allowance to the latest successful order",

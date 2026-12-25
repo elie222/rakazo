@@ -33,7 +33,7 @@ function ownBotUpdateCall() {
     run: { trigger: "user", threadId: "thread-1" },
     bot: { id: "bot-1" },
     source: { ownerStartedRun: true },
-    state: { tainted: true, earlierAttempt: Promise.resolve(false) },
+    state: {},
     trust: {
       loadAutoReviewPreference: async () => ({ enabled: true, skipApprovals: false }),
       receivedOutsideMessage: async () => false,
@@ -58,8 +58,6 @@ function ownBotUpdateCall() {
     replayEffectToolName: "update_bot",
     fleetSummary: undefined,
     heldForApproval: false,
-    settingsChange: false,
-    ignoresAllowRules: false,
     purchase: undefined,
     cardUse: undefined,
     loginUse: undefined,
@@ -67,20 +65,12 @@ function ownBotUpdateCall() {
   return { ctx, request: () => structuredClone(request) };
 }
 
-describe("prepareToolRequest: update_bot owner settings after outside content", () => {
-  it("prepares the change and marks it for the approval model to check", async () => {
+describe("prepareToolRequest: update_bot owner settings", () => {
+  it("prepares the change without adding a special-case settings override", async () => {
     const { ctx, request } = ownBotUpdateCall();
     const prepared = request();
     await expect(prepareToolRequest(ctx as never, prepared)).resolves.toBeUndefined();
-    expect(prepared.settingsChange).toBe(true);
-  });
-
-  it("keeps preparing the change while the run is untainted", async () => {
-    const { ctx, request } = ownBotUpdateCall();
-    ctx.state.tainted = false;
-    for (let index = 0; index < 3; index += 1) {
-      await expect(prepareToolRequest(ctx as never, request())).resolves.toBeUndefined();
-    }
+    expect(prepared.heldForApproval).toBe(false);
   });
 });
 
@@ -142,34 +132,18 @@ describe("prepareToolRequest: screen attachments", () => {
     args: { screenshot: true },
   });
 
-  it.each([
-    { trigger: "bot_message", ownerStartedRun: false, outsideMessage: false, asks: true },
-    { trigger: "routine", ownerStartedRun: true, outsideMessage: false, asks: false },
-    { trigger: "user", ownerStartedRun: true, outsideMessage: true, asks: true },
-    { trigger: "user", ownerStartedRun: true, outsideMessage: false, tainted: true, asks: true },
-  ])("sets approval policy for a $trigger run", async (input) => {
-    const ctx = {
-      deps: { prisma: { attempt: { count: async () => 1 } } },
-      run: { trigger: input.trigger },
-      bot: {},
-      state: { tainted: input.tainted },
-      source: { ownerStartedRun: input.ownerStartedRun },
-      trust: { receivedOutsideMessage: async () => input.outsideMessage },
-      tools: { builtins: [attachFileWithScreenshot] },
-    };
-    const request = takeScreenshot();
-    await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
-    expect(request).toMatchObject({
-      heldForApproval: input.asks,
-      ignoresAllowRules: input.asks,
-    });
-  });
-
   it("refuses a runtime call when screenshot attachments were unavailable", async () => {
     const ctx = { bot: {}, state: {}, tools: { builtins: [] } };
     await expect(prepareToolRequest(ctx as never, takeScreenshot())).resolves.toEqual({
       error: "Screenshot attachments are unavailable in this run.",
     });
+  });
+
+  it("allows screenshot attachments when offered", async () => {
+    const ctx = { bot: {}, state: {}, tools: { builtins: [attachFileWithScreenshot] } };
+    const request = takeScreenshot();
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+    expect(request).toMatchObject({ heldForApproval: false });
   });
 });
 
@@ -294,22 +268,6 @@ describe("schedule tools on another bot's routines", () => {
     expect(self.request.args).toEqual({ routineId: "r", active: false });
   });
 
-  it("holds a change for approval once outside text reached the run, and never a list", async () => {
-    const call = managedRoutineCall({ outsideMessage: true });
-    for (const name of ["schedule_update", "schedule_cancel"]) {
-      const { prepared, request } = call(name, {
-        bot_id: "child",
-        routineId: "r",
-        ...(name === "schedule_update" ? { active: false } : {}),
-      });
-      await expect(prepared).resolves.toBeUndefined();
-      expect(request).toMatchObject({ heldForApproval: true, ignoresAllowRules: true });
-    }
-    const list = call("schedule_list", { bot_id: "child" });
-    await expect(list.prepared).resolves.toBeUndefined();
-    expect(list.request.heldForApproval).toBeUndefined();
-  });
-
   it("refuses edits to part of another bot's prompt in a run nobody is watching", async () => {
     const { prepared } = managedRoutineCall({ ownerStartedRun: false, trigger: "webhook" })(
       "schedule_update",
@@ -332,7 +290,7 @@ describe("schedule tools on another bot's routines", () => {
       for (const name of ["schedule_cancel", "schedule_list"]) {
         const { prepared, request } = call(name, { bot_id: "child", routineId: "r" });
         await expect(prepared).resolves.toBeUndefined();
-        expect(request).toMatchObject({ heldForApproval: true, ignoresAllowRules: true });
+        expect(request).toMatchObject({ heldForApproval: true });
       }
     },
   );
@@ -411,8 +369,6 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       replayEffectToolName: "browser_act",
       fleetSummary: undefined,
       heldForApproval: false,
-      settingsChange: false,
-      ignoresAllowRules: false,
       purchase: undefined,
       cardUse: undefined,
       loginUse: undefined,

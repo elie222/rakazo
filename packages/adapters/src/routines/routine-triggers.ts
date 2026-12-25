@@ -169,7 +169,7 @@ export function hasRoutineEvents(
 /**
  * Dual-write payload keeping canonical `subscriptions` in sync with legacy per-source columns
  * during rolling deploys.
- * compat-shim(after v0.41.0)
+ * compat-shim(after v0.42.0)
  */
 export function routineSubscriptionWriteData(events: RoutineEvents) {
   return {
@@ -708,15 +708,6 @@ export function canonicalToolEvents(
     ...(appEvents.length ? { app: formatAppEventView(appEvents) } : {}),
   };
   return { ok: true, on };
-}
-
-/** Whether a tool's `on` turns any event on; one it cannot read saves nothing, so asks none. */
-export function asksRoutineEvents(value: unknown): boolean {
-  if (value === undefined || value === null || value === "") return false;
-  const parsed = toolEventsFromArg(value);
-  if ("error" in parsed) return false;
-  const { webhook, git, chat, email, spaceEvents = [], appEvents = [] } = parsed.on;
-  return Boolean(webhook || git || chat || email || spaceEvents.length > 0 || appEvents.length > 0);
 }
 
 /**
