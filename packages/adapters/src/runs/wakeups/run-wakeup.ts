@@ -52,7 +52,10 @@ export function drainRuns(
   limitMs = RUN_DRAIN_MS,
 ): { signal: AbortSignal; end: () => void } {
   const interrupt = new AbortController();
-  const end = () => interrupt.abort(stopping.reason);
+  const end = () => {
+    stopping.removeEventListener("abort", begin);
+    interrupt.abort(stopping.reason);
+  };
   const begin = () => {
     if (interrupt.signal.aborted) return;
     if (limitMs <= 0) return end();

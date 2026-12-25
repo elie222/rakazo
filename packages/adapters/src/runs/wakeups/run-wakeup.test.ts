@@ -726,6 +726,19 @@ describe("a stopping process's runs", () => {
     },
   );
 
+  it("removes its abort listener from the stopping signal when ended cleanly", () => {
+    const stopping = new AbortController();
+    const addListener = vi.spyOn(stopping.signal, "addEventListener");
+    const removeListener = vi.spyOn(stopping.signal, "removeEventListener");
+
+    const drain = drainRuns(stopping.signal, 1_000);
+    expect(addListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
+    const listener = addListener.mock.calls[0]?.[1];
+
+    drain.end();
+    expect(removeListener).toHaveBeenCalledWith("abort", listener);
+  });
+
   it("starts and takes nothing once stopping, and waits for the run in flight", async () => {
     const f = fixture();
     const stopping = new AbortController();
