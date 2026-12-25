@@ -287,7 +287,7 @@ describe("gateToolCall: paid_request", () => {
     );
   }
 
-  it("asks by default when calling a URL, skips for an always-allowed site, and skips purchaseId-only replays", async () => {
+  it("asks by default when calling a URL, skips for an always-allowed site, and skips purchase-only replays", async () => {
     expect(await gatePaidRequest({ url: "https://api.example.test/quote", method: "GET" })).toBe(
       "asks the user",
     );
@@ -300,7 +300,7 @@ describe("gateToolCall: paid_request", () => {
     expect(plans).toEqual(["allow"]);
 
     plans.length = 0;
-    await gatePaidRequest({ purchaseId: "purchase-1" });
+    await gatePaidRequest({ purchase: "purchase-1" });
     expect(plans).toEqual(["allow"]);
   });
 });
