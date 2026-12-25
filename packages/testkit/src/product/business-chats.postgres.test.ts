@@ -8,7 +8,10 @@ import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { messagingTools } from "../../../adapters/src/runs/tools/run-tools-messaging.js";
 import { pageImageSourceLabels } from "../../../adapters/src/runs/tools/run-tools-page-images.js";
-import { attachWorkspaceFileToThread } from "../../../adapters/src/storage/thread-artifacts.js";
+import {
+  attachWorkspaceFileToThread,
+  storeMcpAppHtml,
+} from "../../../adapters/src/storage/thread-artifacts.js";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
 
@@ -234,7 +237,19 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
   it("opens a Business chat's file only for that person", async () => {
     const opens = async (person: Person, artifactId: string) =>
       (await person.request("artifacts/get", { botId, artifactId })).status;
-    for (const file of customer.files) {
+    const hiddenApp = await storeMcpAppHtml(
+      { prisma: db(), artifacts: new LocalArtifactStore(dataDir) },
+      {
+        spaceId,
+        userId: accountOwner.id,
+        botId,
+        runId: customer.active,
+        operationId: "hidden-app",
+        server: "crm",
+        html: "<p>private</p>",
+      },
+    );
+    for (const file of [...customer.files, hiddenApp]) {
       expect(await opens(accountOwner, file)).toBe(200);
       expect(await opens(spaceOwner, file)).toBe(404);
       expect(await opens(teammate, file)).toBe(404);
