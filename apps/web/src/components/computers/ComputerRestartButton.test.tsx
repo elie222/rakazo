@@ -57,7 +57,13 @@ const render = (
     botId = "bot-1",
     onChanged = async () => {},
     variant,
-  }: { botId?: string; onChanged?: () => Promise<void>; variant?: "button" | "menu" } = {},
+    allowRestart,
+  }: {
+    botId?: string;
+    onChanged?: () => Promise<void>;
+    variant?: "button" | "menu";
+    allowRestart?: boolean;
+  } = {},
 ) =>
   act(async () =>
     root.render(
@@ -66,6 +72,7 @@ const render = (
         computer={computer}
         onChanged={onChanged}
         variant={variant}
+        allowRestart={allowRestart}
       />,
     ),
   );
@@ -346,4 +353,93 @@ it("does not open a clickable preview behind its confirmation", async () => {
   await openConfirmation();
   expect(onPreview).not.toHaveBeenCalled();
   expect(dialog()).not.toBeNull();
+});
+
+it("erases the computer from the actions menu after confirmation", async () => {
+  const erased = deferred<Response>();
+  response = () => erased.promise;
+  const onChanged = vi.fn(async () => {});
+  const toastSuccess = vi.spyOn(toast, "success").mockReturnValue("");
+  await render(status("bot-1", { canErase: true }), { onChanged, variant: "menu" });
+  await openActions();
+  expect(menuItem("Force restart computer")).toBeDefined();
+  expect(menuItem("Erase computer")).toBeDefined();
+  await chooseAction("Erase computer");
+  expect(dialog()).not.toBeNull();
+  expect(dialog()?.textContent).toContain("Erase computer?");
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Cancel"));
+  expect(requests).toEqual([]);
+
+  await click("Erase");
+  await vi.waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests[0]).toEqual({
+    procedure: "computer/erase",
+    input: { botId: "bot-1", expectedComputerId: "computer-1" },
+  });
+  expect((button("Erasing…") as HTMLButtonElement).disabled).toBe(true);
+  expect((button("Cancel") as HTMLButtonElement).disabled).toBe(true);
+
+  await act(async () =>
+    erased.resolve(Response.json({ json: status("bot-1", { canErase: true }) })),
+  );
+  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  expect(toastSuccess).toHaveBeenCalledOnce();
+  expect(dialog()).toBeNull();
+});
+
+it("offers only Erase computer in the menu when restart is disabled", async () => {
+  await render(status("bot-1", { state: "stopped", canErase: true }), {
+    variant: "menu",
+    allowRestart: false,
+  });
+  await openActions();
+  expect(menuItem("Force restart computer")).toBeUndefined();
+  expect(menuItem("Erase computer")).toBeDefined();
+
+  await render(status("bot-1", { state: "stopped", canErase: false }), {
+    variant: "menu",
+    allowRestart: false,
+  });
+  expect(actionsTrigger()).toBeNull();
+});
+
+it("keeps the erase confirmation open with the failure, then erases when pressed again", async () => {
+  let attempt = 0;
+  response = () => {
+    attempt += 1;
+    if (attempt === 1)
+      return Response.json(
+        { json: { defined: true, code: "CONFLICT", status: 409, message: "Computer is busy" } },
+        { status: 409 },
+      );
+    return Response.json({ json: status("bot-1", { canErase: true }) });
+  };
+  await render(status("bot-1", { canErase: true }), { variant: "menu" });
+  await openActions();
+  await chooseAction("Erase computer");
+  await click("Erase");
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Computer is busy"),
+  );
+  expect(dialog()).not.toBeNull();
+
+  await click("Erase");
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  expect(requests).toHaveLength(2);
+});
+
+it("dismisses the erase confirmation when the computer changes or erase becomes unavailable", async () => {
+  await render(status("bot-1", { canErase: true }), { variant: "menu" });
+  await openActions();
+  await chooseAction("Erase computer");
+  expect(dialog()).not.toBeNull();
+  await render(status("bot-1", { computerId: "computer-2", canErase: true }), { variant: "menu" });
+  expect(dialog()).toBeNull();
+
+  await openActions();
+  await chooseAction("Erase computer");
+  expect(dialog()).not.toBeNull();
+  await render(status("bot-1", { computerId: "computer-2", canErase: false }), { variant: "menu" });
+  expect(dialog()).toBeNull();
+  expect(requests).toEqual([]);
 });
