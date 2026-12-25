@@ -172,7 +172,11 @@ describe("collection views", () => {
         </I18nProvider>,
       ),
     );
-    expect(host.textContent).toContain("Ship calendar");
+    const cellOn = (day: string) =>
+      Array.from(host.querySelectorAll("span")).find((span) => span.textContent === day)
+        ?.parentElement?.parentElement;
+    expect(cellOn("26")?.textContent).toContain("Ship calendar");
+    expect(cellOn("25")?.textContent ?? "").not.toContain("Ship calendar");
   });
 
   it("names the calendar month and weekdays in the app's language", async () => {

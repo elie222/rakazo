@@ -12,13 +12,17 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
  */
 export function collectionRecordDayKeys(
   fields: readonly CollectionField[],
-  record: Pick<CollectionRecord, "startsAt" | "endsAt" | "values">,
+  record: Pick<CollectionRecord, "startsAt" | "endsAt"> & {
+    values?: CollectionRecord["values"] | null;
+  },
   days: readonly Date[],
 ): string[] {
   if (record.startsAt) return entryDayKeys(record.startsAt, record.endsAt, days);
+  const values = record.values;
+  if (!values || typeof values !== "object") return [];
   for (const field of fields) {
     if (field.type !== "date") continue;
-    const value = record.values[field.id];
+    const value = values[field.id];
     if (typeof value !== "string") continue;
     const keys = dateFieldDayKeys(value, days);
     if (keys !== null) return keys;

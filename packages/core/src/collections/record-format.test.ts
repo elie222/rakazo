@@ -168,6 +168,12 @@ describe("collectionRecordDayKeys", () => {
     expect(collectionRecordDayKeys([due], record(null), december)).toEqual([]);
   });
 
+  it("returns no days when values is missing at runtime", () => {
+    const record = { startsAt: null, endsAt: null };
+    expect(() => collectionRecordDayKeys([due], record, december)).not.toThrow();
+    expect(collectionRecordDayKeys([due], record, december)).toEqual([]);
+  });
+
   it("omits a date field that falls outside the visible month grid", () => {
     expect(
       collectionRecordDayKeys(
