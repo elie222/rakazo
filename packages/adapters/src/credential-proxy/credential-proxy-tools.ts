@@ -8,7 +8,7 @@ import {
 import { commandVariableName } from "@rakazo/contracts";
 import { withAbort } from "@rakazo/core";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { addRunSecrets, isRunTainted, recordVaultUse } from "../runs/assembly/run-context.js";
+import { addRunSecrets, recordVaultUse } from "../runs/assembly/run-context.js";
 import { runPromotesMidTurnNarration } from "../runs/assembly/run-replies.prompt.js";
 import { publishNarrationBeforeAsk } from "../runs/lifecycle/run-progress.js";
 import type { ToolHandlers } from "../runs/tools/run-tool-gate.js";
@@ -26,7 +26,6 @@ import { isUnreadableVaultValue, openVaultValue } from "../secrets/vault/vault-v
 import {
   CREDENTIAL_PROXY_CODE_NOT_SHOWN,
   CREDENTIAL_PROXY_UNAVAILABLE,
-  CREDENTIAL_PROXY_WAIT_ENDED,
   CREDENTIAL_PROXY_WAIT_STOPPED,
   credentialProxyAlreadySaved,
   credentialProxyChangedMeanwhile,
@@ -47,24 +46,6 @@ function waitSignal(ctx: RunContext) {
   return stoppingSignal
     ? AbortSignal.any([ctx.context.signal, stoppingSignal])
     : ctx.context.signal;
-}
-
-/**
- * Whoever approves a sign-up picks where this bot's shell calls go, so starting one that outside
- * text may have asked for is the owner's to allow each time. Waiting on a started one asks nothing.
- * A call let through to wait stays a wait: if its sign-up ends first, it starts no other.
- */
-export async function credentialProxySignUpHeld(
-  ctx: RunContext,
-  call: { name: string; executionId: string },
-) {
-  if (call.name !== CONNECT_CREDENTIAL_PROXY) return false;
-  const state = credentialProxyRunState(ctx);
-  if (state.signUp) {
-    state.waits.set(call.executionId, state.signUp);
-    return false;
-  }
-  return isRunTainted(ctx);
 }
 
 /**
@@ -162,7 +143,7 @@ export const credentialProxyTools: ToolHandlers = {
       return call.finish({ error: CREDENTIAL_PROXY_UNAVAILABLE });
     }
     const state = credentialProxyRunState(ctx);
-    const turn = state.connecting.then(() => connect(ctx, proxy, state, call.executionId));
+    const turn = state.connecting.then(() => connect(ctx, proxy, state));
     // The next call waits for this one to settle. A failure reaches this caller through `turn`.
     state.connecting = Promise.allSettled([turn]);
     return call.finish(await turn);
@@ -173,18 +154,10 @@ async function connect(
   ctx: RunContext,
   proxy: CredentialProxyProvider,
   state: ReturnType<typeof credentialProxyRunState>,
-  executionId: string,
 ): Promise<Record<string, unknown>> {
   const { deps, run } = ctx;
   // A call queued behind another does nothing once the run is cancelled.
   ctx.context.signal.throwIfAborted();
-  // A call let through to wait answers for the sign-up it was let through for. Once another call
-  // finished it, it answers what that came to, and it never starts one: that would skip the hold.
-  const admitted = state.waits.get(executionId);
-  state.waits.delete(executionId);
-  if (admitted && state.signUp !== admitted) {
-    return admitted.outcome ?? { error: CREDENTIAL_PROXY_WAIT_ENDED };
-  }
   const started = state.signUp;
   if (!started) {
     const name = await savedCredentialName(ctx, proxy);
@@ -224,9 +197,7 @@ async function connect(
     };
   }
   const { request: signUp, name, replaces } = started;
-  // What came of the sign-up, kept for the calls let through to wait on it too.
   const settle = (outcome: Record<string, unknown>) => {
-    started.outcome = outcome;
     if (state.signUp === started) state.signUp = undefined;
     return outcome;
   };
@@ -277,7 +248,7 @@ async function connect(
     if (error instanceof VaultItemRefusedError) {
       return settle({ error: credentialProxyNotSaved(proxy.displayName, error.message) });
     }
-    settle({ error: CREDENTIAL_PROXY_WAIT_ENDED });
+    if (state.signUp === started) state.signUp = undefined;
     throw error;
   }
   return settle({
