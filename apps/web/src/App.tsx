@@ -13,6 +13,7 @@ import {
 } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { LoadingState } from "./components/ai/primitives";
@@ -50,8 +51,9 @@ import { analyticsSurface } from "./lib/platform/desktop";
 import { identifyMonitoringUser } from "./lib/platform/monitoring";
 import { markAfterPaint, markOnce } from "./lib/platform/performance";
 import { lazyComponent } from "./lib/platform/preload-recovery";
+import { collectionsRailPreference } from "./lib/preferences/collections-rail-pref";
 import { remoteImagesPreference } from "./lib/preferences/remote-images-preference";
-import { QueryUserProvider, setQueryUser } from "./lib/query/query";
+import { QueryUserProvider, setQueryUser, useSpaceQueries } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
 import { useWorkspaceApps } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
@@ -203,16 +205,31 @@ export function App() {
   );
 }
 
+function WorkspaceAppRailLayout() {
+  const { pathname } = useLocation();
+  const collectionsRail = collectionsRailPreference.use();
+  const spaceQueries = useSpaceQueries();
+  const collectionsQuery = useQuery({
+    ...spaceQueries.collections.list.queryOptions({ input: {} }),
+    enabled: collectionsRail === "auto",
+  });
+  const showCollectionsInRail =
+    collectionsRail === "show" ||
+    (collectionsRail === "auto" &&
+      ((collectionsQuery.data?.length ?? 0) > 0 || pathname.startsWith("/app/collections")));
+  const workspaceApps = useWorkspaceApps(showCollectionsInRail);
+  return <AppRailLayout apps={workspaceApps} />;
+}
+
 function SessionApp() {
   const [searchParams] = useSearchParams();
   const next = signInNext(searchParams.get("next"));
+  const session = authClient.useSession();
+  const { pathname, search } = useLocation();
   const workspaceApps = useWorkspaceApps();
   const mailEnabled = workspaceApps.some((app) => app.id === "mail");
   const calendarEnabled = workspaceApps.some((app) => app.id === "calendar");
   const boardEnabled = workspaceApps.some((app) => app.id === "board");
-  const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
-  const session = authClient.useSession();
-  const { pathname, search } = useLocation();
   const screen =
     shellOverlayAnalyticsScreen(readShellOverlay(searchParams)) ?? analyticsScreen(pathname);
   const analyticsUserId = session.data?.user.id;
@@ -548,7 +565,7 @@ function SessionApp() {
                   )
                 }
               >
-                <Route element={<AppRailLayout apps={workspaceApps} />}>
+                <Route element={<WorkspaceAppRailLayout />}>
                   <Route path="/app" element={<ShellPage />} />
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
                   <Route path="/app/:botId" element={<ShellPage />} />
@@ -567,12 +584,10 @@ function SessionApp() {
                       <Route path="/app/board" element={<BoardPage />} />
                     </Route>
                   ) : null}
-                  {collectionsEnabled ? (
-                    <Route element={<CallLayout />}>
-                      <Route path="/app/collections" element={<CollectionsPage />} />
-                      <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
-                    </Route>
-                  ) : null}
+                  <Route element={<CallLayout />}>
+                    <Route path="/app/collections" element={<CollectionsPage />} />
+                    <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
+                  </Route>
                 </Route>
                 <Route element={<CallLayout />}>
                   <Route path="/onboarding/:step?" element={<OnboardingPage />} />

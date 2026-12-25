@@ -5,13 +5,20 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { migrateJobQueue, unwrapEnvFromKeyManager } from "@rakazo/adapters";
+import {
+  contentKeyProviderFromEnv,
+  migrateJobQueue,
+  unwrapEnvFromKeyManager,
+} from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import {
+  createDb,
   databaseUrls,
   deployMigrations,
+  migrateBoardsToCollections,
   provisionRuntimeRole,
   RUNTIME_ROLE,
+  runAsSystem,
   SINGLE_DATABASE_URL_WARNING,
 } from "@rakazo/db";
 
@@ -41,4 +48,25 @@ if (!urls.separate) {
   const { warning } = await provisionRuntimeRole(urls.migrationUrl, urls.url);
   if (warning) process.stderr.write(`WARNING: ${warning}\n`);
   else process.stdout.write(`Runtime login is ready (member of ${RUNTIME_ROLE}).\n`);
+}
+
+// Automatically migrate legacy Kanban boards into Collections for both Cloud and self-hosters.
+{
+  const { prisma, pool } = createDb(urls.migrationUrl, {
+    applicationName: "rakazo-board-migration",
+    keyProvider: contentKeyProviderFromEnv(),
+  });
+  try {
+    const result = await runAsSystem("migrate boards to collections", () =>
+      migrateBoardsToCollections(prisma),
+    );
+    if (result.boardsMigrated > 0 || result.ticketsMigrated > 0) {
+      process.stdout.write(
+        `Migrated ${result.boardsMigrated} board(s) and ${result.ticketsMigrated} ticket(s) into Collections.\n`,
+      );
+    }
+  } finally {
+    await prisma.$disconnect();
+    await pool.end();
+  }
 }

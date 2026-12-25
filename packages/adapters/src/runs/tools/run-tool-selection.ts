@@ -216,7 +216,6 @@ export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
 export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
   calendarEnabled?: boolean;
-  collectionsEnabled?: boolean;
   phoneCallsEnabled?: boolean;
   /** place_call: the owner's own chat, with telephony and a realtime voice connection. */
   placeCallsEnabled?: boolean;
@@ -383,7 +382,6 @@ export function selectBuiltinToolsForRun(options: {
       (options.ticketBoardEnabled ||
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
       (options.calendarEnabled || tool.name !== "workspace_calendar") &&
-      (options.collectionsEnabled || !COLLECTION_TOOL_NAMES.has(tool.name)) &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&

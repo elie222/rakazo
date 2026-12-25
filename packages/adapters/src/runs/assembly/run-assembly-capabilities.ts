@@ -727,7 +727,6 @@ export async function selectRunTools(
     conversationThread,
     ticketBoardEnabled,
     calendarEnabled,
-    collectionsEnabled,
     unknownChannelSourceId,
     privateMemberUserId,
   } = parts.records;
@@ -814,7 +813,6 @@ export async function selectRunTools(
       ticketBoardEnabled,
       macApps,
       calendarEnabled,
-      collectionsEnabled,
       ...phoneAccess,
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,
