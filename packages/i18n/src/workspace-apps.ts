@@ -8,10 +8,8 @@ export function workspaceAppLabel(id: WorkspaceAppId): string {
       return t`Mail`;
     case "calendar":
       return t`Calendar`;
-    case "board":
-      return t`Tasks`;
     case "collections":
-      return t`CRM`;
+      return t`Lists`;
   }
 }
 
@@ -24,10 +22,6 @@ export function labCopy() {
     calendar: {
       title: workspaceAppLabel("calendar"),
       description: t`A unified calendar of dated records, routines, and meetings`,
-    },
-    board: {
-      title: workspaceAppLabel("board"),
-      description: t`A shared task list and kanban board your bots can work on`,
     },
     collections: {
       title: workspaceAppLabel("collections"),

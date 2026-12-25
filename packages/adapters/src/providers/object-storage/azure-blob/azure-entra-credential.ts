@@ -1,6 +1,7 @@
 import type { KeyObject } from "node:crypto";
 import { createPrivateKey, createPublicKey, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { assertFederatedTokenReadable } from "../../../storage/object-storage-common.js";
 
 /**
  * How a server authenticates to Entra ID (any OIDC directory): a service principal with a client
@@ -27,20 +28,6 @@ export interface EntraTokenCredential {
 
 const KINDS =
   '"account-key", "client-secret", "client-certificate", "federated-identity" or "managed-identity"';
-
-/**
- * An Entra kind selected while another protocol is active must not be silently ignored: the S3
- * backend would sign its requests with whatever the settings hold. Only the Azure module knows
- * what an Entra kind is, so the shared factory forwards here. Storage turned off (no bucket)
- * ignores every setting, as before.
- */
-export function refuseEntraAuthUnderOtherProtocol(env: NodeJS.ProcessEnv): void {
-  const auth = env.OBJECT_STORAGE_AUTH?.trim().toLowerCase() || "account-key";
-  if (auth !== "account-key" && env.OBJECT_STORAGE_BUCKET?.trim())
-    throw new Error(
-      "OBJECT_STORAGE_AUTH applies only with OBJECT_STORAGE_PROTOCOL=azure-blob; unset it for S3",
-    );
-}
 
 /**
  * Reads and checks the certificate here, while the settings are parsed, so a missing file, a
@@ -134,15 +121,7 @@ export function entraAuthFromEnv(env: NodeJS.ProcessEnv): EntraAuthConfig | unde
         OBJECT_STORAGE_CLIENT_ID: clientId,
         OBJECT_STORAGE_FEDERATED_TOKEN_FILE: tokenFile,
       });
-      // The SDK reads the token on each request; prove the file is readable now, so a missing
-      // mount fails at startup instead of on the first home save.
-      try {
-        readFileSync(tokenFile!);
-      } catch (error) {
-        throw new Error(
-          `OBJECT_STORAGE_FEDERATED_TOKEN_FILE could not be read: ${(error as Error).message}`,
-        );
-      }
+      assertFederatedTokenReadable(tokenFile!);
       return {
         kind: "federated-identity",
         tenant: tenant!,

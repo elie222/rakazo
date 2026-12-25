@@ -145,7 +145,13 @@ describe("bot media tools", () => {
       else
         expect(externalEffect.updateMany).toHaveBeenCalledWith({
           where: { id: "local-job", status: "media_submitting" },
-          data: { status: "media_failed" },
+          data: {
+            status: "media_failed",
+            result: {
+              provider: "openrouter",
+              failure: { stage: "provider", code: "invalid_input", diagnostic: `http_${status}` },
+            },
+          },
         });
     },
   );
@@ -542,11 +548,14 @@ describe("bot media tools", () => {
     expect(await generateMediaFromTool(options)).toHaveProperty("error");
     expect(externalEffect.updateMany).toHaveBeenCalledWith({
       where: { id: "local-job", status: "media_submitting" },
-      data: { status: "media_failed" },
+      data: {
+        status: "media_failed",
+        result: { provider: "fake", failure: { stage: "provider", code: "unknown" } },
+      },
     });
   });
   it("rejects oversized or wrong-MIME adapter output before storage", async () => {
-    const { options, provider, attach } = setup();
+    const { options, provider, attach, externalEffect } = setup();
     vi.spyOn(provider, "generateImage")
       .mockResolvedValueOnce({
         bytes: new Uint8Array(ATTACHMENT_MAX_BYTES + 1),
@@ -556,5 +565,11 @@ describe("bot media tools", () => {
     expect(await generateMediaFromTool(options)).toHaveProperty("error");
     expect(await generateMediaFromTool(options)).toHaveProperty("error");
     expect(attach).not.toHaveBeenCalled();
+    expect(
+      externalEffect.updateMany.mock.calls.map(([update]) => update.data.result.failure),
+    ).toEqual([
+      { stage: "validation", code: "output_limit" },
+      { stage: "validation", code: "provider_failure" },
+    ]);
   });
 });

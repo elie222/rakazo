@@ -130,3 +130,18 @@ it("ignores a queued language change after the reporter unmounts", async () => {
   await act(async () => {});
   expect(update).toHaveBeenCalledExactlyOnceWith({ locale: "es" });
 });
+
+it("retries a failed repair after a late write overwrites the latest language", async () => {
+  const spanish = deferred<object>();
+  update.mockReturnValueOnce(spanish.promise);
+  await act(async () => root.render(<Reporter saved="en" />));
+  await act(() => activateUiLocale("de"));
+
+  update.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => spanish.resolve({}));
+  expect(update.mock.calls).toEqual([[{ locale: "es" }], [{ locale: "de" }], [{ locale: "de" }]]);
+
+  await act(async () => window.dispatchEvent(new Event("online")));
+  expect(update).toHaveBeenCalledTimes(4);
+  expect(update).toHaveBeenLastCalledWith({ locale: "de" });
+});

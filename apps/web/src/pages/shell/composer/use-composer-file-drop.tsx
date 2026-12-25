@@ -32,20 +32,31 @@ export function useComposerFileDrop({
   const [dragTargets, setDragTargets] = useState<readonly Node[]>([]);
   // The source of a drag that started in the page: an image or link can carry files too, and only
   // files from outside attach. A source removed mid-drag cannot report its end, so it stops counting.
-  const pageDragSource = useRef<Node | null>(null);
-  const filesFromOutside = (event: DragEvent) =>
-    !pageDragSource.current?.isConnected && isFileDrag(event.dataTransfer);
+  const pageDragStart = useRef<DragEvent | null>(null);
+  const filesFromOutside = (event: DragEvent) => {
+    // A later listener can cancel dragstart, in which case there is no dragend.
+    const start = pageDragStart.current;
+    if (
+      start &&
+      !start.defaultPrevented &&
+      start.target instanceof Node &&
+      start.target.isConnected
+    ) {
+      return false;
+    }
+    return isFileDrag(event.dataTransfer);
+  };
   const reset = () => {
     entered.current.clear();
     setDragTargets([]);
   };
 
   useEventListener(window, "dragstart", (event) => {
-    pageDragSource.current = event.target instanceof Node ? event.target : null;
+    pageDragStart.current = event;
   });
   // Drops elsewhere, and drags cancelled outside the window, end here.
   const endDrag = () => {
-    pageDragSource.current = null;
+    pageDragStart.current = null;
     reset();
   };
   useEventListener(window, "dragend", endDrag);

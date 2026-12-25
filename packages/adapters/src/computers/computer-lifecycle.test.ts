@@ -34,6 +34,7 @@ import {
   EXECUTION_LEASE_MS,
   holdComputerExecutionLeaseForTakeover,
   provisionComputer,
+  recoverAbandonedBoot,
   releaseComputerExecutionLease,
   renewComputerExecutionLease,
   replaceComputer,
@@ -1486,10 +1487,10 @@ describe("computer provisioning", () => {
     { kind: "boat" as const, providerRef: "provider-2", fresh: false, state: "running" },
     { kind: "e2b" as const, providerRef: "provider-1", fresh: false, state: "running" },
     { kind: "boat" as const, providerRef: "provider-1", fresh: true, state: "running" },
-    // Taking over an abandoned boot: the provider resumes the same machine, which may be part-way.
-    { kind: "boat" as const, providerRef: "provider-1", fresh: false, state: "booting" },
+    // Taking over an abandoned boot: the same reference may name a new, empty machine.
+    { kind: "kubernetes" as const, providerRef: "provider-1", fresh: false, state: "booting" },
     {
-      kind: "boat" as const,
+      kind: "kubernetes" as const,
       providerRef: "provider-1",
       fresh: false,
       state: "booting",
@@ -1498,6 +1499,7 @@ describe("computer provisioning", () => {
   ])(
     "restores saved files before starting $kind/$providerRef (fresh=$fresh) from $state (team=$team)",
     async ({ state, team, ...next }) => {
+      const kind = state === "booting" ? next.kind : "boat";
       const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-reconnect-update-"));
       const home = new LocalAgentHomeStore(dataDir);
       const sandbox = new FakeSandboxProvider();
@@ -1523,7 +1525,7 @@ describe("computer provisioning", () => {
             id: "computer-1",
             homeKey: "bot-1",
             providerRef: "provider-1",
-            kind: "boat",
+            kind,
             scope: team ? "team" : "dedicated",
             restorePending: team ?? false,
             state,
@@ -1605,7 +1607,7 @@ describe("computer provisioning", () => {
             id: "computer-1",
             state: "booting",
             providerRef: "provider-1",
-            kind: "boat",
+            kind,
             updatedAt: expect.any(Date),
             AND: [computerServesBot("bot-1")],
           },
@@ -1628,7 +1630,7 @@ describe("computer provisioning", () => {
                   state: "booting",
                   updatedAt: expect.any(Date),
                   providerRef: "provider-1",
-                  kind: "boat",
+                  kind,
                   maintenanceId: null,
                 },
                 data: { restorePending: true, updatedAt: expect.any(Date) },
@@ -1839,7 +1841,8 @@ describe("computer provisioning", () => {
       ).rejects.toThrow("provider preparation failed");
       expect(prepare).toHaveBeenCalledWith(ref, context);
       expect(releaseScreen).toHaveBeenCalledWith(ref, rollbackContext);
-      expect(cleanup === "destroy" ? destroy : stop).toHaveBeenCalledWith(ref, rollbackContext);
+      if (cleanup === "destroy") expect(destroy).toHaveBeenCalledWith(ref, rollbackContext);
+      else expect(stop).toHaveBeenCalledWith(ref, rollbackContext, { keepUnsaved: true });
       expect(cleanup === "destroy" ? stop : destroy).not.toHaveBeenCalled();
     } finally {
       await rm(dataDir, { recursive: true, force: true });
@@ -1967,7 +1970,7 @@ describe("computer provisioning", () => {
       ).rejects.toThrow("Computer is busy");
       expect(sandbox.execute).toHaveBeenCalled();
       expect(releaseScreen).toHaveBeenCalledWith(ref, rollbackContext);
-      expect(stop).toHaveBeenCalledWith(ref, rollbackContext);
+      expect(stop).toHaveBeenCalledWith(ref, rollbackContext, { keepUnsaved: true });
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
@@ -2558,7 +2561,7 @@ describe("Team Computer wake", () => {
     expect(destroy).not.toHaveBeenCalled();
   });
 
-  it.each(["rollback", "restore"])(
+  it.each(["provision", "rollback", "restore"])(
     "renews a long Team %s and stops if another start takes over",
     async (stage) => {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -2573,7 +2576,12 @@ describe("Team Computer wake", () => {
           await released.promise;
         };
         Object.assign(harness.sandbox, { stop, destroy });
-        if (stage === "restore") {
+        if (stage === "provision") {
+          vi.mocked(harness.sandbox.provision).mockImplementationOnce(async (_req, ctx) => {
+            await pause(ctx);
+            return harness.ref;
+          });
+        } else if (stage === "restore") {
           vi.mocked(harness.sandbox.importWorkspace).mockImplementation((_ref, _source, ctx) =>
             pause(ctx),
           );
@@ -2603,6 +2611,115 @@ describe("Team Computer wake", () => {
       }
     },
   );
+
+  it("serializes boot claim renewals with the provider restore-pending callback", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-claim-"));
+    const home = new LocalAgentHomeStore(dataDir);
+    const renewalEntered = deferred();
+    const releaseRenewal = deferred();
+    const markEntered = deferred();
+    const releaseMark = deferred();
+    const provisionStarted = deferred<() => Promise<void>>();
+    const finishProvision = deferred();
+    try {
+      const harness = wakeHarness(
+        "stopped",
+        undefined,
+        { fresh: false },
+        { homeRevisionAt: new Date("2024-01-01T00:00:00.000Z") },
+      );
+      let storedStamp: Date | undefined;
+      let activeWrites = 0;
+      let maxConcurrentWrites = 0;
+      let renewalPaused = false;
+      let markPaused = false;
+      vi.mocked(harness.prisma.computer.updateMany).mockImplementation((async ({ where, data }) => {
+        activeWrites += 1;
+        maxConcurrentWrites = Math.max(maxConcurrentWrites, activeWrites);
+        try {
+          if (data.state === "booting") {
+            storedStamp = data.updatedAt as Date;
+            return { count: 1 };
+          }
+          const matched =
+            where?.updatedAt instanceof Date &&
+            storedStamp !== undefined &&
+            where.updatedAt.getTime() === storedStamp.getTime();
+          if (!matched) return { count: 0 };
+          if (data.restorePending === true) {
+            if (!markPaused) {
+              markPaused = true;
+              markEntered.resolve();
+              await releaseMark.promise;
+            }
+            return { count: 1 };
+          }
+          if (data.state === undefined && data.updatedAt instanceof Date) {
+            storedStamp = data.updatedAt;
+            if (!renewalPaused) {
+              renewalPaused = true;
+              renewalEntered.resolve();
+              await releaseRenewal.promise;
+            }
+            return { count: 1 };
+          }
+          return { count: 1 };
+        } finally {
+          activeWrites -= 1;
+        }
+      }) as typeof harness.prisma.computer.updateMany);
+      vi.mocked(harness.sandbox.provision).mockImplementationOnce(async (request) => {
+        provisionStarted.resolve(request.beginWorkspaceRestore!);
+        await finishProvision.promise;
+        return harness.ref;
+      });
+
+      const booting = provisionComputer(
+        {
+          prisma: harness.prisma,
+          sandbox: harness.sandbox,
+          home,
+          jobs: jobQueue(),
+          events: { draftRecordingsOfLease: vi.fn() } as unknown as ThreadEvents,
+          dataDir,
+        },
+        "computer-1",
+        context,
+      );
+
+      const beginWorkspaceRestore = await provisionStarted.promise;
+      expect(beginWorkspaceRestore).toBeTypeOf("function");
+
+      // Trigger a claim renewal, pause it in flight after DB stamp update, then call the callback.
+      const firstTick = vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS / 5);
+      await renewalEntered.promise;
+      const markingWhileRenewing = beginWorkspaceRestore();
+      await Promise.resolve();
+      expect(maxConcurrentWrites).toBe(1);
+      releaseRenewal.resolve();
+      await firstTick;
+      await markEntered.promise;
+
+      // While the callback write is in flight, the next renewal tick must wait rather than overlap.
+      const secondTick = vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS / 5);
+      await Promise.resolve();
+      expect(maxConcurrentWrites).toBe(1);
+      releaseMark.resolve();
+      await markingWhileRenewing;
+      await secondTick;
+
+      finishProvision.resolve();
+      await expect(booting).resolves.toEqual({ ...harness.ref, startSize: "standard" });
+      expect(maxConcurrentWrites).toBe(1);
+    } finally {
+      releaseRenewal.resolve();
+      releaseMark.resolve();
+      finishProvision.resolve();
+      vi.useRealTimers();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
 
   function activation(harness: ReturnType<typeof wakeHarness>) {
     const calls = vi.mocked(harness.prisma.computer.updateMany).mock.calls;
@@ -2677,7 +2794,9 @@ describe("Team Computer wake", () => {
     await expect(boot(harness)).rejects.toMatchObject({
       cause: expect.objectContaining({ message: expect.stringContaining("timeout") }),
     });
-    expect(stop).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledExactlyOnceWith(harness.ref, expect.anything(), {
+      keepUnsaved: true,
+    });
     expect(vi.mocked(harness.prisma.computer.updateMany).mock.calls.at(-1)?.[0].data.state).toBe(
       "error",
     );
@@ -5186,4 +5305,126 @@ it("starts its backoff over after a signalled look that still finds the computer
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe("recoverAbandonedBoot", () => {
+  const now = new Date("2026-01-01T12:10:00.000Z");
+  const staleAt = new Date(now.getTime() - EXECUTION_LEASE_MS);
+  const freshAt = new Date(now.getTime() - EXECUTION_LEASE_MS + 1);
+  const baseComputer = {
+    id: "computer-1",
+    spaceId: "space-1",
+    userId: "user-1",
+    scope: "team",
+    memberBotId: null,
+    kind: "e2b",
+    providerRef: "sandbox-1",
+    state: "booting",
+    maintenanceId: null,
+    updatedAt: staleAt,
+    homeRevision: "rev-1",
+    homeRevisionAt: new Date("2026-01-01T11:00:00.000Z"),
+    homeBackupPendingAt: null,
+    homeSaveLimit: null,
+    homeStorageRevision: "rev-1",
+    homeDiskId: null,
+    restorePending: false,
+  };
+
+  it("moves an abandoned Team booting computer to error and announces the failure", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const botFindMany = vi.fn().mockResolvedValue([{ id: "bot-1", thread: { id: "thread-1" } }]);
+    const append = vi.fn().mockResolvedValue(undefined);
+    const prisma = {
+      computer: { updateMany },
+      bot: { findMany: botFindMany },
+    } as unknown as PrismaClient;
+
+    await expect(
+      recoverAbandonedBoot(
+        { prisma, events: { append } as unknown as ThreadEvents },
+        baseComputer,
+        now,
+      ),
+    ).resolves.toBe(true);
+
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        id: "computer-1",
+        state: "booting",
+        maintenanceId: null,
+        updatedAt: staleAt,
+        executionLeases: { none: { expiresAt: { gt: now } } },
+      },
+      data: {
+        state: "error",
+        updatedAt: now,
+      },
+    });
+    expect(append).toHaveBeenCalledExactlyOnceWith({
+      spaceId: "space-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      type: "computer.status",
+      payload: { status: "error" },
+    });
+  });
+
+  it("marks restorePending only when the provider ref may hold a stale disk and original disk is not needed", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const prisma = { computer: { updateMany } } as unknown as PrismaClient;
+
+    // Provider without refNamesLatestDisk and with a saved backup: next start must restore.
+    await recoverAbandonedBoot({ prisma }, { ...baseComputer, kind: "fake" }, now);
+    expect(updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ state: "error", restorePending: true }),
+      }),
+    );
+
+    // Unsaved original disk must not set restorePending (would lose needsOriginalDisk).
+    updateMany.mockClear();
+    await recoverAbandonedBoot(
+      { prisma },
+      { ...baseComputer, kind: "fake", homeRevision: "empty", homeStorageRevision: null },
+      now,
+    );
+    expect(updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: { state: "error", updatedAt: now },
+      }),
+    );
+  });
+
+  it("never touches fresh, maintenance-reserved, or live-leased booting computers", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const runFindFirst = vi.fn().mockResolvedValue({ id: "live-run" });
+    const prisma = {
+      computer: { updateMany },
+      run: { findFirst: runFindFirst },
+    } as unknown as PrismaClient;
+
+    // Fresh claim (< BOOT_CLAIM_STALE_MS).
+    await expect(
+      recoverAbandonedBoot({ prisma }, { ...baseComputer, updatedAt: freshAt }, now),
+    ).resolves.toBe(false);
+    // Maintenance owns the row.
+    await expect(
+      recoverAbandonedBoot({ prisma }, { ...baseComputer, maintenanceId: "update-1" }, now),
+    ).resolves.toBe(false);
+    // Dedicated computer with a live heartbeating run lease.
+    await expect(
+      recoverAbandonedBoot({ prisma }, { ...baseComputer, scope: "dedicated" }, now),
+    ).resolves.toBe(false);
+    expect(runFindFirst).toHaveBeenCalledOnce();
+    expect(updateMany).not.toHaveBeenCalled();
+
+    // Dedicated computer without a live run lease reaches the atomic CAS.
+    runFindFirst.mockResolvedValueOnce(null);
+    updateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(
+      recoverAbandonedBoot({ prisma }, { ...baseComputer, scope: "dedicated" }, now),
+    ).resolves.toBe(true);
+    expect(updateMany).toHaveBeenCalledOnce();
+  });
 });

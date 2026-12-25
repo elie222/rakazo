@@ -140,7 +140,6 @@ export function runReplaysToolHistory(
   if (source.nonOwnerChat) return false;
   switch (trigger) {
     case "user":
-    case "call_end":
       return true;
     case "follow_up":
       return source.fromUser;
@@ -234,46 +233,24 @@ function leaveOutOldestResults(
   }
 }
 
-/**
- * Whether replayed history hands the model any kept result or screenshot. Such text could carry
- * injected instructions, even from a tool that reads the bot's own state (a saved page holds what
- * an earlier run copied in), so the run starts as one that has read outside content.
- */
-export function historyReplaysOutsideContent(history: AgentRunRequest["history"]): boolean {
-  return history.some(
-    (entry) =>
-      Boolean(turnTranscriptResults(entry.transcript)?.length) ||
-      entry.segments?.some(
-        (segment) =>
-          "steps" in segment &&
-          segment.steps.some((step) =>
-            step.calls?.some(
-              (call) =>
-                (call.result !== undefined && call.result !== RESULT_NOT_KEPT) ||
-                call.image !== undefined,
-            ),
-          ),
-      ),
-  );
-}
-
-/** The kept results replayed history hands the model, oldest first. */
-export function historyToolResults(history: AgentRunRequest["history"]): unknown[] {
-  return history.flatMap(
-    (entry) =>
-      // A stored turn replays its results whole, so those are what the model reads. One that
-      // cannot be read replays from the reply's kept results.
-      turnTranscriptResults(entry.transcript) ??
-      (entry.segments ?? []).flatMap((segment) =>
-        "steps" in segment
-          ? segment.steps.flatMap((step) =>
-              (step.calls ?? []).flatMap((call) =>
-                call.result === undefined || call.result === RESULT_NOT_KEPT ? [] : [call.result],
-              ),
-            )
-          : [],
-      ),
-  );
+/** Stop parsing older transcripts once the caller has its full review window. */
+export function* newestHistoryResults(history: AgentRunRequest["history"]) {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const entry = history[i]!;
+    const results = turnTranscriptResults(entry.transcript);
+    if (results) {
+      yield* results.reverse();
+      continue;
+    }
+    for (const segment of entry.segments?.toReversed() ?? []) {
+      if (!("steps" in segment)) continue;
+      for (const step of segment.steps.toReversed()) {
+        for (const call of step.calls?.toReversed() ?? []) {
+          if (call.result !== undefined && call.result !== RESULT_NOT_KEPT) yield call.result;
+        }
+      }
+    }
+  }
 }
 
 /** The image a call returned (a screenshot), when it is one this product stores. */

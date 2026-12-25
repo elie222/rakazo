@@ -166,12 +166,6 @@ describe("loadEnv", () => {
     );
   });
 
-  it("keeps the ticket board off unless explicitly enabled", () => {
-    expect(loadEnv(base).deploymentLabs).toEqual([]);
-    for (const value of ["false", "1", ""])
-      expect(loadEnv({ ...base, TICKET_BOARD_ENABLED: value }).deploymentLabs).toEqual([]);
-    expect(loadEnv({ ...base, TICKET_BOARD_ENABLED: "true" }).deploymentLabs).toEqual(["board"]);
-  });
   it("loads operator menu links and refuses to start on a bad value", () => {
     expect(loadEnv(base).navLinks).toEqual([]);
     expect(
@@ -591,6 +585,12 @@ describe("OIDC environment", () => {
         "USER_DEVICES_ENABLED must be true or false",
       );
     }
+  });
+  it("reads the public plugin registries unless they are turned off", () => {
+    expect(loadEnv(base).pluginRegistriesEnabled).toBe(true);
+    expect(loadEnv({ ...base, PLUGIN_REGISTRIES_ENABLED: "false" }).pluginRegistriesEnabled).toBe(
+      false,
+    );
   });
   it("refuses a RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC value it can't read", () => {
     for (const value of ["", "0", "false", "1", "TRUE"]) {

@@ -8,7 +8,14 @@ import type {
   ReplyMode,
   ThinkingLevel,
 } from "@rakazo/contracts";
-import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
+import {
+  BOT_NAME_MAX_LENGTH,
+  botAllowsUserComputer,
+  isBuiltinToolName,
+  isUserComputerToolName,
+  resolveBotAvatarSet,
+  withBotUserComputer,
+} from "@rakazo/contracts";
 import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
@@ -17,7 +24,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Input,
   SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -44,15 +50,18 @@ import {
   DescriptionGroup,
   ModelRow,
   PanelSection,
+  PermissionsGroup,
   SettingsCard,
   SwitchRow,
   ToolsGroup,
   VoiceRow,
 } from "./bot-settings-sections";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
+import { InlineProfileField } from "./inline-profile-field";
 import { InstructionSettings } from "./instruction-settings";
 import { MeetingSpeechSettings } from "./meeting-speech-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
+import { useMemberNotify } from "./use-member-notify";
 
 const ScratchpadSection = lazyComponent(() =>
   import("../../space/ScratchpadSection").then((module) => module.ScratchpadSection),
@@ -124,7 +133,7 @@ export function BotSettings({
     modelId?: string | null;
     thinkingLevel?: ThinkingLevel | null;
     disabledBuiltinTools?: string[];
-  }) => Promise<void>;
+  }) => Promise<Bot | void>;
   onExport: () => Promise<void>;
   onClear: () => void;
   /** Opens Settings → Models directly on a local CLI provider's setup form. */
@@ -182,7 +191,7 @@ export function BotSettings({
     readAloud: bot.autoSpeak || Boolean(bot.voiceId),
     dailyCheckIns: bot.dailyCheckIns === false,
     crossSpaceCommunication: bot.crossSpaceCommunication === false,
-    tools: (bot.disabledBuiltinTools ?? []).length > 0,
+    tools: (bot.disabledBuiltinTools ?? []).some((name) => !isUserComputerToolName(name)),
   };
   // Once shown, a row stays, so newer bot data can reveal one but never hide one mid-edit.
   const [changedBefore, setChangedBefore] = useState(changedNow);
@@ -212,6 +221,8 @@ export function BotSettings({
   const [disabledBuiltinTools, setDisabledBuiltinTools] = useState<string[]>(
     bot.disabledBuiltinTools ?? [],
   );
+  const otherDisabledTools = disabledBuiltinTools.filter((name) => !isUserComputerToolName(name));
+  const allowsUserComputer = botAllowsUserComputer(disabledBuiltinTools);
   // The list on screen is updated before the save returns. This stays on the
   // last list the server accepted so a rejection can undo that preview.
   const persistedDisabledToolsRef = useRef(disabledBuiltinTools);
@@ -299,6 +310,14 @@ export function BotSettings({
     if (voiceId === saved[4]) setVoiceId(next[4]);
     setSavedAdvanced(JSON.stringify(next));
   }, [bot]);
+  const { applyPending: applyPendingMemberNotify, reconcileRef: reconcileMemberNotifyRef } =
+    useMemberNotify({
+      bot,
+      accepted: acceptedAutomatic,
+      pendingSaves: pendingSavesRef,
+      revisions: automaticRevision,
+      setNotifyOnFinish,
+    });
 
   const {
     selectedModel,
@@ -341,6 +360,10 @@ export function BotSettings({
     },
     revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
   ) {
+    // A newer toggle already queued owns the switch, so an older answer leaves it alone.
+    const notifyIsLatest = () =>
+      revisions === undefined ||
+      revisions.notifyOnFinish === automaticRevision.current.notifyOnFinish;
     try {
       setSaving(true);
       setError(null);
@@ -378,6 +401,24 @@ export function BotSettings({
 
       if (nextName) setName(nextName);
       setDescription(nextDescription);
+      // A mute is the member's own, so the request carries nothing else: a full update would
+      // rewrite the shared bot and refresh every client's roster for a private switch.
+      if (
+        patchOverrides?.notifyOnFinish !== undefined &&
+        Object.keys(patchOverrides).length === 1 &&
+        advancedSnapshot === savedAdvanced &&
+        nextDescription === savedDescriptionRef.current &&
+        nextColor === acceptedAutomatic.current.color &&
+        nextAvatarSet === acceptedAutomatic.current.avatarSet &&
+        (!nextName || nextName === savedNameRef.current.trim())
+      ) {
+        // The server answers with what it holds, which a concurrent change can differ from.
+        const saved = await onSave({ notifyOnFinish: nextNotify });
+        const effective = saved ? saved.notifyOnFinish : nextNotify;
+        acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: effective };
+        if (notifyIsLatest()) setNotifyOnFinish(effective);
+        return;
+      }
       const patch = {
         ...(nextName && nextName !== savedNameRef.current.trim() ? { name: nextName } : {}),
         // Keep untouched profile fields off the wire.
@@ -388,7 +429,12 @@ export function BotSettings({
         nextAvatarSet !== acceptedAutomatic.current.avatarSet
           ? { avatarSet: nextAvatarSet }
           : {}),
-        notifyOnFinish: nextNotify,
+        // The member's own mute, which the chat menu also sets: only this save's own toggle is
+        // sent, never a value another queued action left on screen.
+        ...(patchOverrides?.notifyOnFinish !== undefined &&
+        nextNotify !== acceptedAutomatic.current.notifyOnFinish
+          ? { notifyOnFinish: nextNotify }
+          : {}),
         computerMode,
         autoSpeak,
         voiceId: voiceId || null,
@@ -414,6 +460,7 @@ export function BotSettings({
       };
       const requestedTools = patchOverrides?.disabledBuiltinTools;
       const baseTools = patchOverrides?.baseDisabledBuiltinTools ?? [];
+      let saved: Awaited<ReturnType<typeof onSave>>;
       // Preserve this edit's additions/removals against any refreshed server list.
       // Retry if a refresh arrives while the request is in flight.
       for (;;) {
@@ -431,7 +478,7 @@ export function BotSettings({
                 ),
               ];
         // Unrelated saves omit the list, preserving changes from other sessions.
-        await onSave({
+        saved = await onSave({
           ...patch,
           ...(nextTools !== undefined ? { disabledBuiltinTools: nextTools } : {}),
         });
@@ -444,11 +491,15 @@ export function BotSettings({
         persistedDisabledToolsRef.current = nextTools;
         break;
       }
+      const sentNotify = patchOverrides?.notifyOnFinish !== undefined;
+      const effectiveNotify = saved ? saved.notifyOnFinish : nextNotify;
       acceptedAutomatic.current = {
         color: nextColor,
         avatarSet: nextAvatarSet,
-        notifyOnFinish: nextNotify,
+        // Only a save that sent the switch makes the shown value the server's.
+        notifyOnFinish: sentNotify ? effectiveNotify : acceptedAutomatic.current.notifyOnFinish,
       };
+      if (sentNotify && notifyIsLatest()) setNotifyOnFinish(effectiveNotify);
       if (nextName) savedNameRef.current = nextName;
       savedDescriptionRef.current = nextDescription;
       setSavedAdvanced(JSON.stringify([modelKey, thinkingLevel, computerMode, autoSpeak, voiceId]));
@@ -492,6 +543,10 @@ export function BotSettings({
       pendingSavesRef.current -= 1;
       if (pendingSavesRef.current === 0) {
         setDisabledBuiltinTools([...persistedDisabledToolsRef.current]);
+        // A mute that arrived while this save ran is newer than what it wrote.
+        applyPendingMemberNotify();
+        // The queue is empty now, so a mute the chat menu or another device made lands too.
+        if (patchOverrides?.notifyOnFinish === undefined) reconcileMemberNotifyRef.current();
       }
       setSaving(pendingSavesRef.current > 0);
     }
@@ -766,7 +821,8 @@ export function BotSettings({
                 id={`${ids}-notify-finish`}
                 label={<Trans>Notifications</Trans>}
                 checked={notifyOnFinish}
-                disabled={saving || !canEdit}
+                // Each member's own mute: a member who cannot edit the bot still sets it, and a
+                // toggle during a save queues behind it.
                 onChange={(checked) => {
                   setNotifyOnFinish(checked);
                   void enqueueSave({ notifyOnFinish: checked });
@@ -801,40 +857,6 @@ export function BotSettings({
                   onVoiceIdChange={setVoiceId}
                 />
               ) : null}
-              {changed.dailyCheckIns ? (
-                <SwitchRow
-                  id={`${ids}-daily-check-ins`}
-                  label={<Trans>Daily check-ins on unfinished work</Trans>}
-                  checked={dailyCheckIns}
-                  disabled={saving || !canEdit}
-                  onChange={(checked) => {
-                    setDailyCheckIns(checked);
-                    void enqueueSave({ dailyCheckIns: checked });
-                  }}
-                />
-              ) : null}
-              {changed.crossSpaceCommunication ? (
-                <SwitchRow
-                  id={`${ids}-cross-space`}
-                  label={<Trans>Allow cross-space bot communication</Trans>}
-                  checked={crossSpaceCommunication}
-                  disabled={saving || !canEdit}
-                  onChange={(checked) => {
-                    setCrossSpaceCommunication(checked);
-                    void enqueueSave({ crossSpaceCommunication: checked });
-                  }}
-                />
-              ) : null}
-              <SwitchRow
-                id={`${ids}-fleet-management`}
-                label={<Trans>Manage other bots</Trans>}
-                checked={fleetManagement}
-                disabled={saving || !canEdit}
-                onChange={(checked) => {
-                  setFleetManagement(checked);
-                  void enqueueSave({ fleetManagement: checked });
-                }}
-              />
               <SwitchRow
                 id={`${ids}-brief-updates`}
                 label={<Trans>Reply in short texts</Trans>}
@@ -859,6 +881,33 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
+            <PermissionsGroup
+              ids={ids}
+              allowsUserComputer={allowsUserComputer}
+              onAllowsUserComputerChange={(checked) => {
+                const next = withBotUserComputer(disabledBuiltinTools, checked);
+                setDisabledBuiltinTools(next);
+                void enqueueSave({ disabledBuiltinTools: next });
+              }}
+              dailyCheckIns={dailyCheckIns}
+              showDailyCheckIns={changed.dailyCheckIns}
+              onDailyCheckInsChange={(checked) => {
+                setDailyCheckIns(checked);
+                void enqueueSave({ dailyCheckIns: checked });
+              }}
+              crossSpaceCommunication={crossSpaceCommunication}
+              showCrossSpaceCommunication={changed.crossSpaceCommunication}
+              onCrossSpaceCommunicationChange={(checked) => {
+                setCrossSpaceCommunication(checked);
+                void enqueueSave({ crossSpaceCommunication: checked });
+              }}
+              fleetManagement={fleetManagement}
+              onFleetManagementChange={(checked) => {
+                setFleetManagement(checked);
+                void enqueueSave({ fleetManagement: checked });
+              }}
+              disabled={saving || !canEdit}
+            />
             {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
             {canManageAccess && settingsOpen ? (
               <BotAccessSection
@@ -887,7 +936,7 @@ export function BotSettings({
             {changed.tools ? (
               <ToolsGroup
                 ids={ids}
-                disabledBuiltinTools={disabledBuiltinTools}
+                disabledBuiltinTools={otherDisabledTools}
                 disabled={!canEdit}
                 onDisable={disableBuiltinTool}
                 onEnable={(toolName) => {
@@ -915,72 +964,4 @@ const NO_CATALOG: ModelCatalogEntry[] = [];
 
 function sameStringList(left: readonly string[], right: readonly string[]) {
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
-}
-
-function InlineProfileField({
-  label,
-  editLabel,
-  value,
-  maxLength,
-  className,
-  disabled,
-  onCommit,
-}: {
-  label: string;
-  editLabel: string;
-  value: string;
-  maxLength: number;
-  className: string;
-  disabled?: boolean;
-  onCommit: (value: string) => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const cancelled = useRef(false);
-  if (disabled) {
-    return <span className={`min-w-0 max-w-full break-words px-2 ${className}`}>{value}</span>;
-  }
-  function commit() {
-    if (cancelled.current) return;
-    setEditing(false);
-    if (draft.trim() !== value.trim()) onCommit(draft);
-  }
-  return editing ? (
-    <Input
-      autoFocus
-      aria-label={label}
-      value={draft}
-      maxLength={maxLength}
-      className={`h-auto border-transparent bg-transparent p-0 text-center shadow-none ${className}`}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) {
-          if (event.key === "Escape") event.stopPropagation();
-          return;
-        }
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit();
-        }
-        if (event.key === "Escape") {
-          cancelled.current = true;
-          setEditing(false);
-        }
-      }}
-    />
-  ) : (
-    <button
-      type="button"
-      aria-label={editLabel}
-      className={`min-w-0 max-w-full cursor-text break-words rounded px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring ${className}`}
-      onClick={() => {
-        cancelled.current = false;
-        setDraft(value);
-        setEditing(true);
-      }}
-    >
-      {value}
-    </button>
-  );
 }

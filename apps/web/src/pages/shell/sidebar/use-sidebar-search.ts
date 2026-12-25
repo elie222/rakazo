@@ -14,7 +14,9 @@ import type { useShellNavigation } from "../use-shell-navigation";
 export function useSidebarSearch({
   rpc,
   navigate,
+  setMobileSidebarOpen,
 }: {
+  setMobileSidebarOpen: (open: boolean) => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   navigate: ReturnType<typeof useShellNavigation>["navigate"];
 }) {
@@ -88,6 +90,7 @@ export function useSidebarSearch({
   function jumpToSearchHit(hit: SearchHit) {
     setQuery("");
     setSearchOpen(false);
+    setMobileSidebarOpen(false);
     const params = new URLSearchParams();
     if (hit.messageId) params.set("m", hit.messageId);
     if (hit.routineId) params.set("routine", hit.routineId);

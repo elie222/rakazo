@@ -6,6 +6,7 @@ import { LiveVoiceModel } from "./live-voice-model.js";
 
 interface Opened {
   context?: string;
+  history?: string;
   account?: string;
   emit: (event: RealtimeVoiceEvent) => void;
   got: unknown[];
@@ -25,12 +26,14 @@ beforeEach(() => {
     request: {
       instructions: "",
       tools: [],
+      initialHistory: "earlier chat",
       delegation: { instructions: "Hand over.", context: "start" },
     },
     open: async (request, account) => {
       const got: unknown[] = [];
       opened.push({
         context: request.delegation?.context,
+        history: request.initialHistory,
         account,
         emit: request.onEvent,
         got,
@@ -51,6 +54,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+it("still holds the earlier chat back in a new session while the caller has said nothing", async () => {
+  await model.open();
+  vi.advanceTimersByTime(60_000);
+  opened[0]!.emit({ type: "closed", error: "lost", renewable: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(opened[1]).toMatchObject({ context: "goes on: ", history: "earlier chat" });
+});
+
 it("goes on in a new session that knows the conversation, on the same account", async () => {
   await model.open();
   opened[0]!.emit({ type: "transcript", speaker: "party", text: "Any news?" });
@@ -68,7 +79,9 @@ it("goes on in a new session that knows the conversation, on the same account", 
   next.resolve();
   await vi.advanceTimersByTimeAsync(0);
   expect(opened[1]).toMatchObject({
-    context: `goes on: User: Any news?\n${LIVE_VOICE_HANDED_OVER}\nYou: Checking.`,
+    // It may have to answer at once, so the earlier chat no longer waits for the caller.
+    context: `goes on: User: Any news?\n${LIVE_VOICE_HANDED_OVER}\nYou: Checking.\n\nearlier chat`,
+    history: undefined,
     account: "subscription",
     got: ["words said meanwhile", LIVE_VOICE_TOOL_REPLIES.laterNews("Two letters.")],
   });
@@ -122,14 +135,17 @@ it("keeps to itself what a new session remarks, unless the caller waits for a re
   opened[1]!.emit(said("agent", "Got it."));
   expect(events).toEqual([]);
   opened[1]!.emit({ type: "audio", payload: "another remark" });
+  opened[1]!.emit({ type: "audio", payload: "after a pause", pauseMs: 300 });
   opened[1]!.emit({ type: "party_speaking" });
   vi.advanceTimersByTime(100);
   opened[1]!.emit({ type: "audio", payload: "reply" });
+  opened[1]!.emit({ type: "audio", payload: "more of it" });
   opened[1]!.emit(said("party", "How much is it?"));
   opened[1]!.emit(said("agent", "Ten."));
   expect(events).toEqual([
     { type: "party_speaking" },
-    { type: "audio", payload: "reply" },
+    { type: "audio", payload: "reply", pauseMs: 1_000 },
+    { type: "audio", payload: "more of it" },
     said("party", "How much is it?"),
     said("agent", "Ten."),
   ]);

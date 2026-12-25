@@ -1,7 +1,7 @@
 import type { NativeDeviceOperation } from "./native-device.js";
 
 /**
- * Actions that change something on the device. Each asks in the chat and on the device, and the
+ * Actions that change something on the device. Each goes through the regular approval gate, and the
  * device can claim it only once.
  */
 export const NATIVE_DEVICE_WRITES: ReadonlySet<NativeDeviceOperation["action"]> = new Set([

@@ -195,7 +195,7 @@ describe("builtin tools", () => {
       "write_file",
       "save_memory",
       "remember",
-      "skill_create",
+      "skill_manage",
       "schedule_create",
       "ask_user",
       "search_history",
@@ -244,8 +244,13 @@ describe("builtin tools", () => {
     ).toBe(false);
   });
 
-  it("keeps paid service and archive opt-outs when loading retired tool names", () => {
-    const disabledBuiltinTools = ["service_search", "read_memory_archive", "scratchpad_complete"];
+  it("keeps paid service and archive opt-outs and preserves unknown slugs for rolling deploys", () => {
+    const disabledBuiltinTools = [
+      "service_search",
+      "read_memory_archive",
+      "scratchpad_complete",
+      "future_tool_v2",
+    ];
     const tools = selectBuiltinToolsForRun({
       graphicalToolsAllowed: false,
       groupId: null,
@@ -259,7 +264,10 @@ describe("builtin tools", () => {
     expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual([
       "service_call",
       "read_memory_archive",
+      "scratchpad_complete",
+      "future_tool_v2",
     ]);
+    expect(() => DisabledBuiltinToolsSchema.parse(["not valid!"])).toThrow();
   });
 
   it("exposes the tools the executor actually applies", async () => {
@@ -276,28 +284,7 @@ describe("builtin tools", () => {
       messagingChannelRun: false,
       voiceCall: true,
     };
-    const ticketNames = [
-      "board_tickets",
-      "ticket_get",
-      "ticket_create",
-      "ticket_update",
-      "ticket_comment",
-    ];
-    const enabled = selectBuiltinToolsForRun({ ...options, ticketBoardEnabled: true }).map(
-      (tool) => tool.name,
-    );
-    const disabled = selectBuiltinToolsForRun({ ...options, ticketBoardEnabled: false }).map(
-      (tool) => tool.name,
-    );
-    expect(enabled.filter((name) => ticketNames.includes(name))).toEqual(ticketNames);
-    expect(disabled).toEqual(enabled.filter((name) => !ticketNames.includes(name)));
-    expect(
-      selectBuiltinToolsForRun({
-        ...options,
-        ticketBoardEnabled: true,
-        disabledBuiltinTools: ticketNames,
-      }).map((tool) => tool.name),
-    ).toEqual(disabled);
+    const enabled = selectBuiltinToolsForRun(options).map((tool) => tool.name);
     const purchaseNames = ["request_purchase", "purchase_status", "paid_request"];
     expect(enabled.filter((name) => purchaseNames.includes(name))).toEqual([]);
     expect(

@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import {
+  canJoinGroup,
   defaultGroupName,
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
@@ -40,19 +41,15 @@ export default function NewGroup() {
   const { spaceId } = useLocalSearchParams<{ spaceId?: string }>();
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
-  // Read as the sheet opens and never again: the picks are made from this list, and a copy an
-  // earlier visit left is not it.
+  // Ignore a previous visit’s copy until this sheet has fetched its roster.
   const botsRead = useQuery(formRead(rpcQuery("bots/list", undefined, spaceId)), queryClient);
   const listed = botsRead.isFetchedAfterMount ? botsRead.data : undefined;
-  const bots = useMemo<MobileBot[]>(
-    () => (listed ?? []).filter((bot) => !bot.archivedAt),
-    [listed],
-  );
+  const bots = useMemo<MobileBot[]>(() => (listed ?? []).filter(canJoinGroup), [listed]);
   const [step, setStep] = useState<"bots" | "name">("bots");
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const valid = selected.length >= GROUP_MEMBER_MIN && selected.length <= GROUP_MEMBER_MAX;
   const picked = selected.flatMap((id) => bots.find((bot) => bot.id === id) ?? []);
+  const valid = picked.length >= GROUP_MEMBER_MIN && picked.length <= GROUP_MEMBER_MAX;
   const creationError = (failure: Error) => errorText(failure, t`Could not create group`);
   const creation = useSave({
     target: spaceId ? { scope: "space", spaceId } : undefined,
@@ -75,6 +72,10 @@ export default function NewGroup() {
     closesScreen: true,
   });
   const pending = creation.pending;
+  if (listed && !pending && picked.length !== selected.length) {
+    setSelected(picked.map((bot) => bot.id));
+    setStep("bots");
+  }
   const error = creation.error ? creationError(creation.error) : null;
   const goBack = () => {
     if (!pending) setStep("bots");

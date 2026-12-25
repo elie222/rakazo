@@ -579,6 +579,16 @@ describe("normalizeRunError", () => {
       });
     });
 
+    it("says the provider blocked a request that would be blocked again", () => {
+      const blocked = normalizeRunError("Codex error: Request blocked.");
+      expect(blocked).toMatchObject({
+        summary: "The model provider blocked this request. Rephrase it or choose another model.",
+        kind: "output",
+        recovery: "model",
+      });
+      expect(blocked.retryMayHelp).toBeUndefined();
+    });
+
     it("says a retry may help only when the answer was garbled or empty", () => {
       for (const garbled of [
         "Unhandled stop reason: MALFORMED_RESPONSE",
@@ -1162,11 +1172,11 @@ describe("the one action that fixes a failed run", () => {
     },
   );
 
-  it("says a model sign-in expired and opens the connections", () => {
+  it("says a model sign-in expired and asks to sign in again", () => {
     expect(normalizeRunError(MODEL_SIGN_IN_EXPIRED_ERROR)).toEqual({
-      summary: MODEL_SIGN_IN_EXPIRED_ERROR,
+      summary: "Your model provider signed you out. Sign in again to keep using it.",
       details: MODEL_SIGN_IN_EXPIRED_ERROR,
-      recovery: "connection",
+      recovery: "signIn",
     });
   });
 });

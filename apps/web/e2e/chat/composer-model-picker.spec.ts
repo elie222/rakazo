@@ -70,6 +70,8 @@ test("opens bot model settings when the inline picker cannot load", async ({ pag
   const picker = /\/composer-model-picker(?:-[\w-]+\.js|\.tsx)(?:\?.*)?$/;
   await page.route(picker, (route) => route.abort());
   await page.goto(chat);
+  // The fallback also flashes before that reload; the page stamps the time once it is back.
+  await page.waitForFunction(() => Number(sessionStorage.getItem("rk:preload-recovery")) > 1);
   const change = page.getByTestId("composer-bar").getByRole("button", { name: "Change model" });
   await expect(change).toBeVisible();
   await page.unroute(picker);

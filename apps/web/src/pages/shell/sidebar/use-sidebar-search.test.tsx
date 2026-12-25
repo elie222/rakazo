@@ -38,7 +38,7 @@ const rpc = {
 } as unknown as Parameters<typeof useSidebarSearch>[0]["rpc"];
 
 function Harness() {
-  latest = useSidebarSearch({ rpc, navigate: vi.fn() });
+  latest = useSidebarSearch({ rpc, navigate: vi.fn(), setMobileSidebarOpen: vi.fn() });
   return null;
 }
 

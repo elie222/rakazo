@@ -1221,7 +1221,9 @@ it("offers a saved compatible model in the main picker and uses it", async () =>
 it("names each model checkbox by its id alone", async () => {
   const view = await renderCompatibleWithProbe(["model-a", "model-b"]);
   try {
-    const names = [...view.container.querySelectorAll("[role='checkbox']")].map(accessibleName);
+    const names = [
+      ...view.container.querySelectorAll("[data-testid='compatible-model-rows'] [role='checkbox']"),
+    ].map(accessibleName);
     expect(names).toEqual(["model-a", "model-b"]);
   } finally {
     await view.unmount();
@@ -1396,6 +1398,33 @@ it("offers the three wire protocols only on a custom endpoint, keeping the saved
     expect(catalog.container.querySelector('[aria-label="Protocol"]')).toBeNull();
   } finally {
     await catalog.unmount();
+  }
+});
+
+it("clears the typed key when choosing Messages changes the gateway path", async () => {
+  models.probeOpenAiCompatible.mockResolvedValue({ models: ["model-a"] });
+  const view = await renderCompatible();
+  try {
+    const baseUrl = "https://gateway.example.test/team/v1";
+    await typeInto(baseUrlField(view.container), `${baseUrl}/messages`);
+    await typeInto(compatibleKeyField(view.container), "fixture-key");
+    await click(protocolField(view.container));
+    await choose("Anthropic Messages");
+    expect(baseUrlField(view.container).value).toBe(baseUrl);
+    expect(compatibleKeyField(view.container).value).toBe("");
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(models.probeOpenAiCompatible).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            baseUrl,
+            apiKey: undefined,
+            apiProtocol: "anthropic-messages",
+          }),
+        ),
+      ),
+    );
+  } finally {
+    await view.unmount();
   }
 });
 
@@ -2289,6 +2318,39 @@ it("ModelSettingsOverlay opens directly on an initial local CLI provider", async
       'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
     );
     expect(onClearInitialProvider).toHaveBeenCalledOnce();
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("opens an initial provider's connection that expired since settings last showed it", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "openai-codex",
+      providerName: "ChatGPT",
+      id: "fixture-model",
+      label: "Fixture model",
+      billing: "Subscription",
+      auth: "oauth",
+      signIn: "device-code",
+      oauthLabel: "Sign in with ChatGPT",
+    },
+  ]);
+  const work = { id: "work", label: "Work", provider: "openai-codex", authKind: "oauth" };
+  const home = { id: "home", label: "Home", provider: "openai-codex", authKind: "oauth" };
+  const queryClient = testQueryClient();
+  models.credentials.mockResolvedValue([work, home]);
+  const earlier = await renderSettings(true, queryClient);
+  await act(flush);
+  await earlier.unmount();
+
+  models.credentials.mockResolvedValue([work, { ...home, reconnectRequired: true }]);
+  const view = await renderSettings(true, queryClient, "account", "openai-codex");
+  try {
+    await act(flush);
+    const page = view.container.querySelector('[data-testid="model-provider-page"]');
+    expect(page?.textContent).toContain("Home");
+    expect(buttons(view.container, "Sign in again")).toHaveLength(1);
   } finally {
     await view.unmount();
   }

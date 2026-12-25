@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { PageIcon } from "@rakazo/chat-ui/web";
-import type { PageSummary, PageVisibility } from "@rakazo/contracts";
+import type { PageSummary } from "@rakazo/contracts";
 import { PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
 import { uniquePages } from "@rakazo/core";
 import { pageSharingLabel } from "@rakazo/i18n/page-review";
@@ -23,8 +23,8 @@ import { useOpenPage } from "../../lib/pages/pages";
 import { useSpaceQueries } from "../../lib/query/query";
 import { DeleteItemDialog } from "../../pages/shell/create-delete-dialogs";
 
-function PageAudience({ visibility }: { visibility: PageVisibility }) {
-  const label = pageSharingLabel(visibility);
+function PageAudience({ visibility, spaceWide }: Pick<PageSummary, "visibility" | "spaceWide">) {
+  const label = pageSharingLabel(visibility, spaceWide);
   if (!label) return null;
   const Icon = visibility === "people" ? Users : Globe;
   return (
@@ -98,7 +98,9 @@ function OwnerPages({
   const remove = useMutation(actions.remove);
   const rename = useMutation(actions.rename);
   const [deleting, setDeleting] = useState<PageSummary | null>(null);
-  const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; draft: string; original: string } | null>(
+    null,
+  );
   if (preview && !pages.isError && !pages.data?.pages.some((read) => read.items.length > 0))
     return null;
   // A search with nothing to show yet waits under its field, so the field stays editable.
@@ -146,7 +148,7 @@ function OwnerPages({
     const next = renaming.draft.trim();
     const page = items.find((item) => item.id === renaming.id);
     setRenaming(null);
-    if (page && next !== "" && next !== page.title) {
+    if (page && next !== "" && next !== renaming.original && next !== page.title) {
       pin.reset();
       rename.mutate({ pageId: page.id, title: next });
     }
@@ -166,7 +168,7 @@ function OwnerPages({
             aria-label={t`Page title`}
             value={renaming.draft}
             maxLength={PAGE_TITLE_MAX_LENGTH}
-            onChange={(event) => setRenaming({ id: page.id, draft: event.target.value })}
+            onChange={(event) => setRenaming({ ...renaming, draft: event.target.value })}
             onFocus={(event) => event.currentTarget.select()}
             onBlur={commitRename}
             onKeyDown={(event) => {
@@ -197,7 +199,7 @@ function OwnerPages({
               {page.title}
             </span>
             <span className="flex items-center gap-1 text-label text-muted-foreground">
-              <PageAudience visibility={page.visibility} />
+              <PageAudience visibility={page.visibility} spaceWide={page.spaceWide} />
               <span>{formatRelativeTime(page.updatedAt)}</span>
             </span>
           </span>
@@ -214,7 +216,9 @@ function OwnerPages({
           <DropdownMenuItem onClick={() => openPage(page.id)}>
             <Trans>Open</Trans>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setRenaming({ id: page.id, draft: page.title })}>
+          <DropdownMenuItem
+            onClick={() => setRenaming({ id: page.id, draft: page.title, original: page.title })}
+          >
             <Trans>Rename</Trans>
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => openPage(page.id, { share: true })}>
@@ -316,7 +320,7 @@ function OwnerPages({
         <div className="grid place-items-center py-6 text-muted-foreground">
           <Spinner />
         </div>
-      ) : !pages.isError && items.length === 0 ? (
+      ) : !pages.isError && !pages.isPlaceholderData && items.length === 0 ? (
         <p className="px-2 py-1 text-body-sm text-muted-foreground">
           <Trans>No pages match “{query}”.</Trans>
         </p>

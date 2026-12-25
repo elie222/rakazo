@@ -105,7 +105,7 @@ dbTests("own-key trial across organizations", () => {
     const billing = createBillingService({
       prisma,
       provider,
-      store: new GooglePlayBillingProvider(play.config()),
+      stores: [new GooglePlayBillingProvider(play.config())],
       webOrigin: "https://example.test",
     });
     return { billing, play };
@@ -162,7 +162,7 @@ dbTests("own-key trial across organizations", () => {
     await billing.syncStorePurchase(token);
     await expect(billing.status(actor)).resolves.toMatchObject({
       access: true,
-      balanceUsd: 0,
+      balanceUsd: 5,
       state: "active",
     });
   });

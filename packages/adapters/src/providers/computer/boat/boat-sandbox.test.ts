@@ -768,7 +768,7 @@ describe("BoatSandboxProvider", () => {
     await readExport(provider.exportWorkspace(computer, context));
     const archive = command.mock.calls
       .map(([request]) => request.commandRequest)
-      .find((request) => request.command.includes("rakazo-workspace-archive-"));
+      .find((request) => request.command.includes("--create"));
     expect(archive).toMatchObject({ detached: true });
     expect(archive).not.toHaveProperty("timeoutSeconds");
   });
@@ -2913,8 +2913,8 @@ describe("BoatSandboxProvider", () => {
     const [, init] = fetchMock.mock.calls[0]!;
     expect(init).toMatchObject({ method: "GET", credentials: "omit", redirect: "manual" });
     expect(new Headers(init?.headers).get("Authorization")).toBeNull();
-    // Stopping the browsers, archiving, and removing the archive.
-    expect(command).toHaveBeenCalledTimes(3);
+    // Stopping the browsers, clearing leftovers, archiving, and removing the archive.
+    expect(command).toHaveBeenCalledTimes(4);
     expect(command.mock.calls.at(-1)?.[0].commandRequest.command).toMatch(
       /^rm -f -- '\/tmp\/rakazo-workspace-archive-/,
     );

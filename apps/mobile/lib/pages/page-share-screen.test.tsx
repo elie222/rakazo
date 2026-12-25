@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
+import * as Clipboard from "expo-clipboard";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -29,7 +30,7 @@ vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
-vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn(async () => true) }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: async () => undefined }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ pageId: "page-1" }),
@@ -253,4 +254,94 @@ it("drops the copied mark once the link is turned off, since turning it on issue
   await press("Anyone with the link");
   expect(mark()).toBe("doc.on.doc");
   await act(async () => root.unmount());
+});
+
+it("resets copy feedback when a refresh supplies a different link", async () => {
+  host.server = { visibility: "link", shareUrl: "https://rakazo.example/p/a" };
+  const { root, row, press } = await sheet();
+  try {
+    await press("Copy link");
+    host.server.shareUrl = "https://rakazo.example/p/b";
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: rpcQuery("pages/get", { pageId: "page-1", link: true }).queryKey,
+      });
+      await flush();
+    });
+    expect(row("Copy link")?.querySelector("i")?.dataset.symbol).toBe("doc.on.doc");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("clears the copied mark when the next clipboard write fails", async () => {
+  host.server = { visibility: "link", shareUrl: "https://rakazo.example/p/a" };
+  const { root, row, press, text } = await sheet();
+  try {
+    await press("Copy link");
+    vi.mocked(Clipboard.setStringAsync).mockResolvedValueOnce(false);
+    await press("Copy link");
+    expect(text()).toContain("Could not copy the link.");
+    expect(row("Copy link")?.querySelector("i")?.dataset.symbol).toBe("doc.on.doc");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("ignores a late clipboard failure after a successful retry", async () => {
+  host.server = { visibility: "link", shareUrl: "https://rakazo.example/p/a" };
+  const { root, press, text } = await sheet();
+  try {
+    const first = deferred<boolean>();
+    vi.mocked(Clipboard.setStringAsync).mockReturnValueOnce(first.promise);
+    await press("Copy link");
+    await press("Copy link");
+    await act(async () => first.resolve(false));
+    expect(text()).not.toContain("Could not copy the link.");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("shows a save failure even after a copy failure", async () => {
+  host.server = { visibility: "link", shareUrl: "https://rakazo.example/p/a" };
+  const { root, press, text } = await sheet();
+  try {
+    vi.mocked(Clipboard.setStringAsync).mockRejectedValueOnce(new Error("Unavailable"));
+    await press("Copy link");
+    expect(text()).toContain("Could not copy the link.");
+    host.loseAnswer = true;
+    await press("Only you");
+    expect(text()).toContain("Could not change who can view this page.");
+    expect(text()).not.toContain("Could not copy the link.");
+  } finally {
+    host.loseAnswer = false;
+    await act(async () => root.unmount());
+  }
+});
+
+it("discards a late clipboard result during read recovery", async () => {
+  host.server = { visibility: "link", shareUrl: "https://rakazo.example/p/a" };
+  const { root, row, press } = await sheet();
+  try {
+    const write = deferred<boolean>();
+    vi.mocked(Clipboard.setStringAsync).mockReturnValueOnce(write.promise);
+    await press("Copy link");
+    host.readFails = true;
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: rpcQuery("pages/get", { pageId: "page-1", link: true }).queryKey,
+      });
+      await flush();
+    });
+    expect(row("Copy link")).toBeNull();
+    await act(async () => write.resolve(true));
+    host.readFails = false;
+    host.server.shareUrl = "https://rakazo.example/p/b";
+    await press("Try again");
+    expect(row("Copy link")?.querySelector("i")?.dataset.symbol).toBe("doc.on.doc");
+  } finally {
+    host.readFails = false;
+    await act(async () => root.unmount());
+  }
 });

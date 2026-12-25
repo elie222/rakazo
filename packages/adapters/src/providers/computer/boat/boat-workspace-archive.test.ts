@@ -1,4 +1,6 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { createReadStream } from "node:fs";
 import {
   chmod,
@@ -7,6 +9,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   rm,
   stat,
   symlink,
@@ -14,6 +17,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { gunzipSync } from "node:zlib";
 import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
@@ -24,7 +28,14 @@ import {
 } from "../../../computers/computer-workspace.js";
 import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
 import { LocalAgentHomeStore } from "../../../storage/home.js";
-import { packHome } from "../../../storage/home-archive.js";
+import {
+  DEFAULT_HOME_ARCHIVE_LIMITS,
+  packHome,
+  packWorkspace,
+  StoredPart,
+  unpackHome,
+} from "../../../storage/home-archive.js";
+import type { PackedFiles } from "../../../storage/packed-files.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import { directFileCommand, directMetadata, verifiedFile } from "./boat-direct-export.js";
 import { filterExport } from "./boat-export.js";
@@ -32,6 +43,7 @@ import {
   archivePartCommand,
   archiveSpace,
   memoryArchive,
+  PACKED,
   PARTS_READY,
   parseParts,
   parseSelection,
@@ -41,9 +53,19 @@ import {
   USE_MEMORY,
 } from "./boat-export-parts.js";
 
+import {
+  bundleCommand,
+  knownPartsPath,
+  largeListPath,
+  parseLargeList,
+  readLargeFiles,
+  separateLargeFiles,
+} from "./boat-large-files.js";
+import { removeLeftoversCommand } from "./boat-leftovers.js";
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
 import { FakeBoatApi, fakeBoatProvider } from "./boat-sandbox.test-support.js";
+import { packCommand, readSmallFiles } from "./boat-small-files.js";
 
 /** The export script needs GNU find and tar, as the Boat image has; macOS ships BSD ones. */
 function gnu(tool: string): boolean {
@@ -114,18 +136,22 @@ it("rejects a truncated second transfer even after the first one succeeded", asy
   await expect(response.arrayBuffer()).rejects.toThrow("Could not transfer");
 });
 
-it("uses memory with little disk space and groups more files than the part limit", async () => {
+it("stays on disk while a batch fits, and uses memory only when disk is nearly full", async () => {
   const { archive } = await workspace();
-  const df = 'df() { if [ "$3" = /tmp ]; then echo 600000000; else echo 536870912; fi; }';
-  const probe = spawnSync("bash", [
-    "-c",
-    [
-      df,
-      ...archiveSpace(false).map((line) => line.replace("[ -w /dev/shm ]", "[ -w /tmp ]")),
-      "exit 1",
-    ].join("\n"),
-  ]);
-  expect(probe.status).toBe(USE_MEMORY);
+  const probe = (tmpFree: number, shmFree: number) =>
+    spawnSync("bash", [
+      "-c",
+      [
+        `df() { if [ "$3" = /tmp ]; then echo ${tmpFree}; else echo ${shmFree}; fi; }`,
+        ...archiveSpace(false).map((line) => line.replace("[ -w /dev/shm ]", "[ -w /tmp ]")),
+        "exit 1",
+      ].join("\n"),
+    ]);
+  expect(probe(600_000_000, 536_870_912).status).toBe(1);
+  expect(probe(16 * 1024 ** 2, 536_870_912).status).toBe(1);
+  expect(probe(10 * 1024 ** 2, 536_870_912).status).toBe(USE_MEMORY);
+  expect(probe(10 * 1024 ** 2, 4 * 1024 ** 2).status).toBe(1);
+  const df = 'df() { if [ "$3" = /tmp ]; then echo 10485760; else echo 536870912; fi; }';
   const size = 1024 ** 2;
   const entries = Array.from({ length: 5000 }, (_, index) => `./file-${index}\0`);
   await writeFile(archive + ".list", entries.join(""));
@@ -637,3 +663,508 @@ it.skipIf(process.platform === "win32")(
     await expect(recover(hit.report)).rejects.toThrow(ExportCacheMiss);
   },
 );
+
+describe.skipIf(process.platform === "win32")("large files sent part by part", () => {
+  const mib = 1024 ** 2;
+  const sha = (bytes: Uint8Array | string) => createHash("sha256").update(bytes);
+
+  async function guest(files: Record<string, Buffer>) {
+    const { home, archive } = await workspace();
+    for (const [name, content] of Object.entries(files))
+      await writeFile(path.join(home, name), content, { mode: name === "film" ? 0o700 : 0o600 });
+    const names = Object.keys(files);
+    await writeFile(`${archive}.list`, names.map((name) => `./${name}\0`).join(""));
+    await writeFile(`${archive}.sizes`, names.map((name) => `${files[name]!.length}\n`).join(""));
+    const script = ['archive="$1"; bytes=7', ...separateLargeFiles(archive, "exit 9")].join("\n");
+    const separate = () =>
+      spawnSync("bash", ["-c", script, "-", archive], { cwd: home, encoding: "utf8" });
+    const known = new Map<string, Buffer>();
+    const sent: number[] = [];
+    /** Reads the listed files the way an export does, with small bundles. */
+    const read = async (between?: () => Promise<void>) => {
+      const maxBytes = 9 * mib;
+      const paths = parseLargeList(await readFile(largeListPath(archive)));
+      const proofs = [...known.keys()].map((hash) => sha(hash).digest());
+      await writeFile(knownPartsPath(archive), Buffer.concat(proofs));
+      const stored = {
+        part: (hash: string, length: number) => {
+          expect(known.get(hash)?.length).toBe(length);
+          return new StoredPart(hash, length);
+        },
+        read: async (part: StoredPart) => [known.get(part.hash)!],
+      };
+      const open = async (position: Parameters<typeof bundleCommand>[2]) => {
+        if (position.part) await between?.();
+        const command = bundleCommand(archive, home, position, {
+          memory: false,
+          sentParts: true,
+          maxBytes,
+        });
+        execFileSync("bash", ["-c", command]);
+        sent.push((await stat(`${archive}.bundle`)).size);
+        return createReadStream(`${archive}.bundle`);
+      };
+      const found = new Map<string, { content: Buffer; executable?: boolean }>();
+      for await (const file of readLargeFiles(paths, stored, open)) {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of file.body) chunks.push(chunk);
+        const content = Buffer.concat(chunks);
+        expect(content.length).toBe(file.size);
+        found.set(file.path, { content, executable: file.executable });
+      }
+      return found;
+    };
+    const learn = (content: Buffer) => {
+      for (let i = 0; i < content.length; i += 8 * mib) {
+        const part = content.subarray(i, i + 8 * mib);
+        known.set(sha(part).digest("hex"), part);
+      }
+    };
+    return { home, archive, separate, read, learn, sent };
+  }
+
+  it("sends each part once and then only the ones that changed", async () => {
+    const film = randomBytes(19 * mib);
+    const odd = "b 'odd\nname";
+    const computer = await guest({ z: Buffer.from("z"), [odd]: randomBytes(2 * mib), film });
+    expect(computer.separate()).toMatchObject({ status: PACKED, stdout: "RKZPACKED 7 END\n" });
+    expect(await readFile(`${computer.archive}.list`, "utf8")).toBe("./z\0");
+    const first = await computer.read();
+    expect([...first.keys()]).toEqual([odd, "film"]);
+    expect(first.get("film")!.content.equals(film)).toBe(true);
+    expect([first.get("film")!.executable, first.get(odd)!.executable]).toEqual([true, false]);
+    // No bundle holds two full parts, so the film continues across three.
+    expect(computer.sent).toHaveLength(4);
+
+    computer.learn(film);
+    computer.learn(first.get(odd)!.content);
+    film[9 * mib] = film[9 * mib]! ^ 1;
+    await writeFile(path.join(computer.home, "film"), film);
+    computer.sent.length = 0;
+    expect((await computer.read()).get("film")!.content.equals(film)).toBe(true);
+    expect(computer.sent).toHaveLength(1);
+    expect(computer.sent[0]).toBeGreaterThan(8 * mib);
+    expect(computer.sent[0]).toBeLessThan(8 * mib + 4096);
+  });
+
+  it("follows a file that vanished, became a link, grew or shrank after it was listed", async () => {
+    const files = { gone: randomBytes(3 * mib), grown: randomBytes(3 * mib) };
+    const computer = await guest({ ...files, link: randomBytes(3 * mib) });
+    computer.separate();
+    await rm(path.join(computer.home, "gone"));
+    await rm(path.join(computer.home, "link"));
+    await symlink("grown", path.join(computer.home, "link"));
+    const grown = Buffer.concat([files.grown, Buffer.from("more")]);
+    await writeFile(path.join(computer.home, "grown"), grown);
+    const found = await computer.read();
+    expect([...found.keys()]).toEqual(["grown"]);
+    expect(found.get("grown")!.content.equals(grown)).toBe(true);
+  });
+
+  it("keeps to one version of a file that is replaced while it is copied", async () => {
+    const film = randomBytes(19 * mib);
+    const computer = await guest({ film });
+    computer.separate();
+    const target = path.join(computer.home, "film");
+    const replace = async () => {
+      await writeFile(`${target}.new`, randomBytes(19 * mib));
+      await rename(`${target}.new`, target);
+    };
+    expect((await computer.read(replace)).get("film")!.content.equals(film)).toBe(true);
+    // Without the link, the replacement is noticed instead of mixed in.
+    await expect(
+      computer.read(async () => {
+        await rm(`${computer.archive}.pin`, { force: true });
+        await replace();
+      }),
+    ).rejects.toThrow(/replaced while it was copied/);
+  });
+
+  it("copies everything when the computer cannot separate large files", async () => {
+    const computer = await guest({ film: randomBytes(2 * mib) });
+    await writeFile(`${computer.archive}.list`, "./cut short");
+    expect(computer.separate().status).toBe(0);
+    expect(await readFile(`${computer.archive}.list`, "utf8")).toBe("./cut short");
+    expect(() => parseLargeList(Buffer.from('["YQ==",1]\n'))).toThrow(/Incomplete/);
+  });
+
+  it("rejects a bundle that is cut short or out of step", async () => {
+    const computer = await guest({ film: randomBytes(2 * mib) });
+    computer.separate();
+    await computer.read();
+    const bundle = await readFile(`${computer.archive}.bundle`);
+    const read = async (bytes: Buffer) => {
+      const stored = { part: () => new StoredPart("", 0), read: async () => [] };
+      for await (const file of readLargeFiles(["film"], stored, async () => Readable.from([bytes])))
+        for await (const _ of file.body);
+    };
+    await read(Buffer.from(bundle));
+    await expect(read(bundle.subarray(0, -40))).rejects.toThrow();
+    await expect(read(Buffer.concat([bundle, Buffer.from("x")]))).rejects.toThrow(/Invalid/);
+    const other = Buffer.from(bundle);
+    other.writeUInt32BE(1, 1);
+    await expect(read(other)).rejects.toThrow(/Invalid/);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("small files sent in packs", () => {
+  const mib = 1024 ** 2;
+  const sha = (bytes: Uint8Array | string) => createHash("sha256").update(bytes);
+
+  async function guest(files: Record<string, Buffer>) {
+    const { home, archive } = await workspace();
+    const write = async (name: string, content: Buffer) => {
+      await mkdir(path.dirname(path.join(home, name)), { recursive: true });
+      await writeFile(path.join(home, name), content, {
+        mode: name.endsWith(".sh") ? 0o700 : 0o600,
+      });
+    };
+    for (const [name, content] of Object.entries(files)) await write(name, content);
+    const list = async (names: string[]) => {
+      const sorted = names.map((name) => Buffer.from(`./${name}\0`)).sort(Buffer.compare);
+      await writeFile(`${archive}.list`, Buffer.concat(sorted));
+      await writeFile(largeListPath(archive), "END\n");
+    };
+    await list(Object.keys(files));
+    const known = new Map<string, Buffer>();
+    let sent: Buffer[] = [];
+    /** Exports as a save does, and keeps what it sent for the next one. */
+    const read = async (options: { maxBytes?: number; excluded?: string } = {}) => {
+      const { maxBytes = 9 * mib, excluded } = options;
+      await writeFile(
+        knownPartsPath(archive),
+        Buffer.concat([...known.keys()].map((hash) => sha(hash).digest())),
+      );
+      const stored = {
+        part: (hash: string, length: number) => {
+          expect(known.get(hash)?.length).toBe(length);
+          return new StoredPart(hash, length);
+        },
+      };
+      let bundles = 0;
+      const open = async (index: number) => {
+        bundles++;
+        const command = packCommand(archive, archive, home, index, {
+          memory: false,
+          sentParts: true,
+          maxBytes,
+        });
+        execFileSync("bash", ["-c", command]);
+        return createReadStream(`${archive}.bundle`);
+      };
+      sent = [];
+      async function* kept() {
+        for await (const group of readSmallFiles(stored, open)) {
+          if (Buffer.isBuffer(group.chunk)) sent.push(group.chunk);
+          const file: PackedFiles | undefined = group.without(new Set(excluded ? [excluded] : []));
+          if (file) yield file;
+        }
+      }
+      const limits = { maxBytes: 100 * mib, maxFiles: 10_000 };
+      const chunks: Buffer[] = [];
+      const entries: string[] = [];
+      const bounds = DEFAULT_HOME_ARCHIVE_LIMITS;
+      for await (const chunk of packWorkspace(kept(), bounds, limits, (name) => entries.push(name)))
+        chunks.push(chunk instanceof StoredPart ? known.get(chunk.hash)! : chunk);
+      for (const pack of sent) known.set(sha(pack).digest("hex"), pack);
+      return { archive: Buffer.concat(chunks), entries, bundles };
+    };
+    const restored = async (saved: Buffer) => {
+      const dest = await mkdtemp(path.join(tmpdir(), "rakazo-packed-"));
+      temporary.push(dest);
+      await unpackHome(Readable.from([saved]), dest);
+      const found: Record<string, Buffer> = {};
+      for (const entry of await readdir(dest, { recursive: true, withFileTypes: true })) {
+        const file = path.join(entry.parentPath, entry.name);
+        if (entry.isFile()) found[path.relative(dest, file)] = await readFile(file);
+      }
+      return { dest, found };
+    };
+    const sentBytes = () => sent.reduce((total, pack) => total + pack.length, 0);
+    return { home, archive, write, list, read, restored, sentBytes };
+  }
+
+  const project = () =>
+    Object.fromEntries(
+      Array.from({ length: 300 }, (_, i) => [`src/${i % 7}/file ${i}`, randomBytes(100_000)]),
+    );
+
+  it("sends packs once, then only the ones around a change", async () => {
+    const files: Record<string, Buffer> = {
+      ...project(),
+      "run.sh": Buffer.from("#!/bin/sh"),
+      "b 'odd\nnamé": Buffer.alloc(0),
+    };
+    const computer = await guest(files);
+    const first = await computer.read();
+    expect(first.bundles).toBeGreaterThan(2);
+    const { dest, found } = await computer.restored(first.archive);
+    expect(found).toEqual(files);
+    expect((await stat(path.join(dest, "run.sh"))).mode & 0o777).toBe(0o700);
+
+    const again = await computer.read();
+    expect(computer.sentBytes()).toBe(0);
+    expect(again.bundles).toBe(1);
+    expect(again.archive.equals(first.archive)).toBe(true);
+    // The names of packs left out take up room too.
+    const tight = await computer.read({ maxBytes: 4096 });
+    expect(tight.bundles).toBeGreaterThan(1);
+    expect(tight.archive.equals(first.archive)).toBe(true);
+
+    files["src/3/new"] = randomBytes(1000);
+    files["src/5/file 5"] = randomBytes(100_000);
+    for (const name of ["src/3/new", "src/5/file 5"]) await computer.write(name, files[name]!);
+    delete files["src/0/file 0"];
+    await rm(path.join(computer.home, "src/0/file 0"));
+    await computer.list(Object.keys(files));
+    const edited = await computer.read();
+    expect(computer.sentBytes()).toBeGreaterThan(0);
+    // Only the packs the three changes are in, out of 30 MB.
+    expect(computer.sentBytes()).toBeLessThan(16 * mib);
+    expect((await computer.restored(edited.archive)).found).toEqual(files);
+  });
+
+  it("gives a small file the same path as a large one", async () => {
+    const computer = await guest({ "dir\\name": Buffer.from("1") });
+    expect((await computer.read()).entries).toEqual(["dir", "dir/name"]);
+    const listed = `["${Buffer.from("dir\\name").toString("base64")}",1]\nEND\n`;
+    expect(parseLargeList(Buffer.from(listed))).toEqual(["dir/name"]);
+  });
+
+  it("restores on a computer that creates each folder once", async () => {
+    const files = { "a/b/c": Buffer.from("1"), "a/d": Buffer.from("2"), e: Buffer.from("3") };
+    const computer = await guest(files);
+    const { archive } = await computer.read();
+    const target = path.join(path.dirname(computer.home), "restored");
+    const parts = `${target}-parts`;
+    await mkdir(parts);
+    const { count, digest } = await uploadRestore(
+      Readable.from([archive]),
+      (index, bytes) => writeFile(path.join(parts, String(index)), bytes),
+      new AbortController().signal,
+    );
+    execFileSync("bash", ["-c", restoreCommand(target, parts, count, digest)]);
+    for (const [name, content] of Object.entries(files))
+      expect((await readFile(path.join(target, name))).equals(content)).toBe(true);
+  });
+
+  it("leaves out a deleted bot without touching its neighbours", async () => {
+    const files = Object.fromEntries(
+      ["bots/a/x", "bots/a/y/z", "bots/b/x", "notes"].map((name) => [name, Buffer.from(name)]),
+    );
+    const computer = await guest(files);
+    await computer.read();
+    const saved = await computer.read({ excluded: "bots/a" });
+    expect(saved.entries).toEqual(["bots", "bots/b", "bots/b/x", "notes"]);
+    expect(Object.keys((await computer.restored(saved.archive)).found).sort()).toEqual([
+      "bots/b/x",
+      "notes",
+    ]);
+  });
+
+  it("follows files that vanished, became a link or grew large after they were listed", async () => {
+    const names = ["dir/gone", "dir/grown", "dir/kept", "dir/link"];
+    const computer = await guest(Object.fromEntries(names.map((name) => [name, Buffer.from("1")])));
+    await rm(path.join(computer.home, "dir/gone"));
+    await rm(path.join(computer.home, "dir/link"));
+    await symlink("kept", path.join(computer.home, "dir/link"));
+    await computer.write("dir/grown", randomBytes(2 * mib));
+    expect((await computer.read()).entries).toEqual(["dir", "dir/kept"]);
+    expect(parseLargeList(await readFile(largeListPath(computer.archive)))).toEqual(["dir/grown"]);
+  });
+
+  it("rejects a bundle that is cut short, out of step or misdescribes its files", async () => {
+    const computer = await guest({ a: Buffer.from("1"), "b/c": Buffer.from("2") });
+    await computer.read();
+    const bundle = await readFile(`${computer.archive}.bundle`);
+    const read = async (bytes: Buffer) => {
+      const stored = { part: (hash: string, length: number) => new StoredPart(hash, length) };
+      for await (const _ of readSmallFiles(stored, async () => Readable.from([bytes])));
+    };
+    await read(Buffer.from(bundle));
+    await expect(read(bundle.subarray(0, -20))).rejects.toThrow();
+    await expect(read(Buffer.concat([bundle, Buffer.from("x")]))).rejects.toThrow(/Invalid/);
+    // The folder list is one frame and "b\0"; the pack's own frame starts after it.
+    const pack = 17 + 2;
+    const other = Buffer.from(bundle);
+    other.writeUInt32BE(1, pack + 1);
+    await expect(read(other)).rejects.toThrow(/Invalid/);
+    const resized = Buffer.from(bundle);
+    resized.writeUInt16BE(9, pack + 17 + 1);
+    await expect(read(resized)).rejects.toThrow();
+  });
+});
+
+it.skipIf(process.platform !== "linux")(
+  "stops and removes what an interrupted export left, but nothing of the current one",
+  async () => {
+    const { dir } = await workspace();
+    const name = (id: string) => path.join(dir, `rakazo-workspace-archive-${id}.tar.gz`);
+    const old = name("00000000-0000-4000-8000-000000000001");
+    const own = name("00000000-0000-4000-8000-000000000002");
+    const kept = [own, `${own}.known`, path.join(dir, "notes.txt")];
+    for (const file of [old, `${old}.sizes.delta`, ...kept]) await writeFile(file, "bytes");
+    const wait = "read -r line";
+    const abandoned = spawn("bash", ["-c", wait, old], { stdio: ["pipe", "ignore", "ignore"] });
+    const current = spawn("bash", ["-c", wait, own], { stdio: ["pipe", "ignore", "ignore"] });
+    try {
+      await Promise.all([once(abandoned, "spawn"), once(current, "spawn")]);
+      const stopped = once(abandoned, "exit");
+      spawnSync("bash", ["-c", removeLeftoversCommand(own, [dir])]);
+      expect((await stopped)[1]).toBe("SIGKILL");
+      expect(current.exitCode ?? current.signalCode).toBeNull();
+      expect((await readdir(dir)).map((file) => path.join(dir, file)).sort()).toEqual(
+        [...kept, path.join(dir, "rakazo-home")].sort(),
+      );
+    } finally {
+      abandoned.kill("SIGKILL");
+      current.kill("SIGKILL");
+    }
+  },
+);
+
+it("clears leftovers before the first command that needs disk space", async () => {
+  const api = new FakeBoatApi();
+  const command = vi.spyOn(api, "command");
+  const provider = fakeBoatProvider(api);
+  const context = {
+    operationId: "test",
+    traceId: "trace",
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    signal: new AbortController().signal,
+  };
+  const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, context);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => api.serveDownload(String(url)));
+  command.mockClear();
+  for await (const _ of provider.exportWorkspace(computer, context)) {
+    // Only the calls matter.
+  }
+  const requests = command.mock.calls.map(([call]) => call.commandRequest);
+  const cleanup = requests.findIndex((request) => request.command.startsWith("own="));
+  expect(cleanup).toBeGreaterThanOrEqual(0);
+  expect(cleanup).toBeLessThan(requests.findIndex((request) => request.detached));
+  expect(requests[cleanup]?.detached).toBeUndefined();
+});
+
+it("runs the whole shared-memory backup without detached commands when disk is full up front", async () => {
+  const api = new FakeBoatApi();
+  const baseCommand = FakeBoatApi.prototype.command;
+  const detachedCalls: string[] = [];
+  vi.spyOn(api, "command").mockImplementation(async function (this: FakeBoatApi, request) {
+    const cmd = request.commandRequest.command;
+    if (request.commandRequest.detached) detachedCalls.push(cmd);
+    if (cmd.startsWith("own=")) {
+      return {
+        ok: true,
+        type: "command.finished",
+        success: false,
+        exitCode: USE_MEMORY,
+        stdout: "",
+        stderr: "",
+        timedOut: false,
+      };
+    }
+    if (cmd.includes("dd if=") && cmd.includes("/dev/shm/")) {
+      const data =
+        [...this.files(request.sandboxId).entries()].find(([filePath]) =>
+          filePath.startsWith("/dev/shm/"),
+        )?.[1].content ?? Buffer.alloc(0);
+      return {
+        ok: true,
+        type: "command.finished",
+        success: true,
+        exitCode: 0,
+        stdout: `${data.byteLength}\n${data.toString("base64")}`,
+        stderr: "",
+        timedOut: false,
+      };
+    }
+    return baseCommand.call(this, request);
+  });
+  const provider = fakeBoatProvider(api);
+  const context = {
+    operationId: "test",
+    traceId: "trace",
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    signal: new AbortController().signal,
+  };
+  const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, context);
+  api
+    .files(computer.id)
+    .set("/home/user/rakazo-home/note.txt", { content: Buffer.from("kept"), executable: false });
+  const exported: string[] = [];
+  for await (const file of provider.exportWorkspace(computer, context, {
+    maxFiles: 10,
+    maxBytes: 1024,
+  })) {
+    exported.push(file.path);
+  }
+  expect(exported).toEqual(["note.txt"]);
+  expect(detachedCalls).toEqual([]);
+});
+
+it("falls back to shared memory when writing the inventory fills /tmp", async () => {
+  const api = new FakeBoatApi();
+  const baseCommand = FakeBoatApi.prototype.command;
+  const archiveAttempts: string[] = [];
+  vi.spyOn(api, "command").mockImplementation(async function (this: FakeBoatApi, request) {
+    const cmd = request.commandRequest.command;
+    if (cmd.includes("archive=") && cmd.includes("exit 88") && !cmd.includes("/dev/shm/")) {
+      archiveAttempts.push("disk");
+      return {
+        ok: true,
+        type: "command.finished",
+        success: false,
+        exitCode: 1,
+        stdout: "",
+        stderr: "OSError: [Errno 28] No space left on device",
+        timedOut: false,
+      };
+    }
+    if (cmd.includes("archive=") && cmd.includes("/dev/shm/")) {
+      archiveAttempts.push("memory");
+    }
+    if (cmd.includes("dd if=") && cmd.includes("/dev/shm/")) {
+      const data =
+        [...this.files(request.sandboxId).entries()].find(([filePath]) =>
+          filePath.startsWith("/dev/shm/"),
+        )?.[1].content ?? Buffer.alloc(0);
+      return {
+        ok: true,
+        type: "command.finished",
+        success: true,
+        exitCode: 0,
+        stdout: `${data.byteLength}\n${data.toString("base64")}`,
+        stderr: "",
+        timedOut: false,
+      };
+    }
+    return baseCommand.call(this, request);
+  });
+  const provider = fakeBoatProvider(api);
+  const context = {
+    operationId: "test",
+    traceId: "trace",
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    signal: new AbortController().signal,
+  };
+  const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, context);
+  api
+    .files(computer.id)
+    .set("/home/user/rakazo-home/note.txt", { content: Buffer.from("kept"), executable: false });
+  const exported: string[] = [];
+  for await (const file of provider.exportWorkspace(computer, context, {
+    maxFiles: 10,
+    maxBytes: 1024,
+  })) {
+    exported.push(file.path);
+  }
+  expect(exported).toEqual(["note.txt"]);
+  expect(archiveAttempts).toEqual(["disk", "memory"]);
+});

@@ -17,12 +17,20 @@ export async function checkBoatBlocks(root: string, saved: string, edit: () => P
     key: { id: "fixture", spaceId: "fixture", version: 1, key: randomBytes(32) },
   };
   const file = (id: string) => path.join(root, createHash("sha256").update(id).digest("hex"));
-  const storage: Pick<ObjectStorage, "put" | "get"> = {
-    put: (id, body) => writeFile(file(id), body, { flag: "wx" }),
+  const ids: string[] = [];
+  const storage: Pick<ObjectStorage, "put" | "get" | "list" | "delete"> = {
+    put: async (id, body) => {
+      await writeFile(file(id), body, { flag: "wx" });
+      ids.push(id);
+    },
+    async *list(prefix) {
+      for (const key of ids) if (key.startsWith(prefix)) yield { key, lastModified: new Date() };
+    },
     get: (id) => createReadStream(file(id)),
+    delete: async () => {},
   };
   const save = async (label: string, directory = saved) => {
-    const plan = await planHomeBlocks(storage, stored, stored.revision);
+    const plan = await planHomeBlocks(storage, stored, stored.revision, directory);
     const { revision } = plan;
     const hash = createHash("sha256");
     const { bytes } = await uploadHome(

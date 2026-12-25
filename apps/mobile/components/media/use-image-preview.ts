@@ -20,7 +20,6 @@ export function useImagePreview(
 ) {
   const ownerKind = "botId" in threadTarget ? "bot" : "group";
   const ownerId = "botId" in threadTarget ? threadTarget.botId : threadTarget.groupId;
-  const key = JSON.stringify([ownerKind, ownerId, artifactId, mimeType]);
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
       const target: MobileArtifactTarget =
@@ -38,6 +37,7 @@ export function useImagePreview(
     return peekImageArtifactPreview?.(target, artifactId, mimeType);
   }, [ownerKind, ownerId, artifactId, mimeType]);
   const cached = useSyncExternalStore(subscribe, getSnapshot);
+  const key = JSON.stringify([ownerKind, ownerId, artifactId, mimeType, cached?.uri]);
   const [result, setResult] = useState<{ key: string; preview: SettledPreview } | undefined>();
 
   useEffect(() => {

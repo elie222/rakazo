@@ -8,11 +8,11 @@ import { redactBlocks } from "../assembly/run-messages.js";
 import { withReplyToolOutcomes } from "../lifecycle/run-progress.js";
 import { toolCompletionOutcome } from "./tool-completion-audit.js";
 import {
-  historyReplaysOutsideContent,
   IMAGE_NOT_KEPT,
   keepToolStepResult,
   keptToolArguments,
   keptToolResult,
+  newestHistoryResults,
   RESULT_NOT_KEPT,
   runReplaysToolHistory,
   saveLatestStepScreenshot,
@@ -156,6 +156,23 @@ describe("tool step outcomes", () => {
     ).toBeUndefined();
   });
 
+  it("keeps the saved login a browser step names, so a later turn can fill it again", () => {
+    const kept = (args: Record<string, unknown>) =>
+      JSON.parse(keptToolArguments(args, ["run-secret"])!);
+    const actions = [
+      { kind: "fill_secret", ref: "e1", secret: "site-login", field: "Password" },
+      { kind: "fill_code", ref: "e2", secret: "site-login" },
+    ];
+    expect(kept({ actions })).toEqual({ actions });
+    expect(kept({ name: "browser_act", arguments: { actions } }).arguments).toEqual({ actions });
+    // A known value is still hidden there, and so is any other field called secret.
+    expect(
+      kept({ actions: [{ kind: "fill_secret", secret: "run-secret" }, { secret: "unknown" }] }),
+    ).toEqual({
+      actions: [{ kind: "fill_secret", secret: "[redacted]" }, { secret: "[redacted]" }],
+    });
+  });
+
   it("keeps what a call really was and returned, redacted, bounded to its start and end", () => {
     const args = JSON.parse(
       keptToolArguments(
@@ -263,7 +280,7 @@ describe("tool step outcomes", () => {
     // Every trigger, so a new one must be decided here; any not allowed gets plain step labels.
     const expected: Record<RunTrigger, boolean> = {
       user: true,
-      call_end: true,
+      call_end: false,
       follow_up: true,
       messaging: true,
       routine: false,
@@ -397,32 +414,20 @@ describe("tool step outcomes", () => {
     expect(reply.toolStepCalls.get("call-1")).toEqual({ arguments: "{}", result: IMAGE_NOT_KEPT });
   });
 
-  it("starts a run as having read outside content when history replays a kept outside result", () => {
-    const reply = (tool: string, call: Record<string, unknown>) => [
-      {
-        role: "assistant" as const,
-        content: "Done.",
-        segments: [{ steps: [{ label: "Step", count: 1, tool, calls: [call] }] }],
-      },
-    ];
-    // A fetched page's text could carry injected instructions into the later turn.
-    expect(
-      historyReplaysOutsideContent(reply("web_fetch", { arguments: "{}", result: "<page text>" })),
-    ).toBe(true);
-    expect(
-      historyReplaysOutsideContent(
-        reply("computer_observe", { arguments: "{}", image: { artifactId: "a" } }),
-      ),
-    ).toBe(true);
-    // A saved page read back holds what an earlier run copied in, so any kept result counts.
-    expect(
-      historyReplaysOutsideContent(
-        reply("save_page", { arguments: '{"pageId":"p1"}', result: "<page source>" }),
-      ),
-    ).toBe(true);
-    // A call with nothing kept adds no outside text.
-    expect(historyReplaysOutsideContent(reply("web_fetch", { arguments: "{}" }))).toBe(false);
-    expect(historyReplaysOutsideContent([{ role: "user", content: "Hi" }])).toBe(false);
+  it("reads the newest kept calls first across turns and steps without changing replay order", () => {
+    const step = (results: string[]) => ({
+      label: "Read",
+      count: results.length,
+      tool: "web_fetch",
+      calls: results.map((result) => ({ arguments: "{}", result })),
+    });
+    const history = ["first", "second"].map((turn) => ({
+      role: "assistant" as const,
+      content: "Done.",
+      segments: [{ steps: [step([turn, RESULT_NOT_KEPT]), step(["a", "b"])] }],
+    }));
+    expect([...newestHistoryResults(history)]).toEqual(["b", "a", "second", "b", "a", "first"]);
+    expect(history[0]?.segments[0]?.steps[1]?.calls[0]?.result).toBe("a");
   });
 
   it("saves the reply's last screenshot as a hidden artifact and points its call at it", async () => {

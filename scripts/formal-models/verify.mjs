@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { check } from "tla-ts";
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Verifies every formal model in scripts/formal-models/:
+ * 1. The baseline spec passes all invariants and liveness properties with at least
+ *    `minDistinctStates` reachable states (guarding against vacuous specs).
+ * 2. Each deliberate regression mutation fails with the expected violation name
+ *    (proving the invariants and temporal properties are sensitive to real bugs).
+ */
+const MODELS = [
+  {
+    name: "outbox",
+    tla: "outbox.tla",
+    cfg: "outbox.cfg",
+    minDistinctStates: 6000,
+    mutations: [
+      {
+        name: "mutate-nonce-on-retry",
+        replace: ["MutateNonceOnRetry = FALSE", "MutateNonceOnRetry = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "OneDurableMessagePerNonce",
+      },
+      {
+        name: "remove-receipt-scope-guard",
+        replace: ["SkipReceiptScopeGuard = FALSE", "SkipReceiptScopeGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleReceiptSettlesNewSession",
+      },
+      {
+        name: "drop-after-seq-floor",
+        replace: ["DropAfterSeqFloor = FALSE", "DropAfterSeqFloor = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoEchoHidesBoth",
+      },
+      {
+        name: "drop-disk-persist-on-enqueue",
+        replace: ["SkipDiskPersistOnEnqueue = FALSE", "SkipDiskPersistOnEnqueue = TRUE"],
+        expectedStatus: "liveness-violation",
+        expectedViolation: "EventualDelivery",
+      },
+    ],
+  },
+  {
+    name: "screen-lease",
+    tla: "screen-lease.tla",
+    cfg: "screen-lease.cfg",
+    minDistinctStates: 600,
+    mutations: [
+      {
+        name: "skip-take-fence-guard",
+        replace: ["SkipTakeFenceGuard = FALSE", "SkipTakeFenceGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleControl",
+      },
+      {
+        name: "skip-release-fence-guard",
+        replace: ["SkipReleaseFenceGuard = FALSE", "SkipReleaseFenceGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleRelease",
+      },
+      {
+        name: "kill-on-rejected-release",
+        replace: ["KillOnRejectedRelease = FALSE", "KillOnRejectedRelease = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleBrowserKill",
+      },
+      {
+        name: "drop-fence-on-warm-release",
+        replace: ["DropFenceOnWarmRelease = FALSE", "DropFenceOnWarmRelease = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "MonotonicSlotFence",
+      },
+      {
+        name: "skip-failed-teardown-retry",
+        replace: ["SkipFailedTeardownRetry = FALSE", "SkipFailedTeardownRetry = TRUE"],
+        expectedStatus: "liveness-violation",
+        expectedViolation: "NoWedgedRelease",
+      },
+    ],
+  },
+  {
+    name: "run-lease",
+    tla: "run-lease.tla",
+    cfg: "run-lease.cfg",
+    minDistinctStates: 250,
+    mutations: [
+      {
+        name: "skip-claim-fence-cas",
+        replace: ["SkipClaimFenceCAS = FALSE", "SkipClaimFenceCAS = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "UniqueActiveLease",
+      },
+      {
+        name: "skip-finalize-fence-guard",
+        replace: ["SkipFinalizeFenceGuard = FALSE", "SkipFinalizeFenceGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleFinalize",
+      },
+      {
+        name: "skip-requeue-fence-guard",
+        replace: ["SkipRequeueFenceGuard = FALSE", "SkipRequeueFenceGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleRequeue",
+      },
+      {
+        name: "skip-expired-takeover",
+        replace: ["SkipExpiredTakeover = FALSE", "SkipExpiredTakeover = TRUE"],
+        expectedStatus: "liveness-violation",
+        expectedViolation: "EventualCompletion",
+      },
+    ],
+  },
+];
+
+function applyMutation(configText, [from, to], mutationName) {
+  assert(
+    configText.includes(from),
+    `Mutation "${mutationName}" could not find "${from}" in config`,
+  );
+  return configText.replace(from, to);
+}
+
+export async function verifyModels({ quiet = false } = {}) {
+  const summaries = [];
+
+  for (const model of MODELS) {
+    const source = readFileSync(path.join(dir, model.tla), "utf8");
+    const baseConfig = readFileSync(path.join(dir, model.cfg), "utf8");
+
+    const started = Date.now();
+    const baseline = await check({
+      source,
+      config: baseConfig,
+      livenessCheck: "final",
+    });
+
+    assert.equal(
+      baseline.status,
+      "success",
+      `Baseline model "${model.name}" failed with status=${baseline.status}, violation=${baseline.violation?.name ?? "none"}, failure=${baseline.failure?.message ?? "none"}`,
+    );
+    assert(
+      baseline.distinctStates >= model.minDistinctStates,
+      `Baseline model "${model.name}" explored only ${baseline.distinctStates} distinct states (expected >= ${model.minDistinctStates})`,
+    );
+
+    if (!quiet) {
+      console.log(
+        `[ok] ${model.name}: ${baseline.distinctStates} distinct states (${baseline.generatedStates} generated, depth ${baseline.depth}, ${Date.now() - started}ms)`,
+      );
+    }
+
+    const mutationResults = [];
+    for (const mutation of model.mutations) {
+      const mutatedConfig = applyMutation(baseConfig, mutation.replace, mutation.name);
+      const mutStarted = Date.now();
+      const result = await check({
+        source,
+        config: mutatedConfig,
+        livenessCheck: "final",
+      });
+
+      assert.equal(
+        result.status,
+        mutation.expectedStatus,
+        `Mutation "${model.name}/${mutation.name}" expected status "${mutation.expectedStatus}" but got "${result.status}" (violation=${result.violation?.name ?? "none"}, failure=${result.failure?.message ?? "none"})`,
+      );
+
+      const violationName =
+        result.violation?.name ?? result.violation?.properties?.[0] ?? "unknown";
+      assert.equal(
+        violationName,
+        mutation.expectedViolation,
+        `Mutation "${model.name}/${mutation.name}" expected violation "${mutation.expectedViolation}" but got "${violationName}"`,
+      );
+
+      mutationResults.push({
+        name: mutation.name,
+        status: result.status,
+        violation: violationName,
+        traceLength: result.violation?.trace?.length ?? 0,
+      });
+
+      if (!quiet) {
+        console.log(
+          `[caught] ${model.name}/${mutation.name}: ${result.status} (${violationName}, trace=${result.violation?.trace?.length ?? 0} steps, ${Date.now() - mutStarted}ms)`,
+        );
+      }
+    }
+
+    summaries.push({
+      name: model.name,
+      distinctStates: baseline.distinctStates,
+      generatedStates: baseline.generatedStates,
+      depth: baseline.depth,
+      mutations: mutationResults,
+    });
+  }
+
+  return summaries;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await verifyModels();
+}

@@ -5,33 +5,18 @@ import type {
   RakazoDesktopMacAppResponse,
 } from "@rakazo/contracts";
 import { NATIVE_CALENDAR_WINDOW_MS, NATIVE_DEVICE_START_WINDOW_MS } from "@rakazo/contracts";
-import type { WebContents } from "electron";
-import { t } from "../i18n.js";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { MacHelperAnswer } from "./mac-helper.js";
 
-/** An outside label must not add lines or reorder the native confirmation. */
+/** Strip control and line-break characters from untrusted labels. */
 export const oneLine = (text: unknown) =>
   typeof text === "string" ? text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim() : "";
 
-/** A field cannot introduce a new approval row. Keep joiners for emoji and script shaping. */
-export function previewField(value = "") {
-  return value.replace(/\r\n|[\\↵\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
-    if (char === "\u200c" || char === "\u200d") return char;
-    if (/[\r\n\p{Zl}\p{Zp}]/u.test(char)) return " ↵ ";
-    return `\\u{${char.codePointAt(0)!.toString(16)}}`;
-  });
-}
-
-type MacAppPrompt = { title: string; detail: string; action: string };
-
-/** What a handler may use. Both reach only the app and window the request came for. */
+/** What a handler may use. Reaches only the app and window the request came for. */
 export interface MacAppContext {
   signal?: AbortSignal;
   /** Runs one of this app's commands in the helper. */
   helper: (command: string, input?: unknown) => Promise<MacHelperAnswer>;
-  /** The native confirmation over the app window: true only when the person picks `action`. */
-  confirm: (prompt: MacAppPrompt) => Promise<boolean>;
 }
 
 type MacAppPrepared =
@@ -40,8 +25,7 @@ type MacAppPrepared =
 
 /**
  * One of the Mac's own apps. `prepare` validates the server's operation again, asks macOS for
- * access and the person for confirmation, and returns the work `perform` runs after the server
- * hands this app the request.
+ * access, and returns the work `perform` runs after the server hands this app the request.
  */
 export interface MacAppHandler {
   prepare: (operation: unknown, context: MacAppContext) => Promise<MacAppPrepared>;
@@ -56,10 +40,6 @@ export const UNAVAILABLE = { status: "unavailable" } as const;
 const LABEL_MAX = 512;
 export const cut = (value: unknown) =>
   typeof value === "string" ? value.slice(0, LABEL_MAX).replace(/[\uD800-\uDBFF]$/, "") : value;
-
-/** How a confirmation names a calendar or list: its name, then its account on the next line. */
-export const accountLabel = ({ name, accountName }: { name: string; accountName: string }) =>
-  [oneLine(name), oneLine(accountName)].filter(Boolean).join("\n");
 
 /**
  * What a handler answers for a helper failure. A write the helper may have saved before it
@@ -91,12 +71,7 @@ export function createMacApps(deps: {
     input: unknown,
     signal?: AbortSignal,
   ) => Promise<MacHelperAnswer>;
-  confirm: (
-    sender: WebContents,
-    prompt: MacAppPrompt,
-    signal: AbortSignal,
-  ) => Promise<boolean | undefined>;
-  /** Asked again after the confirmation, since the window can move to another server meanwhile. */
+  /** Checked again before running, since the window can move to another server meanwhile. */
   stillFromApp: (event: IpcCaller) => boolean;
   report: (error: unknown) => void;
 }) {
@@ -144,9 +119,8 @@ export function createMacApps(deps: {
         pending.set(id, { page: event, controller });
       }
       let prepared: MacAppPrepared | undefined;
-      let unavailable = false;
       try {
-        // Even looking up a title for consent can reveal whether a private item exists.
+        // Even looking up metadata can reveal whether a private item exists.
         if (
           !(await deps.verifyClaim(event, request, undefined, signal)) ||
           signal.aborted ||
@@ -155,41 +129,10 @@ export function createMacApps(deps: {
           return UNAVAILABLE;
         prepared = await deps.handlers[kind]!.prepare(operation, {
           signal,
-          // Once started, let a confirmed write finish and report its outcome.
+          // Once started, let a prepared write finish and report its outcome.
           helper: (command, input) =>
             deps.helper(kind, command, input, prepared ? undefined : signal),
-          confirm: async (prompt) => {
-            const pages = reviewPages(prompt.detail);
-            if (!pages.length) {
-              unavailable = true;
-              return false;
-            }
-            for (const [index, detail] of pages.entries()) {
-              const answer =
-                !signal.aborted && Date.now() < expiresAt && deps.stillFromApp(event)
-                  ? await deps.confirm(
-                      event.sender,
-                      {
-                        title:
-                          pages.length === 1
-                            ? prompt.title
-                            : `${prompt.title} (${index + 1}/${pages.length})`,
-                        detail,
-                        action: index === pages.length - 1 ? prompt.action : t("Continue"),
-                      },
-                      signal,
-                    )
-                  : undefined;
-              if (signal.aborted || answer === undefined) {
-                unavailable = true;
-                return false;
-              }
-              if (!answer) return false;
-            }
-            return true;
-          },
         });
-        if (unavailable) return UNAVAILABLE;
       } catch (error) {
         if (!signal.aborted) deps.report(error);
         return UNAVAILABLE;
@@ -251,34 +194,4 @@ export function createMacApps(deps: {
       }
     },
   };
-}
-
-// Native alerts do not scroll. Keep every line reviewable before offering the final action.
-export function reviewPages(detail: string) {
-  const lineCount = (value: string) => value.split(/\r\n|[\r\n\u2028\u2029]/).length;
-  if (detail.length <= 500 && lineCount(detail) <= 10) return [detail];
-  const pages = [];
-  let page = "";
-  let lines = 1;
-  let space = -1;
-  for (const { segment } of new Intl.Segmenter().segment(detail)) {
-    if (segment.length > 500) return [];
-    const breaks = lineCount(segment) - 1;
-    const full = lines + breaks > 10;
-    if (page && (page.length + segment.length > 500 || full)) {
-      const end =
-        !full && space >= 350 && page.length - space - 1 + segment.length <= 500
-          ? space + 1
-          : page.length;
-      pages.push(page.slice(0, end));
-      page = page.slice(end);
-      lines = lineCount(page);
-      space = -1;
-    }
-    if (segment === " ") space = page.length;
-    page += segment;
-    lines += breaks;
-  }
-  pages.push(page);
-  return pages;
 }

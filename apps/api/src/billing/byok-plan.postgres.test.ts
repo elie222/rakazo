@@ -1,6 +1,8 @@
 import type { MediaGenerationProvider, SandboxProvider } from "@rakazo/adapter-kit";
 import type * as Adapters from "@rakazo/adapters";
 import {
+  AppStoreBillingProvider,
+  AppStoreEmulator,
   BillingEmulator,
   GooglePlayBillingProvider,
   GooglePlayEmulator,
@@ -73,7 +75,7 @@ dbTests("own-key plan", () => {
     const billing = createBillingService({
       prisma,
       provider,
-      store: new GooglePlayBillingProvider(play.config()),
+      stores: [new GooglePlayBillingProvider(play.config())],
       webOrigin: "https://example.test",
     });
     try {
@@ -123,6 +125,52 @@ dbTests("own-key plan", () => {
         access: false,
         state: "canceled",
       });
+    } finally {
+      await prisma.billingAccount.deleteMany({ where: { organizationId } });
+      await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
+    }
+  });
+
+  it("sells through both stores and says when only the subscriber can cancel", async () => {
+    const play = new GooglePlayEmulator();
+    const appStore = new AppStoreEmulator();
+    const billing = createBillingService({
+      prisma,
+      provider,
+      stores: [
+        new GooglePlayBillingProvider(play.config()),
+        new AppStoreBillingProvider(appStore.config()),
+      ],
+      webOrigin: "https://example.test",
+    });
+    try {
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        storeBilling: "google-play",
+        appStoreBilling: true,
+      });
+      await billing.startStorePurchase(actor);
+      await expect(billing.checkout(actor)).rejects.toThrow(/app store/);
+      await billing.abandonStorePurchase(actor);
+      await expect(billing.checkout(actor)).resolves.toMatchObject({ url: expect.any(String) });
+      const { accountId } = await billing.startStorePurchase(actor);
+      const token = appStore.buy("1", { accountId });
+      await billing.verifyStorePurchase(actor, token);
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: true,
+        state: "active",
+        storeManaged: true,
+        storeCancelRequired: true,
+      });
+      await expect(billing.portal(actor)).resolves.toMatchObject({
+        url: expect.stringContaining("apps.apple.com"),
+      });
+      await expect(billing.deletionNeedsStoreCancel(userId)).resolves.toBe(true);
+      // Deleting the organization must not fail on a store it cannot cancel with.
+      await billing.cancelOrganizationSubscriptions(organizationId);
+      appStore.update("1", { autoRenew: false });
+      await billing.syncStorePurchase(token);
+      expect((await billing.status(actor)).storeCancelRequired).toBeUndefined();
+      await expect(billing.deletionNeedsStoreCancel(userId)).resolves.toBe(false);
     } finally {
       await prisma.billingAccount.deleteMany({ where: { organizationId } });
       await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
@@ -224,7 +272,7 @@ dbTests("own-key plan", () => {
     provider.completeByokCheckout(customer);
     await service.sync(customer);
     const paid = await service.status(actor);
-    expect(paid).toMatchObject({ access: true, funding: "byok", state: "active", balanceUsd: 0 });
+    expect(paid).toMatchObject({ access: true, funding: "byok", state: "active", balanceUsd: 5 });
     await service.selectFunding(actor, "credits");
     await expect(service.status(actor)).resolves.toMatchObject({ access: true, funding: "byok" });
     expect(paid.freePeriodEnded).toBeUndefined();
@@ -433,16 +481,16 @@ dbTests("own-key plan", () => {
       byokTiers: [
         {
           tier: "standard",
-          monthlyPriceCents: 1500,
+          monthlyPriceCents: 2000,
           computerSize: "standard",
           computerHours: 37.5,
         },
-        { tier: "pro", monthlyPriceCents: 4900, computerSize: "large", computerHours: 100 },
-        { tier: "max", monthlyPriceCents: 9900, computerSize: "xlarge", computerHours: 200 },
+        { tier: "pro", monthlyPriceCents: 5000, computerSize: "large", computerHours: 100 },
+        { tier: "max", monthlyPriceCents: 10000, computerSize: "xlarge", computerHours: 200 },
         {
           tier: "ultra",
-          monthlyPriceCents: 19900,
-          annualPriceCents: 190800,
+          monthlyPriceCents: 20000,
+          annualPriceCents: 192000,
           computerSize: "xlarge",
           computerHours: 600,
         },
@@ -503,7 +551,7 @@ dbTests("own-key plan", () => {
     await service.changeTier(actor, "ultra");
     await expect(service.status(actor)).resolves.toMatchObject({
       byokTier: "ultra",
-      byokPriceCents: 190800,
+      byokPriceCents: 192000,
       byokInterval: "year",
     });
     await service.changeTier(actor, "pro");

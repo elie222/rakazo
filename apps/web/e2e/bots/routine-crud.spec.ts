@@ -277,24 +277,13 @@ test("a routine owner can change delivery and item tracking", async ({ page }, t
   const delivery = page.getByRole("switch", { name: "Also send replies to Telegram" });
   await expect(delivery).toBeChecked();
   await delivery.click();
-  const setting = page.getByRole("checkbox", { name: "Remember reported and skipped items" });
-  await expect(setting).not.toBeChecked();
-  await setting.click();
-  await expect(setting).toBeChecked();
-  for (const theme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: theme });
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await captureScreenshot(page, testInfo, `routine-remember-items-${theme}`);
-  }
   await page.keyboard.press("Escape");
   expect(await saveAndReturn(page, "routines/update")).toMatchObject({
     routineId: routine.id,
     sendToMessagingApp: false,
-    rememberItems: true,
   });
   const saved = await rpc<Routine[]>(page, "routines/list", { botId });
   expect(saved.find(({ id }) => id === routine.id)).toMatchObject({
-    rememberItems: true,
     sendToMessagingApp: false,
   });
 });
@@ -382,6 +371,7 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   expect(await rpc(page, "bots/emailAddress", { botId })).toEqual({
     domain: "bots.rakazo.test",
     address: `triage-${stamp}@bots.rakazo.test`,
+    allowedRecipients: [],
   });
 
   if (!saved) throw new Error("The email routine was not saved");
@@ -615,7 +605,7 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await expect(card.getByRole("textbox", { name: "Files or folders, one per line" })).toBeEmpty();
   await captureScreenshot(page, testInfo, "routine-watch-04-empty-card");
   await kind.click();
-  await expect(page.getByRole("option")).toHaveCount(4);
+  await expect(page.getByRole("option")).toHaveCount(6);
   await captureScreenshot(page, testInfo, "routine-watch-05-kind-menu");
   await page.keyboard.press("Escape");
   await card

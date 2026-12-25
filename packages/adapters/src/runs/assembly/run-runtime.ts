@@ -29,7 +29,6 @@ import {
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
-  pruneRoutineItems,
   securityEventRetentionDays,
 } from "@rakazo/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
@@ -506,6 +505,8 @@ export function createRunReconciler(
     | "reconcileHomeCache"
     | "reconcileHomeStorage"
     | "reconcileDeadJobs"
+    | "reconcileAbandonedWorkers"
+    | "reconcileAppTriggers"
   > = {},
   chat: { messagingDelivery?: MessagingDelivery; teamChat?: TeamChat } = {},
 ) {
@@ -557,12 +558,7 @@ export function createRunReconciler(
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),
       { intervalMs: 60_000 },
     ),
-    reconcileRoutineItemRetention: createRetentionPruner(
-      "routine_items",
-      (now) => pruneRoutineItems(prisma, now),
-      { intervalMs: 60_000 },
-    ),
-    reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
+    reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs, events: deps.events }),
     reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
   });
 }

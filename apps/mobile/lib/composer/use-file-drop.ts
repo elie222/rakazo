@@ -9,9 +9,11 @@ export function useFileDrop(
   limits: DropLimits,
 ): void {
   const latest = useRef(handler);
-  latest.current = handler;
   const latestLimits = useRef(limits);
-  latestLimits.current = limits;
+  useEffect(() => {
+    latest.current = handler;
+    latestLimits.current = limits;
+  }, [handler, limits]);
   const registration = useRef<ReturnType<typeof addDropTarget> | null>(null);
   useFocusEffect(
     useCallback(() => {

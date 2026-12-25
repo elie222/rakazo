@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput, MessageReaction } from "@rakazo/contracts";
 import {
   FEEDBACK_ISSUE_URL,
   MAX_REPLY_QUOTES,
@@ -176,18 +176,20 @@ export function useThreadSend({
       ),
     );
   }
-  // An app card in this chat offers its text straight into the open composer.
-  useEffect(() => {
-    if (!threadKey) return;
-    return subscribeComposerOffer(threadKey, (text) => {
+  const offerText = useCallback(
+    (text: string) => {
       const handle = composerRef.current;
       if (handle?.dictationPending) {
         Alert.alert(t`Finish dictation before adding to the draft.`);
         return;
       }
       handle?.addReply(text);
-    });
-  }, [threadKey, t]);
+    },
+    [t],
+  );
+  useEffect(() => {
+    if (threadKey) return subscribeComposerOffer(threadKey, offerText);
+  }, [threadKey, offerText]);
   const composerEmptied = useCallback(() => {
     replyPage.current = null;
   }, []);
@@ -473,7 +475,7 @@ export function useThreadSend({
   const answer = useCallback(
     (
       message: MobileMessage,
-      answer: string,
+      answer: CardAnswer["answer"],
       fields?: readonly LoginFieldInput[],
       dismiss?: boolean,
       remember?: false,
@@ -525,6 +527,7 @@ export function useThreadSend({
 
   return {
     composerRef,
+    offerText,
     checkoutComposer(threadId: string) {
       const handle = composerRef.current;
       const snap = history.snapRef.current;

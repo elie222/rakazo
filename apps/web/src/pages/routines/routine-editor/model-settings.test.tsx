@@ -78,7 +78,7 @@ it("offers no in-chat switch to a routine that watches for changes", async () =>
 const computerSwitch = () =>
   document.getElementById("routine-computer") as HTMLButtonElement | null;
 
-it("offers Use my computer only where the server offers it, and not with a run in the chat", async () => {
+it("offers Use my computer whenever the server offers it, including in-chat and webhook routines", async () => {
   const hidden = await open(emptyRoutineDraftState());
   expect(computerSwitch()).toBeNull();
   await act(async () => hidden.root.unmount());
@@ -95,21 +95,20 @@ it("offers Use my computer only where the server offers it, and not with a run i
   document.body.replaceChildren();
 
   const inChat = await open({ ...draft, inChat: true }, vi.fn(), true);
-  expect(computerSwitch()).toBeNull();
+  expect(computerSwitch()).not.toBeNull();
   await act(async () => inChat.root.unmount());
   document.body.replaceChildren();
 
-  // The server refuses it once outside events start the routine.
   const hooked = await open({ ...draft, webhookEnabled: true }, vi.fn(), true);
-  expect(computerSwitch()).toBeNull();
+  expect(computerSwitch()).not.toBeNull();
   await act(async () => hooked.root.unmount());
 });
 
-it("turns Use my computer off when the routine starts running in the chat", async () => {
+it("keeps Use my computer on when the routine starts running in the chat", async () => {
   const draft = { ...emptyRoutineDraftState(), useComputer: true };
   const { root, onChange } = await open(draft, vi.fn(), true);
   await act(async () => inChatSwitch()!.click());
-  expect(onChange).toHaveBeenCalledWith({ ...draft, inChat: true, useComputer: false });
+  expect(onChange).toHaveBeenCalledWith({ ...draft, inChat: true });
   await act(async () => root.unmount());
 });
 

@@ -318,3 +318,25 @@ it.each([1, 2])("keeps the successful message hold when mark %i fails", async (f
   expect(sent()).toHaveLength(3);
   expect(latest.read.markedUnreadMessageId).toBe(failed === 1 ? "second" : "first");
 });
+
+it.each(["bot", "group"])("keeps an old message cleared after a %s list toggle", async (kind) => {
+  const bot = kind === "bot";
+  await open(bot ? { active: botA } : { group: groupG });
+  await settle(0);
+  const toggle = (unread: boolean) => {
+    if (!bot) latest.read.toggleGroupUnread(groupG.id, unread);
+    else if (unread) void latest.read.markBotUnread(botA.id);
+    else void latest.read.markBotRead(botA.id);
+  };
+  act(() => toggle(true));
+  await settle(1);
+  if (bot) void latest.read.markBotUnread(botA.id, "earlier");
+  else latest.read.markGroupUnreadFrom(groupG.id, "earlier");
+  await flush();
+  act(() => toggle(false));
+  await settle(2);
+  await settle(3);
+  act(() => toggle(true));
+  await settle(4);
+  expect(latest.read.markedUnreadMessageId).toBeUndefined();
+});
