@@ -197,23 +197,6 @@ export function runHistoryReach(run: {
   return run.routine.inChat ? "all" : "recent";
 }
 
-/** A routine tracks items only in its bot's own chat: the shared one or a member's private one. */
-export function tracksRoutineItemsIn(
-  thread: {
-    botId: string | null;
-    memberBotId: string | null;
-    groupId: string | null;
-    externalConversationId: string | null;
-  },
-  botId: string,
-): boolean {
-  return (
-    !thread.groupId &&
-    !thread.externalConversationId &&
-    (thread.botId ?? thread.memberBotId) === botId
-  );
-}
-
 /** Compaction cursor a normal chat read can start after without loading discarded rows. */
 export function compactedHistoryCursor(
   thread: {
@@ -461,14 +444,6 @@ export async function loadRunRecords(
           sourceClientNonce: messagingSource?.clientNonce,
         }))
       : false);
-  const routineItems =
-    run.trigger === "routine" &&
-    run.routineId &&
-    run.routine?.rememberItems &&
-    !nonOwnerChatRun &&
-    tracksRoutineItemsIn(conversationThread, run.botId)
-      ? { routineId: run.routineId, spaceId: run.spaceId, botId: run.botId, userId: run.userId }
-      : undefined;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
     fromUser: sourceMessage?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
@@ -538,7 +513,6 @@ export async function loadRunRecords(
     historyReach,
     ownerComputerRoutine,
     routineInstructions,
-    routineItems,
     origin,
     conversationRun,
     conversationThread,

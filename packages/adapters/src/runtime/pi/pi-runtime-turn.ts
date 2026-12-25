@@ -44,7 +44,6 @@ import {
 import { thinkingLevelFor } from "./pi-runtime-models.js";
 import type { TurnOutput } from "./pi-runtime-output.js";
 import type { PiSessionHandle, PiSessionRecorder } from "./pi-session.js";
-import { checklistInstruction } from "./tools/checklist.tool-definition.js";
 import { savedScriptFailure } from "./tools/code-mode/code-mode.tool-definition.js";
 import type { ToolHost } from "./tools/pi-runtime-tools.js";
 import { agentToolDefinitions } from "./tools/pi-runtime-tools.js";
@@ -140,13 +139,7 @@ export async function preparePiTurn(
       fallbackSystemPrompt(toolDefs.some((tool) => tool.name === "computer_observe")));
   const systemPrompt = restored
     ? basePrompt
-    : [
-        basePrompt,
-        deferredToolsSection(deferredIndex),
-        host.checklist ? checklistInstruction : undefined,
-      ]
-        .filter(Boolean)
-        .join("\n\n");
+    : [basePrompt, deferredToolsSection(deferredIndex)].filter(Boolean).join("\n\n");
   let piSession: PiSessionHandle | undefined;
   // Never write an unscoped transcript. Production requests carry userId;
   // callers without an authenticated context simply skip optional recording.
@@ -183,7 +176,6 @@ export async function preparePiTurn(
     if (!request.claimSteering) return;
     const steering = await request.claimSteering([...seenSteeringIds]);
     if (steering.length === 0) return;
-    if (steering.some((item) => item.origin === "user")) host.checklist?.clear();
     seenSteeringIds.push(...steering.map((item) => item.id));
     for (const item of steering) {
       representedHistoryIds.add(item.messageId);
@@ -447,7 +439,6 @@ export async function preparePiTurn(
       // Messages this run took up mid-turn stay its steering until it ends, and the
       // saved turn may already hold them.
       if (representedHistoryIds.has(item.messageId)) continue;
-      if (item.origin === "user") host.checklist?.clear();
       representedHistoryIds.add(item.messageId);
       const images = toPiImages(item.images);
       agent.state.messages.push({

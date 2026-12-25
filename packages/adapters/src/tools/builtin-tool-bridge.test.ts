@@ -268,9 +268,10 @@ describe("built-in tool bridge", () => {
         trigger: "routine",
         semanticMemoryEnabled: false,
         messagingChannelRun: false,
+        disabledBuiltinTools: ["schedule_update"],
       }),
     );
-    const reason = "schedule_update is not available in routine runs.";
+    const reason = "schedule_update is turned off for this bot.";
     const reasons = { schedule_update: reason, render_plot: "stale reason" };
 
     const onlyUnavailable = await find(deferred, { names: ["schedule_update"] }, reasons);

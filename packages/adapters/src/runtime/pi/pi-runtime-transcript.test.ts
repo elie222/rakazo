@@ -882,11 +882,68 @@ describe("Pi turn transcript", () => {
       normalize(first.messages.slice(0, -1)),
     );
 
-    // Editing an earlier visible message invalidates the digest cleanly.
+    // Editing an earlier visible message invalidates the digest cleanly and reports firstChangedMessage.
     history[0] = { ...history[0]!, content: "[redacted]" };
     await runQuietTurn("peer-3", "Third peer update");
     expect(diagnostics.at(-1)?.reason).toBe("digest");
+    expect(diagnostics.at(-1)?.firstChangedMessage).toBe(1);
     expect(content(bodies[2]!.messages)).toContain("[redacted]");
+  });
+
+  it("captures visibleTurnCache even when mid-turn system notices ran or messages interleaved", async () => {
+    const history: AgentRunRequest["history"] = Array.from({ length: 10 }, (_, i) => ({
+      id: `h-${i}`,
+      role: i % 2 === 1 ? ("assistant" as const) : ("user" as const),
+      ...(i % 2 === 0 ? { speaker: "Teammate" } : {}),
+      content: `Turn ${i}: ${"context ".repeat(60)}`,
+    }));
+    let visibleTurnCache: string | undefined;
+    const diagnostics: TurnDiagnostic[] = [];
+    const runTurn = async (id: string, text: string, withInterleaved = false) => {
+      if (withInterleaved) {
+        // A message inserted between the last history message (h-9) and this prompt (id)
+        // must not shift the inclusive anchor on h-9.
+        history.push({ id: "interleaved", role: "assistant", content: "Mid-turn status" });
+      }
+      history.push({ id, role: "user", speaker: "Teammate", content: text });
+      const runtime = new PiAgentRuntime({
+        onContextDecision: ({ turnReuse }) => {
+          if (turnReuse) diagnostics.push(turnReuse);
+        },
+        modelFetch: async () => reply("Ok.", "save_note"),
+      });
+      for await (const _event of runtime.run({
+        botId: "bot",
+        threadId: "thread-interleaved",
+        runId: `run-${id}`,
+        sourceMessageId: id,
+        instructions: "Handle peer updates.",
+        prompt: `<current_time>2026-12-25T00:00:00Z</current_time>\n${text}`,
+        history: [...history],
+        tools: [],
+        model: {
+          provider: "anthropic",
+          id: "claude-sonnet-4-5",
+          apiKey: "test-key",
+          cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
+        },
+        visibleTurnCache,
+        onVisibleTurnCache: (hint) => {
+          visibleTurnCache = hint;
+        },
+      })) {
+        // drain
+      }
+    };
+
+    // Turn 1 ends with assistant message h-9 as the last history message.
+    await runTurn("p-1", "First");
+    expect(visibleTurnCache).toContain('"promptId":"h-9"');
+    expect(visibleTurnCache).toContain('"inclusive":true');
+
+    // Turn 2 has an interleaved assistant message after h-9, yet still matches h-9's prefix!
+    await runTurn("p-2", "Second", true);
+    expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
   });
 
   it("replays a turn from its stored reply when the message it answered is gone", async () => {

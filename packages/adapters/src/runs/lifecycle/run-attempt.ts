@@ -81,7 +81,7 @@ export async function findContinuableRun(
     row.routineId
       ? deps.prisma.routine.findUnique({
           where: { id: row.routineId },
-          select: { name: true, inChat: true, rememberItems: true, computerPromptHash: true },
+          select: { name: true, inChat: true, computerPromptHash: true },
         })
       : null,
     row.trigger === "user" && row.status === "queued" && row.leaseFence === 0
