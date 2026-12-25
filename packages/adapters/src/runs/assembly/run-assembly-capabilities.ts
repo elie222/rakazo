@@ -818,7 +818,6 @@ export async function selectRunTools(
       ...phoneAccess,
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,
-      routineItemsEnabled: Boolean(parts.records.routineItems),
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
       teamChatCapabilities,
       nativeMemoryEnabled: parts.turnContext.nativeMemoryEnabled,

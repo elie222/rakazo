@@ -45,8 +45,6 @@ import {
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
-import type { RunChecklist } from "./checklist.js";
-import { checklistTool } from "./checklist.tool-definition.js";
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
@@ -107,11 +105,6 @@ export function prepareAgentTools(toolDefs: readonly ConnectorTool[], host: Tool
   if (toolDefs.some(supportsResultRecovery))
     host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
   const named = namedAgentTools(listed, deferred, host.request.botId);
-  if (host.checklist) {
-    if ([...named, ...deferred].some((tool) => tool.name === checklistTool.name))
-      host.checklist = undefined;
-    else named.push({ tool: checklistTool, name: checklistTool.name });
-  }
   return {
     tools: bindAgentTools(host, listed, deferred, named),
     definitions: definitionMap(deferred, named),
@@ -133,12 +126,7 @@ function bindAgentTools(
   if (!bridge && code < 0) return tools;
   const runnable = new Map(
     [...tools, ...deferred.map((tool) => toAgentTool(tool, host, tool.name, { viaUseTool: true }))]
-      .filter(
-        (tool) =>
-          tool !== tools[code] &&
-          !(host.checklist && tool.name === checklistTool.name) &&
-          isBridgeTarget(tool.name),
-      )
+      .filter((tool) => tool !== tools[code] && isBridgeTarget(tool.name))
       .map((tool) => [tool.name, tool]),
   );
   // A connector's held-back tools run through its catalog, as find_tool found them.
@@ -267,9 +255,7 @@ function toAgentTool(
     name: exposedName,
     label: tool.name,
     description: tool.description,
-    ...(tool === checklistTool || runsInOrder(tool)
-      ? { executionMode: "sequential" as const }
-      : {}),
+    ...(runsInOrder(tool) ? { executionMode: "sequential" as const } : {}),
     parameters: parametersFor(tool),
     prepareArguments: (args: unknown) => {
       const raw = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
@@ -443,14 +429,6 @@ function toAgentTool(
           let failure: unknown;
           try {
             result = await (async () => {
-              if (tool === checklistTool && host.checklist) {
-                const details = host.checklist.update(
-                  args,
-                  host.request.secrets ?? [],
-                  host.toolCallBudget.count,
-                );
-                return { content: [{ type: "text", text: JSON.stringify(details) }], details };
-              }
               if (tool.name === READ_TOOL_RESULT && !tool.route && host.toolResultRecovery) {
                 return {
                   content: [{ type: "text", text: host.toolResultRecovery.read(args) }],
@@ -579,7 +557,6 @@ function toAgentTool(
                 };
               }
               if (host.request.executeTool) {
-                if (!tool.readOnly) host.checklist?.recordAction(exposedName);
                 const result = await host.request.executeTool(
                   tool.name,
                   args,
@@ -748,7 +725,6 @@ export interface EventQueue {
 }
 
 export interface ToolHost {
-  checklist?: RunChecklist;
   context?: Partial<AdapterContext>;
   modelFetch?: typeof globalThis.fetch;
   onContextDecision?: PiAgentRuntimeOptions["onContextDecision"];

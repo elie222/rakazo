@@ -156,20 +156,6 @@ export function RoutineModelSettings({
           </Field>
         )}
 
-        <Field orientation="horizontal">
-          <Checkbox
-            id={`${fieldId}-remember-items`}
-            checked={Boolean(draft.rememberItems)}
-            onCheckedChange={(rememberItems) => onChange({ ...draft, rememberItems })}
-          />
-          <FieldLabel
-            htmlFor={`${fieldId}-remember-items`}
-            className="font-normal text-muted-foreground"
-          >
-            <Trans>Remember reported and skipped items</Trans>
-          </FieldLabel>
-        </Field>
-
         {computerOffered ? (
           <Field orientation="horizontal">
             <Switch
