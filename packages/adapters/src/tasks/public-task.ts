@@ -15,7 +15,10 @@ const RUN_TASK_STATUS: Record<string, TaskStatus> = {
 
 /** A task follows its newest run; a task whose run is not written yet is still starting. */
 export function publicTaskStatus(runStatus: string | undefined): TaskStatus {
-  return (runStatus && RUN_TASK_STATUS[runStatus]) || "working";
+  return (
+    (runStatus && Object.hasOwn(RUN_TASK_STATUS, runStatus) && RUN_TASK_STATUS[runStatus]) ||
+    "working"
+  );
 }
 
 /** A pending integration question still inside its deadline; past it, the answer is refused. */

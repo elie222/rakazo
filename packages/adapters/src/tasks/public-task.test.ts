@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { publicTaskView } from "./public-task.js";
+import { publicTaskStatus, publicTaskView } from "./public-task.js";
 
 const at = new Date("2026-11-25T00:00:00Z");
 const later = new Date("2026-11-25T00:05:00Z");
@@ -124,5 +124,12 @@ describe("publicTaskView", () => {
     );
     expect(view.status).toBe("working");
     expect(view.question).toBeNull();
+  });
+});
+
+describe("publicTaskStatus", () => {
+  it("falls back to working for Object.prototype property names", () => {
+    expect(publicTaskStatus("toString")).toBe("working");
+    expect(publicTaskStatus("constructor")).toBe("working");
   });
 });
