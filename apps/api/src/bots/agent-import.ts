@@ -3,7 +3,6 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import type { AgentImportSettings, ImportedMcpServer } from "@rakazo/adapters";
 import {
   BUILTIN_AGENT_SKILLS,
-  isCatalogModelChoice,
   readAgentImportSettings,
   readBotExportImportSettings,
 } from "@rakazo/adapters";
@@ -17,7 +16,6 @@ import type {
   AgentImportNeed,
   AgentImportPlan,
   AgentImportSetupItem,
-  AgentImportWarning,
   Bot,
   BotAvatarSet,
   ConnectionCatalogItem,
@@ -75,6 +73,12 @@ import {
   partitionManagedImportApps,
 } from "./agent-import-apps.js";
 import { requestDigest } from "./agent-import-digest.js";
+import {
+  planModelUsable,
+  previewRoutineModel,
+  routineInputWithModel,
+} from "./agent-import-model.js";
+import { refused, selected } from "./agent-import-selection.js";
 import type { ImportRecord } from "./agent-import-setup.js";
 import { importedSkillNames, RENAMED_INSTRUCTIONS_TOO_LONG } from "./agent-import-skill-names.js";
 
@@ -164,8 +168,6 @@ export type AgentImportServices<PreparedKey = unknown> = {
   /** Managed connector catalog, so known MCP endpoints route through it instead. */
   managedAppCatalog?: (actor: Actor) => Promise<ConnectionCatalogItem[]>;
 };
-
-const BLOCKING: ReadonlySet<AgentImportWarning> = new Set(["unsupported_command"]);
 
 function parsePlan(
   files: AgentImportFile[],
@@ -312,23 +314,15 @@ async function buildPlan(
     let warnings = routine.warnings;
 
     if (routine.model) {
-      const { provider, modelId, title, known } = routine.model;
-      const usable = (await services.validateBotModel(actor, provider, modelId)) === null;
-      if (usable) {
-        modelFields = { modelProvider: provider, modelId };
-      } else {
-        // The key may be imported in this same step; whether it is ticked is decided at create.
-        const keyOffered = known && settings.apiKeys.some((key) => key.provider === provider);
-        if (!keyOffered && !warnings.includes("dropped_settings")) {
-          warnings = [...warnings, "dropped_settings"];
-        }
-        routineModel = {
-          id: "model",
-          title,
-          provider,
-          modelId,
-          status: known ? "needs_key" : "unknown",
-        };
+      const preview = await previewRoutineModel(
+        (provider, modelId) => services.validateBotModel(actor, provider, modelId),
+        routine,
+        settings.apiKeys.some((key) => key.provider === routine.model?.provider),
+      );
+      modelFields = preview.modelFields;
+      routineModel = preview.model;
+      if (preview.addDroppedWarning && !warnings.includes("dropped_settings")) {
+        warnings = [...warnings, "dropped_settings"];
       }
     }
 
@@ -414,45 +408,6 @@ export async function previewAgentImport(
   input: { files: AgentImportFile[]; includeSecrets: boolean; skillFiles: SkillFiles },
 ): Promise<AgentImportPlan> {
   return (await buildPlan(services, actor, input)).plan;
-}
-
-/**
- * A plan model is usable now, or once a key for its provider is selected and it is a valid
- * catalog model. The bot's model and each routine model share this one rule.
- */
-function planModelUsable(
-  model:
-    | { provider: string; modelId: string; status: "ready" | "needs_key" | "unknown" }
-    | null
-    | undefined,
-  keyedProviders: ReadonlySet<string>,
-): boolean {
-  if (!model) return false;
-  return (
-    model.status === "ready" ||
-    (model.status === "needs_key" &&
-      keyedProviders.has(model.provider) &&
-      isCatalogModelChoice(model.provider, model.modelId))
-  );
-}
-
-/** In plan order; unknown or repeated ids are refused. */
-function selected<
-  T extends { id: string; warnings?: AgentImportWarning[]; status?: { kind: string } },
->(items: T[], ids: string[]): T[] {
-  const known = new Set(items.map((item) => item.id));
-  const chosen = new Set(ids);
-  if (chosen.size !== ids.length || ids.some((id) => !known.has(id))) {
-    throw refused("BAD_REQUEST", "selection_mismatch", "The selection does not match the files.");
-  }
-  const picked = items.filter((item) => chosen.has(item.id));
-  if (picked.some((item) => item.warnings?.some((warning) => BLOCKING.has(warning)))) {
-    throw refused("BAD_REQUEST", "cannot_run_here", "That MCP server cannot run here.");
-  }
-  if (picked.some((item) => item.status?.kind === "unsupported")) {
-    throw refused("BAD_REQUEST", "cannot_run_here", "That item cannot work here.");
-  }
-  return picked;
 }
 
 /**
@@ -664,17 +619,9 @@ export async function writeImportedBot<PreparedKey>(
   }
   // Routine model pins depend on the selected keys, so build their inputs now, before the
   // schedule checks below.
-  const routines = selected(plan.routines, input.selection.routines).map((item) => {
-    const routineInput = routineInputs.get(item.id)!;
-    if (item.model && planModelUsable(item.model, keyedProviders)) {
-      return CreateRoutineInput.parse({
-        ...routineInput,
-        modelProvider: item.model.provider,
-        modelId: item.model.modelId,
-      });
-    }
-    return routineInput;
-  });
+  const routines = selected(plan.routines, input.selection.routines).map((item) =>
+    routineInputWithModel(routineInputs.get(item.id)!, item.model, keyedProviders),
+  );
   for (const routine of routines) {
     services.assertRoutineSchedule(routine);
     services.routineNextRunAt(routine);
@@ -1008,15 +955,6 @@ function keyCheckFailure(error: unknown, providerName: string) {
 
 function signalAborted(error: unknown): boolean {
   return isAbortError(error) || isTimeoutError(error);
-}
-
-function refused(
-  code: "BAD_REQUEST" | "CONFLICT" | "NOT_FOUND" | "PRECONDITION_FAILED",
-  reason: AgentImportErrorReason,
-  message: string,
-  botId?: string,
-) {
-  return new ORPCError(code, { message, data: botId ? { reason, botId } : { reason } });
 }
 
 function conflict(message: string) {
