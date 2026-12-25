@@ -45,12 +45,12 @@ describe("moneySpending", () => {
       category("Films", 70),
     ];
     const card = spending([{ ...november, categories }]);
-    expect(card.cardRows.map(({ name, amount, part }) => [name, amount, part])).toEqual([
-      ["Education", "$500.00", 0],
-      ["Rent", "$100.00", 1],
-      ["Food", "$90.00", 2],
-      ["Clothes", "$80.00", 3],
-      [undefined, "$80.00", 4],
+    expect(card.cardRows.map(({ name, amount }) => [name, amount])).toEqual([
+      ["Education", "$500.00"],
+      ["Rent", "$100.00"],
+      ["Food", "$90.00"],
+      ["Clothes", "$80.00"],
+      [undefined, "$80.00"],
     ]);
     expect(card.rows.map(({ name }) => name)).toEqual([
       "Education",
@@ -177,6 +177,14 @@ describe("moneyTextLines", () => {
       "Example Homes (Nov 1): $1,050.00",
       "Spending, Oct 1 – Oct 31: $1,000.00",
       "Rent: $1,000.00",
+    ]);
+  });
+
+  it("names the categories a card is limited to, and no pending line when it is zero", () => {
+    const card = { type: "spending", subtitle: "Rent", periods: [{ ...november, pending: 0 }] };
+    expect(moneyTextLines({ kind: "money", currency: "USD", card })).toEqual([
+      "Spending (Rent), Nov 1 – Nov 30: $1,076.00",
+      "Rent: $1,076.00",
     ]);
   });
 

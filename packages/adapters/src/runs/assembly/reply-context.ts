@@ -116,8 +116,10 @@ export function messageReplay(message: ReplyMessage & { toolHistory?: string | n
   const segments = blocks.some((block) => block.kind === "steps")
     ? blocksToAgentHistorySegments(withToolHistory(blocks, history))
     : [];
+  // The replayed call holds a money card's figures. As the bot's own words, later replies copy them.
+  const spoken = blocks.filter((block) => block.kind !== "money");
   return {
-    text: [context?.note, blocksToAgentHistoryText(blocks)].filter(Boolean).join("\n\n"),
+    text: [context?.note, blocksToAgentHistoryText(spoken)].filter(Boolean).join("\n\n"),
     transcript: history?.transcript,
     segments: segments.some((segment) => "steps" in segment)
       ? context

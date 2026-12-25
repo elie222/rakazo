@@ -361,4 +361,30 @@ describe("earlier turns' tool work", () => {
       messageReplay({ ...message, blocks: [{ kind: "text", text: "Hi." }] }).segments,
     ).toBeUndefined();
   });
+
+  it("never replays a money card as the bot's own words, but quotes it in a reply", () => {
+    const card = {
+      id: "card",
+      threadId: "thread",
+      role: "bot",
+      blocks: [
+        {
+          kind: "money",
+          currency: "USD",
+          card: { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] },
+        },
+      ],
+    };
+    expect(messageReplay(card).text).toBe("");
+    expect(
+      messageToAgentHistoryText({
+        id: "question",
+        threadId: "thread",
+        role: "user",
+        replyToMessageId: "card",
+        replyTo: card,
+        blocks: [{ kind: "text", text: "Why so low?" }],
+      }),
+    ).toContain("Everyday: $5.00");
+  });
 });

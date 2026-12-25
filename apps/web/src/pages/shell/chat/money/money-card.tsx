@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { MoneyBlock, MoneyCategoryIcon } from "@rakazo/contracts";
+import type { MoneyBlock, MoneyCategoryIcon, MoneySpending } from "@rakazo/contracts";
 import type { MoneyCategoryRow, MoneyRow } from "@rakazo/core";
 import { moneyList, moneySpending } from "@rakazo/core";
 import { chartStyle } from "@rakazo/ui-tokens";
@@ -49,8 +49,6 @@ const partColor = (part: number) => PART_COLORS[part] ?? "var(--muted-foreground
 const faded = (active: number | null, index: number) =>
   cn("transition-opacity", active !== null && active !== index && "opacity-30");
 
-type Spending = Extract<MoneyBlock["card"], { type: "spending" }>;
-
 /** A spending, balances or transactions card, with everything it holds behind Show more. */
 export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) {
   const { i18n, t } = useLingui();
@@ -61,25 +59,26 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
       : card.type === "balances"
         ? t`Balances`
         : t`Transactions`;
-  const subtitle = card.type === "transactions" ? card.subtitle : undefined;
+  const subtitle = card.type === "balances" ? undefined : card.subtitle;
+  const newest = card.type === "spending" ? moneySpending(card, currency, i18n.locale) : undefined;
   const list = card.type === "spending" ? undefined : moneyList(card, currency, i18n.locale);
   const total = list?.total && <div className="text-heading1 tabular-nums">{list.total}</div>;
-  const hasMore = card.type !== "transactions" || card.transactions.length > CARD_ROWS;
+  const hasMore = !list || list.rows.length > CARD_ROWS;
   return (
     <>
       <BuiCard data-testid="money-card" className="w-[440px] max-w-full p-5">
         <div className="text-body-lg font-medium">{title}</div>
         {subtitle && <div className="text-body-sm text-muted-foreground">{subtitle}</div>}
         {total}
-        {card.type === "spending" ? (
-          <SpendingSummary card={card} currency={currency} />
-        ) : (
-          list && <Rows className="mt-2" rows={list.rows.slice(0, CARD_ROWS)} />
-        )}
+        {newest && <SpendingSummary shown={newest} />}
+        {list && <Rows className="mt-2" rows={list.rows.slice(0, CARD_ROWS)} />}
         {hasMore && (
-          <Button variant="secondary" size="sm" className="mt-3" onClick={() => setOpen(true)}>
-            <Trans>Show more</Trans>
-          </Button>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Pending amount={newest?.pending} />
+            <Button variant="secondary" size="sm" className="ms-auto" onClick={() => setOpen(true)}>
+              <Trans>Show more</Trans>
+            </Button>
+          </div>
         )}
       </BuiCard>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -90,11 +89,8 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto px-6 pb-6">
             {total}
-            {card.type === "spending" ? (
-              <SpendingDetails card={card} currency={currency} />
-            ) : (
-              list && <Rows className="mt-2" rows={list.rows} />
-            )}
+            {card.type === "spending" && <SpendingDetails card={card} currency={currency} />}
+            {list && <Rows className="mt-2" rows={list.rows} />}
           </div>
         </DialogContent>
       </Dialog>
@@ -102,10 +98,12 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
   );
 }
 
-function SpendingSummary({ card, currency }: { card: Spending; currency: string }) {
-  const { i18n } = useLingui();
+function SpendingSummary({
+  shown: { total, label, cardRows },
+}: {
+  shown: ReturnType<typeof moneySpending>;
+}) {
   const [active, setActive] = useState<number | null>(null);
-  const { total, label, cardRows, pending } = moneySpending(card, currency, i18n.locale);
   return (
     <>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-7">
@@ -116,12 +114,11 @@ function SpendingSummary({ card, currency }: { card: Spending; currency: string 
         <Ring rows={cardRows} active={active} className="-mt-5 size-22 shrink-0" />
       </div>
       <Rows rows={cardRows} active={active} onActive={setActive} />
-      <Pending amount={pending} />
     </>
   );
 }
 
-function SpendingDetails({ card, currency }: { card: Spending; currency: string }) {
+function SpendingDetails({ card, currency }: { card: MoneySpending; currency: string }) {
   const { i18n, t } = useLingui();
   const [back, setBack] = useState(0);
   const shown = moneySpending(card, currency, i18n.locale, back);
@@ -166,7 +163,10 @@ function SpendingDetails({ card, currency }: { card: Spending; currency: string 
         </div>
       </div>
       <div className="min-w-0 md:col-start-1 md:row-span-2 md:row-start-1">
-        <Rows rows={shown.rows} percents />
+        <div className="text-body-lg font-medium">
+          <Trans>Categories</Trans>
+        </div>
+        <Rows className="my-2" rows={shown.rows} percents />
         <Pending amount={shown.pending} />
       </div>
       {shown.largest.length > 0 && (
@@ -191,21 +191,24 @@ function Ring({
   active?: number | null;
   className: string;
 }) {
-  const parts = rows.filter(({ length }) => length > 0);
+  const drawn = rows.filter(({ length }) => length > 0).length;
   // This radius makes the ring 100 units around, the unit of its parts.
   const circle = { cx: 21, cy: 21, r: 15.9155, fill: "none", strokeWidth: 5 };
   return (
     <svg viewBox="2 2 38 38" className={cn("-rotate-90", className)} aria-hidden="true">
-      {parts.map(({ part, start, length }) => (
-        <circle
-          key={part}
-          {...circle}
-          stroke={partColor(part)}
-          strokeDasharray={`${parts.length > 1 ? Math.max(length - 0.8, 0.2) : length} 100`}
-          strokeDashoffset={-start}
-          className={faded(active, part)}
-        />
-      ))}
+      {rows.map(
+        ({ start, length }, index) =>
+          length > 0 && (
+            <circle
+              key={index}
+              {...circle}
+              stroke={partColor(index)}
+              strokeDasharray={`${drawn > 1 ? Math.max(length - 0.8, 0.2) : length} 100`}
+              strokeDashoffset={-start}
+              className={faded(active, index)}
+            />
+          ),
+      )}
     </svg>
   );
 }
@@ -268,6 +271,6 @@ function Pending({ amount }: { amount: string | undefined }) {
   const { t } = useLingui();
   if (!amount) return null;
   return (
-    <p className="mt-2 text-body-sm text-muted-foreground">{t`${amount} pending, not in the total`}</p>
+    <p className="text-body-sm text-muted-foreground">{t`${amount} pending, not in the total`}</p>
   );
 }

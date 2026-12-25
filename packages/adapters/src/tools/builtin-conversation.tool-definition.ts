@@ -289,7 +289,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "show_money",
     description:
-      "Show a card with the user's spending, account balances or transactions. Use only figures you read from a connected finance service, never guesses, in one currency per card. The card adds up totals and changes itself. Give the main figure in your reply.",
+      "Show a card with the user's spending, account balances or transactions. Use only figures you read from a connected finance service, never guesses, in one currency per card. For spending, read the service's own totals if it has them, and the month's largest transactions. The card adds up totals and changes itself. In your reply give the main figure or finding without repeating the rows.",
     inputSchema: z.toJSONSchema(MoneyInputSchema, { io: "input" }),
   },
   {

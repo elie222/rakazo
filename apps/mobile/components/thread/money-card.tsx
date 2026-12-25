@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { MoneyBlock, MoneyCategoryIcon } from "@rakazo/contracts";
+import type { MoneyBlock, MoneyCategoryIcon, MoneySpending } from "@rakazo/contracts";
 import type { MoneyCategoryRow, MoneyRow } from "@rakazo/core";
 import { moneyList, moneySpending } from "@rakazo/core";
 import { chartStyle, fontWeight, typeScale } from "@rakazo/ui-tokens";
@@ -57,9 +57,11 @@ export function MoneyCard({
   const heading = [styles.heading, { color: tokens.foreground }];
   const total = [styles.total, { color: tokens.foreground }];
   const muted = [styles.detail, { color: tokens.mutedForeground }];
+  const subtitle = card.type === "balances" ? undefined : card.subtitle;
 
   let summary: ReactNode;
   let details: ReactNode;
+  let hasMore = true;
   if (card.type === "spending") {
     const newest = moneySpending(card, currency, locale);
     summary = (
@@ -67,6 +69,7 @@ export function MoneyCard({
         <View style={[styles.row, styles.header]}>
           <View style={styles.shrink}>
             <Text style={heading}>{title}</Text>
+            {subtitle && <Text style={muted}>{subtitle}</Text>}
             <Text style={total}>{newest.total}</Text>
             <Text style={muted}>{newest.label}</Text>
           </View>
@@ -79,12 +82,13 @@ export function MoneyCard({
     details = <SpendingDetails card={card} currency={currency} locale={locale} />;
   } else {
     const list = moneyList(card, currency, locale);
+    hasMore = list.rows.length > CARD_ROWS;
     summary = (
       <>
         <View>
           <Text style={heading}>{title}</Text>
           {list.total && <Text style={total}>{list.total}</Text>}
-          {card.type === "transactions" && <Text style={muted}>{card.subtitle}</Text>}
+          {subtitle && <Text style={muted}>{subtitle}</Text>}
         </View>
         <Rows rows={list.rows.slice(0, CARD_ROWS)} />
       </>
@@ -102,7 +106,7 @@ export function MoneyCard({
         <Pressable {...actionProps} style={styles.summary}>
           {summary}
         </Pressable>
-        {(card.type !== "transactions" || card.transactions.length > CARD_ROWS) && (
+        {hasMore && (
           <NativeActionButton
             label={t`Show more`}
             prominence="secondary"
@@ -114,7 +118,7 @@ export function MoneyCard({
       {open && (
         <FormModalSheet
           title={title}
-          subtitle={card.type === "transactions" ? card.subtitle : undefined}
+          subtitle={subtitle}
           leading={<SheetBarClose label={t`Close`} onPress={() => setOpen(false)} />}
           onClose={() => setOpen(false)}
         >
@@ -130,7 +134,7 @@ function SpendingDetails({
   currency,
   locale,
 }: {
-  card: Extract<MoneyBlock["card"], { type: "spending" }>;
+  card: MoneySpending;
   currency: string;
   locale: string;
 }) {
@@ -170,7 +174,8 @@ function SpendingDetails({
           )}
         </View>
       </View>
-      <View style={styles.summary}>
+      <View>
+        <Text style={[styles.heading, { color: tokens.foreground }]}>{t`Categories`}</Text>
         <Rows rows={shown.rows} percents />
         <Pending amount={shown.pending} />
       </View>
@@ -189,21 +194,24 @@ function SpendingDetails({
 /** Hidden from screen readers: the rows beside it say the same. */
 function Ring({ rows, size }: { rows: readonly MoneyCategoryRow[]; size: number }) {
   const tokens = useMobileTokens();
-  const parts = rows.filter(({ length }) => length > 0);
+  const drawn = rows.filter(({ length }) => length > 0).length;
   // This radius makes the ring 100 units around, the unit of its parts.
   const circle = { cx: 21, cy: 21, r: 15.9155, fill: "none", strokeWidth: 5 };
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg width={size} height={size} viewBox="2 2 38 38" style={styles.fromTop}>
-        {parts.map(({ part, start, length }) => (
-          <Circle
-            key={part}
-            {...circle}
-            stroke={PART_COLORS[part] ?? tokens.mutedForeground}
-            strokeDasharray={[parts.length > 1 ? Math.max(length - 0.8, 0.2) : length, 100]}
-            strokeDashoffset={-start}
-          />
-        ))}
+        {rows.map(
+          ({ start, length }, index) =>
+            length > 0 && (
+              <Circle
+                key={index}
+                {...circle}
+                stroke={PART_COLORS[index] ?? tokens.mutedForeground}
+                strokeDasharray={[drawn > 1 ? Math.max(length - 0.8, 0.2) : length, 100]}
+                strokeDashoffset={-start}
+              />
+            ),
+        )}
       </Svg>
     </View>
   );

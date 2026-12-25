@@ -20,8 +20,6 @@ export type MoneyCategoryRow = {
   /** Where its ring part starts and how long it is, in hundredths of the ring; 0 long for no part. */
   start: number;
   length: number;
-  /** Its place by amount, 0 for the largest, which picks its colour. */
-  part: number;
 };
 
 /** Whole minor units, so sums of amounts such as 0.1 and 0.2 stay exact. */
@@ -118,7 +116,7 @@ export function moneySpending(
   const toRows = (rows: typeof cardCategories): MoneyCategoryRow[] => {
     const spent = sum(rows.map(({ minor }) => Math.max(0, minor)));
     let end = 0;
-    return rows.map(({ name, icon, minor }, index) => {
+    return rows.map(({ name, icon, minor }) => {
       const share = minor > 0 ? minor / spent : 0;
       const start = end;
       end += share * 100;
@@ -129,7 +127,6 @@ export function moneySpending(
         percent: share ? percent.format(share) : undefined,
         start,
         length: share * 100,
-        part: index,
       };
     });
   };
@@ -188,7 +185,7 @@ function cardLines({ card, currency }: MoneyBlock): string[] {
   return card.periods.flatMap((_, back) => {
     const spending = moneySpending(card, currency, "en-US", back);
     return [
-      `Spending, ${spending.range}: ${spending.total}`,
+      `Spending${card.subtitle ? ` (${card.subtitle})` : ""}, ${spending.range}: ${spending.total}`,
       ...spending.rows.map(({ name, amount }) => `${name}: ${amount}`),
       ...(spending.pending ? [`Pending, not in the total: ${spending.pending}`] : []),
       ...(spending.largest.length ? ["Largest transactions:"] : []),

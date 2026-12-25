@@ -1,7 +1,9 @@
 import * as z from "zod";
 
 const Name = z.string().trim().min(1).max(120);
-const Account = Name.describe('Account name and last digits, such as "Gold Card ··1009"');
+const Account = Name.describe(
+  'Account name and last digits, such as "Gold Card ··1009". Leave the digits out when the service gives none',
+);
 const Amount = z.number().min(-1e12).max(1e12);
 
 /** The picture beside a spending category. The bot picks it, so no name is ever interpreted. */
@@ -40,8 +42,12 @@ const SpendingPeriodInput = z
       )
       .min(1)
       .max(15),
-    pending: Amount.positive().describe("Pending charges not in the categories").optional(),
-    largest: z.array(MoneyTransaction).max(5).optional(),
+    pending: Amount.min(0).describe("Pending charges not in the categories").optional(),
+    largest: z
+      .array(MoneyTransaction)
+      .max(5)
+      .describe("The month's largest transactions")
+      .optional(),
   })
   .refine(({ from, to }) => from <= to, "from must not be after to");
 
@@ -53,7 +59,14 @@ export const MoneyInputSchema = z.strictObject({
   card: z.discriminatedUnion("type", [
     z.strictObject({
       type: z.literal("spending"),
-      periods: z.array(SpendingPeriodInput).min(1).max(6).describe("One per month"),
+      subtitle: Name.describe(
+        "Set when the figures cover only some categories: their names, in the user's language",
+      ).optional(),
+      periods: z
+        .array(SpendingPeriodInput)
+        .min(1)
+        .max(6)
+        .describe("One per month. Add the month before those asked for, to compare with"),
     }),
     z.strictObject({
       type: z.literal("balances"),
@@ -71,7 +84,11 @@ export const MoneyInputSchema = z.strictObject({
     z.strictObject({
       type: z.literal("transactions"),
       subtitle: Name.describe("Filter and dates, in the user's language"),
-      transactions: z.array(MoneyTransaction).min(1).max(50),
+      transactions: z
+        .array(MoneyTransaction)
+        .min(1)
+        .max(50)
+        .describe("One row each, never added together, newest first"),
     }),
   ]),
 });
