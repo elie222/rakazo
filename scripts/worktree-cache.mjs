@@ -11,13 +11,18 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-function filesEqual(a, b) {
+function textFilesEqual(a, b) {
   if (!existsSync(a) || !existsSync(b)) return false;
-  const statA = statSync(a);
-  const statB = statSync(b);
-  if (statA.size !== statB.size) return false;
-  return readFileSync(a).equals(readFileSync(b));
+  return (
+    readFileSync(a, "utf8").replace(/\r\n/g, "\n") ===
+    readFileSync(b, "utf8").replace(/\r\n/g, "\n")
+  );
 }
+
+const copyOptions =
+  process.platform === "win32"
+    ? { recursive: true }
+    : { recursive: true, mode: constants.COPYFILE_FICLONE };
 
 function prismaVersionsMatch(mainDbPackage, worktreeDbPackage) {
   const mainPkgPath = path.join(mainDbPackage, "package.json");
@@ -58,7 +63,7 @@ export function copyPrismaClientFromMain(mainCheckout, worktreeRoot) {
   const mainClient = path.join(mainGenerated, "client.ts");
   if (!existsSync(mainClient) || !existsSync(mainSchema)) return false;
   if (statSync(mainClient).mtimeMs < statSync(mainSchema).mtimeMs) return false;
-  if (!filesEqual(mainSchema, worktreeSchema)) return false;
+  if (!textFilesEqual(mainSchema, worktreeSchema)) return false;
   if (!prismaVersionsMatch(mainDb, worktreeDb)) return false;
 
   const destination = path.join(worktreeDb, "src/generated/prisma");
@@ -67,7 +72,7 @@ export function copyPrismaClientFromMain(mainCheckout, worktreeRoot) {
   const staging = mkdtempSync(path.join(parent, ".prisma-copy-"));
   const stagedDir = path.join(staging, "prisma");
   try {
-    cpSync(mainGenerated, stagedDir, { recursive: true, mode: constants.COPYFILE_FICLONE });
+    cpSync(mainGenerated, stagedDir, copyOptions);
     rmSync(destination, { recursive: true, force: true });
     renameSync(stagedDir, destination);
     return true;
@@ -89,7 +94,7 @@ export function copyViteCacheFromMain(mainCheckout, worktreeRoot) {
   const source = path.join(mainCheckout, "apps/web/node_modules/.vite");
   if (!existsSync(source)) return false;
   if (
-    !filesEqual(
+    !textFilesEqual(
       path.join(mainCheckout, "pnpm-lock.yaml"),
       path.join(worktreeRoot, "pnpm-lock.yaml"),
     )
@@ -99,7 +104,7 @@ export function copyViteCacheFromMain(mainCheckout, worktreeRoot) {
   const staging = mkdtempSync(path.join(worktreeWebModules, ".vite-copy-"));
   const stagedDir = path.join(staging, "vite");
   try {
-    cpSync(source, stagedDir, { recursive: true, mode: constants.COPYFILE_FICLONE });
+    cpSync(source, stagedDir, copyOptions);
     renameSync(stagedDir, destination);
     return true;
   } catch {

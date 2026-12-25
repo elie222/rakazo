@@ -68,33 +68,36 @@ const MANAGED = {
 };
 const TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 const DEV_WATCH = path.join(root, "scripts/dev-watch.mjs");
-const VITE_BIN = path.join(
-  path.dirname(
-    createRequire(path.join(root, "apps/web/package.json")).resolve("vite/package.json"),
-  ),
-  "bin/vite.js",
-);
-const DEV_SERVICES = [
-  {
-    name: "api",
-    color: "\x1b[36m",
-    cwd: path.join(root, "apps/api"),
-    args: [DEV_WATCH, "src/index.ts"],
-  },
-  {
-    name: "worker",
-    color: "\x1b[35m",
-    cwd: path.join(root, "apps/worker"),
-    args: [DEV_WATCH, "src/index.ts"],
-  },
-  { name: "web", color: "\x1b[32m", cwd: path.join(root, "apps/web"), args: [VITE_BIN] },
-  {
-    name: "supervisor",
-    color: "\x1b[33m",
-    cwd: path.join(root, "infra/sandboxes/supervisor"),
-    args: [DEV_WATCH, "src/index.ts"],
-  },
-];
+
+function devServices() {
+  const viteBin = path.join(
+    path.dirname(
+      createRequire(path.join(root, "apps/web/package.json")).resolve("vite/package.json"),
+    ),
+    "bin/vite.js",
+  );
+  return [
+    {
+      name: "api",
+      color: "\x1b[36m",
+      cwd: path.join(root, "apps/api"),
+      args: [DEV_WATCH, "src/index.ts"],
+    },
+    {
+      name: "worker",
+      color: "\x1b[35m",
+      cwd: path.join(root, "apps/worker"),
+      args: [DEV_WATCH, "src/index.ts"],
+    },
+    { name: "web", color: "\x1b[32m", cwd: path.join(root, "apps/web"), args: [viteBin] },
+    {
+      name: "supervisor",
+      color: "\x1b[33m",
+      cwd: path.join(root, "infra/sandboxes/supervisor"),
+      args: [DEV_WATCH, "src/index.ts"],
+    },
+  ];
+}
 
 const fileEnv = existsSync(path.join(root, ".env"))
   ? dotenv.parse(readFileSync(path.join(root, ".env")))
@@ -799,8 +802,9 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => stopAll(signal));
 }
 
-let remaining = DEV_SERVICES.length;
-for (const service of DEV_SERVICES) {
+const services = devServices();
+let remaining = services.length;
+for (const service of services) {
   const child = spawn(process.execPath, service.args, {
     cwd: service.cwd,
     env: childEnv,
