@@ -344,4 +344,40 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
       controlLeaseId: leaseId,
     });
   }, 20_000);
+
+  it("sends the viewer's unanswered request after it leaves the loaded page", async () => {
+    await runAsTenant(actor, async () => {
+      const { threadId } = await resolveThreadTarget(prisma, actor, { groupId });
+      const scope = { spaceId, userId, botId, threadId };
+      const task = await prisma.task.create({
+        data: { ...scope, prompt: "Plan a sample trip", status: "running" },
+      });
+      const run = await prisma.run.create({
+        data: { ...scope, taskId: task.id, status: "waiting_input", trigger: "user" },
+      });
+      const last = await prisma.message.aggregate({ where: { threadId }, _max: { seq: true } });
+      const seq = (last._max.seq ?? 0) + 1;
+      const ask = (status: string) => [{ kind: "ask", text: "Which city?", status }];
+      const row = { threadId, botId, role: "bot", runId: run.id };
+      await prisma.message.create({ data: { ...row, seq, blocks: ask("answered") } });
+      const open = await prisma.message.create({
+        data: { ...row, seq: seq + 1, blocks: ask("pending") },
+      });
+      await prisma.message.createMany({
+        data: Array.from({ length: 60 }, (_, index) => ({
+          threadId,
+          role: "user",
+          seq: seq + 2 + index,
+          blocks: [{ kind: "text", text: `Note ${index}` }],
+        })),
+      });
+
+      const target = await resolveThreadTarget(prisma, actor, { groupId });
+      const snapshot = await threadSnapshot({ prisma }, target, userId);
+      expect(snapshot.messages.map((message) => message.id)).not.toContain(open.id);
+      expect(snapshot.openRequests?.map((message) => message.id)).toEqual([open.id]);
+      const other = await threadSnapshot({ prisma }, target, "another-member");
+      expect(other.openRequests).toEqual([]);
+    });
+  });
 });

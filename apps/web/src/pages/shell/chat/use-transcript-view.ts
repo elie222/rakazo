@@ -1,11 +1,13 @@
-import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, Group, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   activeThreadRuns,
   answerableAskMessageIds,
   dismissableAskMessageIds,
   foldPeerReplies,
+  groupVoiceChats,
   isActive,
   isRunWorking,
+  pendingAskRequests,
   shownBotThreadId,
   userMentionTargets,
   workingRoutineName,
@@ -15,6 +17,34 @@ import { useCallback, useMemo } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { FALLBACK_BOT_COLOR } from "./chat-shared";
 import { resolveTranscriptMemberName as groupTranscriptMemberName } from "./transcript-member-name";
+
+/** The open requests that have a card to jump to. A voice call's row shows only what was said. */
+export function shownAskRequests(
+  snapshot: ThreadSnapshot | null,
+  messages: ThreadMessage[],
+  meId: string | undefined,
+) {
+  if (!snapshot) return [];
+  // The server also sends requests outside the loaded messages; a jump loads their page.
+  const loaded = new Set(snapshot.messages.map((message) => message.id));
+  const unloaded = (snapshot.openRequests ?? []).filter((message) => !loaded.has(message.id));
+  // From the snapshot: the transcript folds a peer's messages away, and a jump unfolds them.
+  const all = [...unloaded, ...snapshot.messages];
+  const requests = pendingAskRequests({ ...snapshot, messages: all }, meId);
+  if (requests.length === 0) return [];
+  const seqs = new Map(all.map((message) => [message.id, message.seq]));
+  const inCall = new Set(
+    groupVoiceChats([...unloaded, ...messages]).flatMap((item) =>
+      item.kind === "voiceChat" ? item.messages.map((message) => message.id) : [],
+    ),
+  );
+  return requests
+    .flatMap((request) => {
+      const seq = seqs.get(request.messageId);
+      return seq === undefined || inCall.has(request.messageId) ? [] : [{ ...request, seq }];
+    })
+    .sort((a, b) => a.seq - b.seq);
+}
 
 /** What the open chat's transcript shows: its snapshot, the runs working in it, and who is who. */
 export function useTranscriptView({
@@ -55,6 +85,10 @@ export function useTranscriptView({
   const transcript = useMemo(
     () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
     [activeSnapshot?.messages],
+  );
+  const pendingAsks = useMemo(
+    () => shownAskRequests(activeSnapshot, transcript.messages, meId),
+    [activeSnapshot, meId, transcript],
   );
   const artifactTarget = useMemo<ArtifactTarget>(
     () => (inGroup ? { groupId: groupId ?? "" } : { botId: active?.id ?? "" }),
@@ -109,6 +143,8 @@ export function useTranscriptView({
     transcript,
     artifactTarget,
     composerRunning: currentRuns.some((run) => isActive(run.status)),
+    /** Requests this person can answer, for the pill above the composer. */
+    pendingAsks,
     resolveBot,
     resolveMemberName,
     /** What the transcript draws from the open chat's snapshot. */

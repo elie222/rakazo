@@ -42,7 +42,7 @@ export function SideChatPanel({
   const { snapshot, snapshotRef, commitSnapshot } = thread;
   const target = { botId: bot.id, sideThreadId };
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [jump, setJump] = useState<{ messageId: string; nonce: number } | null>(null);
+  const [jump, setJump] = useState<ComponentProps<typeof Transcript>["scrollRequest"]>(null);
   const refresh = async () => {
     const next = await rpc.threads.get(target);
     commitSnapshot(reconcileRefreshedThread(snapshotRef.current, next, null, true).snapshot);
@@ -115,6 +115,10 @@ export function SideChatPanel({
       setLoadingOlder(false);
     }
   }
+  async function jumpTo(messageId: string, focus = false) {
+    if (!snapshot?.messages.some((message) => message.id === messageId)) await older(messageId);
+    setJump({ messageId, nonce: Date.now(), focus });
+  }
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ChatPanelHeader closeLabel={t`Close side chat`} onClose={onClose}>
@@ -141,11 +145,7 @@ export function SideChatPanel({
             onReply={composer.replyToMessage}
             onQuote={composer.addQuote}
             onQuoteShortcutChange={undefined}
-            onJumpToMessage={async (messageId) => {
-              if (!snapshot.messages.some((message) => message.id === messageId))
-                await older(messageId);
-              setJump({ messageId, nonce: Date.now() });
-            }}
+            onJumpToMessage={(messageId) => jumpTo(messageId)}
             onRefresh={async () => {
               await refresh();
             }}
@@ -164,8 +164,9 @@ export function SideChatPanel({
                 return sent;
               },
             }}
-            activeSnapshot={snapshot}
-            running={view.composerRunning}
+            view={view}
+            transcriptScroll={thread.messageScroll}
+            onOpenAsk={(messageId) => void jumpTo(messageId, true)}
             phoneCallsEnabled={false}
             voiceCall={undefined}
             modelPicker={null}

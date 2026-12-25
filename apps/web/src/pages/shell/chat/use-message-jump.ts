@@ -17,6 +17,8 @@ import type { Panel } from "../right-panel-state";
 import type { ThreadState } from "./use-thread-state";
 
 type JumpTarget = { botId?: string; groupId?: string; messageId: string };
+/** `focus` also moves the focus to the message, for a control that can disappear on arrival. */
+type JumpOptions = { focus?: boolean };
 
 /**
  * Opening a chat at a message: search hits and deep links (`?m=`, `?routine=`), reply quotes,
@@ -73,6 +75,7 @@ export function useMessageJump({
   const [scrollRequest, setScrollRequest] = useState<{
     messageId: string;
     nonce: number;
+    focus?: boolean;
   } | null>(null);
   const clearScrollRequest = useCallback(() => setScrollRequest(null), []);
   const initiallyScrolledThread = useRef<string | null>(null);
@@ -104,7 +107,10 @@ export function useMessageJump({
     setSearchParams(next, { replace: true });
   }
 
-  async function jumpToMessage(target: JumpTarget, fromUrl = false) {
+  async function jumpToMessage(
+    target: JumpTarget,
+    { focus, fromUrl }: JumpOptions & { fromUrl?: boolean } = {},
+  ) {
     const threadTarget = searchHitThreadTarget(target);
     const epoch = historyEpoch.current;
     jumpGeneration.current += 1;
@@ -163,7 +169,7 @@ export function useMessageJump({
     if (targetInPage) {
       // The transcript owns the scroll: it retries until the pinned row is
       // mounted and unfollows the tail, so live commits cannot cancel it.
-      setScrollRequest({ messageId, nonce: jumpId });
+      setScrollRequest({ messageId, nonce: jumpId, focus });
     } else {
       window.requestAnimationFrame(() => {
         if (epoch !== historyEpoch.current || jumpId !== jumpGeneration.current) return;
@@ -179,9 +185,11 @@ export function useMessageJump({
   const urlGeneration = useRef(0);
   function jumpFromUrl(target: JumpTarget) {
     const generation = ++urlGeneration.current;
-    void bestEffort("Open linked chat message", jumpToMessage(target, true)).then(() => {
-      if (generation === urlGeneration.current) clearJumpParam(target);
-    });
+    void bestEffort("Open linked chat message", jumpToMessage(target, { fromUrl: true })).then(
+      () => {
+        if (generation === urlGeneration.current) clearJumpParam(target);
+      },
+    );
   }
 
   // The routine panel copies a routine's data into local draft state at click time
@@ -248,7 +256,7 @@ export function useMessageJump({
   clearJumpParamRef.current = clearJumpParam;
   const jumpToMessageRef = useRef(jumpToMessage);
   jumpToMessageRef.current = jumpToMessage;
-  const jumpToReplyMessage = useCallback((replyId: string) => {
+  const jumpToReplyMessage = useCallback((replyId: string, options?: JumpOptions) => {
     const pending = searchParamsRef.current.get("m");
     if (pending) clearJumpParamRef.current({ messageId: pending });
     const messageId = jumpTargetId(transcriptRef.current, replyId);
@@ -258,16 +266,16 @@ export function useMessageJump({
     if (inTranscript) {
       // Cancel any in-flight around-fetch so it cannot overwrite this scroll.
       jumpGeneration.current += 1;
-      setScrollRequest({ messageId, nonce: jumpGeneration.current });
+      setScrollRequest({ messageId, nonce: jumpGeneration.current, focus: options?.focus });
       return;
     }
     const groupId = activeGroupId.current;
     if (groupId) {
-      void jumpToMessageRef.current({ groupId, messageId }).catch(() => undefined);
+      void jumpToMessageRef.current({ groupId, messageId }, options).catch(() => undefined);
       return;
     }
     const botId = activeBotId.current;
-    if (botId) void jumpToMessageRef.current({ botId, messageId }).catch(() => undefined);
+    if (botId) void jumpToMessageRef.current({ botId, messageId }, options).catch(() => undefined);
   }, []);
 
   return { scrollRequest, clearScrollRequest, jumpToReplyMessage };

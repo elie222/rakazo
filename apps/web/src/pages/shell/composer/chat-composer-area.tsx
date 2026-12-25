@@ -1,11 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  AgentSkillCatalogEntry,
-  Bot,
-  Group,
-  ThreadMessage,
-  ThreadSnapshot,
-} from "@rakazo/contracts";
+import type { AgentSkillCatalogEntry, Bot, Group, ThreadMessage } from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
 import {
   chatThreadKey,
@@ -15,17 +9,19 @@ import {
   sideChatQuestion,
 } from "@rakazo/core";
 import { Button, toast } from "@rakazo/ui-web";
-import type { ComponentProps } from "react";
+import type { ComponentProps, RefObject } from "react";
 import { Suspense, useEffect, useState } from "react";
 import { ErrorBoundary } from "../../../components/ErrorBoundary";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
+import type { useTranscriptView } from "../chat/use-transcript-view";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
 import { DiagnoseReply } from "./diagnose-reply";
+import { PendingAsks } from "./pending-asks";
 import type { useComposerActions } from "./use-composer-actions";
 import { useModelSignInRecovery } from "./use-model-sign-in-recovery";
 
@@ -38,18 +34,19 @@ type ComposerProps = ComponentProps<typeof Composer>;
 /** The side chat reads one bot's chat; a group has no single bot to ask yet. */
 const GROUP_HIDDEN_SLASH_ACTIONS: readonly SlashActionId[] = ["side-chat"];
 
-/** The open chat's composer, under the transcript, with the teaching notice above it. */
+/**
+ * The open chat's composer, under the transcript, with the teaching notice and any request
+ * waiting for this person's answer above it.
+ */
 export function ChatComposerArea({
   composer,
   inGroup,
   groupId,
   active,
   activeGroup,
-  activeSnapshot,
+  view,
   meId,
-  memberName,
   recordingSkill,
-  running,
   enterToSend,
   sendColors,
   modelPicker,
@@ -67,17 +64,18 @@ export function ChatComposerArea({
   setPanel,
   onDismissPanel,
   setModelFocusRequest,
+  transcriptScroll,
+  onOpenAsk,
 }: {
   composer: ReturnType<typeof useComposerActions>;
   inGroup: boolean;
   groupId: string | undefined;
   active: Bot | undefined;
   activeGroup: Group | undefined;
-  activeSnapshot: ThreadSnapshot | null;
+  /** What the open chat's transcript shows. */
+  view: ReturnType<typeof useTranscriptView>;
   meId: string | undefined;
-  memberName: (botId: string | undefined) => string | undefined;
   recordingSkill: boolean;
-  running: boolean;
   enterToSend: boolean;
   sendColors: ComposerProps["sendColors"];
   /** The model picker's keyboard state, or null when the composer shows no model. */
@@ -103,8 +101,13 @@ export function ChatComposerArea({
   setPanel: (panel: Panel) => void;
   onDismissPanel?: ComposerProps["onDismissPanel"];
   setModelFocusRequest: (request: number) => void;
+  /** The transcript's scroller. */
+  transcriptScroll: RefObject<HTMLElement | null>;
+  /** Scrolls to a request's card and moves the focus there. */
+  onOpenAsk: (messageId: string) => void;
 }) {
   const { t } = useLingui();
+  const { activeSnapshot, resolveMemberName: memberName } = view;
   const [diagnosing, setDiagnosing] = useState(false);
   const lockedModel = useMemberLimits().model;
   const failedRun = activeSnapshot?.run;
@@ -182,6 +185,7 @@ export function ChatComposerArea({
           <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
         </div>
       ) : null}
+      <PendingAsks requests={view.pendingAsks} scrollRef={transcriptScroll} onOpen={onOpenAsk} />
       <Composer
         key={draftKey}
         draftKey={point ? "" : draftKey}
@@ -218,7 +222,7 @@ export function ChatComposerArea({
           ) : undefined
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
-        running={running}
+        running={view.composerRunning}
         disabled={recordingSkill || pointProps?.disabled}
         pendingAttachments={composer.activePendingAttachments}
         attachmentNotice={composer.attachmentNotice}

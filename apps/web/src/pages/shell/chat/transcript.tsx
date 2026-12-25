@@ -135,7 +135,7 @@ export const Transcript = memo(function Transcript({
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   floatingHeader?: boolean;
-  scrollRequest: { messageId: string; nonce: number } | null;
+  scrollRequest: { messageId: string; nonce: number; focus?: boolean } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
   followRequest: number;
@@ -559,6 +559,11 @@ export const Transcript = memo(function Transcript({
     setJumpScroll(null);
   }, []);
   useTimeout(endJumpScroll, jumpScroll === null ? null : 2_000, jumpScroll);
+  // A row a jump focused is focusable only while it holds the focus, so a click never takes it.
+  useEventListener(document, "focusout", ({ target }) => {
+    if (target instanceof HTMLElement && target.dataset.messageId)
+      target.removeAttribute("tabindex");
+  });
   // A jump scroll must win over follow-the-tail: unfollow inside the commit
   // that mounts the row so a live commit cannot cancel the animation, keep
   // retrying while the pinned window is still rendering, and suppress the
@@ -568,7 +573,7 @@ export const Transcript = memo(function Transcript({
   const scrollToRequestedMessage = useCallback(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
-    const row = element?.querySelector(
+    const row = element?.querySelector<HTMLElement>(
       `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
     );
     if (!element || !row) return;
@@ -582,6 +587,10 @@ export const Transcript = memo(function Transcript({
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Streaming layout updates can interrupt a smooth jump before it reaches the row.
     row.scrollIntoView({ behavior: "auto", block: "center" });
+    if (scrollRequest.focus) {
+      row.tabIndex = -1;
+      row.focus({ preventScroll: true });
+    }
     row.animate(
       reducedMotion
         ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]

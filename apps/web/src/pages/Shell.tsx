@@ -644,11 +644,9 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     groupId,
     active,
     activeGroup,
-    activeSnapshot,
+    view,
     meId: userId,
-    memberName: view.resolveMemberName,
     recordingSkill: Boolean(recordingSkill),
-    running: composerRunning,
     enterToSend,
     sendColors: userBubble,
     modelPicker: chatPreferences.composerModelPicker ? modelShortcuts.pickerProps : null,
@@ -666,6 +664,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     setPanel,
     onDismissPanel: () => rightPanel.dismissPanel(computerOpen, Boolean(helper.panel)),
     setModelFocusRequest,
+    transcriptScroll: thread.messageScroll,
+    onOpenAsk: (messageId) => jumpToReplyMessage(messageId, { focus: true }),
   };
   const transcriptProps: React.ComponentProps<typeof Transcript> = {
     sideChats: sideChats.receipts,

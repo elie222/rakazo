@@ -748,6 +748,20 @@ it("announces the first reply in a thread that opened empty", () => {
   expect(liveRegion()).toBe("Atlas: Hello there");
 });
 
+it("moves the focus to the message only when the jump asks for it", () => {
+  const messages = history();
+  const row = () => container.querySelector<HTMLElement>('[data-message-id="m2"]')!;
+  HTMLElement.prototype.animate ??= vi.fn();
+  render({ ...baseProps(messages), scrollRequest: { messageId: "m2", nonce: 1 } });
+  expect(document.activeElement).toBe(document.body);
+
+  render({ ...baseProps(messages), scrollRequest: { messageId: "m2", nonce: 2, focus: true } });
+  expect(document.activeElement).toBe(row());
+
+  row().blur();
+  expect(row().hasAttribute("tabindex")).toBe(false);
+});
+
 it("reads forward from a search hit without following the live tail until requested", () => {
   const messages = history();
   const onLoadNewer = vi.fn(async () => {});
