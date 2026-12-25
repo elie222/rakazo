@@ -100,5 +100,7 @@ export function rosterChangeFor(
   input: unknown,
   output: unknown,
 ): RosterChange | undefined {
-  return ROSTER_PROCEDURES[path.join(".")]?.(actor, input, output);
+  const key = path.join(".");
+  if (!Object.hasOwn(ROSTER_PROCEDURES, key)) return undefined;
+  return ROSTER_PROCEDURES[key]?.(actor, input, output);
 }

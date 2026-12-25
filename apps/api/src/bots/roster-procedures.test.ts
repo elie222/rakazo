@@ -78,6 +78,11 @@ describe("rosterChangeFor", () => {
     expect(rosterChangeFor(["spaces", "list"], actor, undefined, undefined)).toBeUndefined();
     expect(rosterChangeFor(["bots", "get"], actor, { botId: "bot-1" }, undefined)).toBeUndefined();
   });
+
+  it("ignores Object.prototype keys", () => {
+    expect(rosterChangeFor(["toString"], actor, {}, {})).toBeUndefined();
+    expect(rosterChangeFor(["valueOf"], actor, {}, {})).toBeUndefined();
+  });
 });
 
 describe("roster change signals", () => {
