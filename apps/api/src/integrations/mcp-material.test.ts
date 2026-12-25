@@ -154,6 +154,24 @@ describe("buildMcpUpdateMaterial", () => {
     });
   });
 
+  it("does not inherit Object.prototype properties for blank keys absent from stored material", () => {
+    expect(
+      buildMcpUpdateMaterial(
+        { headers: { Authorization: "stored-header" } },
+        {
+          transport: "streamable_http",
+          slug: "x",
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          headers: { toString: "" },
+        },
+      ),
+    ).toEqual({
+      action: "store",
+      material: { headers: { toString: "" } },
+    });
+  });
+
   it("never carries a stored header over to a new endpoint", () => {
     const update = buildMcpUpdateMaterial(
       { headers: { Authorization: "stored-header" } },

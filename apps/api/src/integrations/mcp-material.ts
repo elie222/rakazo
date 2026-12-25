@@ -103,7 +103,10 @@ export function buildMcpUpdateMaterial(
     options.endpointChanged
       ? next
       : Object.fromEntries(
-          Object.entries(next).map(([name, value]) => [name, value || (stored[name] ?? "")]),
+          Object.entries(next).map(([name, value]) => [
+            name,
+            value || (Object.hasOwn(stored, name) ? (stored[name] ?? "") : ""),
+          ]),
         );
   const env = "env" in config ? keepBlank(config.env, material.env) : undefined;
   // A header sent blank to keep a value that cannot follow it to a new endpoint has none left.
