@@ -126,7 +126,7 @@ it("totals balances with debts taken off", () => {
       {
         type: "balances",
         accounts: [
-          { name: "Everyday", ending: "0001", type: "Checking", amount: 250.1 },
+          { name: "Everyday ··0001", type: "Checking", amount: 250.1 },
           { name: "Card", amount: -100.05 },
         ],
       },
@@ -136,7 +136,7 @@ it("totals balances with debts taken off", () => {
   ).toEqual({
     total: "$150.05",
     rows: [
-      { name: "Everyday", detail: "Checking · ··0001", amount: "$250.10" },
+      { name: "Everyday ··0001", detail: "Checking", amount: "$250.10" },
       { name: "Card", detail: "", amount: "-$100.05" },
     ],
   });
@@ -147,8 +147,7 @@ it("marks money coming in", () => {
     name: "Example Shop",
     amount: 5,
     date: "2026-11-27",
-    account: "Card",
-    ending: "0002",
+    account: "Card ··0002",
   };
   expect(
     moneyList(

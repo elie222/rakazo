@@ -1,7 +1,7 @@
 import * as z from "zod";
 
 const Name = z.string().trim().min(1).max(120);
-const Ending = z.string().trim().min(1).max(8).describe("Last digits of the account").optional();
+const Account = Name.describe('Account name and last digits, such as "Gold Card ··1009"');
 const Amount = z.number().min(-1e12).max(1e12);
 
 /** The picture beside a spending category. The bot picks it, so no name is ever interpreted. */
@@ -22,8 +22,7 @@ const MoneyTransaction = z.strictObject({
   name: Name,
   amount: Amount.describe("Positive for money out, negative for money in"),
   date: z.iso.date(),
-  account: Name.optional(),
-  ending: Ending,
+  account: Account.optional(),
 });
 export type MoneyTransaction = z.infer<typeof MoneyTransaction>;
 
@@ -61,8 +60,7 @@ export const MoneyInputSchema = z.strictObject({
       accounts: z
         .array(
           z.strictObject({
-            name: Name,
-            ending: Ending,
+            name: Account,
             type: Name.optional(),
             amount: Amount.describe("Negative for money owed"),
           }),

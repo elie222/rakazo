@@ -20,7 +20,7 @@ export type MoneyCategoryRow = {
   /** Where its ring part starts and how long it is, in hundredths of the ring; 0 long for no part. */
   start: number;
   length: number;
-  /** The ring part it belongs to: 0 to 3 for the largest categories, 4 for all the others. */
+  /** Its place by amount, 0 for the largest, which picks its colour. */
   part: number;
 };
 
@@ -61,18 +61,14 @@ function transactionRows(
   currency: string,
   locale: string,
 ): MoneyRow[] {
-  return transactions.map(({ name, amount, date, account, ending }) => {
+  return transactions.map(({ name, amount, date, account }) => {
     const minor = minorUnits(amount, currency);
     const shown = formatMinorAmount(Math.abs(minor), currency, locale);
+    // Isolated and unbroken, so the day stays beside its month, in Arabic too.
+    const day = `\u2068${shortDate(date, locale).replace(/\s/g, "\u00A0")}\u2069`;
     return {
       name,
-      detail: [
-        [account, ending && `··${ending}`].filter(Boolean).join(" "),
-        // Isolated and unbroken, so the day stays beside its month, in Arabic too.
-        `\u2068${shortDate(date, locale).replace(/\s/g, "\u00A0")}\u2069`,
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      detail: account ? `${account} · ${day}` : day,
       amount: minor < 0 ? `+${shown}` : shown,
     };
   });
@@ -90,9 +86,9 @@ export function moneyList(
   const amounts = card.accounts.map(({ amount }) => minorUnits(amount, currency));
   return {
     total: money(sum(amounts)),
-    rows: card.accounts.map(({ name, ending, type }, index) => ({
+    rows: card.accounts.map(({ name, type = "" }, index) => ({
       name,
-      detail: [type, ending && `··${ending}`].filter(Boolean).join(" · "),
+      detail: type,
       amount: money(amounts[index]!),
     })),
   };
@@ -133,7 +129,7 @@ export function moneySpending(
         percent: share ? percent.format(share) : undefined,
         start,
         length: share * 100,
-        part: Math.min(index, TOP_CATEGORIES),
+        part: index,
       };
     });
   };
@@ -177,21 +173,20 @@ export function moneySpending(
 export function moneyTextLines(block: unknown): string[] {
   const parsed = MoneyBlock.safeParse(block);
   if (!parsed.success) return [];
-  const { card, currency } = parsed.data;
-  return cardLines(card, currency, "en-US").flatMap((line) => flatProductText(line) ?? []);
+  return cardLines(parsed.data).flatMap((line) => flatProductText(line) ?? []);
 }
 
-function cardLines(card: MoneyBlock["card"], currency: string, locale: string): string[] {
+function cardLines({ card, currency }: MoneyBlock): string[] {
   const rowLine = ({ name, detail, amount }: MoneyRow) =>
     `${name}${detail ? ` (${detail})` : ""}: ${amount}`;
   if (card.type !== "spending") {
-    const { total, rows } = moneyList(card, currency, locale);
+    const { total, rows } = moneyList(card, currency, "en-US");
     const heading =
       card.type === "balances" ? `Balances: ${total}` : `Transactions: ${card.subtitle}`;
     return [heading, ...rows.map(rowLine)];
   }
   return card.periods.flatMap((_, back) => {
-    const spending = moneySpending(card, currency, locale, back);
+    const spending = moneySpending(card, currency, "en-US", back);
     return [
       `Spending, ${spending.range}: ${spending.total}`,
       ...spending.rows.map(({ name, amount }) => `${name}: ${amount}`),

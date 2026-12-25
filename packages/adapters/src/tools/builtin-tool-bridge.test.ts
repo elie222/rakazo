@@ -288,7 +288,7 @@ describe("built-in tool bridge", () => {
         name: "show_money",
         arguments: { currency: "USD", card: { type: "balances", accounts: [account] } },
       });
-    await show({ name: "Everyday", ending: null, type: null, amount: 5 });
+    await show({ name: "Everyday", type: null, amount: 5 });
     expect(calls).toEqual([
       { currency: "USD", card: { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] } },
     ]);

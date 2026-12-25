@@ -64,6 +64,7 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
   const subtitle = card.type === "transactions" ? card.subtitle : undefined;
   const list = card.type === "spending" ? undefined : moneyList(card, currency, i18n.locale);
   const total = list?.total && <div className="text-heading1 tabular-nums">{list.total}</div>;
+  const hasMore = card.type !== "transactions" || card.transactions.length > CARD_ROWS;
   return (
     <>
       <BuiCard data-testid="money-card" className="w-[440px] max-w-full p-5">
@@ -73,11 +74,13 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
         {card.type === "spending" ? (
           <SpendingSummary card={card} currency={currency} />
         ) : (
-          list && <MoneyRows rows={list.rows.slice(0, CARD_ROWS)} />
+          list && <Rows className="mt-2" rows={list.rows.slice(0, CARD_ROWS)} />
         )}
-        <Button variant="secondary" size="sm" className="mt-3" onClick={() => setOpen(true)}>
-          <Trans>Show more</Trans>
-        </Button>
+        {hasMore && (
+          <Button variant="secondary" size="sm" className="mt-3" onClick={() => setOpen(true)}>
+            <Trans>Show more</Trans>
+          </Button>
+        )}
       </BuiCard>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent size="md" className={card.type === "spending" ? "w-[860px]" : undefined}>
@@ -90,7 +93,7 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
             {card.type === "spending" ? (
               <SpendingDetails card={card} currency={currency} />
             ) : (
-              list && <MoneyRows rows={list.rows} />
+              list && <Rows className="mt-2" rows={list.rows} />
             )}
           </div>
         </DialogContent>
@@ -112,7 +115,7 @@ function SpendingSummary({ card, currency }: { card: Spending; currency: string 
         </div>
         <Ring rows={cardRows} active={active} className="-mt-5 size-22 shrink-0" />
       </div>
-      <CategoryRows rows={cardRows} active={active} onActive={setActive} />
+      <Rows rows={cardRows} active={active} onActive={setActive} />
       <Pending amount={pending} />
     </>
   );
@@ -121,7 +124,6 @@ function SpendingSummary({ card, currency }: { card: Spending; currency: string 
 function SpendingDetails({ card, currency }: { card: Spending; currency: string }) {
   const { i18n, t } = useLingui();
   const [back, setBack] = useState(0);
-  const [active, setActive] = useState<number | null>(null);
   const shown = moneySpending(card, currency, i18n.locale, back);
   const last = card.periods.length - 1;
   const arrow = (label: string, Icon: LucideIcon, enabled: boolean, by: number) =>
@@ -129,10 +131,8 @@ function SpendingDetails({ card, currency }: { card: Spending; currency: string 
       <Button
         variant="ghost"
         size="icon"
-        className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
         aria-label={label}
         disabled={!enabled}
-        focusableWhenDisabled
         onClick={() => setBack(back + by)}
       >
         <Icon className="rtl:rotate-180" aria-hidden="true" />
@@ -152,11 +152,7 @@ function SpendingDetails({ card, currency }: { card: Spending; currency: string 
           {arrow(t`Later spending`, ChevronRightIcon, back > 0, -1)}
         </div>
         <div className="relative mx-auto mt-3 size-52">
-          <Ring
-            rows={shown.cardRows}
-            active={active && Math.min(active, PART_COLORS.length)}
-            className="size-full"
-          />
+          <Ring rows={shown.cardRows} className="size-full" />
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <div className="text-heading3 font-semibold tabular-nums">{shown.total}</div>
             {shown.change && (
@@ -168,7 +164,7 @@ function SpendingDetails({ card, currency }: { card: Spending; currency: string 
         </div>
       </div>
       <div className="min-w-0 md:col-start-1 md:row-span-2 md:row-start-1">
-        <CategoryRows rows={shown.rows} active={active} onActive={setActive} percents />
+        <Rows rows={shown.rows} percents />
         <Pending amount={shown.pending} />
       </div>
       {shown.largest.length > 0 && (
@@ -176,7 +172,7 @@ function SpendingDetails({ card, currency }: { card: Spending; currency: string 
           <div className="text-body-lg font-medium">
             <Trans>Largest transactions</Trans>
           </div>
-          <MoneyRows rows={shown.largest} />
+          <Rows className="mt-2" rows={shown.largest} />
         </div>
       )}
     </div>
@@ -186,11 +182,11 @@ function SpendingDetails({ card, currency }: { card: Spending; currency: string 
 /** Hidden from screen readers: the rows beside it say the same. */
 function Ring({
   rows,
-  active,
+  active = null,
   className,
 }: {
   rows: readonly MoneyCategoryRow[];
-  active: number | null;
+  active?: number | null;
   className: string;
 }) {
   const parts = rows.filter(({ length }) => length > 0);
@@ -198,7 +194,6 @@ function Ring({
   const circle = { cx: 21, cy: 21, r: 15.9155, fill: "none", strokeWidth: 5 };
   return (
     <svg viewBox="2 2 38 38" className={cn("-rotate-90", className)} aria-hidden="true">
-      {parts.length === 0 && <circle {...circle} className="stroke-secondary" />}
       {parts.map(({ part, start, length }) => (
         <circle
           key={part}
@@ -213,36 +208,48 @@ function Ring({
   );
 }
 
-function CategoryRows({
+function Rows({
   rows,
-  active,
+  active = null,
   onActive,
   percents = false,
+  className,
 }: {
-  rows: readonly MoneyCategoryRow[];
-  active: number | null;
-  onActive: (index: number | null) => void;
+  rows: ReadonlyArray<Partial<MoneyCategoryRow & MoneyRow>>;
+  active?: number | null;
+  onActive?: (index: number | null) => void;
   percents?: boolean;
+  className?: string;
 }) {
   const { t } = useLingui();
   return (
-    <ul className="list-none divide-y divide-border">
-      {rows.map(({ name, icon, amount, percent, part }, index) => {
-        const Icon = ICONS[icon];
+    <ul className={cn("list-none divide-y divide-border", className)}>
+      {rows.map(({ name = t`Other`, detail, icon, amount, percent }, index) => {
+        const Icon = icon && ICONS[icon];
         return (
           <li
             key={index}
-            onPointerEnter={(event) => event.pointerType === "mouse" && onActive(index)}
-            onPointerLeave={() => onActive(null)}
+            onPointerEnter={(event) => event.pointerType === "mouse" && onActive?.(index)}
+            onPointerLeave={() => onActive?.(null)}
             className={cn("flex items-center gap-3 py-2.5 text-body-lg", faded(active, index))}
           >
-            <Icon
-              className="size-4.5 shrink-0"
-              style={{ color: partColor(part) }}
-              aria-hidden="true"
-            />
-            <span className="min-w-0 wrap-anywhere" dir="auto">
-              {name ?? t`Other`}
+            {Icon ? (
+              <Icon
+                className="size-4.5 shrink-0"
+                style={{ color: partColor(index) }}
+                aria-hidden="true"
+              />
+            ) : (
+              <span
+                className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground"
+                aria-hidden="true"
+              >
+                {Array.from(name)[0]?.toUpperCase()}
+              </span>
+            )}
+            <span className="min-w-0 wrap-anywhere">
+              <bdi>{name}</bdi>
+              {detail && <span className="block text-body-sm text-muted-foreground">{detail}</span>}
             </span>
             {percents && percent && (
               <span className="text-body-sm text-muted-foreground">{percent}</span>
@@ -251,28 +258,6 @@ function CategoryRows({
           </li>
         );
       })}
-    </ul>
-  );
-}
-
-function MoneyRows({ rows }: { rows: readonly MoneyRow[] }) {
-  return (
-    <ul className="mt-2 list-none divide-y divide-border">
-      {rows.map(({ name, detail, amount }, index) => (
-        <li key={index} className="flex items-center gap-3 py-2.5">
-          <span
-            className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-body-lg text-muted-foreground"
-            aria-hidden="true"
-          >
-            {Array.from(name)[0]?.toUpperCase()}
-          </span>
-          <span className="min-w-0 flex-1 wrap-anywhere">
-            <span className="block text-body-lg">{name}</span>
-            {detail && <span className="block text-body-sm text-muted-foreground">{detail}</span>}
-          </span>
-          <span className="shrink-0 text-body-lg tabular-nums">{amount}</span>
-        </li>
-      ))}
     </ul>
   );
 }

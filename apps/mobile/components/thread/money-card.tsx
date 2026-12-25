@@ -72,7 +72,7 @@ export function MoneyCard({
           </View>
           <Ring rows={newest.cardRows} size={84} />
         </View>
-        <CategoryRows rows={newest.cardRows} />
+        <Rows rows={newest.cardRows} />
         <Pending amount={newest.pending} />
       </>
     );
@@ -86,13 +86,13 @@ export function MoneyCard({
           {list.total && <Text style={total}>{list.total}</Text>}
           {card.type === "transactions" && <Text style={muted}>{card.subtitle}</Text>}
         </View>
-        <MoneyRows rows={list.rows.slice(0, CARD_ROWS)} />
+        <Rows rows={list.rows.slice(0, CARD_ROWS)} />
       </>
     );
     details = (
       <>
         {list.total && <Text style={total}>{list.total}</Text>}
-        <MoneyRows rows={list.rows} />
+        <Rows rows={list.rows} />
       </>
     );
   }
@@ -102,12 +102,14 @@ export function MoneyCard({
         <Pressable {...actionProps} style={styles.summary}>
           {summary}
         </Pressable>
-        <NativeActionButton
-          label={t`Show more`}
-          prominence="secondary"
-          fill
-          onPress={() => setOpen(true)}
-        />
+        {(card.type !== "transactions" || card.transactions.length > CARD_ROWS) && (
+          <NativeActionButton
+            label={t`Show more`}
+            prominence="secondary"
+            fill
+            onPress={() => setOpen(true)}
+          />
+        )}
       </ThreadCard>
       {open && (
         <FormModalSheet
@@ -169,7 +171,7 @@ function SpendingDetails({
         </View>
       </View>
       <View style={styles.summary}>
-        <CategoryRows rows={shown.rows} percents />
+        <Rows rows={shown.rows} percents />
         <Pending amount={shown.pending} />
       </View>
       {shown.largest.length > 0 && (
@@ -177,7 +179,7 @@ function SpendingDetails({
           <Text style={[styles.heading, { color: tokens.foreground }]}>
             {t`Largest transactions`}
           </Text>
-          <MoneyRows rows={shown.largest} />
+          <Rows rows={shown.largest} />
         </View>
       )}
     </>
@@ -193,7 +195,6 @@ function Ring({ rows, size }: { rows: readonly MoneyCategoryRow[]; size: number 
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg width={size} height={size} viewBox="2 2 38 38" style={styles.fromTop}>
-        {parts.length === 0 && <Circle {...circle} stroke={tokens.secondary} />}
         {parts.map(({ part, start, length }) => (
           <Circle
             key={part}
@@ -208,19 +209,20 @@ function Ring({ rows, size }: { rows: readonly MoneyCategoryRow[]; size: number 
   );
 }
 
-function CategoryRows({
+function Rows({
   rows,
   percents = false,
 }: {
-  rows: readonly MoneyCategoryRow[];
+  rows: ReadonlyArray<Partial<MoneyCategoryRow & MoneyRow>>;
   percents?: boolean;
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const text = [styles.body, { color: tokens.foreground }];
+  const muted = [styles.detail, { color: tokens.mutedForeground }];
   return (
     <View>
-      {rows.map(({ name, icon, amount, percent, part }, index) => (
+      {rows.map(({ name = t`Other`, detail, icon, amount, percent }, index) => (
         <View
           key={index}
           style={[
@@ -229,48 +231,25 @@ function CategoryRows({
             index > 0 && [styles.rule, { borderColor: tokens.border }],
           ]}
         >
-          <NativeSymbol {...ICONS[icon]} color={PART_COLORS[part] ?? tokens.mutedForeground} />
-          <Text style={[text, styles.shrink]}>{name ?? t`Other`}</Text>
-          {percents && percent && (
-            <Text style={[styles.detail, { color: tokens.mutedForeground }]}>{percent}</Text>
+          {icon ? (
+            <NativeSymbol {...ICONS[icon]} color={PART_COLORS[index] ?? tokens.mutedForeground} />
+          ) : (
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={[styles.mark, { backgroundColor: tokens.secondary }]}
+            >
+              <Text style={[styles.body, { color: tokens.mutedForeground }]}>
+                {Array.from(name)[0]?.toUpperCase()}
+              </Text>
+            </View>
           )}
-          <Text style={[text, styles.amount]}>{amount}</Text>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-function MoneyRows({ rows }: { rows: readonly MoneyRow[] }) {
-  const tokens = useMobileTokens();
-  const text = [styles.body, { color: tokens.foreground }];
-  return (
-    <View>
-      {rows.map(({ name, detail, amount }, index) => (
-        <View
-          key={index}
-          style={[
-            styles.row,
-            styles.line,
-            index > 0 && [styles.rule, { borderColor: tokens.border }],
-          ]}
-        >
-          <View
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            style={[styles.mark, { backgroundColor: tokens.secondary }]}
-          >
-            <Text style={[styles.body, { color: tokens.mutedForeground }]}>
-              {Array.from(name)[0]?.toUpperCase()}
-            </Text>
-          </View>
-          <View style={styles.grow}>
+          <View style={styles.shrink}>
             <Text style={text}>{name}</Text>
-            {detail ? (
-              <Text style={[styles.detail, { color: tokens.mutedForeground }]}>{detail}</Text>
-            ) : null}
+            {detail ? <Text style={muted}>{detail}</Text> : null}
           </View>
-          <Text style={text}>{amount}</Text>
+          {percents && percent && <Text style={muted}>{percent}</Text>}
+          <Text style={[text, styles.amount]}>{amount}</Text>
         </View>
       ))}
     </View>
