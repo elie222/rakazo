@@ -29,12 +29,13 @@ const FIND_TOOL_LIMIT_PER_SOURCE = 3;
 /**
  * Built-in tools the model always sees with full schemas: everyday work, and every tool the
  * runtime answers itself. Other built-ins offered to a run are reached through find_tool and
- * use_tool, so the listed tools stay small and never change mid-run.
+ * use_tool, so the listed tools stay small and never change mid-run. The user's computer tools
+ * (user_computer_list and user_computer_shell) stay deferred too: some models read a listed tool
+ * whose name starts with user_ as a message recipient and write the call as text instead of calling
+ * the tool.
  */
 export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "shell",
-  "user_computer_list",
-  "user_computer_shell",
   "read_file",
   "write_file",
   "list_files",

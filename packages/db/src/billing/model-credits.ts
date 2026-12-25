@@ -18,6 +18,7 @@ import {
   storedCreditAllocations,
   syncLotBalance,
 } from "./model-credit-lots.js";
+import { ensureUnifiedPlanAllowance } from "./plan-allowance.js";
 
 export const MICROS_PER_DOLLAR = 1_000_000;
 /** A charge the reconciler settled from counted tokens once the provider could not report one. */
@@ -335,6 +336,7 @@ export async function reserveModelCredits(
 ) {
   if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0 || maxCostUsd > 10_000)
     throw new Error(MODEL_UNPRICED_FOR_CREDITS_ERROR);
+  await ensureUnifiedPlanAllowance(prisma, organizationId, now);
   const amountMicros = BigInt(Math.ceil(maxCostUsd * MICROS_PER_DOLLAR));
   const callId = attribution?.callId ?? randomUUID();
   const source = `call:${callId}`;

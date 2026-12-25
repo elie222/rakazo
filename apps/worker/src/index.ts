@@ -22,6 +22,7 @@ import {
   configuredMessaging,
   configuredPhoneCalls,
   contentKeyProviderFromEnv,
+  createAbandonedWorkerSweeper,
   createAgentHomeStore,
   createArtifactStore,
   createCloudAgentConnection,
@@ -324,6 +325,7 @@ async function main() {
       reconcileHomeStorage: homeStorageSweeper(home, shutdown.signal),
       reconcileCliCleanups: inMemoryJobs ? undefined : () => recoverCliCleanups(pool),
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
+      reconcileAbandonedWorkers: inMemoryJobs ? undefined : createAbandonedWorkerSweeper(pool),
       reconcileAppTriggers: appTriggers
         ? async () => {
             await appTriggers.reconcileMissingTriggers();

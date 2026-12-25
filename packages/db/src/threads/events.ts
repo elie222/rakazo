@@ -211,7 +211,7 @@ export type FinalizeRunInput = FinalizeRunBase &
         markUnread?: boolean;
         /** Only an explicit false permits team-chat files. Older completions lack this decision. */
         explicitSilence?: boolean;
-        enqueueWorkspaceSave?: (tx: Prisma.TransactionClient) => Promise<void>;
+        enqueueReplyBackups?: (tx: Prisma.TransactionClient) => Promise<void>;
         routineScript?: string;
         routineItemNotes?: readonly RoutineItemNote[];
         /** The runtime's record of the turn as sent, kept with the reply's tool history. */
@@ -879,7 +879,7 @@ async function finalizeRunOnce(
       },
     });
     if (terminal.count !== 1) return null;
-    if (input.outcome === "completed") await input.enqueueWorkspaceSave?.(tx);
+    if (input.outcome === "completed") await input.enqueueReplyBackups?.(tx);
     await tx.externalEffect.deleteMany({
       where: {
         runId: input.runId,
