@@ -7,7 +7,7 @@ import {
   hasLiveForeignRunLease,
   isAbandonedLifecycleClaim,
   isSandboxGoneError,
-  needsOriginalDisk,
+  lostMachine,
   rateLimitEnds,
   scheduleComputerSleep,
   toComputerRef,
@@ -252,7 +252,7 @@ export async function restartComputer(
       // instead of restoring the older saved home over files the stop just archived.
       data: {
         ...stoppedComputer({
-          machine: gone && !needsOriginalDisk(computer) ? "gone" : "kept",
+          machine: gone ? await lostMachine(deps.prisma, computer) : "kept",
           control: "release",
         }),
         updatedAt: claimStamp,

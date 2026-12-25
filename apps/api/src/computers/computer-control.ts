@@ -17,8 +17,8 @@ import {
   holdsUserControl,
   isSandboxGoneError,
   isSandboxPausedError,
+  lostMachine,
   memberComputerFor,
-  needsOriginalDisk,
   RemoteDiskAgentHomeStore,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
@@ -522,8 +522,7 @@ export async function computerScreenContext(
 /** A paused guest retains its disk and spent lease until resume can finish teardown. */
 export async function recordUnavailableSandbox(
   deps: RouterDeps,
-  computer: Parameters<typeof needsOriginalDisk>[0] & {
-    id: string;
+  computer: Parameters<typeof lostMachine>[1] & {
     homeKey: string;
     state: string;
     screenGeneration: number;
@@ -596,18 +595,6 @@ export async function keepComputerAwake(deps: RouterDeps, computerId: string) {
     data: { updatedAt: new Date() },
   });
   scheduleComputerSleep(deps.jobs, computerId);
-}
-
-/**
- * What to record for a machine its provider lost: the reference stays when its disk held the
- * only current copy. Reads the row again, because a save can be refused after `computer` was read.
- */
-export async function lostMachine(
-  prisma: PrismaClient,
-  computer: Parameters<typeof needsOriginalDisk>[0] & { id: string },
-): Promise<"kept" | "gone"> {
-  const current = await prisma.computer.findUnique({ where: { id: computer.id } });
-  return needsOriginalDisk(current ?? computer) ? "kept" : "gone";
 }
 
 export function withViewOnly(url: string, viewOnly: boolean) {

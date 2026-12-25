@@ -22,6 +22,7 @@ import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
 import {
   computerServesBot,
+  Prisma,
   parseComputerMode,
   planComputerStart,
   recordComputerRunStart,
@@ -387,8 +388,9 @@ export async function provisionComputer(
       id: computerId,
       ...claimWhere,
       ...(pendingRevoke && { controlLeaseId: pendingRevoke, controlLeaseExpiresAt: new Date(0) }),
-      // A start this one reclaims from may have marked its new machine since it was read.
+      // Another start may have marked its new machine, or a save been refused, since it was read.
       restorePending: existing.restorePending,
+      homeSaveLimit: { equals: existing.homeSaveLimit ?? Prisma.DbNull },
       restoreRetryAt: existing.restoreRetryAt,
       maintenanceId: existing.maintenanceId ?? null,
       ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),

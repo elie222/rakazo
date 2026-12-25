@@ -2,6 +2,7 @@ import type { ComputerRef } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import { RELEASED_CONTROL } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
 import { mayHaveRefusedSaveOnDisk } from "./computer-disk.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
@@ -36,6 +37,19 @@ export function needsOriginalDisk(computer: DiskState) {
       !computer.restorePending &&
       sandboxKindCapabilities(computer.kind).serverHomeMount !== "always",
   );
+}
+
+/**
+ * What to record for a machine its provider lost: the reference stays when its disk held the
+ * only current copy. Reads the row again, because a save can be refused after `computer` was read.
+ */
+export async function lostMachine(
+  prisma: PrismaClient,
+  computer: DiskState & { id: string },
+  overrides?: Pick<DiskState, "homeBackupPendingAt">,
+): Promise<"kept" | "gone"> {
+  const current = await prisma.computer.findUnique({ where: { id: computer.id } });
+  return needsOriginalDisk({ ...(current ?? computer), ...overrides }) ? "kept" : "gone";
 }
 
 // Only a later save proves the machine worked again and earns another automatic recovery.

@@ -414,7 +414,7 @@ export async function checkpointComputerWorkspace(
   context: AdapterContext,
   /** The computer saved; its deleted bots' folders are read after the export, just before saving. */
   record?: {
-    prisma: Pick<PrismaClient, "botDeletion" | "computer">;
+    prisma: Pick<PrismaClient, "$transaction" | "botDeletion" | "computer">;
     computer: { id: string; scope: string; spaceId: string };
     /** Called once the export has finished, just before the files are stored. */
     onExported?: () => void;
@@ -652,38 +652,38 @@ export async function checkpointComputerWorkspace(
         (await record.diskReading)?.diskUsedBytes ??
         before.diskUsedBytes;
       const attemptedAt = Date.now();
-      // Keep our own renewed stamp when recording a refusal.
-      const stamp =
-        record.trigger === "run" && record.claim ? record.claim.updatedAt.gte : before.updatedAt;
+      const { providerRef, homeRevision, homeRevisionAt } = before;
+      const id = record.computer.id;
+      const where = { id, providerRef, homeRevision, homeRevisionAt };
       await bestEffort(
         "remember oversized computer save",
-        record.prisma.computer.updateMany({
-          where: {
-            id: record.computer.id,
-            screenGeneration: before.screenGeneration,
-            homeRevision: before.homeRevision,
-            homeRevisionAt: before.homeRevisionAt,
-            updatedAt: stamp,
-          },
-          data: {
-            updatedAt: stamp,
-            ...(measured && diskUpdate(measured)),
-            homeSaveLimit: {
-              limit: error.limit,
-              ...(selected ? { selected } : {}),
-              maxBytes: saveLimits.maxBytes,
-              maxFiles: saveLimits.maxFiles,
-              revision: before.homeRevision,
-              savedAt: before.homeRevisionAt?.getTime() ?? null,
-              generation: before.screenGeneration,
-              ...(computer.providerRef && computer.providerRef === before.providerRef
-                ? { disk: saveLimitDisk(computer.kind, computer.providerRef) }
-                : {}),
-              diskUsedBytes: used == null ? null : Number(used),
-              attemptedAt,
-              retryAt: attemptedAt + SAVE_LIMIT_RETRY_MS,
+        record.prisma.$transaction(async (tx) => {
+          // The refusal is about this disk, whoever used the computer meanwhile. Keep their stamp.
+          await tx.$queryRaw`SELECT id FROM computers WHERE id = ${id} FOR UPDATE`;
+          const current = await tx.computer.findFirst({ where, select: { updatedAt: true } });
+          if (!current) return;
+          await tx.computer.updateMany({
+            where,
+            data: {
+              updatedAt: current.updatedAt,
+              ...(measured && diskUpdate(measured)),
+              homeSaveLimit: {
+                limit: error.limit,
+                ...(selected ? { selected } : {}),
+                maxBytes: saveLimits.maxBytes,
+                maxFiles: saveLimits.maxFiles,
+                revision: before.homeRevision,
+                savedAt: before.homeRevisionAt?.getTime() ?? null,
+                generation: before.screenGeneration,
+                ...(computer.providerRef && computer.providerRef === before.providerRef
+                  ? { disk: saveLimitDisk(computer.kind, computer.providerRef) }
+                  : {}),
+                diskUsedBytes: used == null ? null : Number(used),
+                attemptedAt,
+                retryAt: attemptedAt + SAVE_LIMIT_RETRY_MS,
+              },
             },
-          },
+          });
         }),
       );
     }
