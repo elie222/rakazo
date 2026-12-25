@@ -316,7 +316,7 @@ it("returns no hits without querying Postgres when the query contains a NUL byte
 });
 
 it.each([
-  ["file", { conversations: 0, files: 100, routines: 0, messageReads: 0 }],
+  ["file", { conversations: 0, files: 25, routines: 0, messageReads: 0 }],
   ["routine", { conversations: 0, files: 0, routines: 100, messageReads: 0 }],
   ["conversation", { conversations: 5, files: 0, routines: 0, messageReads: 0 }],
   ["message", { conversations: 0, files: 0, routines: 0, messageReads: 2 }],

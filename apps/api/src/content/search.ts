@@ -306,7 +306,7 @@ export async function querySpaceSearch(
       ...LISTED_ARTIFACT,
     },
     include: { bot: { select: { name: true } } },
-    take: wants("file") ? limit : 0,
+    take: wants("file") ? SEARCH_LIMIT : 0,
   });
   const botArtifactMessages = await findArtifactMessages(
     prisma,
@@ -347,7 +347,7 @@ export async function querySpaceSearch(
       ...LISTED_ARTIFACT,
     },
     include: { group: { select: { name: true } } },
-    take: wants("file") ? limit : 0,
+    take: wants("file") ? SEARCH_LIMIT : 0,
   });
   const groupArtifactMessages = await findArtifactMessages(
     prisma,
