@@ -21,7 +21,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("surfaces unconnected popular apps for discovery and hides already-connected ones", () => {
+it("shows human labels in closed selects and surfaces unconnected apps in the App picker", () => {
   const onConnectApps = vi.fn();
   const connect = vi.fn(async () => undefined);
   const loadTriggers = vi.fn();
@@ -30,7 +30,12 @@ it("surfaces unconnected popular apps for discovery and hides already-connected 
     root.render(
       <AppTriggerCard
         idPrefix="test"
-        value={{ provider: "composio", app: "github", event: "", accountId: "acc-1" }}
+        value={{
+          provider: "composio",
+          app: "github",
+          event: "GITHUB_COMMIT_EVENT",
+          accountId: "acc-1",
+        }}
         catalog={{
           providers: [
             {
@@ -52,10 +57,18 @@ it("surfaces unconnected popular apps for discovery and hides already-connected 
               provider: "composio",
               app: "github",
               externalAccountId: "ca_gh",
-              label: "github (ca_gh)",
+              label: "GitHub (acme)",
             },
           ],
-          dynamicTriggers: {},
+          dynamicTriggers: {
+            "composio:github": [
+              {
+                app: "github",
+                event: "GITHUB_COMMIT_EVENT",
+                label: "New Commit",
+              },
+            ],
+          },
           loadingTriggers: {},
           connecting: null,
           error: null,
@@ -70,25 +83,38 @@ it("surfaces unconnected popular apps for discovery and hides already-connected 
   );
 
   expect(loadTriggers).toHaveBeenCalledWith("composio", "github");
-  const buttons = [...container.querySelectorAll("button")].map((b) => b.textContent?.trim());
-  expect(buttons).toContain("Connect Gmail");
-  expect(buttons).toContain("Connect Slack");
-  expect(buttons).toContain("Connect Notion");
-  expect(buttons).toContain("Connect Sentry");
-  // GitHub is already connected so it should not repeat in the connect chips.
-  expect(buttons).not.toContain("Connect GitHub");
+  // Closed triggers render human labels, never raw IDs or event slugs.
+  const accountTrigger = container.querySelector<HTMLElement>("#test-account");
+  const eventTrigger = container.querySelector<HTMLElement>("#test-event");
+  expect(accountTrigger?.textContent).toContain("GitHub (acme)");
+  expect(accountTrigger?.textContent).not.toContain("acc-1");
+  expect(eventTrigger?.textContent).toContain("New Commit");
+  expect(eventTrigger?.textContent).not.toContain("GITHUB_COMMIT_EVENT");
 
-  const slackBtn = [...container.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === "Connect Slack",
+  // No standalone chip buttons below the form.
+  const chipButtons = [...container.querySelectorAll("button")].filter((b) =>
+    b.textContent?.startsWith("Connect "),
   );
-  act(() => slackBtn!.click());
+  expect(chipButtons).toHaveLength(0);
+
+  // Opening the App picker reveals unconnected apps (hiding already-connected GitHub).
+  act(() => accountTrigger!.click());
+  const optionTexts = [...document.body.querySelectorAll('[role="option"]')].map((el) =>
+    el.textContent?.trim(),
+  );
+  expect(optionTexts).toContain("GitHub (acme)");
+  expect(optionTexts).toContain("Gmail");
+  expect(optionTexts).toContain("Slack");
+  expect(optionTexts).toContain("Notion");
+  expect(optionTexts).toContain("Sentry");
+  expect(optionTexts).toContain("More apps…");
+  expect(optionTexts).not.toContain("GitHub");
+
+  const slackOption = [...document.body.querySelectorAll('[role="option"]')].find(
+    (el) => el.textContent?.trim() === "Slack",
+  ) as HTMLElement | undefined;
+  act(() => slackOption!.click());
   expect(onConnectApps).toHaveBeenCalledOnce();
-
-  const gmailBtn = [...container.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === "Connect Gmail",
-  );
-  act(() => gmailBtn!.click());
-  expect(connect).toHaveBeenCalledWith("gmail");
 });
 
 it("renders configSchema fields for the selected dynamic trigger and updates config", () => {

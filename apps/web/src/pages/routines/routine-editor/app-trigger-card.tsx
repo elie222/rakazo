@@ -7,7 +7,10 @@ import {
   Input,
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
   Switch,
@@ -318,34 +321,48 @@ export function AppTriggerCard({
   );
   const hasCatalogProvider = catalog.providers.some((p) => !p.capabilities.oauth);
 
-  const connectButtons: Array<{
-    key: string;
+  const connectableApps: Array<{
+    value: string;
     label: string;
     disabled?: boolean;
-    onClick: () => void;
+    onSelect: () => void;
   }> = [];
 
   for (const provider of oauthProviders) {
     const providerApps = provider.capabilities.apps.map((a) => a.toLowerCase());
     if (providerApps.length > 0 && providerApps.every((a) => connectedApps.has(a))) continue;
-    connectButtons.push({
-      key: `oauth:${provider.id}`,
+    connectableApps.push({
+      value: `connect:${provider.id}`,
       label: provider.name,
       disabled: catalog.connecting === provider.id,
-      onClick: () => void catalog.connect(provider.id),
+      onSelect: () => void catalog.connect(provider.id),
     });
   }
 
   if (hasCatalogProvider && onConnectApps) {
     for (const popular of POPULAR_TRIGGER_APPS) {
       if (connectedApps.has(popular.app) || oauthAppSet.has(popular.app)) continue;
-      connectButtons.push({
-        key: `app:${popular.app}`,
+      connectableApps.push({
+        value: `connect-app:${popular.app}`,
         label: popular.label,
-        onClick: onConnectApps,
+        onSelect: onConnectApps,
       });
     }
+    connectableApps.push({
+      value: "connect-more",
+      label: t`More apps…`,
+      onSelect: onConnectApps,
+    });
   }
+
+  const appSelectItems = [
+    ...catalog.accounts.map((account) => ({ value: account.id, label: account.label })),
+    ...connectableApps.map((item) => ({ value: item.value, label: item.label })),
+  ];
+  const triggerSelectItems = triggers.map((trigger) => ({
+    value: trigger.event,
+    label: trigger.label,
+  }));
 
   function updateConfigField(name: string, nextVal: unknown) {
     const nextConfig: Record<string, unknown> = { ...(value.config ?? {}) };
@@ -359,6 +376,8 @@ export function AppTriggerCard({
       config: Object.keys(nextConfig).length > 0 ? nextConfig : undefined,
     });
   }
+
+  const hasAnyAppChoice = catalog.accounts.length > 0 || connectableApps.length > 0;
 
   return (
     <div className="rounded-xl border border-border p-3">
@@ -378,17 +397,23 @@ export function AppTriggerCard({
         </Button>
       </div>
 
-      {catalog.accounts.length > 0 ? (
+      {hasAnyAppChoice ? (
         <div className="mt-2.5 space-y-2.5">
           <Field>
             <FieldLabel htmlFor={`${idPrefix}-account`} className="font-normal">
-              <Trans>Account</Trans>
+              <Trans>App</Trans>
             </FieldLabel>
             <Select
-              value={value.accountId}
-              onValueChange={(accountId) => {
-                if (!accountId) return;
-                const account = catalog.accounts.find((a) => a.id === accountId);
+              value={selectedAccount ? selectedAccount.id : null}
+              items={appSelectItems}
+              onValueChange={(selected) => {
+                if (!selected) return;
+                const connectable = connectableApps.find((item) => item.value === selected);
+                if (connectable) {
+                  connectable.onSelect();
+                  return;
+                }
+                const account = catalog.accounts.find((a) => a.id === selected);
                 if (!account) return;
                 const provider = catalog.providers.find((p) => p.id === account.provider);
                 const cached = catalog.dynamicTriggers[schemaKey(account.provider, account.app)];
@@ -406,136 +431,131 @@ export function AppTriggerCard({
               }}
             >
               <SelectTrigger id={`${idPrefix}-account`}>
-                <SelectValue placeholder={t`Choose account`} />
+                <SelectValue placeholder={t`Choose an app`} />
               </SelectTrigger>
               <SelectContent>
-                {catalog.accounts.map((account) => (
-                  <SelectItem key={account.id} value={account.id}>
-                    {account.label}
-                  </SelectItem>
-                ))}
+                {catalog.accounts.length > 0 ? (
+                  <SelectGroup>
+                    {connectableApps.length > 0 ? (
+                      <SelectLabel>
+                        <Trans>Connected</Trans>
+                      </SelectLabel>
+                    ) : null}
+                    {catalog.accounts.map((account) => (
+                      <SelectItem key={account.id} value={account.id}>
+                        {account.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ) : null}
+                {catalog.accounts.length > 0 && connectableApps.length > 0 ? (
+                  <SelectSeparator />
+                ) : null}
+                {connectableApps.length > 0 ? (
+                  <SelectGroup>
+                    <SelectLabel>
+                      <Trans>Connect an app</Trans>
+                    </SelectLabel>
+                    {connectableApps.map((item) => (
+                      <SelectItem key={item.value} value={item.value} disabled={item.disabled}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ) : null}
               </SelectContent>
             </Select>
           </Field>
 
-          <Field>
-            <FieldLabel htmlFor={`${idPrefix}-event`} className="font-normal">
-              <Trans>Event</Trans>
-            </FieldLabel>
-            {triggers.length > 0 ? (
-              <Select
-                value={value.event}
-                onValueChange={(event) => {
-                  if (!event) return;
-                  const match = triggers.find((tr) => tr.event === event);
-                  onChange({
-                    ...value,
-                    event,
-                    ...(match ? { app: match.app } : {}),
-                    config: undefined,
-                  });
-                }}
-              >
-                <SelectTrigger id={`${idPrefix}-event`}>
-                  <SelectValue placeholder={t`Choose event`} />
-                </SelectTrigger>
-                <SelectContent>
-                  {triggers.map((trigger) => (
-                    <SelectItem key={trigger.event} value={trigger.event}>
-                      {trigger.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input
-                id={`${idPrefix}-event`}
-                value={value.event}
-                placeholder={loadingEvents ? t`Loading events…` : t`Event name`}
-                onChange={(e) => onChange({ ...value, event: e.target.value })}
-              />
-            )}
-          </Field>
-
-          {configFields.map((field) => {
-            const fieldId = `${idPrefix}-cfg-${field.name}`;
-            const rawVal = value.config?.[field.name];
-            if (field.type === "boolean") {
-              return (
-                <Field key={field.name} orientation="horizontal">
-                  <FieldLabel htmlFor={fieldId} className="font-normal">
-                    {field.label}
-                  </FieldLabel>
-                  <Switch
-                    id={fieldId}
-                    checked={Boolean(rawVal)}
-                    onCheckedChange={(checked) => updateConfigField(field.name, checked)}
-                  />
-                </Field>
-              );
-            }
-            return (
-              <Field key={field.name}>
-                <FieldLabel htmlFor={fieldId} className="font-normal">
-                  {field.label}
+          {selectedAccount ? (
+            <>
+              <Field>
+                <FieldLabel htmlFor={`${idPrefix}-event`} className="font-normal">
+                  <Trans>Event</Trans>
                 </FieldLabel>
-                <Input
-                  id={fieldId}
-                  type={field.type === "integer" || field.type === "number" ? "number" : "text"}
-                  value={rawVal === undefined || rawVal === null ? "" : String(rawVal)}
-                  placeholder={field.description}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    if (field.type === "integer" || field.type === "number") {
-                      updateConfigField(field.name, next === "" ? "" : Number(next));
-                    } else {
-                      updateConfigField(field.name, next);
-                    }
-                  }}
-                />
+                {triggers.length > 0 ? (
+                  <Select
+                    value={value.event || null}
+                    items={triggerSelectItems}
+                    onValueChange={(event) => {
+                      if (!event) return;
+                      const match = triggers.find((tr) => tr.event === event);
+                      onChange({
+                        ...value,
+                        event,
+                        ...(match ? { app: match.app } : {}),
+                        config: undefined,
+                      });
+                    }}
+                  >
+                    <SelectTrigger id={`${idPrefix}-event`}>
+                      <SelectValue placeholder={t`Choose event`} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {triggers.map((trigger) => (
+                        <SelectItem key={trigger.event} value={trigger.event}>
+                          {trigger.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id={`${idPrefix}-event`}
+                    value={value.event}
+                    placeholder={loadingEvents ? t`Loading events…` : t`Event name`}
+                    onChange={(e) => onChange({ ...value, event: e.target.value })}
+                  />
+                )}
               </Field>
-            );
-          })}
 
-          {connectButtons.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {connectButtons.map((btn) => (
-                <Button
-                  key={btn.key}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={btn.disabled}
-                  onClick={btn.onClick}
-                >
-                  <Trans>Connect {btn.label}</Trans>
-                </Button>
-              ))}
-            </div>
+              {configFields.map((field) => {
+                const fieldId = `${idPrefix}-cfg-${field.name}`;
+                const rawVal = value.config?.[field.name];
+                if (field.type === "boolean") {
+                  return (
+                    <Field key={field.name} orientation="horizontal">
+                      <FieldLabel htmlFor={fieldId} className="font-normal">
+                        {field.label}
+                      </FieldLabel>
+                      <Switch
+                        id={fieldId}
+                        checked={Boolean(rawVal)}
+                        onCheckedChange={(checked) => updateConfigField(field.name, checked)}
+                      />
+                    </Field>
+                  );
+                }
+                return (
+                  <Field key={field.name}>
+                    <FieldLabel htmlFor={fieldId} className="font-normal">
+                      {field.label}
+                    </FieldLabel>
+                    <Input
+                      id={fieldId}
+                      type={field.type === "integer" || field.type === "number" ? "number" : "text"}
+                      value={rawVal === undefined || rawVal === null ? "" : String(rawVal)}
+                      placeholder={field.description}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        if (field.type === "integer" || field.type === "number") {
+                          updateConfigField(field.name, next === "" ? "" : Number(next));
+                        } else {
+                          updateConfigField(field.name, next);
+                        }
+                      }}
+                    />
+                  </Field>
+                );
+              })}
+            </>
           ) : null}
         </div>
       ) : (
         <div className="mt-2.5 space-y-2">
-          {connectButtons.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {connectButtons.map((btn) => (
-                <Button
-                  key={btn.key}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={btn.disabled}
-                  onClick={btn.onClick}
-                >
-                  <Trans>Connect {btn.label}</Trans>
-                </Button>
-              ))}
-            </div>
-          ) : (
-            <p className="px-0.5 text-body-sm text-muted-foreground">
-              <Trans>No app accounts connected yet.</Trans>
-            </p>
-          )}
+          <p className="px-0.5 text-body-sm text-muted-foreground">
+            <Trans>No app accounts connected yet.</Trans>
+          </p>
         </div>
       )}
 
