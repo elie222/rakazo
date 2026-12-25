@@ -1,3 +1,4 @@
+import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { Prisma as PrismaNamespace } from "../database/client.js";
 
@@ -53,7 +54,37 @@ export async function businessChatOfRun(
       sourceMessage: { select: { thread: { select: { id: true, externalConversation } } } },
     },
   });
-  const chat = row?.thread.helperBotId ? row.sourceMessage?.thread : row?.thread;
+  const chat = row?.thread?.helperBotId ? row.sourceMessage?.thread : row?.thread;
   const memberUserId = businessChatMember(chat?.externalConversation);
   return chat && memberUserId ? { threadId: chat.id, memberUserId } : null;
+}
+
+/**
+ * Whether anyone besides `memberUserId` can reach `bot`'s computer: another Space member when the
+ * bot or its computer is Space-wide, or another Space owner or selected bot member when restricted.
+ */
+export async function businessComputerSharedWithOthers(
+  prisma: Partial<Pick<PrismaClient, "spaceMember" | "botMember">>,
+  bot: {
+    id: string;
+    spaceId: string;
+    access?: string | null;
+    computer?: { scope?: string | null } | null;
+  },
+  memberUserId: string,
+): Promise<boolean> {
+  if (typeof prisma.spaceMember?.findMany !== "function") return true;
+  const others = await prisma.spaceMember.findMany({
+    where: { spaceId: bot.spaceId, userId: { not: memberUserId } },
+    select: { userId: true, role: true },
+  });
+  if (others.length === 0) return false;
+  if (bot.access !== "selected" || bot.computer?.scope === "team") return true;
+  if (others.some((member) => isOwnerRole(member.role))) return true;
+  if (typeof prisma.botMember?.findFirst !== "function") return true;
+  const otherBotMember = await prisma.botMember.findFirst({
+    where: { botId: bot.id, userId: { not: memberUserId } },
+    select: { userId: true },
+  });
+  return Boolean(otherBotMember);
 }
