@@ -6,6 +6,7 @@ let answering = 0;
 let meeting: (() => void) | undefined;
 
 export function beginMeetingCapture(interrupt: () => void, signal: AbortSignal) {
+  signal.throwIfAborted();
   if (callOrMeetingActive() || dictation.recordingOrStarting)
     throw new ClientError("CONFLICT", "Microphone in use", "MICROPHONE_BUSY");
   meeting = interrupt;
