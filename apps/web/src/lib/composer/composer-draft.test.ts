@@ -430,6 +430,17 @@ describe("legacy send envelope cleanup", () => {
     }
   });
 
+  it("does not block idle updates with a question card's saved answers", () => {
+    vi.stubGlobal("localStorage", browserStorage());
+    try {
+      writeComposerDraft("ask:message-1", "answers");
+      expect(readComposerDraft("ask:message-1")).toBe("answers");
+      expect(hasUnsentComposerDraft()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("does not block idle updates with saved drafts from a deleted chat", () => {
     const storage = browserStorage();
     vi.stubGlobal("localStorage", storage);

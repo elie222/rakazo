@@ -38,6 +38,8 @@ type AskBlockProps = {
   messageId: string;
   userId: string;
   canAnswer: boolean;
+  /** Nobody can answer the card any more. */
+  closed?: boolean;
   answerIsSeparate?: boolean;
   canDismiss: boolean;
   onAnswer: (
@@ -63,7 +65,6 @@ function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: Ask
   const { ask, messageId, userId, canAnswer, onAnswer, actionProps } = props;
   const { t } = useLingui();
   const tokens = useMobileTokens();
-  const colorScheme = useResolvedAppearance();
   const [scope] = useState(() => ({
     apiBase: currentApiBase(),
     userId,
@@ -79,14 +80,6 @@ function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: Ask
     onAnswer,
   );
   const { answers, question } = card;
-  const detail =
-    ask.detail && askDetailIsMarkdown(ask) ? (
-      <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
-        {ask.detail}
-      </ChatMarkdown>
-    ) : ask.detail ? (
-      <Text style={[typeScale.body, { color: tokens.foreground }]}>{ask.detail}</Text>
-    ) : null;
   if (answers)
     return (
       <ThreadCard sizing="thread" surface="card" gap={12}>
@@ -112,7 +105,7 @@ function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: Ask
             </View>
           );
         })}
-        {detail}
+        <AskDetail ask={ask} />
       </ThreadCard>
     );
   // Closed or answered by typing, it is the plain card with every question in its text.
@@ -127,7 +120,7 @@ function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: Ask
       <Text {...actionProps} style={[typeScale.cardTitle, { color: tokens.foreground }]}>
         {plainAskTitle(question.text)}
       </Text>
-      {detail}
+      <AskDetail ask={ask} />
       <AskActions
         key={card.turn}
         actions={question.actions}
@@ -142,9 +135,31 @@ function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: Ask
   );
 }
 
+function AskDetail({ ask, muted }: { ask: AskBlockProps["ask"]; muted?: boolean }) {
+  const tokens = useMobileTokens();
+  const colorScheme = useResolvedAppearance();
+  if (!ask.detail) return null;
+  return askDetailIsMarkdown(ask) ? (
+    <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
+      {ask.detail}
+    </ChatMarkdown>
+  ) : (
+    <Text
+      style={
+        muted
+          ? [typeScale.secondary, { color: tokens.mutedForeground }]
+          : [typeScale.body, { color: tokens.foreground }]
+      }
+    >
+      {ask.detail}
+    </Text>
+  );
+}
+
 function PlainAskBlock({
   ask,
   canAnswer,
+  closed,
   answerIsSeparate,
   canDismiss,
   onAnswer,
@@ -363,9 +378,7 @@ function PlainAskBlock({
           {t`Replaces the login saved for ${ph({ site: ask.replaces.origin })}`}
         </Text>
       ) : null}
-      {ask.detail && (!secretInput || ask.oneTimeCode) ? (
-        <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }}>{ask.detail}</Text>
-      ) : null}
+      {!secretInput || ask.oneTimeCode ? <AskDetail ask={ask} muted /> : null}
       {answerIsSeparate ? null : answered ? (
         <Text
           style={{
@@ -380,6 +393,10 @@ function PlainAskBlock({
           }}
         >
           {secretInput ? answeredLabel : t`Answered: ${ph({ answer: ask.answer ?? t`Done` })}`}
+        </Text>
+      ) : ask.questions && closed ? (
+        <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>
+          {t`No longer active`}
         </Text>
       ) : !secretInput ? null : canAnswer && ownerOnly ? null : canAnswer ? (
         <>

@@ -7,6 +7,8 @@ import {
 } from "@rakazo/core";
 
 export const COMPOSER_DRAFT_STORAGE_PREFIX = "rakazo.composerDraft.";
+/** Names the draft of a question card, followed by its message id. */
+export const ASK_DRAFT_PREFIX = "ask:";
 const COMPOSER_BINDINGS_STORAGE_PREFIX = "rakazo.composerBindings.";
 const COMPOSER_NONCE_STORAGE_PREFIX = "rakazo.composerNonce.";
 const LEGACY_COMPOSER_SEND_STORAGE_PREFIX = "rakazo.composerSend.";
@@ -208,14 +210,18 @@ export function composerBlocksRequiredReload(): boolean {
   );
 }
 
-/** Unsaved composer work, or saved text in any composer that has not been sent. */
+/**
+ * Unsaved composer work, or saved text in any composer that has not been sent. A question card's
+ * saved answers do not count: a reload restores them, and nobody may open that card again.
+ */
 export function hasUnsentComposerDraft(storage: Storage | null = null): boolean {
   if (composerHoldsUnsavedWork()) return true;
   try {
     const drafts = storage ?? localStorage;
     for (let index = 0; index < drafts.length; index++) {
       const key = drafts.key(index);
-      if (key?.startsWith(COMPOSER_DRAFT_STORAGE_PREFIX) && drafts.getItem(key)) return true;
+      if (!key?.startsWith(COMPOSER_DRAFT_STORAGE_PREFIX) || !drafts.getItem(key)) continue;
+      if (!key.startsWith(composerDraftStorageKey(ASK_DRAFT_PREFIX))) return true;
     }
   } catch {
     // Without storage the draft lives only in memory, so treat it as unsent.

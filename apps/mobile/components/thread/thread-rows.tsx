@@ -161,6 +161,11 @@ export function useThreadRows({
     prevAnswerableAskIds.current = next;
     return next;
   }, [snap, userId]);
+  // A chat reopened from this phone's copy comes without its runs: nothing is known to be closed.
+  const openAskIds = useMemo(
+    () => (snap?.activeRuns ? answerableAskMessageIds(snap) : null),
+    [snap],
+  );
   const prevDismissableAskIds = useRef<ReadonlySet<string>>(new Set());
   const dismissableAskIds = useMemo(() => {
     const next = retainSet(prevDismissableAskIds.current, dismissableAskMessageIds(snap, userId));
@@ -257,6 +262,7 @@ export function useThreadRows({
           canSkipImage={Boolean(userId && message.author?.id === userId)}
           onCall={onCall}
           canAnswer={!readOnly && answerableAskIds.has(message.id)}
+          askClosed={openAskIds !== null && !openAskIds.has(message.id)}
           canDismiss={dismissableAskIds.has(message.id)}
           highlighted={highlightedMessageId === message.id}
           separator={separatorIds.has(message.id)}

@@ -205,6 +205,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -267,7 +268,48 @@ it("saves the step and given answers as the user's draft", async () => {
   );
 });
 
+it("says a card with several questions is closed only when nobody can answer it", async () => {
+  const question = { text: "Which city?", options: [{ id: "a", label: "Berlin" }] };
+  const ask = { kind: "ask", text: "1. Which city?", status: "pending", questions: [question] };
+  const show = (closed: boolean) =>
+    act(async () =>
+      root.render(
+        <AskBlock
+          ask={ask as Ask}
+          messageId="message-1"
+          userId="user-1"
+          canAnswer={false}
+          closed={closed}
+          canDismiss={false}
+          onAnswer={async () => undefined}
+          onDismiss={async () => undefined}
+          actionProps={{}}
+        />,
+      ),
+    );
+  await show(false);
+  expect(container.textContent).toBe("1. Which city?");
+  await show(true);
+  expect(container.textContent).toBe("1. Which city?No longer active");
+});
+
+it("never shows a formatted detail as raw text on a card with several questions", async () => {
+  const questions = [{ text: "Which city?", options: [{ id: "a", label: "Berlin" }] }];
+  const ask = { text: "1. Which city?", questions, detail: "**May**", detailMarkdown: true };
+  const answers = [{ selectedIds: ["a"] }];
+  for (const state of [
+    {},
+    { status: "answered", answer: "Berlin" },
+    { status: "answered", answers },
+  ]) {
+    await render({ ...ask, ...state });
+    expect(container.textContent).toContain("Which city?");
+    expect(container.textContent).not.toContain("**");
+  }
+});
+
 it("sends the answers to several questions together", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
   const onAnswer = vi.fn(async () => undefined);
   const options = (first: number) => [
     { id: `choice-${first}`, label: `Option ${first}` },
@@ -284,11 +326,12 @@ it("sends the answers to several questions together", async () => {
     onAnswer,
   );
   const press = (label: string) =>
-    act(async () =>
+    act(async () => {
       [...container.querySelectorAll("button")]
         .find((button) => button.textContent?.endsWith(label))!
-        .click(),
-    );
+        .click();
+      vi.advanceTimersByTime(500);
+    });
   expect(container.textContent).toContain("1 of 2");
   await press("Option 2");
   await press("Option 2");

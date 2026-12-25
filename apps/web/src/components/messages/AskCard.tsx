@@ -53,7 +53,11 @@ import {
 } from "@rakazo/ui-web";
 import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
+import {
+  ASK_DRAFT_PREFIX,
+  readComposerDraft,
+  writeComposerDraft,
+} from "../../lib/composer/composer-draft";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
@@ -183,6 +187,8 @@ export type AskCardProps = {
   /** Names a card's unsent answers on this device; without it they last as long as the card. */
   messageId?: string;
   canAnswer: boolean;
+  /** Nobody can answer the card any more. */
+  closed?: boolean;
   answerIsSeparate?: boolean;
   canDismiss: boolean;
   /** A login card answers with its fields and an empty `text`; `remember` false uses it once. */
@@ -220,7 +226,7 @@ export function AskCard(props: AskCardProps) {
 function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQuestion[] }) {
   const { t } = useLingui();
   const { block, messageId, canAnswer, onAnswer } = props;
-  const draftKey = messageId ? `ask:${messageId}` : "";
+  const draftKey = messageId ? `${ASK_DRAFT_PREFIX}${messageId}` : "";
   const card = useQuestionCard(
     block,
     questions,
@@ -230,10 +236,6 @@ function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQ
     },
     onAnswer,
   );
-  // Web shows only live chats, where a card nobody can answer is closed for good.
-  useEffect(() => {
-    if (!canAnswer) writeComposerDraft(draftKey, "");
-  }, [canAnswer]);
   const { answers, question, step, turn } = card;
   const shown = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
@@ -256,14 +258,7 @@ function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQ
         key={turn}
         block={question}
         onAnswer={card.answer}
-        step={{
-          ...card,
-          position: (
-            <p className="mb-1 text-body-sm text-muted-foreground tabular-nums">
-              {t`${position} of ${total}`}
-            </p>
-          ),
-        }}
+        step={{ ...card, position: t`${position} of ${total}` }}
       />
     </fieldset>
   );
@@ -272,6 +267,7 @@ function QuestionSteps({ questions, ...props }: AskCardProps & { questions: AskQ
 function PromptAskCard({
   block,
   canAnswer,
+  closed,
   answerIsSeparate,
   onAnswer,
   rpc = selectedSpaceRpc,
@@ -345,7 +341,7 @@ function PromptAskCard({
     setError(null);
     try {
       await onAnswer(submitValue);
-      setAcceptedAnswer(submitValue);
+      if (!step) setAcceptedAnswer(submitValue);
     } catch (err) {
       setError(errorText(err, t`Could not submit this answer`));
     } finally {
@@ -512,7 +508,9 @@ function PromptAskCard({
       size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
       className="@container"
     >
-      {step?.position}
+      {step ? (
+        <p className="mb-1 text-body-sm text-muted-foreground tabular-nums">{step.position}</p>
+      ) : null}
       <div className="flex items-start gap-2">
         <div
           className={cn(
@@ -901,9 +899,11 @@ function PromptAskCard({
                 )}
         </ChatCardStatus>
       ) : !canAnswer ? (
-        <ChatCardStatus>
-          <Trans>No longer active</Trans>
-        </ChatCardStatus>
+        block.questions && !closed ? null : (
+          <ChatCardStatus>
+            <Trans>No longer active</Trans>
+          </ChatCardStatus>
+        )
       ) : inlineActions?.length ? (
         <div
           className={cn(
@@ -988,7 +988,9 @@ function AskCheckbox({
         className="size-5 data-disabled:opacity-100"
         aria-label={label}
       />
-      <span dir={majorityDirection(label)}>{label}</span>
+      <span className="min-w-0 wrap-anywhere" dir={majorityDirection(label)}>
+        {label}
+      </span>
     </Label>
   );
 }

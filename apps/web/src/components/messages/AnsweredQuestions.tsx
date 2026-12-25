@@ -17,6 +17,7 @@ export function AnsweredQuestions({
   questions: AskQuestion[];
   answers: AskQuestionAnswer[];
 }) {
+  const markdown = askDetailIsMarkdown(block);
   return (
     <ChatCard data-testid="question-card">
       <dl className="space-y-3">
@@ -43,9 +44,12 @@ export function AnsweredQuestions({
       {block.detail ? (
         <div
           dir={majorityDirection(block.detail)}
-          className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words text-body-lg leading-[1.5] text-foreground"
+          className={cn(
+            "mt-3 max-h-72 overflow-auto break-words text-body-lg leading-[1.5] text-foreground",
+            !markdown && "whitespace-pre-wrap",
+          )}
         >
-          {askDetailIsMarkdown(block) ? <ChatMarkdown>{block.detail}</ChatMarkdown> : block.detail}
+          {markdown ? <ChatMarkdown>{block.detail}</ChatMarkdown> : block.detail}
         </div>
       ) : null}
     </ChatCard>

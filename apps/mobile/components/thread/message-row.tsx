@@ -117,6 +117,7 @@ type MessageRowProps = {
   canSkipImage?: boolean;
   onCall: boolean;
   canAnswer: boolean;
+  askClosed?: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
   highlighted: boolean;
@@ -164,6 +165,7 @@ export const MessageRow = memo(function MessageRow({
   canSkipImage,
   onCall,
   canAnswer,
+  askClosed,
   separateAnswers,
   canDismiss,
   highlighted,
@@ -659,6 +661,7 @@ export const MessageRow = memo(function MessageRow({
                   bots={bots}
                   members={members}
                   canAnswer={canAnswer}
+                  askClosed={askClosed}
                   separateAnswers={separateAnswers}
                   canDismiss={canDismiss}
                   onAnswer={actions.answer}

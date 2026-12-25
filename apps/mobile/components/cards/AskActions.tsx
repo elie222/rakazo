@@ -229,6 +229,7 @@ export function AskActions({
               letter={multiple ? undefined : customLetter}
               label={t`Something else`}
               selected={customOpen}
+              dimmed={Boolean(step && submitting && !customOpen)}
               disabled={submitting}
               accessibilityState={{ checked: customOpen, disabled: submitting }}
               onPress={() => (multiple ? change({ customOpen: !customOpen }) : pickOne())}
@@ -242,7 +243,7 @@ export function AskActions({
                 value={customDraft}
                 onChangeText={(customDraft) => change({ customDraft })}
                 editable={!submitting}
-                returnKeyType="send"
+                returnKeyType={step && !step.last ? "next" : "send"}
                 onSubmitEditing={() => {
                   if (selection) void submit(selection);
                 }}

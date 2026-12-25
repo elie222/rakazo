@@ -246,6 +246,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   message,
   members,
   canAnswer,
+  askClosed,
   separateAnswers,
   canDismiss,
   onAnswer,
@@ -275,6 +276,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   message: MobileMessage;
   members?: MobileSnapshot["members"];
   canAnswer: boolean;
+  askClosed?: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
   onAnswer: (
@@ -354,6 +356,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           answerIsSeparate={separateAnswers?.has(ask)}
           actionProps={actionProps}
           canAnswer={canAnswer}
+          closed={askClosed}
           canDismiss={canDismiss}
           onAnswer={(answer, fields, remember) =>
             onAnswer(message, answer, fields, undefined, remember)

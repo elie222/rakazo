@@ -52,6 +52,7 @@ beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
   localStorage.clear();
+  vi.useFakeTimers({ toFake: ["performance"] });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -61,6 +62,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const render = (
@@ -68,6 +70,7 @@ const render = (
   shown: AskBlock = block,
   canAnswer = true,
   messageId = "message-1",
+  closed = !canAnswer,
 ) =>
   act(async () =>
     root.render(
@@ -76,6 +79,7 @@ const render = (
         messageId={messageId}
         block={shown}
         canAnswer={canAnswer}
+        closed={closed}
         canDismiss={false}
         onAnswer={onAnswer}
         onDismiss={async () => undefined}
@@ -93,7 +97,11 @@ const control = (name: string) =>
       (item.getAttribute("aria-label") ?? item.textContent?.replace(/^[A-E](?=[A-Z])/, "")) ===
       name,
   )! as HTMLButtonElement;
-const click = (name: string) => act(async () => control(name).click());
+const click = (name: string) =>
+  act(async () => {
+    control(name).click();
+    vi.advanceTimersByTime(500);
+  });
 async function type(value: string) {
   await act(async () => {
     const input = container.querySelector("input:not([type=checkbox])")!;
@@ -178,22 +186,29 @@ it("lists each question with its answer once answered", async () => {
   expect(container.textContent).toBe(`${block.text}${typed}`);
 });
 
-it.each(["Monday", "Next", "Skip"])(
-  "never sends the card with a double click on %s in the question before the last",
-  async (name) => {
-    const onAnswer = vi.fn(async () => undefined);
-    await render(onAnswer);
-    await click("Seoul");
-    await click("Next");
-    if (name === "Next") await click("Tuesday");
-    await click(name);
-    // The second click lands on whatever took the place of the first, here the last question's
-    // control of the same kind.
-    await click(name === "Next" ? "Send" : name);
-    expect(onAnswer).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(name === "Monday" ? "2 of 3" : "3 of 3");
-  },
-);
+it.each(["Next", "Skip"])("ignores the second click of a double click on %s", async (name) => {
+  const onAnswer = vi.fn(async () => undefined);
+  await render(onAnswer);
+  await click("Skip");
+  await click("Tuesday");
+  await click("Next");
+  await click("Quiet");
+  await click("Back");
+  await click("Back");
+  await click("Seoul");
+  await act(async () => control(name).click());
+  for (const second of [name, "Monday"]) await act(async () => control(second).click());
+  expect(container.textContent).toContain("2 of 3");
+  expect(control("Monday").getAttribute("aria-checked")).toBe("false");
+  await act(async () => vi.advanceTimersByTime(500));
+  // The last question is answered already, so the second click would land on an open Send.
+  await act(async () => control("Next").click());
+  await act(async () => control("Send").click());
+  expect(onAnswer).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTime(500));
+  await click("Send");
+  expect(onAnswer).toHaveBeenCalledOnce();
+});
 
 it("shows the earlier answer after Back, and Next takes what is on screen", async () => {
   const onAnswer = vi.fn(async () => undefined);
@@ -263,13 +278,13 @@ it("keeps what is ticked and typed before Next, without taking the cursor back",
   expect(container.contains(document.activeElement)).toBe(false);
 });
 
-it("forgets the given answers once the bot is stopped", async () => {
+it("keeps the given answers while the card briefly reads as closed", async () => {
   await render();
   await click("Seoul");
   await click("Next");
-  expect(localStorage).toHaveLength(1);
   await render(undefined, block, false);
-  expect(localStorage).toHaveLength(0);
+  await reopen();
+  expect(container.textContent).toContain("2 of 3");
 });
 
 it("keeps an input method's Enter in the field", async () => {
@@ -313,4 +328,10 @@ it("shows the questions without controls once the card is closed", async () => {
   expect(container.textContent).toBe(
     "1. Which city?\n2. Which days?\n3. Which hotel?No longer active",
   );
+});
+
+it("does not call a card closed that waits for another member", async () => {
+  await render(undefined, block, false, "message-1", false);
+  expect(container.querySelector("button")).toBeNull();
+  expect(container.textContent).toBe("1. Which city?\n2. Which days?\n3. Which hotel?");
 });

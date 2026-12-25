@@ -108,6 +108,7 @@ const PhoneCallCard = lazyComponent(() =>
 export const MessageView = memo(function MessageView({
   artifactTarget,
   canAnswer,
+  askClosed,
   separateAnswers,
   canDismiss,
   message,
@@ -147,6 +148,7 @@ export const MessageView = memo(function MessageView({
 }: {
   artifactTarget: ArtifactTarget;
   canAnswer: boolean;
+  askClosed?: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
   message: ThreadMessage;
@@ -861,6 +863,7 @@ export const MessageView = memo(function MessageView({
                     messageId={message.id}
                     answerIsSeparate={separateAnswers?.has(block)}
                     canAnswer={canAnswer}
+                    closed={askClosed}
                     canDismiss={canDismiss}
                     onAnswer={(text, fields, remember) =>
                       onAnswer(message, text, fields, undefined, remember)

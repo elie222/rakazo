@@ -1,7 +1,6 @@
 import type { AskQuestion, AskQuestionAnswer, MessageBlock } from "@rakazo/contracts";
 import { askSelection } from "@rakazo/core";
-import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** What is picked and typed for one question and not sent yet. */
 type AskDraft = {
@@ -19,7 +18,7 @@ export type AskStep = {
   last: boolean;
   back?: () => void;
   skip: () => void;
-  position?: ReactNode;
+  position?: string;
 };
 
 /** The answer a draft holds, or undefined while the question still needs one or a skip. */
@@ -48,6 +47,9 @@ export function useAskDraft(step?: AskStep) {
   };
 }
 
+/** The second click of a double click lands on whatever took the place of the first. */
+const DOUBLE_CLICK_MS = 500;
+
 type CardDraft = { step: number; drafts: AskDraft[] };
 
 function readDraft(saved: string): CardDraft {
@@ -68,6 +70,7 @@ export function useQuestionCard(
 ) {
   const [card, setCard] = useState(() => readDraft(saved.read()));
   const [turn, setTurn] = useState(0);
+  const movedAt = useRef(-DOUBLE_CLICK_MS);
   const [sent, setSent] = useState<AskQuestionAnswer[]>();
   const answered = block.status === "answered";
   // Answered here, on another device or by typing: nothing is left to restore.
@@ -79,15 +82,19 @@ export function useQuestionCard(
   const { text, options, multiple } = questions[step]!;
   const draft = card.drafts[step] ?? EMPTY_DRAFT;
   const last = step === questions.length - 1;
+  const justMoved = () => performance.now() - movedAt.current < DOUBLE_CLICK_MS;
   const change = (next: AskDraft, nextStep = step) => {
+    if (justMoved()) return;
     const drafts = [...card.drafts];
     drafts[step] = next;
     setCard({ step: nextStep, drafts });
     saved.write(JSON.stringify({ step: nextStep, drafts }));
   };
   const move = (next: AskDraft, nextStep: number) => {
+    if (justMoved()) return;
     change(next, nextStep);
     setTurn(turn + 1);
+    movedAt.current = performance.now();
   };
   return {
     answers: block.answers ?? (answered ? undefined : sent),
@@ -100,10 +107,11 @@ export function useQuestionCard(
     draft,
     change: (next: AskDraft) => change(next),
     back: step > 0 ? () => move(draft, step - 1) : undefined,
-    /** Only Send sends: the last question stays and waits for it, also after a double click. */
+    /** Only Send sends: the last question stays and waits for it. */
     skip: () => move({ ...EMPTY_DRAFT, skipped: true }, last ? step : step + 1),
     answer: async () => {
       if (!last) return move(draft, step + 1);
+      if (justMoved()) return;
       // Every earlier question was answered or skipped to get here.
       const answers = card.drafts.flatMap((given) => draftedAnswer(given) ?? []);
       await send({ answers });
