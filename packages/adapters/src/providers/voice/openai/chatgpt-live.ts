@@ -229,7 +229,10 @@ async function openSession(
       throw callRefusal(response.status);
     }
     const callId = response.headers.get("location")?.match(/\/(rtc_[\w-]+)(?:[/?]|$)/)?.[1];
-    if (!callId) throw new VoiceProviderUnavailableError();
+    if (!callId) {
+      await bestEffort("cancel ChatGPT live response", response.body?.cancel());
+      throw new VoiceProviderUnavailableError();
+    }
     await audio.accept(await response.text());
 
     return await openRealtimeSocket<RealtimeVoiceSession>(

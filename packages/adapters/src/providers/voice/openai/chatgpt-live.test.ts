@@ -320,6 +320,25 @@ it("reports a ChatGPT outage as one to wait out", async () => {
   expect(calls).toBe(2);
 });
 
+it("cancels the response body when the call location header is missing", async () => {
+  const cancels: Mock[] = [];
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    const response = new Response("answer-sdp", { status: 201 });
+    const cancel = vi.spyOn(response.body!, "cancel");
+    cancels.push(cancel);
+    return response;
+  });
+  try {
+    await expect(open()).rejects.toBeInstanceOf(VoiceProviderUnavailableError);
+    expect(cancels.length).toBeGreaterThan(0);
+    for (const cancel of cancels) {
+      expect(cancel).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
 it("starts the call on a second try when the service fails the first at once", async () => {
   failures = 1;
   const session = await open();
