@@ -23,8 +23,10 @@ export function createDubPartnerProgram(
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: deadlineSignal(TIMEOUT_MS),
     });
-    if (!response.ok)
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       throw new Error(`Partner program request ${method} ${path} failed: ${response.status}`);
+    }
     // Writes need only the status; some succeed with an empty body.
     const text = await response.text();
     return text ? JSON.parse(text) : null;

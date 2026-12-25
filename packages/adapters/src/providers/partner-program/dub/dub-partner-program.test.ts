@@ -108,4 +108,18 @@ describe("Dub partner program", () => {
       dub.trackSale({ customerId: "user_1", invoiceId: "in_1", amountCents: 1, currency: "usd" }),
     ).rejects.toThrow("500");
   });
+
+  it("cancels the response body when a request fails", async () => {
+    const cancel = vi.fn(async () => undefined);
+    const body = new ReadableStream({
+      cancel,
+    });
+    const { program: dub } = program({
+      "POST /track/sale": new Response(body, { status: 500 }),
+    });
+    await expect(
+      dub.trackSale({ customerId: "user_1", invoiceId: "in_1", amountCents: 1, currency: "usd" }),
+    ).rejects.toThrow("500");
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
 });
