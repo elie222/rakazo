@@ -62,33 +62,41 @@ export class AwsKmsKeyProvider implements KeyProvider {
 
   /** The SDK loads on first use, so deployments without KMS never load it. */
   private connect() {
-    this.kms ??= import("@aws-sdk/client-kms").then((sdk) => {
-      const config = this.config;
-      return {
-        sdk,
-        client:
-          this.client ??
-          new sdk.KMSClient({
-            region: this.region,
-            ...("profile" in config
-              ? { profile: config.profile }
-              : {
-                  credentials: {
-                    accessKeyId: config.accessKeyId,
-                    secretAccessKey: config.secretAccessKey,
-                  },
-                }),
-            maxAttempts: KMS_MAX_ATTEMPTS,
-            // Without throwOnRequestTimeout the SDK only logs when requestTimeout passes and keeps
-            // waiting, so a KMS that stops answering would hold the secret save or run for good.
-            requestHandler: {
-              connectionTimeout: KMS_CONNECT_TIMEOUT_MS,
-              requestTimeout: KMS_REQUEST_TIMEOUT_MS,
-              throwOnRequestTimeout: true,
-            },
-          }),
-      };
-    });
+    if (!this.kms) {
+      const pending = import("@aws-sdk/client-kms")
+        .then((sdk) => {
+          const config = this.config;
+          return {
+            sdk,
+            client:
+              this.client ??
+              new sdk.KMSClient({
+                region: this.region,
+                ...("profile" in config
+                  ? { profile: config.profile }
+                  : {
+                      credentials: {
+                        accessKeyId: config.accessKeyId,
+                        secretAccessKey: config.secretAccessKey,
+                      },
+                    }),
+                maxAttempts: KMS_MAX_ATTEMPTS,
+                // Without throwOnRequestTimeout the SDK only logs when requestTimeout passes and keeps
+                // waiting, so a KMS that stops answering would hold the secret save or run for good.
+                requestHandler: {
+                  connectionTimeout: KMS_CONNECT_TIMEOUT_MS,
+                  requestTimeout: KMS_REQUEST_TIMEOUT_MS,
+                  throwOnRequestTimeout: true,
+                },
+              }),
+          };
+        })
+        .catch((error: unknown) => {
+          if (this.kms === pending) this.kms = undefined;
+          throw error;
+        });
+      this.kms = pending;
+    }
     return this.kms;
   }
 

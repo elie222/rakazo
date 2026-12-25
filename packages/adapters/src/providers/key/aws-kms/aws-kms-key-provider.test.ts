@@ -4,7 +4,12 @@ import type * as KmsSdk from "@aws-sdk/client-kms";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { AwsKmsKeyProvider } from "./aws-kms-key-provider.js";
 
-const kms = vi.hoisted(() => ({ endpoint: "", maxAttempts: 1, requestTimeout: 200 }));
+const kms = vi.hoisted(() => ({
+  endpoint: "",
+  maxAttempts: 1,
+  requestTimeout: 200,
+  failConstructOnce: false,
+}));
 
 // Keeps the provider's client settings, pointed at a local KMS and with a shorter request
 // limit so the test stays fast.
@@ -12,6 +17,10 @@ vi.mock("@aws-sdk/client-kms", async (importOriginal) => {
   const sdk = await importOriginal<typeof KmsSdk>();
   class KMSClient extends sdk.KMSClient {
     constructor(config: KmsSdk.KMSClientConfig) {
+      if (kms.failConstructOnce) {
+        kms.failConstructOnce = false;
+        throw new Error("transient KMSClient init failure");
+      }
       const requestHandler = config.requestHandler as Record<string, unknown>;
       super({
         ...config,
@@ -41,25 +50,30 @@ const slow = createServer((_request, response) => {
     response.end(JSON.stringify({ CiphertextBlob: Buffer.from("wrapped").toString("base64") }));
   }, 300);
 });
-let ports: { silent: number; stalled: number; slow: number };
+const ok = createServer((_request, response) => {
+  response.writeHead(200, { "content-type": "application/x-amz-json-1.1" });
+  response.end(JSON.stringify({ CiphertextBlob: Buffer.from("wrapped").toString("base64") }));
+});
+let ports: { silent: number; stalled: number; slow: number; ok: number };
 
 beforeAll(async () => {
-  for (const server of [silent, stalled, slow])
+  for (const server of [silent, stalled, slow, ok])
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   ports = {
     silent: (silent.address() as AddressInfo).port,
     stalled: (stalled.address() as AddressInfo).port,
     slow: (slow.address() as AddressInfo).port,
+    ok: (ok.address() as AddressInfo).port,
   };
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
-  Object.assign(kms, { maxAttempts: 1, requestTimeout: 200 });
+  Object.assign(kms, { maxAttempts: 1, requestTimeout: 200, failConstructOnce: false });
 });
 
 afterAll(async () => {
-  for (const server of [silent, stalled, slow]) {
+  for (const server of [silent, stalled, slow, ok]) {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
@@ -112,3 +126,15 @@ it("leaves the deadline room for every attempt and its backoff", async () => {
   });
   expect(slowRequests).toBe(3);
 }, 5_000);
+
+it("retries connecting after a failed KMSClient construction", async () => {
+  kms.failConstructOnce = true;
+  const kmsProvider = provider(ports.ok);
+
+  await expect(kmsProvider.wrap(new Uint8Array(32), context)).rejects.toThrow(
+    "transient KMSClient init failure",
+  );
+  await expect(kmsProvider.wrap(new Uint8Array(32), context)).resolves.toMatchObject({
+    wrappedKey: Buffer.from("wrapped").toString("base64url"),
+  });
+}, 3_000);
