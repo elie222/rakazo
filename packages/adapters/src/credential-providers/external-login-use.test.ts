@@ -33,7 +33,12 @@ import {
   storeBotSecret,
 } from "../secrets/bot-secrets.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
-import { createConnection, saveConnection } from "./credential-provider-store.js";
+import {
+  createConnection,
+  loadConnection,
+  saveCatalog,
+  saveConnection,
+} from "./credential-provider-store.js";
 import { NO_AUTHENTICATOR_KEY, PROVIDER_FILL_FAILED } from "./external-login.prompt.js";
 import {
   findProviderLogin,
@@ -533,6 +538,23 @@ describe("a browser_act call that fills a provider login", () => {
       { nextApprovedTool: "browser_act" },
     );
     expect(replay.refusal).toEqual({ error: expect.stringContaining("Sign in first") });
+  });
+
+  it("stops a bot outside a collection grant before contacting the provider", async () => {
+    const w = await world();
+    const connection = (await loadConnection(w.store, USER, "conn1"))!;
+    await saveCatalog(
+      w.store,
+      w.scope,
+      connection,
+      [],
+      { key: "credential-provider-catalog:test", fence: 1 },
+      false,
+      { selected: { id: "work", name: "Work" }, bots: ["another"] },
+    );
+    const { refusal } = await prepare(w, { actions: signIn() });
+    expect(refusal).toEqual({ error: PROVIDER_FILL_FAILED });
+    expect(w.provider.control.requests).toBe(0);
   });
 
   it("refuses a helper, which fills nothing itself", async () => {

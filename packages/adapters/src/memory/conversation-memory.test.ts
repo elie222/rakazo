@@ -210,10 +210,11 @@ function harness(
     memberCount?: number;
   } = {},
 ) {
-  const generations = options.generations ?? [3, 3];
+  const generations = [...(options.generations ?? [3])];
   const messages = options.messages ?? directMessages;
   const provider = memoryProvider();
   const prisma = {
+    event: { findFirst: vi.fn(async (): Promise<{ id: string } | null> => ({ id: "clear" })) },
     run: {
       findUnique: vi.fn(async () => ({
         id: "run-1",
@@ -222,6 +223,7 @@ function harness(
         threadId: "thread-1",
         userId: "user-1",
         sourceMessageId: options.sourceMessageId ?? "message-1",
+        createdAt: at(1),
       })),
     },
     thread: {
@@ -232,7 +234,8 @@ function harness(
               botId: options.groupId ? null : "bot-1",
               spaceId: "space-1",
               groupId: options.groupId ?? null,
-              historyCompactionGeneration: generations.shift() ?? 3,
+              historyCompactionGeneration:
+                generations.length > 1 ? generations.shift()! : generations[0]!,
             },
       ),
     },
@@ -1004,6 +1007,44 @@ describe("retainRunConversation", () => {
     if (guard.name !== "memory.retain-turn") throw new Error("Wrong cleanup job");
     expect(guard.payload.pending).toMatchObject({ unconfirmed: true });
     expect(deps.jobs.cancel).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pruned chat’s pending turn in its original session and stops when connection, storage or scope changes", async () => {
+    const { deps, provider, prisma } = harness({ generations: [4] });
+    prisma.event.findFirst.mockResolvedValue(null);
+    const target = {
+      connectionIdentity: "connection-1",
+      scope: "isolated" as const,
+      storage: "session" as const,
+      generation: 3,
+    };
+    Object.assign(provider, { conversationStorage: "session" });
+    const configured = { provider, defaultScope: target.scope };
+    deps.memoryProviders.resolve.mockResolvedValue(configured);
+    provider.retainConversation.mockResolvedValueOnce({
+      ok: false,
+      error: "expired",
+      accountRefused: true,
+    });
+    await expect(retainRunConversation(deps, "run-1", [], target)).resolves.toEqual({});
+    const replacement = {
+      ...configured,
+      provider: { ...provider, connectionIdentity: "replacement" },
+    };
+    deps.memoryProviders.resolve.mockResolvedValue(replacement);
+    await retainRunConversation(deps, "run-1", [], target);
+    deps.memoryProviders.resolve.mockResolvedValue(configured);
+    await retainRunConversation(deps, "run-1", [], { ...target, storage: "turn" });
+    await retainRunConversation(deps, "run-1", [], { ...target, scope: "shared" });
+    expect(provider.retainConversation).toHaveBeenCalledOnce();
+    await retainRunConversation(deps, "run-1", [], target);
+    expect(provider.retainConversation).toHaveBeenCalledTimes(2);
+    expect(provider.retainConversation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ generation: 3 }),
+      expect.anything(),
+    );
+    expect(provider.purgeHistory).not.toHaveBeenCalled();
+    expect(JSON.stringify(deps.jobs.enqueue.mock.calls)).not.toContain("Lisbon");
   });
 
   it("ends without a retry when the provider refuses the account", async () => {

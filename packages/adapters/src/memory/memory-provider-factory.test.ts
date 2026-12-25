@@ -129,6 +129,9 @@ describe("SpaceMemoryProviderResolver", () => {
       });
 
       await expect(resolver.resolve("workspace-1")).resolves.toBeNull();
+      await expect(resolver.resolve("workspace-1", { retryOnFailure: true })).rejects.toThrow(
+        "revalidation",
+      );
       expect(lookup).toHaveBeenCalled();
       expect(secrets.load).not.toHaveBeenCalled();
     },

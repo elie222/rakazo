@@ -171,7 +171,11 @@ because delivery is at least once (see [run execution](./run-execution.md)).
 
 ## Limits
 
-- **One replica of each part.** Running several has not been designed or tested.
+- **Several copies.** The production Compose file can run
+  [several api and worker containers](./self-host-configuration.md#more-api-and-worker-containers) on
+  one machine; the webhook rule there applies here too. Send api requests that carry the same `callId`
+  to the same copy, or a voice call that reconnects can end. Several copies of web, or copies spread
+  over several machines, have not been tested.
 - **Scratch space.** With object storage, `DATA_DIR` holds only caches and staging. Keep
   `WORKSPACE_SAVE_MAX_GB` below the free scratch space of the process that saves homes.
 - **Open tabs.** The VM and k3s layouts keep the files of recent web builds on a volume. Without
