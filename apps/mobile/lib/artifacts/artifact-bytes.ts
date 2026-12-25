@@ -81,13 +81,17 @@ export async function downloadToFile(
     }
     partial.create();
     const handle = partial.open(FileMode.WriteOnly);
+    const reader = response.body?.getReader();
+    let completed = false;
     try {
-      const reader = response.body?.getReader();
       let received = 0;
       while (reader) {
         const { done, value } = await wait(reader.read());
         assertCurrent();
-        if (done) break;
+        if (done) {
+          completed = true;
+          break;
+        }
         await handle.writeBytes(value);
         received += value.byteLength;
       }
@@ -100,6 +104,10 @@ export async function downloadToFile(
       )
         throw new Error(errorText(""));
     } finally {
+      if (reader) {
+        if (!completed) void reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
       handle.close();
     }
     signal?.throwIfAborted();

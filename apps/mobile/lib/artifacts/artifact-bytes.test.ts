@@ -182,3 +182,35 @@ it("stops and saves nothing once the session it started in has changed", async (
   expect(files.size).toBe(0);
   expect(fetched.mock.calls[0]![1].signal?.aborted).toBe(true);
 });
+
+it("cancels and unlocks the response body stream on abort and unlocks on completion", async () => {
+  const onCancel = vi.fn();
+  const abortedBody = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(new Uint8Array([1]));
+    },
+    cancel: onCancel,
+  });
+  vi.stubGlobal("fetch", async () => new Response(abortedBody));
+  const stopAfterFirst = vi.fn().mockImplementation(() => {
+    throw new Error("aborted mid-stream");
+  });
+  await expect(
+    downloadArtifactBytes(context, "art-1", file, { assertCurrent: stopAfterFirst }),
+  ).rejects.toThrow("aborted mid-stream");
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(abortedBody.locked).toBe(false);
+
+  const onNormalCancel = vi.fn();
+  const completedBody = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1, 2, 3]));
+      controller.close();
+    },
+    cancel: onNormalCancel,
+  });
+  vi.stubGlobal("fetch", async () => new Response(completedBody));
+  expect(await downloadArtifactBytes(context, "art-1", file, { assertCurrent })).toBe(true);
+  expect(onNormalCancel).not.toHaveBeenCalled();
+  expect(completedBody.locked).toBe(false);
+});
