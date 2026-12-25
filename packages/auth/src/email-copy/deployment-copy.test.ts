@@ -96,6 +96,14 @@ describe("deployment email copy", () => {
     ]);
   });
 
+  it("does not resolve Object.prototype properties for locale or key names", () => {
+    const { copy } = reader(copyDir({ referral: { en: referral } }));
+    expect(copy.copy("referral", "toString")("subject")).toBe("Test subject");
+    expect(copy.copy("referral", "constructor")("subject")).toBe("Test subject");
+    expect(() => copy.copy("referral", "en")("toString" as never)).toThrow("no copy");
+    expect(() => copy.copy("referral", "en")("constructor" as never)).toThrow("no copy");
+  });
+
   it("lists copy this release does not use without failing", () => {
     const file = { ...everyLanguage(referral), "pt-br": referral };
     const read = readCopyFile(EMAIL_COPY_KEYS, EMAIL_LOCALES, "referral", file);
