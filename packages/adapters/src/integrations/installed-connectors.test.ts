@@ -3045,4 +3045,48 @@ describe("declared JSON request bodies", () => {
       if (declared === "header") expect(new Headers(init.headers).get("body")).toBe("legacy");
     },
   );
+
+  it("preserves Object.prototype property names when merging $ref sibling schemas", () => {
+    const imported = importOpenApiDocument({
+      openapi: "3.1.0",
+      servers: [{ url: "https://api.example.test/v1" }],
+      components: {
+        schemas: {
+          Base: {
+            type: "object",
+            properties: { id: { type: "string" } },
+          },
+        },
+      },
+      paths: {
+        "/items": {
+          post: {
+            operationId: "createItem",
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: {
+                    $ref: "#/components/schemas/Base",
+                    properties: {
+                      toString: { type: "string" },
+                      constructor: { type: "string" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const bodySchema = imported.operations[0]!.inputSchema.properties as Record<
+      string,
+      { properties?: Record<string, unknown> }
+    >;
+    expect(bodySchema.body?.properties).toMatchObject({
+      id: { type: "string" },
+      toString: { type: "string" },
+      constructor: { type: "string" },
+    });
+  });
 });

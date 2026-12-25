@@ -1032,9 +1032,10 @@ function mergeOpenApiSchemas(
     } else if (key === "properties" && asRecord(current) && asRecord(value)) {
       const properties = { ...(current as Record<string, unknown>) };
       for (const [name, property] of Object.entries(value as Record<string, unknown>)) {
-        const existing = asRecord(properties[name]);
+        const hasOwn = Object.hasOwn(properties, name);
+        const existing = hasOwn ? asRecord(properties[name]) : undefined;
         const next = asRecord(property);
-        if (properties[name] === undefined) properties[name] = property;
+        if (!hasOwn || properties[name] === undefined) properties[name] = property;
         else if (existing && next) properties[name] = mergeOpenApiSchemas(existing, next);
       }
       merged[key] = properties;
