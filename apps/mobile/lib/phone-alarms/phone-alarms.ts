@@ -41,23 +41,23 @@ export async function preparePhoneAlarm(
   const allowed = await alarms?.authorize();
   if (!alarms || allowed == null) return unsupported;
   if (!allowed) return { status: "denied" };
-  if (operation.action === "set_alarm") {
-    const { hour, minute, label } = operation.input;
-    return { perform: async () => ok({ id: await alarms.setAlarm(hour, minute, label) }) };
-  }
-  if (operation.action === "start_timer") {
-    const { seconds, label } = operation.input;
-    return { perform: async () => ok({ id: await alarms.startTimer(seconds, label) }) };
-  }
-  if (operation.action === "list_alarms")
-    return { perform: async () => ok({ alarms: await alarms.list() }) };
-  const { id } = operation.input;
-  const set = (await alarms.list()).some((alarm) => alarm.id === id);
-  if (!set) return { status: "unavailable" };
   return {
     perform: async () => {
-      await alarms.cancel(id);
-      return ok({ id });
+      switch (operation.action) {
+        case "set_alarm": {
+          const { hour, minute, label } = operation.input;
+          return ok({ id: await alarms.setAlarm(hour, minute, label) });
+        }
+        case "start_timer": {
+          const { seconds, label } = operation.input;
+          return ok({ id: await alarms.startTimer(seconds, label) });
+        }
+        case "list_alarms":
+          return ok({ alarms: await alarms.list() });
+        case "cancel_alarm":
+          await alarms.cancel(operation.input.id);
+          return ok({ id: operation.input.id });
+      }
     },
   };
 }

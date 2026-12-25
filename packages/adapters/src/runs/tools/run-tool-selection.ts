@@ -414,7 +414,7 @@ export function selectBuiltinToolsForRun(options: {
         (options.trigger === "user" || options.trigger === "follow_up") &&
         !options.voiceCall) ||
         !MAC_APP_NAMES.has(tool.name)) &&
-      ((options.phoneAlarms && !options.voiceCall) || !PHONE_ALARM_NAMES.has(tool.name)) &&
+      (options.phoneAlarms || !PHONE_ALARM_NAMES.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
       (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||

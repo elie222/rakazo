@@ -107,29 +107,18 @@ function privateDeviceRun(userId: string): Prisma.RunWhereInput {
   };
 }
 
-export async function macAppsAvailable(
+/** The owner's own device this private run was started from, if any. */
+export async function privateRunDevice(
   store: Pick<Store, "run">,
   run: { id: string; userId: string },
   digest?: string | null,
 ) {
-  return digest?.startsWith(MAC_DEVICE_PREFIX) ? isPrivateDeviceRun(store, run) : false;
-}
-
-export async function phoneAlarmsAvailable(
-  store: Pick<Store, "run">,
-  run: { id: string; userId: string },
-  digest?: string | null,
-) {
-  return digest && !digest.startsWith(MAC_DEVICE_PREFIX) ? isPrivateDeviceRun(store, run) : false;
-}
-
-async function isPrivateDeviceRun(store: Pick<Store, "run">, run: { id: string; userId: string }) {
-  return Boolean(
-    await store.run.findFirst({
-      where: { id: run.id, ...privateDeviceRun(run.userId) },
-      select: { id: true },
-    }),
-  );
+  if (!digest) return;
+  const found = await store.run.findFirst({
+    where: { id: run.id, ...privateDeviceRun(run.userId) },
+    select: { id: true },
+  });
+  if (found) return digest.startsWith(MAC_DEVICE_PREFIX) ? "mac" : "phone";
 }
 
 function originatingRun(session: Device, threadId?: string): Prisma.RunWhereInput {

@@ -358,7 +358,7 @@ it("keeps Mac tools out of other chats and defers their schemas on Mac", () => {
   }
 });
 
-it("offers phone alarms only for a message sent from a phone, outside calls", () => {
+it("offers phone alarms only for a message sent from a phone", () => {
   const options = {
     trigger: "user",
     groupId: null,
@@ -366,11 +366,10 @@ it("offers phone alarms only for a message sent from a phone, outside calls", ()
     semanticMemoryEnabled: false,
     messagingChannelRun: false,
   };
-  const offered = (phoneAlarms: boolean, voiceCall = false) =>
-    selectBuiltinToolsForRun({ ...options, phoneAlarms, voiceCall })
+  const offered = (phoneAlarms: boolean) =>
+    selectBuiltinToolsForRun({ ...options, phoneAlarms })
       .map((tool) => tool.name)
       .filter((name) => /_alarm|_timer/.test(name));
   expect(offered(true)).toEqual(["set_alarm", "start_timer", "list_alarms", "cancel_alarm"]);
   expect(offered(false)).toEqual([]);
-  expect(offered(true, true)).toEqual([]);
 });

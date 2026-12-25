@@ -9,7 +9,6 @@ const APP_FILES = [
   "RakazoIntents.swift",
   "VoiceMessageRecorder.swift",
   "VoiceMessageActivity.swift",
-  "CancelTimerIntent.swift",
 ];
 const WIDGET_TARGET = "RakazoWidgets";
 const NOTIFICATIONS = path.join(__dirname, "..", "modules", "rakazo-notifications", "ios");
@@ -22,7 +21,6 @@ const WIDGET_FILES = [
   "VoiceMessageActivity.swift",
   "WorkActivityAttributes.swift",
   "TimerLiveActivity.swift",
-  "CancelTimerIntent.swift",
 ];
 
 /**
@@ -62,10 +60,6 @@ function withAppIntents(config) {
     fs.copyFileSync(
       path.join(INTENTS, "VoiceMessageActivity.swift"),
       path.join(widgetDir, "VoiceMessageActivity.swift"),
-    );
-    fs.copyFileSync(
-      path.join(INTENTS, "CancelTimerIntent.swift"),
-      path.join(widgetDir, "CancelTimerIntent.swift"),
     );
     // The notifications module starts the bots-at-work card; the widget draws it.
     fs.copyFileSync(

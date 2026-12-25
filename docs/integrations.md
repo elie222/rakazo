@@ -36,16 +36,12 @@ before confirming the request there.
 
 ## Set alarms and timers on your phone
 
-In the mobile app, open a private text chat with a bot and ask it to wake you at 7 or start a
-20-minute timer. Keep that chat open until the bot answers. An alarm rings once, the next time your
-phone's clock shows that time. A timer runs for up to 24 hours. A bot can't change either one after
-setting it.
+In the mobile app, open a private text chat with a bot, ask it to wake you at 7 or start a 20-minute
+timer, and keep the chat open until it answers. An alarm rings once; a timer runs for up to 24 hours.
 
-- **iPhone:** needs iOS 26.1 or later. Allow alarms the first time iOS asks. They ring even in silent
-  mode or with Rakazo closed. A running timer shows a countdown with a **Cancel** button on the Lock
-  Screen and in the Dynamic Island. The bot can list and cancel the alarms and timers bots set.
-- **Android:** the bot hands them to your Clock app, which may open. The Clock app doesn't confirm
-  that it saved them, so check there. Stop them there too.
+- **iPhone:** needs iOS 26.1 or later. Allow alarms when iOS asks. The bot can also list and cancel
+  the alarms and timers bots set.
+- **Android:** the bot hands them to your Clock app, so check there that they are set.
 
 ## Use your Mac's calendar
 
