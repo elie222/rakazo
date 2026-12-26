@@ -148,11 +148,12 @@ export function PageView({
               )}
               style={{ height: height + 32 }}
             />
-            {/* One row, so the title gets what the controls leave it in any language. Touch controls
+            {/* One row: the title is centred while it fits and gets what the controls leave it in any
+                language. Controls too wide for the window push into the leading inset. Touch controls
                 sit 6px in from the sheet's 28px corners: 22px round plus 6 is 28. */}
             <div
               className={cn(
-                "pointer-events-none absolute inset-x-0 z-10 grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-1 print:hidden",
+                "pointer-events-none absolute inset-x-0 z-10 grid grid-cols-[1fr_minmax(0,auto)_1fr] justify-end gap-x-2 gap-y-1 print:hidden",
                 topOffsetClass,
                 compact ? "pr-[6px]" : "pr-3",
               )}
@@ -180,7 +181,7 @@ export function PageView({
                   <DialogTitle className="sr-only">{t`Page`}</DialogTitle>
                 )}
               </div>
-              <div className="app-no-drag pointer-events-auto flex items-center gap-2">
+              <div className="app-no-drag pointer-events-auto flex items-center justify-end gap-2">
                 {/* Keeps its place until the page is drawn, so the title does not move. */}
                 <DownloadPdfButton
                   variant="floating"

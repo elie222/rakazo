@@ -667,6 +667,8 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         where: {
           id: page.id,
           currentVersion: page.currentVersion,
+          // A restore sets the title from the one it read, so a rename since then stops it.
+          ...(restored ? { title: page.title } : {}),
           ...(unapproved
             ? { visibility: "private" }
             : approvedVisibility

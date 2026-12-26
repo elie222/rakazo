@@ -1902,6 +1902,19 @@ describePages("pages", () => {
     await rpc(app, cookie, "pages/restoreVersion", { pageId, version: 1 });
     expect(await name()).toBe("Golf day");
 
+    // One typed between the bot's read and its save stops the restore instead of being lost.
+    await holdingPageRow(pageId, async (waitFor, tx) => {
+      await rpc(app, cookie, "threads/send", {
+        botId: bot.id,
+        text: `call save_page with ${JSON.stringify({ pageId, restore: 2 })}`,
+      });
+      await waitFor(1);
+      await tx.page.update({ where: { id: pageId }, data: { title: "Typed during" } });
+    });
+    await sendAndWait(app, cookie, bot.id, { text: "hello" });
+    expect(await lastResult(bot.id)).toMatchObject({ unchanged: true });
+    expect(await name()).toBe("Typed during");
+
     // Past what the database can count, a version is refused like any other that cannot exist.
     expect(
       (await raw(app, cookie, "pages/restoreVersion", { pageId, version: 2 ** 31 })).status,
