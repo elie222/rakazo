@@ -1,6 +1,6 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { hostCredentialSource, resolveDeploymentModel } from "../../../models/deployment-model.js";
 import { agentCliModelSeesImages, modelAcceptsImageInput } from "../../../models/model-vision.js";
@@ -28,7 +28,8 @@ describe("openCodeAgent", () => {
 
     expect(launch.args).toEqual(["acp"]);
     expect(launch.env).toMatchObject({
-      PATH: "/usr/bin",
+      // OpenCode's own installer puts it in a folder of its own.
+      PATH: ["/usr/bin", join(homedir(), ".opencode", "bin")].join(delimiter),
       HOME: "/home/operator",
       OPENCODE_DISABLE_PROJECT_CONFIG: "1",
       OPENCODE_DISABLE_CLAUDE_CODE: "1",
