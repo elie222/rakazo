@@ -389,6 +389,9 @@ export default function VoiceSettings() {
   }
 
   const selected = catalog.find((entry) => entry.id === provider);
+  const activeProviderEntry = status?.provider
+    ? catalog.find((entry) => entry.id === status.provider)
+    : undefined;
   const credential = credentials.find((entry) => entry.provider === provider);
   const hiddenSelfHosted =
     !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
@@ -957,7 +960,7 @@ export default function VoiceSettings() {
           ) : null}
         </>
       ) : null}
-      {deviceSettings && (deviceVoice || (status?.ready && !status.realtimeOnly)) ? (
+      {deviceSettings && (deviceVoice || (status?.ready && !activeProviderEntry?.realtimeOnly)) ? (
         <NativeActionButton
           disabled={pending !== null}
           label={t`Hear a sample`}
