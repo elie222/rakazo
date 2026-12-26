@@ -17,7 +17,7 @@ import { runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { USER_JOINED_NOTE, USER_MISSED_NOTE } from "./call-agent.prompt.js";
 import type { PhoneCallBlock } from "./phone-call-cards.js";
-import { NO_PENDING_HANGUP, transitionPhoneCall } from "./phone-call-cards.js";
+import { NO_PENDING_HANGUP, transitionPhoneCall, updatePhoneCallCard } from "./phone-call-cards.js";
 import { hashToken, returnToken } from "./phone-call-identity.js";
 import { hangUpProviderCall, phoneCallRecoverAt } from "./phone-call-recovery.js";
 import type { PhoneCallActor, PhoneCallService } from "./phone-call-service.js";
@@ -65,7 +65,7 @@ export async function takeOverPhoneCall(
       OR: [{ handoverUntil: null }, { handoverUntil: { lte: new Date() } }],
     },
     data: { status: "ringing_user", streamTokenHash: ring },
-    card: countRing,
+    card: (block) => ({ ...countRing(block), status, ownerUserId: actor.userId }),
     alongside: async (tx, shown) => {
       // Rings are counted on the card, so none starts once clearing the chat removed it.
       if (!shown) throw new ClientError("CONFLICT", NOT_NOW);
@@ -89,16 +89,23 @@ export async function takeOverPhoneCall(
   } catch (error) {
     getLogger().warn("phone_call.takeover_failed", { callId, error });
     if ((errorStatus(error) ?? 500) < 500) {
-      await transitionPhoneCall(service.deps, call, {
+      const refunded = await transitionPhoneCall(service.deps, call, {
         from: { status: "ringing_user", streamTokenHash: ring },
         data: { status, streamTokenHash },
-        card: ({ takeoverRings = 1 }) => ({
+        card: (block) => ({
           status,
           takeover: undefined,
-          takeoverRings: takeoverRings - 1,
+          ...refundRing(block),
         }),
         alongside: (tx) => jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt())),
       });
+      if (!refunded)
+        await updatePhoneCallCard(
+          service.deps,
+          call,
+          (block) => ({ ...block, ...refundRing(block) }),
+          true,
+        );
     } else {
       // Without a clear refusal the phone may ring all the same, so the ring counts.
       const ended = await bestEffort(
@@ -118,13 +125,17 @@ export async function takeOverPhoneCall(
   }
 }
 
+function refundRing({ takeoverRings = 1 }: PhoneCallBlock) {
+  return { takeoverRings: takeoverRings - 1 };
+}
+
 function countRing({ takeoverRings = 0 }: PhoneCallBlock): Partial<PhoneCallBlock> {
   if (takeoverRings >= PHONE_CALL_MAX_RINGS)
     throw new ClientError(
       "CONFLICT",
       "Your phone was already called three times. The AI is still on the call.",
     );
-  return { status: "connected", takeover: "ringing", takeoverRings: takeoverRings + 1 };
+  return { takeover: "ringing", takeoverRings: takeoverRings + 1 };
 }
 
 /** The user stops their phone from ringing, for example because they gave a wrong number. */
@@ -134,7 +145,7 @@ export async function stopRingingUser(
   callId: string,
 ): Promise<void> {
   const { externalId, streamTokenHash: ring } = await findOwnCall(service, actor, callId);
-  if (!externalId || !(await endRing(service, { callId, ring, externalId }, "missed")))
+  if (!externalId || !(await endRing(service, { callId, ring, externalId }, "stopped")))
     throw new ClientError("CONFLICT", "Your phone is not ringing.");
 }
 
@@ -169,7 +180,7 @@ export async function phoneTakeoverStep(
   const joined = await transitionPhoneCall(service.deps, call, {
     from: { status: "ringing_user", streamTokenHash: ring },
     data: { status: "with_user" },
-    card: () => ({ status: "connected", takeover: "joined" }),
+    card: () => ({ takeover: "joined" }),
     note: USER_JOINED_NOTE,
   });
   if (joined) return "join";
@@ -196,7 +207,7 @@ async function closeRing(
   service: PhoneCallService,
   callId: string,
   ring: string,
-  takeover: "missed" | "unreachable",
+  takeover: "missed" | "unreachable" | "stopped",
 ): Promise<PhoneStreamTarget | undefined> {
   const call = await findCall(service, { id: callId, streamTokenHash: ring });
   if (!call) return undefined;
@@ -217,7 +228,7 @@ async function closeRing(
 async function endRing(
   service: PhoneCallService,
   { callId, ring, externalId }: BackgroundJobPayloads["phone_call.takeover"],
-  takeover: "missed" | "unreachable",
+  takeover: "missed" | "unreachable" | "stopped",
 ): Promise<boolean> {
   const back = await closeRing(service, callId, ring, takeover);
   if (!back) return false;

@@ -56,7 +56,11 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     const taps = await Promise.allSettled([takeOver(), takeOver()]);
     expect(taps.map((tap) => tap.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(dialed.rang).toEqual([{ from: dialed.from, to: "+14155550123" }]);
-    expect(await card(run, callId)).toMatchObject({ status: "connected", takeover: "ringing" });
+    expect(await card(run, callId)).toMatchObject({
+      status: "connected",
+      takeover: "ringing",
+      ownerUserId: run.userId,
+    });
     await expect(calls.say(run, callId, "Hello")).rejects.toMatchObject({ code: "CONFLICT" });
     // A message sent as they tapped: nobody would hear it.
     const late = { speaker: "user", text: "Hello", atMs: 0 } as const;
@@ -129,6 +133,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     );
     await takeOver();
     const ring = new URL(dial.mock.lastCall![1].stepUrl).searchParams.get("ring");
+    expect(await card(run, callId)).toMatchObject({ status: "on_hold", takeover: "ringing" });
     dial.mockRestore();
     expect(ring).toMatch(/^on_hold\./);
     await step("finished", ring!);
@@ -304,7 +309,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     const resumed = dialed.redirects[0]!;
     expect(hashToken(resumed.parameters.token!)).toBe(back.streamTokenHash);
     expect(resumed.say?.text).toContain("The assistant is back");
-    expect(await card(run, callId)).toMatchObject({ takeover: "missed", takeoverRings: 1 });
+    expect(await card(run, callId)).toMatchObject({ takeover: "stopped", takeoverRings: 1 });
     expect(await step("accepted", stopped)).toBe("hang_up");
     // The ring ended by itself in the same moment: both answers open the same stream.
     expect(await step("finished", stopped)).toEqual(resumed);
@@ -344,6 +349,21 @@ postgres("taking over a phone call (PostgreSQL)", () => {
       throw refusal();
     });
     await expect(takeOver()).rejects.toThrow(message);
+    expect((await card(run, callId))?.takeoverRings).toBe(0);
+  });
+
+  it("refunds only the refused ring when another window stopped it and rang again", async () => {
+    const { run, calls, callId, takeOver, ring } = await connected();
+    let second: string | undefined;
+    vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
+      await stopRingingUser(calls, run, callId);
+      await takeOver();
+      second = await ring();
+      throw refusal();
+    });
+    await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await ring()).toBe(second);
+    expect(await card(run, callId)).toMatchObject({ takeover: "ringing", takeoverRings: 1 });
   });
 
   it("rings nobody while the AI's audio moves to a new stream", async () => {

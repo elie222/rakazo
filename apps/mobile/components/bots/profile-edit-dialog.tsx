@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { TextInputProps } from "react-native";
 import { Alert, Modal, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { lengthLimitMessage, promptText } from "../../lib/dialogs/text-prompt";
@@ -11,7 +11,7 @@ import { NativeSymbol } from "../native/native-symbol";
 /**
  * Edits one line of text: the system prompt on iOS (Alert.prompt is iOS-only), a small dialog
  * elsewhere. `ask` opens it on a value; Save hands back the trimmed text, never an empty one when
- * `required`. The system prompt takes `keyboardType` but has no autofill.
+ * `required`. An action that can become unavailable needs a dismissible dialog even on iOS.
  */
 export function useTextEditDialog(
   label: string,
@@ -19,8 +19,12 @@ export function useTextEditDialog(
   saveLabel?: string,
   {
     required = false,
+    available,
     ...input
-  }: Pick<TextInputProps, "keyboardType" | "autoComplete"> & { required?: boolean } = {},
+  }: Pick<TextInputProps, "keyboardType" | "autoComplete"> & {
+    required?: boolean;
+    available?: boolean;
+  } = {},
 ): {
   ask: (value: string, onCommit: (next: string) => void, message?: string) => void;
   dialog: ReactNode;
@@ -32,11 +36,15 @@ export function useTextEditDialog(
     onCommit: (next: string) => void;
     message?: string;
   } | null>(null);
+  const systemPrompt = Platform.OS === "ios" && available === undefined;
+  useEffect(() => {
+    if (available === false) setAsked(null);
+  }, [available]);
   function commit(next: string, onCommit: (next: string) => void) {
     const trimmed = next.trim();
     if (required && !trimmed) return;
     if (trimmed.length > maxLength) {
-      if (Platform.OS === "ios") prompt(next, onCommit, lengthLimitMessage(maxLength));
+      if (systemPrompt) prompt(next, onCommit, lengthLimitMessage(maxLength));
       return;
     }
     setAsked(null);
@@ -53,11 +61,11 @@ export function useTextEditDialog(
     });
   }
   function ask(value: string, onCommit: (next: string) => void, message?: string) {
-    if (Platform.OS === "ios") prompt(value, onCommit, message);
+    if (systemPrompt) prompt(value, onCommit, message);
     else setAsked({ draft: value, onCommit, message });
   }
   const dialog =
-    Platform.OS !== "ios" && asked ? (
+    available !== false && asked ? (
       <Modal transparent animationType="fade" onRequestClose={() => setAsked(null)}>
         <View
           style={{ flex: 1, justifyContent: "center", padding: 24, backgroundColor: native.fill }}

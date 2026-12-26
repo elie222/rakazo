@@ -65,8 +65,10 @@ export async function transitionPhoneCall(
     data: Prisma.PhoneCallUpdateManyMutationInput;
     card: (block: PhoneCallBlock) => Partial<PhoneCallBlock> | null;
     note?: string;
-    /** More writes of the same transaction; `shown` is false once the card is gone. */
-    alongside?: (tx: Prisma.TransactionClient, shown: boolean) => Promise<unknown>;
+    alongside?: (
+      tx: Prisma.TransactionClient,
+      shown: PhoneCallBlock | undefined,
+    ) => Promise<unknown>;
   },
 ): Promise<boolean> {
   const changed = await runAsSystem("update a phone call and its card", () =>
@@ -92,7 +94,7 @@ export async function transitionPhoneCall(
         const patch = card(block);
         return patch && { ...block, ...patch, lines: Math.max(block.lines, length) };
       });
-      await alongside?.(tx, shown !== null);
+      await alongside?.(tx, shown?.next);
       return shown;
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );

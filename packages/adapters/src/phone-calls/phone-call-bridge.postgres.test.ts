@@ -16,6 +16,7 @@ import {
   postgresOnly,
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
+import { hashToken } from "./phone-call-identity.js";
 import { phoneCallTopic } from "./phone-call-service.js";
 import { phoneTakeoverStep, stopRingingUser, takeOverPhoneCall } from "./phone-call-takeover.js";
 import { twilioMediaCodec } from "./twilio-wire-format.js";
@@ -877,6 +878,42 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(sessions[1]?.audio).toEqual([GREETING]);
     expect((await db.row(callId)).wakePending).toBe(false);
   });
+
+  it.each(["ringing", "joined"])(
+    "restores the card when an older worker reconnects the AI while %s",
+    async (state) => {
+      const { bridge, calls, callId, externalId, makeBridge, sessions, run, socket, started } =
+        await connect();
+      const session = await started();
+      session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+      await vi.waitFor(async () => expect((await db.row(callId)).status).toBe("on_hold"));
+      await takeOverPhoneCall(calls, run, callId, "415 555 0123");
+      socket.receive({ event: "stop" });
+      await bridge.drain();
+      if (state === "joined")
+        await phoneTakeoverStep(calls, callId, "accepted", (await db.row(callId)).streamTokenHash);
+      const token = "replacement";
+      await db.fixture(() =>
+        db.prisma.phoneCall.update({
+          where: { id: callId },
+          data: { streamTokenHash: hashToken(token), handoverUntil: new Date(Date.now() + 45_000) },
+        }),
+      );
+      const next = makeBridge();
+      const replacement = new FakeSocket();
+      next.accept(replacement as unknown as WebSocket);
+      replacement.receive({
+        event: "start",
+        start: { streamSid: STREAM, callSid: externalId, customParameters: { callId, token } },
+      });
+      await vi.waitFor(() => expect(sessions).toHaveLength(2));
+      expect((await db.row(callId)).status).toBe("on_hold");
+      expect((await db.card(run, callId))?.takeover).toBeUndefined();
+      await calls.say(run, callId, "Please wait");
+      replacement.receive({ event: "stop" });
+      await next.drain();
+    },
+  );
 
   it("resumes the agent with the conversation so far when the user misses a takeover", async () => {
     const { bridge, calls, started, callId, externalId, makeBridge, sessions, run, socket } =

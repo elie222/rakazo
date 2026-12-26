@@ -4,15 +4,13 @@ import { PHONE_CALL_SAY_MAX_CHARS, PHONE_NUMBER_MAX_CHARS } from "@rakazo/contra
 import { displayPhoneNumber } from "@rakazo/core";
 import type { PhoneCallBlock } from "@rakazo/i18n/phone-call";
 import {
-  phoneCallCanTakeOver,
   phoneCallLive,
-  phoneCallMissedLine,
   phoneCallSpeaker,
-  phoneCallStatusLine,
   phoneCallTakenOver,
+  phoneCallView,
 } from "@rakazo/i18n/phone-call";
 import { typeScale } from "@rakazo/ui-tokens";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -27,7 +25,7 @@ import { errorText } from "../../lib/api/user-error";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
-import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
+import { ThreadViewerContext, useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { useTextEditDialog } from "../bots/profile-edit-dialog";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
@@ -46,6 +44,11 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const seconds = useSecondsSince(
     block.takeover === "joined" ? "joined" : block.status,
     block.status === "connected" || block.status === "on_hold",
+  );
+  const { controls, transcript, canTakeOver, missed, question, status } = phoneCallView(
+    block,
+    useContext(ThreadViewerContext),
+    seconds,
   );
   const [open, setOpen] = useState(false);
   const end = useSave({
@@ -68,7 +71,12 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     t`Your US or Canadian phone number`,
     PHONE_NUMBER_MAX_CHARS,
     t`Take over`,
-    { keyboardType: "phone-pad", autoComplete: "tel", required: true },
+    {
+      keyboardType: "phone-pad",
+      autoComplete: "tel",
+      required: true,
+      available: canTakeOver && !readOnly,
+    },
   );
   function askPhone(phone: string, message: string) {
     phoneDialog.ask(phone, takeOver.run, message);
@@ -79,8 +87,6 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     onFailed: (error) => Alert.alert(t`Could not stop ringing`, errorText(error)),
   });
   const ringing = block.takeover === "ringing";
-  const missed = phoneCallMissedLine(block);
-  const question = live && !phoneCallTakenOver(block) ? block.question?.trim() : undefined;
   function confirmEnd() {
     Alert.alert(t`End this call?`, undefined, [
       { text: t`Cancel`, style: "cancel" },
@@ -105,7 +111,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
               {displayPhoneNumber(block.to)}
             </Text>
             <Text numberOfLines={1} style={[styles.status, { color: tokens.mutedForeground }]}>
-              {phoneCallStatusLine(block, seconds)}
+              {status}
             </Text>
           </View>
         </View>
@@ -124,14 +130,14 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
       {missed ? (
         <Text style={[styles.secondary, { color: tokens.mutedForeground }]}>{missed}</Text>
       ) : null}
-      {live && !readOnly ? (
+      {controls && !readOnly ? (
         <PhoneCallSay callId={block.callId} hidden={phoneCallTakenOver(block)} />
       ) : null}
       {!live && block.outcome ? (
         // The far end's words, summarized: plain text, never markup.
         <Text style={[styles.body, { color: tokens.foreground }]}>{block.outcome}</Text>
       ) : null}
-      {block.lines > 0 ? (
+      {transcript ? (
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
@@ -149,10 +155,10 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           />
         </Pressable>
       ) : null}
-      {open && block.lines > 0 ? <PhoneCallTranscript block={block} /> : null}
-      {live && !readOnly ? (
+      {open && transcript ? <PhoneCallTranscript block={block} /> : null}
+      {controls && !readOnly ? (
         <View style={styles.actions}>
-          {ringing || phoneCallCanTakeOver(block) ? (
+          {ringing || canTakeOver ? (
             <NativeActionButton
               label={ringing ? t`Stop ringing` : t`Take over`}
               prominence="secondary"
@@ -180,7 +186,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           />
         </View>
       ) : null}
-      {live ? phoneDialog.dialog : null}
+      {phoneDialog.dialog}
     </ThreadCard>
   );
 }

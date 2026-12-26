@@ -49,7 +49,9 @@ Rakazo buys each user a US number of their own when their first call is approved
 - Taking over rings a second phone, which Twilio charges as another call. A user's phone is rung at most three times during a call. A ring the user stops counts; one Twilio refuses does not.
 - Twilio hangs up any call after `TELEPHONY_MAX_CALL_MINUTES`, even if Rakazo has stopped.
 
-Calls move to another API process when one restarts. With a single API process, a restart ends any live call.
+Only the person who placed the call can take over, stop ringing, message the AI, end the call or open its transcript. Other members of a shared chat see the call status.
+
+Calls move to another API process when one restarts. With a single API process, a restart ends any live call. When first deploying takeover support, finish upgrading all API and worker processes before using it. An older API cannot answer the dial result and the call can end. An older worker can also reconnect the AI in place of a person.
 
 These guard against a runaway bot, not against a determined user: deleting a chat also deletes its calls, so they no longer count toward the daily limit. For a hard spending ceiling, set usage triggers or a balance limit in your Twilio account.
 

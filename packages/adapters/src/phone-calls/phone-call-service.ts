@@ -236,6 +236,7 @@ export class PhoneCallService {
     const block: PhoneCallBlock = {
       kind: "phone_call",
       callId,
+      ownerUserId: run.userId,
       to: input.to,
       toLabel: input.name,
       goal: input.goal,

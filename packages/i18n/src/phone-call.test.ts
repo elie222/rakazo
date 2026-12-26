@@ -1,9 +1,40 @@
 import { i18n } from "@lingui/core";
 import { beforeAll, expect, it } from "vitest";
 import type { PhoneCallBlock } from "./phone-call.js";
-import { phoneCallCanTakeOver, phoneCallMissedLine, phoneCallStatusLine } from "./phone-call.js";
+import {
+  phoneCallCanTakeOver,
+  phoneCallMissedLine,
+  phoneCallStatusLine,
+  phoneCallView,
+} from "./phone-call.js";
 
 beforeAll(() => i18n.activate("en"));
+
+it("keeps call actions, questions, transcripts and personal wording with the owner", () => {
+  const block = {
+    ownerUserId: "owner",
+    status: "connected",
+    lines: 1,
+    question: "When?",
+  } as PhoneCallBlock;
+  expect(phoneCallView(block, "owner", 1)).toMatchObject({
+    controls: true,
+    transcript: true,
+    canTakeOver: true,
+    question: "When?",
+  });
+  for (const takeover of ["ringing", "joined", "stopped", "missed", "unreachable"] as const) {
+    const view = phoneCallView({ ...block, takeover }, "other", 1);
+    expect(view).toMatchObject({
+      controls: false,
+      transcript: false,
+      canTakeOver: false,
+      question: undefined,
+      missed: undefined,
+    });
+    expect(view.status).not.toMatch(/you/i);
+  }
+});
 
 it.each([
   [{ status: "connected" }, 65, "In call · 1:05"],

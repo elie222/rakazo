@@ -4,12 +4,10 @@ import { PHONE_CALL_SAY_MAX_CHARS, PHONE_NUMBER_MAX_CHARS } from "@rakazo/contra
 import { displayPhoneNumber } from "@rakazo/core";
 import type { PhoneCallBlock } from "@rakazo/i18n/phone-call";
 import {
-  phoneCallCanTakeOver,
   phoneCallLive,
-  phoneCallMissedLine,
   phoneCallSpeaker,
-  phoneCallStatusLine,
   phoneCallTakenOver,
+  phoneCallView,
 } from "@rakazo/i18n/phone-call";
 import {
   Button,
@@ -24,7 +22,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, ChevronDown, PhoneOff, PhoneOutgoing } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useId, useRef, useState } from "react";
-import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorDetails } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -37,6 +35,11 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const seconds = useSecondsSince(
     block.takeover === "joined" ? "joined" : block.status,
     block.status === "connected" || block.status === "on_hold",
+  );
+  const { controls, transcript, canTakeOver, missed, question, status } = phoneCallView(
+    block,
+    useQueryUserId(),
+    seconds,
   );
   const [open, setOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -53,8 +56,6 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     failed: t`Could not stop ringing`,
   });
   const ringing = block.takeover === "ringing";
-  const missed = phoneCallMissedLine(block);
-  const question = live && !phoneCallTakenOver(block) ? block.question?.trim() : undefined;
   return (
     <BuiCard
       data-testid="phone-call-card"
@@ -76,9 +77,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
               {displayPhoneNumber(block.to)}
             </span>
           </div>
-          <div className="truncate text-label tabular-nums text-muted-foreground">
-            {phoneCallStatusLine(block, seconds)}
-          </div>
+          <div className="truncate text-label tabular-nums text-muted-foreground">{status}</div>
         </div>
       </div>
       <p className="line-clamp-2 text-body text-muted-foreground" dir="auto">
@@ -95,14 +94,14 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
         </div>
       ) : null}
       {missed ? <p className="text-body text-muted-foreground">{missed}</p> : null}
-      {live ? <PhoneCallSay callId={block.callId} hidden={phoneCallTakenOver(block)} /> : null}
+      {controls ? <PhoneCallSay callId={block.callId} hidden={phoneCallTakenOver(block)} /> : null}
       {!live && block.outcome ? (
         // The far end's words, summarized: plain text, never markup.
         <p className="whitespace-pre-wrap wrap-anywhere text-body text-foreground" dir="auto">
           {block.outcome}
         </p>
       ) : null}
-      {block.lines > 0 ? (
+      {transcript ? (
         <Collapsible open={open} className="flex flex-col gap-2">
           <Button
             variant="ghost"
@@ -125,9 +124,9 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           </CollapsibleContent>
         </Collapsible>
       ) : null}
-      {live ? (
+      {controls ? (
         <div className="flex justify-end gap-2">
-          {ringing || phoneCallCanTakeOver(block) ? (
+          {ringing || canTakeOver ? (
             <Button
               variant="secondary"
               size="sm"
@@ -152,14 +151,16 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           </Button>
         </div>
       ) : null}
-      {takeOverOpen && live ? (
+      {takeOverOpen && controls ? (
         <PhoneCallTakeOver
           callId={block.callId}
           heading={heading}
+          eligible={canTakeOver}
+          ringing={ringing}
           onClose={() => setTakeOverOpen(false)}
         />
       ) : null}
-      {confirmOpen ? (
+      {confirmOpen && controls ? (
         <ConfirmDialog
           title={t`End this call?`}
           confirmLabel={t`End call`}
@@ -177,9 +178,13 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
 function PhoneCallTakeOver({
   callId,
   heading,
+  eligible,
+  ringing,
   onClose,
 }: {
   callId: string;
+  eligible: boolean;
+  ringing: boolean;
   heading: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
@@ -197,7 +202,13 @@ function PhoneCallTakeOver({
     // The clicked button was disabled while it ran, which dropped the focus.
     onFailed: () => field.current?.focus(),
   });
-  const ready = phone.trim() !== "" && !takeOver.pending;
+  const localRing = useRef(false);
+  useEffect(() => {
+    if (eligible) localRing.current = false;
+    else if (ringing && takeOver.pending) localRing.current = true;
+    else if (!ringing || !localRing.current) onClose();
+  }, [eligible, ringing, takeOver.pending, onClose]);
+  const ready = eligible && phone.trim() !== "" && !takeOver.pending;
   return (
     <ConfirmDialog
       title={t`Take over this call?`}

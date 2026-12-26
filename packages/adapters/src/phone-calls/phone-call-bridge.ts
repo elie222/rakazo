@@ -13,6 +13,7 @@ import type { PhoneCallLine } from "@rakazo/contracts";
 import { abortableDelay, retry } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import {
+  assertLeaseHeld,
   LeaseHeldError,
   LeaseLostError,
   runAsSystem,
@@ -30,6 +31,7 @@ import {
   callAgentUserMessage,
 } from "./call-agent.prompt.js";
 import { CALL_AGENT_TOOLS } from "./call-agent.tool-definition.js";
+import { transitionPhoneCall } from "./phone-call-cards.js";
 import { hashToken, phoneCallTokenMatches, returnToken } from "./phone-call-identity.js";
 import { readPhoneCallFacts, readPhoneCallLines } from "./phone-call-readers.js";
 import {
@@ -38,6 +40,7 @@ import {
   PHONE_MEDIA_TAIL_MS,
   phoneCallLeaseKey,
   renewPhoneCallRecovery,
+  TAKEN_OVER,
 } from "./phone-call-recovery.js";
 import type { PhoneCallService } from "./phone-call-service.js";
 import { PHONE_CALL_ROUTES, phoneCallTopic } from "./phone-call-service.js";
@@ -358,7 +361,24 @@ export class PhoneCallBridge {
       socket.close(1000, "ended");
       return false;
     }
-    if (call.handoverUntil) {
+    if (TAKEN_OVER.includes(call.status)) {
+      // A recovery already running on an older worker can displace the person on the line.
+      const resumed = await transitionPhoneCall(this.deps.service.deps, call, {
+        from: { status: { in: TAKEN_OVER }, streamTokenHash: call.streamTokenHash },
+        data: { status: "connected", handoverUntil: null },
+        card: () => ({ takeover: undefined }),
+        alongside: async (tx, shown) => {
+          await assertLeaseHeld(tx, lease);
+          call.status = shown?.status === "on_hold" ? "on_hold" : "connected";
+          if (call.status === "on_hold")
+            await tx.phoneCall.update({ where: { id: call.id }, data: { status: call.status } });
+        },
+      });
+      if (!resumed) {
+        socket.close(1000, "ended");
+        return false;
+      }
+    } else if (call.handoverUntil) {
       await runAsSystem("accept replacement media under its lease", () =>
         this.deps.prisma.phoneCall.updateMany({
           where: { id: call.id, streamTokenHash: call.streamTokenHash },
