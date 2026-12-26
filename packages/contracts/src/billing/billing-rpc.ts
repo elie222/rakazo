@@ -27,7 +27,8 @@ import {
   PlanLimitsSchema,
   UsageBreakdownInputSchema,
   UsageBreakdownSchema,
-  UsageRecordSchema,
+  UsageListInputSchema,
+  UsageListSchema,
   UsageSummarySchema,
 } from "./usage.js";
 
@@ -146,7 +147,7 @@ export const billingRpc = {
     revoke: oc.input(z.object({ id: Id })).output(AccessGrantSchema),
   },
   usage: {
-    list: oc.output(z.array(UsageRecordSchema)),
+    list: oc.input(UsageListInputSchema.optional()).output(UsageListSchema),
     summary: oc.output(UsageSummarySchema),
     breakdown: oc.input(UsageBreakdownInputSchema).output(UsageBreakdownSchema),
     /** Eligible subscription sign-ins and their allowance status; pass `refresh` to re-check. */

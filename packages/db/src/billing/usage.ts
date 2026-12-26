@@ -1,4 +1,5 @@
 import type { AgentRuntimeEvent, UsageOperationKind } from "@rakazo/adapter-kit";
+import type { Actor, UsageList, UsageListInput, UsageRecord } from "@rakazo/contracts";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import {
@@ -135,4 +136,76 @@ export async function recordUsage(
       });
     }, USAGE_TRANSACTION_OPTIONS),
   );
+}
+
+/** The member's own usage in one Space, newest first, paged by a keyset on (createdAt, id). */
+export async function listUsageRecords(
+  prisma: Pick<PrismaClient, "usageRecord" | "run">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  input?: UsageListInput,
+): Promise<UsageList> {
+  const limit = input?.limit ?? 100;
+  const threadRuns = input?.threadId
+    ? (
+        await prisma.run.findMany({
+          where: { threadId: input.threadId, spaceId: actor.spaceId, userId: actor.userId },
+          select: { id: true },
+        })
+      ).map((run) => run.id)
+    : undefined;
+  const cursor = input?.cursor;
+  const rows = await prisma.usageRecord.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      fundingSource: "customer",
+      AND: [
+        ...(threadRuns
+          ? [{ OR: [{ runId: { in: threadRuns } }, { parentRunId: { in: threadRuns } }] }]
+          : []),
+        ...(cursor
+          ? [
+              {
+                OR: [
+                  { createdAt: { lt: new Date(cursor.createdAt) } },
+                  { createdAt: new Date(cursor.createdAt), id: { lt: cursor.id } },
+                ],
+              },
+            ]
+          : []),
+      ],
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
+  });
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: page.map((row) => ({
+      id: row.id,
+      botId: row.botId,
+      runId: row.runId,
+      provider: row.provider,
+      model: row.model,
+      inputTokens: row.inputTokens,
+      outputTokens: row.outputTokens,
+      cacheReadTokens: row.cacheReadTokens,
+      cacheWriteTokens: row.cacheWriteTokens,
+      cacheWrite1hTokens: row.cacheWrite1hTokens,
+      reasoningTokens: row.reasoningTokens,
+      totalTokens: row.totalTokens,
+      costUsd: row.costUsd,
+      costSource: row.costSource,
+      pricingVersion: row.pricingVersion,
+      usageSource: row.usageSource,
+      callId: row.callId,
+      operationId: row.operationId,
+      operationKind: row.operationKind as UsageRecord["operationKind"],
+      parentRunId: row.parentRunId,
+      agentId: row.agentId,
+      createdAt: row.createdAt.toISOString(),
+    })),
+    nextCursor:
+      rows.length > limit && last ? { createdAt: last.createdAt.toISOString(), id: last.id } : null,
+  };
 }

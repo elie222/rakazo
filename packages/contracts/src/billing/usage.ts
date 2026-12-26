@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
 
-export const UsageRecordSchema = z.object({
+const UsageRecordSchema = z.object({
   id: Id,
   botId: Id.nullable(),
   runId: Id.nullable(),
@@ -29,6 +29,25 @@ export const UsageRecordSchema = z.object({
 });
 
 export type UsageRecord = z.infer<typeof UsageRecordSchema>;
+
+/** Where the previous page of usage records ended. */
+const UsageListCursorSchema = z.object({
+  createdAt: z.string(),
+  id: Id,
+});
+
+export const UsageListInputSchema = z.object({
+  limit: z.number().int().min(1).max(200).default(100),
+  cursor: UsageListCursorSchema.optional(),
+  threadId: Id.optional(),
+});
+export type UsageListInput = z.input<typeof UsageListInputSchema>;
+
+export const UsageListSchema = z.object({
+  items: z.array(UsageRecordSchema),
+  nextCursor: UsageListCursorSchema.nullable(),
+});
+export type UsageList = z.infer<typeof UsageListSchema>;
 
 const UsageFigureSchema = z.enum([
   "inputTokens",
@@ -67,6 +86,8 @@ export const UsageBreakdownInputSchema = z.object({
   botId: Id.nullish(),
   provider: z.string().min(1).optional(),
   model: z.string().min(1).optional(),
+  /** Only calls made in this chat, including those of its subagent runs. */
+  threadId: Id.optional(),
   range: UsageDateRangeSchema.default("30d"),
 });
 export type UsageBreakdownInput = z.infer<typeof UsageBreakdownInputSchema>;

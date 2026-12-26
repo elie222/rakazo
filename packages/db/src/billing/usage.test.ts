@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
-import { recordUsage } from "./usage.js";
+import { listUsageRecords, recordUsage } from "./usage.js";
 
 function client(createMany: ReturnType<typeof vi.fn>) {
   const tx = { usageRecord: { createMany }, modelCreditEntry: { findUnique: async () => null } };
@@ -148,5 +148,105 @@ describe("usage ledger", () => {
       { spaceId: "space-fixture", userId: "user-fixture", runId: "run-fixture" },
     );
     expect(createMany).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("usage list", () => {
+  const record = (id: string, createdAt: string) => ({
+    id,
+    botId: null,
+    runId: "run-fixture",
+    provider: "p",
+    model: "m",
+    inputTokens: 1,
+    outputTokens: 1,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
+    cacheWrite1hTokens: null,
+    reasoningTokens: null,
+    totalTokens: 2,
+    costUsd: 0.01,
+    costSource: null,
+    pricingVersion: null,
+    usageSource: null,
+    callId: null,
+    operationId: null,
+    operationKind: "answer",
+    parentRunId: "run-fixture",
+    agentId: null,
+    createdAt: new Date(createdAt),
+  });
+  const prismaFor = (rows: ReturnType<typeof record>[], runs: { id: string }[] = []) => {
+    const findMany = vi.fn(async (_args: unknown) => rows);
+    const runFindMany = vi.fn(async (_args: unknown) => runs);
+    return {
+      prisma: {
+        usageRecord: { findMany },
+        run: { findMany: runFindMany },
+      } as unknown as Pick<PrismaClient, "usageRecord" | "run">,
+      findMany,
+      runFindMany,
+    };
+  };
+
+  it("returns a page and a cursor only while more rows remain", async () => {
+    const { prisma, findMany } = prismaFor([
+      record("a", "2026-12-20T10:00:00.000Z"),
+      record("b", "2026-12-20T10:00:00.000Z"),
+      record("c", "2026-12-20T09:00:00.000Z"),
+    ]);
+    const page = await listUsageRecords(
+      prisma,
+      { spaceId: "space-fixture", userId: "user-fixture" },
+      { limit: 2 },
+    );
+    expect(page.items.map((item) => item.id)).toEqual(["a", "b"]);
+    expect(page.nextCursor).toEqual({ createdAt: "2026-12-20T10:00:00.000Z", id: "b" });
+    expect(findMany.mock.calls[0]?.[0]).toMatchObject({
+      where: { spaceId: "space-fixture", userId: "user-fixture", fundingSource: "customer" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 3,
+    });
+  });
+
+  it("pages past a cursor at the same millisecond without repeating its row", async () => {
+    const { prisma, findMany } = prismaFor([]);
+    await listUsageRecords(
+      prisma,
+      { spaceId: "space-fixture", userId: "user-fixture" },
+      {
+        limit: 1,
+        cursor: { createdAt: "2026-12-20T10:00:00.000Z", id: "b" },
+      },
+    );
+    const args = findMany.mock.calls[0]?.[0] as { where: { AND?: unknown } } | undefined;
+    expect(args?.where.AND).toEqual([
+      {
+        OR: [
+          { createdAt: { lt: new Date("2026-12-20T10:00:00.000Z") } },
+          { createdAt: new Date("2026-12-20T10:00:00.000Z"), id: { lt: "b" } },
+        ],
+      },
+    ]);
+    const paged = findMany.mock.calls[0]?.[0] as { take?: number } | undefined;
+    expect(paged?.take).toBe(2);
+  });
+
+  it("limits a thread to its runs and their subagent calls, scoped to the member's Space", async () => {
+    const { prisma, findMany, runFindMany } = prismaFor([], [{ id: "run-a" }]);
+    const page = await listUsageRecords(
+      prisma,
+      { spaceId: "space-fixture", userId: "user-fixture" },
+      { threadId: "thread-fixture" },
+    );
+    expect(page.nextCursor).toBeNull();
+    expect(runFindMany).toHaveBeenCalledWith({
+      where: { threadId: "thread-fixture", spaceId: "space-fixture", userId: "user-fixture" },
+      select: { id: true },
+    });
+    const args = findMany.mock.calls[0]?.[0] as { where: { AND?: unknown } } | undefined;
+    expect(args?.where.AND).toEqual([
+      { OR: [{ runId: { in: ["run-a"] } }, { parentRunId: { in: ["run-a"] } }] },
+    ]);
   });
 });
