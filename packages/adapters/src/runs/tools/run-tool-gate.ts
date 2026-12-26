@@ -1,7 +1,6 @@
 import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
 import {
   approvalEffectStatusSources,
-  approvalModeFromPreference,
   approvalRuleLabel,
   batchActions,
   browserRunRequiresApproval,
@@ -58,6 +57,7 @@ import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
 import { watchFromTool } from "../../tools/schedule-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
+  approvalModeForRunContext,
   nextMutatingEffectOccurrence,
   pauseForApproval,
   pauseForSecret,
@@ -212,7 +212,7 @@ export async function gateToolCall(
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
 
-  const mode = approvalModeFromPreference(await ctx.trust.loadAutoReviewPreference());
+  const mode = await approvalModeForRunContext(ctx);
   const isShellTool = name === "shell" || name === "user_computer_shell";
   const shellVerdict =
     isShellTool && typeof args.command === "string"

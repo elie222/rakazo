@@ -211,6 +211,19 @@ export function isOwnerStartedRun(
 }
 
 /**
+ * A run the owner directly triggered in chat right now: their own message in the app or a linked
+ * chat app, or a follow-up they wrote. Routines (crons), webhooks, tickets, bot messages, spawns,
+ * and other people in shared channels are "when you're away" runs.
+ */
+export function isDirectOwnerChatRun(
+  trigger: string,
+  followUpFromUser: boolean,
+  otherPersonChat = false,
+): boolean {
+  return trigger !== "routine" && isOwnerStartedRun(trigger, followUpFromUser, otherPersonChat);
+}
+
+/**
  * Runs nobody is watching when they ask: a schedule, a webhook, another bot (a message or a new
  * bot's first task) or a ticket started them. An approval card one of them posts expires unanswered after this long, and the action does
  * not run; a card from a chat someone is in stays open until answered.
@@ -679,13 +692,77 @@ export function resolveActionApprovalForTools(input: {
  */
 export type ApprovalMode = "never" | "auto" | "ask";
 
+const MODE_PERMISSIVENESS: Record<ApprovalMode, number> = {
+  ask: 0,
+  auto: 1,
+  never: 2,
+};
+
+/**
+ * Effective approval mode for non-direct runs ("When you're away": routines, webhooks, tickets,
+ * messages from others). Never looser than the main mode; inherits `mode` when unset.
+ */
+export function effectiveAwayMode(
+  mode: ApprovalMode,
+  awayMode: ApprovalMode | null | undefined,
+): ApprovalMode {
+  if (!awayMode) return mode;
+  return MODE_PERMISSIVENESS[awayMode] <= MODE_PERMISSIVENESS[mode] ? awayMode : mode;
+}
+
+/** Parse a stored database string into a valid ApprovalMode, or null. */
+export function parseStoredApprovalMode(value: string | null | undefined): ApprovalMode | null {
+  return value === "never" || value === "auto" || value === "ask" ? value : null;
+}
+
+/** Choices shown for the "When you're away" picker; empty in Ask mode (progressive disclosure). */
+export function awayModeChoices(
+  mode: ApprovalMode,
+  checkerAvailable: boolean,
+  currentAwayMode?: ApprovalMode | null,
+): ApprovalMode[] {
+  if (mode === "ask") return [];
+  const includeAuto = checkerAvailable || currentAwayMode === "auto" || mode === "auto";
+  if (mode === "auto") return includeAuto ? ["auto", "ask"] : ["ask"];
+  return ["never", ...(includeAuto ? (["auto"] as const) : []), "ask"];
+}
+
+/**
+ * Next "When you're away" mode when the user changes their main `Mode` in settings.
+ * Switching from Ask or Auto to Never ask keeps the user's stricter away mode so background
+ * routines and external triggers don't silently turn off approvals.
+ */
+export function nextAwayModeForModeChange(
+  previousMode: ApprovalMode,
+  previousAwayMode: ApprovalMode | null | undefined,
+  nextMode: ApprovalMode,
+  checkerAvailable: boolean,
+): ApprovalMode {
+  if (nextMode === "ask") return "ask";
+  if (nextMode === "auto") return effectiveAwayMode("auto", previousAwayMode);
+  const current = effectiveAwayMode(previousMode, previousAwayMode);
+  if (previousMode !== "never" && current !== "never") return current;
+  return checkerAvailable ? "auto" : "ask";
+}
+
 /** The mode a stored preference means. Skipping approvals is Never ask, an enabled review is Auto. */
-export function approvalModeFromPreference(preference: {
-  enabled: boolean;
-  skipApprovals: boolean;
-}): ApprovalMode {
-  if (preference.skipApprovals) return "never";
-  return preference.enabled ? "auto" : "ask";
+export function approvalModeFromPreference(
+  preference: {
+    enabled: boolean;
+    skipApprovals: boolean;
+    awayMode?: ApprovalMode | null;
+  },
+  options?: { direct?: boolean },
+): ApprovalMode {
+  const directMode: ApprovalMode = preference.skipApprovals
+    ? "never"
+    : preference.enabled
+      ? "auto"
+      : "ask";
+  if (options?.direct === false) {
+    return effectiveAwayMode(directMode, preference.awayMode);
+  }
+  return directMode;
 }
 
 export function approvalPreferenceFromMode(mode: ApprovalMode): {

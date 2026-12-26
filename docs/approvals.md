@@ -25,6 +25,7 @@ Open **Settings → Approvals** and pick a **Mode**:
 - **Ask**: asks before consequential actions unless you saved an **Always allow** rule.
 - **Auto**: lets your **Approval model** (set in **Settings → Models**, see [Models](./models.md)) pass on-task consequential actions and ask on off-task ones. Falls back to asking if no approval model is configured.
 - **Never ask**: runs everything without asking, subject only to **Block** rules, your spending limit, and suggested rule changes.
+- **When you're away** (shown in **Auto** and **Never ask**): sets a separate, equal-or-stricter mode for routines, webhooks, and messages from others. Switching from **Ask** or **Auto** to **Never ask** keeps your stricter away mode until you explicitly change it.
 
 > [!TIP]
 > Start with **Ask** or **Auto**. As you approve the same action again and again, choose

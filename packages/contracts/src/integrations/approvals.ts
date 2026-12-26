@@ -77,6 +77,8 @@ export type ApprovalMode = z.infer<typeof ApprovalModeSchema>;
 
 export const ActionAutoReviewSettingsSchema = z.object({
   mode: ApprovalModeSchema,
+  /** Approval mode for routines, webhooks, tickets, and messages from others. */
+  awayMode: ApprovalModeSchema.optional(),
   /** The stored form of `mode`, kept for clients that predate it. */
   enabled: z.boolean(),
   checkerAvailable: z.boolean(),
