@@ -7,7 +7,6 @@ import {
   MEDIA_OPERATION_KINDS,
   Prisma,
   parseCodeModeActivity,
-  privateRoutineRunWhere,
   RoutineScriptInfo,
   SCRIPT_RETENTION_MS,
 } from "@rakazo/db";
@@ -16,7 +15,7 @@ import type { RunContext } from "../runs/assembly/run-context.js";
 import { codeModeRuntime } from "../runtime/pi/tools/code-mode/code-mode.js";
 import { routineTimerNonce, routineTimerScheduledFor } from "./routine-coalescing.js";
 import type { ScriptStore } from "./script-source.js";
-import { scriptHoldsSecret, scriptSource } from "./script-source.js";
+import { savedSecrets, scriptSource, secretFinder } from "./script-source.js";
 
 const savedScript = z.strictObject({
   key: z.string(),
@@ -55,7 +54,7 @@ export async function readRoutineScript(
   const runs = await prisma.run.findMany({
     where: {
       ...scope,
-      routine: { userId, spaceId, bot: { conversationMode: "private" } },
+      routine: { userId, spaceId },
       status: { notIn: [...ACTIVE_RUN_STATUSES] },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -72,7 +71,20 @@ export async function readRoutineScript(
   const [latest] = runs;
   if (latest?.status !== "completed") return;
   const current = await prisma.run.findFirst({
-    where: { ...scope, id: latest.id, ...privateRoutineRunWhere(owner, botId) },
+    where: {
+      ...scope,
+      id: latest.id,
+      routine: { userId, spaceId, OR: [{ threadId: null }, { thread: { groupId: null } }] },
+      // The chat the routine runs in now: the bot's shared one, or its owner's own.
+      thread: {
+        spaceId,
+        groupId: null,
+        OR: [
+          { botId, bot: { conversationMode: { not: "private" } } },
+          { memberBotId: botId, memberUserId: userId, memberBot: { conversationMode: "private" } },
+        ],
+      },
+    },
     select: {
       routine: { select: { prompt: true } },
       thread: { select: { historyCompactionGeneration: true } },
@@ -140,7 +152,7 @@ export async function readRoutineScript(
   });
   const writing = writer && totals.get(writer.id);
   return {
-    code: await scriptSource(prisma, store, owner)(saved.code),
+    code: await scriptSource(() => savedSecrets(prisma, store, owner))(saved.code),
     replay: replay
       ? { at: (latest.startedAt ?? latest.createdAt).toISOString(), replied: Boolean(reply) }
       : undefined,
@@ -204,7 +216,7 @@ export async function prepareRoutineScript(
   let connectorTools: Record<string, string> | undefined;
   if (raw) {
     const saved = parseSavedScript(raw);
-    if (saved?.key === key && !scriptHoldsSecret(saved, ctx.secrets)) {
+    if (saved?.key === key && !secretFinder(ctx.secrets)(saved)) {
       ({ code, connectorTools } = saved);
       writtenBy = RoutineScriptInfo.safeParse(previous.task.routineScriptInfo).data?.writtenBy;
     }
@@ -214,7 +226,7 @@ export async function prepareRoutineScript(
     connectorTools,
     save(source, usedConnectorTools, replay) {
       const script = { key, code: source, connectorTools: usedConnectorTools };
-      if (scriptHoldsSecret(script, ctx.secrets)) return;
+      if (secretFinder(ctx.secrets)(script)) return;
       ctx.state.routineScript = {
         source: JSON.stringify(script),
         info: {

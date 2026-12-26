@@ -195,7 +195,7 @@ afterEach(() => {
 
 it("retries failed history and keeps long scripts folded until requested", async () => {
   const retry = vi.fn();
-  state.history.mockReturnValue({ failed: true, retry });
+  state.history.mockReturnValue({ scriptFailed: true, retry });
   await act(async () => root.render(createElement(RoutineDetail)));
   await press("Try again");
   expect(retry).toHaveBeenCalledOnce();

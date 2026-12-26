@@ -2,7 +2,7 @@ import { encodeExternalLoginReference } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readRoutineScript } from "./routine-script.js";
-import { scriptHoldsSecret, visibleCodeModeActivity } from "./script-source.js";
+import { savedSecrets, secretFinder, visibleCodeModeActivity } from "./script-source.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -74,12 +74,24 @@ function read(saved: Saved[], usage: Record<string, [number, number, number]> = 
     message,
     result: () => readRoutineScript(prisma, store, owner, routine),
     activity: async () => {
-      message.mockResolvedValueOnce({ runId: "run-0", thread: { memberBotId: "bot" } });
+      message.mockResolvedValueOnce({ runId: "run-0" });
       findFirst.mockResolvedValueOnce({ task: { codeModeActivity: JSON.stringify([entry]) } });
-      return (await visibleCodeModeActivity(prisma, store, owner, "message", "thread"))[0]?.source;
+      const load = () => savedSecrets(prisma, store, owner);
+      return (await visibleCodeModeActivity(prisma, owner, "message", "thread", load))[0]?.source;
     },
   };
 }
+
+const item = (type: string) => ({
+  auth: { type },
+  ciphertext: "item",
+  name: "item",
+  origin: "https://api.example.test",
+});
+const card = (number: string, cvc?: string) =>
+  JSON.stringify({ number, cvc, expMonth: 1, expYear: 2030 });
+const login = (field: { hidden: boolean; value: string }) =>
+  JSON.stringify({ fields: [{ label: "Field", ...field }] });
 
 describe("reading a routine's saved script", () => {
   it("shows the owner's private script and its last replay", async () => {
@@ -90,7 +102,8 @@ describe("reading a routine's saved script", () => {
     });
     expect(findFirst.mock.calls[0]![0].where).toMatchObject({
       ...owner,
-      thread: { userId: "owner", groupId: null, memberUserId: "owner", memberBotId: "bot" },
+      routine: { userId: "owner" },
+      thread: { groupId: null },
     });
   });
 
@@ -134,7 +147,8 @@ describe("reading a routine's saved script", () => {
       replay: { at: at.toISOString(), replied: false },
     });
   });
-  it.each(["p+4", encodeURIComponent("p+4"), Buffer.from("p+4").toString("base64"), "visible"])(
+  const password = "p+4 word";
+  it.each([password, encodeURIComponent(password), Buffer.from(password).toString("base64")])(
     "rechecks existing source against a newly saved login (%s)",
     async (value) => {
       const code = `return '${value}'`;
@@ -142,25 +156,29 @@ describe("reading a routine's saved script", () => {
       expect((await result())?.code).toBe(code);
       expect(await activity()).toBe(code);
       credentials.mockResolvedValue([{ auth: { type: "login" }, ciphertext: "item" }]);
-      store.load.mockResolvedValue(
-        JSON.stringify({
-          fields: [
-            { label: "Password", hidden: true, value: "p+4" },
-            { label: "User", hidden: false, value: "visible" },
-          ],
-        }),
-      );
-      const safe = read([{}]);
-      safe.credentials.mockResolvedValue([{ auth: { type: "login" }, ciphertext: "item" }]);
-      safe.store.load.mockImplementation(store.load);
-      expect((await safe.result())?.code).toBe("return 1");
-      expect((await result())?.code).toBeNull();
-      expect(await activity()).toBeNull();
-      store.load.mockRejectedValue(new Error("offline"));
+      store.load.mockResolvedValue(login({ hidden: true, value: password }));
       expect((await result())?.code).toBeNull();
       expect(await activity()).toBeNull();
     },
   );
+  it("skips one damaged item, and shows nothing while the vault's key is unavailable", async () => {
+    const code = `return '${password}'`;
+    for (const shown of [code, "return 1"]) {
+      const { result, activity, credentials, store } = read([{ code: shown }]);
+      const item = { auth: { type: "login" }, ciphertext: "item" };
+      credentials.mockResolvedValue([{ ...item, ciphertext: "damaged" }, item]);
+      store.load.mockImplementation(async (ciphertext: string) => {
+        if (ciphertext === "damaged") throw new Error("Encrypted secret is malformed");
+        return login({ hidden: true, value: password });
+      });
+      const expected = shown === code ? null : shown;
+      expect((await result())?.code).toBe(expected);
+      expect(await activity()).toBe(expected);
+      credentials.mockResolvedValue([{ ...item, ciphertext: "rkz1:key:value" }]);
+      expect((await result())?.code).toBeNull();
+      expect(await activity()).toBeNull();
+    }
+  });
   it("withholds unprefixed tokens and unavailable vault checks on both reads", async () => {
     const token = read([{ code: `return '${"a1BC29defZ".repeat(4)}'` }]);
     expect((await token.result())?.code).toBeNull();
@@ -183,39 +201,34 @@ describe("reading a routine's saved script", () => {
     );
     expect((await result())?.code).toBe("return 1");
     expect(await activity()).toBe("return 1");
-    store.load.mockRejectedValue(new Error("cannot open reference"));
-    expect((await result())?.code).toBeNull();
-    expect(await activity()).toBeNull();
-  });
-  it("does not check contacts, which the bot may read, and withholds beside an unknown item", async () => {
-    const { result, credentials, store } = read([{}]);
-    credentials.mockResolvedValue([{ auth: { type: "contact" }, ciphertext: "item" }]);
-    expect((await result())?.code).toBe("return 1");
-    expect(store.load).not.toHaveBeenCalled();
-    credentials.mockResolvedValue([{ auth: { type: "new" }, ciphertext: "item" }]);
-    expect((await result())?.code).toBeNull();
   });
   it.each([
-    ["command", "return 'on'", "return 'off'", "on"],
-    [
-      "card",
-      "return '4242 4242 4242 4242'",
-      "return 1",
-      '{"number":"4242424242424242","expMonth":1,"expYear":2030}',
-    ],
-    ["bearer", "return 'k-1'", "return 1", "k-1"],
-  ])("withholds a saved %s value", async (type, code, safe, value) => {
-    for (const [source, shown] of [
-      [code, null],
-      [safe, safe],
-    ] as const) {
-      const { result, credentials, store } = read([{ code: source! }]);
-      credentials.mockResolvedValue([
-        { auth: { type }, ciphertext: "item", name: "item", origin: "https://api.example.test" },
-      ]);
+    ["command", "return 'k-1234'", "k-1234"],
+    ["card", "return '4242 4242 4242 4242'", card("4242424242424242")],
+    ["bearer", "return 'k-1234'", "k-1234"],
+  ])("withholds a saved %s value", async (type, code, value) => {
+    for (const source of [code, "return 1"]) {
+      const { result, credentials, store } = read([{ code: source }]);
+      credentials.mockResolvedValue([item(type)]);
       store.load.mockResolvedValue(value);
-      expect((await result())?.code).toBe(shown);
+      expect((await result())?.code).toBe(source === code ? null : source);
     }
+  });
+  it.each([
+    ["contact", '{"country":"inbox"}'],
+    ["card", card("4242424242424242", "200")],
+    ["login", login({ hidden: false, value: "github" })],
+    ["login", login({ hidden: true, value: "6400" })],
+    ["command", "inbox"],
+    ["bearer", "inbox"],
+  ])("shows a script beside a short or visible %s value: %s", async (type, value) => {
+    const code =
+      "return tools.call({ name: 'inbox', arguments: { from: 'github', max: 200, ms: 6400 } })";
+    const { result, activity, credentials, store } = read([{ code }]);
+    credentials.mockResolvedValue([item(type)]);
+    store.load.mockResolvedValue(value);
+    expect((await result())?.code).toBe(code);
+    expect(await activity()).toBe(code);
   });
   it("withholds a token joined from pieces", async () => {
     const code = `return "gh" + 'p_${"a1B2".repeat(10)}'`;
@@ -230,25 +243,44 @@ describe("reading a routine's saved script", () => {
 });
 
 describe("finding a secret in a script", () => {
-  const secret = 'Hunter"2\\day';
-  const holds = (code: string, value = secret) => scriptHoldsSecret({ code }, [value]);
+  const holds = (code: string, value: string) => secretFinder([value])({ code });
 
-  it.each([
-    ["quoted", JSON.stringify(secret)],
-    ["joined", `'Hunt' + "er\\"2" + '\\\\day'`],
-    ["listed", `['Hunter"', '2\\\\day'].join("")`],
-    ["template", `\`Hunt\${''}er"2\\\\day\``],
-    ["escaped", String.raw`"\x48unter\u00222\u{5c}day"`],
-    ["in a URL", `"https://example.test/?p=${encodeURIComponent(secret)}&x=1"`],
-    ["percent-encoded letter", '"https://example.test/?p=%48unter%222%5cday"'],
-    ["base64 beside a name", `"${Buffer.from(`me:${secret}`).toString("base64")}"`],
-    ["hex", `"${Buffer.from(secret).toString("hex")}"`],
-  ])("%s", (_name, text) => {
-    expect(holds(`return ${text};`)).toBe(true);
+  // One long enough to be found by its letters and digits, and one with too few of them.
+  describe.each(['Hunter"2\\day', 'W"7q\\!4z'])("%s", (secret) => {
+    const middle = secret.indexOf("\\");
+    const quoted = JSON.stringify(secret);
+    it.each([
+      ["double quotes", quoted],
+      ["single quotes", `'${secret.replaceAll("\\", "\\\\")}'`],
+      ["escaped punctuation", `'${secret.replace(/[^\w]/g, "\\$&")}'`],
+      [
+        "joined",
+        `${JSON.stringify(secret.slice(0, middle))} + ${JSON.stringify(secret.slice(middle))}`,
+      ],
+      [
+        "character codes",
+        `"${[...secret].map((c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`).join("")}"`,
+      ],
+      [
+        "code points",
+        `"${[...secret].map((c) => `\\u{${c.charCodeAt(0).toString(16)}}`).join("")}"`,
+      ],
+      ["in a URL", `"https://example.test/?p=${encodeURIComponent(secret)}&x=1"`],
+      ["base64 beside a name", `"Basic ${Buffer.from(`bob:${secret}`).toString("base64")}"`],
+      ["hex", `"${Buffer.from(secret).toString("hex")}"`],
+      ["a hex number", `0x${Buffer.from(secret).toString("hex")}n`],
+    ])("%s", (_name, text) => {
+      expect(holds(`return ${text};`, secret)).toBe(true);
+    });
   });
 
-  it("leaves other scripts and short values that only look alike", () => {
-    expect(holds('return tools.call({ name: "inbox", arguments: { day: 2 } });')).toBe(false);
+  it("finds a longer value in a list or template by its letters and digits", () => {
+    expect(holds(`['Hunter"', '2\\\\day'].join("")`, 'Hunter"2\\day')).toBe(true);
+    expect(holds(`\`Hunt\${''}er"2\\\\day\``, 'Hunter"2\\day')).toBe(true);
+  });
+
+  it("leaves other scripts, and finds a short value as written", () => {
+    expect(holds('return tools.call({ name: "inbox" });', 'W"7q\\!4z')).toBe(false);
     expect(holds("return 'p' + 4;", "p4")).toBe(false);
     expect(holds("return 'p4';", "p4")).toBe(true);
   });

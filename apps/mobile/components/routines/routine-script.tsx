@@ -12,9 +12,9 @@ export function RoutineScript({ routineId }: { routineId: string }) {
   const { t } = useLingui();
   const colors = useMobileTokens();
   const dateLocale = useDateLocale();
-  const { script, failed, retry } = useRoutineRuns(routineId);
+  const { script, scriptFailed, retry } = useRoutineRuns(routineId);
   const [expanded, setExpanded] = useState(false);
-  if (failed)
+  if (scriptFailed)
     return (
       <LoadFailure
         message={t`Could not load run history`}

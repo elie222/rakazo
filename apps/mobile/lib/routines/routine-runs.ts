@@ -31,10 +31,12 @@ export function useRoutineRuns(routineId: string) {
   useSpaceChanges("runs", refetch, enabled);
   useSpaceChanges("routines", refetch, enabled, { onForeground: false });
   useSpaceChanges("vault", refetch, enabled, { onForeground: false });
+  const script = query.data?.pages[0]?.script;
   return {
     runs: query.data ? mergeRoutineRunPages(query.data.pages) : null,
     // After a failed refresh the script may be one the server now withholds.
-    script: query.isRefetchError ? undefined : query.data?.pages[0]?.script,
+    script: query.isRefetchError ? undefined : script,
+    scriptFailed: query.isLoadingError || (query.isRefetchError && Boolean(script)),
     failed: query.isError,
     hasOlder: query.hasNextPage,
     loadingOlder: query.isFetchingNextPage,

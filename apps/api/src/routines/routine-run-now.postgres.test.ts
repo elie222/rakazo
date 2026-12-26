@@ -110,7 +110,7 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
     expect(runIds.size).toBe(1);
   });
 
-  it("shows only the latest private tick to its owner and compares customer usage across the window", async () => {
+  it("shows the current chat's latest tick to the routine's owner only and compares customer usage across the window", async () => {
     vi.stubEnv("CODE_MODE_DENO", process.execPath);
     vi.stubEnv("CODE_MODE_BOT_IDS", "");
     const mode = (conversationMode: string) =>
@@ -192,8 +192,16 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
       await system.routine.update({ where: { id: routineId }, data: { prompt: PROMPT } });
       await mode("shared");
       expect(await history()).toBeUndefined();
-      await save(threadId);
-      expect(await history()).toBeUndefined();
+      const shared = await save(threadId);
+      await save(threadId, shared.id);
+      await system.usageRecord.createMany({
+        data: [usage(shared.id, 200), usage(`${routineId}-${tick}`, 50)],
+      });
+      expect(await history()).toMatchObject({
+        code: "return 1",
+        tokens: { writing: 200, replaying: 50 },
+      });
+      expect(await history(bob)).toBeUndefined();
       await mode("private");
       expect(await history()).toBeUndefined();
       const group = await system.chatGroup.create({
@@ -212,6 +220,10 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
       expect((await history(bob))?.code).toBe("return 1");
       await expect(history(ada)).rejects.toMatchObject({ code: "NOT_FOUND" });
       await mode("shared");
+      expect(await history(ada)).toBeUndefined();
+      // A member's own routine on a bot someone else created.
+      await save(threadId, undefined, bob);
+      expect((await history(bob))?.code).toBe("return 1");
       expect(await history(ada)).toBeUndefined();
     } finally {
       vi.unstubAllEnvs();

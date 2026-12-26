@@ -224,6 +224,17 @@ describePostgres("content encryption (PostgreSQL)", () => {
         await readCodeModeActivity(prisma, { ...scope, userId: "other" }, message.id, threadId),
       ).toEqual([]);
       expect(await readCodeModeActivity(prisma, scope, message.id, "other")).toEqual([]);
+      const { spaceId, userId } = scope;
+      const routine = await prisma.routine.create({
+        data: { spaceId, userId, botId, name: "Daily", prompt: "daily", crons: [] },
+      });
+      await prisma.run.update({
+        where: { id: run.id },
+        data: { trigger: "routine", routineId: routine.id },
+      });
+      expect(await readCodeModeActivity(prisma, scope, message.id, threadId)).toEqual([item]);
+      await prisma.routine.delete({ where: { id: routine.id } });
+      expect(await readCodeModeActivity(prisma, scope, message.id, threadId)).toEqual([item]);
       await prisma.task.update({ where: { id: task.id }, data: { createdAt: new Date(0) } });
       expect(await readCodeModeActivity(prisma, scope, message.id, threadId)).toEqual([]);
       await createChatHistoryPruner(prisma, null)();

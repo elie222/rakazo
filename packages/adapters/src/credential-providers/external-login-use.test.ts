@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApprovedEffectReplayQueue } from "../approvals/approval-effect.js";
 import { vaultProvider } from "../providers/credential/configured.js";
 import { routineWatchNote } from "../routines/routine-watch.prompt.js";
-import { scriptHoldsSecret, scriptSource } from "../routines/script-source.js";
+import { savedSecrets, scriptSource, secretFinder } from "../routines/script-source.js";
 import type * as RunContextModule from "../runs/assembly/run-context.js";
 import type * as RunEffectsModule from "../runs/lifecycle/run-effects.js";
 import type * as RunLifecycleModule from "../runs/lifecycle/run-lifecycle.js";
@@ -653,12 +653,13 @@ describe("the fill", () => {
   });
 
   it("checks a script against the values its run typed, and types none it could not load", async () => {
-    const holds = (w: World, code: string) => scriptHoldsSecret({ code }, w.secrets);
+    const holds = (w: World, code: string) => secretFinder(w.secrets)({ code });
     const plain = "return tools.call({ name: 'inbox' });";
     const leak = `return "${CANARY.slice(0, 9)}" + "${CANARY.slice(9)}";`;
     const w = await world();
     // Saved in the vault but not used: its values are not here to check, and hide nothing.
-    expect(await scriptSource(w.db.prisma, w.secretStore, w.scope)(plain)).toBe(plain);
+    const disclose = scriptSource(() => savedSecrets(w.db.prisma, w.secretStore, w.scope));
+    expect(await disclose(plain)).toBe(plain);
     await signInCall(w);
     expect(holds(w, leak)).toBe(true);
     expect(holds(w, `return "${USERNAME}";`)).toBe(true);

@@ -97,10 +97,11 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
       return call.finish({ available: false });
     const records = await visibleCodeModeActivity(
       deps.prisma,
-      deps.secretStore,
       run,
       args.messageId,
       run.threadId,
+      // The values this run already hides, so asking tells the bot nothing about others.
+      async () => ctx.secrets,
     );
     const entry = records[args.scriptIndex];
     if (!entry) return call.finish({ available: false, count: records.length });

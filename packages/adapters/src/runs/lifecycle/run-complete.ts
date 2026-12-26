@@ -22,7 +22,7 @@ import {
 import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
-import { scriptHoldsSecret } from "../../routines/script-source.js";
+import { secretFinder } from "../../routines/script-source.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import {
   COMPACTION_BATCH_SIZE,
@@ -173,7 +173,7 @@ export async function completeRun(
   const script = ctx.state.routineScript;
   // Checked again, since the run may have loaded more values after the script was kept.
   const routineScript =
-    script && !scriptHoldsSecret(JSON.parse(script.source), ctx.secrets) ? script : undefined;
+    script && !secretFinder(ctx.secrets)(JSON.parse(script.source)) ? script : undefined;
   const completed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
     threadId: thread.id,

@@ -21,7 +21,8 @@ export function retireRoutineScripts(
 ) {
   return tx.task.updateMany({
     where: {
-      threadId: { in: threadIds },
+      // Through its runs, which are indexed by chat; tasks are not.
+      runs: { some: { threadId: { in: threadIds } } },
       routineScript: { not: null },
       createdAt: { lt: before },
     },
@@ -65,22 +66,6 @@ export function codeModeRecorder(
   };
 }
 
-export function privateRoutineRunWhere(
-  { spaceId, userId }: { spaceId: string; userId: string },
-  botId: string,
-) {
-  return {
-    routine: {
-      spaceId,
-      userId,
-      botId,
-      bot: { conversationMode: "private" },
-      OR: [{ threadId: null }, { thread: { groupId: null } }],
-    },
-    thread: { spaceId, userId, groupId: null, memberBotId: botId, memberUserId: userId },
-  };
-}
-
 // Require a surviving message in a personal thread and the original run owner.
 export async function readCodeModeActivity(
   prisma: PrismaClient,
@@ -91,7 +76,7 @@ export async function readCodeModeActivity(
   const { spaceId, userId } = owner;
   const message = await prisma.message.findFirst({
     where: { id: messageId, threadId, thread: { spaceId, userId, groupId: null } },
-    select: { runId: true, thread: { select: { memberBotId: true } } },
+    select: { runId: true },
   });
   if (!message?.runId) return [];
   const run = await prisma.run.findFirst({
@@ -100,17 +85,6 @@ export async function readCodeModeActivity(
       spaceId,
       userId,
       threadId,
-      OR: [
-        { trigger: { not: "routine" } },
-        ...(message.thread.memberBotId
-          ? [
-              {
-                botId: message.thread.memberBotId,
-                ...privateRoutineRunWhere(owner, message.thread.memberBotId),
-              },
-            ]
-          : []),
-      ],
       task: { createdAt: { gte: new Date(Date.now() - SCRIPT_RETENTION_MS) } },
     },
     select: { task: { select: { codeModeActivity: true } } },
