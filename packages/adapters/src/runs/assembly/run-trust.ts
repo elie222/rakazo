@@ -18,6 +18,7 @@ import {
   REVIEW_OWNER_MESSAGES,
   REVIEW_OWNER_MESSAGES_WINDOW_MS,
 } from "../../approvals/review-owner-messages.js";
+import { UNVERIFIED_SENDER_NONCE_PREFIX } from "../../messaging/intake/message-nonce.js";
 import type { EffectiveModelRole } from "../../models/model-roles.js";
 import { effectiveApprovalModel } from "../../models/model-roles.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
@@ -251,8 +252,8 @@ export function createRunTrustLoaders(
     );
   // Routines, webhooks, group/channel messages, or unverified messaging steering claimed
   // mid-turn switch a direct chat to `awayMode`. Verified owner follow-ups from a linked chat
-  // app (`originTrigger: "messaging"`, `authorUserId === run.userId`, no `channel_message`) stay
-  // direct owner chat.
+  // app (`originTrigger: "messaging"`, `authorUserId === run.userId`, not SMS or RCS, no
+  // `channel_message`) stay direct owner chat.
   const receivedAwaySteering = async () =>
     Boolean(
       await deps.prisma.steeringMessage.findFirst({
@@ -265,7 +266,11 @@ export function createRunTrustLoaders(
             {
               originTrigger: "messaging",
               message: {
-                OR: [{ authorUserId: null }, { authorUserId: { not: run.userId } }],
+                OR: [
+                  { authorUserId: null },
+                  { authorUserId: { not: run.userId } },
+                  { clientNonce: { startsWith: UNVERIFIED_SENDER_NONCE_PREFIX } },
+                ],
               },
             },
           ],

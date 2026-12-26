@@ -265,7 +265,7 @@ describe("the owner's words for a run", () => {
 });
 
 describe("receivedAwaySteering", () => {
-  it("excludes verified owner linked-chat follow-ups while matching routines, webhooks, channels and non-owner messaging", async () => {
+  it("excludes verified owner linked-chat follow-ups while matching routines, webhooks, channels, non-owner and SMS or RCS messaging", async () => {
     const findFirst = vi.fn(async () => null);
     const trust = createRunTrustLoaders(
       { prisma: { steeringMessage: { findFirst } } } as unknown as ExecutorDeps,
@@ -291,7 +291,11 @@ describe("receivedAwaySteering", () => {
           {
             originTrigger: "messaging",
             message: {
-              OR: [{ authorUserId: null }, { authorUserId: { not: "owner" } }],
+              OR: [
+                { authorUserId: null },
+                { authorUserId: { not: "owner" } },
+                { clientNonce: { startsWith: "messaging-unverified:" } },
+              ],
             },
           },
         ],

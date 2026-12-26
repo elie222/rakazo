@@ -287,7 +287,11 @@ async function prepareDirectEvent(
         await stopOwnerWork(deps, existing, event);
         return null;
       }
-    } else if (command && (await applyOwnerCommand(deps, existing, command, prompt))) return null;
+    } else if (
+      command &&
+      (await applyOwnerCommand(deps, existing, command, prompt, event.senderUnverified))
+    )
+      return null;
     // A linked sender pasting a fresh code re-points this address at another
     // of their bots (only their own codes apply).
     if (await tryRedeemLinkCode(deps, event)) return null;
@@ -377,6 +381,7 @@ async function prepareDirectEvent(
       botId: ids.botId,
       receivedAt,
       text: await sealSettleText(deps.prisma, ids.spaceId, job, event.content),
+      ...(event.senderUnverified ? { senderUnverified: true as const } : {}),
       attachments: attachments
         .slice(0, MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS)
         .map(({ name, mimeType, size }) => ({
@@ -690,7 +695,11 @@ async function deliverDirectMessage(
       ],
       prompt: promptTextForAttachments(body, stored.artifacts),
       trigger: "messaging",
-      clientNonce: messagingMessageClientNonce(event.provider, event.handle),
+      clientNonce: messagingMessageClientNonce(
+        event.provider,
+        event.handle,
+        event.senderUnverified,
+      ),
       ...(quiet ? { createRun: false } : {}),
       claim: async (tx) => {
         if (!(await isLinkedChat(tx, { ...owner, threadId }))) throw new OwnerChatMovedError();

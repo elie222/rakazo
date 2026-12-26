@@ -31,6 +31,7 @@ import {
 } from "./intake/limits.js";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
 import { createMessagingInboundHandler } from "./messaging-inbound.js";
+import { UNVERIFIED_ANSWER_REPLY } from "./messaging-owner-commands.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
 import {
   teamChatSenderCanWakeMessageRoutines,
@@ -2458,6 +2459,33 @@ describe("createMessagingInboundHandler owner commands", () => {
     );
     expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-1" }]);
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not let a YES from a sender the transport cannot verify answer a request", async () => {
+    const invited = { id: "cm-1", channelId: "ch-1", status: "invited", identityId: "mi-1" };
+    const deps = createDeps({ invitedMember: invited });
+    sentPrompt(deps, "invite:ch-1:mi-1");
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, content: "YES", senderUnverified: true });
+
+    expect(deps.prisma.messagingChannelMember.updateMany).not.toHaveBeenCalled();
+    expect(deps.outboundRows).toContainEqual(
+      expect.objectContaining({
+        idempotencyKey: "command:unverified:cm-1",
+        body: UNVERIFIED_ANSWER_REPLY,
+      }),
+    );
+    expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-1" }]);
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("delivers a message the transport cannot verify marked so its run asks as if the owner were away", async () => {
+    const deps = createDeps();
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, senderUnverified: true });
+    expect(deps.sendUserMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ clientNonce: "messaging-unverified:sendblue:handle-1" }),
+    );
   });
 
   it("leaves the most recent approved channel on LEAVE and discloses the agent-only scope", async () => {

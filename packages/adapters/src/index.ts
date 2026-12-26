@@ -172,6 +172,7 @@ export { deploymentMessagingDescriptor } from "./messaging/deployment-messaging-
 export * from "./messaging/deployment-messaging-settings.js";
 export * from "./messaging/deployment-messaging-surface.js";
 export * from "./messaging/installed-messaging-surface.js";
+export * from "./messaging/intake/message-nonce.js";
 export * from "./messaging/intake/settle-inbound.js";
 export * from "./messaging/messaging-composition.js";
 export * from "./messaging/messaging-context.js";
