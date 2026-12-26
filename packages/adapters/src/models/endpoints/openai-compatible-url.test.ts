@@ -279,8 +279,23 @@ describe("model provider allowlist and built-in public hosts", () => {
     expect(() => assertAllowedOpenAiCompatibleUrl("https://ollama.com/v1", OWNER)).toThrow(
       /Public model endpoints are disabled/,
     );
+    expect(() => assertAllowedOpenAiCompatibleUrl("https://api.inference.net/v1", OWNER)).toThrow(
+      /Public model endpoints are disabled/,
+    );
     expect(assertAllowedOpenAiCompatibleUrl("http://127.0.0.1:8000/v1", OWNER).href).toBe(
       "http://127.0.0.1:8000/v1",
+    );
+  });
+
+  it("allows Inference.net as a built-in public preset when unset or allowlisted", () => {
+    process.env.RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC = "0";
+    delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
+    expect(assertAllowedOpenAiCompatibleUrl("https://api.inference.net/v1", OWNER).href).toBe(
+      "https://api.inference.net/v1",
+    );
+    process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "inference-net";
+    expect(assertAllowedOpenAiCompatibleUrl("https://api.inference.net/v1", OWNER).href).toBe(
+      "https://api.inference.net/v1",
     );
   });
 });
