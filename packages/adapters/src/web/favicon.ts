@@ -152,9 +152,7 @@ async function resolveFavicon(
     maxBytes: PAGE_MAX_BYTES,
     truncate: true,
   }).catch(() => undefined);
-  const candidates = page
-    ? await iconCandidates(new TextDecoder().decode(page.body), page.url)
-    : [];
+  const candidates = page ? iconCandidates(new TextDecoder().decode(page.body), page.url) : [];
   // After a redirect to another host (x.com to www.x.com, say), the icon lives where the page
   // ended up. That origin already passed the SSRF checks, and the fallback fetch is checked again.
   const fallback = `${page ? new URL(page.url).origin : origin}/favicon.ico`;
@@ -178,16 +176,12 @@ async function resolveFavicon(
 }
 
 /** Icon URLs a page declares, in document order, apple-touch icons after plain ones. SVG is skipped. */
-export async function iconCandidates(html: string, pageUrl: string): Promise<string[]> {
-  const { JSDOM } = await import("jsdom");
+export function iconCandidates(html: string, pageUrl: string): string[] {
   const icons: string[] = [];
   const touchIcons: string[] = [];
-  const document = JSDOM.fragment(html);
-  const base = documentBase(document, pageUrl);
-  for (const link of document.querySelectorAll("link")) {
-    const attributes = Object.fromEntries(
-      Array.from(link.attributes, ({ name, value }) => [name, value]),
-    );
+  const { baseHref, links } = scanHeadTags(html);
+  const base = documentBase(baseHref, pageUrl);
+  for (const attributes of links) {
     const rel = (attributes.rel ?? "").toLowerCase().split(/\s+/);
     const href = attributes.href?.trim();
     if (!href || (attributes.type ?? "").toLowerCase().includes("svg")) continue;
@@ -215,15 +209,322 @@ export async function iconCandidates(html: string, pageUrl: string): Promise<str
  * an http(s) URL, else the page itself. This widens nothing: a page can already name an icon on any
  * public host, and every icon URL still passes the same SSRF and port checks.
  */
-function documentBase(document: DocumentFragment, pageUrl: string): string {
-  const href = document.querySelector("base[href]")?.getAttribute("href") ?? undefined;
-  if (href === undefined) return pageUrl;
+function documentBase(baseHref: string | undefined, pageUrl: string): string {
+  if (baseHref === undefined) return pageUrl;
   try {
-    const base = new URL(href.trim(), pageUrl);
+    const base = new URL(baseHref.trim(), pageUrl);
     return base.protocol === "http:" || base.protocol === "https:" ? base.href : pageUrl;
   } catch {
     return pageUrl;
   }
+}
+
+type TagAttributes = {
+  rel?: string;
+  href?: string;
+  type?: string;
+};
+
+const RAW_TEXT_ELEMENTS = new Set([
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+]);
+
+const NAMED_ENTITIES = new Map<string, string>([
+  ["amp", "&"],
+  ["AMP", "&"],
+  ["lt", "<"],
+  ["LT", "<"],
+  ["gt", ">"],
+  ["GT", ">"],
+  ["quot", '"'],
+  ["QUOT", '"'],
+  ["apos", "'"],
+  ["nbsp", "\u00A0"],
+  ["sol", "/"],
+  ["period", "."],
+  ["colon", ":"],
+  ["quest", "?"],
+  ["equals", "="],
+  ["num", "#"],
+  ["percnt", "%"],
+  ["plus", "+"],
+  ["tilde", "\u02DC"],
+  ["lowbar", "_"],
+  ["hyphen", "\u2010"],
+  ["dash", "\u2010"],
+  ["comma", ","],
+  ["semi", ";"],
+  ["excl", "!"],
+  ["ast", "*"],
+  ["lpar", "("],
+  ["rpar", ")"],
+  ["lsqb", "["],
+  ["rsqb", "]"],
+  ["lcub", "{"],
+  ["rcub", "}"],
+  ["commat", "@"],
+  ["dollar", "$"],
+  ["bsol", "\\"],
+  ["vert", "|"],
+  ["verbar", "|"],
+  ["Hat", "^"],
+  ["grave", "`"],
+]);
+
+const ENTITY_PATTERN = /&(?:([a-zA-Z]+);|#(\d+);?|#[xX]([0-9a-fA-F]+);?)/g;
+
+function isAsciiWhitespace(code: number): boolean {
+  return code === 9 || code === 10 || code === 12 || code === 13 || code === 32;
+}
+
+function isAsciiAlpha(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isTagNameEnd(code: number): boolean {
+  return isAsciiWhitespace(code) || code === 47 || code === 62;
+}
+
+/**
+ * Single-pass HTML scanner for the first `<base href>` and all `<link>` tags outside comments,
+ * raw-text elements, and `<template>` blocks, avoiding loading a full DOM parser on the API thread.
+ */
+function scanHeadTags(html: string): { baseHref: string | undefined; links: TagAttributes[] } {
+  const len = html.length;
+  let baseHref: string | undefined;
+  const links: TagAttributes[] = [];
+  let templateDepth = 0;
+  let foreignDepth = 0;
+  let i = 0;
+
+  while (i < len) {
+    const lt = html.indexOf("<", i);
+    if (lt === -1 || lt + 1 >= len) break;
+    const next = html.charCodeAt(lt + 1);
+
+    if (next === 33) {
+      if (html.startsWith("<!--", lt)) {
+        i = skipHtmlComment(html, lt + 4);
+      } else {
+        const gt = html.indexOf(">", lt + 2);
+        i = gt === -1 ? len : gt + 1;
+      }
+      continue;
+    }
+
+    if (next === 63) {
+      const gt = html.indexOf(">", lt + 2);
+      i = gt === -1 ? len : gt + 1;
+      continue;
+    }
+
+    if (next === 47) {
+      if (lt + 2 < len && isAsciiAlpha(html.charCodeAt(lt + 2))) {
+        let nameEnd = lt + 3;
+        while (nameEnd < len && !isTagNameEnd(html.charCodeAt(nameEnd))) nameEnd += 1;
+        const tagName = html.slice(lt + 2, nameEnd).toLowerCase();
+        const end = readTagAttributes(html, nameEnd, undefined);
+        if (end.closed) {
+          if (tagName === "template" && templateDepth > 0) {
+            templateDepth -= 1;
+          } else if ((tagName === "svg" || tagName === "math") && foreignDepth > 0) {
+            foreignDepth -= 1;
+          }
+        }
+        i = end.nextIndex;
+      } else {
+        const gt = html.indexOf(">", lt + 2);
+        i = gt === -1 ? len : gt + 1;
+      }
+      continue;
+    }
+
+    if (!isAsciiAlpha(next)) {
+      i = lt + 1;
+      continue;
+    }
+
+    let nameEnd = lt + 2;
+    while (nameEnd < len && !isTagNameEnd(html.charCodeAt(nameEnd))) nameEnd += 1;
+    const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
+    const attrs: TagAttributes | undefined =
+      templateDepth === 0 && (tagName === "link" || tagName === "base") ? {} : undefined;
+    const end = readTagAttributes(html, nameEnd, attrs);
+    i = end.nextIndex;
+    if (!end.closed) break;
+
+    const foreignSelfClosing = foreignDepth > 0 && end.selfClosing;
+    if (tagName === "plaintext" && !foreignSelfClosing) break;
+    if (RAW_TEXT_ELEMENTS.has(tagName)) {
+      if (!foreignSelfClosing) i = skipRawText(html, i, tagName);
+      continue;
+    }
+    if (tagName === "template") {
+      templateDepth += 1;
+      continue;
+    }
+    if ((tagName === "svg" || tagName === "math") && !end.selfClosing) {
+      foreignDepth += 1;
+      continue;
+    }
+    if (attrs) {
+      if (tagName === "base") {
+        if (baseHref === undefined && attrs.href !== undefined) baseHref = attrs.href;
+      } else {
+        links.push(attrs);
+      }
+    }
+  }
+
+  return { baseHref, links };
+}
+
+function skipHtmlComment(html: string, start: number): number {
+  const len = html.length;
+  // Per HTML5, `<!-->` and `<!--->` are complete empty comments.
+  if (start < len && html.charCodeAt(start) === 62) return start + 1;
+  if (start + 1 < len && html.charCodeAt(start) === 45 && html.charCodeAt(start + 1) === 62) {
+    return start + 2;
+  }
+  let pos = html.indexOf("--", start);
+  while (pos !== -1) {
+    if (pos + 2 < len && html.charCodeAt(pos + 2) === 62) return pos + 3;
+    if (pos + 3 < len && html.charCodeAt(pos + 2) === 33 && html.charCodeAt(pos + 3) === 62) {
+      return pos + 4;
+    }
+    pos = html.indexOf("--", pos + 1);
+  }
+  return len;
+}
+
+function skipRawText(html: string, start: number, tagName: string): number {
+  const len = html.length;
+  const tagLen = tagName.length;
+  let pos = start;
+  while (pos < len) {
+    const lt = html.indexOf("</", pos);
+    if (lt === -1) return len;
+    const nameStart = lt + 2;
+    const nameEnd = nameStart + tagLen;
+    if (
+      nameEnd <= len &&
+      html.slice(nameStart, nameEnd).toLowerCase() === tagName &&
+      (nameEnd === len || isTagNameEnd(html.charCodeAt(nameEnd)))
+    ) {
+      return readTagAttributes(html, nameEnd, undefined).nextIndex;
+    }
+    pos = lt + 2;
+  }
+  return len;
+}
+
+function readTagAttributes(
+  html: string,
+  start: number,
+  attrs: TagAttributes | undefined,
+): { closed: boolean; selfClosing: boolean; nextIndex: number } {
+  const len = html.length;
+  let i = start;
+
+  while (i < len) {
+    let slashBeforeGt = false;
+    while (i < len) {
+      const code = html.charCodeAt(i);
+      if (isAsciiWhitespace(code)) {
+        slashBeforeGt = false;
+        i += 1;
+      } else if (code === 47) {
+        slashBeforeGt = true;
+        i += 1;
+      } else {
+        break;
+      }
+    }
+    if (i >= len) return { closed: false, selfClosing: false, nextIndex: len };
+    if (html.charCodeAt(i) === 62) {
+      return { closed: true, selfClosing: slashBeforeGt, nextIndex: i + 1 };
+    }
+
+    const nameStart = i;
+    if (html.charCodeAt(i) === 61) i += 1;
+    while (i < len) {
+      const code = html.charCodeAt(i);
+      if (isTagNameEnd(code) || code === 61) break;
+      i += 1;
+    }
+    const name = attrs ? html.slice(nameStart, i).toLowerCase() : "";
+
+    while (i < len && isAsciiWhitespace(html.charCodeAt(i))) i += 1;
+
+    let rawValue = "";
+    if (i < len && html.charCodeAt(i) === 61) {
+      i += 1;
+      while (i < len && isAsciiWhitespace(html.charCodeAt(i))) i += 1;
+      if (i >= len) return { closed: false, selfClosing: false, nextIndex: len };
+      const quote = html.charCodeAt(i);
+      if (quote === 34 || quote === 39) {
+        const valueStart = i + 1;
+        const close = html.indexOf(quote === 34 ? '"' : "'", valueStart);
+        if (close === -1) return { closed: false, selfClosing: false, nextIndex: len };
+        if (attrs) rawValue = html.slice(valueStart, close);
+        i = close + 1;
+      } else if (quote === 62) {
+        recordAttribute(attrs, name, "");
+        return { closed: true, selfClosing: false, nextIndex: i + 1 };
+      } else {
+        const valueStart = i;
+        while (i < len) {
+          const code = html.charCodeAt(i);
+          if (isAsciiWhitespace(code) || code === 62) break;
+          i += 1;
+        }
+        if (attrs) rawValue = html.slice(valueStart, i);
+      }
+    }
+
+    if (attrs) recordAttribute(attrs, name, rawValue);
+  }
+
+  return { closed: false, selfClosing: false, nextIndex: len };
+}
+
+function recordAttribute(attrs: TagAttributes | undefined, name: string, rawValue: string) {
+  if (!attrs) return;
+  // Per HTML5, when an attribute repeats on the same tag, the first occurrence wins.
+  if (name === "rel") {
+    if (attrs.rel === undefined) attrs.rel = decodeHtmlEntities(rawValue);
+  } else if (name === "href") {
+    if (attrs.href === undefined) attrs.href = decodeHtmlEntities(rawValue);
+  } else if (name === "type") {
+    if (attrs.type === undefined) attrs.type = decodeHtmlEntities(rawValue);
+  }
+}
+
+function decodeHtmlEntities(value: string): string {
+  if (!value.includes("&")) return value;
+  return value.replace(
+    ENTITY_PATTERN,
+    (match, named: string | undefined, dec: string | undefined, hex: string | undefined) => {
+      if (named !== undefined) return NAMED_ENTITIES.get(named) ?? match;
+      const codePoint = Number.parseInt(dec ?? hex!, dec !== undefined ? 10 : 16);
+      if (
+        !Number.isFinite(codePoint) ||
+        codePoint <= 0 ||
+        codePoint > 0x10ffff ||
+        (codePoint >= 0xd800 && codePoint <= 0xdfff)
+      ) {
+        return "\uFFFD";
+      }
+      return String.fromCodePoint(codePoint);
+    },
+  );
 }
 
 function isIco(bytes: Uint8Array): boolean {
