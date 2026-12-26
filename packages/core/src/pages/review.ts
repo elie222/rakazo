@@ -3,6 +3,16 @@ import { pageLink, quotePageContent } from "../messages/page-links.js";
 import { newClientId } from "../primitives/client-id.js";
 import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 
+/** When a page version was saved: the time alone today, with the date before that. */
+export function pageVersionTime(iso: string, locale?: string): string {
+  const date = new Date(iso);
+  const today = date.toDateString() === new Date().toDateString();
+  return new Intl.DateTimeFormat(locale || undefined, {
+    ...(today ? {} : { dateStyle: "medium" }),
+    timeStyle: "short",
+  }).format(date);
+}
+
 type PageCommentDraft = Pick<PageComment, "version" | "body"> & PageSectionAnchor;
 export type PageCommentSubmission = PageCommentDraft & { submissionId: string };
 export type PageReviewSections = { version: number; sections: PageSectionAnchor[] };

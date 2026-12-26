@@ -7,7 +7,14 @@ import {
   pageCommentTarget,
   pageReviewContent,
   pageSectionChoices,
+  pageVersionTime,
 } from "./review.js";
+
+it("dates a version's time only when it was not saved today", () => {
+  const year = String(new Date().getFullYear() - 1);
+  expect(pageVersionTime(new Date().toISOString(), "en")).not.toContain(",");
+  expect(pageVersionTime(`${year}-06-15T12:00:00.000Z`, "en")).toContain(year);
+});
 
 it("reuses a lost comment submission only for the same normalized draft and revision", () => {
   const draft = { version: 1, section: "Summary", body: "Clarify the dates." };

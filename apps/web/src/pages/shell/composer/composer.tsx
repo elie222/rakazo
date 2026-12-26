@@ -46,7 +46,7 @@ import {
 } from "../../../lib/composer/composer-draft";
 import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
-import { usePageSession } from "../../../lib/pages/pages";
+import { usePageSession, useRestoredAt } from "../../../lib/pages/pages";
 import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { ComposerReplyPreview } from "../chat/chat-context";
@@ -64,6 +64,7 @@ import {
   handleComposerEscape,
   MentionPicker,
   PendingAttachmentChips,
+  RestoredPill,
   SlashPicker,
 } from "./composer-parts";
 import type { QuoteActions } from "./composer-quotes";
@@ -365,6 +366,7 @@ const ComposerBody = memo(function Composer({
     queuedDictation.current = null;
     if (editRevision.current === dictationSendDue) void send();
   }, [dictationSendDue, sending]);
+  const restoredAt = useRestoredAt(openPageId);
   const {
     textareaRef,
     onTextareaScroll,
@@ -374,7 +376,7 @@ const ComposerBody = memo(function Composer({
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(draft, selectedSkills.length > 0);
+  } = useComposerLayout(draft, selectedSkills.length > 0 || restoredAt !== null);
   const grid = composerGrid(expanded, docked, Boolean(modelPicker));
   // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
   // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
@@ -809,6 +811,7 @@ const ComposerBody = memo(function Composer({
           data-testid="composer-field"
           className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
+          {restoredAt ? <RestoredPill savedAt={restoredAt} /> : null}
           {selectedSkills.map((selectedSkill) => (
             <ComposerChip
               key={selectedSkill.id}
@@ -933,11 +936,13 @@ const ComposerBody = memo(function Composer({
               }}
               disabled={disabled}
               placeholder={
-                showComposerPlaceholder
-                  ? activeName
-                    ? t`Message ${activeName}`
-                    : t`Message…`
-                  : undefined
+                !showComposerPlaceholder
+                  ? undefined
+                  : docked && openPageId
+                    ? t`Ask about this page`
+                    : activeName
+                      ? t`Message ${activeName}`
+                      : t`Message…`
               }
               aria-label={activeName ? t`Message ${activeName}` : t`Message`}
               role="combobox"

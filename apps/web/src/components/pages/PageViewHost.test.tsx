@@ -13,6 +13,7 @@ import PageReviewHost from "./PageReviewHost";
 import { PageViewHost } from "./PageViewHost";
 
 vi.mock("../../lib/query/query", () => ({
+  queryClient: { setQueryData: vi.fn() },
   useSave: () => ({ pending: false, error: null, run: vi.fn() }),
   useSpaceQueries: () => ({
     notifications: { subscribe: { call: () => new Promise(() => {}) } },
